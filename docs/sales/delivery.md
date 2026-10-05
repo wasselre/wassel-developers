@@ -1,6 +1,6 @@
 # Alkhoyool Sales — local implementation
 
-Worktree: `C:/Users/rayan/Claude/alkhoyool-worktrees/build-studio`. Branch: `codex/build-studio`. Started from `610b237`; the shared session-process update on main is adopted by clean rebase before handoff. Port **5184** belongs to this session. Marketing's router file and port 5183 are untouched; Inventory owns commercial transaction design.
+Worktree: `C:/Users/rayan/Claude/alkhoyool-worktrees/build-studio`. Branch: `codex/build-studio`. Started from `610b237`; rebased cleanly onto `8caf857c521364be40a7eeb14cccae02df119fd6` before handoff. Port **5184** belongs to this session. Marketing's router file and port 5183 are untouched; Inventory owns commercial transaction design.
 
 ## Implemented
 
@@ -59,4 +59,4 @@ At release, use the repository release lock, fresh remote main and live migratio
 - [Guided preferences](screenshots/guided-preferences-desktop.png), [outcome](screenshots/guided-outcome-desktop.png)
 - [Client record](screenshots/client-desktop.png), [UI validation metadata](screenshots/validation.json)
 
-Application build/API typecheck, existing tests, service-client/isolation checks and the shared verification script are recorded in the final session handoff. No publication or release lock has been requested.
+`scripts/verify-session.ps1` passed: production build, API and worker typechecks, **26 application tests**, **8 session-tool tests**, isolation/service-client checks, and root/worker dependency audits (**zero reported vulnerabilities**). Vite reports existing large-chunk/dynamic-import warnings; the build succeeds. Final visual QA also checks that empty preferences do not display unresolved imported geography defaults; saved choices remain intact. No publication or release lock has been requested.

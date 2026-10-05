@@ -476,10 +476,19 @@ export default function DynamicField({
         // Needs `onPatch` to write the sibling `location_items` key — surfaces that
         // don't thread it fall back to the plain cascade.
         const owner = modelId ? models.find((m) => m.id === modelId) : undefined;
+        // Imported schema defaults can reference source-company geography. Only
+        // offer defaults that resolve in this installation; stored choices remain.
+        const locationField = owner?.name === 'clients' ? {
+          ...field,
+          location_default: Object.fromEntries(Object.entries(field.location_default ?? {}).filter(([key, id]) => {
+            const level = field.location_levels?.find((item) => item.key === key);
+            return level && (records[level.model_id] ?? []).some((record) => record.id === id);
+          })),
+        } : field;
         if (owner?.name === 'clients' && onPatch) {
           return (
             <ClientLocationField
-              field={field}
+              field={locationField}
               value={value}
               onChange={onChange}
               itemsValue={recordData?.location_items}
@@ -488,7 +497,7 @@ export default function DynamicField({
             />
           );
         }
-        return <LocationCascadeField field={field} value={value} onChange={onChange} />;
+        return <LocationCascadeField field={locationField} value={value} onChange={onChange} />;
       }
 
       case 'unit_picker': {

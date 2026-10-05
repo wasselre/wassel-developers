@@ -26,7 +26,7 @@ function row(name: string, n: number, data: Record<string, unknown>) {
 row('all_projects', 101, { project_name: 'Lavender Residences · نموذج', name_ar: 'مساكن لافندر' });
 row('all_projects', 102, { project_name: 'Harvest District · نموذج', name_ar: 'حي حصاد' });
 const names = ['عبدالله · نموذج', 'نورة · نموذج', 'خالد · نموذج', 'سارة · نموذج', 'عمر · نموذج', 'ريم · نموذج'];
-names.forEach((name, i) => row('clients', 201 + i, { client_name: name, phone_number: `+96650000000${i}`, client_owner: id(1), main_project_id: id(101), project_interest_state: i === 5 ? 'ambiguous' : 'explicit', client_stage: i === 3 ? 'موعد زيارة' : i === 4 ? 'زيارة' : 'تواصل واتساب', client_status: 'مهتم', preferred_unit_type: ['apartment'], preferred_bedrooms: { min: 3, max: 4 }, budget: { min: 1000000, max: 1500000 }, original_campaign_id: 'synthetic-campaign', initial_action: 'call' }));
+names.forEach((name, i) => row('clients', 201 + i, { client_name: name, phone_number: `+96650000000${i}`, client_owner: id(1), main_project_id: id(101), project_interest_state: i === 5 ? 'ambiguous' : 'explicit', client_stage: i === 3 ? 'موعد زيارة' : i === 4 ? 'زيارة' : 'تواصل واتساب', client_status: 'مهتم', preferred_unit_type: ['شقة'], preferred_bedrooms: { min: 3, max: 4 }, budget: { min: 1000000, max: 1500000 }, original_campaign_id: 'synthetic-campaign', initial_action: 'call' }));
 const specs = [
   { type: 'appointment_booking_call', at: 0, extras: { first_call: true } },
   { type: 'whatsapp_follow_up', at: -1, extras: { whatsapp_state: 'replied', client_messaged_at: stamp(-1) } },

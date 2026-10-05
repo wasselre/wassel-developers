@@ -26,6 +26,7 @@ await screen('/sales-workspace/settings'); await capture('settings-desktop');
 assert.equal(await page.locator('.alk-agent-setting').count(), 2);
 await screen('/model/followups/00000000-0000-4000-8000-000000000301');
 await page.getByRole('button', { name: /التفضيلات/ }).first().click();
+assert.doesNotMatch(await page.locator('body').innerText(), /محذوف|Deleted/, 'Empty preferences must not display unresolved imported geography defaults');
 await capture('guided-preferences-desktop');
 assert.equal(await page.getByRole('button', { name: /Project Finder|مطابقة/ }).count(), 0);
 await page.getByRole('button', { name: /النتيجة/ }).first().click();

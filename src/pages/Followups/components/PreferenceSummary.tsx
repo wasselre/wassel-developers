@@ -36,7 +36,7 @@ interface PreferenceSummaryProps {
   saveState?: PrefSaveState;
 }
 
-// Field sections + Riyadh default live in @/lib/clientPrefs/prefSlugs (shared
+// Field sections live in @/lib/clientPrefs/prefSlugs (shared
 // with the page-level autosave and the floating preferences pop-up).
 const GEO_SLUGS = GEO_PREF_SLUGS;
 const BASIC_SLUGS = BASIC_PREF_SLUGS;

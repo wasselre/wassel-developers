@@ -8,6 +8,7 @@
 // allowed by the spec ("price_per_m2 if available or computable").
 
 import type { AppRecord } from '@/types';
+import { commercialStatus, STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import {
   type ProjectStoreSlices,
   type ProjectViewOpts,
@@ -115,7 +116,7 @@ export function resolveUnitView(
     model: tr('unit_model', asString(data.unit_model)),
     developer: lookupNameLocalized(store, developerField, developerField ? data[developerField.name] : null, opts),
     type: optionFor(typeField, typeField ? data[typeField.name] : null),
-    status: optionFor(statusField, statusField ? data[statusField.name] : null),
+    status: STATUS_OPTIONS.find(s => s.value === commercialStatus(record)) ?? optionFor(statusField, statusField ? data[statusField.name] : null),
     bedrooms: asFiniteNumber(data.bedrooms),
     bathrooms: asFiniteNumber(data.bathrooms),
     floor: optionFor(floorField, floorField ? data[floorField.name] : null),

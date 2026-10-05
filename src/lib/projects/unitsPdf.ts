@@ -28,10 +28,10 @@ import {
 import { resolveProjectDelivery } from '@/lib/projectMessage/delivery';
 
 const BRAND = {
-  chocolate: '#4A2C2A',
-  copper: '#B8734F',
-  sand: '#D4B896',
-  cream: '#F5EDE0',
+  chocolate: '#4C3C70',
+  copper: '#4C3C70',
+  sand: '#E3CCB8',
+  cream: '#FDFAF5',
   charcoal: '#4A4E54',
 };
 
@@ -110,13 +110,29 @@ function imgReady(im: HTMLImageElement): Promise<void> {
  * Blob. Mirrors `pricingReportPdf.ts`: settle images first so html2canvas can't
  * rasterize a gap, then slice a tall canvas across pages.
  */
+function pdfContainer() {
+  // Render in a separate document: Tailwind 4's inherited oklch styles are
+  // unsupported by html2canvas and must not affect customer PDFs.
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:absolute;left:-9999px;top:0;width:1200px;height:1600px;border:0';
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument!;
+  doc.head.innerHTML = `<style>@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/alkhoyool-arabic-bold.otf');font-weight:700}html,body{margin:0;background:#fff;color:#4a4e54}*{border-color:#e3ccb8}table{border-collapse:collapse}</style>`;
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+  return { container, doc, frame };
+}
+async function pdfFonts(doc: Document) {
+  await Promise.all([doc.fonts.load("400 16px 'Alkhoyool Arabic'"), doc.fonts.load("700 16px 'Alkhoyool Arabic'")]);
+  await doc.fonts.ready;
+}
 export async function rasterizeToPdf(html: string, orientation: 'portrait' | 'landscape'): Promise<Blob> {
-  const container = document.createElement('div');
-  container.style.cssText = 'position:absolute;left:-9999px;top:0';
+  const { container, doc, frame } = pdfContainer();
   container.innerHTML = html;
-  document.body.appendChild(container);
   try {
     await Promise.all(Array.from(container.querySelectorAll('img')).map(imgReady));
+    await pdfFonts(doc);
     await new Promise<void>((r) => setTimeout(r, 200));
     const el = container.firstElementChild as HTMLElement;
     const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
@@ -146,7 +162,7 @@ export async function rasterizeToPdf(html: string, orientation: 'portrait' | 'la
     }
     return pdf.output('blob');
   } finally {
-    document.body.removeChild(container);
+    frame.remove();
   }
 }
 
@@ -173,13 +189,12 @@ export async function rasterizeSectionsToPdf(
   const pageW = orientation === 'landscape' ? 297 : 210;
   const pageH = orientation === 'landscape' ? 210 : 297;
 
-  const container = document.createElement('div');
-  container.style.cssText = 'position:absolute;left:-9999px;top:0';
-  document.body.appendChild(container);
+  const { container, doc, frame } = pdfContainer();
   try {
     for (const [index, html] of present.entries()) {
       container.innerHTML = html;
       await Promise.all(Array.from(container.querySelectorAll('img')).map(imgReady));
+      await pdfFonts(doc);
       await new Promise<void>((r) => setTimeout(r, 200));
       const el = container.firstElementChild as HTMLElement;
       const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
@@ -203,7 +218,7 @@ export async function rasterizeSectionsToPdf(
     }
     return pdf.output('blob');
   } finally {
-    document.body.removeChild(container);
+    frame.remove();
   }
 }
 
@@ -287,7 +302,7 @@ export async function buildUnitsTablePdf({
     : `${units.length} units · ${today(false)}`;
 
   const html = `
-  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:1123px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal}">
+  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:1123px;box-sizing:border-box;background:#fff;font-family:'Alkhoyool Arabic',Arial,sans-serif;color:${BRAND.charcoal}">
     ${headerHtml(project, isAr, subtitle)}
     <div style="padding:22px 32px">
       <table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid ${BRAND.sand}66">
@@ -403,7 +418,7 @@ async function unitSheetSections({
   const sar = (n: number | null) => (n != null ? `${fmt(n)} ${cur}` : null);
   const m2 = (n: number | null) => (n != null ? `${fmt(n)} ${isAr ? 'م²' : 'm²'}` : null);
   const sheet = (body: string) =>
-    `<div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal}">${body}</div>`;
+    `<div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:'Alkhoyool Arabic',Arial,sans-serif;color:${BRAND.charcoal}">${body}</div>`;
 
   const planUri = await resolvePlanDataUri(unit.planImage);
   const planRows = resolveUnitPaymentPlans(unit.raw, isAr);
@@ -601,7 +616,7 @@ export async function buildPaymentPlansPdf({
     : `Payment plans · ${rows.length} plan${rows.length === 1 ? '' : 's'} · ${today(false)}`;
 
   const html = `
-  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal}">
+  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:'Alkhoyool Arabic',Arial,sans-serif;color:${BRAND.charcoal}">
     ${headerHtml(project, isAr, subtitle)}
     <div style="padding:24px 32px">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">
@@ -641,14 +656,14 @@ function slug(s: string | null | undefined, fallback: string): string {
 }
 
 export function unitsPdfFilename(project: ProjectView): string {
-  return `wassel-units-${slug(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
+  return `alkhoyool-units-${slug(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
 }
 
 export function unitSheetsPdfFilename(count: number): string {
-  return `wassel-units-${count}-${new Date().toISOString().slice(0, 10)}.pdf`;
+  return `alkhoyool-units-${count}-${new Date().toISOString().slice(0, 10)}.pdf`;
 }
 
 export function unitPdfFilename(project: ProjectView, unit: UnitView): string {
   const proj = slug(project.projectId ?? project.name, project.id.slice(0, 8));
-  return `wassel-unit-${proj}-${slug(unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
+  return `alkhoyool-unit-${proj}-${slug(unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
 }

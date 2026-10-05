@@ -296,6 +296,7 @@ export function resolveProjectView(
   const projectIdField = fieldByCandidates(ap, ['project_id']);
   const confidenceField = fieldByCandidates(ap, ['data_confidence_score']);
   const marketers = lookupNamesLocalized(store, marketerField, marketerField ? data[marketerField.name] : null, opts);
+  const inventory = data.inventory_counts && typeof data.inventory_counts === 'object' && !Array.isArray(data.inventory_counts) ? data.inventory_counts as Record<string, unknown> : null;
 
   return {
     id: record.id,
@@ -315,12 +316,12 @@ export function resolveProjectView(
     construction: optionFor(constructionField, constructionField ? data[constructionField.name] : null),
     projectType: optionFor(typeField, typeField ? data[typeField.name] : null),
     unitTypes: optionsFor(unitTypesField, unitTypesField ? data[unitTypesField.name] : null),
-    unitCount: asFiniteNumber(rollupByKind(ap, data, 'units_count')),
-    availableUnits: asFiniteNumber(rollupByKind(ap, data, 'units_available_count')),
-    soldUnits: asFiniteNumber(rollupByKind(ap, data, 'units_sold_count')),
-    reservedUnits: asFiniteNumber(rollupByKind(ap, data, 'units_reserved_count')),
-    priceRange: asRange(rollupByKind(ap, data, 'price_range')),
-    areaRange: asRange(rollupByKind(ap, data, 'area_range')),
+    unitCount: asFiniteNumber(inventory ? inventory.total : rollupByKind(ap, data, 'units_count')),
+    availableUnits: asFiniteNumber(inventory ? inventory.open : rollupByKind(ap, data, 'units_available_count')),
+    soldUnits: asFiniteNumber(inventory ? inventory.sold : rollupByKind(ap, data, 'units_sold_count')),
+    reservedUnits: asFiniteNumber(inventory ? inventory.reserved : rollupByKind(ap, data, 'units_reserved_count')),
+    priceRange: asRange(inventory ? inventory.price_range : rollupByKind(ap, data, 'price_range')),
+    areaRange: asRange(inventory ? inventory.area_range : rollupByKind(ap, data, 'area_range')),
     delivery: resolveProjectDelivery(data),
     imageRef: asString(data.main_image) ?? asString(data.image_url),
     brochureDeveloper: asString(data.broucher_developer),

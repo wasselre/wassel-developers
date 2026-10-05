@@ -16,9 +16,14 @@ import SendUnitsPdfModal from '@/pages/Chats/components/SendUnitsPdfModal';
 import UnitDrawer from './UnitDrawer';
 import UnitCompareModal from './UnitCompareModal';
 import UnitFilterPrefsPrompt from './UnitFilterPrefsPrompt';
+import { useApplyViewScope } from '@/hooks/usePermission';
+import { buildInventoryTablePdf } from '@/lib/inventory/inventoryPdf';
+import { linkedId, STATUS_OPTIONS } from '@/lib/inventory/commercial';
 
 interface UnitsInventoryProps {
-  projectId: string;
+  projectId?: string;
+  initialStatus?: string;
+  initialUnitId?: string;
   projectName?: string | null;
   isAr: boolean;
   /**
@@ -53,26 +58,30 @@ const stripSeparators = (s: string) => s.replace(/[\s\-_/.]/g, '');
 
 const SAR = (n: number | null, isAr: boolean) => (n === null ? (isAr ? 'غير متوفر' : 'N/A') : `${n.toLocaleString(isAr ? 'ar-SA' : 'en-US')} ${isAr ? 'ر.س' : 'SAR'}`);
 
-export default function UnitsInventory({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange }: UnitsInventoryProps) {
+export default function UnitsInventory({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId }: UnitsInventoryProps) {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const addToast = useAppStore((s) => s.addToast);
 
   const unitsModel = modelByName(models, 'units');
-  const statusField = fieldByCandidates(unitsModel, ['unit_status']);
+  const scopedUnits = useApplyViewScope(unitsModel, unitsModel ? records[unitsModel.id] ?? [] : []);
+  const projectViews = useMemo(() => {
+    const pm = modelByName(models, 'all_projects');
+    return new Map((pm ? records[pm.id] ?? [] : []).map(r => [r.id, resolveProjectView({ models, records }, r, { isAr, translate: getEntityFieldText })]));
+  }, [models, records, isAr]);
   const typeField = fieldByCandidates(unitsModel, ['unit_type']);
   const floorField = fieldByCandidates(unitsModel, ['floor']);
 
   const translationVersion = useRecordTranslationVersion();
   const allUnits: UnitView[] = useMemo(
-    () => unitsForProject({ models, records }, projectId).map((r) => resolveUnitView({ models, records }, r, { isAr, translate: getEntityFieldText })),
+    () => scopedUnits.filter(r => !projectId || linkedId(r.data.project_id) === projectId).map((r) => resolveUnitView({ models, records }, r, { isAr, translate: getEntityFieldText })),
     // translationVersion: re-resolve unit model/notes/developer once translations hydrate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [models, records, projectId, isAr, translationVersion],
+    [models, records, scopedUnits, projectId, isAr, translationVersion],
   );
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(initialStatus);
   const [type, setType] = useState('');
   const [floor, setFloor] = useState('');
   const [bedMin, setBedMin] = useState('');
@@ -93,7 +102,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   // keep showing the pre-edit status. Re-deriving from `allUnits` (unfiltered,
   // so a status change that no longer matches the active filter doesn't yank
   // the drawer shut) keeps the drawer live.
-  const [drawerUnitId, setDrawerUnitId] = useState<string | null>(null);
+  const [drawerUnitId, setDrawerUnitId] = useState<string | null>(initialUnitId ?? null);
   const [compareOpen, setCompareOpen] = useState(false);
   // "Save to client options" (only when a client is in context). Which unit is
   // mid-save, and this client's already-saved unit options → status, so a saved
@@ -189,7 +198,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
         const { hay, compact } = searchHaystack(u);
         if (!searchTokens.every((t) => hay.includes(t) || compact.includes(stripSeparators(t)))) return false;
       }
-      if (status && u.status?.value !== status) return false;
+      if (status === 'open' ? !['available', 'under_offer'].includes(u.status?.value ?? '') : status && u.status?.value !== status) return false;
       if (type && u.type?.value !== type) return false;
       if (floor && u.floor?.value !== floor) return false;
       if (bMin !== null && (u.bedrooms ?? Infinity) < bMin) return false;
@@ -295,7 +304,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
     (wantAr: boolean): UnitView[] => {
       if (wantAr === isAr) return filtered;
       const byId = new Map(
-        unitsForProject({ models, records }, projectId).map((r) => [
+        (projectId ? unitsForProject({ models, records }, projectId) : scopedUnits).map((r) => [
           r.id,
           resolveUnitView({ models, records }, r, { isAr: wantAr, translate: getEntityFieldText }),
         ]),
@@ -309,11 +318,11 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   const [downloading, setDownloading] = useState(false);
 
   const downloadTable = async () => {
-    if (!projectView || downloading) return;
+    if (downloading) return;
     setDownloading(true);
     try {
-      const blob = await buildUnitsTablePdf({ project: projectView, units: filtered, isAr });
-      downloadPdf(blob, unitsPdfFilename(projectView));
+      const blob = await buildInventoryTablePdf(filtered, projectViews, isAr);
+      downloadPdf(blob, 'alkhoyool-inventory.pdf');
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -349,7 +358,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAr ? 'بحث بكود الوحدة أو رمز المطور أو النوع…' : 'Search unit code, developer code, or type…'}
+            placeholder={isAr ? 'بحث برقم الوحدة أو المبنى أو النوع…' : 'Search unit number, building or type…'}
             className="form-input w-full py-1! ps-8 pe-7 text-xs"
           />
           {search && (
@@ -366,9 +375,10 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
 
         <select className={selectCls(!!status)} value={status} onChange={(e) => setStatus(e.target.value)} title={isAr ? 'الحالة' : 'Status'}>
           <option value="">{isAr ? 'كل الحالات' : 'All statuses'}</option>
-          {(statusField?.options ?? [])
+          <option value="open">{isAr ? 'متاحة للبيع' : 'Open for sale'}</option>
+          {STATUS_OPTIONS
             .filter((o) => optionCounts.status.has(o.value) || o.value === status)
-            .map((o) => <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.status.get(o.value) ?? 0})</option>)}
+            .map((o) => <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.status.get(o.value) ?? 0})</option>)}
         </select>
         <select className={selectCls(!!type)} value={type} onChange={(e) => setType(e.target.value)} title={isAr ? 'النوع' : 'Type'}>
           <option value="">{isAr ? 'كل الأنواع' : 'All types'}</option>
@@ -401,7 +411,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
 
         {/* Units table PDF — send to the client (in a chat) or download. The PDF
             reflects the CURRENT filter (`filtered`). */}
-        {projectView && filtered.length > 0 && (
+        {filtered.length > 0 && (!chatPdf || projectView) && (
           <div className="ms-auto">
             {chatPdf ? (
               <Button variant="secondary" className="text-xs py-1!" onClick={() => setPdfOpen(true)}>
@@ -516,15 +526,13 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
             <thead>
               <tr className="text-charcoal/40 text-xs border-b border-sand/50">
                 <th className="p-2 w-8"></th>
-                <th className="p-2 text-start">{isAr ? 'الكود' : 'Code'}</th>
-                <th className="p-2 text-start">{isAr ? 'رمز المطور' : 'Dev. code'}</th>
+                <th className="p-2 text-start">{isAr ? 'المشروع' : 'Project'}</th>
+                <th className="p-2 text-start">{isAr ? 'المبنى' : 'Building'}</th>
+                <th className="p-2 text-start">{isAr ? 'رقم الوحدة' : 'Unit number'}</th>
                 <th className="p-2 text-start">{isAr ? 'النوع' : 'Type'}</th>
                 <th className="p-2 text-end">{isAr ? 'المساحة' : 'Area'}</th>
-                <th className="p-2 text-center">{isAr ? 'غرف' : 'Beds'}</th>
-                <th className="p-2 text-center">{isAr ? 'حمامات' : 'Baths'}</th>
                 <th className="p-2 text-start">{isAr ? 'الطابق' : 'Floor'}</th>
-                <th className="p-2 text-end">{isAr ? 'السعر' : 'Price'}</th>
-                <th className="p-2 text-end">{isAr ? 'سعر المتر' : 'Price/m²'}</th>
+                <th className="p-2 text-end">{isAr ? 'سعر القائمة' : 'List price'}</th>
                 <th className="p-2 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                 {clientId && <th className="p-2 text-center">{isAr ? 'خيارات العميل' : 'Client options'}</th>}
               </tr>
@@ -535,15 +543,13 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
                   <td className="p-2" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} className="rounded-sm border-sand text-copper focus:ring-copper/30" />
                   </td>
-                  <td className="p-2 font-medium text-charcoal">{u.code ?? `#${u.id.slice(0, 6)}`}</td>
-                  <td className="p-2 text-charcoal/60">{u.developerCode ?? '—'}</td>
+                  <td className="p-2 font-medium text-charcoal">{projectViews.get(u.projectId ?? '')?.name ?? '—'}</td>
+                  <td className="p-2 text-charcoal/60">{u.building ?? '—'}</td>
+                  <td className="p-2 font-medium text-charcoal">{u.unitNumber ?? u.code ?? '—'}</td>
                   <td className="p-2 text-charcoal/70">{u.type ? (isAr ? u.type.label_ar : u.type.label_en) : '—'}</td>
                   <td className="p-2 text-end text-charcoal/70">{u.area !== null ? `${u.area} m²` : '—'}</td>
-                  <td className="p-2 text-center text-charcoal/70">{u.bedrooms ?? '—'}</td>
-                  <td className="p-2 text-center text-charcoal/70">{u.bathrooms ?? '—'}</td>
                   <td className="p-2 text-charcoal/70">{u.floor ? (isAr ? u.floor.label_ar : u.floor.label_en) : '—'}</td>
                   <td className="p-2 text-end font-medium text-charcoal">{SAR(u.totalPrice, isAr)}</td>
-                  <td className="p-2 text-end text-charcoal/70">{u.pricePerM2 !== null ? u.pricePerM2.toLocaleString() : '—'}</td>
                   <td className="p-2">{u.status && <Badge label={isAr ? u.status.label_ar : u.status.label_en} color={u.status.color ?? undefined} />}</td>
                   {clientId && (
                     <td className="p-2 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -589,9 +595,9 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
 
       <UnitDrawer
         unit={drawerUnit}
-        projectName={projectName}
+        projectName={drawerUnit ? projectViews.get(drawerUnit.projectId ?? '')?.name : projectName}
         isAr={isAr}
-        project={projectView}
+        project={drawerUnit ? projectViews.get(drawerUnit.projectId ?? '') ?? projectView : projectView}
         chatPdf={chatPdf}
         onSaveToClient={clientId && drawerUnit ? () => void handleSaveUnit(drawerUnit) : undefined}
         saveOptionState={
@@ -623,7 +629,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
           filenameFor={() => unitsPdfFilename(projectView)}
           captionFor={(a) => (a ? `قائمة وحدات ${projectViewByLang(true)?.name ?? ''}`.trim() : `${projectViewByLang(false)?.name ?? 'Project'} — units list`)}
           buildFor={(a) => buildUnitsTablePdf({ project: projectViewByLang(a) ?? projectView, units: unitsByLang(a), isAr: a })}
-          trackedLink={{ projectId }}
+          trackedLink={projectId ? { projectId } : null}
           unitFilter={sendFilter}
         />
       )}

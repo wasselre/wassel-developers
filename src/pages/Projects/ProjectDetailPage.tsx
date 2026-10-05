@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import TrackedInterestList from '@/components/interest/TrackedInterestList';
-import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { Navigate, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import {
   Building2, MapPin, Pencil, Search, ExternalLink, FileText,
   ArrowRight, ChevronLeft, ChevronRight,
@@ -142,6 +142,7 @@ export default function ProjectDetailPage(
   const prevId = currentIndex > 0 ? orderedIds[currentIndex - 1] ?? null : null;
   const nextId = currentIndex >= 0 && currentIndex < orderedIds.length - 1 ? orderedIds[currentIndex + 1] ?? null : null;
 
+  if (!embedded && view && searchParams.get('generic') !== '1') return <Navigate replace to={`/projects-inventory/projects?detail=${view.id}`} />;
   if (searchParams.get('generic') === '1') return <RecordFormPage />;
   if (!apModel || (isPortfolio && !ourModel)) return <div className="p-8 text-charcoal/50">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;
   // Portfolio mode: the our_projects record must exist (its master may be unlinked).

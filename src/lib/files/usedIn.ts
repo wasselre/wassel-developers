@@ -4,8 +4,7 @@
  * Shipped dark in Phase 1 behind VITE_FEATURE_FILE_LINKS; **that flag was
  * retired by Phase 3 · B5**, which promotes the panel to a primary surface of
  * the Business Files Library. The projection it reads is still an
- * observability layer — it grants nothing, adds no write path, and every row it
- * returns has already passed both the file gate and the record gate server-side.
+ * observability layer — it grants nothing, adds no write path, and each link and its record title are read under the caller's own RLS permissions.
  *
  * The flag existed because the projection was a SNAPSHOT that could drift.
  * Phase 2 removed that reason: the four source triggers converge the graph
@@ -32,31 +31,38 @@ export interface UsedInResult {
   hiddenCount: number;
 }
 
-async function authHeader(): Promise<Record<string, string>> {
-  if (!supabase) return {};
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-/**
- * Records this file is linked to, filtered to what the caller may see.
- *
- * Throws on transport failure so the caller can render a real error — the panel
- * must not fail to a blank box (repo rule: fail loudly).
- */
+/** Read links and record titles under the same caller, filtering out any
+ * target absent from the invoker view. No hidden-use count is disclosed. */
 export async function fetchUsedIn(fileId: string): Promise<UsedInResult> {
-  const res = await fetch('/api/files/used-in', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ fileId }),
-  });
-  const body = (await res.json().catch(() => ({}))) as Partial<UsedInResult> & { error?: string };
-  if (!res.ok) {
-    console.error('[files] used-in lookup failed', res.status, body.error);
-    throw new Error(body.error ?? `HTTP ${res.status}`);
-  }
-  return { links: body.links ?? [], hiddenCount: body.hiddenCount ?? 0 };
+  if (!supabase) throw new Error('Supabase is not configured');
+  const linked = await supabase.from('file_links').select('id,role,model_id,record_id').eq('file_id', fileId).limit(300);
+  if (linked.error) throw linked.error;
+  const links = (linked.data ?? []) as Array<{ id: string; role: string; model_id: string; record_id: string }>;
+  if (!links.length) return { links: [], hiddenCount: 0 };
+  const [recordResult, modelResult] = await Promise.all([
+    supabase.from('unified_records').select('id,model_id,data').in('id', [...new Set(links.map((link) => link.record_id))]),
+    supabase.from('models').select('id,name,label_ar,label_en').in('id', [...new Set(links.map((link) => link.model_id))]),
+  ]);
+  if (recordResult.error) throw recordResult.error;
+  if (modelResult.error) throw modelResult.error;
+  const records = new Map((recordResult.data ?? []).map((r) => [recordKey({ model_id: r.model_id, record_id: r.id }), r]));
+  const models = new Map((modelResult.data ?? []).map((m) => [m.id, m]));
+  const titleOf = (data: Record<string, unknown>): string | null => {
+    for (const slug of ['project_name','name','title','client_name','full_name','unit_number','unit_code','developer_name','label']) {
+      const value = data[slug];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (typeof value === 'number') return String(value);
+    }
+    return null;
+  };
+  return { links: links.flatMap((link): UsedInLink[] => {
+    const record = records.get(recordKey(link));
+    if (!record) return [];
+    const model = models.get(link.model_id);
+    return [{ link_id: link.id, role: link.role, record_id: link.record_id, model_id: link.model_id,
+      model_name: model?.name ?? null, model_label_ar: model?.label_ar ?? null,
+      model_label_en: model?.label_en ?? null, title: titleOf(record.data ?? {}) }];
+  }), hiddenCount: 0 };
 }
 
 /** Identity of a target record. Record ids are only unique PER MODEL, so the

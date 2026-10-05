@@ -10,10 +10,11 @@
  * Reads (list / sign / share / permissions): the SPA queries Supabase tables
  * directly under the user's JWT. The corresponding RLS policies + the
  * `wassell_can_access_file` / `wassell_can_access_folder` RPCs do the gating.
- * Signed-URL minting and the public /share/:token endpoints live in api/.
+ * Private signed URLs use the caller's own storage permissions. Public sharing remains disabled.
  */
 
 import { supabase } from '@/lib/supabase';
+import { privateFileUrl } from '@/lib/files/privateUrls';
 import { useAppStore } from '@/stores/appStore';
 import { probeMediaMetadata } from '@/lib/files/mediaProbe';
 import type {
@@ -881,85 +882,30 @@ export async function deleteFile(fileId: string): Promise<void> {
   }
 }
 
-export async function signViewUrl(
-  fileId: string,
-): Promise<{ url: string; original_name: string; mime_type: string }> {
-  const res = await fetch('/api/files/sign-view-url', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ fileId }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    url?: string;
-    original_name?: string;
-    mime_type?: string;
-    error?: string;
-  };
-  if (!res.ok || !body.url) {
-    throw surfaceError('sign view url', new Error(body.error ?? `HTTP ${res.status}`));
-  }
-  return {
-    url: body.url,
-    original_name: body.original_name ?? '',
-    mime_type: body.mime_type ?? '',
-  };
+export async function signViewUrl(fileId: string): Promise<{ url: string; original_name: string; mime_type: string }> {
+  if (!supabase) throw new Error('Supabase is not configured');
+  return privateFileUrl(supabase, fileId);
 }
 
-/**
- * Batch-sign view URLs for many files in ONE request. Returns a map of
- * fileId → signed URL; ids the caller can't view (or that fail to sign) are
- * simply absent from the map. Used by the Files grid to load every image
- * thumbnail without firing one request per tile. See api/files/sign-view-urls.
- */
+/** Each signed URL is authorized by metadata and private-storage RLS. Denied
+ * files are omitted; failures never fall back to an elevated server client. */
 export async function signViewUrls(fileIds: string[]): Promise<Record<string, string>> {
-  if (fileIds.length === 0) return {};
-  const res = await fetch('/api/files/sign-view-urls', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ fileIds }),
-  });
-  const body = (await res.json().catch(() => ({}))) as { urls?: Record<string, string>; error?: string };
-  if (!res.ok) {
-    throw surfaceError('sign view urls', new Error(body.error ?? `HTTP ${res.status}`));
-  }
-  return body.urls ?? {};
+  const results = await Promise.allSettled(fileIds.map(async (id) => [id, (await signViewUrl(id)).url] as const));
+  return Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []));
 }
 
-/**
- * Like signViewUrls, but returns a SMALL transformed thumbnail per file plus the
- * full-size URL as a fallback. Use for tiled thumbnail grids where downloading
- * full-resolution originals is the bottleneck; render `thumb`, and on an image
- * error swap to `full` (covers projects without Storage image transformation).
- */
-export async function signThumbUrls(
-  fileIds: string[],
-): Promise<{ thumb: Record<string, string>; full: Record<string, string> }> {
-  if (fileIds.length === 0) return { thumb: {}, full: {} };
-  const res = await fetch('/api/files/sign-view-urls', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ fileIds, thumb: true }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    urls?: Record<string, string>; full?: Record<string, string>; error?: string;
-  };
-  if (!res.ok) {
-    throw surfaceError('sign thumb urls', new Error(body.error ?? `HTTP ${res.status}`));
-  }
-  return { thumb: body.urls ?? {}, full: body.full ?? {} };
+/** Original images provide the fallback without enabling storage transforms. */
+export async function signThumbUrls(fileIds: string[]): Promise<{ thumb: Record<string, string>; full: Record<string, string> }> {
+  const urls = await signViewUrls(fileIds);
+  return { thumb: urls, full: urls };
 }
 
 export async function signDownloadUrl(fileId: string): Promise<{ url: string }> {
-  const res = await fetch('/api/files/sign-download-url', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ fileId }),
-  });
-  const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-  if (!res.ok || !body.url) {
-    throw surfaceError('sign download url', new Error(body.error ?? `HTTP ${res.status}`));
-  }
-  return { url: body.url };
+  if (!supabase) throw new Error('Supabase is not configured');
+  const result = await privateFileUrl(supabase, fileId, true);
+  logFileActivity({ event_type: 'download', summary_ar: `تنزيل ملف: ${result.original_name}`,
+    summary_en: `Downloaded file: ${result.original_name}`, details: { file_id: fileId } });
+  return { url: result.url };
 }
 
 // ─── Office document preview ────────────────────────────────────────────

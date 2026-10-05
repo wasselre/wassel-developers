@@ -1,3 +1,4 @@
+import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 // Shared follow-up "work" logic for the Sales Rep workspace (My Clients +
 // My Tasks). Pure + in-memory over the store, so it's fast and unit-testable.
 //
@@ -33,9 +34,7 @@ export function isDoneFollowup(status: string | null | undefined): boolean {
 }
 
 function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+  return Date.parse(riyadhDay(ms) + 'T00:00:00+03:00');
 }
 
 function parseMs(iso: string | null | undefined): number | null {
@@ -312,7 +311,7 @@ export function buildWaitingTasks(
 
 /** Scope a task list to a sales rep (sales_rep === userId). */
 export function tasksForRep(tasks: FollowupTask[], userId: string | null): FollowupTask[] {
-  if (!userId) return tasks;
+  if (!userId) return [];
   return tasks.filter((t) => t.salesRep === userId);
 }
 

@@ -1,3 +1,4 @@
+import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
@@ -73,6 +74,12 @@ interface NewLinkedNotice {
 }
 
 export default function RecordFormPage() {
+  const { modelName, recordId } = useParams();
+  if (modelName === 'clients' && (!recordId || recordId === 'new')) return <ManualClientPage/>;
+  return <GenericRecordFormPage/>;
+}
+
+function GenericRecordFormPage() {
   const { modelName, recordId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();

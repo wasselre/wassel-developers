@@ -233,14 +233,14 @@ export async function ingestMaqsamCall(
     };
     // Last-writer-wins like the Hatif webhook (see its Audit C3 note) — every
     // ingest carries the provider's latest authoritative state of the call.
-    const { error } = await supa.rpc('record_save', {
-      p_model_id: modelId,
+    const { error } = await supa.rpc('alk_sales_ingest_call', {
       p_id: id,
       p_data: data,
     });
     if (error) throw new Error(error.message);
   } catch (err) {
     console.error('[maqsam-ingest] phone_calls record upsert failed:', err);
+    throw err; // Retry the atomic sales mirror instead of losing callback work.
   }
 
   return { id, maqsamId };

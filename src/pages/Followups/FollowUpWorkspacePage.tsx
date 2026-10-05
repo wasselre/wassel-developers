@@ -5,7 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useCanEditRecord, useCanViewRecord } from '@/hooks/usePermission';
 import { useRecordDraft } from '@/hooks/useRecordDraft';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
-import { applyOverridesToConfig, getFollowUpTypeConfig } from '@/lib/salesProcess';
+import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { completeFollowUp } from './lib/completeFollowup';
 import { cancelSuggestionsForFollowup } from '@/lib/callSuggestions/client';
 import type { AppRecord } from '@/types';
@@ -14,39 +14,38 @@ import { useQualificationDraft } from './hooks/useQualificationDraft';
 import MissionHeader from './components/MissionHeader';
 import PrimaryAction from './components/PrimaryAction';
 import ScriptModal from './components/ScriptModal';
-import OptionsBrief from './components/OptionsBrief';
-import InventoryMeter from './components/InventoryMeter';
 import MissionStepper from './components/MissionStepper';
 import { missionStages, type MissionStage } from './lib/missionStages';
 import PreferenceSummary from './components/PreferenceSummary';
-import { useOwnInventoryCount } from './hooks/useOwnInventoryCount';
 import * as qualificationSession from '@/lib/salesProcess/qualificationSession';
 import ClientContextCard from './components/ClientContextCard';
 import QuickVisitModal from './components/QuickVisitModal';
 import QuickAppointmentModal from './components/QuickAppointmentModal';
 import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
-import SalesAssistantSidePanel from './components/SalesAssistantSidePanel';
 import ClientPrefsFab from './components/ClientPrefsFab';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
 import StartChatModal from '@/pages/Chats/components/StartChatModal';
 import ChatThreadModal from '@/pages/Chats/components/ChatThreadModal';
 import { resolveClientSlugs, recordToPickedClient } from '@/pages/Chats/components/ClientPicker';
+import { salesRpc } from '@/lib/alkhoyoolSales/client';
+import { supabase } from '@/lib/supabase';
+import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
+import '@/pages/Sales/sales.css';
 import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
 
 /**
  * The guided Follow-up Workspace — replaces the generic form for `followups`.
  * The rep sees the mission + only-relevant context, acts (call/WhatsApp), records
  * an outcome, and saves. The save writes the follow-up (call_result +
- * actual_datetime + followup_status='completed' + snapshots); the EXISTING
- * workflow engine then moves the client and creates the next task. The generic
+ * actual_datetime + followup_status='completed' + snapshots); the checked Alkhoyool database engine then moves the client and creates the next task. The generic
  * form remains reachable via "Advanced Fields" (?generic=1).
  */
 export default function FollowUpWorkspacePage() {
   const { recordId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { models, records, language, saveRecord, addToast, currentUserId, salesProcessOverrides } = useAppStore();
+  const { models, records, language, saveRecord, addToast, currentUserId } = useAppStore();
   const isAr = language === 'ar';
 
   const model = models.find((m) => m.name === 'followups');
@@ -91,7 +90,7 @@ export default function FollowUpWorkspacePage() {
   }
 
   const ctx = useMemo(() => resolveFollowupContext(draft, models, records), [draft, models, records]);
-  const salesConfig = useMemo(() => applyOverridesToConfig(salesProcessOverrides), [salesProcessOverrides]);
+  const salesConfig = undefined;
   const typeConfig = getFollowUpTypeConfig(ctx.typeKey, salesConfig);
   const clientsModel = models.find((m) => m.name === 'clients');
   const clientRec = clientsModel && ctx.clientId
@@ -141,14 +140,12 @@ export default function FollowUpWorkspacePage() {
   // AI auto-apply lands here in Phase 4; today only the rep edits it.
   const qual = useQualificationDraft({ clientId: ctx.clientId, followupId: record?.id ?? null });
   const prefDraft = qual.draft;
-  const setPrefField = qual.setPrefField;
+  const setPrefField: typeof qual.setPrefField = (...args) => { if (canEdit && record?.data.followup_status !== 'completed') qual.setPrefField(...args); };
   // ONE saver for the page: the inline panel (Qualify step) and the floating
   // preferences pop-up (every step) edit this same draft.
-  const prefSave = usePreferencesAutosave(ctx.clientId, prefDraft);
+  const prefSave = usePreferencesAutosave(ctx.clientId, prefDraft, canEdit && !!clientRec);
 
-  // Live count of OUR projects that fit the current (draft) preferences — reacts as
-  // the rep qualifies. Deterministic (Project Finder mode:'count'); see the hook.
-  const inventory = useOwnInventoryCount({ clientId: ctx.clientId, prefDraft });
+
 
   // Which stage of the guided mission the rep is on. The page is keyed by recordId
   // (App.tsx), so this resets when the rep opens a different follow-up.
@@ -166,7 +163,7 @@ export default function FollowUpWorkspacePage() {
   if (!record) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'المتابعة غير موجودة' : 'Follow-up not found'}</div>;
   if (!canView) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'لا تملك صلاحية عرض هذا السجل' : 'You do not have permission to view this record'}</div>;
 
-  const readOnly = !canEdit;
+  const readOnly = !canEdit || ['completed', 'cancelled', 'skipped'].includes(String(record.data.followup_status));
 
   const goAdvanced = () => navigate(`/model/followups/${record.id}?generic=1`);
 
@@ -180,7 +177,9 @@ export default function FollowUpWorkspacePage() {
   const goPrevStage = () => { if (stageIdx > 0) setStage(stages[stageIdx - 1]!); };
 
   const handleComplete = async (outcomeKey: string) => {
+    if (saving) return;
     setSaving(true);
+    if (!(await prefSave.flush())) { setSaving(false); return; }
     // The stamping, validation, save and reverse evidence link all live in
     // completeFollowUp() — shared with the chat modals and the AI call-result
     // confirmation popup, so every surface writes `call_result` identically and
@@ -230,63 +229,22 @@ export default function FollowUpWorkspacePage() {
     // Return the rep to where they came from (e.g. the Sales Tasks queue, with
     // its view/filters preserved) if the entry point passed a ?returnTo=; else
     // the generic follow-ups list.
-    navigate(new URLSearchParams(location.search).get('returnTo') ?? '/model/followups');
+    navigate(new URLSearchParams(location.search).get('returnTo') ?? '/sales-workspace/work-queue');
   };
 
-  // FOLLOWUP_3: sending a WhatsApp is an ACTION, not a completion. Stamp the
-  // follow-up into the waiting-for-response state (NOT 'completed') and bake the
-  // escalation deadline into scheduled_datetime — attempt 1 → +24h; attempt ≥2 →
-  // day 5 from the first message. The on_due "WhatsApp No-Response Escalation"
-  // workflow fires at that deadline IF still waiting; recording a response
-  // clears whatsapp_state first, so the escalation skips. Workflows do the
-  // transitions; this only records the action's data on THIS record.
+  // Explicit human attestation, checked by the same engine as actual send events.
   const handleWhatsAppSent = async (chatId: string | null = null) => {
-    if (ctx.typeKey !== 'whatsapp_follow_up' || readOnly) return;
-    const now = new Date();
-    const attempt = typeof draft.whatsapp_attempt_number === 'number' && draft.whatsapp_attempt_number > 0
-      ? draft.whatsapp_attempt_number : 1;
-    const firstSent = typeof draft.first_whatsapp_sent_at === 'string' && draft.first_whatsapp_sent_at
-      ? draft.first_whatsapp_sent_at : now.toISOString();
-    const day5 = new Date(new Date(firstSent).getTime() + 5 * 24 * 3600 * 1000);
-    const deadline = attempt >= 2
-      ? (day5.getTime() > now.getTime() + 60_000 ? day5 : new Date(now.getTime() + 60_000))
-      : new Date(now.getTime() + 24 * 3600 * 1000);
-    const patch: Record<string, unknown> = {
-      whatsapp_state: 'message_sent_waiting_response',
-      sent_at: now.toISOString(),
-      first_whatsapp_sent_at: firstSent,
-      whatsapp_attempt_number: attempt,
-      completed_by_chat_id: chatId ?? (draft.completed_by_chat_id as string | null) ?? null,
-      sent_by_user: currentUserId ?? draft.sent_by_user ?? null,
-      followup_status: 'in_progress',
-      scheduled_datetime: deadline.toISOString(),
-      // Reset the on_due claim stamp: we just moved the deadline forward, so the
-      // sweep must be allowed to fire at the NEW time. Without this, a task that
-      // already came due once (fired_at set) before the rep sent would never be
-      // re-claimed (the sweep filters fired_at IS NULL) and its escalation would
-      // silently never run. (Bug fix.)
-      fired_at: null,
-      // Self-reference so the on_due "WhatsApp No-Response Escalation" workflow
-      // can close THIS exact waiting record (it filters update_record by id =
-      // trigger.source_followup_id; the sweeper can't otherwise self-target).
-      source_followup_id: record.id,
-    };
-    patchDraft(patch);
+    if (ctx.typeKey !== 'whatsapp_follow_up' || readOnly || saving) return;
     setSaving(true);
-    const toSave: AppRecord = { ...record, data: { ...draft, ...patch }, updated_at: now.toISOString() };
-    const res = await saveRecord(toSave, { expectedVersion: versionRef.current?.version ?? null });
-    setSaving(false);
-    if (res.status === 'conflict') {
-      conflictedRef.current = true; // adopt the re-fetched version on the next render so a retry succeeds
-      addToast(isAr ? 'تم تعديل هذا السجل من مستخدم آخر — حدّث الصفحة.' : 'This record was just edited by someone else — reload.', 'error');
-      return;
-    }
-    // Our own write bumped the version; track it so the later "record response"
-    // save (handleComplete) uses the fresh version instead of self-conflicting.
-    if (res.status !== 'queued' && versionRef.current) {
-      versionRef.current = { id: versionRef.current.id, version: (versionRef.current.version ?? 0) + 1 };
-    }
-    addToast(isAr ? 'تم إرسال الرسالة — بانتظار رد العميل' : 'Message sent — awaiting the customer reply', 'success');
+    try {
+      await salesRpc('alk_sales_mark_waiting', { p_task: record.id, p_chat: chatId });
+      const { data: fresh, error } = await supabase!.from('records').select('*').eq('id', record.id).single();
+      if (error) throw new Error(error.message);
+      patchDraft(fresh.data as Record<string, unknown>);
+      useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh as AppRecord : r) } }));
+      addToast(isAr ? 'بانتظار رد العميل.' : 'Waiting for the customer.', 'success');
+    } catch (e) { addToast(e instanceof Error ? e.message : String(e), 'error'); }
+    finally { setSaving(false); }
   };
 
   // "Waiting for reply" without opening the composer — for when the rep already
@@ -313,13 +271,14 @@ export default function FollowUpWorkspacePage() {
         readOnly={readOnly}
       />
 
+      {clientRec && <div className="alk-sales"><MainProjectInterest client={clientRec} canEdit={canEdit && !readOnly}/><details className="alk-panel"><summary>{isAr ? 'معلومات المشاريع والوحدات' : 'Project and unit information'}</summary><p className="alk-muted">{isAr ? 'متاح أثناء المكالمة؛ اختيار وحدة ليس شرطاً لتسجيل النتيجة.' : 'Available during the interaction. Selecting inventory is optional.'}</p><div className="alk-project-checks">{models.filter(m => ['our_projects','units'].includes(m.name)).map(m => <button type="button" className="alk-secondary" key={m.id} onClick={() => window.open(`/model/${m.name}`, '_blank', 'noopener,noreferrer')}>{isAr ? m.label_ar : m.label_en}</button>)}</div></details></div>}
       <MissionStepper stages={stages} current={stage} onJump={setStage} isAr={isAr} />
 
       {/* ── the current stage ─────────────────────────────────────────────── */}
       <div className="space-y-5">
         {stage === 'context' ? (
           <>
-            <OptionsBrief clientId={ctx.clientId} />
+
             <ClientContextCard
               clientId={ctx.clientId}
               client={ctx.client}
@@ -332,6 +291,7 @@ export default function FollowUpWorkspacePage() {
 
         {stage === 'call' || stage === 'whatsapp' ? (
           <>
+            {record.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
             <PrimaryAction
               channel={typeConfig?.primary_channel ?? 'call'}
               phones={ctx.phones}
@@ -356,28 +316,15 @@ export default function FollowUpWorkspacePage() {
           <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
             <div className="min-w-0 flex-1">
               <PreferenceSummary
+                readOnly={readOnly}
                 clientId={ctx.clientId}
                 onEditFull={() => setShowClientModal(true)}
                 draft={prefDraft}
                 onFieldChange={setPrefField}
                 meta={qual.meta}
-                onApplyRepText={qual.applyRepText}
+                onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
                 saveState={prefSave.saveState}
               />
-            </div>
-            {/* Left rail: the Suggested Projects launcher (full "Present" stage
-                returns later) with the live own-inventory count right beneath it. */}
-            <div className="w-full space-y-5 xl:w-[340px] xl:shrink-0">
-              <SalesAssistantSidePanel
-                isAr={isAr}
-                clientsModel={clientsModel ?? null}
-                clientRec={clientRec}
-                prefDraft={prefDraft}
-                followupDraft={draft}
-                followupId={record.id}
-                projectName={(ctx.project?.project_name as string | undefined) ?? null}
-              />
-              <InventoryMeter state={inventory} />
             </div>
           </div>
         ) : null}
@@ -442,12 +389,13 @@ export default function FollowUpWorkspacePage() {
 
       {/* Client preferences — a floating circle on every step of the task. */}
       <ClientPrefsFab
+        readOnly={readOnly}
         isAr={isAr}
         clientId={ctx.clientId}
         draft={prefDraft}
         meta={qual.meta}
         onFieldChange={setPrefField}
-        onApplyRepText={qual.applyRepText}
+        onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
         saveState={prefSave.saveState}
         onEditFull={() => setShowClientModal(true)}
       />

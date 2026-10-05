@@ -133,6 +133,7 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
             </label>
             {canEdit ? (
               <DynamicField
+                hideMatchingConstraints
                 field={field}
                 value={draft[field.name]}
                 onChange={(v) => patchDraft({ [field.name]: v })}

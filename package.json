@@ -14,7 +14,9 @@
     "check:isolation": "node scripts/check-isolation.mjs",
     "predev": "node scripts/check-isolation.mjs --runtime",
     "prebuild": "node scripts/check-isolation.mjs",
-    "prepreview": "node scripts/check-isolation.mjs --runtime"
+    "prepreview": "node scripts/check-isolation.mjs --runtime",
+    "test:sales:db": "node scripts/test-sales-database.mjs",
+    "generate:sales": "node scripts/generate-sales-catalog.mjs && node scripts/generate-sales-migration.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.0",
@@ -64,6 +66,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
     "@tailwindcss/postcss": "4.3.3",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",

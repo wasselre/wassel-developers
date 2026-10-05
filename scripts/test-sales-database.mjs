@@ -1,0 +1,138 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync,readdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+await db.exec(`
+CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
+CREATE SCHEMA auth;CREATE SCHEMA alkhoyool_private;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
+CREATE TABLE public.profiles(id uuid PRIMARY KEY,is_admin boolean DEFAULT false);
+CREATE TABLE public.users(id uuid PRIMARY KEY,auth_uid uuid,is_active boolean DEFAULT true,profile_id uuid REFERENCES profiles);
+CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text UNIQUE);
+CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),model_id uuid NOT NULL REFERENCES models,data jsonb NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),created_by_user_id uuid,version int DEFAULT 1);
+ALTER TABLE records ENABLE ROW LEVEL SECURITY;ALTER TABLE models ENABLE ROW LEVEL SECURITY;ALTER TABLE users ENABLE ROW LEVEL SECURITY;ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA public,auth TO authenticated,service_role;GRANT SELECT ON records,models,users,profiles TO authenticated;
+CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS(SELECT 1 FROM users u JOIN profiles p ON p.id=u.profile_id WHERE u.auth_uid=auth.uid() AND u.is_active AND p.is_admin) $$;
+CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT CASE WHEN regexp_replace(p,'[^0-9]','','g') LIKE '0%' THEN '966'||substring(regexp_replace(p,'[^0-9]','','g') FROM 2) ELSE regexp_replace(p,'[^0-9]','','g') END $$;
+CREATE TABLE public.workflows(trigger_model_id uuid,is_active boolean);CREATE TABLE public.workflow_capture_models(model_id uuid,enabled boolean);
+CREATE FUNCTION public.test_version() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.version:=OLD.version+1;RETURN NEW;END $$;
+CREATE TRIGGER records_bump_version BEFORE UPDATE ON records FOR EACH ROW EXECUTE FUNCTION test_version();
+`);
+const migration=readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_sales_operating_model.sql'));
+await db.exec(readFileSync('supabase/migrations/'+migration,'utf8'));
+const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const agentA=uuid(1),agentB=uuid(2),agentC=uuid(3),manager=uuid(4),projectA=uuid(101),projectB=uuid(102);
+const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
+const scalar=async(sql,args=[])=>Object.values((await q(sql,args))[0])[0];
+const model=async(name)=>scalar('select id from models where name=$1',[name]);
+await db.exec(`INSERT INTO profiles VALUES('${uuid(10)}',true),('${uuid(11)}',false);
+INSERT INTO users VALUES('${agentA}','${agentA}',true,'${uuid(11)}'),('${agentB}','${agentB}',true,'${uuid(11)}'),('${agentC}','${agentC}',true,'${uuid(11)}'),('${manager}','${manager}',true,'${uuid(10)}');
+INSERT INTO models(name) VALUES('clients'),('followups'),('appointments'),('visits'),('offer_prices'),('reservations'),('financing'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects'),('units'),('unrelated');`);
+const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
+await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
+await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);
+INSERT INTO alk_sales_project_mappings VALUES('form','form-a','${projectA}'),('ad','ad-b','${projectB}');`);
+let passed=0;
+async function test(label,fn){try{await fn();console.log('PASS '+label);passed++;}catch(e){console.error('FAIL '+label);console.error(e.message,e.where??'');process.exit(1);}}
+const intake=async(key,source,data)=>scalar('select public.alk_sales_intake($1,$2,$3)',[key,source,JSON.stringify(data)]);
+const taskFor=async(cid)=> (await q("select r.* from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'client_id'=$1 order by r.created_at,r.id",[cid]));
+const complete=async(task,outcome,fields={})=>q("update records set data=data||$2::jsonb where id=$1",[task.id,JSON.stringify({...fields,call_result:outcome,actual_datetime:new Date().toISOString(),followup_status:'completed'})]);
+const data=async(id)=>scalar('select data from records where id=$1',[id]);
+await test('project-specific least-loaded assignment and stable tie',async()=>{const c=await intake('form:1','lead_form',{phone:'0500000001',form_id:'form-a'});assert.equal((await taskFor(c))[0].data.sales_rep,agentA);});
+await test('completed work still counts; completion creates inherited next action',async()=>{const c=await intake('form:2','lead_form',{phone:'0500000002',form_id:'form-a'});const t=(await taskFor(c))[0];assert.equal(t.data.sales_rep,agentB);await complete(t,'interested');assert.equal((await data(c)).client_status,'مهتم');assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open')[0].data.followup_type[0],'whatsapp_follow_up');assert.equal(await scalar('select count(*)::int from alk_sales_allocations where task_id=$1',[t.id]),1);});
+await test('owner continuity below capacity',async()=>{const c=await intake('form:3','lead_form',{phone:'0500000003',form_id:'form-a'});const owner=(await data(c)).client_owner;const next=await scalar('select alkhoyool_private.sales_task($1,$2,now()+interval \'30 day\',$3)',[c,'appointment_booking_call','continuity:3']);assert.equal((await data(next)).sales_rep,owner);});
+await test('full preferred agents overflow cross-project without ownership transfer',async()=>{await db.exec('update alk_sales_agents set daily_limit=1');const c=await intake('form:4','lead_form',{phone:'0500000004',form_id:'form-a'});assert.equal((await taskFor(c))[0].data.sales_rep,agentC);const owner=(await data(c)).client_owner;await scalar('select alkhoyool_private.sales_task($1,$2,now(),$3)',[c,'whatsapp_follow_up','cover:4']);assert.equal((await data(c)).client_owner,owner);});
+await test('everyone full allocates least loaded',async()=>{const counts=await q("select a.user_id,count(l.task_id)::int as count from alk_sales_agents a left join alk_sales_allocations l on l.agent_id=a.user_id and l.working_day=(now() at time zone 'Asia/Riyadh')::date group by a.user_id order by count,a.user_id");const c=await intake('full:5','campaign',{phone:'0500000005'});assert.equal((await taskFor(c))[0].data.sales_rep,counts[0].user_id);assert.equal((await taskFor(c))[0].data.routing_reason,'everyone_full');});
+await test('unavailable preferred team routes to another available agent',async()=>{await db.exec(`update alk_sales_agents set available=(user_id='${agentC}'),daily_limit=100`);const c=await intake('unavailable:6','lead_form',{phone:'0500000006',form_id:'form-a'});assert.equal((await taskFor(c))[0].data.sales_rep,agentC);});
+await test('duplicate and simultaneously submitted intake converge',async()=>{const result=await Promise.all(Array.from({length:8},()=>intake('parallel:7','whatsapp',{phone:'0500000007'})));assert.equal(new Set(result).size,1);assert.equal((await taskFor(result[0])).length,1);assert.equal(await scalar('select count(*)::int from alk_sales_interactions where event_key=$1',['parallel:7']),1);});
+await test('new missed inbound call creates exactly one callback',async()=>{const c=await intake('missed:8','missed_call',{phone:'0500000008',call_id:uuid(500)});const t=await taskFor(c);assert.equal(t.length,1);assert.equal(t[0].data.missed_call_id,uuid(500));});
+await test('answered first inbound call satisfies contact; human outcome remains required',async()=>{const c=await intake('answered:9','inbound_call',{phone:'0500000009',status:'completed',agent_id:agentC,call_id:uuid(501)});const t=await taskFor(c);assert.equal(t.length,1);assert.equal(t[0].data.initial_contact_satisfied,true);assert.equal(t[0].data.followup_status,'open');await insert('phone_calls',{client_link:c,direction:'inbound'},uuid(501));await complete(t[0],'interested');assert.equal((await data(t[0].id)).followup_status,'completed');});
+await test('returning WhatsApp reopens answer work for a closed client without rewriting closed deal',async()=>{const c=await intake('closed:10','campaign',{phone:'0500000010'});await complete((await taskFor(c))[0],'not_interested',{lost_reason:'product',outcome_notes:'Synthetic test'});await intake('return:10','whatsapp_ad',{phone:'0500000010',ad_id:'new-ad'});assert.equal((await data(c)).client_stage,'غير مؤهل');const t=(await taskFor(c)).filter(t=>t.data.followup_status==='open');assert.equal(t.length,1);assert.equal(t[0].data.whatsapp_state,'replied');await intake('return:10:2','whatsapp',{phone:'0500000010'});assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open').length,1);});
+await test('ambiguous project signals are visible; original campaign is immutable',async()=>{const c=await intake('ambiguous:11','lead_form',{phone:'0500000011',form_id:'form-a',ad_id:'ad-b',campaign_id:'original'});const d=await data(c);assert.equal(d.main_project_id,null);assert.equal(d.project_interest_state,'ambiguous');await intake('ambiguous:11:2','whatsapp_ad',{phone:'0500000011',campaign_id:'later'});assert.equal((await data(c)).original_campaign_id,'original');});
+await test('changed main project bypasses old-owner preference',async()=>{await db.exec('update alk_sales_agents set available=true,daily_limit=100');const c=await insert('clients',{client_name:'Synthetic changed interest',phone_number:'0500000012',initial_action:'none',client_owner:agentA,ownership_project_id:projectA,main_project_id:projectB});const t=await scalar('select alkhoyool_private.sales_task($1,$2,now(),$3)',[c,'appointment_booking_call','changed:12']);assert.equal((await data(t)).sales_rep,agentC);assert.equal((await data(c)).client_owner,agentA);});
+await test('required outcome fields enforced and no Project Finder is required',async()=>{const c=await intake('validation:13','campaign',{phone:'0500000013'});const t=(await taskFor(c))[0];await assert.rejects(complete(t,'recontact_later'),/Required outcome field/);await complete(t,'recontact_later',{reschedule_contact_date:new Date(Date.now()+86400000).toISOString()});assert.equal((await data(t.id)).followup_status,'completed');});
+await test('duplicate completion and date edits do not allocate another slot',async()=>{const c=await intake('duplicate:14','campaign',{phone:'0500000014'});const t=(await taskFor(c))[0];const count=await scalar('select count(*)::int from alk_sales_allocations');await q("update records set data=data||jsonb_build_object('scheduled_datetime',now()+interval '4 day') where id=$1",[t.id]);assert.equal(await scalar('select count(*)::int from alk_sales_allocations'),count);await complete(t,'interested');const after=await scalar('select count(*)::int from alk_sales_allocations');await complete({...t,data:await data(t.id)},'interested');assert.equal(await scalar('select count(*)::int from alk_sales_allocations'),after);});
+await test('WhatsApp send, reply and no-response escalation use one lifecycle',async()=>{const c=await intake('wa:15','campaign',{phone:'0500000015'});await complete((await taskFor(c))[0],'interested');const t=await scalar('select public.alk_sales_wait($1,$2,$3,null)',[c,'send:15',new Date(Date.now()-86400001).toISOString()]);await scalar('select public.alk_sales_sweep(now())');assert.equal((await data(t)).call_result,'no_response');const next=(await taskFor(c)).find(t=>t.data.whatsapp_attempt_number===2);assert.ok(next);await scalar('select public.alk_sales_wait($1,$2,$3,null)',[c,'send2:15',new Date(Date.now()-6*86400000).toISOString()]);await scalar("select public.alk_sales_sweep(now()+interval '6 day')");assert.ok((await taskFor(c)).some(t=>t.data.escalation_reason==='whatsapp_no_response_5d'));});
+await test('appointment confirmation, rescheduling, no-show and visit recovery',async()=>{const c=await intake('appointment:16','campaign',{phone:'0500000016'});const appt=await insert('appointments',{client_id:c,appointment_date:new Date(Date.now()+3*86400000).toISOString(),appointment_status:'scheduled'});assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open').length,2);await q("update records set data=data||jsonb_build_object('appointment_date',now()-interval '2 day','appointment_status','rescheduled') where id=$1",[appt]);await scalar('select public.alk_sales_sweep(now())');assert.equal((await data(appt)).appointment_status,'no_show');assert.equal((await taskFor(c)).filter(t=>t.data.followup_type[0]==='no_show_recovery_call'&&t.data.followup_status==='open').length,1);await insert('visits',{client_id:c,appointment_id:appt,scheduled_datetime:new Date().toISOString()});assert.equal((await data(appt)).appointment_status,'completed');assert.ok((await taskFor(c)).some(t=>t.data.followup_type[0]==='follow_up_call_after_visit'));});
+await test('offer, reservation, financing and ownership transfer progress',async()=>{const c=await intake('pipeline:17','campaign',{phone:'0500000017'});await insert('offer_prices',{client_id:c,offer_amount:100,offer_status:'sent'});assert.equal((await data(c)).client_stage,'عرض سعر');await insert('reservations',{client_id:c,reservation_status:'confirmed'});const f=await insert('financing',{client_id:c,financing_status:'bank_submitted'});await q("update records set data=data||'{\"financing_status\":\"completed\"}'::jsonb where id=$1",[f]);assert.equal((await data(c)).client_stage,'الإفراغ');await insert('ownership_transfer',{client_id:c,transfer_status:'completed'});assert.equal((await data(c)).client_stage,'مغلق ناجح');assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open').length,0);});
+await test('no available agents yields a visible exception',async()=>{await db.exec('update alk_sales_agents set available=false');const c=await intake('none:18','campaign',{phone:'0500000018'});assert.equal((await taskFor(c))[0].data.sales_rep,null);assert.equal((await taskFor(c))[0].data.routing_reason,'no_available_agent');});
+await test('manual entry chooses no action or WhatsApp',async()=>{const c=await insert('clients',{initial_action:'none',phone_number:'0500000019'});assert.equal((await taskFor(c)).length,0);const w=await insert('clients',{initial_action:'whatsapp',phone_number:'0500000020'});assert.equal((await taskFor(w))[0].data.whatsapp_state,'replied');});
+await test('agent and manager settings boundaries are enforced in database',async()=>{await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${agentA}',false);`);await assert.rejects(q("select public.alk_sales_settings_save('{}')"),/Sales manager required/);await assert.rejects(q("select public.alk_sales_intake('forged','campaign','{}')"),/permission denied/);await assert.rejects(q('update alk_sales_agents set available=true'),/permission denied/);await db.exec('RESET ROLE');});
+await test('agent RLS scopes clients, tasks and checked writes; manager can drill all',async()=>{
+ await db.exec('update alk_sales_agents set available=true');
+ const mine=await intake('rls:mine','lead_form',{phone:'0500000031',form_id:'form-a'});const t=(await taskFor(mine))[0];const rep=t.data.sales_rep;
+ await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${rep}',false);`);
+ assert.equal(await scalar('select count(*)::int from records where id=$1',[mine]),1);
+ const owned=(await q('select data,version from records where id=$1',[mine]))[0];
+ await q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[await model('clients'),mine,JSON.stringify({...owned.data,budget:1200000}),owned.version]);
+ await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[await model('clients'),mine,JSON.stringify(owned.data),owned.version]),/version_mismatch/);
+ await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[await model('clients'),mine,JSON.stringify({...owned.data,client_owner:manager}),owned.version+1]),/Only a sales manager/);
+ await db.exec(`SELECT set_config('test.auth_uid','${manager}',false);`);assert.equal(await scalar('select count(*)::int from records where id=$1',[mine]),1);
+ await db.exec('RESET ROLE');
+});
+await test('Maqsam mirror retries converge and answered calls share original evidence',async()=>{
+ const call=uuid(950);const d={provider:'maqsam',direction:'inbound',status:'completed',customer_phone:'0500000032',agent_name:agentA,call_time:new Date().toISOString()};
+ for(let i=0;i<2;i++)await q('select public.alk_sales_ingest_call($1,$2)',[call,JSON.stringify(d)]);
+ const cid=(await data(call)).client_link;const ts=await taskFor(cid);assert.equal(ts.length,1);assert.equal(ts[0].data.completed_by_call_id,call);assert.equal(ts[0].data.sales_rep,agentA);
+});
+await test('checked completion can clear replied state; arbitrary stage edits are blocked',async()=>{
+ const cid=await intake('checked:reply','whatsapp',{phone:'0500000032'});const ts=await taskFor(cid);const t=ts.find(t=>t.data.followup_type[0]==='whatsapp_follow_up');
+ await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${t.data.sales_rep}',false);`);
+ await q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[t.model_id,t.id,JSON.stringify({...t.data,call_result:'interested',actual_datetime:new Date().toISOString(),followup_status:'completed',whatsapp_state:null}),t.version]);
+ const c=(await q('select * from records where id=$1',[cid]))[0];await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[c.model_id,c.id,JSON.stringify({...c.data,client_stage:'مغلق ناجح'}),c.version]),/advance through recorded outcomes/);
+ await db.exec('RESET ROLE');
+});
+await test('manual agent entry preserves ownership without creating unwanted work',async()=>{
+ await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${agentA}',false);`);const cid=uuid(990);
+ await q('select public.alk_sales_record_save($1,$2,$3,null,null)',[await model('clients'),cid,JSON.stringify({client_name:'Synthetic manual',phone_number:'0500000033',initial_action:'none'})]);
+ assert.equal((await data(cid)).client_owner,agentA);assert.equal((await taskFor(cid)).length,0);
+ await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,null)',[await model('clients'),uuid(991),JSON.stringify({phone_number:'0500000033',initial_action:'call'})]),/already belongs/);await db.exec('RESET ROLE');
+});
+await test('manager retries unassigned work without a second slot or date change',async()=>{
+ await db.exec('update alk_sales_agents set available=false');const cid=await intake('retry:unassigned','campaign',{phone:'0500000034'});const t=(await taskFor(cid))[0];const day=await scalar('select working_day from alk_sales_allocations where task_id=$1',[t.id]);
+ await db.exec(`update alk_sales_agents set available=true;SET ROLE authenticated;SELECT set_config('test.auth_uid','${manager}',false);`);await q('select public.alk_sales_retry_unassigned()');await db.exec('RESET ROLE');
+ const a=(await q('select * from alk_sales_allocations where task_id=$1',[t.id]))[0];assert.ok(a.agent_id);assert.deepEqual(a.working_day,day);await db.exec('RESET ROLE');
+});
+await test('answered inbound coverage preserves permanent owner and original allocation count',async()=>{
+ const cid=await intake('cover:lead','lead_form',{phone:'0500000035',form_id:'form-a'});const t=(await taskFor(cid))[0];const owner=(await data(cid)).client_owner;const covering=owner===agentA?agentB:agentA;
+ await intake('cover:answered','inbound_call',{phone:'0500000035',status:'completed',call_id:uuid(952),agent_id:covering});
+ assert.equal((await data(cid)).client_owner,owner);assert.equal((await data(t.id)).sales_rep,covering);assert.equal(await scalar('select agent_id from alk_sales_allocations where task_id=$1',[t.id]),t.data.sales_rep);assert.equal(await scalar('select count(*)::int from alk_sales_allocations where task_id=$1',[t.id]),1);
+});
+await test('new manual client follows project routing and chosen initial action',async()=>{
+ await db.exec(`update alk_sales_agents set available=(user_id='${agentC}');SET ROLE authenticated;SELECT set_config('test.auth_uid','${agentA}',false);`);
+ const cid=uuid(995);await q('select public.alk_sales_record_save($1,$2,$3,null,null)',[await model('clients'),cid,JSON.stringify({phone_number:'0500000036',initial_action:'scheduled_call',initial_action_at:new Date(Date.now()+86400000).toISOString(),main_project_id:projectB})]);
+ await db.exec('RESET ROLE');const ts=await taskFor(cid);assert.equal(ts.length,1);assert.equal(ts[0].data.sales_rep,agentC);assert.equal((await data(cid)).client_owner,agentC);
+});
+await test('retired returning clients receive reply work and retain deal and retirement history',async()=>{
+ const cid=await intake('retired:first','campaign',{phone:'0500000037'});await q("update records set data=data||'{\"is_retired\":true,\"retired_reason\":\"manual\",\"client_stage\":\"مغلق ناجح\"}'::jsonb where id=$1",[cid]);
+ await intake('retired:return','whatsapp',{phone:'0500000037'});const c=await data(cid);assert.equal(c.is_retired,false);assert.equal(c.retired_reason,'manual');assert.equal(c.client_stage,'مغلق ناجح');assert.ok((await taskFor(cid)).some(t=>t.data.whatsapp_state==='replied'));
+});
+await test('changed-project routing is followed by owner continuity when the project stays unchanged',async()=>{
+ await db.exec('update alk_sales_agents set available=true,daily_limit=100');const cid=await intake('continuity:new','lead_form',{phone:'0500000038',form_id:'form-a'});const owner=(await data(cid)).client_owner;
+ await q('update records set data=data||$2::jsonb where id=$1',[cid,JSON.stringify({main_project_id:projectB})]);
+ const changed=await scalar("select alkhoyool_private.sales_task($1,'whatsapp_follow_up',now()+interval '60 day','changed-continuity')",[cid]);assert.equal((await data(changed)).sales_rep,agentC);
+ const stable=await scalar("select alkhoyool_private.sales_task($1,'offer_follow_up',now()+interval '60 day','stable-continuity')",[cid]);assert.equal((await data(stable)).sales_rep,owner);assert.equal((await data(cid)).client_owner,owner);
+});
+await test('commercial drafts do not advance sales; issued offer and confirmed reservation do',async()=>{
+ const cid=await intake('commercial:draft','campaign',{phone:'0500000039'});const before=(await data(cid)).client_stage;const offer=await insert('offer_prices',{client_id:cid,offer_status:'draft'});assert.equal((await data(cid)).client_stage,before);
+ await q("update records set data=data||'{\"offer_status\":\"sent\"}'::jsonb where id=$1",[offer]);assert.equal((await data(cid)).client_stage,'عرض سعر');
+ const reservation=await insert('reservations',{client_id:cid,reservation_status:'draft'});assert.equal((await data(cid)).client_stage,'عرض سعر');await q("update records set data=data||'{\"reservation_status\":\"confirmed\"}'::jsonb where id=$1",[reservation]);assert.equal((await data(cid)).client_stage,'تمويل');
+});
+await test('service entry points execute as service role and evidence cannot cross clients',async()=>{
+ await db.exec('SET ROLE service_role');const cid=await intake('service:lead','lead_form',{phone:'0500000040'});await db.exec('RESET ROLE');
+ const other=await intake('service:other','lead_form',{phone:'0500000041'});const call=await insert('phone_calls',{client_link:other,direction:'inbound'});const t=(await taskFor(cid))[0];await assert.rejects(complete(t,'interested',{completed_by_call_id:call}),/evidence belongs/);
+ const ownCall=await insert('phone_calls',{client_link:cid,direction:'inbound'});await complete(t,'interested',{completed_by_call_id:ownCall});assert.equal((await data(ownCall)).linked_followup_id,t.id);
+});
+await test('agents cannot create work to gain access to another client',async()=>{
+ await db.exec(`update alk_sales_agents set available=true;`);const cid=await insert('clients',{phone_number:'0500000042',initial_action:'none',client_owner:agentB});const fm=await model('followups');
+ await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${agentA}',false);`);assert.equal(await scalar('select count(*)::int from records where id=$1',[cid]),0);await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,null)',[fm,uuid(998),JSON.stringify({client_id:cid,sales_rep:agentA,followup_type:['appointment_booking_call']})]),/Client access denied/);await db.exec('RESET ROLE');
+});
+await test('client matching and conversation identity cannot expose another client history',async()=>{
+ const a=await insert('clients',{phone_number:'0500000043',initial_action:'none',client_owner:agentA});const b=await insert('clients',{phone_number:'0500000044',initial_action:'none',client_owner:agentB});const ca=(await q('select * from records where id=$1',[a]))[0];const cm=await model('chats');
+ await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${agentA}',false);`);
+ await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[ca.model_id,a,JSON.stringify({...ca.data,phone_number:'0500000044'}),ca.version]),/already belongs/);
+ await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,null)',[cm,uuid(999),JSON.stringify({client_link:a,phone:'0500000043',wid:'966500000044@c.us'})]),/phone must match/);
+ await q('select public.alk_sales_record_save($1,$2,$3,null,null)',[cm,uuid(999),JSON.stringify({client_link:a,phone:'0500000043',wid:'966500000043@c.us'})]);await db.exec('RESET ROLE');
+});
+console.log(`\n${passed} database scenarios passed. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
+await db.close();

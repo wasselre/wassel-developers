@@ -15,6 +15,9 @@ interface Props {
   /** Priority tier (1 hot … 5 quiet) — drives the stripe + badges. Optional so
    * other consumers (Sales Queue) keep the legacy late/channel stripe. */
   tier?: PriorityTier;
+  hotLeadMinutes?: number;
+  callback?: boolean;
+  contactSatisfied?: boolean;
 }
 
 /** Tier → start-edge stripe color. Urgency reads before content. */
@@ -22,12 +25,12 @@ const TIER_STRIPE: Record<PriorityTier, string> = {
   1: '#DC2626', // hot lead — red
   2: '#DC2626', // customer replied — red
   3: '#D97706', // overdue — amber
-  4: '#B8734F', // due today — copper
+  4: '#4C3C70', // due today — copper
   5: '#9CA3AF', // quiet — muted
 };
 
 /** Live 5-minute countdown for a hot new lead (speed-to-lead SLA). */
-function HotCountdown({ createdAtISO, isAr }: { createdAtISO: string | null; isAr: boolean }) {
+function HotCountdown({ createdAtISO, isAr, minutes }: { createdAtISO: string | null; isAr: boolean; minutes: number }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
@@ -35,7 +38,7 @@ function HotCountdown({ createdAtISO, isAr }: { createdAtISO: string | null; isA
   }, []);
   const created = createdAtISO ? Date.parse(createdAtISO) : NaN;
   if (Number.isNaN(created)) return null;
-  const left = created + HOT_LEAD_SLA_MS - Date.now();
+  const left = created + minutes * 60_000 - Date.now();
   const over = left <= 0;
   const abs = Math.abs(left);
   const mm = Math.floor(abs / 60000);
@@ -76,7 +79,7 @@ function fmt(iso: string | null, isAr: boolean): string {
  * A single follow-up task in the My Tasks queue. The left action button is the
  * channel (Call vs WhatsApp); a colored accent + pills give fast scanning.
  */
-export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWhatsApp, tier }: Props) {
+export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWhatsApp, tier, hotLeadMinutes = HOT_LEAD_SLA_MS / 60_000, callback = false, contactSatisfied = false }: Props) {
   const cfg = getFollowUpTypeConfig(task.typeKey);
   const typeLabel = cfg ? (isAr ? cfg.label_ar : cfg.label_en) : (task.typeKey ?? '');
   const objective = cfg ? (isAr ? cfg.objective_ar : cfg.objective_en) : '';
@@ -148,22 +151,23 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
                 <BellRing size={11} /> {isAr ? 'عميل قديم رد — اتصل الآن' : 'Old lead replied — call now'}
               </span>
             )}
-            {isHot && !oldLeadReplied && !hotWindow && (
+            {isHot && !callback && !contactSatisfied && !oldLeadReplied && !hotWindow && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
                 <Flame size={11} /> {isAr ? 'عميل جديد — اتصل الآن' : 'New client — call now'}
               </span>
             )}
+            {callback && <span className="alk-chip">{isAr ? 'معاودة اتصال فائت' : 'Missed-call callback'}</span>}
             {task.campaignDay && !oldLeadReplied && (
               <span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold text-charcoal">
                 {isAr ? 'عميل قديم — دفعة الاتصال' : 'Old lead — call batch'}
               </span>
             )}
-            {hotWindow && (
+            {hotWindow && !callback && !contactSatisfied && (
               <>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
                   <Flame size={11} /> {isAr ? 'عميل جديد — اتصل الآن' : 'HOT — call now'}
                 </span>
-                <HotCountdown createdAtISO={task.createdAtISO} isAr={isAr} />
+                <HotCountdown createdAtISO={task.createdAtISO} isAr={isAr} minutes={hotLeadMinutes} />
               </>
             )}
             {isReplied && (
@@ -177,7 +181,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
               </span>
             )}
             {(task.priority === 'high' || task.priority === 'urgent') && (
-              <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-bold text-white">{task.priority}</span>
+              <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-bold text-white">{isAr ? (task.priority === 'urgent' ? 'عاجلة' : 'أولوية عالية') : (task.priority === 'urgent' ? 'Urgent' : 'High priority')}</span>
             )}
           </div>
           <div className="mt-1 text-sm text-charcoal">

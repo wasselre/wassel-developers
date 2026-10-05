@@ -274,6 +274,8 @@ export function phoneFromChatWid(wid: string): string | null {
 export async function bumpConversationRecord(args: {
   chatWid: string;
   deviceId: string;
+  messageId?: string;
+  attribution?: Record<string, unknown>;
   /** Canonical `+<digits>` recipient phone the caller already resolved (the
    *  webhook runs the full @c.us → SenderAlt → LID-map ladder). Optional — when
    *  absent it is derived from a `@c.us` chatWid. Without this the composer's
@@ -368,50 +370,30 @@ export async function bumpConversationRecord(args: {
   // lead. This is the inbound half of the sales/ops separation.
   if (args.isOperations || args.group) return;
 
-  // WhatsApp activity bridge (2026-07-21) — the follow-up engine tracks the
-  // real conversation on a client-linked chat:
-  //  * inbound  → reconcile_inbound_whatsapp: wraps mark_whatsapp_replied
-  //    (waiting→'replied' + early-message stamp) AND creates a "your turn"
-  //    task when the client has no open follow-up at all.
-  //  * outbound → reconcile_outbound_whatsapp: arms/creates the client's
-  //    WhatsApp task as "waiting for customer" (+24h deadline) and retires
-  //    stale reach-out tasks (booking / no-show-recovery calls).
-  // Both RPCs are idempotent — webhook retries re-stamp, never duplicate.
-  // Resolve the client link HERE if the conversation does not carry one yet.
-  //
-  // This used to happen only in the browser (appStore.bumpParentFromMessage /
-  // relinkChatsAgainstClients), so a conversation created by the webhook stayed
-  // unlinked until somebody opened the app — and the reconcile below is gated
-  // on that link. At night and at weekends, exactly when the AI is answering,
-  // a customer's reply therefore changed no follow-up state at all: not marked
-  // replied, the 24-hour checkpoint still running, escalation still able to
-  // chase someone who had already answered (WA-09).
-  //
-  // find_client_id_by_phone is the SAME matcher the rest of the server uses
-  // (ksa_phone_canon on both sides), so this cannot invent a link the app would
-  // not have made. A phone that matches nothing stays unlinked — most inbound
-  // on unlinked chats is genuinely not a client, and guessing would be worse
-  // than leaving it.
+  // A first inbound interaction creates the initial call; returning clients
+  // get actionable reply work even when their previous deal was closed.
   let clientLink = typeof prevData.client_link === 'string' ? prevData.client_link : null;
-  if (!clientLink) {
-    const digits = args.chatWid.split('@')[0] ?? '';
-    if (/^\d{8,15}$/.test(digits)) {
-      const { data: matched, error: matchErr } = await supa.rpc('find_client_id_by_phone', { p_phone: `+${digits}` });
-      if (matchErr) {
-        console.error('[chatIngest] find_client_id_by_phone failed:', matchErr.message);
-      } else if (typeof matched === 'string' && matched) {
-        clientLink = matched;
-        const { error: linkErr } = await supa
-          .from('records')
-          .update({ data: { ...nextData, client_link: matched } })
-          .eq('id', recordId);
-        if (linkErr) console.error('[chatIngest] persisting client_link failed:', linkErr.message);
-        else console.warn(`[chatIngest] linked conversation ${args.chatWid} to client ${matched} server-side`);
-      }
-    }
+  const phone = args.phone ?? phoneFromChatWid(args.chatWid);
+  if (args.lastFlow === 'in' && phone && args.incrementUnread) {
+    const { data: captured, error: captureError } = await supa.rpc('alk_sales_intake', {
+      p_event: `whatsapp:${args.messageId ?? `${args.chatWid}:${args.lastAt}`}`,
+      p_source: args.attribution?.ad_id ? 'whatsapp_ad' : 'whatsapp',
+      p_data: { ...args.attribution, phone, at: args.lastAt },
+    });
+    if (captureError) throw new Error(`Sales intake: ${captureError.message}`);
+    if (typeof captured === 'string') clientLink = captured;
   }
-  if (clientLink && UUID_RE.test(clientLink)) {
-    const rpcName = args.lastFlow === 'in' ? 'reconcile_inbound_whatsapp' : 'reconcile_outbound_whatsapp';
+  if (!clientLink && phone) {
+    const { data: matched, error: matchError } = await supa.rpc('find_client_id_by_phone', { p_phone: phone });
+    if (matchError) throw new Error(matchError.message);
+    if (typeof matched === 'string') clientLink = matched;
+  }
+  if (clientLink && clientLink !== prevData.client_link) {
+    const { error: linkError } = await supa.from('records').update({ data: { ...nextData, client_link: clientLink } }).eq('id', recordId);
+    if (linkError) throw new Error(linkError.message);
+  }
+  if (clientLink && UUID_RE.test(clientLink) && args.lastFlow === 'out') {
+    const rpcName = 'alk_sales_wait';
     try {
       // WA-24 — the OUTBOUND reconcile retires the client's open call tasks, so
       // it must know whether this was a rep talking to them or a document/bulk
@@ -458,9 +440,8 @@ export async function bumpConversationRecord(args: {
         }
       }
       const { error: rpcErr } = await supa.rpc(rpcName, {
-        p_client_id: clientLink,
-        p_message_at: args.lastAt,
-        ...(args.lastFlow === 'out' ? { p_source: sendSource ?? 'composer' } : {}),
+        p_client: clientLink, p_event: `whatsapp-out:${args.messageId ?? `${args.chatWid}:${args.lastAt}`}`,
+        p_at: args.lastAt, p_chat: recordId, p_source: sendSource ?? 'composer',
       });
       if (rpcErr) console.error(`[chatIngest] ${rpcName} failed:`, rpcErr.message);
     } catch (err) {

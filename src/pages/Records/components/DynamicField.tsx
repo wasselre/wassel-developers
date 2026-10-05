@@ -51,6 +51,7 @@ const INLINE_OPTION_COLORS = [
 ];
 
 interface DynamicFieldProps {
+  hideMatchingConstraints?: boolean;
   field: ModelField;
   value: unknown;
   onChange: (value: unknown) => void;
@@ -91,7 +92,7 @@ function isAudioUrl(url: string): boolean {
 }
 
 export default function DynamicField({
-  field, value, onChange, recordData, compact, modelId, recordId, onPatch,
+  field, value, onChange, recordData, compact, modelId, recordId, onPatch, hideMatchingConstraints = false,
 }: DynamicFieldProps) {
   const { t } = useTranslation();
   // Narrow selectors — DynamicField renders once per form field; a whole-store
@@ -831,7 +832,7 @@ export default function DynamicField({
   // (bulk-edit / table inline-edit don't thread onPatch, so no band there).
   const cField = CONSTRAINT_BY_SLUG[field.name];
   const cOwner = modelId ? models.find((m) => m.id === modelId) : undefined;
-  const constraintControl = cField && cOwner?.name === 'clients' && onPatch ? (
+  const constraintControl = !hideMatchingConstraints && cField && cOwner?.name === 'clients' && onPatch ? (
     <FieldConstraintControl
       field={cField}
       constraints={(recordData?.preference_constraints ?? {}) as RequirementConstraints}

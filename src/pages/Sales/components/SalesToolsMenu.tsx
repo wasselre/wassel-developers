@@ -17,7 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Compass, Calculator, MessageCirclePlus, UserPlus, SearchX, type LucideIcon } from 'lucide-react';
+import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, type LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission, useCanAccessPage } from '@/hooks/usePermission';
 import Modal from '@/components/ui/Modal';
@@ -55,10 +55,8 @@ export default function SalesToolsMenu() {
   const canCreateClient = usePermission(clientsId, 'create');
   const canBook = usePermission(modelId('appointments'), 'create');
   const canVisit = usePermission(modelId('visits'), 'create');
-  const canFinder = useCanAccessPage('project_finder');
   const canFinancing = useCanAccessPage('financing_calculator');
   const canWhatsApp = useCanAccessPage('sw_whatsapp');
-  const canLogRequest = usePermission(modelId('unanswered_requests'), 'create');
 
   // Close the menu on an outside click or Escape.
   useEffect(() => {
@@ -79,11 +77,9 @@ export default function SalesToolsMenu() {
     { key: 'search', icon: Search, ar: 'البحث عن عميل', en: 'Search for a client', show: !!clientsId && canViewClients, run: () => setOpenTool('search') },
     { key: 'appointment', icon: CalendarPlus, ar: 'حجز موعد', en: 'Book an appointment', show: canBook, run: () => setOpenTool('appointment') },
     { key: 'visit', icon: MapPin, ar: 'تسجيل زيارة', en: 'Record a visit', show: canVisit, run: () => setOpenTool('visit') },
-    { key: 'finder', icon: Compass, ar: 'الباحث عن المشاريع', en: 'Project Finder', show: canFinder, run: () => navigate('/project-finder') },
     { key: 'financing', icon: Calculator, ar: 'حاسبة التمويل', en: 'Financing calculator', show: canFinancing, run: () => navigate('/financing') },
     { key: 'chat', icon: MessageCirclePlus, ar: 'محادثة واتساب جديدة', en: 'New WhatsApp chat', show: canWhatsApp, run: () => setOpenTool('chat') },
     { key: 'new-client', icon: UserPlus, ar: 'عميل جديد', en: 'New client', show: !!clientsId && canCreateClient, run: () => navigate('/model/clients/new') },
-    { key: 'request', icon: SearchX, ar: 'تسجيل طلب غير مجاب', en: 'Log an unanswered request', show: canLogRequest, run: () => setOpenTool('request') },
   ].filter((i) => i.show);
 
   if (items.length === 0) return null;

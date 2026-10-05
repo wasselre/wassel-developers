@@ -4,12 +4,13 @@ import { useAppStore } from '@/stores/appStore';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import PreferenceProfileBar from '@/components/PreferenceProfileBar';
 import { readPrefsFromText } from '@/lib/clientPrefs/fromText';
-import { ADVANCED_PREF_SLUGS, BASIC_PREF_SLUGS, EDITABLE_PREF_SLUGS, GEO_PREF_SLUGS, RIYADH_LOCATION } from '@/lib/clientPrefs/prefSlugs';
+import { ADVANCED_PREF_SLUGS, BASIC_PREF_SLUGS, EDITABLE_PREF_SLUGS, GEO_PREF_SLUGS } from '@/lib/clientPrefs/prefSlugs';
 import { usePreferencesAutosave, type PrefSaveState } from '../hooks/usePreferencesAutosave';
 import type { ExtractionInput, FieldMeta } from '@/lib/salesProcess/qualificationDraft';
 import type { ModelField } from '@/types';
 
 interface PreferenceSummaryProps {
+  readOnly?: boolean;
   clientId: string | null;
   /** Opens the full client record in a modal (which has an "open full page" button). */
   onEditFull: () => void;
@@ -80,7 +81,7 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
 }
 
 /** Inline-editable client preferences, saved automatically as the rep types. */
-export default function PreferenceSummary({ clientId, onEditFull, draft: draftProp, onFieldChange, meta, onApplyRepText, saveState: saveStateProp }: PreferenceSummaryProps) {
+export default function PreferenceSummary({ clientId, onEditFull, draft: draftProp, onFieldChange, meta, onApplyRepText, saveState: saveStateProp, readOnly = false }: PreferenceSummaryProps) {
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
   const L = (ar: string, en: string) => (isAr ? ar : en);
@@ -117,17 +118,6 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
   const setField = (slug: string, value: unknown) =>
     controlled ? onFieldChange!(slug, value) : setInternalDraft((d) => ({ ...d, [slug]: value }));
 
-  // ── Riyadh by default ──────────────────────────────────────────────────────
-  const defaultedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!clientRec || !clientId || defaultedFor.current === clientId) return;
-    defaultedFor.current = clientId;
-    const loc = draftRef.current.location;
-    const obj = loc && typeof loc === 'object' && !Array.isArray(loc) ? (loc as Record<string, unknown>) : {};
-    const hasCity = Array.isArray(obj.city) ? obj.city.length > 0 : typeof obj.city === 'string' && !!obj.city;
-    if (!hasCity) setField('location', { ...obj, ...RIYADH_LOCATION });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId, clientRec]);
 
   // ── Autosave: the page's saver when it has one, else our own ───────────────
   const own = usePreferencesAutosave(clientId, draft, saveStateProp === undefined);
@@ -202,6 +192,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
           <ProvenanceBadge meta={m} isAr={isAr} onAccept={accept} />
         </label>
         <DynamicField
+          hideMatchingConstraints
           field={field}
           value={draft[field.name]}
           onChange={(v) => setField(field.name, v)}
@@ -221,13 +212,14 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
   const advancedAi = ADVANCED_SLUGS.some((s) => isAiMeta(meta?.[s]));
 
   return (
-    <section className="card p-5">
+    <fieldset disabled={readOnly} className="card p-5">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-bold text-chocolate">{L('تفضيلات العميل', 'Preferences')}</h2>
         <div className="flex items-center gap-3">
           <span className="text-[11px] font-semibold" aria-live="polite">
             {saveState === 'saving' && <span className="inline-flex items-center gap-1 text-charcoal/50"><Loader2 size={11} className="animate-spin" />{L('جارٍ الحفظ…', 'Saving…')}</span>}
             {saveState === 'saved' && !dirty && <span className="inline-flex items-center gap-1 text-emerald-700"><Check size={11} />{L('حُفظ تلقائياً', 'Saved automatically')}</span>}
+            {saveState === 'queued' && <span className="text-charcoal/60">{L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')}</span>}
             {saveState === 'error' && <span className="inline-flex items-center gap-1 text-red-600"><AlertTriangle size={11} />{L('لم يُحفظ', 'Not saved')}</span>}
           </span>
           <button type="button" onClick={onEditFull} className="inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline">
@@ -236,6 +228,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
         </div>
       </div>
       <PreferenceProfileBar
+        disabled={readOnly}
         client={clientRec}
         draft={draft}
         clientsModel={clientsModel}
@@ -326,6 +319,6 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
           )}
         </div>
       )}
-    </section>
+    </fieldset>
   );
 }

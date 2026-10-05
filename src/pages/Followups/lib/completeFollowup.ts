@@ -53,7 +53,7 @@ export type CompleteFollowUpResult =
 export async function completeFollowUp(args: CompleteFollowUpArgs): Promise<CompleteFollowUpResult> {
   const {
     record, model, draft, outcomeKey, typeKey, currentUserId,
-    clientStage, clientStatus, clientData, expectedVersion, saveRecord, phoneCallsRecords = [],
+    clientStage, clientStatus, clientData, expectedVersion, saveRecord,
   } = args;
 
   const finalData: Record<string, unknown> = {
@@ -89,19 +89,8 @@ export async function completeFollowUp(args: CompleteFollowUpArgs): Promise<Comp
   const saveResult = await saveRecord(toSave, { expectedVersion });
   if (saveResult.status === 'conflict') return { ok: false, reason: 'conflict' };
 
-  // Bidirectional evidence: stamp the phone_call with this follow-up id. Its
-  // own version + opts; a conflict here does NOT undo the completion (the
-  // pending-sync queue retries a queued write).
-  const callId = finalData.completed_by_call_id;
-  if (typeof callId === 'string' && callId) {
-    const callRec = phoneCallsRecords.find((r) => r.id === callId);
-    if (callRec && callRec.data.linked_followup_id !== record.id) {
-      void saveRecord(
-        { ...callRec, data: { ...callRec.data, linked_followup_id: record.id }, updated_at: new Date().toISOString() },
-        { expectedVersion: callRec.version ?? null },
-      );
-    }
-  }
+  // The checked database completion stamps reverse call evidence in the same
+  // transaction. A second browser write could race versions or lose coverage.
 
   return { ok: true, queued: saveResult.status === 'queued', data: finalData };
 }

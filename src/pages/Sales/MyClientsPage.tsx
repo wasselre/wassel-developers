@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import {
   resolveClientView,
   fieldBySlug,
@@ -65,7 +65,7 @@ export default function MyClientsPage() {
   const language = useAppStore((s) => s.language);
   const currentUserId = useAppStore((s) => s.currentUserId);
   const initialized = useAppStore((s) => s.initialized);
-  const isManager = useIsAdmin();
+  const isManager = useCanAccessPage('sw_overview');
   const isAr = language === 'ar';
 
   const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
@@ -86,10 +86,12 @@ export default function MyClientsPage() {
   const scopedRecords = useMemo(() => {
     if (!clientsModel) return [];
     const all = (records[clientsModel.id] ?? []).filter((r) => !isRetiredClient(r));
-    const mineOnly = all.filter((r) => ownerIdOf((r.data as Record<string, unknown>).client_owner) === currentUserId);
+    const followupsModel = models.find(m => m.name === 'followups');
+    const covered = new Set((followupsModel ? records[followupsModel.id] ?? [] : []).filter(t => ownerIdOf(t.data.sales_rep) === currentUserId && ['open','in_progress','scheduled'].includes(String(t.data.followup_status ?? 'open'))).map(t => ownerIdOf(t.data.client_id)));
+    const mineOnly = all.filter((r) => ownerIdOf((r.data as Record<string, unknown>).client_owner) === currentUserId || covered.has(r.id));
     if (!isManager) return mineOnly; // reps: always their own book
     return scope === 'all' ? all : mineOnly; // managers can switch
-  }, [clientsModel, records, isManager, currentUserId, scope]);
+  }, [clientsModel, models, records, isManager, currentUserId, scope]);
 
   // Resolve + enrich into SalesClients (views + related counts + follow-up summary).
   const sales: SalesClient[] = useMemo(() => {

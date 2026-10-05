@@ -1,4 +1,6 @@
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
+import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
+import '@/pages/Sales/sales.css';
 import { useMemo, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, LayoutGrid, SlidersHorizontal, ListChecks, Clock, MessageCircle, Phone, Link2, FileText, LineChart, Globe, Bot } from 'lucide-react';
@@ -49,7 +51,7 @@ const ALL_TABS: { key: TabKey; label_ar: string; label_en: string; icon: typeof 
 ];
 // «سوق العميل» is built on the scraped market listings (client_area over
 // market_listings) — it rides the archived module (2026-09-14).
-const TABS = ALL_TABS.filter((t) => !(MARKET_LISTINGS_ARCHIVED && t.key === 'market'));
+const TABS = ALL_TABS.filter((t) => !['market', 'options', 'portals', 'ai'].includes(t.key));
 
 /** Find the slug on `targetModel` that links back to clients (for create prefill). */
 function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['models'], clientsModelId: string): string | null {
@@ -196,6 +198,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
         }}
       />
 
+      <MainProjectInterest client={client} canEdit={canEdit} />
       <DetailKpiRow view={view} isAr={isAr} />
 
       {/* Tab nav */}

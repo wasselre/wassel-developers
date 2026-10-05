@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowUpRight, BarChart3 } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
+import { loadSalesSettings, salesRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
+import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import type { AppRecord } from '@/types';
+import Modal from '@/components/ui/Modal';
+const idOf = (v: unknown) => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
+export default function AlkhoyoolOverview() {
+    const { models, records, users, language, initialized } = useAppStore();
+    const isAr = language === 'ar';
+    const navigate = useNavigate();
+    const [settings, setSettings] = useState<SalesSettings | null>(null);
+    const [error, setError] = useState('');
+    const [retrying, setRetrying] = useState(false);
+    const [drill, setDrill] = useState<{
+        title: string;
+        rows: AppRecord[];
+    } | null>(null);
+    useEffect(() => { void loadSalesSettings().then(setSettings).catch(e => setError(e.message)); }, []);
+    const rows = (n: string) => { const m = models.find(m => m.name === n); return m ? records[m.id] ?? [] : []; };
+    const clients = rows('clients');
+    const followups = rows('followups');
+    const open = followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status ?? 'open')));
+    const actionable = open.filter(r => r.data.whatsapp_state !== 'message_sent_waiting_response');
+    const today = riyadhDay();
+    const appts = rows('appointments').filter(r => !['completed', 'cancelled'].includes(String(r.data.appointment_status)));
+    const unansweredChats = rows('chats').filter(r => r.data.last_message_flow === 'in' && r.data.kind !== 'group' && !!idOf(r.data.client_link) && !['resolved', 'archived'].includes(String(r.data.status)));
+    const noAction = clients.filter(c => !['مغلق ناجح', 'خاسر', 'غير مؤهل', 'يريد إيجار'].includes(String(c.data.client_stage)) && c.data.is_retired !== true && !open.some(t => idOf(t.data.client_id) === c.id) && !appts.some(a => idOf(a.data.client_id) === c.id && String(a.data.appointment_date).slice(0, 10) >= today));
+    const allocations = settings?.allocations.filter(a => a.working_day === today && (settings.policy.cancelled_tasks_count || followups.find(t => t.id === a.task_id)?.data.followup_status !== 'cancelled')) ?? [];
+    if (settings && !settings.is_manager)
+        return <p>{isAr ? 'يلزم حساب مدير المبيعات.' : 'Sales manager access required.'}</p>;
+    const cards = [
+        { ar: 'عملاء جدد بلا تواصل', en: 'Unworked new leads', records: actionable.filter(t => idOf(t.data.followup_type) === 'appointment_booking_call' && !t.data.previous_followup_id && !t.data.missed_call_id && t.data.initial_contact_satisfied !== true), formula: 'Open initial calls, excluding answered inbound and callbacks.' },
+        { ar: 'مكالمات فائتة تنتظر الرد', en: 'Missed calls to return', records: actionable.filter(t => !!t.data.missed_call_id), formula: 'Open tasks linked to missed inbound calls.' },
+        { ar: 'ردود واتساب بلا إجابة', en: 'Customer replies waiting', records: actionable.filter(t => t.data.whatsapp_state === 'replied' || !!t.data.client_messaged_at), formula: 'Open customer-turn tasks, independent of due date.' },
+        { ar: 'محادثات واتساب بلا رد', en: 'Unanswered WhatsApp conversations', records: unansweredChats, formula: 'Linked, active non-group chats whose latest message is inbound. Includes first-contact conversations.' },
+        { ar: 'متابعات متأخرة', en: 'Overdue follow-ups', records: actionable.filter(t => t.data.scheduled_datetime && riyadhDay(String(t.data.scheduled_datetime)) < today), formula: 'Open actionable follow-ups due before this Riyadh day.' },
+        { ar: 'عملاء بلا إجراء تالٍ', en: 'Clients without next action', records: noAction, formula: 'Active, non-retired clients with no open task or upcoming appointment.' },
+        { ar: 'تغطية وتجاوز الطاقة', en: 'Overflow allocations', records: followups.filter(t => allocations.some(a => a.task_id === t.id && ['overflow', 'everyone_full'].includes(a.reason))), formula: 'Today’s allocations outside preferred routing or over threshold. Includes completed work.' },
+        { ar: 'مهام بلا تعيين', en: 'Assignment exceptions', records: open.filter(t => !idOf(t.data.sales_rep)), formula: 'Open tasks with no allocated agent.' },
+        { ar: 'مواعيد نشطة', en: 'Active appointments', records: appts, formula: 'Scheduled, confirmed, rescheduled and unresolved no-show appointments.' },
+    ];
+    const availableFor = (en: string) => { const required = en === 'Unanswered WhatsApp conversations' ? ['chats'] : en === 'Active appointments' ? ['appointments'] : en === 'Clients without next action' ? ['clients', 'followups', 'appointments'] : ['followups']; return required.every(n => models.some(m => m.name === n)) && (en !== 'Overflow allocations' || !!settings); };
+    return <div><div className="alk-work-heading"><div><p className="alk-eyebrow">{isAr ? 'رؤية الفريق' : 'TEAM PULSE'}</p><h2>{isAr ? 'العمل واضح. الخطوة التالية معروفة.' : 'Clear work. Visible progress.'}</h2><p>{isAr ? 'افتح أي رقم لمراجعة السجلات خلفه.' : 'Open any figure to inspect the records behind it.'}</p></div><span className="alk-day">{today} · Riyadh</span></div>
+ {error && <p className="alk-notice">{isAr ? 'إعدادات التوزيع غير متاحة؛ بيانات التخصيص لا يمكن قياسها حالياً. ' : 'Routing settings unavailable; allocation measures cannot currently be verified. '}{error}</p>}
+ {!initialized ? <p>Loading…</p> : <div className="alk-metrics">{cards.map(c => <button key={c.en} className="alk-metric" onClick={() => setDrill({ title: isAr ? c.ar : c.en, rows: c.records })}><strong>{availableFor(c.en) ? c.records.length : '—'}</strong><span>{isAr ? c.ar : c.en} <ArrowUpRight size={13} className="inline"/></span><small>{c.formula}</small></button>)}</div>}
+ <section className="alk-panel"><button className="alk-secondary" disabled={retrying || !settings} onClick={async () => { setRetrying(true); try {
+        await salesRpc('alk_sales_retry_unassigned');
+        setSettings(await loadSalesSettings());
+    }
+    catch (e) {
+        setError(String(e));
+    }
+    finally {
+        setRetrying(false);
+    } }}>{isAr ? 'إعادة توزيع المهام غير المعيّنة' : 'Retry unassigned work'}</button><h3>{isAr ? 'التخصيص اليومي' : 'Daily allocations'}</h3><p>{isAr ? 'تشمل المهام المكتملة. تغيير موعد المهمة لا ينقل احتسابها إلى يوم آخر.' : 'Includes completed tasks. Rescheduling keeps the original allocation day. Legacy dates without allocation metadata are estimates.'}</p>{!settings ? <p className="alk-muted">{isAr ? 'بيانات غير متاحة' : 'Unavailable'}</p> : !settings.agents.length ? <p className="alk-muted">{isAr ? 'أضف الوكلاء من إعدادات المبيعات.' : 'Configure agents in Sales Settings.'}</p> : settings.agents.filter(a => a.role === 'agent').map(a => { const count = allocations.filter(l => l.agent_id === a.user_id).length; return <button key={a.user_id} className="alk-load-row w-full" onClick={() => setDrill({ title: users.find(u => u.id === a.user_id)?.name_en ?? a.user_id, rows: followups.filter(t => allocations.some(l => l.task_id === t.id && l.agent_id === a.user_id)) })}><strong>{users.find(u => u.id === a.user_id)?.[isAr ? 'name_ar' : 'name_en'] ?? a.user_id}</strong><span className="alk-load-bar"><i style={{ width: Math.min(100, count / a.daily_limit * 100) + '%' }}/></span><span>{count} / {a.daily_limit}</span><span className="alk-chip">{a.available ? (isAr ? 'متاح' : 'Available') : (isAr ? 'غير متاح' : 'Unavailable')}</span></button>; })}</section>
+ <section className="alk-panel"><h3 className="flex items-center gap-2"><BarChart3 size={18}/>{isAr ? 'تقدم المبيعات' : 'Pipeline progress'}</h3><div className="alk-project-checks">{[...new Set(clients.map(c => String(c.data.client_stage ?? 'جديد')))].map(stage => <button className="alk-secondary" key={stage} onClick={() => setDrill({ title: stage, rows: clients.filter(c => c.data.client_stage === stage) })}>{stage} · {clients.filter(c => c.data.client_stage === stage).length}</button>)}{!clients.length && <p className="alk-muted">{isAr ? 'لم تصل بيانات عملاء بعد.' : 'No client records yet.'}</p>}</div></section>
+ <p className="alk-muted">{isAr ? 'الأرقام من السجلات المسموح لهذا الحساب قراءتها. نشاط المكالمات والرسائل الآني يتطلب إعداد التكاملات؛ لا يُفترض وصوله.' : 'Figures reflect records this account can read. Live call and messaging activity requires configured integrations; delivery is not assumed.'}</p>
+ {drill && <Modal open onClose={() => setDrill(null)} title={drill.title} maxWidth="max-w-3xl"><div className="alk-record-list">{drill.rows.length ? drill.rows.map(r => <button key={r.id} onClick={() => navigate(`/model/${models.find(m => m.id === r.model_id)?.name}/${r.id}`)}><span><strong>{String(r.data.client_name ?? r.data.client_id ?? r.id)}</strong><small>{String(r.data.scheduled_datetime ?? r.data.appointment_date ?? r.data.client_stage ?? '')}</small></span><ArrowUpRight size={16}/></button>) : <p>{isAr ? 'لا توجد سجلات لهذا الرقم.' : 'No records behind this figure.'}</p>}</div></Modal>}
+ </div>;
+}

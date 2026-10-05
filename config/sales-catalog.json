@@ -1,0 +1,1212 @@
+{
+  "stages": [
+    {
+      "value": "جديد",
+      "label_ar": "جديد",
+      "label_en": "New",
+      "order": 0,
+      "color": "#3B82F6",
+      "followup_types": [
+        "appointment_booking_call"
+      ]
+    },
+    {
+      "value": "الاتصال لحجز موعد",
+      "label_ar": "الاتصال لحجز موعد",
+      "label_en": "Appointment Booking",
+      "order": 1,
+      "color": "#C09B5F",
+      "followup_types": [
+        "appointment_booking_call",
+        "whatsapp_follow_up"
+      ]
+    },
+    {
+      "value": "موعد زيارة",
+      "label_ar": "موعد زيارة",
+      "label_en": "Appointment Scheduled",
+      "order": 2,
+      "color": "#10B981",
+      "followup_types": [
+        "appointment_confirmation_call",
+        "same_day_appointment_confirmation",
+        "no_show_recovery_call"
+      ]
+    },
+    {
+      "value": "زيارة",
+      "label_ar": "زيارة",
+      "label_en": "Visit",
+      "order": 3,
+      "color": "#10B981",
+      "followup_types": [
+        "follow_up_call_after_visit"
+      ]
+    },
+    {
+      "value": "متابعة بعد الزيارة",
+      "label_ar": "متابعة بعد الزيارة",
+      "label_en": "After-Visit Follow-up",
+      "order": 4,
+      "color": "#C09B5F",
+      "followup_types": [
+        "follow_up_call_after_visit"
+      ]
+    },
+    {
+      "value": "عرض سعر",
+      "label_ar": "عرض سعر",
+      "label_en": "Offer",
+      "order": 5,
+      "color": "#C09B5F",
+      "followup_types": [
+        "offer_follow_up"
+      ]
+    },
+    {
+      "value": "حجز",
+      "label_ar": "حجز",
+      "label_en": "Reservation",
+      "order": 6,
+      "color": "#10B981",
+      "followup_types": [
+        "reservation_payment_follow_up"
+      ]
+    },
+    {
+      "value": "تمويل",
+      "label_ar": "تمويل",
+      "label_en": "Financing",
+      "order": 7,
+      "color": "#C09B5F",
+      "followup_types": [
+        "financing_follow_up"
+      ]
+    },
+    {
+      "value": "الإفراغ",
+      "label_ar": "الإفراغ",
+      "label_en": "Ownership Transfer",
+      "order": 8,
+      "color": "#C09B5F",
+      "followup_types": [
+        "ownership_transfer_follow_up"
+      ]
+    },
+    {
+      "value": "مغلق ناجح",
+      "label_ar": "مغلق ناجح",
+      "label_en": "Closed Won",
+      "order": 9,
+      "color": "#10B981",
+      "followup_types": []
+    },
+    {
+      "value": "غير مؤهل",
+      "label_ar": "غير مؤهل",
+      "label_en": "Unqualified",
+      "order": 10,
+      "color": "#6B7280",
+      "followup_types": []
+    },
+    {
+      "value": "خاسر",
+      "label_ar": "خاسر",
+      "label_en": "Lost",
+      "order": 11,
+      "color": "#8E4E3A",
+      "followup_types": []
+    },
+    {
+      "value": "يريد إيجار",
+      "label_ar": "يريد إيجار",
+      "label_en": "Wants Rent",
+      "order": 12,
+      "color": "#8E4E3A",
+      "followup_types": []
+    },
+    {
+      "value": "طلب غير مجاب",
+      "label_ar": "طلب غير مجاب",
+      "label_en": "Unanswered Request",
+      "order": 13,
+      "color": "#8B5CF6",
+      "followup_types": [],
+      "is_suspended": true
+    }
+  ],
+  "followup_types": [
+    {
+      "type": "appointment_booking_call",
+      "label_ar": "مكالمة حجز موعد",
+      "label_en": "Appointment Booking Call",
+      "objective_ar": "حجز موعد زيارة للمشروع",
+      "objective_en": "Book a project visit",
+      "primary_channel": "call",
+      "stage": "الاتصال لحجز موعد",
+      "context_blocks": [
+        "lead_source",
+        "preferred_project"
+      ],
+      "preference_summary_fields": [
+        "budget",
+        "location",
+        "preferred_unit_type",
+        "preferred_area",
+        "preferred_language"
+      ],
+      "script": {
+        "ar": [
+          "ما المنطقة التي تهمك؟",
+          "ما نطاق الميزانية المناسب لك؟",
+          "هل البحث للاستخدام الشخصي أم للاستثمار؟",
+          "هل يناسبك تحديد موعد زيارة قريبًا؟"
+        ],
+        "en": [
+          "Which area interests you?",
+          "What budget range are you considering?",
+          "Personal use or investment?",
+          "Could we schedule a project visit soon?"
+        ]
+      },
+      "allowed_outcomes": [
+        {
+          "value": "appointment_booked",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_created": true
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "note_en": "Create appointment → confirmation follow-ups",
+            "note_ar": "إنشاء موعد → متابعات تأكيد"
+          }
+        },
+        {
+          "value": "interested",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "الاتصال لحجز موعد",
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "appointment_booking_call",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "appointment_booking_call",
+            "use_field": "reschedule_contact_date"
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "wants_rent",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "يريد إيجار",
+            "status": "يريد إيجار"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "invalid_number",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "رقم خاطئ"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "duplicate",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "مكرر"
+          },
+          "is_terminal": true
+        }
+      ]
+    },
+    {
+      "type": "whatsapp_follow_up",
+      "label_ar": "متابعة واتساب",
+      "label_en": "WhatsApp Follow-up",
+      "objective_ar": "متابعة رد العميل على المشروع",
+      "objective_en": "Follow up on the client's response to the project",
+      "primary_channel": "whatsapp",
+      "stage": "الاتصال لحجز موعد",
+      "context_blocks": [
+        "whatsapp_status",
+        "preferred_project"
+      ],
+      "preference_summary_fields": [
+        "budget",
+        "preferred_unit_type",
+        "preferred_language"
+      ],
+      "script": {
+        "ar": [
+          "أُرسل المشروع للعميل بعد المكالمة — تحقّق أولاً إن كان قد ردّ.",
+          "إن ردّ: أكمل المحادثة وسجّل النتيجة على هذه المهمة.",
+          "إن لم يردّ: أرسل رسالة تفقّد — مثال: «السلام عليكم، وش رأيك بالمشروع؟».",
+          "إن أعطى تفضيلات جديدة: حدّث تفضيلاته، راجع معلومات المشاريع والوحدات عند الحاجة."
+        ],
+        "en": [
+          "The project was already sent after the call — first check whether the client replied.",
+          "If they replied: continue the conversation and record the outcome on this task.",
+          "If not: send a check-in — e.g. \"Hi, what did you think of the project?\".",
+          "If preferences changed: update them, review project information and units when useful."
+        ]
+      },
+      "allowed_outcomes": [
+        {
+          "value": "interested",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay_days": 5
+          }
+        },
+        {
+          "value": "appointment_booked",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_created": true
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "note_en": "Create appointment → confirmation follow-ups",
+            "note_ar": "إنشاء موعد → متابعات تأكيد"
+          }
+        },
+        {
+          "value": "request_offer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "عرض سعر",
+            "status": "تم طلب عرض سعر"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "offer_follow_up",
+            "delay_days": 0,
+            "note_en": "Open an offer preparation task; no offer or price is invented.",
+            "note_ar": "إنشاء مهمة إعداد عرض السعر — دون إنشاء سعر افتراضي."
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "whatsapp_follow_up",
+            "use_field": "reschedule_contact_date"
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "wants_rent",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "يريد إيجار",
+            "status": "يريد إيجار"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "no_message_sent",
+          "requires": {
+            "actual_datetime": true,
+            "outcome_notes": true,
+            "reschedule_contact_date": true
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "whatsapp_follow_up",
+            "use_field": "reschedule_contact_date",
+            "note_en": "No message sent — schedule the next WhatsApp on the chosen date",
+            "note_ar": "لم تُرسل رسالة — جدولة متابعة واتساب في التاريخ المحدد"
+          }
+        }
+      ]
+    },
+    {
+      "type": "appointment_confirmation_call",
+      "label_ar": "مكالمة تأكيد الموعد",
+      "label_en": "Appointment Confirmation Call",
+      "objective_ar": "ضمان حضور العميل للموعد",
+      "objective_en": "Ensure the client attends the appointment",
+      "primary_channel": "call",
+      "stage": "موعد زيارة",
+      "context_blocks": [
+        "appointment",
+        "project_location",
+        "appointment_status",
+        "sales_rep",
+        "previous_confirmations"
+      ],
+      "preference_summary_fields": [
+        "preferred_language"
+      ],
+      "script": {
+        "ar": [
+          "تأكيد تاريخ ووقت الموعد",
+          "تأكيد اسم المشروع وموقعه",
+          "هل تحتاج إلى الاتجاهات؟"
+        ],
+        "en": [
+          "Confirm the appointment date and time",
+          "Confirm the project name and location",
+          "Do you need directions?"
+        ]
+      },
+      "allowed_outcomes": [
+        {
+          "value": "attendance_confirmed",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true
+          },
+          "client_update_preview": {
+            "stage": "موعد زيارة",
+            "status": "تم تأكيد الحضور"
+          },
+          "next_action_preview": {
+            "kind": "none"
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true
+          },
+          "next_action_preview": {
+            "kind": "none",
+            "note_en": "Keep the appointment and same-day confirmation. Reminder delivery requires the messaging capability.",
+            "note_ar": "الإبقاء على الموعد وتأكيد نفس اليوم. إرسال التذكير يتطلب تفعيل الرسائل."
+          }
+        },
+        {
+          "value": "rescheduled",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true,
+            "new_appointment_datetime": true
+          },
+          "client_update_preview": {
+            "status": "تمت إعادة الجدولة"
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "use_field": "new_appointment_datetime",
+            "note_en": "Update appointment + new confirmations",
+            "note_ar": "تحديث الموعد + متابعات تأكيد جديدة"
+          }
+        },
+        {
+          "value": "appointment_cancelled_rebook",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "status": "تم إلغاء الموعد"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "appointment_booking_call",
+            "delay_days": 0
+          }
+        },
+        {
+          "value": "appointment_cancelled_lost",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true,
+            "lost_reason": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "تم إلغاء الموعد"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "appointment_confirmation_call",
+            "use_field": "reschedule_contact_date"
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        }
+      ]
+    },
+    {
+      "type": "same_day_appointment_confirmation",
+      "label_ar": "تأكيد الموعد في نفس اليوم",
+      "label_en": "Same-Day Appointment Confirmation",
+      "objective_ar": "تأكيد الحضور في يوم الموعد",
+      "objective_en": "Confirm attendance on the appointment day",
+      "primary_channel": "call",
+      "stage": "موعد زيارة",
+      "context_blocks": [
+        "appointment",
+        "project_location",
+        "appointment_status",
+        "sales_rep"
+      ],
+      "preference_summary_fields": [],
+      "allowed_outcomes": [
+        {
+          "value": "attendance_confirmed",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true
+          },
+          "client_update_preview": {
+            "stage": "موعد زيارة",
+            "status": "تم تأكيد الحضور"
+          },
+          "next_action_preview": {
+            "kind": "none"
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد"
+          },
+          "next_action_preview": {
+            "kind": "none",
+            "note_en": "Same-day — keep appointment, flag risk",
+            "note_ar": "نفس اليوم — إبقاء الموعد مع الإشارة للخطورة"
+          }
+        },
+        {
+          "value": "rescheduled",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true,
+            "new_appointment_datetime": true
+          },
+          "client_update_preview": {
+            "status": "تمت إعادة الجدولة"
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "use_field": "new_appointment_datetime"
+          }
+        },
+        {
+          "value": "appointment_cancelled_lost",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_id": true,
+            "lost_reason": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "تم إلغاء الموعد"
+          },
+          "is_terminal": true
+        }
+      ]
+    },
+    {
+      "type": "no_show_recovery_call",
+      "label_ar": "مكالمة استرجاع بعد عدم الحضور",
+      "label_en": "No-Show Recovery Call",
+      "objective_ar": "استرجاع العملاء الذين فاتهم الموعد",
+      "objective_en": "Recover clients who missed the appointment",
+      "primary_channel": "call",
+      "stage": "موعد زيارة",
+      "context_blocks": [
+        "missed_appointment_date",
+        "appointment",
+        "previous_confirmations",
+        "reschedule_suggestion"
+      ],
+      "preference_summary_fields": [
+        "budget"
+      ],
+      "allowed_outcomes": [
+        {
+          "value": "rescheduled",
+          "requires": {
+            "actual_datetime": true,
+            "new_appointment_datetime": true
+          },
+          "client_update_preview": {
+            "status": "تمت إعادة الجدولة"
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "use_field": "new_appointment_datetime"
+          }
+        },
+        {
+          "value": "still_interested",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "appointment_booking_call",
+            "delay_days": 0
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "no_show_recovery_call",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "no_show_recovery_call",
+            "use_field": "reschedule_contact_date"
+          }
+        }
+      ]
+    },
+    {
+      "type": "follow_up_call_after_visit",
+      "label_ar": "مكالمة متابعة بعد الزيارة",
+      "label_en": "After-Visit Follow-up",
+      "objective_ar": "نقل العميل من الزيارة إلى طلب عرض السعر",
+      "objective_en": "Move the client from visit to offer request",
+      "primary_channel": "call",
+      "stage": "متابعة بعد الزيارة",
+      "context_blocks": [
+        "visited_project",
+        "visit_date",
+        "visited_units",
+        "customer_feedback",
+        "budget",
+        "objections",
+        "offer_readiness"
+      ],
+      "preference_summary_fields": [
+        "budget",
+        "preferred_unit_type"
+      ],
+      "allowed_outcomes": [
+        {
+          "value": "request_offer",
+          "requires": {
+            "actual_datetime": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "عرض سعر",
+            "status": "تم طلب عرض سعر"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "offer_follow_up",
+            "delay_days": 0,
+            "note_en": "Open an offer preparation task; no offer or price is invented.",
+            "note_ar": "إنشاء مهمة إعداد عرض السعر — دون إنشاء سعر افتراضي."
+          }
+        },
+        {
+          "value": "still_interested",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "follow_up_call_after_visit",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "needs_financing_info",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "يحتاج معلومات تمويل"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "follow_up_call_after_visit",
+            "delay_days": 2,
+            "note_en": "Send financing info on WhatsApp",
+            "note_ar": "إرسال معلومات التمويل عبر واتساب"
+          }
+        },
+        {
+          "value": "family_discussion",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "نقاش عائلي"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "follow_up_call_after_visit",
+            "delay_days": 3
+          }
+        },
+        {
+          "value": "requested_another_visit",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "الاتصال لحجز موعد",
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "appointment_booking_call",
+            "delay_days": 0,
+            "note_en": "Re-enter the booking cycle",
+            "note_ar": "إعادة الدخول لدورة حجز الموعد"
+          }
+        },
+        {
+          "value": "visited_other_project",
+          "requires": {
+            "actual_datetime": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "status": "زار مشروعًا آخر — للمراجعة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "follow_up_call_after_visit",
+            "delay_days": 1,
+            "note_en": "Manager review task (keep nurturing)",
+            "note_ar": "مهمة مراجعة للمدير (الاستمرار في المتابعة)"
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "follow_up_call_after_visit",
+            "use_field": "reschedule_contact_date"
+          }
+        },
+        {
+          "value": "invalid_number",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "رقم خاطئ"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "خاسر",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "follow_up_call_after_visit",
+            "delay_days": 1
+          }
+        }
+      ]
+    },
+    {
+      "type": "offer_follow_up",
+      "label_ar": "متابعة عرض السعر",
+      "label_en": "Offer Follow-up",
+      "objective_ar": "تحويل العرض إلى دفعة حجز",
+      "objective_en": "Convert the offer into a reservation payment",
+      "primary_channel": "call",
+      "stage": "عرض سعر",
+      "context_blocks": [
+        "offer_details",
+        "preference_summary"
+      ],
+      "preference_summary_fields": [
+        "budget"
+      ],
+      "allowed_outcomes": [
+        {
+          "value": "offer_accepted",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "حجز",
+            "status": "بانتظار دفعة الحجز"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "reservation_payment_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "waiting_decision",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "بانتظار القرار"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "offer_follow_up",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "needs_financing_info",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "يحتاج معلومات تمويل"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "offer_follow_up",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "offer_rejected",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true
+          },
+          "client_update_preview": {
+            "stage": "خاسر",
+            "status": "تم رفض العرض"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "offer_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "offer_follow_up",
+            "use_field": "reschedule_contact_date"
+          }
+        }
+      ]
+    },
+    {
+      "type": "reservation_payment_follow_up",
+      "label_ar": "متابعة دفعة الحجز",
+      "label_en": "Reservation Payment Follow-up",
+      "objective_ar": "تأكيد استلام دفعة الحجز والانتقال للتمويل",
+      "objective_en": "Confirm the reservation payment and move to financing",
+      "primary_channel": "call",
+      "stage": "حجز",
+      "context_blocks": [
+        "offer_details"
+      ],
+      "preference_summary_fields": [],
+      "allowed_outcomes": [
+        {
+          "value": "payment_received",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "تمويل",
+            "status": "تم الحجز"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "financing_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "payment_pending",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "بانتظار دفعة الحجز"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "reservation_payment_follow_up",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "reservation_payment_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "reservation_payment_follow_up",
+            "use_field": "reschedule_contact_date"
+          }
+        }
+      ]
+    },
+    {
+      "type": "financing_follow_up",
+      "label_ar": "متابعة التمويل",
+      "label_en": "Financing Follow-up",
+      "objective_ar": "متابعة مراحل التمويل البنكي حتى الإفراغ",
+      "objective_en": "Track financing stages toward title transfer",
+      "primary_channel": "call",
+      "stage": "تمويل",
+      "context_blocks": [
+        "preference_summary"
+      ],
+      "preference_summary_fields": [],
+      "allowed_outcomes": [
+        {
+          "value": "documents_pending",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "البنك"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "financing_follow_up",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "payment_received",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "التقييم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "financing_follow_up",
+            "delay_days": 3
+          }
+        },
+        {
+          "value": "waiting_decision",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "البنك"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "financing_follow_up",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "financing_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "financing_follow_up",
+            "use_field": "reschedule_contact_date"
+          }
+        }
+      ]
+    },
+    {
+      "type": "ownership_transfer_follow_up",
+      "label_ar": "متابعة الإفراغ",
+      "label_en": "Ownership Transfer Follow-up",
+      "objective_ar": "إتمام نقل الملكية (الإفراغ) وإغلاق الصفقة",
+      "objective_en": "Complete the title transfer and close the deal",
+      "primary_channel": "call",
+      "stage": "الإفراغ",
+      "context_blocks": [
+        "preference_summary"
+      ],
+      "preference_summary_fields": [],
+      "allowed_outcomes": [
+        {
+          "value": "documents_pending",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "تم إصدار نموذج الإفراغ"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "ownership_transfer_follow_up",
+            "delay_days": 2
+          }
+        },
+        {
+          "value": "payment_received",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "مغلق ناجح",
+            "status": "تم الإفراغ"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "ownership_transfer_follow_up",
+            "delay_days": 1
+          }
+        }
+      ]
+    }
+  ]
+}

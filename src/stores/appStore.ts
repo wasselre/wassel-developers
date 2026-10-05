@@ -1,3 +1,4 @@
+import { SALES_MODEL_NAMES } from '@/lib/alkhoyoolSales/routing';
 import { appLocalStorage } from '../lib/isolation/storage';
 import { create } from 'zustand';
 import { v4 as uuid } from 'uuid';
@@ -625,12 +626,13 @@ async function replayPendingWrites(): Promise<{
         const id = (w.row as { id?: string }).id;
         const data = (w.row as { data?: unknown }).data;
         const createdBy = (w.row as { created_by_user_id?: string | null }).created_by_user_id ?? null;
-        if (modelId && id && isModelHardcoded(modelId)) {
-          const { error } = await supabase.rpc('record_save', {
+        if (modelId && id && (isModelHardcoded(modelId) || salesRecordRpc(modelId) === 'alk_sales_record_save')) {
+          const { error } = await supabase.rpc(salesRecordRpc(modelId), {
             p_model_id: modelId,
             p_id: id,
             p_data: data ?? {},
             p_created_by: createdBy,
+            p_expected_version: (w.row as { version?: number | null }).version ?? null,
           });
           if (!error) ok = true;
           else console.error(`[pendingQueue] replay record_save (frozen) failed:`, error.message);
@@ -959,6 +961,11 @@ function serializeRecord(record: AppRecord): SupabaseRecordsRow {
 // import, lookup combobox) want. `null` is meaningful too: it forces the
 // RPC's "skip the check" branch (used by workflow chains where each step
 // reloads the row anyway).
+function salesRecordRpc(modelId: string): string {
+  const name = useAppStore.getState().models.find(m => m.id === modelId)?.name;
+  return name && SALES_MODEL_NAMES.has(name) ? 'alk_sales_record_save' : 'record_save';
+}
+
 async function supabaseRecordUpsert(
   record: AppRecord,
   opts: { expectedVersion?: number | null } = {},
@@ -1022,7 +1029,7 @@ async function supabaseRecordUpsert(
         // Pass `created_by_user_id` through to the RPC so the dedicated
         // table stamps it on first save (the RPC's freeze_apply_row
         // preserves any existing value on update — never overwrites).
-        const { error } = await supabase!.rpc('record_save', {
+        const { error } = await supabase!.rpc(salesRecordRpc(record.model_id), {
           p_model_id: record.model_id,
           p_id: record.id,
           p_data: record.data,
@@ -1066,7 +1073,7 @@ async function supabaseRecordUpsert(
         // `expectedVersion` (form-mount snapshot) when available; otherwise
         // fall back to record.version. New records pass null, which the
         // RPC treats as "skip the check".
-        const { error } = await supabase!.rpc('record_save', {
+        const { error } = await supabase!.rpc(salesRecordRpc(record.model_id), {
           p_model_id: record.model_id,
           p_id: record.id,
           p_data: record.data,
@@ -1075,6 +1082,10 @@ async function supabaseRecordUpsert(
         });
         if (error) {
           const errMsg = error.message ?? '';
+          if (salesRecordRpc(record.model_id) === 'alk_sales_record_save' && !['WS409', '40001'].includes(error.code ?? '') && !['PGRST000', 'PGRST001', 'PGRST002'].includes(error.code ?? '')) {
+            outcome = { status: 'conflict', kind: 'hard_stop', message: errMsg };
+            return;
+          }
           // T1 (req 1/2): split the SERVER's terminal storm block from a normal
           // concurrent-edit version_mismatch. They used to be treated identically;
           // they must NOT be. conflict_storm_blocked = "the DB has rate-limited
@@ -3620,6 +3631,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     //    bulk-edit conflicts).
     const result = await supabaseRecordUpsert(finalRecord, { expectedVersion });
 
+    // Sales triggers may stamp allocation metadata and generate related work.
+    // Read canonical rows after the atomic save so the next action is immediately visible.
+    if (result.status === 'saved' && supabase && salesRecordRpc(record.model_id) === 'alk_sales_record_save') {
+      const salesModels = get().models.filter(m => SALES_MODEL_NAMES.has(m.name));
+      const { data: freshRows, error: refreshError } = await supabase.from('records').select('*').in('model_id', salesModels.map(m => m.id));
+      if (!refreshError && freshRows) set(s => {
+        const next = { ...s.records };
+        for (const m of salesModels) {
+          next[m.id] = freshRows.filter(r => r.model_id === m.id) as AppRecord[];
+          saveLocalRecordsForModel(m.id, next[m.id]!);
+        }
+        return { records: next };
+      });
+    }
+
     // Incident 2026-06-02 fix: `record_save` bumps the row's `version` by +1 on
     // a successful UPDATE (records_bump_version trigger) but the RPC returns
     // only the id — so the local copy used to stay pinned at the pre-save
@@ -3723,7 +3749,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // follow-ups). Skip loudly. (Delete is unaffected — the client engine
       // never fires on delete; webhook/on_due paths are separate and the
       // capture trigger doesn't enqueue for them.)
-      if (isModelServerEnrolled(finalRecord.model_id, s.serverEnrolledModelIds)) {
+      if (SALES_MODEL_NAMES.has(s.models.find(m => m.id === finalRecord.model_id)?.name ?? '') || isModelServerEnrolled(finalRecord.model_id, s.serverEnrolledModelIds)) {
         // eslint-disable-next-line no-console
         console.debug(
           `[server-workflows] client workflow skipped: model is server-enrolled (model_id=${finalRecord.model_id}, trigger=${isNew ? 'create' : 'update'})`,

@@ -20,6 +20,7 @@ import PreferenceSummary from './PreferenceSummary';
 import type { PrefSaveState } from '../hooks/usePreferencesAutosave';
 
 interface Props {
+  readOnly?: boolean;
   isAr: boolean;
   clientId: string | null;
   draft: Record<string, unknown>;
@@ -36,7 +37,7 @@ interface Props {
 const KEYS = [...EDITABLE_PREF_SLUGS, 'location_items', 'preference_constraints'];
 const keyOf = (d: Record<string, unknown>) => JSON.stringify(KEYS.map((k) => d[k] ?? null));
 
-export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldChange, onApplyRepText, saveState, onEditFull, onClosed }: Props) {
+export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldChange, onApplyRepText, saveState, onEditFull, onClosed, readOnly = false }: Props) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const [open, setOpen] = useState(false);
   const openedWith = useRef<string>('');
@@ -70,6 +71,7 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
       {open && (
         <Modal open onClose={close} title={L('تفضيلات العميل', 'Client preferences')} maxWidth="max-w-4xl">
           <PreferenceSummary
+            readOnly={readOnly}
             clientId={clientId}
             onEditFull={onEditFull ?? (() => window.open(`/model/clients/${clientId}`, '_blank', 'noopener'))}
             draft={draft}

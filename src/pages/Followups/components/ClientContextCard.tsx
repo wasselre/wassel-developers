@@ -48,7 +48,10 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
   const status = typeof client?.client_status === 'string' ? client.client_status : null;
   const fallback = [stage, status].filter(Boolean).join(' · ');
 
-  const cached = clientId ? clientSummaryCache.get(clientId) : undefined;
+  const historyRevision = useAppStore(s => { const m = s.models.find(m => m.name === 'clients'); return m ? s.records[m.id]?.find(r => r.id === clientId)?.updated_at : undefined; });
+  const cacheKey = `${clientId}:${historyRevision}:${currentFollowupId}:${isAr ? 'ar' : 'en'}`;
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const cached = clientId ? clientSummaryCache.get(cacheKey) : undefined;
   const [ai, setAi] = useState<SummaryState>(cached ? { status: 'ready', text: cached } : { status: 'idle' });
   const abortRef = useRef<AbortController | null>(null);
 
@@ -61,28 +64,29 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     try {
       const facts = await gatherClientFacts(clientId, phones);
       if (ctrl.signal.aborted) return;
+      setUnavailable(facts.unavailable);
       if (!hasSummarizableHistory(facts)) { setAi({ status: 'empty' }); return; }
       const text = await fetchClientSummary(facts, isAr ? 'ar' : 'en', ctrl.signal);
       if (ctrl.signal.aborted) return;
-      clientSummaryCache.set(clientId, text);
+      clientSummaryCache.set(cacheKey, text);
       setAi({ status: 'ready', text });
     } catch (err) {
       if (ctrl.signal.aborted) return;
       setAi({ status: 'error', message: err instanceof Error ? err.message : String(err) });
     }
-  }, [clientId, phones, isAr]);
+  }, [clientId, phones, isAr, cacheKey]);
 
   // Auto-generate once per client when there is no cached briefing yet.
   useEffect(() => {
     if (!clientId) return;
-    const hit = clientSummaryCache.get(clientId);
+    const hit = clientSummaryCache.get(cacheKey);
     if (hit) { setAi({ status: 'ready', text: hit }); return; }
     void generate();
     return () => abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId]);
+  }, [cacheKey]);
 
-  const refresh = () => { if (clientId) { clientSummaryCache.clear(clientId); void generate(); } };
+  const refresh = () => { if (clientId) { clientSummaryCache.clear(cacheKey); void generate(); } };
 
   const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream';
 
@@ -123,12 +127,13 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         </div>
       ) : ai.status === 'empty' ? (
         <p className="text-sm text-charcoal/70">
-          {fallback || (isAr ? 'لا يوجد سجل كافٍ للتلخيص بعد.' : 'Not enough history to summarize yet.')}
+          {isAr ? 'لا يوجد سجل كافٍ للتلخيص بعد.' : 'Not enough history to summarize yet.'} {fallback}
         </p>
       ) : (
         <p className="text-sm text-charcoal/70">{fallback || (isAr ? 'لا يوجد ملخص بعد.' : 'No summary yet.')}</p>
       )}
 
+      {unavailable.length > 0 && <p className="mt-2 text-xs text-terracotta">{isAr ? 'بعض السجلات غير متاحة؛ الملخص قد يكون ناقصاً.' : `Some history is unavailable (${unavailable.join(', ')}); the briefing may be incomplete.`}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={() => setModal('followups')}>
           <History size={16} /> {isAr ? 'المتابعات السابقة' : 'Previous follow-ups'}

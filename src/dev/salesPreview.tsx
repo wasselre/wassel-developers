@@ -1,0 +1,50 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useAppStore } from '@/stores/appStore';
+import { SEED_MODELS } from '@/data/seedModels';
+import { installSalesPreviewRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
+import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
+import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
+import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
+import ManualClientPage from '@/pages/Sales/ManualClientPage';
+import type { AppRecord, User, Profile } from '@/types';
+import '@/index.css';
+import '@/lib/i18n';
+
+if (!import.meta.env.DEV) throw new Error('Synthetic preview is development-only');
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const now = Date.now();
+const stamp = (hours: number) => new Date(now + hours * 3600_000).toISOString();
+const model = (name: string) => SEED_MODELS.find(m => m.name === name)!;
+const records: Record<string, AppRecord[]> = Object.fromEntries(SEED_MODELS.map(m => [m.id, []]));
+function row(name: string, n: number, data: Record<string, unknown>) {
+  const r = { id: id(n), model_id: model(name).id, data, created_at: stamp(-2), updated_at: stamp(-1), version: 1 } as AppRecord;
+  records[r.model_id]!.push(r); return r;
+}
+row('all_projects', 101, { project_name: 'Lavender Residences · نموذج', name_ar: 'مساكن لافندر' });
+row('all_projects', 102, { project_name: 'Harvest District · نموذج', name_ar: 'حي حصاد' });
+const names = ['عبدالله · نموذج', 'نورة · نموذج', 'خالد · نموذج', 'سارة · نموذج', 'عمر · نموذج', 'ريم · نموذج'];
+names.forEach((name, i) => row('clients', 201 + i, { client_name: name, phone_number: `+96650000000${i}`, client_owner: id(1), main_project_id: id(101), project_interest_state: i === 5 ? 'ambiguous' : 'explicit', client_stage: i === 3 ? 'موعد زيارة' : i === 4 ? 'زيارة' : 'تواصل واتساب', client_status: 'مهتم', preferred_unit_type: ['apartment'], preferred_bedrooms: { min: 3, max: 4 }, budget: { min: 1000000, max: 1500000 }, original_campaign_id: 'synthetic-campaign', initial_action: 'call' }));
+const specs = [
+  { type: 'appointment_booking_call', at: 0, extras: { first_call: true } },
+  { type: 'whatsapp_follow_up', at: -1, extras: { whatsapp_state: 'replied', client_messaged_at: stamp(-1) } },
+  { type: 'appointment_booking_call', at: -1, extras: { missed_call_id: id(900), priority: 'high' } },
+  { type: 'same_day_appointment_confirmation', at: 0, extras: { appointment_id: id(401) } },
+  { type: 'follow_up_call_after_visit', at: -30, extras: {} },
+  { type: 'whatsapp_follow_up', at: 20, extras: { whatsapp_state: 'message_sent_waiting_response' } },
+];
+specs.forEach((s, i) => row('followups', 301 + i, { client_id: id(201 + i), client_name: names[i], client_phone: `+96650000000${i}`, sales_rep: id(1), followup_type: [s.type], followup_status: i === 5 ? 'in_progress' : 'open', scheduled_datetime: stamp(s.at), followup_number: 1, sales_event_key: i === 0 ? `initial:${id(201)}` : `synthetic:${i}`, ...s.extras }));
+row('appointments', 401, { client_id: id(204), appointment_date: stamp(4), appointment_status: 'confirmed', sales_rep: id(1) });
+const users = [{ id: id(1), name_ar: 'سلمان · نموذج', name_en: 'Salman · sample' }, { id: id(2), name_ar: 'هند · نموذج', name_en: 'Hind · sample' }].map(u => ({ ...u, email: 'synthetic@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp(-2), updated_at: stamp(-2) })) as User[];
+const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp(-2), updated_at: stamp(-2) } as Profile;
+useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, users, profiles: [profile], records, saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Synthetic preview: database writes are disabled.' }) });
+const settings: SalesSettings = { is_manager: true, agents: users.map(u => ({ user_id: u.id, role: 'agent', available: true, daily_limit: 8, project_ids: [id(u.id === id(1) ? 101 : 102)] })), mappings: [{ signal: 'ad', value: 'synthetic-ad', project_id: id(101) }], allocations: specs.map((_, i) => ({ task_id: id(301 + i), agent_id: id(1), working_day: riyadhDay(), reason: i === 2 ? 'overflow' : 'project' })), policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
+installSalesPreviewRpc(name => { if (name === 'alk_sales_settings') return settings; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
+function Preview() {
+  const language = useAppStore(s => s.language);
+  React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
+  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter><Routes><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes></HashRouter></>;
+}
+createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

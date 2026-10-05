@@ -204,8 +204,8 @@ export default function PreferenceProfileBar({
 
       <p className="mt-2 text-[11px] leading-4 text-charcoal/50">
         {isAr
-          ? 'لكل ملف تفضيلاته الكاملة (الميزانية، النوع، الموقع…). المطابقة تعمل على الملف النشط.'
-          : "Each profile has its own full preferences (budget, type, location…). Matching runs on the active profile."}
+          ? 'لكل ملف تفضيلاته الكاملة (الميزانية، النوع، الموقع…). اختر الملف المناسب للتواصل الحالي.'
+          : "Each profile holds its own preferences (budget, type, location…). Choose the profile relevant to this interaction."}
       </p>
     </div>
   );

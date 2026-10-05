@@ -444,6 +444,23 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
   },
 ];
 
+// Alkhoyool uses the inherited catalog, with source-only property search removed
+// from new interactions. Historical outcome labels remain in outcomes.ts.
+for (const type of FOLLOWUP_TYPES) {
+  type.allowed_outcomes = type.allowed_outcomes.filter(o => o.value !== 'unanswered_request');
+  if (type.script) {
+    type.script.en = (type.script.en ?? []).map(s => s.replace('use Project Finder, and send a better option', 'review project information and units when useful'));
+    type.script.ar = (type.script.ar ?? []).map(s => s.replace('استخدم الباحث، وأرسل خياراً أنسب', 'راجع معلومات المشاريع والوحدات عند الحاجة'));
+  }
+  for (const outcome of type.allowed_outcomes) {
+    if (outcome.value === 'request_offer') outcome.next_action_preview = { kind: 'create_followup', create_followup_type: 'offer_follow_up', delay_days: 0, note_en: 'Open an offer preparation task; no offer or price is invented.', note_ar: 'إنشاء مهمة إعداد عرض السعر — دون إنشاء سعر افتراضي.' };
+    if (type.type === 'appointment_confirmation_call' && outcome.value === 'no_answer') {
+      outcome.client_update_preview = undefined;
+      outcome.next_action_preview = { kind: 'none', note_en: 'Keep the appointment and same-day confirmation. Reminder delivery requires the messaging capability.', note_ar: 'الإبقاء على الموعد وتأكيد نفس اليوم. إرسال التذكير يتطلب تفعيل الرسائل.' };
+    }
+  }
+}
+
 export const DEFAULT_SALES_PROCESS: SalesProcessConfig = {
   stages: STAGES,
   followup_types: FOLLOWUP_TYPES,

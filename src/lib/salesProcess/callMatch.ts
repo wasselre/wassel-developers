@@ -105,7 +105,7 @@ export function resolveCallForFollowup(input: CallMatchInput): AppRecord | null 
   let bestDelta = Number.POSITIVE_INFINITY;
 
   for (const call of calls) {
-    if (call.data.direction !== 'outbound') continue;
+    if (!['outbound', 'inbound'].includes(String(call.data.direction))) continue;
     if (!belongsToClient(call, clientId, normPhones)) continue;
     const ms = callTimeMs(call);
     if (ms === null) continue;

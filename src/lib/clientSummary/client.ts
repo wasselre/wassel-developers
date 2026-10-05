@@ -27,6 +27,7 @@ interface CallFact { date: string; direction: string; sentiment: string; summary
 interface MessageFact { date: string; from: 'client' | 'us'; text: string }
 
 export interface ClientFacts {
+  unavailable: string[];
   client: Record<string, string>;
   followups: FollowupFact[];
   appointments: AppointmentFact[];
@@ -50,6 +51,7 @@ function recordsForClient(rows: AppRecord[] | undefined, clientId: string, slug:
 
 /** Gather everything we know about a client into a compact, model-ready facts object. */
 export async function gatherClientFacts(clientId: string, phones: string[]): Promise<ClientFacts> {
+  const unavailable: string[] = [];
   const { models, records, users, language } = useAppStore.getState();
   const isAr = language === 'ar';
 
@@ -127,7 +129,7 @@ export async function gatherClientFacts(clientId: string, phones: string[]): Pro
 
   // ── Phone calls (with AI summary + transcript) ──
   const uniquePhones = Array.from(new Set(phones.map((p) => (p ?? '').trim()).filter(Boolean)));
-  const callLists = await Promise.all(uniquePhones.map((p) => listCallsForPhone(p).catch(() => [])));
+  const callLists = await Promise.all(uniquePhones.map((p) => listCallsForPhone(p).catch(() => { unavailable.push('call history'); return []; })));
   const callById = new Map<string, CallFact & { id: string }>();
   for (const list of callLists) {
     for (const c of list) {
@@ -159,10 +161,10 @@ export async function gatherClientFacts(clientId: string, phones: string[]): Pro
           .eq('chat_wid', wid)
           .order('date', { ascending: false })
           .limit(MAX_MESSAGES)
-          .then((res) => res.data ?? [])
+          .then((res) => { if (res.error) throw new Error(res.error.message); return res.data ?? []; })
           .then((rows) => rows as Array<{ flow: string; body: string | null; kind: string | null; date: string }>),
       ),
-    ).catch(() => [] as Array<Array<{ flow: string; body: string | null; kind: string | null; date: string }>>);
+    ).catch(() => { unavailable.push('WhatsApp history'); return [] as Array<Array<{ flow: string; body: string | null; kind: string | null; date: string }>>; });
     whatsapp = pages
       .flat()
       .filter((m) => str(m.body))
@@ -172,7 +174,8 @@ export async function gatherClientFacts(clientId: string, phones: string[]): Pro
       .reverse(); // oldest→newest for readability
   }
 
-  return { client, followups, appointments, visits, calls, whatsapp };
+  if (!supabase) unavailable.push('call and WhatsApp backend');
+  return { unavailable: [...new Set(unavailable)], client, followups, appointments, visits, calls, whatsapp };
 }
 
 /** Whether there is any real history to summarize (avoids a pointless LLM call). */
@@ -217,9 +220,9 @@ export async function fetchClientSummary(
 }
 
 // Per-client in-memory cache so re-opening the Context step doesn't regenerate.
-const cache = new Map<string, string>();
+const cache = new Map<string, { text: string; at: number }>();
 export const clientSummaryCache = {
-  get: (clientId: string) => cache.get(clientId),
-  set: (clientId: string, summary: string) => cache.set(clientId, summary),
+  get: (clientId: string) => { const hit = cache.get(clientId); return hit && Date.now() - hit.at < 5 * 60_000 ? hit.text : undefined; },
+  set: (clientId: string, summary: string) => cache.set(clientId, { text: summary, at: Date.now() }),
   clear: (clientId: string) => cache.delete(clientId),
 };

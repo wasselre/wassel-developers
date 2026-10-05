@@ -359,6 +359,26 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
       ? (adMeta.resolved as Record<string, unknown>)
       : null;
   const adWithoutId = adMeta?.ad_id_missing === true;
+  await bumpConversationRecord({
+    chatWid,
+    deviceId: session,
+    messageId: row.id,
+    attribution: resolvedAd ? { ad_id: adMeta?.ad_id, campaign_id: resolvedAd.campaign_id, project_id: resolvedAd.project_id, name: p._data?.Info?.PushName } : undefined,
+    // The composer's identity gate needs the phone on the record. We already
+    // resolved it above (may be null for a LID-only chat with no map entry yet).
+    phone: groupWid ? null : counterpartyPhone,
+    lastBody: row.body ?? '[media]',
+    lastAt: date,
+    lastFlow: flow,
+    // Only a genuinely new inbound message bumps unread (retry-safe).
+    incrementUnread: flow === 'in' && isNew,
+    // No reopen push-back for WAHA — chat status is fully CRM-owned.
+    // Operations- and outreach-line threads skip client-linking + the
+    // sales-funnel reconcile.
+    isOperations: internalLine,
+    group: groupWid ? { name: () => getGroupSubject(session, groupWid) } : null,
+  });
+
   if (flow === 'in' && isNew && counterpartyPhone && (resolvedAd || adWithoutId) && inFunnel) {
     if (adWithoutId) {
       console.log(`[waha-webhook] ad lead without an ad ID chat=${chatWid} entry=${String(adMeta?.entry_point_source ?? '')} campaign=${resolvedAd ? String(resolvedAd.campaign_id ?? '') : 'not inferred'}`);
@@ -377,23 +397,6 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     }
   }
 
-  await bumpConversationRecord({
-    chatWid,
-    deviceId: session,
-    // The composer's identity gate needs the phone on the record. We already
-    // resolved it above (may be null for a LID-only chat with no map entry yet).
-    phone: groupWid ? null : counterpartyPhone,
-    lastBody: row.body ?? '[media]',
-    lastAt: date,
-    lastFlow: flow,
-    // Only a genuinely new inbound message bumps unread (retry-safe).
-    incrementUnread: flow === 'in' && isNew,
-    // No reopen push-back for WAHA — chat status is fully CRM-owned.
-    // Operations- and outreach-line threads skip client-linking + the
-    // sales-funnel reconcile.
-    isOperations: internalLine,
-    group: groupWid ? { name: () => getGroupSubject(session, groupWid) } : null,
-  });
 
   // Portal code relay (2026-09-24): a lead portal that signs in with an SMS
   // code asks for it on the OPERATIONS line; the phone owner's reply lands

@@ -40,7 +40,7 @@ The offline schema generator accepts only the approved capture and writes review
 
 ## Later activation
 
-- Configure Auth recovery redirects and leaked-password protection before broader onboarding. Two-step verification is optional, per the owner's preference; administrators who enroll must verify their second factor when entering administrator areas. The current password was not changed.
+- Auth settings are applied and verified through the Management API: public sign-ups are disabled, the site URL and exact recovery redirects use the independent deployment, new passwords require 12 characters, and leaked-password protection is enabled. `config/auth-settings.json` records the non-secret settings. Existing administrator password sign-in still works. Two-step verification is optional, per the owner's preference; administrators who enroll must verify their second factor when entering administrator areas. The current password was not changed.
 - Review and enable permissions for additional users and core API-backed features individually.
 - Configure WhatsApp, email, social, AI, mapping and background workers using independent accounts and secrets.
 - Dependency updates include Tiptap 3.31.4, jsPDF 4.2.1, official SheetJS 0.20.3, Vite 7.3.6, Vitest 5.0.3, React Router 7.18.4 and Tailwind 4.3.3. ExcelJS keeps version 4.4.0 with a tested UUID 11.1.1 override; only its UUID v4 API is used. Existing component CSS and the brand theme are preserved. Supabase packages are pinned. Both dependency audits report zero findings as of 2026-10-05.

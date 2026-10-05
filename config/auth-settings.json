@@ -1,0 +1,11 @@
+{
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "verifiedAt": "2026-10-05",
+  "settings": {
+    "disable_signup": true,
+    "site_url": "https://alkhoyool-os-wassel1.vercel.app",
+    "uri_allow_list": "https://alkhoyool-os-wassel1.vercel.app/auth/reset-password,https://alkhoyool-os.vercel.app/auth/reset-password",
+    "password_min_length": 12,
+    "password_hibp_enabled": true
+  }
+}

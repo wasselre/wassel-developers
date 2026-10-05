@@ -106,7 +106,7 @@ export default function HireExperiencePage() {
       <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-12">
         {/* Header */}
         <header className="mb-8 flex flex-col items-center text-center">
-          <img src="/assets/wassel-logo.png" alt="وصل العقارية" className="h-16 sm:h-20" />
+          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-16 sm:h-20" />
           <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
             <Lock size={12} /> تجربة خاصة بالمرشّحين
           </span>
@@ -186,7 +186,7 @@ export default function HireExperiencePage() {
         </Reveal>
 
         <footer className="mt-12 text-center text-xs" style={{ color: '#A79B86' }}>
-          وصل العقارية · الرياض
+          الخيول العربية · الرياض
         </footer>
       </div>
     </div>
@@ -206,7 +206,7 @@ function WelcomeScreen({ onStart }: { onStart: () => void }) {
       <ProgressRail active={0} />
       <div className="mx-auto w-full max-w-xl px-4 py-8">
         <header className="mb-6 flex flex-col items-center text-center">
-          <img src="/assets/wassel-logo.png" alt="وصل العقارية" className="h-14 sm:h-16" />
+          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
           <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
             <Lock size={12} /> تجربة خاصة بالمرشّحين
           </span>
@@ -252,7 +252,7 @@ function WelcomeScreen({ onStart }: { onStart: () => void }) {
           </button>
         </div>
 
-        <footer className="mt-8 text-center text-xs" style={{ color: '#A79B86' }}>وصل العقارية · الرياض</footer>
+        <footer className="mt-8 text-center text-xs" style={{ color: '#A79B86' }}>الخيول العربية · الرياض</footer>
       </div>
     </div>
   );
@@ -267,7 +267,7 @@ function ReceivedScreen({ decision }: { decision: 'interested' | 'declined' | nu
       <div className="mx-auto flex min-h-[80vh] w-full max-w-md items-center px-4 py-8">
         <div className="w-full">
           <header className="mb-6 flex flex-col items-center text-center">
-            <img src="/assets/wassel-logo.png" alt="وصل العقارية" className="h-14 sm:h-16" />
+            <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
             <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
               <Lock size={12} /> تجربة خاصة بالمرشّحين
             </span>
@@ -290,7 +290,7 @@ function ReceivedScreen({ decision }: { decision: 'interested' | 'declined' | nu
             </p>
             <p className="mt-4 text-sm text-charcoal/50">لا حاجة لأي خطوة إضافية — يمكنك إغلاق هذه الصفحة.</p>
           </div>
-          <footer className="mt-8 text-center text-xs" style={{ color: '#A79B86' }}>وصل العقارية · الرياض</footer>
+          <footer className="mt-8 text-center text-xs" style={{ color: '#A79B86' }}>الخيول العربية · الرياض</footer>
         </div>
       </div>
     </div>
@@ -304,7 +304,7 @@ function ExpiredScreen() {
       <div className="mx-auto flex min-h-[85vh] w-full max-w-md items-center px-4 py-8">
         <div className="w-full">
           <header className="mb-6 flex flex-col items-center text-center">
-            <img src="/assets/wassel-logo.png" alt="وصل العقارية" className="h-14 sm:h-16" />
+            <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
           </header>
           <div className="rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-charcoal/10 text-charcoal/60">
@@ -315,7 +315,7 @@ function ExpiredScreen() {
               انتهت صلاحية هذا الرابط. إن كنت لا تزال مهتمًا بالفرصة، تواصل معنا على نفس الرقم الذي وصلتك منه الدعوة.
             </p>
           </div>
-          <footer className="mt-8 text-center text-xs" style={{ color: '#A79B86' }}>وصل العقارية · الرياض</footer>
+          <footer className="mt-8 text-center text-xs" style={{ color: '#A79B86' }}>الخيول العربية · الرياض</footer>
         </div>
       </div>
     </div>
@@ -332,7 +332,7 @@ function ConfirmGate({ invite, loading, onConfirm }: { invite: InviteInfo | null
       <div className="mx-auto flex min-h-[80vh] w-full max-w-md items-center px-4 py-8">
         <div className="w-full">
           <div className="mb-6 flex flex-col items-center text-center">
-            <img src="/assets/wassel-logo.png" alt="وصل العقارية" className="h-14 sm:h-16" />
+            <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
             <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
               <Lock size={12} /> تجربة خاصة بالمرشّحين
             </span>

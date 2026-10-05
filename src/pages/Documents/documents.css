@@ -14,7 +14,7 @@
 
 .wassel-doc-surface,
 .wassel-doc-surface *:not(svg):not(svg *) {
-  font-family: 'Amiri', serif !important;
+  font-family: 'Alkhoyool Arabic', serif !important;
 }
 
 /* ── Google-Docs-style page on a canvas ────────────────────────────────────
@@ -253,7 +253,7 @@ html.doc-fullscreen .wassel-toasts {
 .wassel-doc-surface .crm-var--resolved::after {
   content: attr(data-resolved);
   font-size: var(--doc-fs, 1.0625rem);
-  font-family: 'Amiri', serif;
+  font-family: 'Alkhoyool Arabic', serif;
   color: inherit;
   padding: 0 2px;
 }
@@ -307,7 +307,7 @@ html.doc-fullscreen .wassel-toasts {
   background: transparent;
   border: none;
   cursor: pointer;
-  font-family: 'Amiri', serif;
+  font-family: 'Alkhoyool Arabic', serif;
 }
 .doc-mention-item:hover,
 .doc-mention-item.is-selected {
@@ -472,7 +472,7 @@ html.doc-fullscreen .wassel-toasts {
    the `.ProseMirror`-scoped rules above don't apply. Minimal readable
    typography that matches the editor's look. */
 .doc-version-preview {
-  font-family: 'Amiri', serif;
+  font-family: 'Alkhoyool Arabic', serif;
   color: #4a4e54;
   line-height: 1.9;
   unicode-bidi: plaintext;

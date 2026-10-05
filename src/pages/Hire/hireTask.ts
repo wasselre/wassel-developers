@@ -11,7 +11,7 @@ export const TASK_CLIENT = {
 // Synthetic example.
 export const TASK_ENQUIRED = {
   name: 'مشروع تجريبي أ',
-  url: '/assets/icon-512.png',
+  url: '/assets/alkhoyool-mark.png',
   type: 'فيلا',
   bedrooms: '٤ غرف',
   price: 'تبدأ من 2,770,000 ر.س',
@@ -42,7 +42,7 @@ export const TASK_RECS: TaskRec[] = [
   {
     id: 'example-b',
     name: 'مشروع تجريبي ب',
-    url: '/assets/icon-512.png',
+    url: '/assets/alkhoyool-mark.png',
     type: 'فيلا',
     bedrooms: '٥ غرف',
     price: '2,140,000 ر.س',
@@ -53,7 +53,7 @@ export const TASK_RECS: TaskRec[] = [
   {
     id: 'example-c',
     name: 'مشروع تجريبي ج',
-    url: '/assets/icon-512.png',
+    url: '/assets/alkhoyool-mark.png',
     type: 'فيلا / تاون هاوس',
     bedrooms: '٤ غرف',
     price: '1,000,000 – 1,490,000 ر.س',

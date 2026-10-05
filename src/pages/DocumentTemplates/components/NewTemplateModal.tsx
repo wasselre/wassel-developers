@@ -25,7 +25,7 @@ const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
  *  data-URI images). Best-effort — returns null on any failure. */
 async function fetchLogoDataUri(maxWidth = 600): Promise<string | null> {
   try {
-    const res = await fetch('/assets/logo-full.png');
+    const res = await fetch('/assets/alkhoyool-logo-full.png');
     if (!res.ok) return null;
     const blob = await res.blob();
     const bmp = await createImageBitmap(blob);
@@ -118,7 +118,7 @@ export default function NewTemplateModal({ open, onClose, onCreated }: Props) {
           ...DEFAULT_PAGE_SETTINGS,
           // Narrow margins keep a full info-table + terms + signatures on one A4 page.
           margin: 'narrow',
-          footer_text: isAr ? 'وصل العقارية' : 'Wassel Real Estate',
+          footer_text: isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia',
           show_page_numbers: true,
         });
       }

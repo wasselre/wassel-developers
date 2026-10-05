@@ -12,7 +12,7 @@
 import type { Bi, Range } from './api';
 
 const DICT = {
-  brand: { ar: 'وصل العقارية', en: 'Wassel Real Estate' },
+  brand: { ar: 'الخيول العربية', en: 'Alkhoyool Alarabia' },
   portalName: { ar: 'بوابة الوسطاء', en: 'Broker Portal' },
   intro: {
     ar: 'كل ما تحتاجه لتسويق مشاريعنا في مكان واحد: الوحدات المتاحة، المخططات، خطط الدفع، الصور، الفيديوهات، والمكتبة التسويقية.',
@@ -72,8 +72,8 @@ const DICT = {
   loading: { ar: 'جارٍ التحميل…', en: 'Loading…' },
   notFoundTitle: { ar: 'الرابط غير متاح', en: 'Link not available' },
   notFoundBody: {
-    ar: 'قد يكون الرابط منتهياً أو تم إيقافه. تواصل مع وصل العقارية للحصول على رابط جديد.',
-    en: 'This link may have expired or been turned off. Contact Wassel Real Estate for a new one.',
+    ar: 'قد يكون الرابط منتهياً أو تم إيقافه. تواصل مع الخيول العربية للحصول على رابط جديد.',
+    en: 'This link may have expired or been turned off. Contact Alkhoyool Alarabia for a new one.',
   },
   errorTitle: { ar: 'تعذّر التحميل', en: 'Could not load' },
   retry: { ar: 'إعادة المحاولة', en: 'Try again' },
@@ -97,7 +97,7 @@ const DICT = {
   externalLinks: { ar: 'روابط خارجية', en: 'External links' },
   contact: { ar: 'التواصل', en: 'Contact' },
   website: { ar: 'الموقع الإلكتروني', en: 'Website' },
-  poweredBy: { ar: 'بدعم من وصل العقارية', en: 'Powered by Wassel Real Estate' },
+  poweredBy: { ar: 'بدعم من الخيول العربية', en: 'Powered by Alkhoyool Alarabia' },
   searchProjects: { ar: 'ابحث عن مشروع أو حي…', en: 'Search a project or district…' },
   totalUnits: { ar: 'إجمالي الوحدات', en: 'Total units' },
   priceRange: { ar: 'نطاق الأسعار', en: 'Price range' },
@@ -117,8 +117,8 @@ const DICT = {
   sendToClient: { ar: 'أرسل معلومات المشروع لعميلك', en: 'Send the project to your client' },
   sendShort: { ar: 'أرسل لعميلك', en: 'Send to client' },
   sendIntro: {
-    ar: 'نرسل لعميلك بطاقة المشروع وصورة الغلاف وروابط الصور والفيديوهات والبروشور والوحدات والموقع على واتساب من رقم وصل العقارية، ونذكر اسمك فيها.',
-    en: 'We send your client the project card, a cover photo and links to the photos, videos, brochure, units and location on WhatsApp from Wassel Real Estate’s number, with your name on it.',
+    ar: 'نرسل لعميلك بطاقة المشروع وصورة الغلاف وروابط الصور والفيديوهات والبروشور والوحدات والموقع على واتساب من رقم الخيول العربية، ونذكر اسمك فيها.',
+    en: 'We send your client the project card, a cover photo and links to the photos, videos, brochure, units and location on WhatsApp from Alkhoyool Alarabia’s number, with your name on it.',
   },
   clientPhone: { ar: 'جوال العميل', en: 'Client mobile' },
   clientName: { ar: 'اسم العميل (اختياري)', en: 'Client name (optional)' },

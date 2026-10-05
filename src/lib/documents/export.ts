@@ -119,7 +119,7 @@ export function buildHtmlShell(
 <title>${escapeHtml(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
 <style>
-  body { font-family: 'Amiri', serif; color: #4A4E54; background: #fff; margin: 0; }
+  body { font-family: 'Alkhoyool Arabic', serif; color: #4A4E54; background: #fff; margin: 0; }
   main { max-width: 760px; margin: 0 auto; padding: 48px 32px; line-height: 1.7; font-size: 17px; }
   h1, h2, h3 { color: #4A2C2A; }
   h1 { font-size: 1.875rem; } h2 { font-size: 1.5rem; } h3 { font-size: 1.25rem; }
@@ -332,7 +332,7 @@ export async function buildDocxBlob(
   const document = new Document({
     styles: {
       default: {
-        document: { run: { font: 'Amiri', size: 24 } }, // 12pt body
+        document: { run: { font: 'Alkhoyool Arabic', size: 24 } }, // 12pt body
       },
     },
     numbering: {

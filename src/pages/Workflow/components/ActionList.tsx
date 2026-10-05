@@ -2647,8 +2647,8 @@ function SendWhatsAppMessageConfig({
           dir="auto"
           className="form-input text-sm w-full"
           placeholder={isAr
-            ? 'مرحباً {name}، شكراً لتواصلك مع وصل العقارية 👋'
-            : 'Hi {name}, thanks for reaching out to Wassel Real Estate 👋'}
+            ? 'مرحباً {name}، شكراً لتواصلك مع الخيول العربية 👋'
+            : 'Hi {name}, thanks for reaching out to Alkhoyool Alarabia 👋'}
         />
         <p className="text-[10px] text-charcoal/40 mt-1">
           {isAr

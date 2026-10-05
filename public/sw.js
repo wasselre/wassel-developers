@@ -41,11 +41,11 @@ self.addEventListener('push', (event) => {
     payload = {};
   }
 
-  const title = payload.title || 'وصل العقارية';
+  const title = payload.title || 'الخيول العربية';
   const options = {
     body: payload.body || '',
-    icon: '/assets/icon-192.png',
-    badge: '/assets/icon-192.png',
+    icon: '/assets/alkhoyool-mark.png',
+    badge: '/assets/alkhoyool-mark.png',
     // Same tag replaces an earlier notification for the same follow-up rather
     // than stacking three copies of "customer replied" for one conversation.
     tag: payload.tag || undefined,

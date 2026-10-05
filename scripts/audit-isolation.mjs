@@ -1,6 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-const ignored = new Set(['node_modules','.git','dist']);
+const ignored = new Set(['node_modules','.git','dist','.vercel']);
+if (existsSync('.vercel/project.json')) {
+  const linked = JSON.parse(readFileSync('.vercel/project.json', 'utf8'));
+  const isolation = JSON.parse(readFileSync('config/isolation.json', 'utf8'));
+  if (linked.projectId !== isolation.vercelProjectId) throw new Error('Vercel is linked to a different project.');
+}
 const files=[];
 function walk(dir) {
   for (const item of readdirSync(dir,{withFileTypes:true})) {

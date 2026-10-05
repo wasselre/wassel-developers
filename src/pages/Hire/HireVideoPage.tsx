@@ -38,7 +38,7 @@ export default function HireVideoPage() {
 
       <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:py-12">
         <header className="mb-8 flex flex-col items-center text-center">
-          <img src="/assets/wassel-logo.png" alt="وصل العقارية" className="h-14 sm:h-16" />
+          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
           <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
             <Lock size={12} /> تجربة خاصة بالمرشّحين
           </span>
@@ -90,7 +90,7 @@ export default function HireVideoPage() {
         </div>
 
         <footer className="mt-12 text-center text-xs" style={{ color: '#A79B86' }}>
-          وصل العقارية · الرياض
+          الخيول العربية · الرياض
         </footer>
       </div>
     </div>

@@ -8,7 +8,7 @@
   --cw-choco:#3B2724; --cw-choco-ink:#F3E9D8; --cw-choco-mute:#B79E86; --cw-choco-line:#5A423C;
   --cw-ok:#3F6B52; --cw-warn:#9A6E15; --cw-warn-bg:#F5EAD1; --cw-bad:#8E2F45; --cw-info:#3E6B7A; --cw-plum:#6A4A63;
   --cw-shadow:0 1px 2px rgba(70,50,30,.05), 0 10px 30px rgba(70,50,30,.06);
-  font-family:'IBM Plex Sans Arabic','Amiri',system-ui,sans-serif;
+  font-family:'IBM Plex Sans Arabic','Alkhoyool Arabic',system-ui,sans-serif;
   color:var(--cw-ink); font-size:14px; line-height:1.55;
 }
 .cw-root *{box-sizing:border-box}
@@ -20,7 +20,7 @@
   flex-wrap:wrap; margin-bottom:14px;
 }
 .cw-root .cw-brand{display:flex; flex-direction:column; gap:2px; min-width:0}
-.cw-root .cw-mark{font-family:'Fraunces','Amiri',Georgia,serif; font-weight:600; font-size:22px; line-height:1.1}
+.cw-root .cw-mark{font-family:'Fraunces','Alkhoyool Arabic',Georgia,serif; font-weight:600; font-size:22px; line-height:1.1}
 .cw-root .cw-sub{font-size:12.5px; color:var(--cw-choco-mute)}
 
 .cw-root .cw-nav{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px}
@@ -103,7 +103,7 @@
 .cw-root .cw-fread{margin-top:12px; font-size:12.5px; color:var(--cw-ink3)}
 .cw-root .cw-fread b{color:var(--cw-ink); font-weight:600}
 .cw-root .cw-fq{font-size:13px; color:var(--cw-ink2); margin-bottom:8px}
-.cw-root .cw-fname{font-family:'Fraunces','Amiri',Georgia,serif; font-size:24px; font-weight:600; color:var(--cw-info); text-decoration:none; display:inline-block; line-height:1.25}
+.cw-root .cw-fname{font-family:'Fraunces','Alkhoyool Arabic',Georgia,serif; font-size:24px; font-weight:600; color:var(--cw-info); text-decoration:none; display:inline-block; line-height:1.25}
 .cw-root .cw-fname:hover{text-decoration:underline}
 .cw-root .cw-fconf{font-size:12.5px; color:var(--cw-ink3); margin-top:8px}
 .cw-root .cw-fconf b{color:var(--cw-ok); font-variant-numeric:tabular-nums}
@@ -162,7 +162,7 @@
 .cw-root .cw-actop{display:flex; align-items:center; justify-content:space-between; gap:10px}
 .cw-root .cw-acname{font-size:14px; font-weight:600}
 .cw-root .cw-acname small{display:block; font-weight:400; color:var(--cw-ink3); font-size:11.5px; margin-top:1px}
-.cw-root .cw-big{font-family:'Fraunces','Amiri',Georgia,serif; font-size:33px; font-weight:600; line-height:1.1; margin:12px 0 6px}
+.cw-root .cw-big{font-family:'Fraunces','Alkhoyool Arabic',Georgia,serif; font-size:33px; font-weight:600; line-height:1.1; margin:12px 0 6px}
 .cw-root .cw-big small{font-family:'IBM Plex Sans Arabic',sans-serif; font-size:13px; font-weight:400; color:var(--cw-ink2)}
 .cw-root .cw-acfacts{display:flex; gap:18px; flex-wrap:wrap}
 .cw-root .cw-acfacts b{font-size:15px; font-variant-numeric:tabular-nums}
@@ -192,7 +192,7 @@
 .cw-root .cw-stages{display:flex; gap:10px; overflow-x:auto; padding-bottom:4px; margin-bottom:14px}
 .cw-root .cw-stage{position:relative; flex:1 0 128px; background:var(--cw-card); border:1px solid var(--cw-line); border-radius:12px; padding:13px 14px; box-shadow:var(--cw-shadow)}
 .cw-root .cw-stagek{font-size:11px; color:var(--cw-ink3); text-transform:uppercase; letter-spacing:.04em}
-.cw-root .cw-stagev{font-family:'Fraunces','Amiri',Georgia,serif; font-size:25px; font-weight:600; line-height:1.15; margin-top:4px}
+.cw-root .cw-stagev{font-family:'Fraunces','Alkhoyool Arabic',Georgia,serif; font-size:25px; font-weight:600; line-height:1.15; margin-top:4px}
 .cw-root .cw-stagesub{font-size:11.5px; color:var(--cw-ink2); margin-top:3px}
 .cw-root .cw-stagesub.warn{color:var(--cw-warn)}
 .cw-root .cw-stagearrow{position:absolute; inset-inline-end:-12px; top:50%; transform:translateY(-50%); color:var(--cw-ink3); z-index:1; font-size:16px}
@@ -210,7 +210,7 @@
 .cw-root .cw-tiles{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:16px}
 .cw-root .cw-tile{background:var(--cw-card); border:1px solid var(--cw-line); border-radius:14px; box-shadow:var(--cw-shadow); padding:16px 18px}
 .cw-root .cw-tilek{font-size:11px; color:var(--cw-ink3); text-transform:uppercase; letter-spacing:.04em}
-.cw-root .cw-tilev{font-family:'Fraunces','Amiri',Georgia,serif; font-size:38px; font-weight:600; line-height:1; margin:6px 0 3px}
+.cw-root .cw-tilev{font-family:'Fraunces','Alkhoyool Arabic',Georgia,serif; font-size:38px; font-weight:600; line-height:1; margin:6px 0 3px}
 .cw-root .cw-tilesub{font-size:11.5px; color:var(--cw-ink3)}
 .cw-root .cw-grid2{display:grid; grid-template-columns:repeat(2,1fr); gap:16px}
 
@@ -408,7 +408,7 @@
 .cw-root .cw-copagebtn{margin-top:4px; background:none; border:none; padding:0; color:var(--cw-copper2); font-size:11.5px; cursor:pointer; font-family:inherit}
 .cw-root .cw-copagebtn:hover{text-decoration:underline}
 .cw-root .cw-cohead{display:flex; align-items:flex-start; gap:14px; margin-bottom:14px; flex-wrap:wrap}
-.cw-root .cw-coh2{font-family:'Fraunces','Amiri',Georgia,serif; font-size:26px; margin:0 0 2px; color:var(--cw-ink)}
+.cw-root .cw-coh2{font-family:'Fraunces','Alkhoyool Arabic',Georgia,serif; font-size:26px; margin:0 0 2px; color:var(--cw-ink)}
 .cw-root .cw-tiles4{grid-template-columns:repeat(4,1fr)}
 .cw-root .cw-cogrid{display:grid; grid-template-columns:1fr 1fr; gap:14px}
 .cw-root .cw-cogrid > .cw-panel{margin-bottom:14px}

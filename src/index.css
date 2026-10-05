@@ -1,16 +1,18 @@
+@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/alkhoyool-arabic.otf') format('opentype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/alkhoyool-arabic-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --copper: #B8734F;
-  --copper-hover: #8E4E3A;
+  --copper: #4C3C70;
+  --copper-hover: #3A2D57;
   --charcoal: #4A4E54;
-  --chocolate: #4A2C2A;
-  --sand: #D4B896;
-  --cream: #F5EDE0;
-  --cream-light: #FAF7F2;
-  --gold: #C09B5F;
+  --chocolate: #4C3C70;
+  --sand: #E3CCB8;
+  --cream: #FDFAF5;
+  --cream-light: #FDFAF5;
+  --gold: #C2A285;
   --sidebar-width: 280px;
   --sidebar-collapsed-width: 72px;
   /* Visual-viewport height (shrinks when the on-screen keyboard opens). JS keeps
@@ -20,7 +22,7 @@
 
 @layer base {
   body {
-    font-family: 'Amiri', serif;
+    font-family: 'Alkhoyool Arabic', serif;
     background-color: var(--cream-light);
     color: var(--charcoal);
     -webkit-font-smoothing: antialiased;
@@ -168,7 +170,7 @@
     border-radius: 0.75rem;
     background: white;
     color: var(--charcoal);
-    font-family: 'Amiri', serif;
+    font-family: 'Alkhoyool Arabic', serif;
     font-size: 0.9375rem;
     transition: all 0.2s ease;
   }

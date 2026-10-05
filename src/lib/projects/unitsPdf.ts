@@ -78,7 +78,7 @@ function headerHtml(project: ProjectView, isAr: boolean, subtitle: string): stri
   const loc = place(project, isAr);
   return `
     <div style="background:${BRAND.chocolate};color:#fff;padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/logo-horizontal-white.png" alt="" style="height:52px;width:auto;display:block" />
+      <img src="/assets/alkhoyool-logo.png" alt="" style="height:52px;width:auto;display:block" />
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:16px;font-weight:700">${esc(project.name) || (isAr ? 'مشروع' : 'Project')}</div>
         <div style="font-size:11px;opacity:.85">${esc(loc)}</div>

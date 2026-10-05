@@ -4,18 +4,18 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        amiri: ['Amiri', 'serif'],
+        amiri: ['Alkhoyool Arabic', 'serif'],
       },
       colors: {
         copper: {
-          DEFAULT: '#B8734F',
-          50: '#F5EDE0',
-          100: '#EDD9C4',
-          200: '#D4B896',
-          300: '#C09B5F',
-          400: '#B8734F',
-          500: '#8E4E3A',
-          600: '#4A2C2A',
+          DEFAULT: '#4C3C70',
+          50: '#FDFAF5',
+          100: '#E3CCB8',
+          200: '#E3CCB8',
+          300: '#C2A285',
+          400: '#4C3C70',
+          500: '#3A2D57',
+          600: '#4C3C70',
         },
         charcoal: {
           DEFAULT: '#4A4E54',
@@ -24,27 +24,27 @@ export default {
           900: '#1F2124',
         },
         cream: {
-          DEFAULT: '#F5EDE0',
-          light: '#FAF7F2',
+          DEFAULT: '#FDFAF5',
+          light: '#FDFAF5',
           50: '#FBF8F3',
-          100: '#F5EDE0',
+          100: '#FDFAF5',
           200: '#EDE1CF',
         },
         sand: {
-          DEFAULT: '#D4B896',
+          DEFAULT: '#E3CCB8',
           light: '#E5D5BD',
           dark: '#C0A67E',
         },
         terracotta: {
-          DEFAULT: '#8E4E3A',
+          DEFAULT: '#3A2D57',
           light: '#A66B53',
         },
         chocolate: {
-          DEFAULT: '#4A2C2A',
-          light: '#6B4440',
+          DEFAULT: '#4C3C70',
+          light: '#9680CD',
         },
         gold: {
-          DEFAULT: '#C09B5F',
+          DEFAULT: '#C2A285',
           light: '#D4B680',
         },
       },

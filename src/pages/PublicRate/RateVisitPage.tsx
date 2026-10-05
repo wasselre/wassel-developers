@@ -93,7 +93,7 @@ export default function RateVisitPage() {
       style={{ background: 'radial-gradient(ellipse at top, #F5EDE0 0%, #EBDDC9 60%, #D4B896 100%)' }}
     >
       <header className="relative z-10 px-6 py-6 flex items-center justify-center">
-        <img src="/assets/logo-full.png" alt="Wassel" className="h-12" />
+        <img src="/assets/alkhoyool-logo-full.png" alt="Alkhoyool" className="h-12" />
       </header>
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 pb-12">

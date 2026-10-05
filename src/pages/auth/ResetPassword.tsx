@@ -82,8 +82,8 @@ export default function ResetPassword() {
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center mb-8">
           <img
-            src="/assets/wassel-icon.png"
-            alt="Wassel"
+            src="/assets/alkhoyool-mark.png"
+            alt="Alkhoyool"
             className="w-16 h-16 mb-4 object-contain"
             onError={(e) => {
               e.currentTarget.style.display = 'none';

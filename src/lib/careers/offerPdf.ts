@@ -67,7 +67,7 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
         subtitle: 'مستشار مبيعات عقارية',
         greeting: `الأستاذ/ة ${input.candidateName} المحترم/ة،`,
         salutation: 'تحية طيبة وبعد،',
-        intro: 'يسر شركة وصل العقارية أن تتقدم إليكم بعرض العمل التالي لشغل وظيفة مستشار مبيعات عقارية، وذلك بعد اطلاعنا على طلبكم ومقابلتكم:',
+        intro: 'يسر شركة الخيول العربية أن تتقدم إليكم بعرض العمل التالي لشغل وظيفة مستشار مبيعات عقارية، وذلك بعد اطلاعنا على طلبكم ومقابلتكم:',
         role: 'المسمى الوظيفي',
         roleValue: 'مستشار مبيعات عقارية',
         salary: 'الراتب الأساسي الشهري',
@@ -76,9 +76,9 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
         location: 'مقر العمل',
         locationValue: 'الرياض — دوام حضوري، 6 أيام أسبوعيًا',
         detailsTitle: 'التفاصيل والمكافآت',
-        closing: 'نأمل أن يحظى هذا العرض بقبولكم، ونتطلع إلى انضمامكم إلى فريق وصل العقارية.',
+        closing: 'نأمل أن يحظى هذا العرض بقبولكم، ونتطلع إلى انضمامكم إلى فريق الخيول العربية.',
         regards: 'وتقبلوا فائق الاحترام،',
-        company: 'وصل العقارية',
+        company: 'الخيول العربية',
         signCompany: 'عن الشركة — التوقيع',
         signCandidate: 'المرشح — التوقيع والتاريخ',
         phone: 'الجوال',
@@ -89,7 +89,7 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
         subtitle: 'Real-estate sales consultant',
         greeting: `Dear ${input.candidateName},`,
         salutation: '',
-        intro: 'Wassel Real Estate is pleased to offer you the position of Real-estate Sales Consultant, following the review of your application and interview:',
+        intro: 'Alkhoyool Alarabia is pleased to offer you the position of Real-estate Sales Consultant, following the review of your application and interview:',
         role: 'Position',
         roleValue: 'Real-estate sales consultant',
         salary: 'Base monthly salary',
@@ -100,7 +100,7 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
         detailsTitle: 'Details & bonuses',
         closing: 'We hope this offer meets your expectations and look forward to welcoming you to the Wassel team.',
         regards: 'Kind regards,',
-        company: 'Wassel Real Estate',
+        company: 'Alkhoyool Alarabia',
         signCompany: 'For the company — signature',
         signCandidate: 'Candidate — signature & date',
         phone: 'Mobile',
@@ -114,7 +114,7 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
        canvas→mm rounding otherwise spills a blank second page. -->
   <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;min-height:1110px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal};display:flex;flex-direction:column">
     <div style="background:${BRAND.chocolate};color:#fff;padding:22px 36px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/logo-horizontal-white.png" alt="" style="height:54px;width:auto;display:block" />
+      <img src="/assets/alkhoyool-logo.png" alt="" style="height:54px;width:auto;display:block" />
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:22px;font-weight:700">${t.title}</div>
         <div style="font-size:12px;opacity:.85;margin-top:2px">${t.subtitle}</div>

@@ -79,7 +79,7 @@ const reservation: RecordDocStarter = {
     isAr
       ? doc(
           hCenter(1, 'سند حجز وحدة'),
-          pCenter(b('وصل العقارية')),
+          pCenter(b('الخيول العربية')),
           p(t('التاريخ: {{today}}')),
           hr(),
           h(2, t('بيانات الحجز')),
@@ -106,7 +106,7 @@ const reservation: RecordDocStarter = {
         )
       : doc(
           hCenter(1, 'Unit Reservation'),
-          pCenter(b('Wassel Real Estate')),
+          pCenter(b('Alkhoyool Alarabia')),
           p(t('Date: {{today}}')),
           hr(),
           h(2, t('Reservation Details')),
@@ -143,7 +143,7 @@ const offer: RecordDocStarter = {
     isAr
       ? doc(
           hCenter(1, 'عرض سعر'),
-          pCenter(b('وصل العقارية')),
+          pCenter(b('الخيول العربية')),
           p(t('التاريخ: {{today}}')),
           hr(),
           h(2, t('بيانات العرض')),
@@ -169,7 +169,7 @@ const offer: RecordDocStarter = {
         )
       : doc(
           hCenter(1, 'Price Offer'),
-          pCenter(b('Wassel Real Estate')),
+          pCenter(b('Alkhoyool Alarabia')),
           p(t('Date: {{today}}')),
           hr(),
           h(2, t('Offer Details')),

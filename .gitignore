@@ -12,3 +12,5 @@ secrets/
 .DS_Store
 .claude/
 .mcp.json
+
+.vercel

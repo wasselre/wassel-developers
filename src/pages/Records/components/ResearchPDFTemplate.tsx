@@ -54,7 +54,7 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
         {/* Header */}
         <div style={{ backgroundColor: '#4A2C2A', padding: '28px 36px', color: '#fff' }}>
           <div style={{ fontSize: '13px', color: '#C09B5F', fontWeight: 'bold', marginBottom: '6px' }}>
-            وصل العقارية — Wassel Real Estate
+            الخيول العربية — Alkhoyool Alarabia
           </div>
           <div style={{ fontSize: '26px', fontWeight: 'bold' }}>{title}</div>
           {data.projectRows.length >= 2 && (
@@ -196,7 +196,7 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
             opacity: 0.6,
           }}
         >
-          <span>تم إعداد هذه الدراسة بواسطة وصل العقارية</span>
+          <span>تم إعداد هذه الدراسة بواسطة الخيول العربية</span>
           <span>{data.generatedAt}</span>
         </div>
       </div>

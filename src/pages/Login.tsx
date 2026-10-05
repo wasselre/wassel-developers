@@ -94,8 +94,8 @@ export default function Login() {
         {/* Logo + title */}
         <div className="flex flex-col items-center mb-8">
           <img
-            src="/assets/wassel-icon.png"
-            alt="Wassel"
+            src="/assets/alkhoyool-mark.png"
+            alt="Alkhoyool"
             className="w-16 h-16 mb-4 object-contain"
             onError={(e) => {
               // Graceful fallback when the logo asset is missing
@@ -103,7 +103,7 @@ export default function Login() {
             }}
           />
           <h1 className="text-2xl font-bold text-chocolate mb-1">
-            {isAr ? 'وصل العقارية' : 'Wassel Real Estate'}
+            {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
           </h1>
           <p className="text-sm text-charcoal/60">
             {mode === 'sign-in'

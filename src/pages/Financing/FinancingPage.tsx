@@ -203,7 +203,7 @@ export default function FinancingPage() {
     const bankName = bank ? (isAr ? bank.name_ar : bank.name_en) : '';
     const lines = isAr
       ? [
-          'حاسبة التمويل — وصل العقارية',
+          'حاسبة التمويل — الخيول العربية',
           `سعر العقار: ${fmt(price, true)} ر.س`,
           `الدفعة الأولى: ${fmt(result.downPaymentAmount, true)} ر.س (${downPct}%)`,
           `مبلغ التمويل: ${fmt(result.totalLoanAmount, true)} ر.س`,

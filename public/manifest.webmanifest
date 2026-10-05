@@ -1,27 +1,21 @@
 {
   "id": "/",
-  "name": "وصل العقارية | Wassel Real Estate",
-  "short_name": "وصل",
-  "description": "نظام إدارة علاقات العملاء لشركة وصل العقارية",
+  "name": "الخيول العربية | Alkhoyool OS",
+  "short_name": "الخيول",
+  "description": "نظام عمليات الخيول العربية للتطوير العمراني",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F8F5E9",
-  "theme_color": "#B8734F",
+  "background_color": "#FDFAF5",
+  "theme_color": "#4C3C70",
   "icons": [
     {
-      "src": "/assets/icon-192.png",
-      "sizes": "192x192",
+      "src": "/assets/alkhoyool-mark.png",
+      "sizes": "568x341",
       "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/assets/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

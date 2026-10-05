@@ -96,7 +96,7 @@ const proposal: DocumentTemplate = {
           h(2, t('الملخص التنفيذي')),
           p(
             t(
-              'يسعدنا في وصل العقارية تقديم هذا العرض لتولي تسويق وبيع مشروع {{project_name}}، اعتماداً على خبرتنا في السوق العقاري السعودي ومنظومتنا التشغيلية المتكاملة.',
+              'يسعدنا في الخيول العربية تقديم هذا العرض لتولي تسويق وبيع مشروع {{project_name}}، اعتماداً على خبرتنا في السوق العقاري السعودي ومنظومتنا التشغيلية المتكاملة.',
             ),
           ),
           h(2, t('نطاق العمل')),
@@ -128,7 +128,7 @@ const proposal: DocumentTemplate = {
             'تُوقع اتفاقية تسويق وبيع مستقلة عند الموافقة',
           ]),
           hr(),
-          p(b('وصل العقارية')),
+          p(b('الخيول العربية')),
           p(t('التوقيع: ____________________')),
         )
       : doc(
@@ -139,7 +139,7 @@ const proposal: DocumentTemplate = {
           h(2, t('Executive Summary')),
           p(
             t(
-              'Wassel Real Estate is pleased to submit this proposal to market and sell {{project_name}}, building on our Saudi market expertise and integrated operations.',
+              'Alkhoyool Alarabia is pleased to submit this proposal to market and sell {{project_name}}, building on our Saudi market expertise and integrated operations.',
             ),
           ),
           h(2, t('Scope of Work')),
@@ -168,7 +168,7 @@ const proposal: DocumentTemplate = {
           h(2, t('General Terms')),
           bullets(['Proposal validity: 15 days', 'A separate marketing & sales agreement is signed upon approval']),
           hr(),
-          p(b('Wassel Real Estate')),
+          p(b('Alkhoyool Alarabia')),
           p(t('Signature: ____________________')),
         ),
 };
@@ -185,7 +185,7 @@ const contract: DocumentTemplate = {
           h(1, t('اتفاقية تسويق وبيع عقاري')),
           p(t('إنه في يوم {{today}} تم الاتفاق بين كل من:')),
           ordered([
-            [b('الطرف الأول: '), t('وصل العقارية — سجل تجاري رقم ____________')],
+            [b('الطرف الأول: '), t('الخيول العربية — سجل تجاري رقم ____________')],
             [b('الطرف الثاني: '), t('{{client_name}} — هوية/سجل رقم ____________')],
           ]),
           h(2, t('التمهيد')),
@@ -217,7 +217,7 @@ const contract: DocumentTemplate = {
           h(1, t('Real-Estate Marketing & Sales Agreement')),
           p(t('On {{today}}, this agreement is made between:')),
           ordered([
-            [b('First party: '), t('Wassel Real Estate — CR No. ____________')],
+            [b('First party: '), t('Alkhoyool Alarabia — CR No. ____________')],
             [b('Second party: '), t('{{client_name}} — ID/CR No. ____________')],
           ]),
           h(2, t('Recitals')),
@@ -359,7 +359,7 @@ const propertyReport: DocumentTemplate = {
     isAr
       ? doc(
           h(1, t('تقرير عقاري — {{project_name}}')),
-          p(t('تاريخ التقرير: {{today}} — إعداد: وصل العقارية')),
+          p(t('تاريخ التقرير: {{today}} — إعداد: الخيول العربية')),
           hr(),
           h(2, t('ملخص العقار')),
           bullets([
@@ -392,7 +392,7 @@ const propertyReport: DocumentTemplate = {
         )
       : doc(
           h(1, t('Property Report — {{project_name}}')),
-          p(t('Report date: {{today}} — Prepared by Wassel Real Estate')),
+          p(t('Report date: {{today}} — Prepared by Alkhoyool Alarabia')),
           hr(),
           h(2, t('Property Summary')),
           bullets([
@@ -435,7 +435,7 @@ const projectPresentation: DocumentTemplate = {
     isAr
       ? doc(
           h(1, t('{{project_name}}')),
-          quote('مشروع سكني بمعايير عصرية — قدمته لكم وصل العقارية'),
+          quote('مشروع سكني بمعايير عصرية — قدمته لكم الخيول العربية'),
           h(2, t('الرؤية')),
           p(t('____')),
           h(2, t('الموقع وسهولة الوصول')),
@@ -455,11 +455,11 @@ const projectPresentation: DocumentTemplate = {
           h(2, t('خطط الدفع والتمويل')),
           bullets(['دفعة أولى: ____', 'دعم/تمويل بنكي: ____', 'مدة التسليم: ____']),
           h(2, t('تواصل معنا')),
-          p(b('وصل العقارية'), t(' — هاتف: ____ — البريد: ____')),
+          p(b('الخيول العربية'), t(' — هاتف: ____ — البريد: ____')),
         )
       : doc(
           h(1, t('{{project_name}}')),
-          quote('A modern residential project — presented by Wassel Real Estate'),
+          quote('A modern residential project — presented by Alkhoyool Alarabia'),
           h(2, t('Vision')),
           p(t('____')),
           h(2, t('Location & Access')),
@@ -477,7 +477,7 @@ const projectPresentation: DocumentTemplate = {
           h(2, t('Payment & Financing')),
           bullets(['Down payment: ____', 'Bank financing: ____', 'Handover: ____']),
           h(2, t('Contact Us')),
-          p(b('Wassel Real Estate'), t(' — Phone: ____ — Email: ____')),
+          p(b('Alkhoyool Alarabia'), t(' — Phone: ____ — Email: ____')),
         ),
 };
 

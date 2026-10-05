@@ -6,7 +6,7 @@
  */
 
 const DICT = {
-  brand: { ar: 'وصل العقارية', en: 'Wassel Real Estate' },
+  brand: { ar: 'الخيول العربية', en: 'Alkhoyool Alarabia' },
   photos: { ar: 'الصور', en: 'Photos' },
   videos: { ar: 'الفيديوهات', en: 'Videos' },
   brochure: { ar: 'البروشور', en: 'Brochure' },

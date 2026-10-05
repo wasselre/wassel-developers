@@ -26,7 +26,7 @@ const BRAND = { chocolate: '#4A2C2A', copper: '#B8734F', sand: '#D4B896', cream:
  * the corner, which is exactly what shipped first. If this file is ever replaced
  * from the brand pack, trim the transparent padding again.
  */
-const LOGO_WHITE = '/assets/logo-horizontal-white.png';
+const LOGO_WHITE = '/assets/alkhoyool-logo.png';
 const LOGO_HEIGHT_PX = 54;
 
 export interface AreaStudyPayload {

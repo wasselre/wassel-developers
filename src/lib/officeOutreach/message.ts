@@ -164,7 +164,7 @@ export function variantFor(key: string, count: number): number {
 
 // Time-neutral on purpose: a paced message can land hours after it was queued.
 const GREETINGS = ['السلام عليكم', 'حياكم الله', 'السلام عليكم ورحمة الله', 'هلا والله'];
-const WHO = ['معكم وصل العقارية', 'معكم فريق وصل العقارية', 'من وصل العقارية', 'معكم وصل العقارية'];
+const WHO = ['معكم الخيول العربية', 'معكم فريق الخيول العربية', 'من الخيول العربية', 'معكم الخيول العربية'];
 // No «يدور»: with the type «دور» it reads «يدور دور» (caught live, 2026-10-05).
 const ASKERS = ['عندنا عميل يبي يشتري', 'عندنا عميل حاب يشتري', 'معنا عميل يبي يشتري', 'عندنا مشتري يبي'];
 const CLOSERS = [

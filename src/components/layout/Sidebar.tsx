@@ -214,14 +214,14 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
         >
           <div className={`flex items-center gap-3 ${railCollapsed ? 'justify-center' : ''}`}>
             <img
-              src="/assets/wassel-icon.png"
-              alt="Wassel"
+              src="/assets/alkhoyool-mark.png"
+              alt="Alkhoyool"
               className={`${railCollapsed ? 'w-10 h-10' : 'w-12 h-12'} object-contain`}
             />
             {!railCollapsed && (
               <div>
                 <div className="text-base font-bold text-chocolate">
-                  {isAr ? 'وصل العقارية' : 'Wassel Real Estate'}
+                  {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
                 </div>
               </div>
             )}

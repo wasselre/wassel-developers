@@ -1,13 +1,20 @@
 import { describe, it, expect, vi } from 'vitest';
-import { apiPathEnabled, assertProjectUrl, requireAppUrl } from './policy';
+import { apiPathEnabled, assertProjectUrl, requireAppUrl, PROJECT_REF } from './policy';
 import { scopedStorage } from './storage';
 import { guardedFetch } from './network';
 import { isolatedHandler } from '../../../api/_lib/isolation';
 
 describe('independent foundation', () => {
-  it('rejects all database connections before a target has been bound', () => {
+  it('rejects database connections to any other project', () => {
     expect(() => assertProjectUrl('https://some-other-company.supabase.co')).toThrow();
     expect(() => requireAppUrl(undefined)).toThrow('APP_URL');
+  });
+  it('accepts the bound project and keeps redirects blocked', async () => {
+    const origin = `https://${PROJECT_REF}.supabase.co`;
+    expect(assertProjectUrl(origin)).toBe(origin);
+    const transport = vi.fn(async () => new Response('ok'));
+    await guardedFetch(transport, 'https://alkhoyool.example')(`${origin}/rest/v1/models`);
+    expect(transport).toHaveBeenCalledWith(`${origin}/rest/v1/models`, { redirect: 'error' });
   });
   it.each(['/api/whatsapp/ai-send','/api/marketing','/api/workflows/run','/api/internal/run-workflow-job','/api/cron/release-sweep','/api/webhook/waha','/api/anything-new'])(
     'blocks manual, scheduled, webhook and future API capabilities: %s', (path) => expect(apiPathEnabled(path)).toBe(false),

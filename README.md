@@ -28,6 +28,8 @@ Every application API capability except `/api/version` is disabled in handlers a
 
 ## Development and verification
 
+Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `C:/Users/rayan/Claude/alkhoyool-sessions`. Every release requires an explicit push/deploy request, the project release lock, passing checks, and production verification. Run `powershell -NoProfile -File scripts/verify-session.ps1` for the full pre-release checks. The worktree tool does not publish or deploy.
+
 Run `npm ci`, then `npm ci --prefix worker`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
 
 Use Node 22.12+ within version 22, or Node 24. Validate with `npm run build`, `npm test -- --maxWorkers=2`, `npm audit`, `npm audit --prefix worker`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.

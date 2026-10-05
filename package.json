@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck:api": "tsc --noEmit -p tsconfig.api.json",
     "test": "vitest run",
+    "test:sessions": "node --test scripts/session-tool-checks.mjs",
     "check:isolation": "node scripts/check-isolation.mjs",
     "predev": "node scripts/check-isolation.mjs --runtime",
     "prebuild": "node scripts/check-isolation.mjs",

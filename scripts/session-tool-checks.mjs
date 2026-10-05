@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { normalizeClaim, overlaps, withDirectoryLock } from './session.mjs';
+
+const tool = fileURLToPath(new URL('./session.mjs', import.meta.url));
+function fixture(t) {
+  const base = mkdtempSync(join(tmpdir(), 'alkhoyool-session-check-'));
+  t.after(() => {
+    // Delete only the unique temporary tree allocated by this fixture.
+    assert.ok(resolve(base).startsWith(resolve(tmpdir()) + '\\') || resolve(base).startsWith(resolve(tmpdir()) + '/'));
+    rmSync(base, { recursive: true, force: true });
+  });
+  const main = join(base, 'main');
+  const remote = join(base, 'remote.git');
+  mkdirSync(main);
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git(base, 'init', '--bare', remote);
+  git(main, 'init', '-b', 'main');
+  git(main, 'config', 'user.email', 'session-check@example.invalid');
+  git(main, 'config', 'user.name', 'Session check');
+  mkdirSync(join(main, 'config'));
+  writeFileSync(join(main, 'config/isolation.json'), JSON.stringify({ application: 'alkhoyool-os' }));
+  git(main, 'add', 'config/isolation.json');
+  git(main, 'commit', '-m', 'Temporary fixture');
+  git(main, 'remote', 'add', 'origin', remote);
+  // This push targets only the disposable local bare fixture, never a network remote.
+  git(main, 'push', '-u', 'origin', 'main');
+  const cli = (cwd, ...args) => {
+    const result = spawnSync(process.execPath, [tool, ...args], { cwd, encoding: 'utf8' });
+    if (result.error) throw result.error;
+    return { code: result.status, output: result.stdout + result.stderr };
+  };
+  const entries = () => JSON.parse(readFileSync(join(base, 'alkhoyool-sessions/sessions.json'), 'utf8'));
+  const start = (topic, claim, port = 5184) => {
+    const result = cli(main, 'start', '--agent', 'codex', '--topic', topic, '--claim', claim, '--port', String(port));
+    assert.equal(result.code, 0, result.output);
+    return entries().find(e => e.branch.startsWith(`codex/${topic}-`));
+  };
+  return { base, main, git, cli, entries, start };
+}
+
+test('claims normalize Windows paths and reject ambiguous ownership patterns', () => {
+  assert.equal(normalizeClaim('src\\pages\\Records/'), 'src/pages/Records');
+  assert.ok(overlaps('src/pages', 'SRC/pages/Records.tsx'));
+  assert.ok(!overlaps('src/page', 'src/pages'));
+  for (const value of ['', '../x', 'src/../x', '/src', 'C:/src', 'src/*', 'src//x']) assert.throws(() => normalizeClaim(value));
+});
+
+test('directory locks exclude a second owner and survive failed acquisition', t => {
+  const base = mkdtempSync(join(tmpdir(), 'alkhoyool-session-lock-check-'));
+  t.after(() => rmSync(base, { recursive: true }));
+  const lock = join(base, '.lock');
+  withDirectoryLock(lock, () => {
+    writeFileSync(join(lock, 'owner'), 'first');
+    assert.throws(() => withDirectoryLock(lock, () => assert.fail('second owner entered')), /Lock held/);
+    assert.equal(readFileSync(join(lock, 'owner'), 'utf8'), 'first');
+  });
+  assert.equal(existsSync(lock), false);
+  assert.throws(() => withDirectoryLock(lock, () => { throw new Error('action failed'); }), /action failed/);
+  assert.equal(existsSync(lock), false);
+});
+
+test('start creates a sibling worktree at fresh origin/main without editing main', t => {
+  const f = fixture(t);
+  const entry = f.start('filter', 'src/filter.ts');
+  assert.equal(f.git(entry.worktree, 'rev-parse', 'HEAD'), f.git(f.main, 'rev-parse', 'origin/main'));
+  assert.equal(f.git(f.main, 'status', '--short'), '');
+  assert.equal(f.git(f.main, 'branch', '--show-current'), 'main');
+  assert.equal(f.git(entry.worktree, 'branch', '--show-current'), entry.branch);
+  assert.equal(resolve(entry.worktree).startsWith(resolve(f.main)), false);
+  assert.equal(existsSync(join(entry.worktree, '.env.local')), false);
+});
+
+test('overlapping file claims and reserved ports are rejected before creating another worktree', t => {
+  const f = fixture(t);
+  f.start('filter', 'src/pages', 5184);
+  const overlap = f.cli(f.main, 'start', '--agent', 'claude', '--topic', 'other', '--claim', 'src/pages/Records.tsx', '--port', '5185');
+  assert.equal(overlap.code, 1);
+  assert.match(overlap.output, /overlaps/);
+  const port = f.cli(f.main, 'start', '--agent', 'claude', '--topic', 'other', '--claim', 'api/example.ts', '--port', '5184');
+  assert.equal(port.code, 1);
+  assert.match(port.output, /Port 5184 reserved/);
+  assert.equal(f.entries().length, 1);
+  assert.equal(f.git(f.main, 'worktree', 'list', '--porcelain').split('worktree ').length - 1, 2);
+});
+
+test('handoff retains ownership and complete releases the claims and port', t => {
+  const f = fixture(t);
+  const first = f.start('filter', 'src/filter.ts');
+  assert.equal(f.cli(first.worktree, 'status', '--status', 'handoff', '--note', 'Local WIP; no migrations.').code, 0);
+  assert.equal(f.cli(f.main, 'start', '--agent', 'claude', '--topic', 'next', '--claim', 'src/filter.ts', '--port', '5185').code, 1);
+  assert.equal(f.cli(first.worktree, 'status', '--status', 'complete').code, 0);
+  assert.ok(f.entries()[0].history.some(e => e.note === 'Local WIP; no migrations.'));
+  f.start('next', 'src/filter.ts');
+  assert.equal(f.entries().length, 2);
+});
+
+test('release lock rejects competing acquisition and wrong owner/token', t => {
+  const f = fixture(t);
+  const first = f.start('filter', 'src/filter.ts');
+  const other = f.start('api', 'api/example.ts', 5185);
+  const result = f.cli(first.worktree, 'lock', '--note', 'Temporary fixture release');
+  assert.equal(result.code, 0, result.output);
+  const token = result.output.match(/Token: ([a-f0-9-]+)/)[1];
+  assert.equal(f.cli(other.worktree, 'lock').code, 1);
+  assert.equal(f.cli(other.worktree, 'unlock', '--token', token).code, 1);
+  assert.equal(f.cli(first.worktree, 'unlock', '--token', 'wrong').code, 1);
+  assert.equal(f.cli(first.worktree, 'status', '--status', 'complete').code, 1);
+  assert.equal(existsSync(join(f.base, 'alkhoyool-sessions/.release.lock')), true);
+  assert.equal(f.cli(first.worktree, 'unlock', '--token', token).code, 0);
+  assert.equal(existsSync(join(f.base, 'alkhoyool-sessions/.release.lock')), false);
+});
+
+test('successor branch registration transfers claims without rewriting an existing branch', t => {
+  const f = fixture(t);
+  const first = f.start('filter', 'src/filter.ts');
+  const original = f.git(first.worktree, 'rev-parse', 'HEAD');
+  f.git(first.worktree, 'switch', '-c', 'codex/filter-sync-fixture');
+  const result = f.cli(first.worktree, 'register', '--note', 'Successor');
+  assert.equal(result.code, 0, result.output);
+  const entries = f.entries();
+  assert.equal(entries.find(e => e.branch === first.branch).status, 'complete');
+  const next = entries.find(e => e.branch === 'codex/filter-sync-fixture');
+  assert.deepEqual(next.claims, ['src/filter.ts']);
+  assert.equal(next.port, 5184);
+  assert.equal(f.git(f.main, 'rev-parse', first.branch), original);
+});
+
+test('main checkout cannot register, claim, or acquire a shipping lock', t => {
+  const f = fixture(t);
+  for (const args of [['register', '--claim', 'src/file.ts'], ['claim', '--claim', 'src/file.ts'], ['lock']]) {
+    assert.equal(f.cli(f.main, ...args).code, 1);
+  }
+});

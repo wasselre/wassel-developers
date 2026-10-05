@@ -1,0 +1,192 @@
+# Multi-session workflow for Alkhoyool OS
+
+Claude and Codex follow the same process. Changes progress through **reserved → active → checked → explicitly authorized release → verified → complete**. Unfinished work uses `handoff` and retains its reservations. Administrative commands may run from the main checkout; source changes always happen in the session's own worktree.
+
+## Project boundaries
+
+| Resource | Alkhoyool target |
+| --- | --- |
+| Main checkout | `C:/Users/rayan/Claude/alkhoyool-os` |
+| Feature worktrees | `C:/Users/rayan/Claude/alkhoyool-worktrees/<topic>-<id>` |
+| Git remote | `https://github.com/wasselre/alkhoyool-os.git` |
+| Session state and board | `C:/Users/rayan/Claude/alkhoyool-sessions/sessions.json`, `SESSIONS.md` |
+| Release lock | `C:/Users/rayan/Claude/alkhoyool-sessions/.release.lock/owner.json` |
+| Supabase project | `bcarvwvdwybriatohjoz` (verify against `config/isolation.json`) |
+| Vercel project | `prj_3JCxT3zGMQ1nKh955sobce5A2HAx` (verify against `config/isolation.json`) |
+| Production app | `https://alkhoyool-os-wassel1.vercel.app` (repository-recorded URL; reverify during release) |
+
+These remote bindings are recorded locally, not asserted as a live deployment check. Worktrees share Git refs, hooks/config, and all remote services. They do not isolate the database, storage, credentials, or production. Dependencies, build outputs, local environment files, and ports are separate. Never edit shared Git config/hooks as a session convenience. No source-project secrets, business data, production actions, or deployment machinery belong here.
+
+## Start a session
+
+From the main checkout or an existing Alkhoyool worktree:
+
+```powershell
+node scripts/session.mjs list
+node scripts/session.mjs start --agent codex --topic records-filter --claim src/pages/Records/FilterPanel.tsx --port 5184
+```
+
+Use `--agent claude` for Claude. Replace the sample claim with actual files/directories you need. The tool fetches `origin/main`, shows 20 commits, rejects overlapping claims/ports, and creates a uniquely named sibling worktree on the fresh remote main. It creates no environment files, installs nothing, pushes nothing, and deploys nothing. The existing marketing session uses port 5183.
+
+In the returned worktree:
+
+```powershell
+npm ci
+npm ci --prefix worker
+node scripts/check-isolation.mjs
+npm run dev -- --port 5184 --strictPort
+```
+
+Use the Node versions in `package.json` (Node 22.12+ within version 22, or Node 24). Provision only the independent project's settings in ignored local files. Check `.vercel/project.json`, if present, against isolation configuration. API-local settings do not authorize new capabilities or production data edits. Workers stay off even though their dependencies/typechecks are installed.
+
+For a pre-existing feature worktree, register it from that worktree:
+
+```powershell
+node scripts/session.mjs register --claim src/pages/Records/FilterPanel.tsx --port 5184 --note "Existing session; no migrations applied."
+```
+
+## Reserve and coordinate work
+
+Read the generated board before editing, and add every new area before touching it:
+
+```powershell
+node scripts/session.mjs claim --claim src/lib/records/filter.ts --claim database/public/records
+node scripts/session.mjs status --note "Filter implemented; build pending; no migrations applied."
+```
+
+Claims are literal relative files/folder prefixes, case-insensitive; parent and child claims conflict. No wildcards. Database claims are coordination labels, not real files: claim the specific table/function, and claim broader shared permission areas when changing them. Claim shared integration files such as `src/App.tsx`, `package.json`, lockfiles, and permission helpers separately. Resolve conflicting intent with the owner before editing. Do not message other chats without user authorization; the board can record the dependency for the user to route.
+
+The JSON registry is authoritative; the Markdown board is its human-readable view. Note/status updates retain previous notes so completing a session does not erase release evidence. Updates serialize through atomic directory creation and an atomic JSON replacement. If `.board.lock` is held, retry later. Never remove a lock merely because it is old. An interrupted update can leave the Markdown view stale; an owner-verified recovery followed by a status update regenerates it. Keep notes free of secrets.
+
+The imported marketing reservations came from the workspace instructions and current Git status. Its owner must confirm which migrations were already applied; this process has not inspected the live migration history.
+
+## Commit, synchronize, and check
+
+Review before staging and stage exact paths:
+
+```powershell
+git status --short
+git diff --check
+git diff
+git add src/pages/Records/FilterPanel.tsx src/lib/records/filter.ts
+git diff --cached
+git commit -m "Add records filter"
+git fetch origin main
+git log origin/main --oneline -20
+```
+
+With a clean worktree, run the rebase as its own command:
+
+```powershell
+git rebase origin/main
+```
+
+Then inspect `git status` and the diff against `origin/main`. Resolve mechanical conflicts while preserving the latest shared behavior. For conflicting product or permission logic, record the blocking files and ask the user to decide. Do not guess with blanket `--ours`/`--theirs`. Use `git rebase --abort` if a safe decision cannot be made; preserve the original committed work.
+
+Run the project release checks:
+
+```powershell
+powershell -NoProfile -File scripts/verify-session.ps1
+```
+
+The script covers the existing CI checks plus whitespace and session-tool tests. Relevant UI changes also need browser verification at the reserved port; schema changes need local migration/permission verification. A passing build does not prove production deployment or database state.
+
+## Published branch rebases without force-push
+
+Rebase can change commit identities ([Git documentation](https://git-scm.com/docs/git-rebase)). If the branch was already published and a normal push would no longer fast-forward, preserve that remote branch and create a successor:
+
+```powershell
+git switch -c codex/records-filter-sync-20261006a
+node scripts/session.mjs register --note "Successor to previous published branch after rebase; old remote ref retained."
+```
+
+Choose a new unique name and your own agent prefix. Registration transfers reservations and the port from the previous branch in the same worktree and marks the old session entry complete. Update any existing PR to the successor branch or create a replacement as appropriate, without changing another session's refs. Publication still requires explicit user authorization. Never force-push, including `--force-with-lease`.
+
+## Release — only when asked to push/deploy
+
+One session is the release owner. A release request applies to that task's committed diff; it is not permission to bundle other sessions' WIP. Do not push main for a feature-branch handoff request. If branch protection requires a PR, use the required review/check path rather than bypassing protection; ensure its integration method preserves the linear history policy.
+
+1. Commit only your intended changes, ensure `git status --short` is empty, then acquire the lock:
+
+   ```powershell
+   node scripts/session.mjs lock --note "Release records filter; no migrations."
+   ```
+
+   Save the returned token. The lock records owner, worktree, starting SHA, and time. Another shipping session must wait.
+
+2. Under the lock, fetch/show recent main, rebase as a separate command, review the final diff, and run the full verification script. Record the resulting full SHA with `git rev-parse HEAD`. If the SHA changes, earlier check/deployment evidence does not cover the new revision.
+
+3. Follow the migration section if needed. Apply additive changes while the old app still works. Never release code requiring a schema that has not been verified. If main moves after schema application, reconcile before repeating; already-applied migrations are not reapplied.
+
+4. Confirm `git merge-base --is-ancestor origin/main HEAD` succeeds and inspect `git status` again, then:
+
+   ```powershell
+   git push origin HEAD:main
+   ```
+
+   A non-fast-forward rejection is a coordination event: fetch/rebase/review/recheck while holding the lock, then retry normally. Never force it. Push authorization covers this Vercel-connected main push; it does not enable disabled workers or external integrations.
+
+5. Verify through the bound Vercel project's deployment UI/API/CLI that a production deployment is READY, its Git metadata matches the full intended SHA, and the production alias points to it. Use supported inspection tools, not a local build as proof ([Vercel deployment guidance](https://vercel.com/docs/deployments/managing-deployments)). Then read the public endpoint and inspect the feature:
+
+   ```powershell
+   Invoke-RestMethod 'https://alkhoyool-os-wassel1.vercel.app/api/version'
+   ```
+
+   Its 12-character SHA must match the verified production commit prefix. `unknown` is not evidence. If a later deployment has superseded yours, fetch its commit and prove your release is its ancestor; also verify its behavior. Production smoke checks include load/sign-in, the changed flow, errors, and relevant authorization boundaries. Use disposable fixtures only when needed and remove them.
+
+6. Record full SHA, deployment identifier/URL, production result, checks, migrations and application time, and any follow-up in the board. After verification, release:
+
+   ```powershell
+   node scripts/session.mjs unlock --token <returned-owner-token>
+   ```
+
+The lock is cooperative and local to this computer. It does not block Git, Vercel, Supabase, another computer, or an agent that skips the tool. Remote collaborators must route releases through this owner or adopt a shared remote lock before concurrent shipping.
+
+## Database migrations
+
+Use the existing reviewed baseline; never recreate the source project's history. Reserve the database objects before designing the change. Create a timestamped migration using the installed CLI, then claim its generated filename before editing it. Discover supported options through `--help` ([Supabase migration workflow](https://supabase.com/docs/guides/deployment/database-migrations)):
+
+```powershell
+npx supabase migration new add_record_filter_index
+node scripts/session.mjs claim --claim supabase/migrations/<generated-filename>.sql --claim database/public/records
+```
+
+Check uniqueness against fresh main and other reservations. Never rewrite a migration already applied anywhere; create a forward migration. Never run a remote reset or blind history repair. Local disposable database testing is allowed; live changes require a reviewed release, independent credentials, target verification, and the release lock.
+
+At release time, inspect the bound project's actual migration history and reconcile it against fresh main and this worktree. Confirm applied versions and corresponding SQL/results, including any previously applied marketing migrations still absent from main. If files/history disagree, stop for reconciliation rather than reapplying or marking success blindly. Apply only the reviewed pending set through the project's supported migration tools, verify history and schema/permission behavior afterward, and record evidence on the board. RLS, grants, caller permissions, private storage, administrator boundaries, and disabled integrations remain part of acceptance.
+
+Prefer additive columns/tables/indexes and compatible function changes. Split destructive cleanup into a later release after all deployed code no longer needs the old schema. A code rollback does not roll back the database; plan a compatible forward correction separately.
+
+## Failure and recovery
+
+On failed or uncertain production/schema verification, retain the release lock, record the state and full SHA, and complete the investigation or hand it off. If no remote action happened, note the failure and release the lock normally. Once a remote action happened, record actual state and a recovery plan before passing ownership to another releaser; do not leave an unexplained stale lock.
+
+For an abandoned lock, inspect `owner.json`, the owning session, processes, remote main, production deployment, and migration history. Confirm no release is still running and obtain ownership coordination before manually clearing it. Age/PID alone is insufficient, and a restarted process may invalidate a PID inference.
+
+Rollback normally means a new committed revert of the identified release commits, rebase, checks, authorized main push, and production verification under the same lock process. Avoid reverting later sessions' changes. An urgent Vercel rollback also requires verifying that the older app is compatible with the current database and recording production's divergence from main. No reset/force-push of main.
+
+## Handoff and cleanup
+
+Commit WIP locally first. On explicit permission to publish the handoff, fetch/check recent main and push the feature branch:
+
+```powershell
+git push -u origin HEAD
+node scripts/session.mjs status --status handoff --note "WIP committed/published; next: filter UI QA. Checks: build passed. Migrations: none. Release lock: none. Port: 5184."
+```
+
+Without publication authorization, retain the local committed worktree and write the same handoff note stating it is local only. Handoff retains claims and port; the receiving owner resumes that same worktree and marks it active. Include commit/branch, next steps, exact applied/pending migration versions, tests, required independent settings, and lock state. Do not delete an unfinished session or someone else's server.
+
+After release verification, stop your own server and mark complete. From the main checkout, ensure the worktree is clean and its commits are preserved, then remove only that worktree:
+
+```powershell
+node scripts/session.mjs status --status complete --note "Released and verified; evidence recorded above; server stopped."
+# Run the following from the main checkout, replacing paths/branch with this completed session.
+git worktree remove C:/Users/rayan/Claude/alkhoyool-worktrees/<topic>-<id>
+git branch -d codex/<topic>-<id>
+```
+
+`status complete` runs in the session worktree before removal. `git branch -d` may refuse depending on its upstream; leave the branch and investigate rather than adding force. Do not delete retained remote handoff branches automatically.
+
+## Adoption
+
+These tracked instructions and helpers are available to new worktrees after this change is integrated into main through an explicitly authorized release. Existing worktrees read the process in this worktree until then; they pick up tracked changes through a clean rebase afterward. The shared board already reserves the process session and the existing marketing session. No existing worktree is rewritten or rebased during installation.

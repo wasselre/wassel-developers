@@ -47,4 +47,4 @@ The offline schema generator accepts only the approved capture and writes review
 - Review inherited performance advisories before significant data growth; parked legacy policies and unused indexes are intentionally preserved.
 - Add the company's domain when ready.
 
-The Alkhoyool organization currently reports **Pro**, although the owner requested Free. Billing reconciliation is pending; this setup did not change the organization's plan.
+The Alkhoyool organization is on **Pro**, as explicitly requested by the owner. No subscription-plan change is pending.

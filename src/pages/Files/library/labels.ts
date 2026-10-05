@@ -66,6 +66,7 @@ export function documentTypeLabel(
  * as statusLabel). An unknown/AI-added value renders as itself — ugly but true.
  */
 const PRIMARY_CATEGORY_LABELS: Record<string, { ar: string; en: string }> = {
+  general_file: { ar: 'ملف عام', en: 'General file' },
   brochure:    { ar: 'كتيّب',                en: 'Brochure' },
   unit_plan:   { ar: 'مخطط وحدة',            en: 'Unit plan' },
   design:      { ar: 'تصميم / محتوى مصمّم',  en: 'Design / edited' },

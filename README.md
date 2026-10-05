@@ -28,7 +28,7 @@ Every application API capability except `/api/version` is disabled in handlers a
 
 Run `npm ci`, then `npm ci --prefix worker`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
 
-Use Node 22.12 or newer. Validate with `npm run build`, `npm test -- --maxWorkers=2`, `npm audit`, `npm audit --prefix worker`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.
+Use Node 22.12+ within version 22, or Node 24. Validate with `npm run build`, `npm test -- --maxWorkers=2`, `npm audit`, `npm audit --prefix worker`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.
 
 Verified on the new project: administrator password sign-in in the browser, configuration reads, denial of anonymous and unapproved accounts, record creation/read/update/delete, private file upload/download and denial of anonymous downloads. Synthetic test records and files were removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
 

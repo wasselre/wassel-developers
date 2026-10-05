@@ -1,0 +1,16 @@
+{
+  "name": "alkhoyool-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Always-on Claude Code runner \u2014 drains claude_jobs using the paid subscription (no Anthropic API credits).",
+  "scripts": {
+    "build": "echo No build configured",
+    "start": "node ../scripts/check-isolation.mjs --worker",
+    "dev": "node ../scripts/check-isolation.mjs --worker",
+    "typecheck": "echo No typecheck configured"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1"
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env*
+!.env.example
+.vercel/
+supabase/.temp/
+supabase/.branches/
+secrets/
+*.enc
+*.log
+.DS_Store
+.claude/
+.mcp.json

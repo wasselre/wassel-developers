@@ -1,0 +1,17 @@
+{
+  "sourceRepository": "wasselre/wassell-claude-code",
+  "sourceCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
+  "observedProductionCommit": "82fee7ae785ac64d059df2db7302ae64fbebbe6a",
+  "sourceChoice": "Pinned audited source. Later production changes are not imported automatically.",
+  "copiedFiles": 1444,
+  "excludedCategories": [
+    "source git history",
+    "secrets and environment files",
+    "agent instructions and hooks",
+    "Fly configurations and container launchers",
+    "historical SQL migrations and snapshots",
+    "operational scripts",
+    "production-derived test fixtures",
+    "internal docs and company data"
+  ]
+}

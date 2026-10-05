@@ -1,0 +1,538 @@
+/* ============================================================================
+ * Amiri font enforcement for Wassel documents.
+ *
+ * Documents must render in Amiri ONLY — at the editor surface, in saved
+ * content rendering, in previews, and in any future export path. We enforce
+ * this with a high-specificity selector keyed off `.wassel-doc-surface`
+ * (added to every editor + render container) and `!important` so pasted
+ * HTML with inline `style="font-family: ..."` can't override us.
+ *
+ * The paste sanitizer in DocumentEditor.tsx also strips font-family from
+ * incoming HTML before TipTap sees it, so this CSS rule is a backstop —
+ * not the primary defense.
+ * ========================================================================= */
+
+.wassel-doc-surface,
+.wassel-doc-surface *:not(svg):not(svg *) {
+  font-family: 'Amiri', serif !important;
+}
+
+/* ── Google-Docs-style page on a canvas ────────────────────────────────────
+ * The editor sits on a neutral "canvas" (the area around the page) with a
+ * centered "page" rectangle — a defined width, internal margins, and a soft
+ * shadow — so it reads like a real document page instead of text floating in
+ * an open field. Used in both normal and fullscreen views. */
+.wassel-doc-canvas {
+  background: #E9E2D5; /* warm light gray — clearly NOT the page */
+}
+
+/* When a doc is fullscreen the overlay is z-60 (over the z-50 app sidebar).
+ * Lift the global modal + toast layers above it so Share/Move dialogs and
+ * error toasts still reach the user. Scoped to `html.doc-fullscreen` so the
+ * Files page and everywhere else keep their normal z-50. */
+html.doc-fullscreen .modal-overlay {
+  z-index: 70;
+}
+html.doc-fullscreen .wassel-toasts {
+  z-index: 71;
+}
+
+.wassel-doc-page {
+  background: #ffffff;
+  width: 100%;
+  /* ~8.5in (Google-Docs Letter width). Reads as an A4-ish page; the canvas
+   * around it makes the non-typable area obviously "off the page". */
+  max-width: 816px;
+  /* A full page tall even when empty, so short docs still look like a page.
+   * Grows with content. */
+  min-height: 1056px;
+  margin-inline: auto;
+  box-shadow:
+    0 1px 2px rgba(74, 44, 42, 0.10),
+    0 12px 36px rgba(74, 44, 42, 0.12);
+  /* Page margins (Google Docs ≈ 1in). Scales down on small screens so the
+   * page never overflows its canvas. */
+  padding: clamp(48px, 6vw, 84px) clamp(28px, 8vw, 96px);
+  /* Make the inner editor fill the page so a click anywhere on the page
+   * lands the caret (not just on top of existing text). */
+  display: flex;
+  flex-direction: column;
+}
+/* Flex chain so the editable ProseMirror fills the page's content box —
+ * .wassel-doc-surface wraps EditorContent's own <div>, which wraps the
+ * .ProseMirror, so every link in the chain must be a flex column for the
+ * flex:1 at the bottom to stretch the editable area to the full page. */
+.wassel-doc-page .wassel-doc-surface,
+.wassel-doc-page .wassel-doc-surface > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ProseMirror's default focus outline fights our editor design. Hide it; the
+ * page rectangle conveys the editing surface. flex:1 makes the editable area
+ * fill the page's content box (min-height is the floor when content is short
+ * and the flex chain isn't present, e.g. a future non-page render). */
+.wassel-doc-surface .ProseMirror {
+  outline: none;
+  flex: 1;
+  min-height: 50vh;
+  line-height: 1.7;
+  font-size: 1.0625rem; /* 17px — a touch larger than body for reading comfort */
+  color: #4A4E54; /* charcoal */
+}
+
+/* Default paragraph spacing. TipTap renders <p> with no margin by default. */
+.wassel-doc-surface .ProseMirror p {
+  margin: 0 0 0.6em 0;
+}
+
+/* Headings — generous but not Word-doc-loud. */
+.wassel-doc-surface .ProseMirror h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  margin: 1.2em 0 0.5em;
+  color: #4A2C2A; /* rich chocolate brown for heading contrast */
+}
+.wassel-doc-surface .ProseMirror h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin: 1em 0 0.4em;
+  color: #4A2C2A;
+}
+.wassel-doc-surface .ProseMirror h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.9em 0 0.35em;
+  color: #4A2C2A;
+}
+
+/* Tailwind's preflight resets `ul, ol { list-style: none }` globally, which
+ * wipes the bullet markers inside the editor (the "minus sign disappears"
+ * bug). Re-assert real markers here — higher specificity beats the reset.
+ * Bullet lists use a dash glyph to match the Google-Docs "- " muscle memory;
+ * nested levels keep the same dash (the user's docs are flat dashes, not the
+ * disc/circle/square cascade). */
+.wassel-doc-surface .ProseMirror ul,
+.wassel-doc-surface .ProseMirror ol {
+  margin: 0 0 0.7em 0;
+  padding-inline-start: 1.5em;
+  list-style-position: outside;
+}
+.wassel-doc-surface .ProseMirror ul {
+  list-style-type: "–  "; /* en-dash + spacing as the bullet marker */
+}
+.wassel-doc-surface .ProseMirror ol {
+  list-style-type: decimal;
+}
+.wassel-doc-surface .ProseMirror li {
+  margin: 0.15em 0;
+}
+.wassel-doc-surface .ProseMirror li::marker {
+  color: #4A4E54; /* charcoal — keep the dash/number on-brand and legible */
+}
+.wassel-doc-surface .ProseMirror li > p {
+  margin: 0;
+}
+
+.wassel-doc-surface .ProseMirror blockquote {
+  border-inline-start: 3px solid #B8734F; /* copper */
+  padding-inline-start: 1em;
+  margin: 0.6em 0;
+  color: #4A4E54;
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.wassel-doc-surface .ProseMirror code {
+  background: rgba(74, 78, 84, 0.08);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  font-size: 0.95em;
+}
+.wassel-doc-surface .ProseMirror pre {
+  background: rgba(74, 78, 84, 0.05);
+  padding: 0.8em 1em;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 0.6em 0;
+}
+.wassel-doc-surface .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.wassel-doc-surface .ProseMirror a {
+  color: #8E4E3A; /* terracotta — NOT default blue, per branding */
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.wassel-doc-surface .ProseMirror a:hover {
+  color: #B8734F; /* copper */
+}
+
+.wassel-doc-surface .ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 0.4em 0;
+}
+
+.wassel-doc-surface .ProseMirror hr {
+  border: none;
+  border-top: 1px solid rgba(212, 184, 150, 0.6); /* sand */
+  margin: 1.2em 0;
+}
+
+/* Placeholder — shown when the doc is empty. TipTap's Placeholder ext adds a
+ * data-placeholder attr to the first empty paragraph. */
+.wassel-doc-surface .ProseMirror p.is-editor-empty:first-child::before {
+  color: rgba(74, 78, 84, 0.35);
+  content: attr(data-placeholder);
+  float: inline-start;
+  pointer-events: none;
+  height: 0;
+}
+
+/* RTL/LTR auto-handling per block. The editor root carries a base `dir`
+ * (from the app language) so lists, indentation, and markers stay anchored
+ * to one side; each text block then auto-detects its own direction from its
+ * leading strong characters via `unicode-bidi: plaintext`.
+ *
+ * NOTE: `li` is intentionally NOT in this list. Putting plaintext on the
+ * list item makes the marker jump sides per-item based on content direction,
+ * which looks like a broken staircase. The marker follows the list's base
+ * direction (consistent), while the inner `<p>` still auto-detects. */
+.wassel-doc-surface .ProseMirror p,
+.wassel-doc-surface .ProseMirror h1,
+.wassel-doc-surface .ProseMirror h2,
+.wassel-doc-surface .ProseMirror h3,
+.wassel-doc-surface .ProseMirror blockquote {
+  unicode-bidi: plaintext;
+}
+
+/* Text-align utility classes that TipTap's TextAlign extension emits as
+ * inline style — but we set them via the extension's `defaultAlignment`
+ * fallback on the rendered HTML side too. */
+.wassel-doc-surface .ProseMirror [style*="text-align: center"] {
+  text-align: center;
+}
+.wassel-doc-surface .ProseMirror [style*="text-align: right"] {
+  text-align: right;
+}
+.wassel-doc-surface .ProseMirror [style*="text-align: left"] {
+  text-align: left;
+}
+
+/* ── CRM variables ────────────────────────────────────────────────────────
+ * `{{slug}}` tokens stay as plain text in the stored doc; a ProseMirror
+ * inline decoration swaps their VISUAL for the live resolved value:
+ * the token glyphs collapse to font-size:0 and the value renders via
+ * ::after { content: attr(data-resolved) }. --doc-fs carries the correct
+ * font size through the zero-sized span (custom properties inherit even
+ * when font-size doesn't survive), so a chip inside an H1 renders at H1
+ * size. Unresolved tokens keep their raw text with a dashed gold
+ * underline so authors can see what's missing. Hovering either shows the
+ * raw token via title=. */
+.wassel-doc-surface .ProseMirror { --doc-fs: 1.0625rem; }
+.wassel-doc-surface .ProseMirror h1 { --doc-fs: 1.875rem; }
+.wassel-doc-surface .ProseMirror h2 { --doc-fs: 1.5rem; }
+.wassel-doc-surface .ProseMirror h3 { --doc-fs: 1.25rem; }
+
+.wassel-doc-surface .crm-var {
+  border-radius: 4px;
+}
+.wassel-doc-surface .crm-var--resolved {
+  font-size: 0;
+  background: rgba(184, 115, 79, 0.10);          /* copper/10 */
+  box-shadow: inset 0 0 0 1px rgba(184, 115, 79, 0.22);
+  padding: 0 1px;
+}
+.wassel-doc-surface .crm-var--resolved::after {
+  content: attr(data-resolved);
+  font-size: var(--doc-fs, 1.0625rem);
+  font-family: 'Amiri', serif;
+  color: inherit;
+  padding: 0 2px;
+}
+.wassel-doc-surface .crm-var--missing {
+  background: rgba(192, 155, 95, 0.12);          /* gold/12 */
+  border-bottom: 1px dashed #C09B5F;             /* subtle gold */
+}
+
+/* ── Mentions ─────────────────────────────────────────────────────────────
+ * @user / @record chips + the @-trigger suggestion dropdown (vanilla DOM,
+ * portaled to <body> by MentionExtension's MentionMenu). */
+.wassel-doc-surface .doc-mention {
+  display: inline;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(184, 115, 79, 0.12);            /* copper/12 */
+  box-shadow: inset 0 0 0 1px rgba(184, 115, 79, 0.2);
+  color: #8E4E3A;                                   /* terracotta */
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wassel-doc-surface .doc-mention[data-kind='user'] {
+  cursor: default;
+  color: #4A2C2A;                                   /* chocolate — inert chip */
+}
+
+.doc-mention-menu {
+  position: fixed;
+  z-index: 70;
+  width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid rgba(212, 184, 150, 0.5);       /* sand/50 */
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(74, 44, 42, 0.16);
+  padding: 4px;
+}
+.doc-mention-menu.is-empty {
+  display: none;
+}
+.doc-mention-item {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  text-align: start;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: 'Amiri', serif;
+}
+.doc-mention-item:hover,
+.doc-mention-item.is-selected {
+  background: #F5EDE0;                               /* cream */
+}
+.doc-mention-item-label {
+  font-weight: 700;
+  color: #4A4E54;                                    /* charcoal */
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-mention-item-sub {
+  color: rgba(74, 78, 84, 0.45);
+  font-size: 0.75rem;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 45%;
+}
+
+/* ── Tables ───────────────────────────────────────────────────────────────
+ * Google-Docs-like tables: sand borders, cream header row, drag-to-resize
+ * column handles (prosemirror-tables classes), copper-tinted cell selection. */
+.wassel-doc-surface .ProseMirror .tableWrapper {
+  margin: 0.8em 0;
+  overflow-x: auto;
+}
+.wassel-doc-surface .ProseMirror table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  border: 1px solid rgba(212, 184, 150, 0.7);        /* sand */
+}
+.wassel-doc-surface .ProseMirror th,
+.wassel-doc-surface .ProseMirror td {
+  border: 1px solid rgba(212, 184, 150, 0.7);
+  padding: 6px 10px;
+  vertical-align: top;
+  position: relative;
+  min-width: 3em;
+}
+.wassel-doc-surface .ProseMirror th {
+  background: #F5EDE0;                                /* cream */
+  font-weight: 700;
+  color: #4A2C2A;                                     /* chocolate */
+  text-align: start;
+}
+.wassel-doc-surface .ProseMirror th p,
+.wassel-doc-surface .ProseMirror td p {
+  margin: 0;
+}
+/* Cell-range selection tint. */
+.wassel-doc-surface .ProseMirror .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(184, 115, 79, 0.12);               /* copper/12 */
+  pointer-events: none;
+}
+/* Column drag-resize handle. */
+.wassel-doc-surface .ProseMirror .column-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: -2px;
+  inset-inline-end: -2px;
+  width: 4px;
+  background: #B8734F;                                /* copper */
+  pointer-events: none;
+}
+.wassel-doc-surface .ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+
+/* ── Outline panel ──────────────────────────────────────────────────────── */
+.doc-outline {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(212, 184, 150, 0.35);
+}
+
+/* ── Page break (editor visual) ───────────────────────────────────────────
+ * Prints as break-after:page (export shell); in the editor it reads as a
+ * labeled dashed divider. */
+.wassel-doc-surface .doc-page-break {
+  position: relative;
+  border-top: 2px dashed rgba(192, 155, 95, 0.6);   /* gold */
+  margin: 1.6em 0;
+}
+.wassel-doc-surface .doc-page-break::after {
+  content: '⤓';
+  position: absolute;
+  top: -0.75em;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  background: #fff;
+  color: #C09B5F;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.wassel-doc-surface .doc-page-break.ProseMirror-selectednode {
+  border-top-color: #B8734F;
+}
+
+/* ── Image layout (width % + align/wrap attrs from ImageExtension) ──────── */
+.wassel-doc-surface .ProseMirror img {
+  height: auto;
+  border-radius: 8px;
+}
+.wassel-doc-surface .ProseMirror img[data-align='start'] {
+  display: block;
+  margin-inline-end: auto;
+}
+.wassel-doc-surface .ProseMirror img[data-align='center'] {
+  display: block;
+  margin-inline: auto;
+}
+.wassel-doc-surface .ProseMirror img[data-align='end'] {
+  display: block;
+  margin-inline-start: auto;
+}
+.wassel-doc-surface .ProseMirror img[data-align='wrap-start'] {
+  float: inline-start;
+  margin: 4px 0 8px;
+  margin-inline-end: 16px;
+}
+.wassel-doc-surface .ProseMirror img[data-align='wrap-end'] {
+  float: inline-end;
+  margin: 4px 0 8px;
+  margin-inline-start: 16px;
+}
+.wassel-doc-surface .ProseMirror img.ProseMirror-selectednode {
+  outline: 3px solid rgba(184, 115, 79, 0.5);   /* copper selection ring */
+  outline-offset: 2px;
+}
+
+/* ─── Comment anchors ─────────────────────────────────────────────────────
+   `span[data-comment-id]` is the persistent anchor mark — UNSTYLED by
+   default so resolved threads (and share views / exports, which never load
+   this on an editor surface) show plain text. The highlight is a ProseMirror
+   DECORATION class painted only for unresolved threads; the active thread
+   (focused in the panel) gets the stronger tint. Subtle Gold #C09B5F. */
+.wassel-doc-surface .doc-comment-hl {
+  background: rgba(192, 155, 95, 0.22);
+  border-bottom: 2px solid rgba(192, 155, 95, 0.6);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.wassel-doc-surface .doc-comment-hl:hover {
+  background: rgba(192, 155, 95, 0.35);
+}
+.wassel-doc-surface .doc-comment-hl--active {
+  background: rgba(192, 155, 95, 0.45);
+  border-bottom-color: #b8734f; /* copper — ties to the active panel card */
+}
+
+/* ─── Version-history preview ─────────────────────────────────────────────
+   Renders a snapshot's stored content_html OUTSIDE a ProseMirror surface, so
+   the `.ProseMirror`-scoped rules above don't apply. Minimal readable
+   typography that matches the editor's look. */
+.doc-version-preview {
+  font-family: 'Amiri', serif;
+  color: #4a4e54;
+  line-height: 1.9;
+  unicode-bidi: plaintext;
+}
+.doc-version-preview h1 { font-size: 1.75rem; font-weight: 700; margin: 0.8em 0 0.4em; }
+.doc-version-preview h2 { font-size: 1.4rem;  font-weight: 700; margin: 0.8em 0 0.4em; }
+.doc-version-preview h3 { font-size: 1.15rem; font-weight: 700; margin: 0.8em 0 0.4em; }
+.doc-version-preview p { margin: 0.4em 0; }
+.doc-version-preview ul, .doc-version-preview ol { padding-inline-start: 1.6em; margin: 0.4em 0; }
+.doc-version-preview ul { list-style: disc; }
+.doc-version-preview ol { list-style: decimal; }
+.doc-version-preview blockquote { border-inline-start: 3px solid #d4b896; padding-inline-start: 1em; color: rgba(74, 78, 84, 0.75); margin: 0.6em 0; }
+.doc-version-preview img { max-width: 100%; height: auto; border-radius: 8px; }
+.doc-version-preview img[data-align='center'] { display: block; margin-inline: auto; }
+.doc-version-preview table { border-collapse: collapse; width: 100%; margin: 0.6em 0; }
+.doc-version-preview th, .doc-version-preview td { border: 1px solid #d4b896; padding: 6px 10px; }
+.doc-version-preview th { background: #f5ede0; font-weight: 700; }
+.doc-version-preview hr { border: none; border-top: 1px solid #d4b896; margin: 1em 0; }
+
+/* ─── Suggestions (tracked changes) ───────────────────────────────────────
+   Proposal marks render everywhere their spans serialize (editor, version
+   previews, HTML/PDF export shells get their own copy of these rules).
+   insert = copper proposal; delete = red strikethrough. */
+.wassel-doc-surface .ProseMirror span[data-suggest='insert'],
+.doc-version-preview span[data-suggest='insert'] {
+  color: #8e4e3a;
+  background: rgba(184, 115, 79, 0.08);
+  text-decoration: underline;
+  text-decoration-color: rgba(184, 115, 79, 0.65);
+  text-underline-offset: 3px;
+}
+.wassel-doc-surface .ProseMirror span[data-suggest='delete'],
+.doc-version-preview span[data-suggest='delete'] {
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.06);
+  text-decoration: line-through;
+}
+
+/* ─── Collaboration carets ────────────────────────────────────────────────
+   Remote peers' cursors (TipTap CollaborationCaret). The element gets
+   border-color inline from the peer's color; the label rides above it. */
+.wassel-doc-surface .collaboration-carets__caret {
+  position: relative;
+  border-inline-start: 1px solid;
+  border-inline-end: 1px solid;
+  margin-inline: -1px;
+  pointer-events: none;
+  word-break: normal;
+}
+.wassel-doc-surface .collaboration-carets__label {
+  position: absolute;
+  top: -1.35em;
+  inset-inline-start: -1px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  padding: 2px 5px;
+  border-radius: 4px 4px 4px 0;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}

@@ -18,11 +18,13 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: worker
+      - run: npm audit
+      - run: npm audit
+        working-directory: worker
       - run: npm run check:isolation
       - run: node scripts/audit-isolation.mjs
       - run: npm run check:service-clients
       - run: npm run build
-      - run: npm test -- --maxWorkers=2 --minWorkers=1
+      - run: npm test -- --maxWorkers=2
       - run: npm run typecheck
         working-directory: worker
-

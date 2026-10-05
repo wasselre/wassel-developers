@@ -137,4 +137,3 @@ BEGIN
 EXCEPTION WHEN others THEN RETURN NULL;
 END;
 $function$;
-

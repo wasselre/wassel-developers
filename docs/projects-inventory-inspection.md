@@ -1,6 +1,6 @@
 # Projects & Inventory inspection
 
-Reference: Wassel's local `origin/main` at `165f74499656685df81ebf6118fbb958380ac860`; Alkhoyool base `610b23747d4f153d77127cc3d63f366f3018fb62`. The owner subsequently requested code-only inspection. Authenticated Wassel screens and live transaction behavior were not verified. No Wassel database, credentials, customer rows, or files were copied.
+Reference: Wassel's local `origin/main` at `165f74499656685df81ebf6118fbb958380ac860`; initial Alkhoyool base `610b23747d4f153d77127cc3d63f366f3018fb62`, cleanly rebased onto session-process integration `8caf857`. The owner subsequently requested code-only inspection. Authenticated Wassel screens and live transaction behavior were not verified. No Wassel database, credentials, customer rows, or files were copied.
 
 ## Source trace
 
@@ -22,4 +22,32 @@ Read-only schema/migration inspection was restricted to project `bcarvwvdwybriat
 
 ## Implementation and acceptance
 
-Keep the independent foundation administrator boundary and existing UI record/field permissions. Add only local migration files; applying them, pushing or deploying requires the owner's explicit release request and the shared lock. Exercise status precedence, drafts, discount approval, expiry/rejection, cancellation, sale, management holds, immutable documents and duplicate reservations in isolated fixtures. Local verification is not evidence that a migration or deployment is live.
+Implemented in `codex/workspace-c759174e`, under `C:/Users/rayan/Claude/alkhoyool-worktrees/workspace-c759174e`. QA port: 5185. No shared-main or other-session files were edited.
+
+### Reused
+
+Existing model records, clients/representatives, permission scopes and field restrictions; project/unit resolvers; unit filters, comparison, payment plans, private file components and signing; RecordForm project/unit editing; TipTap template registry and branded offer/reservation starters; jsPDF/html2canvas document generation. Existing sales follow-up records remain the internal connection; workers and outbound sharing stay disabled.
+
+### Changed
+
+- One Overview/Projects/Units workspace and authoritative project list. Project detail has Overview/Units/Files; global and project units share one table. Project construction/progress/handover remain separate from commercial availability. Legacy portfolio pointers are retained for other modules without exposing a second project workspace.
+- Clickable totals, project comparison, list-price inventory value, pending responses and approaching reservation expiry. Under Offer remains open for sale. Construction-era unit status is normalized without interpreting construction as a hold.
+- Guarded draft/issue/approve/reject/accept, reservation confirm/cancel/expire, explicit sale and management block/unblock actions. List, offered and agreed prices stay separate. Unit row locking and a unique confirmed-reservation index protect duplicate holds, including array/scalar lookup representations. Optimistic versions reject stale draft edits; ordinary record forms cannot bypass commercial transitions.
+- Internal follow-ups begin when offers are issued or reservations confirmed. The inherited sales supersession trigger skips drafts and handles the actual lifecycle transition.
+- Arabic/English document snapshots freeze the selected editable template and transaction values. Issued PDF metadata and stored object paths/bytes are protected against replacement/deletion. Failed PDF generation remains visibly pending and can be retried. Inventory exports measure complete table rows before pagination; unit sheets show the unit number and official logo on white.
+
+### Verified locally
+
+- Required `scripts/verify-session.ps1`: isolation/service-client audits, production/API build, 30 application tests, 8 session-process checks, worker typecheck and dependency audits.
+- `scripts/test-inventory-db.mjs`: 41 isolated PostgreSQL-compatible PGlite checks using inspected independent Alkhoyool `record_save`, project rollup and follow-up functions. Covers draft/no-hold, stale edits, multiple offers, rejection/acceptance, discount approval, duplicate reservations, cancellation/expiry, sale, management holds, canonical project totals, generic-write prevention, role boundaries and immutable document/file/storage guards.
+- Browser walkthrough with synthetic local records: issue/approve an offer; generate/save a PDF; edit a reservation expiry, confirm/cancel; block, reject while blocked, unblock; confirm reservation and record sale; dashboard totals/drill-down; project three tabs; shared units and comparison. Arabic and English checked; 390px mobile dashboard has no outer horizontal overflow.
+- Offer and reservation PDFs rendered and visually inspected (default documents each fit one A4 page). Unit sheets and Arabic/English inventory exports checked. Long-name 24-unit exports retain rows and repeat headers/page counts; English fixture 8 pages, Arabic fixture 5 pages. Saved PDFs were retrieved through the local file adapter and rendered from captured bytes.
+
+### Remaining release boundaries
+
+- Migration `20261005212132_alkhoyool_inventory_commercial.sql` is **unapplied**. No push, live migration, deployment or release lock was performed. The deployed database lacks these RPCs; the UI displays a backend-unavailable state until the reviewed migration is applied.
+- PGlite runs one connection. Unit locking/unique-index behavior is exercised, but a real multi-connection reservation race must be tested on a disposable independent PostgreSQL environment before release. Remaining foundation triggers and the actual Supabase Storage API also need release verification; local file signing/upload is simulated. Opening a new PDF tab was not observable through the in-app browser, although captured saved PDF bytes were verified.
+- Existing database access is approved-administrator-only. The UI honors model/record/field restrictions and preview profiles; broader nonadministrator database authorization has not been enabled.
+- Expiry reconciles on inventory refresh (every 60 seconds while visible) and before transaction actions. No background scheduler is enabled. Without a viewer or action, stored status may remain stale until the next reconciliation; expired dates never qualify as active within the workflow.
+- Built-in documents are branded starters, with editable templates supported through the existing registry. Business/legal terms require owner review. No real inventory data was invented or imported; synthetic QA records are disposable and never reach remote resources.
+- Sales and Marketing branches remain separate. At an explicitly authorized release, reconcile fresh main, other session migrations and the live history under the Alkhoyool release lock, then verify schema/storage/auth and deployed behavior. Never reapply already-live marketing migrations.

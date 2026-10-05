@@ -1,27 +1,107 @@
-import { describe, it, expect } from 'vitest';
-import type { AppModel, AppRecord } from '@/types';
-import { inventoryTotals, activeOffer, activeReservation } from './commercial';
-import { resolveProjectView } from '@/lib/projects/projectView';
-const record = (data: Record<string, unknown>) => ({id:'fixture',model_id:'units',data} as AppRecord);
-describe('commercial inventory', () => {
-  it('counts offers as open while excluding held/sold prices from inventory value', () => {
-    const result=inventoryTotals(['available','under_offer','reserved','sold','blocked'].map(unit_status=>record({unit_status,total_price:100})));
-    expect(result).toMatchObject({total:5,open:2,available:1,under_offer:1,reserved:1,sold:1,blocked:1,sellableValue:200});
+import { describe, it, expect } from "vitest";
+import type { AppModel, AppRecord } from "@/types";
+import { inventoryTotals, activeOffer, activeReservation } from "./commercial";
+import { resolveProjectView } from "@/lib/projects/projectView";
+const record = (data: Record<string, unknown>) =>
+  ({ id: "fixture", model_id: "units", data }) as AppRecord;
+describe("commercial inventory", () => {
+  it("counts offers as open while excluding held/sold prices from inventory value", () => {
+    const result = inventoryTotals(
+      ["available", "under_offer", "reserved", "sold", "blocked"].map(
+        (unit_status) => record({ unit_status, total_price: 100 }),
+      ),
+    );
+    expect(result).toMatchObject({
+      total: 5,
+      open: 2,
+      available: 1,
+      under_offer: 1,
+      reserved: 1,
+      sold: 1,
+      blocked: 1,
+      sellableValue: 200,
+    });
   });
-  it('separates construction, unknown states and missing prices', () => {
-    expect(inventoryTotals([record({unit_status:'under_construction',total_price:'100'}),record({unit_status:'available',total_price:''}),record({unit_status:'unexpected',total_price:100})])).toMatchObject({open:2,unknown:1,sellableValue:100,missingPrices:1});
+  it("separates construction, unknown states and missing prices", () => {
+    expect(
+      inventoryTotals([
+        record({ unit_status: "under_construction", total_price: "100" }),
+        record({ unit_status: "available", total_price: "" }),
+        record({ unit_status: "unexpected", total_price: 100 }),
+      ]),
+    ).toMatchObject({
+      open: 2,
+      unknown: 1,
+      sellableValue: 100,
+      missingPrices: 1,
+    });
   });
-  it('ignores drafts and expired offers/reservations', () => {
-    const now=Date.parse('2026-10-06T00:00:00Z');
-    expect(activeOffer(record({offer_status:'draft',valid_until:'2026-10-07'}),now)).toBe(false);
-    expect(activeOffer(record({offer_status:'sent',valid_until:'2026-10-05'}),now)).toBe(false);
-    expect(activeOffer(record({offer_status:'accepted',valid_until:'2026-10-07'}),now)).toBe(true);
-    expect(activeReservation(record({reservation_status:'confirmed',expires_at:'2026-10-05'}),now)).toBe(false);
+  it("ignores drafts and expired offers/reservations", () => {
+    const now = Date.parse("2026-10-06T00:00:00Z");
+    expect(
+      activeOffer(
+        record({ offer_status: "draft", valid_until: "2026-10-07" }),
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      activeOffer(
+        record({ offer_status: "sent", valid_until: "2026-10-05" }),
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      activeOffer(
+        record({ offer_status: "accepted", valid_until: "2026-10-07" }),
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      activeReservation(
+        record({ reservation_status: "confirmed", expires_at: "2026-10-05" }),
+        now,
+      ),
+    ).toBe(false);
   });
-  it('uses canonical master totals and preserves empty ranges instead of stale stored values', () => {
-    const project=record({legacy_available:99,legacy_price:{min:1,max:2},inventory_counts:{total:3,open:0,reserved:1,sold:1,blocked:1,price_range:null,area_range:null}});
-    const model={id:'projects',name:'all_projects',schema:{sections:[{fields:[{name:'legacy_available',rollup_kind:'units_available_count'},{name:'legacy_price',rollup_kind:'price_range'}]}]}} as AppModel;
-    const view=resolveProjectView({models:[model],records:{}},project);
-    expect(view).toMatchObject({unitCount:3,availableUnits:0,reservedUnits:1,soldUnits:1,priceRange:null,areaRange:null});
+  it("uses canonical master totals and preserves empty ranges instead of stale stored values", () => {
+    const project = record({
+      legacy_available: 99,
+      legacy_price: { min: 1, max: 2 },
+      inventory_counts: {
+        total: 3,
+        open: 0,
+        reserved: 1,
+        sold: 1,
+        blocked: 1,
+        price_range: null,
+        area_range: null,
+      },
+    });
+    const model = {
+      id: "projects",
+      name: "all_projects",
+      schema: {
+        sections: [
+          {
+            fields: [
+              {
+                name: "legacy_available",
+                rollup_kind: "units_available_count",
+              },
+              { name: "legacy_price", rollup_kind: "price_range" },
+            ],
+          },
+        ],
+      },
+    } as AppModel;
+    const view = resolveProjectView({ models: [model], records: {} }, project);
+    expect(view).toMatchObject({
+      unitCount: 3,
+      availableUnits: 0,
+      reservedUnits: 1,
+      soldUnits: 1,
+      priceRange: null,
+      areaRange: null,
+    });
   });
 });

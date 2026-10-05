@@ -73,11 +73,11 @@ function place(project: ProjectView, isAr: boolean): string {
   return [project.district, project.city].filter(Boolean).join(isAr ? '، ' : ', ');
 }
 
-/** Branded chocolate header bar with the white Wassel logo. */
+/** Official Alkhoyool logo on white, with the brand's sand divider. */
 function headerHtml(project: ProjectView, isAr: boolean, subtitle: string): string {
   const loc = place(project, isAr);
   return `
-    <div style="background:${BRAND.chocolate};color:#fff;padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
+    <div style="background:#fff;color:${BRAND.chocolate};border-bottom:3px solid ${BRAND.sand};padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
       <img src="/assets/alkhoyool-logo.png" alt="" style="height:52px;width:auto;display:block" />
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:16px;font-weight:700">${esc(project.name) || (isAr ? 'مشروع' : 'Project')}</div>
@@ -126,6 +126,42 @@ function pdfContainer() {
 async function pdfFonts(doc: Document) {
   await Promise.all([doc.fonts.load("400 16px 'Alkhoyool Arabic'"), doc.fonts.load("700 16px 'Alkhoyool Arabic'")]);
   await doc.fonts.ready;
+}
+/** Measure complete table rows in the same isolated font context as the PDF. */
+export async function paginateTableHtml(html: string, orientation: 'portrait' | 'landscape'): Promise<string[]> {
+  const { container, doc, frame } = pdfContainer();
+  try {
+    container.innerHTML = html;
+    await Promise.all(Array.from(container.querySelectorAll('img')).map(imgReady));
+    await pdfFonts(doc);
+    const root = container.firstElementChild as HTMLElement;
+    const body = root.querySelector('tbody')!;
+    const rows = Array.from(body.rows);
+    const pageHeight = root.getBoundingClientRect().width * (orientation === 'landscape' ? 210 / 297 : 297 / 210);
+    const available = pageHeight - (root.getBoundingClientRect().height - body.getBoundingClientRect().height) - 3;
+    let current: string[] = [];
+    const groups: string[][] = [current];
+    let height = 0;
+    for (const row of rows) {
+      const rowHeight = row.getBoundingClientRect().height;
+      if (height + rowHeight > available && current.length) {
+        current = [];
+        groups.push(current);
+        height = 0;
+      }
+      current.push(row.outerHTML);
+      height += rowHeight;
+    }
+    return groups.map((group, index) => {
+      const page = root.cloneNode(true) as HTMLElement;
+      page.querySelector('tbody')!.innerHTML = group.join('');
+      const counter = page.querySelector('[data-pdf-page]');
+      if (counter) counter.textContent = `${index + 1}/${groups.length}`;
+      return page.outerHTML;
+    });
+  } finally {
+    frame.remove();
+  }
 }
 export async function rasterizeToPdf(html: string, orientation: 'portrait' | 'landscape'): Promise<Blob> {
   const { container, doc, frame } = pdfContainer();
@@ -426,7 +462,7 @@ async function unitSheetSections({
   // that is still «على الخارطة» has to say so on its own sheet too.
   const delivery = resolveProjectDelivery((project.raw.data ?? {}) as Record<string, unknown>);
   const deliveryPhrase = isAr ? delivery.phrase?.ar ?? null : delivery.phrase?.en ?? null;
-  const unitTitle = esc(unit.code) || `#${unit.id.slice(0, 8)}`;
+  const unitTitle = esc(unit.unitNumber ?? unit.code) || `#${unit.id.slice(0, 8)}`;
 
   const left = [
     factRow(isAr ? 'النوع' : 'Type', optLabel(unit.type, isAr), isAr),
@@ -483,7 +519,7 @@ async function unitSheetSections({
   // ── page 2 — the floor plan, given the whole sheet ──
   const planPage = planUri
     ? sheet(`
-      ${headerHtml(project, isAr, isAr ? `مخطط الوحدة ${unit.code ?? ''}`.trim() : `Floor plan · ${unit.code ?? ''}`.trim())}
+      ${headerHtml(project, isAr, isAr ? `مخطط الوحدة ${unit.unitNumber ?? unit.code ?? ''}`.trim() : `Floor plan · ${unit.unitNumber ?? unit.code ?? ''}`.trim())}
       <div style="padding:22px 32px">
         <div style="font-size:16px;font-weight:700;color:${BRAND.chocolate};border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">
           ${isAr ? 'المخطط' : 'Floor plan'}
@@ -496,7 +532,7 @@ async function unitSheetSections({
   const entryDown = entryDownPayment(planRows);
   const paymentsPage = planRows.length
     ? sheet(`
-      ${headerHtml(project, isAr, isAr ? `خطط سداد الوحدة ${unit.code ?? ''}`.trim() : `Payment plans · ${unit.code ?? ''}`.trim())}
+      ${headerHtml(project, isAr, isAr ? `خطط سداد الوحدة ${unit.unitNumber ?? unit.code ?? ''}`.trim() : `Payment plans · ${unit.unitNumber ?? unit.code ?? ''}`.trim())}
       <div style="padding:24px 32px">
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">
           <div style="font-size:20px;font-weight:700;color:${BRAND.chocolate}">${isAr ? 'خطط السداد' : 'Payment plans'}</div>
@@ -665,5 +701,5 @@ export function unitSheetsPdfFilename(count: number): string {
 
 export function unitPdfFilename(project: ProjectView, unit: UnitView): string {
   const proj = slug(project.projectId ?? project.name, project.id.slice(0, 8));
-  return `alkhoyool-unit-${proj}-${slug(unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
+  return `alkhoyool-unit-${proj}-${slug(unit.unitNumber ?? unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
 }

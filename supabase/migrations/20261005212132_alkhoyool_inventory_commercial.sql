@@ -270,6 +270,26 @@ BEGIN
 END $f$;
 CREATE FUNCTION public.alkhoyool_inventory_attach_document(p_document uuid,p_file uuid) RETURNS void
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $f$ SELECT alkhoyool_private.inventory_attach_document(p_document,p_file) $f$;
+CREATE FUNCTION alkhoyool_private.inventory_file_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $f$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.alkhoyool_inventory_documents WHERE file_id=OLD.id) AND
+   (TG_OP='DELETE' OR ROW(NEW.storage_bucket,NEW.storage_path,NEW.mime_type) IS DISTINCT FROM ROW(OLD.storage_bucket,OLD.storage_path,OLD.mime_type)) THEN
+   RAISE EXCEPTION 'Issued inventory documents must be preserved';
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END $f$;
+CREATE TRIGGER alkhoyool_inventory_file_guard BEFORE UPDATE OR DELETE ON public.files FOR EACH ROW EXECUTE FUNCTION alkhoyool_private.inventory_file_guard();
+CREATE FUNCTION alkhoyool_private.inventory_storage_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $f$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.files file JOIN public.alkhoyool_inventory_documents doc ON doc.file_id=file.id WHERE file.storage_bucket=OLD.bucket_id AND file.storage_path=OLD.name) THEN
+   RAISE EXCEPTION 'Issued inventory PDF objects cannot be replaced or deleted';
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END $f$;
+CREATE TRIGGER alkhoyool_inventory_storage_guard BEFORE UPDATE OR DELETE ON storage.objects FOR EACH ROW EXECUTE FUNCTION alkhoyool_private.inventory_storage_guard();
+REVOKE ALL ON FUNCTION alkhoyool_private.inventory_file_guard(),alkhoyool_private.inventory_storage_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION alkhoyool_private.inventory_id(jsonb),alkhoyool_private.inventory_reconcile(uuid),alkhoyool_private.inventory_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION alkhoyool_private.inventory_action(text,uuid,uuid,jsonb),alkhoyool_private.inventory_attach_document(uuid,uuid),public.alkhoyool_inventory_action(text,uuid,uuid,jsonb),public.alkhoyool_inventory_snapshot(),public.alkhoyool_inventory_attach_document(uuid,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION alkhoyool_private.inventory_action(text,uuid,uuid,jsonb),alkhoyool_private.inventory_attach_document(uuid,uuid),public.alkhoyool_inventory_action(text,uuid,uuid,jsonb),public.alkhoyool_inventory_snapshot(),public.alkhoyool_inventory_attach_document(uuid,uuid) TO authenticated;

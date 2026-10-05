@@ -42,7 +42,7 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
                 <tr>
                   <th className="text-start p-2 text-charcoal/40 font-medium"></th>
                   {units.map((u) => (
-                    <th key={u.id} className="p-2 text-charcoal font-bold text-center whitespace-nowrap">{u.code ?? `#${u.id.slice(0, 6)}`}</th>
+                    <th key={u.id} className="p-2 text-charcoal font-bold text-center whitespace-nowrap">{u.unitNumber ?? u.code ?? `#${u.id.slice(0, 6)}`}</th>
                   ))}
                 </tr>
               </thead>

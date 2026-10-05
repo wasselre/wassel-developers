@@ -1,0 +1,768 @@
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { X, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import {
+  type CampaignSettings,
+  type Preset,
+} from "@/lib/marketingOS/alkhoyool";
+import { useStudio, ErrorNotice, Money } from "./StudioWorkspace";
+
+export function Modal({
+  title,
+  children,
+  footer,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const { text } = useStudio();
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const element = ref.current;
+    const focusables = () =>
+      Array.from(
+        element?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]',
+        ) ?? [],
+      );
+    focusables()[0]?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeRef.current();
+      }
+      if (e.key === "Tab") {
+        const els = focusables(),
+          first = els[0],
+          last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    element?.addEventListener("keydown", key);
+    const old = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      element?.removeEventListener("keydown", key);
+      document.body.style.overflow = old;
+      before?.focus();
+    };
+  }, []);
+  return (
+    <div className="alk-modal-backdrop">
+      <div
+        ref={ref}
+        className={`alk-modal ${wide ? "wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <div className="alk-modal-header">
+          <h3>{title}</h3>
+          <button
+            className="alk-btn icon"
+            onClick={onClose}
+            aria-label={text("إغلاق", "Close")}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="alk-modal-body">{children}</div>
+        {footer && <div className="alk-modal-footer">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+export function Field({
+  label,
+  children,
+  full = false,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  full?: boolean;
+  hint?: string;
+}) {
+  const id = useId();
+  const control =
+    isValidElement(children) &&
+    typeof children.type === "string" &&
+    ["input", "select", "textarea"].includes(children.type);
+  return (
+    <div className={`alk-field ${full ? "full" : ""}`}>
+      <label htmlFor={control ? id : undefined}>{label}</label>
+      {control
+        ? cloneElement(children as ReactElement<{ id?: string }>, { id })
+        : children}
+      {hint && <small>{hint}</small>}
+    </div>
+  );
+}
+export function SettingsFields({
+  settings,
+  setSettings,
+}: {
+  settings: CampaignSettings;
+  setSettings: (v: CampaignSettings) => void;
+}) {
+  const { text } = useStudio();
+  const set = (key: keyof CampaignSettings, value: unknown) =>
+    setSettings({ ...settings, [key]: value });
+  return (
+    <div className="alk-fields">
+      <Field label={text("الهدف", "Objective")}>
+        <select
+          value={settings.objective}
+          onChange={(e) => set("objective", e.target.value)}
+        >
+          {[
+            ["leads", "عملاء محتملون", "Leads"],
+            ["awareness", "وعي", "Awareness"],
+            ["traffic", "زيارات", "Traffic"],
+            ["sales", "مبيعات", "Sales"],
+          ].map(([v, a, en]) => (
+            <option key={v} value={v}>
+              {text(a!, en!)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label={text("الميزانية اليومية (ر.س)", "Daily budget (SAR)")}>
+        <input
+          type="number"
+          min="1"
+          required
+          value={settings.daily_budget}
+          onChange={(e) => set("daily_budget", Number(e.target.value))}
+        />
+      </Field>
+      <Field
+        label={text("الجمهور", "Audience")}
+        full
+        hint={text(
+          "حدد الموقع والاهتمامات أو الجمهور المحفوظ.",
+          "Describe location, interests or your saved audience.",
+        )}
+      >
+        <textarea
+          value={settings.audience}
+          onChange={(e) => set("audience", e.target.value)}
+        />
+      </Field>
+      <Field label={text("وجهة الإعلان", "Destination")}>
+        <select
+          value={settings.destination}
+          onChange={(e) => set("destination", e.target.value)}
+        >
+          <option value="instant_form">
+            {text("نموذج فوري", "Instant form")}
+          </option>
+          <option value="website">{text("الموقع", "Website")}</option>
+          <option value="profile">{text("الحساب", "Profile")}</option>
+          <option value="whatsapp">WhatsApp</option>
+        </select>
+      </Field>
+      <Field label={text("رابط الوجهة", "Destination URL")}>
+        <input
+          type="url"
+          value={settings.destination_url ?? ""}
+          onChange={(e) => set("destination_url", e.target.value)}
+          placeholder="https://"
+        />
+      </Field>
+      <Field label={text("المواضع", "Placements")} full>
+        <div className="alk-meta-row">
+          {[
+            "facebook_feed",
+            "instagram_feed",
+            "instagram_reels",
+            "instagram_stories",
+          ].map((p) => (
+            <label className="alk-check" key={p}>
+              <input
+                type="checkbox"
+                checked={settings.placements.includes(p)}
+                onChange={(e) =>
+                  set(
+                    "placements",
+                    e.target.checked
+                      ? [...settings.placements, p]
+                      : settings.placements.filter((x) => x !== p),
+                  )
+                }
+              />
+              {p.replace(/_/g, " ")}
+            </label>
+          ))}
+        </div>
+      </Field>
+    </div>
+  );
+}
+export function NewCampaign({ onClose }: { onClose: () => void }) {
+  const s = useStudio();
+  const nav = useNavigate();
+  const [stage, setStage] = useState(0);
+  const [name, setName] = useState("");
+  const [project, setProject] = useState(s.project);
+  const [presetId, setPresetId] = useState(s.data.presets[0]?.id ?? "");
+  const [settings, setSettings] = useState<CampaignSettings>({
+    ...(s.data.presets[0]?.settings ?? {
+      objective: "leads",
+      audience: "",
+      daily_budget: 100,
+      placements: [],
+      destination: "instant_form",
+    }),
+  });
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [id] = useState(() => crypto.randomUUID());
+  const next = () => {
+    setError(null);
+    if (stage === 0 && (!project || !presetId)) {
+      setError(
+        s.text(
+          "اختر المشروع والقالب أولاً.",
+          "Choose a project and preset first.",
+        ),
+      );
+      return;
+    }
+    if (
+      stage === 1 &&
+      (!name.trim() ||
+        settings.daily_budget <= 0 ||
+        !settings.placements.length ||
+        (start && end && end < start) ||
+        (settings.destination === "website" && !settings.destination_url))
+    ) {
+      setError(
+        s.text(
+          "أكمل الاسم والميزانية والمواضع، وتحقق من التاريخ ورابط الوجهة.",
+          "Complete the name, budget and placements, and check dates and destination URL.",
+        ),
+      );
+      return;
+    }
+    setStage(stage + 1);
+  };
+  async function submit() {
+    setError(null);
+    try {
+      const r = await s.act("campaign_create", {
+        id,
+        name,
+        project_id: project,
+        preset_id: presetId,
+        settings,
+        starts_on: start,
+        ends_on: end,
+        confirmed: true,
+      });
+      onClose();
+      nav(s.href(`/m/campaigns/${r.id}`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <Modal
+      title={s.text("حملة جديدة", "New campaign")}
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            className="alk-btn"
+            disabled={s.busy}
+            onClick={() => (stage ? setStage(stage - 1) : onClose())}
+          >
+            {stage ? s.text("السابق", "Back") : s.text("إلغاء", "Cancel")}
+          </button>
+          {stage < 2 ? (
+            <button className="alk-btn primary" onClick={next}>
+              {s.text("التالي", "Continue")}
+              {s.ar ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+            </button>
+          ) : (
+            <button
+              className="alk-btn primary"
+              disabled={s.busy}
+              onClick={() => void submit()}
+            >
+              <Check size={16} />
+              {s.busy
+                ? s.text("جارٍ الحفظ…", "Saving…")
+                : s.text("تأكيد وإنشاء الحملة", "Confirm & create campaign")}
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="alk-stage-track">
+        {[
+          s.text("المشروع والقالب", "Project & preset"),
+          s.text("الإعدادات", "Settings"),
+          s.text("مراجعة وتأكيد", "Review & confirm"),
+        ].map((x, i) => (
+          <div
+            key={x}
+            className={i === stage ? "active" : i < stage ? "done" : ""}
+          >
+            {x}
+          </div>
+        ))}
+      </div>
+      <ErrorNotice error={error} />
+      {stage === 0 ? (
+        <div className="alk-fields">
+          <Field label={s.text("المشروع", "Project")} full>
+            <select
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
+            >
+              <option value="">
+                {s.text("اختر مشروعاً", "Select a project")}
+              </option>
+              {s.data.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.project_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!s.data.projects.length && (
+            <div className="alk-notice">
+              {s.text(
+                "أضف مشروع الشركة في قسم المشاريع أولاً، ثم يمكنك ربط الحملة به.",
+                "Add your company project in Projects first, then link its campaign here.",
+              )}
+            </div>
+          )}
+          <Field label={s.text("القالب المحفوظ", "Saved preset")} full>
+            <select
+              value={presetId}
+              onChange={(e) => {
+                setPresetId(e.target.value);
+                const p = s.data.presets.find((x) => x.id === e.target.value);
+                if (p) setSettings({ ...p.settings });
+              }}
+            >
+              {s.data.presets.map((p) => (
+                <option value={p.id} key={p.id}>
+                  {s.ar ? p.name_ar : p.name_en}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <p className="alk-sidebar-note">
+            {s.text(
+              "القالب نقطة بداية؛ يمكنك تعديل إعدادات هذه الحملة قبل التأكيد.",
+              "A preset is your starting point. Adjust this campaign before confirming.",
+            )}
+          </p>
+        </div>
+      ) : stage === 1 ? (
+        <>
+          <div className="alk-fields">
+            <Field label={s.text("اسم الحملة", "Campaign name")} full>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+            <Field label={s.text("تاريخ البداية", "Start date")}>
+              <input
+                type="date"
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            </Field>
+            <Field label={s.text("تاريخ النهاية", "End date")}>
+              <input
+                type="date"
+                value={end}
+                min={start}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="alk-divider" />
+          <SettingsFields settings={settings} setSettings={setSettings} />
+        </>
+      ) : (
+        <div className="alk-stack">
+          <h3>{name}</h3>
+          <dl className="alk-details">
+            <div>
+              <dt>{s.text("المشروع", "Project")}</dt>
+              <dd>{s.projectName(project)}</dd>
+            </div>
+            <div>
+              <dt>{s.text("الميزانية اليومية", "Daily budget")}</dt>
+              <dd>
+                <Money value={settings.daily_budget} />
+              </dd>
+            </div>
+            <div>
+              <dt>{s.text("الهدف", "Objective")}</dt>
+              <dd>{settings.objective}</dd>
+            </div>
+            <div>
+              <dt>{s.text("التواريخ", "Dates")}</dt>
+              <dd>
+                {start || "—"} → {end || "—"}
+              </dd>
+            </div>
+          </dl>
+          <div className="alk-notice">
+            {s.text(
+              "سيُحفظ طلب إنشاء هيكل الحملة ومجموعاتها في Meta بحالة متوقفة. يتطلب التنفيذ ربط حساب الشركة. إنشاء الإعلانات واعتماد تشغيلها خطوتان منفصلتان.",
+              "This saves a request to create the Meta campaign and ad sets paused. Execution requires your company account connection. Ad creation and activation are separate steps.",
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+export function PresetEditor({
+  preset,
+  onClose,
+}: {
+  preset?: Preset;
+  onClose: () => void;
+}) {
+  const s = useStudio();
+  const [ar, setAr] = useState(preset?.name_ar ?? "");
+  const [en, setEn] = useState(preset?.name_en ?? "");
+  const [settings, setSettings] = useState<CampaignSettings>(
+    preset?.settings ?? {
+      objective: "leads",
+      audience: "",
+      daily_budget: 100,
+      placements: ["instagram_feed", "facebook_feed"],
+      destination: "instant_form",
+    },
+  );
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal
+      title={s.text("قالب الحملة", "Campaign preset")}
+      onClose={onClose}
+      footer={
+        <button
+          className="alk-btn primary"
+          disabled={s.busy || !ar.trim() || !en.trim()}
+          onClick={async () => {
+            try {
+              await s.act("preset_save", {
+                id: preset?.id,
+                name_ar: ar,
+                name_en: en,
+                settings,
+              });
+              onClose();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+            }
+          }}
+        >
+          {s.text("حفظ القالب", "Save preset")}
+        </button>
+      }
+    >
+      <ErrorNotice error={error} />
+      <div className="alk-fields">
+        <Field label={s.text("الاسم بالعربية", "Arabic name")}>
+          <input value={ar} onChange={(e) => setAr(e.target.value)} />
+        </Field>
+        <Field label={s.text("الاسم بالإنجليزية", "English name")}>
+          <input value={en} onChange={(e) => setEn(e.target.value)} />
+        </Field>
+      </div>
+      <div className="alk-divider" />
+      <SettingsFields settings={settings} setSettings={setSettings} />
+    </Modal>
+  );
+}
+export function NewContent({
+  onClose,
+  campaignId,
+}: {
+  onClose: () => void;
+  campaignId?: string;
+}) {
+  const s = useStudio();
+  const nav = useNavigate();
+  const linked = s.data.campaigns.find((c) => c.id === campaignId);
+  const [title, setTitle] = useState("");
+  const [type, setType] = useState(
+    s.data.types.find((t) => t.key === "post")?.id ?? "",
+  );
+  const [project, setProject] = useState(linked?.project_id ?? s.project);
+  const [purpose, setPurpose] = useState(campaignId ? "paid" : "organic");
+  const [campaign, setCampaign] = useState(campaignId ?? "");
+  const [brief, setBrief] = useState("");
+  const [message, setMessage] = useState("");
+  const [due, setDue] = useState("");
+  const [target, setTarget] = useState("");
+  const [channels, setChannels] = useState(["instagram", "facebook"]);
+  const [assignees, setAssignees] = useState<Record<string, string>>({
+    marketing_manager: s.userId ?? "",
+    writer: s.userId ?? "",
+    montage: s.userId ?? "",
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [id] = useState(() => crypto.randomUUID());
+  async function submit() {
+    setError(null);
+    if (
+      !title.trim() ||
+      !brief.trim() ||
+      !type ||
+      ((purpose === "paid" || purpose === "both") && !campaign) ||
+      ((purpose === "organic" || purpose === "both") && !channels.length)
+    ) {
+      setError(
+        s.text(
+          "أكمل العنوان والموجز والنوع والحملة أو قنوات النشر.",
+          "Complete title, brief, type and campaign or publishing channels.",
+        ),
+      );
+      return;
+    }
+    try {
+      const r = await s.act("content_create", {
+        id,
+        title,
+        content_type_id: type,
+        project_id: project,
+        campaign_id: campaign,
+        purpose,
+        brief,
+        message,
+        due_at: due ? new Date(due + ":00+03:00").toISOString() : null,
+        target_publish_at: target
+          ? new Date(target + ":00+03:00").toISOString()
+          : null,
+        channels: purpose === "paid" ? [] : channels,
+        assignees,
+      });
+      onClose();
+      nav(s.href(`/m/content/${r.id}`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <Modal
+      wide
+      title={s.text("محتوى جديد", "New content")}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="alk-btn" onClick={onClose}>
+            {s.text("إلغاء", "Cancel")}
+          </button>
+          <button
+            className="alk-btn primary"
+            disabled={s.busy}
+            onClick={() => void submit()}
+          >
+            {s.text("إنشاء وبدء الموجز", "Create & start brief")}
+          </button>
+        </>
+      }
+    >
+      <ErrorNotice error={error} />
+      <div className="alk-fields">
+        <Field label={s.text("عنوان المحتوى", "Content title")} full>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+        <Field label={s.text("المشروع", "Project")}>
+          <select
+            value={project}
+            onChange={(e) => {
+              setProject(e.target.value);
+              setCampaign("");
+            }}
+          >
+            <option value="">{s.text("بلا مشروع", "No project")}</option>
+            {s.data.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.project_name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={s.text("نوع المحتوى", "Content type")}>
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            {s.data.types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {s.ar ? t.label_ar : t.label_en}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={s.text("الغرض", "Purpose")}>
+          <select
+            value={purpose}
+            onChange={(e) => {
+              setPurpose(e.target.value);
+              if (e.target.value === "organic") setCampaign("");
+            }}
+          >
+            <option value="organic">{s.text("عضوي", "Organic")}</option>
+            <option value="paid">{s.text("إعلان مدفوع", "Paid")}</option>
+            <option value="both">
+              {s.text("مدفوع وعضوي", "Paid & organic")}
+            </option>
+          </select>
+        </Field>
+        {purpose !== "organic" && (
+          <Field label={s.text("الحملة المدفوعة", "Paid campaign")}>
+            <select
+              value={campaign}
+              onChange={(e) => {
+                setCampaign(e.target.value);
+                setProject(
+                  s.data.campaigns.find((c) => c.id === e.target.value)
+                    ?.project_id ?? "",
+                );
+              }}
+            >
+              <option value="">
+                {s.text("اختر الحملة", "Select a campaign")}
+              </option>
+              {s.data.campaigns
+                .filter((c) => !project || c.project_id === project)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
+        <Field label={s.text("الموجز", "Brief")} full>
+          <textarea value={brief} onChange={(e) => setBrief(e.target.value)} />
+        </Field>
+        <Field label={s.text("الرسالة المقصودة", "Intended message")} full>
+          <textarea
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+        </Field>
+        <Field label={s.text("موعد إنجاز المحتوى", "Content deadline")}>
+          <input
+            type="datetime-local"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
+          />
+        </Field>
+        {purpose !== "paid" && (
+          <>
+            <Field
+              label={s.text("موعد النشر المستهدف", "Target publication date")}
+              hint={s.text(
+                "للتخطيط؛ الجدولة الفعلية بعد الاعتماد.",
+                "For planning; actual scheduling follows approval.",
+              )}
+            >
+              <input
+                type="datetime-local"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+              />
+            </Field>
+            <Field label={s.text("القنوات المقصودة", "Intended channels")} full>
+              <div className="alk-meta-row">
+                {[
+                  "instagram",
+                  "facebook",
+                  "tiktok",
+                  "snapchat",
+                  "youtube",
+                  "linkedin",
+                  "x",
+                ].map((p) => (
+                  <label className="alk-check" key={p}>
+                    <input
+                      type="checkbox"
+                      checked={channels.includes(p)}
+                      onChange={(e) =>
+                        setChannels(
+                          e.target.checked
+                            ? [...channels, p]
+                            : channels.filter((c) => c !== p),
+                        )
+                      }
+                    />
+                    {p}
+                  </label>
+                ))}
+              </div>
+            </Field>
+          </>
+        )}
+      </div>
+      <div className="alk-divider" />
+      <h3 className="alk-panel-title">
+        {s.text("مسؤوليات الإنتاج", "Production owners")}
+      </h3>
+      <div className="alk-fields">
+        {[
+          [
+            "marketing_manager",
+            "الموجز والمراجعة والاعتماد",
+            "Brief, review & approval",
+          ],
+          ["writer", "الكتابة", "Writing"],
+          ["montage", "التصميم وإنتاج الفيديو", "Design & video production"],
+        ].map(([role, a, en]) => (
+          <Field label={s.text(a!, en!)} key={role}>
+            <select
+              value={assignees[role!] ?? ""}
+              onChange={(e) =>
+                setAssignees({ ...assignees, [role!]: e.target.value })
+              }
+            >
+              <option value="">{s.text("غير مسند", "Unassigned")}</option>
+              {s.data.people.map((p) => (
+                <option value={p.id} key={p.id}>
+                  {s.personName(p.id)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ))}
+      </div>
+    </Modal>
+  );
+}

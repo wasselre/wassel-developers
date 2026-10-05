@@ -1,0 +1,75 @@
+-- Exercise the real local RPC under the caller's JWT. Everything rolls back.
+BEGIN;
+SET LOCAL request.jwt.claims='{"sub":"ea99982f-c645-4406-b590-440d2425510d","role":"authenticated","aal":"aal1"}';
+SET LOCAL ROLE authenticated;
+DO $test$
+DECLARE
+  actor uuid; project uuid:=gen_random_uuid(); campaign uuid:=gen_random_uuid(); content uuid:=gen_random_uuid();
+  file_id uuid:=gen_random_uuid(); task_id uuid; event uuid:=gen_random_uuid(); payload jsonb;
+  res jsonb; before_count integer; stamp timestamptz; type_id uuid; publication uuid;
+BEGIN
+  SELECT id INTO STRICT actor FROM users WHERE auth_uid=auth.uid();
+  SELECT id INTO STRICT type_id FROM mos_content_types WHERE key='post';
+  PERFORM record_save((SELECT id FROM models WHERE name='all_projects'),project,'{"project_name":"Disposable marketing project","project_status":"available"}',actor);
+  payload:=jsonb_build_object('id',campaign,'name','Disposable campaign','project_id',project,'preset_id',(SELECT id FROM alkhoyool_marketing_presets WHERE key='leads'),'confirmed',true,'settings',jsonb_build_object('daily_budget',125),'starts_on','2030-01-01','ends_on','2030-01-10');
+  PERFORM alkhoyool_marketing('campaign_create',payload);
+  PERFORM alkhoyool_marketing('campaign_create',payload);
+  IF (SELECT count(*) FROM alkhoyool_marketing_execution WHERE campaign_id=campaign)<>1 THEN RAISE EXCEPTION 'Campaign retry duplicated execution'; END IF;
+  IF (SELECT snapshot->'settings'->>'creation_status' FROM alkhoyool_marketing_execution WHERE campaign_id=campaign)<>'PAUSED' THEN RAISE EXCEPTION 'Campaign creation is not paused'; END IF;
+  PERFORM alkhoyool_marketing('content_create',jsonb_build_object('id',content,'title','Disposable shared creative','content_type_id',type_id,'brief','Project introduction','purpose','both','project_id',project,'campaign_id',campaign,'channels',jsonb_build_array('instagram','facebook'),'assignees',jsonb_build_object('marketing_manager',actor,'writer',actor,'montage',actor)));
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  payload:=jsonb_build_object('task_id',task_id,'event_id',event,'result','submitted');
+  PERFORM alkhoyool_marketing('task_complete',payload);
+  PERFORM alkhoyool_marketing('task_complete',payload);
+  IF (SELECT count(*) FROM workflow_role_tasks WHERE subject_id=content AND status='open')<>1 THEN RAISE EXCEPTION 'Stage replay opened duplicate tasks'; END IF;
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  BEGIN PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','submitted')); RAISE EXCEPTION 'Writing requirements were bypassed'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='Writing requirements were bypassed' THEN RAISE; END IF; END;
+  SELECT updated_at INTO STRICT stamp FROM mos_content WHERE id=content;
+  PERFORM alkhoyool_marketing('content_save',jsonb_build_object('id',content,'expected_updated_at',stamp,'data',jsonb_build_object('headlines','1. Project name' || chr(10) || '2. Message','caption','A reviewed caption','design_brief','Use the own brand palette'),'confirm_caption',true));
+  PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','submitted'));
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','changes_requested','note','Make the first headline more specific.'));
+  IF NOT EXISTS(SELECT 1 FROM workflow_role_tasks WHERE subject_id=content AND status='open' AND step_key='writing' AND round=2 AND assignee_user_id=actor) THEN RAISE EXCEPTION 'Change request did not return to writer'; END IF;
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','submitted'));
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','approved'));
+  INSERT INTO files(id,uploaded_by_user_id,original_name,mime_type,size_bytes,storage_bucket,storage_path,kind) VALUES(file_id,actor,'Disposable creative.png','image/png',100,'wassel-files',auth.uid()::text||'/marketing-verification.png','image');
+  PERFORM alkhoyool_marketing('asset_attach',jsonb_build_object('id',content,'file_id',file_id,'role','final'));
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','submitted'));
+  SELECT id INTO STRICT task_id FROM workflow_role_tasks WHERE subject_id=content AND status='open';
+  PERFORM alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task_id,'event_id',gen_random_uuid(),'result','approved'));
+  IF EXISTS(SELECT 1 FROM workflow_role_tasks WHERE subject_id=content AND status='open') THEN RAISE EXCEPTION 'Final approval left production open'; END IF;
+  IF (SELECT data->'alk_approval'->>'caption' FROM mos_content WHERE id=content)<>'A reviewed caption' THEN RAISE EXCEPTION 'Approval did not retain confirmed caption'; END IF;
+  IF (SELECT count(*) FROM alkhoyool_marketing_execution WHERE content_id=content AND kind='meta_ad')<>1 THEN RAISE EXCEPTION 'Paid approval queue mismatch'; END IF;
+  BEGIN
+    UPDATE mos_asset_links SET superseded_at=now() WHERE content_id=content AND role='final';
+    RAISE EXCEPTION 'Approved file links were editable';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  res:=alkhoyool_marketing('publication_schedule',jsonb_build_object('content_id',content,'platform','instagram','scheduled_at','2030-01-02T09:00:00+03:00'));
+  publication:=(res->>'id')::uuid;
+  PERFORM alkhoyool_marketing('publication_schedule',jsonb_build_object('content_id',content,'publication_id',publication,'platform','instagram','scheduled_at','2030-01-03T09:00:00+03:00'));
+  PERFORM alkhoyool_marketing('publication_schedule',jsonb_build_object('content_id',content,'platform','facebook','scheduled_at','2030-01-03T09:00:00+03:00'));
+  IF (SELECT count(*) FROM mos_publications WHERE content_id=content)<>2 THEN RAISE EXCEPTION 'Destinations/retries duplicated publications'; END IF;
+  IF EXISTS(SELECT 1 FROM alkhoyool_marketing_execution WHERE content_id=content AND status<>'blocked') THEN RAISE EXCEPTION 'Unconfigured integration falsely claimed success'; END IF;
+  SELECT count(*) INTO before_count FROM mos_content_approvals WHERE content_id=content;
+  PERFORM alkhoyool_marketing('content_revise',jsonb_build_object('id',content,'note','Adjust the caption for a new audience.'));
+  IF (SELECT count(*) FROM mos_content_approvals WHERE content_id=content)<>before_count THEN RAISE EXCEPTION 'Revision removed approval history'; END IF;
+  IF EXISTS(SELECT 1 FROM alkhoyool_marketing_execution WHERE content_id=content AND status<>'cancelled') THEN RAISE EXCEPTION 'Revision did not cancel unsent executions'; END IF;
+  IF EXISTS(SELECT 1 FROM mos_publications WHERE content_id=content AND status<>'cancelled') THEN RAISE EXCEPTION 'Revision did not cancel unsent publications'; END IF;
+  SELECT updated_at INTO stamp FROM mos_content WHERE id=content;
+  PERFORM alkhoyool_marketing('content_save',jsonb_build_object('id',content,'expected_updated_at',stamp,'data',jsonb_build_object('caption','Changed caption'),'confirm_caption',false));
+  IF (SELECT data ? 'caption_confirmed_text' FROM mos_content WHERE id=content) THEN RAISE EXCEPTION 'Changed caption kept old confirmation'; END IF;
+END $test$;
+RESET ROLE;
+SET LOCAL request.jwt.claims='{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","user_metadata":{"is_admin":true}}';
+SET LOCAL ROLE authenticated;
+DO $denial$ BEGIN
+  BEGIN PERFORM alkhoyool_marketing('preset_save','{}'); RAISE EXCEPTION 'Unapproved caller entered marketing RPC'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  IF EXISTS(SELECT 1 FROM alkhoyool_marketing_presets) THEN RAISE EXCEPTION 'Unapproved caller read marketing configuration'; END IF;
+END $denial$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'Campaign presets/retries, stages, changes, files, approval evidence, separate destinations, revisions and access denial passed; all fixtures rolled back' AS verification;

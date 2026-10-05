@@ -63,6 +63,10 @@ const CompetitorWatchPage = lazy(() => import('@/pages/CompetitorWatch/Competito
 // AppLayout with its own shell, rail and visual system, under /m. The switcher
 // in each shell's header is how you move between the two.
 import MarketingWorkspace, { RequireMarketingWorkspace } from '@/pages/Marketing/MarketingWorkspace';
+import StudioWorkspace from '@/pages/Marketing/StudioWorkspace';
+import { Campaigns,CampaignDetail,ContentTasks,MarketingStudioSettings } from '@/pages/Marketing/StudioPages';
+import { ContentDetail } from '@/pages/Marketing/StudioContent';
+import { OrganicPublishing } from '@/pages/Marketing/StudioPublishing';
 const MarketingOverviewPage = lazy(() => import('@/pages/Marketing/OverviewPage'));
 const MarketingMonthPage = lazy(() => import('@/pages/Marketing/MonthPage'));
 const MarketingWorkPage = lazy(() => import('@/pages/Marketing/WorkPage'));
@@ -536,6 +540,18 @@ export default function App() {
               top instead of its own rail. Same page-access id
               (marketing_management), so nobody's permissions changed, and every
               /m/... address still resolves. */}
+          <Route element={<RequireMarketingWorkspace><StudioWorkspace /></RequireMarketingWorkspace>}>
+            <Route path="/m" element={<Navigate to="/m/campaigns" replace />} />
+            <Route path="/m/campaigns" element={<Campaigns />} />
+            <Route path="/m/campaigns/:campaignId" element={<CampaignDetail />} />
+            <Route path="/m/content" element={<ContentTasks />} />
+            <Route path="/m/my-work" element={<ContentTasks />} />
+            <Route path="/m/content/:contentId" element={<ContentDetail />} />
+            <Route path="/m/publishing" element={<OrganicPublishing />} />
+            <Route path="/m/calendar" element={<OrganicPublishing />} />
+            <Route path="/m/organic" element={<Navigate to="/m/publishing" replace />} />
+            <Route path="/m/settings" element={<MarketingStudioSettings />} />
+          </Route>
           <Route
             element={
               <RequireMarketingWorkspace>
@@ -545,23 +561,21 @@ export default function App() {
           >
             {/* /m is the workspace's front door → its home tab. Overview moved to
                 /m/overview (a sub-tab of «الشهر»). */}
-            <Route path="/m" element={<Navigate to="/m/month" replace />} />
             <Route path="/m/overview" element={<MarketingOverviewPage />} />
             {/* The month — one page in two tenses (?view=plan|report&month=YYYY-MM). */}
             <Route path="/m/month" element={<MarketingMonthPage />} />
-            <Route path="/m/my-work" element={<MarketingWorkPage />} />
+            <Route path="/m/legacy/work" element={<MarketingWorkPage />} />
             {/* Old pages the month model replaced (deleted 2026-09-16). Their
                 addresses redirect so bookmarks and sent links still land. */}
             <Route path="/m/team" element={<Navigate to="/m/month" replace />} />
             <Route path="/m/search" element={<MarketingSearchPage />} />
-            <Route path="/m/content" element={<MarketingContentListPage />} />
+            <Route path="/m/legacy/content" element={<MarketingContentListPage />} />
             {/* Kept as an ADDRESS, not a page: forwards to the row or item screen
                 in «مهامي». The old per-item content page was deleted 2026-09-16. */}
-            <Route path="/m/content/:contentId" element={<MarketingContentRedirect />} />
+            <Route path="/m/legacy/content/:contentId" element={<MarketingContentRedirect />} />
             {/* The publication task — the destination `taskHref` sends a
                 `publication` task to. One release per screen. */}
             <Route path="/m/releases/:releaseId" element={<MarketingReleasePage />} />
-            <Route path="/m/calendar" element={<Navigate to="/m/month" replace />} />
             <Route path="/m/me" element={<MarketingMyPerfPage />} />
             <Route path="/m/performance" element={<MarketingPerformanceDeskPage />} />
             <Route path="/m/library" element={<MarketingAssetLibrary />} />
@@ -572,16 +586,14 @@ export default function App() {
             <Route path="/m/shoots/:requestId" element={<MarketingShootRequestPage />} />
             <Route path="/m/account" element={<MarketingAccountPage />} />
             <Route path="/m/goals" element={<Navigate to="/m/month" replace />} />
-            <Route path="/m/campaigns" element={<Navigate to="/m/month" replace />} />
-            <Route path="/m/campaigns/:campaignId" element={<Navigate to="/m/month" replace />} />
-            <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/month" replace />} />
+            <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
             <Route path="/m/numbers" element={<Navigate to="/m/month" replace />} />
             <Route path="/m/analytics" element={<MarketingAnalyticsPage />} />
-            <Route path="/m/organic" element={<MarketingOrganicPulsePage />} />
-            <Route path="/m/publishing" element={<MarketingPublishingBoardPage />} />
+            <Route path="/m/legacy/organic" element={<MarketingOrganicPulsePage />} />
+            <Route path="/m/legacy/publishing" element={<MarketingPublishingBoardPage />} />
             <Route path="/m/content-inventory" element={<MarketingContentInventoryPage />} />
             <Route path="/m/content-readiness" element={<MarketingContentReadinessPage />} />
-            <Route path="/m/settings" element={<MarketingSettingsPage />} />
+            <Route path="/m/legacy/settings" element={<MarketingSettingsPage />} />
             {/* Creative Director settings — static segments outrank :section.
                 Editing inside each screen is gated by manage_settings (and
                 approve_creative for the brand-kit review). */}
@@ -597,7 +609,7 @@ export default function App() {
                 than on a blank screen inside a shell that already rendered. */}
             {/* «المنافسون» — Competitor Watch, moved into the workspace 2026-10-04. */}
             <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><CompetitorWatchPage /></RequirePageAccess>} />
-            <Route path="/m/*" element={<Navigate to="/m/month" replace />} />
+            <Route path="/m/*" element={<Navigate to="/m/campaigns" replace />} />
 
           </Route>
         </Route>

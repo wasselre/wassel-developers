@@ -1,0 +1,742 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  AlertCircle,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  List,
+  Plus,
+} from "lucide-react";
+import {
+  approved,
+  publicationState,
+  type Publication,
+} from "@/lib/marketingOS/alkhoyool";
+import { preflightPublishSet } from "@/lib/marketingOS/platformRules";
+import {
+  useStudio,
+  StudioEmpty,
+  Status,
+  ProjectChip,
+  ErrorNotice,
+  dateText,
+} from "./StudioWorkspace";
+import { Field, Modal } from "./StudioForms";
+
+export function riyadhISO(value: string) {
+  return value ? new Date(`${value}:00+03:00`).toISOString() : null;
+}
+export function riyadhDate(value: string) {
+  return new Date(value).toLocaleDateString("en-CA", {
+    timeZone: "Asia/Riyadh",
+  });
+}
+function riyadhInput(value: string | null) {
+  if (!value) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const part = (key: string) => parts.find((x) => x.type === key)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+export function SchedulePublication({
+  contentId,
+  publication,
+  onClose,
+}: {
+  contentId?: string;
+  publication?: Publication;
+  onClose: () => void;
+}) {
+  const s = useStudio();
+  const eligible = s.data.content.filter(
+    (c) => c.purpose !== "paid" && approved(c, s.data.tasks),
+  );
+  const [id, setId] = useState(
+    contentId ?? publication?.content_id ?? eligible[0]?.id ?? "",
+  );
+  const content = eligible.find((c) => c.id === id);
+  const [platform, setPlatform] = useState(
+    publication?.platform ?? content?.organic_platforms[0] ?? "instagram",
+  );
+  const [account, setAccount] = useState(publication?.account_id ?? "");
+  const [date, setDate] = useState(
+    riyadhInput(
+      publication?.scheduled_at ?? content?.target_publish_at ?? null,
+    ),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const assets = s.data.links
+    .filter(
+      (l) =>
+        l.content_id === id && !l.superseded_at && l.role.startsWith("final"),
+    )
+    .map((l) => s.data.assets.find((a) => a.id === l.asset_id))
+    .filter((a) => Boolean(a));
+  const rules = preflightPublishSet(
+    platform,
+    assets.filter((a) => a !== undefined),
+    String(content?.data.caption ?? ""),
+    { captionRequired: true },
+  );
+  const connected =
+    s.data.accounts.find((a) => a.id === account)?.is_connected ?? false;
+  async function schedule() {
+    setError(null);
+    try {
+      if (!id || !date)
+        throw new Error(
+          s.text(
+            "اختر المحتوى المعتمد ووقت النشر.",
+            "Choose approved content and a publication time.",
+          ),
+        );
+      if (!rules.ok)
+        throw new Error(
+          s.text(
+            "أصلح متطلبات الملفات والقناة أولاً.",
+            "Resolve the creative and channel requirements first.",
+          ),
+        );
+      await s.act("publication_schedule", {
+        publication_id: publication?.id,
+        content_id: id,
+        platform,
+        account_id: account,
+        scheduled_at: riyadhISO(date),
+      });
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <Modal
+      title={
+        publication
+          ? s.text("إعادة جدولة المنشور", "Reschedule publication")
+          : s.text("جدولة نشر عضوي", "Schedule organic publication")
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <button className="alk-btn" onClick={onClose}>
+            {s.text("إلغاء", "Cancel")}
+          </button>
+          <button
+            className="alk-btn primary"
+            disabled={s.busy || !eligible.length || !rules.ok}
+            onClick={() => void schedule()}
+          >
+            {s.text("حفظ الجدولة", "Save schedule")}
+          </button>
+        </>
+      }
+    >
+      <ErrorNotice error={error} />
+      {eligible.length ? (
+        <>
+          <div className="alk-fields">
+            <Field full label={s.text("المحتوى المعتمد", "Approved creative")}>
+              <select
+                value={id}
+                disabled={Boolean(contentId || publication)}
+                onChange={(e) => setId(e.target.value)}
+              >
+                {eligible.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.ref} · {c.title}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={s.text("القناة", "Channel")}>
+              <select
+                value={platform}
+                disabled={Boolean(publication)}
+                onChange={(e) => {
+                  setPlatform(e.target.value);
+                  setAccount("");
+                }}
+              >
+                {[
+                  "instagram",
+                  "facebook",
+                  "tiktok",
+                  "snapchat",
+                  "youtube",
+                  "linkedin",
+                  "x",
+                ].map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={s.text("حساب الوجهة", "Destination account")}>
+              <select
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+              >
+                <option value="">
+                  {s.text("لم يُربط بعد", "Not connected yet")}
+                </option>
+                {s.data.accounts
+                  .filter((a) => a.platform === platform)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.handle}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <Field
+              full
+              label={s.text(
+                "وقت النشر · الرياض (UTC+3)",
+                "Publication time · Riyadh (UTC+3)",
+              )}
+            >
+              <input
+                type="datetime-local"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="alk-divider" />
+          <h3 className="alk-panel-title">
+            {s.text("فحص الجاهزية", "Readiness check")}
+          </h3>
+          {[
+            [
+              true,
+              s.text("المحتوى معتمد نهائياً", "Creative has final approval"),
+            ],
+            [
+              Boolean(
+                content?.data.caption === content?.data.caption_confirmed_text,
+              ),
+              s.text(
+                "التعليق يطابق النسخة المؤكدة",
+                "Caption matches the confirmed version",
+              ),
+            ],
+            [
+              assets.length > 0,
+              s.text(
+                "الملفات النهائية متاحة",
+                "Finished creative is available",
+              ),
+            ],
+            [rules.ok, s.text("متطلبات القناة", "Channel requirements")],
+            [
+              connected,
+              s.text("حساب الوجهة مربوط", "Destination account connected"),
+            ],
+            [
+              false,
+              s.text(
+                "خدمة النشر التلقائي مهيأة",
+                "Automatic publishing service configured",
+              ),
+            ],
+          ].map(([ok, label], i) => (
+            <div className="alk-card-footer" key={i}>
+              <span>{label}</span>
+              <Status tone={ok ? "success" : "attention"}>
+                {ok
+                  ? s.text("جاهز", "Ready")
+                  : s.text("يحتاج إعداد", "Needs setup")}
+              </Status>
+            </div>
+          ))}
+          {rules.issues.map((issue, i) => (
+            <div
+              className={`alk-notice ${issue.level === "block" ? "danger" : ""}`}
+              key={i}
+            >
+              {s.ar ? issue.ar : issue.en}
+            </div>
+          ))}
+          <div className="alk-notice">
+            <AlertCircle size={17} />
+            {s.text(
+              "يمكن حفظ الموعد الآن. سيظهر المنشور في «يحتاج إجراء» إلى أن يُربط حساب الشركة وتُهيأ خدمة النشر. لن يُنشر بمجرد حفظه.",
+              "You can save a planned time now. The publication appears in Needs Attention until the company account and publishing service are configured. Saving does not publish it.",
+            )}
+          </div>
+        </>
+      ) : (
+        <StudioEmpty
+          icon="calendar"
+          title={s.text(
+            "لا محتوى معتمداً للنشر",
+            "No approved creative to publish",
+          )}
+          description={s.text(
+            "أكمل الاعتماد النهائي لمحتوى عضوي أو مشترك أولاً.",
+            "Complete final approval for organic or shared content first.",
+          )}
+          action={
+            <Link
+              className="alk-btn"
+              to={s.href("/m/content")}
+              onClick={onClose}
+            >
+              {s.text("افتح المحتوى", "Open content")}
+            </Link>
+          }
+        />
+      )}
+    </Modal>
+  );
+}
+export function OrganicPublishing() {
+  const s = useStudio();
+  const [view, setView] = useState("calendar");
+  const [filter, setFilter] = useState("all");
+  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<Publication | null>(null);
+  const [schedule, setSchedule] = useState<Publication | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [month, setMonth] = useState(
+    () => new Date(riyadhDate(new Date().toISOString()) + "T12:00:00"),
+  );
+  const job = (p: Publication) =>
+    s.data.execution.find((e) => e.publication_id === p.id);
+  const state = (p: Publication) => publicationState(p, job(p));
+  const scoped = s.data.publications.filter(
+    (p) =>
+      !s.project ||
+      s.data.content.find((c) => c.id === p.content_id)?.project_id ===
+        s.project,
+  );
+  const publications = scoped
+    .filter((p) =>
+      filter === "all" ? p.status !== "cancelled" : state(p) === filter,
+    )
+    .sort((a, b) => (a.scheduled_at ?? "").localeCompare(b.scheduled_at ?? ""));
+  const label = (key: string) =>
+    ({
+      published: s.text("منشور", "Published"),
+      publishing: s.text("جارٍ النشر", "Publishing"),
+      scheduled: s.text("مجدول", "Scheduled"),
+      attention: s.text("يحتاج إجراء", "Needs attention"),
+      draft: s.text("مسودة", "Draft"),
+      cancelled: s.text("ملغى", "Cancelled"),
+    })[key] ?? key;
+  const reason = (p: Publication) => {
+    const ex = job(p);
+    return (
+      p.bundle_error ||
+      p.hold_detail ||
+      (ex?.reason === "account_not_connected"
+        ? s.text(
+            "اربط حساب الوجهة وخدمة النشر الخاصة بالشركة.",
+            "Connect the company destination account and publishing service.",
+          )
+        : ex?.reason) ||
+      (p.scheduled_at &&
+      Date.parse(p.scheduled_at) < Date.now() &&
+      state(p) !== "published"
+        ? s.text(
+            "فات الموعد؛ لم تُؤكد نتيجة النشر.",
+            "Scheduled time passed; no publication result is confirmed.",
+          )
+        : "")
+    );
+  };
+  const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
+  const start = new Date(first);
+  start.setDate(first.getDate() - first.getDay());
+  const days = Array.from({ length: 42 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    return d;
+  });
+  const keyDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const weekdays = Array.from({ length: 7 }, (_, i) =>
+    new Date(2026, 9, 4 + i).toLocaleDateString(
+      s.ar ? "ar-SA-u-ca-gregory" : "en-GB",
+      { weekday: "short" },
+    ),
+  );
+  async function cancel(p: Publication) {
+    const ex = job(p);
+    if (!ex) return;
+    try {
+      await s.act("execution_cancel", { id: ex.id });
+      setSelected(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <>
+      <div className="alk-section-head">
+        <div>
+          <h2>{s.text("النشر العضوي", "Organic Publishing")}</h2>
+          <p>
+            {s.text(
+              "تقويم واضح لكل وجهة، مع نتيجة نشر فعلية وحالات تحتاج إجراء.",
+              "A clear calendar for each destination, with actual publication outcomes and actionable attention states.",
+            )}
+          </p>
+        </div>
+        <button className="alk-btn primary" onClick={() => setCreating(true)}>
+          <Plus size={17} />
+          {s.text("جدولة منشور", "Schedule publication")}
+        </button>
+      </div>
+      <div className="alk-kpis">
+        {["scheduled", "publishing", "published", "attention"].map((key) => (
+          <button
+            className="alk-kpi"
+            style={{ textAlign: "start" }}
+            onClick={() => setFilter(filter === key ? "all" : key)}
+            key={key}
+          >
+            <label>{label(key)}</label>
+            <strong>{scoped.filter((p) => state(p) === key).length}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="alk-section-head">
+        <div className="alk-switch">
+          <button
+            className={view === "calendar" ? "active" : ""}
+            onClick={() => setView("calendar")}
+          >
+            <CalendarDays
+              size={14}
+              style={{ display: "inline", marginInlineEnd: 5 }}
+            />
+            {s.text("تقويم", "Calendar")}
+          </button>
+          <button
+            className={view === "list" ? "active" : ""}
+            onClick={() => setView("list")}
+          >
+            <List size={14} style={{ display: "inline", marginInlineEnd: 5 }} />
+            {s.text("قائمة", "List")}
+          </button>
+        </div>
+        <select
+          aria-label={s.text("حالة المنشور", "Publication status")}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="all">{s.text("جميع الحالات", "All statuses")}</option>
+          {[
+            "scheduled",
+            "publishing",
+            "published",
+            "attention",
+            "cancelled",
+          ].map((key) => (
+            <option key={key} value={key}>
+              {label(key)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNotice error={error} />
+      {view === "calendar" ? (
+        <div className="alk-calendar">
+          <div className="alk-calendar-head">
+            <strong>
+              {month.toLocaleDateString(s.ar ? "ar-SA-u-ca-gregory" : "en-GB", {
+                month: "long",
+                year: "numeric",
+              })}
+            </strong>
+            <span className="alk-muted">
+              {s.text("توقيت الرياض", "Riyadh time")}
+            </span>
+            <div className="alk-meta-row">
+              <button
+                className="alk-btn icon"
+                aria-label={s.text("الشهر السابق", "Previous month")}
+                onClick={() =>
+                  setMonth(
+                    new Date(month.getFullYear(), month.getMonth() - 1, 1, 12),
+                  )
+                }
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button className="alk-btn" onClick={() => setMonth(new Date())}>
+                {s.text("اليوم", "Today")}
+              </button>
+              <button
+                className="alk-btn icon"
+                aria-label={s.text("الشهر التالي", "Next month")}
+                onClick={() =>
+                  setMonth(
+                    new Date(month.getFullYear(), month.getMonth() + 1, 1, 12),
+                  )
+                }
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+          <div className="alk-calendar-days weekdays">
+            {weekdays.map((w) => (
+              <div key={w}>{w}</div>
+            ))}
+          </div>
+          <div className="alk-calendar-days">
+            {days.map((d) => (
+              <div
+                key={keyDate(d)}
+                className={`${d.getMonth() !== month.getMonth() ? "outside" : ""} ${keyDate(d) === riyadhDate(new Date().toISOString()) ? "today" : ""}`}
+              >
+                <strong>{d.getDate()}</strong>
+                {publications
+                  .filter(
+                    (p) =>
+                      p.scheduled_at &&
+                      riyadhDate(p.scheduled_at) === keyDate(d),
+                  )
+                  .map((p) => (
+                    <button
+                      className={`alk-cal-event ${state(p) === "attention" ? "attention" : state(p) === "published" ? "success" : ""}`}
+                      key={p.id}
+                      onClick={() => setSelected(p)}
+                    >
+                      <b>{p.platform}</b>
+                      <br />
+                      {s.data.content.find((c) => c.id === p.content_id)?.title}
+                      <br />
+                      {label(state(p))}
+                    </button>
+                  ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : publications.length ? (
+        <div className="alk-table-wrap">
+          <table className="alk-table">
+            <thead>
+              <tr>
+                {[
+                  s.text("المحتوى", "Creative"),
+                  s.text("المشروع", "Project"),
+                  s.text("الوجهة", "Destination"),
+                  s.text("الموعد", "Scheduled"),
+                  s.text("النتيجة", "Outcome"),
+                  s.text("الإجراء", "Action"),
+                ].map((x) => (
+                  <th key={x}>{x}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {publications.map((p) => {
+                const c = s.data.content.find((x) => x.id === p.content_id);
+                return (
+                  <tr key={p.id}>
+                    <td className="alk-title-cell">
+                      <Link to={s.href(`/m/content/${p.content_id}`)}>
+                        {c?.title ??
+                          s.text("محتوى غير متاح", "Unavailable content")}
+                      </Link>
+                      {reason(p) && (
+                        <span className="alk-muted">{reason(p)}</span>
+                      )}
+                    </td>
+                    <td>
+                      <ProjectChip id={c?.project_id ?? null} />
+                    </td>
+                    <td>
+                      {p.platform}
+                      <br />
+                      <span className="alk-muted">
+                        {s.data.accounts.find((a) => a.id === p.account_id)
+                          ?.handle ??
+                          s.text("الحساب غير مربوط", "Account not connected")}
+                      </span>
+                    </td>
+                    <td>{dateText(p.scheduled_at, s.ar, true)}</td>
+                    <td>
+                      <Status
+                        tone={
+                          state(p) === "attention"
+                            ? "attention"
+                            : state(p) === "published"
+                              ? "success"
+                              : "purple"
+                        }
+                      >
+                        {label(state(p))}
+                      </Status>
+                      {p.external_url && (
+                        <a
+                          className="alk-project"
+                          href={p.external_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {s.text("المنشور المباشر", "Live post")}
+                          <ExternalLink size={12} />
+                        </a>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        className="alk-btn"
+                        onClick={() => setSelected(p)}
+                      >
+                        {s.text("عرض وإدارة", "View & manage")}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <StudioEmpty
+          icon="calendar"
+          title={s.text(
+            "لا منشورات بهذه الحالة",
+            "No publications in this view",
+          )}
+          description={s.text(
+            "أكمل الاعتماد النهائي ثم اختر الوجهة ووقت النشر. تظهر كل وجهة بسجل نتيجة مستقل.",
+            "Complete final approval, then choose a destination and publishing time. Each destination has its own outcome record.",
+          )}
+          action={
+            <button
+              className="alk-btn primary"
+              onClick={() => setCreating(true)}
+            >
+              {s.text("جدولة منشور", "Schedule publication")}
+            </button>
+          }
+        />
+      )}
+      {selected && (
+        <Modal
+          title={s.text("تفاصيل النشر", "Publication details")}
+          onClose={() => setSelected(null)}
+          footer={
+            <>
+              {!["published", "publishing", "cancelled"].includes(
+                state(selected),
+              ) && (
+                <>
+                  <button
+                    className="alk-btn danger"
+                    disabled={s.busy}
+                    onClick={() => void cancel(selected)}
+                  >
+                    {s.text("إلغاء النشر", "Cancel publication")}
+                  </button>
+                  <button
+                    className="alk-btn"
+                    onClick={() => {
+                      setSchedule(selected);
+                      setSelected(null);
+                    }}
+                  >
+                    {s.text("إعادة الجدولة", "Reschedule")}
+                  </button>
+                  <button
+                    className="alk-btn primary"
+                    disabled={s.busy}
+                    onClick={async () => {
+                      const ex = job(selected);
+                      if (ex) {
+                        try {
+                          await s.act("execution_retry", { id: ex.id });
+                          setError(
+                            s.text(
+                              "لم يُرسل المنشور؛ لا يزال الربط غير مهيأ.",
+                              "Publication was not sent; the connection is still not configured.",
+                            ),
+                          );
+                          setSelected(null);
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : String(e));
+                        }
+                      }
+                    }}
+                  >
+                    {s.text("إعادة الفحص", "Recheck readiness")}
+                  </button>
+                </>
+              )}
+            </>
+          }
+        >
+          <div className="alk-stack">
+            <h3>
+              {s.data.content.find((c) => c.id === selected.content_id)?.title}
+            </h3>
+            <Status
+              tone={state(selected) === "attention" ? "attention" : "purple"}
+            >
+              {label(state(selected))}
+            </Status>
+            <p>
+              {selected.platform} ·{" "}
+              {dateText(selected.scheduled_at, s.ar, true)}
+            </p>
+            {reason(selected) && (
+              <div className="alk-notice">
+                <AlertCircle size={16} />
+                {reason(selected)}
+              </div>
+            )}
+            {selected.external_url && (
+              <a
+                className="alk-project"
+                href={selected.external_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {s.text("فتح المنشور المباشر", "Open live post")}
+              </a>
+            )}
+            <Link
+              className="alk-project"
+              to={s.href(`/m/content/${selected.content_id}`)}
+              onClick={() => setSelected(null)}
+            >
+              {s.text("فتح المحتوى المعتمد", "Open approved creative")}
+            </Link>
+            <Link
+              className="alk-project"
+              to={s.href("/m/settings")}
+              onClick={() => setSelected(null)}
+            >
+              {s.text("إعدادات الربط", "Connection settings")}
+            </Link>
+          </div>
+        </Modal>
+      )}
+      {creating && <SchedulePublication onClose={() => setCreating(false)} />}{" "}
+      {schedule && (
+        <SchedulePublication
+          publication={schedule}
+          onClose={() => setSchedule(null)}
+        />
+      )}
+    </>
+  );
+}

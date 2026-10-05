@@ -1,0 +1,360 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import {
+  Megaphone,
+  PenLine,
+  CalendarDays,
+  Settings2,
+  FolderOpen,
+  RefreshCw,
+  ArrowUpRight,
+  AlertCircle,
+  Plus,
+} from "lucide-react";
+import { useAppStore } from "@/stores/appStore";
+import {
+  loadMarketing,
+  marketingAction,
+  type WorkspaceData,
+} from "@/lib/marketingOS/alkhoyool";
+import "./studio.css";
+
+interface StudioContext {
+  data: WorkspaceData;
+  ar: boolean;
+  userId: string | null;
+  project: string;
+  setProject: (id: string) => void;
+  reload: () => Promise<void>;
+  act: <T = { id?: string }>(
+    action: string,
+    payload: Record<string, unknown>,
+  ) => Promise<T>;
+  busy: boolean;
+  text: (ar: string, en: string) => string;
+  projectName: (id: string | null) => string;
+  personName: (id: string | null) => string;
+  href: (path: string) => string;
+}
+const Studio = createContext<StudioContext | null>(null);
+export function useStudio() {
+  const ctx = useContext(Studio);
+  if (!ctx) throw new Error("Marketing studio context required");
+  return ctx;
+}
+export function StudioEmpty({
+  icon = "content",
+  title,
+  description,
+  action,
+}: {
+  icon?: string;
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  const Icon =
+    icon === "campaign"
+      ? Megaphone
+      : icon === "calendar"
+        ? CalendarDays
+        : PenLine;
+  return (
+    <div className="alk-empty">
+      <div className="alk-empty-icon">
+        <Icon size={32} />
+      </div>
+      <h3>{title}</h3>
+      <p>{description}</p>
+      {action}
+    </div>
+  );
+}
+export function ProjectChip({ id }: { id: string | null }) {
+  const s = useStudio();
+  if (!id)
+    return (
+      <span className="alk-muted">{s.text("بلا مشروع", "No project")}</span>
+    );
+  return (
+    <Link
+      className="alk-project"
+      to={`/model/all_projects/${id}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {s.projectName(id)}
+      <ArrowUpRight size={12} />
+    </Link>
+  );
+}
+export function Status({
+  children,
+  tone = "neutral",
+}: {
+  children: ReactNode;
+  tone?: string;
+}) {
+  return <span className={`alk-status ${tone}`}>{children}</span>;
+}
+export function Money({ value }: { value: number | null | undefined }) {
+  const { ar } = useStudio();
+  return (
+    <>
+      {value == null
+        ? "—"
+        : new Intl.NumberFormat(ar ? "ar-SA" : "en-SA", {
+            maximumFractionDigits: 0,
+          }).format(value)}{" "}
+      {value == null ? "" : ar ? "ر.س" : "SAR"}
+    </>
+  );
+}
+export function dateText(
+  value: string | null | undefined,
+  ar: boolean,
+  time = false,
+) {
+  if (!value) return "—";
+  return new Date(value).toLocaleString(
+    ar ? "ar-SA-u-ca-gregory" : "en-GB",
+    time
+      ? { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" }
+      : { dateStyle: "medium", timeZone: "Asia/Riyadh" },
+  );
+}
+export function ErrorNotice({ error }: { error: string | null }) {
+  return error ? (
+    <div className="alk-notice danger" role="alert">
+      <AlertCircle size={18} />
+      <span>{error}</span>
+    </div>
+  ) : null;
+}
+export function PlusButton({
+  children,
+  onClick,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button className="alk-btn primary" onClick={onClick}>
+      <Plus size={17} />
+      {children}
+    </button>
+  );
+}
+
+export default function StudioWorkspace() {
+  const ar = useAppStore((s) => s.language) === "ar";
+  const userId = useAppStore((s) => s.currentUserId);
+  const location = useLocation();
+  const [data, setData] = useState<WorkspaceData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [project, setProject] = useState(
+    () => new URLSearchParams(location.search).get("project") ?? "",
+  );
+  const text = (a: string, e: string) => (ar ? a : e);
+  async function reload() {
+    const next = await loadMarketing();
+    setData(next);
+    setError(null);
+  }
+  useEffect(() => {
+    let active = true;
+    loadMarketing()
+      .then((d) => {
+        if (active) {
+          setData(d);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function act<T = { id?: string }>(
+    action: string,
+    payload: Record<string, unknown>,
+  ) {
+    setBusy(true);
+    try {
+      const result = await marketingAction<T>(action, payload);
+      await reload();
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  }
+  const href = (path: string) =>
+    project
+      ? `${path}${path.includes("?") ? "&" : "?"}project=${project}`
+      : path;
+  const tabs = [
+    { to: "/m/campaigns", ar: "الحملات", en: "Campaigns", Icon: Megaphone },
+    {
+      to: "/m/content",
+      ar: "المحتوى والمهام",
+      en: "Content & Tasks",
+      Icon: PenLine,
+    },
+    {
+      to: "/m/publishing",
+      ar: "النشر العضوي",
+      en: "Organic Publishing",
+      Icon: CalendarDays,
+    },
+  ];
+  const onContent =
+    location.pathname.startsWith("/m/my-work") ||
+    location.pathname.startsWith("/m/content");
+  return (
+    <div className="alk-marketing" dir={ar ? "rtl" : "ltr"}>
+      <header className="alk-header">
+        <div>
+          <span className="alk-eyebrow">
+            {text("الخيول العربية · مساحة العمل", "ALKHOYOOL · WORKSPACE")}
+          </span>
+          <h1>{text("التسويق", "Marketing")}</h1>
+          <p>
+            {text(
+              "من فكرة المشروع إلى محتوى معتمد، ثم إلى الجمهور.",
+              "From a project idea to approved creative, then to your audience.",
+            )}
+          </p>
+        </div>
+        <div className="alk-header-actions">
+          <Link className="alk-btn" to="/files/library?view=marketing">
+            <FolderOpen size={16} />
+            {text("الملفات", "Files")}
+          </Link>
+          <Link
+            className="alk-btn icon"
+            to={href("/m/settings")}
+            aria-label={text("إعدادات التسويق", "Marketing settings")}
+          >
+            <Settings2 size={18} />
+          </Link>
+          <button
+            className="alk-btn icon"
+            disabled={refreshing}
+            aria-label={text("تحديث", "Refresh")}
+            onClick={async () => {
+              setRefreshing(true);
+              try {
+                await reload();
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+          >
+            <RefreshCw size={17} className={refreshing ? "alk-spin" : ""} />
+          </button>
+        </div>
+      </header>
+      <nav className="alk-tabs" aria-label={text("التسويق", "Marketing")}>
+        {tabs.map(({ to, ar: a, en, Icon }, i) => (
+          <NavLink
+            key={to}
+            to={href(to)}
+            className={({ isActive }) =>
+              `alk-tab ${isActive || (i === 1 && onContent) ? "active" : ""}`
+            }
+          >
+            <span className="alk-tab-number">0{i + 1}</span>
+            <Icon size={18} />
+            {text(a, en)}
+            <span className="alk-tab-count">
+              {data
+                ? i === 0
+                  ? data.campaigns.length
+                  : i === 1
+                    ? data.content.length
+                    : data.publications.filter((p) => p.status !== "cancelled")
+                        .length
+                : "—"}
+            </span>
+          </NavLink>
+        ))}
+      </nav>
+      <div className="alk-project-filter">
+        <label htmlFor="marketing-project">{text("المشروع", "Project")}</label>
+        <select
+          id="marketing-project"
+          value={project}
+          onChange={(e) => setProject(e.target.value)}
+        >
+          <option value="">{text("جميع المشاريع", "All projects")}</option>
+          {data?.projects.map((p) => (
+            <option value={p.id} key={p.id}>
+              {p.project_name}
+            </option>
+          ))}
+        </select>
+        <span>
+          {text(
+            "خطّط حسب الحاجة. لا يتطلب إعداداً شهرياً.",
+            "Plan as you go. No monthly setup required.",
+          )}
+        </span>
+      </div>
+      <ErrorNotice error={error} />
+      {!data && !error ? (
+        <div className="alk-loading" role="status">
+          {text(
+            "جارٍ تحميل مساحة التسويق…",
+            "Loading your marketing workspace…",
+          )}
+        </div>
+      ) : !data ? (
+        <button
+          className="alk-btn"
+          onClick={() => void reload().catch((e) => setError(e.message))}
+        >
+          {text("إعادة المحاولة", "Try again")}
+        </button>
+      ) : (
+        <Studio.Provider
+          value={{
+            data,
+            ar,
+            userId,
+            project,
+            setProject,
+            reload,
+            act,
+            busy,
+            text,
+            href,
+            projectName: (id) =>
+              data.projects.find((p) => p.id === id)?.project_name ??
+              text("مشروع غير متاح", "Project unavailable"),
+            personName: (id) =>
+              id
+                ? data.people.find((p) => p.id === id)?.[
+                    ar ? "name_ar" : "name_en"
+                  ] ||
+                  data.people.find((p) => p.id === id)?.email ||
+                  text("مستخدم غير متاح", "User unavailable")
+                : text("غير مسند", "Unassigned"),
+          }}
+        >
+          <Outlet />
+        </Studio.Provider>
+      )}
+    </div>
+  );
+}

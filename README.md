@@ -40,6 +40,16 @@ The security update has 26 passing tests, including optional MFA behavior, Arabi
 
 The offline schema generator accepts only the approved capture and writes reviewed SQL; it does not access either company's database. The capture and administrator credentials are held outside Git. Do not fetch business records from the source project or import its environment files.
 
+## Marketing workspace
+
+The daily marketing workspace at `/m` has three sections: Campaigns, Content & Tasks, and Organic Publishing. Projects are loaded in pages without a portfolio cap. Monthly planning is optional; preserved advanced and legacy routes remain available for history.
+
+Campaigns use editable presets and a review step. Content pins a versioned, type-specific five-stage path: Brief, Writing, Writing Review, Production, and Final Approval. The writer confirms the caption; review changes open a new round; production uses private canonical files. Final approval retains the caption and file evidence. Revisions preserve earlier approvals and cancel unsent executions. Existing grouped tasks advance together; opening a new revision of an approved historical group requires the existing group workflow.
+
+Organic calendar/list entries retain separate destination and account identities, Riyadh scheduling, approved evidence, rescheduling and cancellation. Provider success requires actual external evidence. The new execution requests remain visibly blocked: connecting accounts alone is insufficient. Independent Meta/social/AI accounts, adapters for this queue, capability review, reconciliation and live provider verification are still required. No worker, campaign activation, paid spend or social publishing has been enabled by this change.
+
+The two marketing migrations were applied only to the bound Alkhoyool project. `scripts/verify-marketing-workspace.sql` checks campaign/stage retry identities, required writing, changes, files, final evidence, separate destinations, revisions and access denial in a rolled-back transaction. There are 30 passing unit tests. Browser verification covers the five stages and a private production upload; the current administrator-only foundation permissions still apply.
+
 ## Later activation
 
 - Auth settings are applied and verified through the Management API: public sign-ups are disabled, the site URL and exact recovery redirects use the independent deployment, new passwords require 12 characters, and leaked-password protection is enabled. `config/auth-settings.json` records the non-secret settings. Existing administrator password sign-in still works. Two-step verification is optional, per the owner's preference; administrators who enroll must verify their second factor when entering administrator areas. The current password was not changed.

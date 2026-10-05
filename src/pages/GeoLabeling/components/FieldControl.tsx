@@ -69,7 +69,7 @@ export default function FieldControl({
           onChange={(e) => setText(e.target.value)}
           onBlur={() => onChange(text.trim() === '' ? null : text.trim())}
           placeholder={isAr ? 'اكتب القيمة…' : 'type value…'}
-          className="w-full rounded-lg border border-sand/50 bg-cream/30 px-2.5 py-1.5 text-sm text-charcoal focus:border-copper focus:outline-none disabled:opacity-40"
+          className="w-full rounded-lg border border-sand/50 bg-cream/30 px-2.5 py-1.5 text-sm text-charcoal focus:border-copper focus:outline-hidden disabled:opacity-40"
         />
       )}
 
@@ -98,7 +98,7 @@ export default function FieldControl({
           <span className={`text-[11px] ${isEscape(value) ? 'text-terracotta' : 'text-emerald-600'}`}>
             {isAr ? 'المُختار:' : 'selected:'} <b>{value}</b>
           </span>
-          <Button variant="ghost" className="!px-2 !py-0.5 !text-[11px]" onClick={() => onChange(null)} disabled={disabled}>
+          <Button variant="ghost" className="px-2! py-0.5! text-[11px]!" onClick={() => onChange(null)} disabled={disabled}>
             {isAr ? 'مسح' : 'clear'}
           </Button>
         </div>

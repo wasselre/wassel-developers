@@ -203,7 +203,7 @@ export default function UnitPickerField({ field, value, onChange, recordData }: 
                 {isAr ? 'اختر مشروعاً لعرض وحداته' : 'Choose a project to view its units'}
               </p>
               <div className="relative mb-3">
-                <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
                 <input
                   type="text"
                   value={projQuery}

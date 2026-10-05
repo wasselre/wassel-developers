@@ -108,8 +108,8 @@ export default function FieldRow({ field, language, isSelected, showDivider, onE
       className={`flex items-center gap-2.5 py-2.5 px-2 rounded-lg cursor-pointer group transition-all ${
         isSelected
           ? 'bg-copper/[0.07]'
-          : 'hover:bg-sand/[0.08]'
-      } ${showDivider ? 'border-b border-sand/[0.06]' : ''}`}
+          : 'hover:bg-sand/8'
+      } ${showDivider ? 'border-b border-sand/6' : ''}`}
     >
       {/* Type icon */}
       <div

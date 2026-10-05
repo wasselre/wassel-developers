@@ -98,7 +98,7 @@ export default function RateVisitPage() {
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 pb-12">
         <div
-          className="w-full max-w-md rounded-2xl bg-white/80 backdrop-blur shadow-xl border p-8 text-center"
+          className="w-full max-w-md rounded-2xl bg-white/80 backdrop-blur-sm shadow-xl border p-8 text-center"
           style={{ borderColor: 'rgba(212,184,150,0.5)' }}
         >
           {phase === 'loading' && (
@@ -145,7 +145,7 @@ export default function RateVisitPage() {
                       onMouseEnter={() => setHover(n)}
                       onMouseLeave={() => setHover(0)}
                       onClick={() => setRating(n)}
-                      className="transition-transform hover:scale-110 focus:outline-none"
+                      className="transition-transform hover:scale-110 focus:outline-hidden"
                     >
                       <Star
                         className="w-10 h-10"

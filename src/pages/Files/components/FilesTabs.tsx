@@ -23,7 +23,7 @@ export default function FilesTabs() {
   const cls = ({ isActive }: { isActive: boolean }) =>
     `inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
       isActive
-        ? 'bg-white text-copper shadow-sm shadow-copper/10'
+        ? 'bg-white text-copper shadow-xs shadow-copper/10'
         : 'text-charcoal/60 hover:text-charcoal'
     }`;
 

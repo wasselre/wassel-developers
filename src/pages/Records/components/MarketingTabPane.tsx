@@ -172,7 +172,7 @@ export default function MarketingTabPane({ projectId }: Props) {
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-charcoal/70">{L('صحة المزوّدين', 'Provider health')}</h3>
               {isAdmin && (
-                <button type="button" className="text-xs px-2 py-1 rounded bg-copper/10 text-copper"
+                <button type="button" className="text-xs px-2 py-1 rounded-sm bg-copper/10 text-copper"
                   onClick={async () => { try { setProviders((await refreshProviderHealthNow()).providers); addToast(L('تم الفحص', 'Checked'), 'success'); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }}>
                   {L('إعادة الفحص', 'Re-check')}
                 </button>
@@ -231,14 +231,14 @@ function ContentGrid({ rows, isAr, isAdmin, onDecide, L, timeAgo: ago }: {
         const views = p.engagement?.views;
         return (
           <div key={r.id} className="card p-0 overflow-hidden">
-            <a href={p.post_url ?? '#'} target="_blank" rel="noreferrer" className="block aspect-[9/16] bg-black/90">
+            <a href={p.post_url ?? '#'} target="_blank" rel="noreferrer" className="block aspect-9/16 bg-black/90">
               {p.thumbnail_ref
                 ? <img src={p.thumbnail_ref} alt="" className="w-full h-full object-cover" loading="lazy" />
                 : <div className="w-full h-full flex items-center justify-center text-white/40 text-xs">{PLATFORM_LABEL[p.platform] ?? p.platform}</div>}
             </a>
             <div className="p-2.5 space-y-1">
               <div className="flex items-center gap-1.5 text-xs flex-wrap">
-                <span className="px-1.5 py-0.5 rounded bg-copper/10 text-copper">{PLATFORM_LABEL[p.platform] ?? p.platform}</span>
+                <span className="px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper">{PLATFORM_LABEL[p.platform] ?? p.platform}</span>
                 {org && <span className="text-charcoal/60 truncate">{isAr ? org.name_ar : org.name_en}</span>}
                 {org && <span className="text-[10px] text-charcoal/40">{org.org_type === 'developer' ? L('مطوّر', 'developer') : L('مسوّق', 'marketer')}</span>}
               </div>
@@ -262,8 +262,8 @@ function ContentGrid({ rows, isAr, isAdmin, onDecide, L, timeAgo: ago }: {
               </div>
               {isAdmin && r.review_status === 'candidate' && (
                 <div className="flex gap-1 pt-1">
-                  <button type="button" onClick={() => onDecide(r.id, 'confirm')} className="text-[11px] px-2 py-0.5 rounded bg-green-100 text-green-800">{L('تأكيد', 'Confirm')}</button>
-                  <button type="button" onClick={() => onDecide(r.id, 'reject')} className="text-[11px] px-2 py-0.5 rounded bg-red-100 text-red-800">{L('رفض', 'Reject')}</button>
+                  <button type="button" onClick={() => onDecide(r.id, 'confirm')} className="text-[11px] px-2 py-0.5 rounded-sm bg-green-100 text-green-800">{L('تأكيد', 'Confirm')}</button>
+                  <button type="button" onClick={() => onDecide(r.id, 'reject')} className="text-[11px] px-2 py-0.5 rounded-sm bg-red-100 text-red-800">{L('رفض', 'Reject')}</button>
                 </div>
               )}
             </div>
@@ -334,9 +334,9 @@ function AccountStatusTable({ status, isAr, isAdmin, L, timeAgo: ago, onRun, onR
                 {isAdmin && (
                   <td className="p-2.5">
                     <div className="flex flex-col gap-1 items-start">
-                      <button type="button" className="text-[11px] px-2 py-0.5 rounded bg-copper/10 text-copper" onClick={() => onRun(a.id, a.provider ?? 'browserbase')}>{L('تجميع الآن', 'Run now')}</button>
-                      {failedJob && <button type="button" className="text-[11px] px-2 py-0.5 rounded bg-amber-100 text-amber-800" onClick={() => onRetry(failedJob.id)}>{L('أعد المحاولة', 'Retry')}</button>}
-                      <button type="button" className="text-[11px] px-2 py-0.5 rounded bg-charcoal/10" onClick={() => onToggle(a.id, !a.collection_enabled)}>{a.collection_enabled ? L('إيقاف', 'Disable') : L('تفعيل', 'Enable')}</button>
+                      <button type="button" className="text-[11px] px-2 py-0.5 rounded-sm bg-copper/10 text-copper" onClick={() => onRun(a.id, a.provider ?? 'browserbase')}>{L('تجميع الآن', 'Run now')}</button>
+                      {failedJob && <button type="button" className="text-[11px] px-2 py-0.5 rounded-sm bg-amber-100 text-amber-800" onClick={() => onRetry(failedJob.id)}>{L('أعد المحاولة', 'Retry')}</button>}
+                      <button type="button" className="text-[11px] px-2 py-0.5 rounded-sm bg-charcoal/10" onClick={() => onToggle(a.id, !a.collection_enabled)}>{a.collection_enabled ? L('إيقاف', 'Disable') : L('تفعيل', 'Enable')}</button>
                     </div>
                   </td>
                 )}
@@ -431,7 +431,7 @@ function PaidAdsView({ ads, events, insights, isAr, isAdmin, L, timeAgo: ago, on
                     {a.headline && <div className="text-xs font-bold" dir="rtl">{a.headline}</div>}
                     {a.body && <div className="text-[11px] text-charcoal/60 line-clamp-2" dir="rtl">{a.body}</div>}
                     <div className="flex items-center gap-2 text-[11px] text-charcoal/50 flex-wrap">
-                      {a.cta && <span className="px-1.5 py-0.5 rounded bg-copper/10 text-copper">{a.cta}</span>}
+                      {a.cta && <span className="px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper">{a.cta}</span>}
                       {a.landing_url && <a href={a.landing_url} target="_blank" rel="noreferrer" className="underline truncate max-w-[120px]">{L('الوجهة', 'landing')}</a>}
                     </div>
                     <div className="text-[11px] text-charcoal/35">
@@ -444,8 +444,8 @@ function PaidAdsView({ ads, events, insights, isAr, isAdmin, L, timeAgo: ago, on
                     </div>
                     {isAdmin && r.review_status === 'candidate' && (
                       <div className="flex gap-1 pt-1">
-                        <button type="button" onClick={() => onDecide(r.id, 'confirm')} className="text-[11px] px-2 py-0.5 rounded bg-green-100 text-green-800">{L('تأكيد', 'Confirm')}</button>
-                        <button type="button" onClick={() => onDecide(r.id, 'reject')} className="text-[11px] px-2 py-0.5 rounded bg-red-100 text-red-800">{L('رفض', 'Reject')}</button>
+                        <button type="button" onClick={() => onDecide(r.id, 'confirm')} className="text-[11px] px-2 py-0.5 rounded-sm bg-green-100 text-green-800">{L('تأكيد', 'Confirm')}</button>
+                        <button type="button" onClick={() => onDecide(r.id, 'reject')} className="text-[11px] px-2 py-0.5 rounded-sm bg-red-100 text-red-800">{L('رفض', 'Reject')}</button>
                       </div>
                     )}
                   </div>

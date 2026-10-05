@@ -102,7 +102,7 @@ export function PageNavigator({ totalCount, currentPage, pageSize, onPageChange 
         >
           <ChevronLeft size={14} />
         </button>
-        <span className="px-3 py-1 text-xs font-bold text-charcoal/70 bg-cream/50 rounded-lg min-w-[4rem] text-center">
+        <span className="px-3 py-1 text-xs font-bold text-charcoal/70 bg-cream/50 rounded-lg min-w-16 text-center">
           {t('pagination.page_of', { page: safePage, total: totalPages })}
         </span>
         <button

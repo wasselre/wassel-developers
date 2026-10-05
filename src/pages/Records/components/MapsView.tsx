@@ -527,7 +527,7 @@ function LegacyMapsView({ model, records, onCardClick }: MapsViewProps) {
           maps.app.goo.gl link that the server couldn't follow on this load)
           vanished silently. Lists names + a retry that re-fires resolution. */}
       {unresolvedNamed.length > 0 && !resolving && (
-        <div className="absolute bottom-3 start-3 z-20 max-w-[280px] bg-white/95 rounded-xl border border-copper/40 shadow-lg overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="absolute bottom-3 inset-s-3 z-20 max-w-[280px] bg-white/95 rounded-xl border border-copper/40 shadow-lg overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-copper/10 border-b border-copper/20">
             <span className="text-xs font-bold text-chocolate">
               {t('maps.unresolvable_records', { count: unresolvedNamed.length })}
@@ -1071,7 +1071,7 @@ function SummaryMapsView({ model, records, onCardClick }: MapsViewProps) {
 
       {/* No-location side panel — records without valid coordinates. */}
       {noLocationCount > 0 && (
-        <div className="absolute bottom-3 start-3 z-20 max-w-[280px] bg-white/95 rounded-xl border border-copper/40 shadow-lg overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="absolute bottom-3 inset-s-3 z-20 max-w-[280px] bg-white/95 rounded-xl border border-copper/40 shadow-lg overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-copper/10 border-b border-copper/20">
             <span className="text-xs font-bold text-chocolate">
               {isAr
@@ -1240,7 +1240,7 @@ function PopupCard({
     >
       {/* Downward tail pointer — sits on the bottom edge near the start side. */}
       <div
-        className="absolute -bottom-2 w-4 h-4 bg-white border-r border-b border-sand-light rotate-45 start-9"
+        className="absolute -bottom-2 w-4 h-4 bg-white border-r border-b border-sand-light rotate-45 inset-s-9"
         aria-hidden
       />
 
@@ -1265,7 +1265,7 @@ function PopupCard({
               ) : (
                 // Outlined tag chip — copper border, no fill, when the option
                 // has no color (or it's a plain text/dropdown without one).
-                <span className="inline-flex items-center text-[11px] font-bold text-copper border border-copper rounded px-2 py-0.5 tracking-wider truncate max-w-[140px]">
+                <span className="inline-flex items-center text-[11px] font-bold text-copper border border-copper rounded-sm px-2 py-0.5 tracking-wider truncate max-w-[140px]">
                   {badgeLabel}
                 </span>
               ))}
@@ -1284,7 +1284,7 @@ function PopupCard({
 
         {/* Title block — large brown serif, optional location subtitle. */}
         <div className="mb-3">
-          <h3 className="font-amiri font-bold text-[20px] leading-tight text-chocolate m-0 mb-1 break-words">
+          <h3 className="font-amiri font-bold text-[20px] leading-tight text-chocolate m-0 mb-1 wrap-break-word">
             {title}
           </h3>
           {subtitle && (
@@ -1337,7 +1337,7 @@ function PopupCard({
             {restFields.map((ef) => (
               <div key={ef.id} className="flex justify-between gap-3 items-center">
                 <span className="text-charcoal/60 shrink-0">{isAr ? ef.field.label_ar : ef.field.label_en}</span>
-                <span className="font-medium text-charcoal text-end break-words min-w-0">
+                <span className="font-medium text-charcoal text-end wrap-break-word min-w-0">
                   {renderFieldNode(ef)}
                 </span>
               </div>

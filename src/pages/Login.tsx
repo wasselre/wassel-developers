@@ -82,7 +82,7 @@ export default function Login() {
       {/* Language toggle — absolute top-left/right */}
       <button
         onClick={toggleLanguage}
-        className="absolute top-4 end-4 inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/80 border border-sand/30 text-sm font-bold text-charcoal hover:bg-white transition-colors"
+        className="absolute top-4 inset-e-4 inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/80 border border-sand/30 text-sm font-bold text-charcoal hover:bg-white transition-colors"
         aria-label={isAr ? 'English' : 'العربية'}
         type="button"
       >
@@ -113,7 +113,7 @@ export default function Login() {
         </div>
 
         {/* Card */}
-        <div className="bg-white rounded-2xl shadow-sm border border-sand/20 p-6">
+        <div className="bg-white rounded-2xl shadow-xs border border-sand/20 p-6">
           <form
             onSubmit={mode === 'sign-in' ? handleSignIn : handleForgot}
             className="space-y-4"
@@ -127,7 +127,7 @@ export default function Login() {
               <div className="relative">
                 <Mail
                   size={16}
-                  className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40"
+                  className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40"
                 />
                 <input
                   type="email"
@@ -135,7 +135,7 @@ export default function Login() {
                   dir="ltr"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal placeholder:text-charcoal/30 focus:outline-none focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
+                  className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal placeholder:text-charcoal/30 focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
                   placeholder="you@alkhoyool.com"
                   disabled={submitting}
                 />
@@ -151,7 +151,7 @@ export default function Login() {
                 <div className="relative">
                   <Lock
                     size={16}
-                    className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40"
+                    className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40"
                   />
                   <input
                     type="password"
@@ -159,7 +159,7 @@ export default function Login() {
                     dir="ltr"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
+                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
                     disabled={submitting}
                   />
                 </div>

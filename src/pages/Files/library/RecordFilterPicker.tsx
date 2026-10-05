@@ -134,7 +134,7 @@ export default function RecordFilterPicker({ filters, onFilters, modelName = 'al
             aria-label={t('files.library.chip.remove', { name: selectedTitle })}
             onClick={(e) => { e.stopPropagation(); clear(); }}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); clear(); } }}
-            className="p-0.5 rounded hover:bg-copper/20 cursor-pointer"
+            className="p-0.5 rounded-sm hover:bg-copper/20 cursor-pointer"
           >
             <X size={12} aria-hidden />
           </span>
@@ -144,16 +144,16 @@ export default function RecordFilterPicker({ filters, onFilters, modelName = 'al
       </button>
 
       {open && (
-        <div className="absolute z-30 mt-1 w-[20rem] rounded-xl bg-white border border-sand/40 shadow-lg p-2 start-0">
+        <div className="absolute z-30 mt-1 w-[20rem] rounded-xl bg-white border border-sand/40 shadow-lg p-2 inset-s-0">
           <div className="relative mb-1.5">
-            <Search size={13} className="absolute top-1/2 -translate-y-1/2 start-2.5 text-charcoal/35 pointer-events-none" aria-hidden />
+            <Search size={13} className="absolute top-1/2 -translate-y-1/2 inset-s-2.5 text-charcoal/35 pointer-events-none" aria-hidden />
             <input
               value={term}
               onChange={(e) => setTerm(e.target.value)}
               autoFocus
               dir="auto"
               placeholder={t('files.library.filter.record_search')}
-              className="w-full ps-8 pe-2 py-1.5 rounded-lg bg-cream/60 border border-sand/30 text-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full ps-8 pe-2 py-1.5 rounded-lg bg-cream/60 border border-sand/30 text-xs text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
           </div>
           <div className="max-h-64 overflow-auto">

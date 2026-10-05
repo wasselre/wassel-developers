@@ -242,7 +242,7 @@ function RoleEditor({ role, onBack }: { role: Role; onBack: () => void }) {
         <button
           onClick={() => setActiveTab('settings')}
           className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-colors ${
-            activeTab === 'settings' ? 'bg-white text-copper shadow-sm' : 'text-charcoal/50 hover:text-charcoal'
+            activeTab === 'settings' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/50 hover:text-charcoal'
           }`}
         >
           <Settings size={15} />
@@ -251,7 +251,7 @@ function RoleEditor({ role, onBack }: { role: Role; onBack: () => void }) {
         <button
           onClick={() => setActiveTab('members')}
           className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-colors ${
-            activeTab === 'members' ? 'bg-white text-copper shadow-sm' : 'text-charcoal/50 hover:text-charcoal'
+            activeTab === 'members' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/50 hover:text-charcoal'
           }`}
         >
           <Users size={15} />

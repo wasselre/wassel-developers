@@ -78,7 +78,7 @@ export default function ClassificationSelect({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal text-start disabled:bg-cream/70 disabled:text-charcoal/60 focus:outline-none focus:ring-2 focus:ring-copper/30"
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal text-start disabled:bg-cream/70 disabled:text-charcoal/60 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
       >
         <span className={`truncate ${selected.length === 0 ? 'text-charcoal/45' : ''}`} dir="auto">
           {selected.length === 0 ? emptyLabel : selected.map(labelFor).join('، ')}
@@ -96,7 +96,7 @@ export default function ClassificationSelect({
                 onClick={() => onToggle(o.value)}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-sm text-charcoal hover:bg-cream text-start"
               >
-                <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`}>
+                <span className={`w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`}>
                   {on && <Check size={11} className="text-white" aria-hidden />}
                 </span>
                 <span className="flex-1 truncate" dir="auto">{isAr ? o.label_ar : o.label_en}</span>
@@ -113,7 +113,7 @@ export default function ClassificationSelect({
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
                 placeholder={createPlaceholder ?? (isAr ? 'تصنيف جديد…' : 'New classification…')}
                 dir="auto"
-                className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+                className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
               />
               <button
                 type="button"

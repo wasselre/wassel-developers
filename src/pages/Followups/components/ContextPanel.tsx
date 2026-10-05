@@ -22,7 +22,7 @@ export default function ContextPanel({ typeConfig, ctx }: ContextPanelProps) {
       {blocks.length === 0 ? (
         <p className="text-sm text-terracotta">{isAr ? 'لا توجد معلومات سياقية متاحة' : 'No context available'}</p>
       ) : (
-        <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2.5 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
           {blocks.map((b) => (
             <div key={b.id} className="contents">
               <dt className="text-charcoal/60">{isAr ? b.label_ar : b.label_en}</dt>

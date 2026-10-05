@@ -158,10 +158,10 @@ export default function AttachExistingFileModal({
         <p className="text-xs text-charcoal/50">{t('files.record.attach_hint')}</p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[14rem]">
+          <div className="relative flex-1 min-w-56">
             <Search
               size={15}
-              className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none"
+              className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
               aria-hidden
             />
             <input
@@ -170,7 +170,7 @@ export default function AttachExistingFileModal({
               placeholder={t('files.library.search_placeholder')}
               dir="auto"
               autoFocus
-              className="w-full ps-9 pe-3 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full ps-9 pe-3 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
           </div>
           <label className="sr-only" htmlFor="attach-role">{t('files.record.link_as')}</label>
@@ -178,7 +178,7 @@ export default function AttachExistingFileModal({
             id="attach-role"
             value={role}
             onChange={(e) => setRole(e.target.value)}
-            className="px-3 py-2.5 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-none focus:ring-2 focus:ring-copper/30"
+            className="px-3 py-2.5 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
           >
             {roleOptions.map((x) => (
               <option key={x.value} value={x.value}>{isAr ? x.label_ar : x.label_en}</option>
@@ -211,7 +211,7 @@ export default function AttachExistingFileModal({
             {t('files.library.empty_title')}
           </p>
         ) : (
-          <div className="max-h-[26rem] overflow-auto grid grid-cols-2 sm:grid-cols-3 gap-2 p-0.5">
+          <div className="max-h-104 overflow-auto grid grid-cols-2 sm:grid-cols-3 gap-2 p-0.5">
             {rows.map((f) => {
               const Icon = kindIcon[f.kind];
               const accent = kindAccent[f.kind];
@@ -227,7 +227,7 @@ export default function AttachExistingFileModal({
                       <Icon size={26} className={accent.fg} aria-hidden />
                     )}
                     {linked && (
-                      <span className="absolute top-1.5 end-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/90 border border-sand/40 text-[10px] font-bold text-charcoal/60">
+                      <span className="absolute top-1.5 inset-e-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/90 border border-sand/40 text-[10px] font-bold text-charcoal/60">
                         <Check size={10} aria-hidden />
                         {t('files.record.already_linked')}
                       </span>
@@ -250,7 +250,7 @@ export default function AttachExistingFileModal({
                       ) : (
                         <Button
                           variant="secondary"
-                          className="w-full !px-2 !py-1.5 text-xs justify-center"
+                          className="w-full px-2! py-1.5! text-xs justify-center"
                           disabled={busyId === f.id}
                           onClick={() => void attach(f)}
                         >

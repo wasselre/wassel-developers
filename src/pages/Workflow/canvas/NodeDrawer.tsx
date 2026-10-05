@@ -143,17 +143,17 @@ export default function NodeDrawer({
   return createPortal(
     <>
       <div
-        className="fixed inset-0 bg-black/20 backdrop-blur-[2px] z-[900] animate-[fadeIn_0.15s_ease]"
+        className="fixed inset-0 bg-black/20 backdrop-blur-[2px] z-900 animate-[fadeIn_0.15s_ease]"
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
-        className="workflow-drawer fixed top-0 bottom-0 w-full max-w-[520px] bg-cream-light border-s border-sand/50 shadow-2xl shadow-black/20 z-[950] flex flex-col"
+        className="workflow-drawer fixed top-0 bottom-0 w-full max-w-[520px] bg-cream-light border-s border-sand/50 shadow-2xl shadow-black/20 z-950 flex flex-col"
         dir={isAr ? 'rtl' : 'ltr'}
         style={{ insetInlineEnd: 0 }}
       >
-        <div className="flex items-center gap-3 p-5 border-b border-sand/50 bg-white/60 backdrop-blur">
-          <div className={`w-10 h-10 rounded-xl ${header.accent} shadow-sm flex items-center justify-center shrink-0`}>
+        <div className="flex items-center gap-3 p-5 border-b border-sand/50 bg-white/60 backdrop-blur-sm">
+          <div className={`w-10 h-10 rounded-xl ${header.accent} shadow-xs flex items-center justify-center shrink-0`}>
             {header.icon}
           </div>
           <div className="min-w-0 flex-1">

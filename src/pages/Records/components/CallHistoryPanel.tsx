@@ -159,7 +159,7 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
         disabled={!hasDetail}
         className={`w-full flex items-center gap-3 px-4 py-3 text-start ${hasDetail ? 'hover:bg-cream/50' : 'cursor-default'}`}
       >
-        <DirectionIcon size={18} className="text-copper flex-shrink-0" />
+        <DirectionIcon size={18} className="text-copper shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-sm text-charcoal">
@@ -197,8 +197,8 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
         </div>
         {hasDetail && (
           expanded
-            ? <ChevronDown size={16} className="text-charcoal/60 flex-shrink-0" />
-            : <ChevronRight size={16} className={`text-charcoal/60 flex-shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+            ? <ChevronDown size={16} className="text-charcoal/60 shrink-0" />
+            : <ChevronRight size={16} className={`text-charcoal/60 shrink-0 ${isAr ? 'rotate-180' : ''}`} />
         )}
       </button>
 

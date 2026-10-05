@@ -46,7 +46,7 @@ export default function SaveViewModal({
 
   return (
     <div
-      className="modal-overlay fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-sm flex items-center justify-center p-4"
+      className="modal-overlay fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
@@ -81,7 +81,7 @@ export default function SaveViewModal({
               autoFocus
               maxLength={120}
               placeholder={t('files.library.view_name_placeholder')}
-              className="w-full px-3 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full px-3 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
             {collides && (
               <p className="mt-1.5 text-xs text-amber-700">{t('files.library.view_name_collides')}</p>

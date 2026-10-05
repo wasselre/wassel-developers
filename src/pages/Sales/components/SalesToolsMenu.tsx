@@ -105,7 +105,7 @@ export default function SalesToolsMenu() {
       </Button>
 
       {menuOpen && (
-        <div role="menu" className="absolute end-0 top-full z-40 mt-2 w-60 rounded-xl border border-sand/60 bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute inset-e-0 top-full z-40 mt-2 w-60 rounded-xl border border-sand/60 bg-white py-1 shadow-lg">
           {items.map((item) => {
             const Icon = item.icon;
             return (

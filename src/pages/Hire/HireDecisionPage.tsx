@@ -37,7 +37,7 @@ export default function HireDecisionPage() {
 function Interested({ token }: { token?: string }) {
   useEffect(() => { void postExperience(token ?? '', 'interested'); }, [token]);
   return (
-    <div className="w-full rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+    <div className="w-full rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
       <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full" style={{ background: '#10B98118' }}>
         <CalendarCheck size={38} style={{ color: '#10B981' }} />
       </span>
@@ -67,7 +67,7 @@ function Decline({ token }: { token?: string }) {
 
   if (step === 'done') {
     return (
-      <div className="w-full rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+      <div className="w-full rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
         <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full" style={{ background: '#B8734F18' }}>
           <CheckCircle2 size={38} className="text-copper" />
         </span>
@@ -80,7 +80,7 @@ function Decline({ token }: { token?: string }) {
   }
 
   return (
-    <div className="w-full rounded-3xl border bg-white/90 p-7 shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+    <div className="w-full rounded-3xl border bg-white/90 p-7 shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
       {step === 'q1' ? (
         <>
           <h1 className="text-center text-2xl font-bold" style={{ color: '#4A2C2A' }}>العرض غير مناسب لي</h1>
@@ -112,7 +112,7 @@ function Decline({ token }: { token?: string }) {
                 className="form-input w-full text-center text-lg"
                 style={{ paddingInlineEnd: '3.5rem' }}
               />
-              <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-sm text-charcoal/50">ريال</span>
+              <span className="pointer-events-none absolute inset-y-0 inset-e-3 flex items-center text-sm text-charcoal/50">ريال</span>
             </div>
           )}
           {category === 'commission' && (

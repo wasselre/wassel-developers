@@ -402,7 +402,7 @@ export default function TranslationSettingsPage() {
           one item at a time, using `renameField` for field-slug renames
           so cross-references (records, formulas, lookups, mirrors,
           workflows, views) update atomically. */}
-      <div className="mb-6 rounded-2xl border border-copper/20 bg-gradient-to-br from-copper/5 to-amber-50/40 p-5">
+      <div className="mb-6 rounded-2xl border border-copper/20 bg-linear-to-br from-copper/5 to-amber-50/40 p-5">
         <div className="flex items-start gap-3 mb-3">
           <div className="w-10 h-10 rounded-xl bg-copper/15 flex items-center justify-center shrink-0">
             <Wand2 size={18} className="text-copper" />
@@ -626,7 +626,7 @@ export default function TranslationSettingsPage() {
       {/* Search + Filter */}
       <div className="flex items-center gap-3 mb-6">
         <div className="relative flex-1">
-          <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/25" />
+          <Search size={16} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/25" />
           <input
             type="text"
             value={search}
@@ -840,11 +840,11 @@ function CandidatePreview({
                 </td>
                 <td className="px-3 py-1.5">
                   {c.reason === 'placeholder_slug' ? (
-                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-mono text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded-sm bg-red-100 text-red-700 font-mono text-[10px]">
                       {isAr ? 'اسم تلقائي' : 'placeholder slug'}
                     </span>
                   ) : (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded-sm bg-amber-100 text-amber-700 text-[10px]">
                       {isAr ? 'بدون ترجمة' : 'untranslated'}
                     </span>
                   )}

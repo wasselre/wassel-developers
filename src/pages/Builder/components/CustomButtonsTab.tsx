@@ -236,7 +236,7 @@ export default function CustomButtonsTab({ model, onChange, readOnly = false }: 
                     </label>
                     <input
                       type="color"
-                      className="h-10 w-20 rounded border border-sand/40 cursor-pointer"
+                      className="h-10 w-20 rounded-sm border border-sand/40 cursor-pointer"
                       value={btn.color ?? model.color}
                       onChange={(e) => patchButton(btn.id, { color: e.target.value })}
                     />
@@ -354,7 +354,7 @@ export default function CustomButtonsTab({ model, onChange, readOnly = false }: 
                   <button
                     type="button"
                     onClick={() => removeButton(btn.id)}
-                    className="flex items-center gap-1 text-sm text-red-600 hover:text-red-700 px-3 py-1.5 rounded hover:bg-red-50"
+                    className="flex items-center gap-1 text-sm text-red-600 hover:text-red-700 px-3 py-1.5 rounded-sm hover:bg-red-50"
                   >
                     <Trash2 size={14} />
                     {isAr ? 'حذف الزر' : 'Delete button'}

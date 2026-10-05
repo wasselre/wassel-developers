@@ -114,7 +114,7 @@ export default function DuplicateUploadModal({
               type="checkbox"
               checked={applyToRest}
               onChange={(e) => setApplyToRest(e.target.checked)}
-              className="w-4 h-4 rounded border-sand/60 accent-copper"
+              className="w-4 h-4 rounded-sm border-sand/60 accent-copper"
             />
             {t('files.dupe.apply_to_rest', { count: remaining })}
           </label>

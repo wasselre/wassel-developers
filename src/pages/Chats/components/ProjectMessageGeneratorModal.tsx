@@ -260,7 +260,7 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
           <>
             <div className="px-5 py-3 border-b border-sand/10 shrink-0">
               <div className="relative">
-                <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
                 <input
                   type="text"
                   value={query}
@@ -488,7 +488,7 @@ function ReviewCard({
             variant="primary"
             onClick={onSave}
             disabled={generating || item.status === 'error' || (!item.bodyAr.trim() && !item.bodyEn.trim())}
-            className="!py-1 !px-3 !text-xs"
+            className="py-1! px-3! text-xs!"
           >
             <Save size={13} />
             {isAr ? 'حفظ' : 'Save'}

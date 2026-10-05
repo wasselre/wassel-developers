@@ -310,12 +310,12 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
     }
   }, [draft, file.id, subjects, onSaved, addToast, t]);
 
-  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30 disabled:bg-cream/70 disabled:text-charcoal/60';
+  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 disabled:bg-cream/70 disabled:text-charcoal/60';
   const labelCls = 'block mb-1 text-[11px] font-bold uppercase tracking-wide text-charcoal/45';
 
   return (
     <aside
-      className="w-full lg:w-[26rem] shrink-0 card p-5 space-y-5 max-h-[calc(100vh-7rem)] overflow-auto"
+      className="w-full lg:w-104 shrink-0 card p-5 space-y-5 max-h-[calc(100vh-7rem)] overflow-auto"
       aria-label={t('files.library.details')}
     >
       <div className="flex items-start justify-between gap-2">
@@ -342,7 +342,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         <button
           type="button"
           onClick={() => onOpenPreview(file.id)}
-          className="absolute bottom-2 end-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/95 border border-sand/40 text-xs font-bold text-charcoal hover:bg-white"
+          className="absolute bottom-2 inset-e-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/95 border border-sand/40 text-xs font-bold text-charcoal hover:bg-white"
         >
           <Maximize2 size={12} aria-hidden />
           {t('files.library.open_preview')}
@@ -393,7 +393,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
       <div className="flex items-center gap-2">
         <Button
           variant="secondary"
-          className="!px-3 !py-2 text-xs"
+          className="px-3! py-2! text-xs"
           onClick={() => {
             void (async () => {
               try {
@@ -410,7 +410,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         </Button>
         <Button
           variant="ghost"
-          className="!px-3 !py-2 text-xs"
+          className="px-3! py-2! text-xs"
           onClick={() => onOpenPreview(file.id)}
         >
           <ExternalLink size={13} aria-hidden />
@@ -485,7 +485,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
 
         <div>
           <label className={labelCls} htmlFor="md-desc">{t('files.library.meta.description')}</label>
-          <textarea id="md-desc" className={`${field} min-h-[4.5rem]`} dir="auto" disabled={!canEdit}
+          <textarea id="md-desc" className={`${field} min-h-18`} dir="auto" disabled={!canEdit}
                     value={draft.description}
                     onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
         </div>
@@ -511,7 +511,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
             ))}
             {canEdit && (
               <input id="md-tags"
-                     className="flex-1 min-w-[7rem] bg-transparent text-sm text-charcoal outline-none px-1 py-0.5"
+                     className="flex-1 min-w-28 bg-transparent text-sm text-charcoal outline-hidden px-1 py-0.5"
                      dir="auto"
                      placeholder={tagList.length === 0 ? t('files.library.meta.tags_placeholder') : ''}
                      value={newTag}
@@ -700,12 +700,12 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
 
         {canEdit && (
           <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="secondary" className="!px-3 !py-2 text-xs"
+            <Button type="button" variant="secondary" className="px-3! py-2! text-xs"
                     disabled={!dirty || saving}
                     onClick={() => { setDraft(draftFrom(file)); setSubjects(subjectsInit); }}>
               {t('files.library.discard')}
             </Button>
-            <Button type="submit" className="!px-3 !py-2 text-xs"
+            <Button type="submit" className="px-3! py-2! text-xs"
                     disabled={!dirty || saving || subjects.length === 0 || !draft.primary_category}>
               {saving ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Save size={13} aria-hidden />}
               {t('common.save')}

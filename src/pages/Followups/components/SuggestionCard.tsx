@@ -82,7 +82,7 @@ export default function SuggestionCard({
   const unitsMissing = item.data_gaps.includes('missing_unit_inventory');
 
   return (
-    <div className={`rounded-xl border bg-white shadow-sm overflow-hidden ${compareSelected ? 'border-copper ring-1 ring-copper/40' : 'border-sand/50'}`}>
+    <div className={`rounded-xl border bg-white shadow-xs overflow-hidden ${compareSelected ? 'border-copper ring-1 ring-copper/40' : 'border-sand/50'}`}>
       {/* Verification banner */}
       {item.requires_verification && (
         <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs">
@@ -222,7 +222,7 @@ function Spec({ icon, label, value, missing, isAr }: { icon: React.ReactNode; la
       <div className="min-w-0">
         <div className="text-charcoal/50">{label}</div>
         {value ? (
-          <div className="text-charcoal/90 font-medium break-words">{value}</div>
+          <div className="text-charcoal/90 font-medium wrap-break-word">{value}</div>
         ) : (
           <div className="text-amber-600/80 italic">{missing ? L('بيانات غير متوفرة', 'data not available') : '—'}</div>
         )}

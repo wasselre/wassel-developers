@@ -227,10 +227,10 @@ export default function BulkProjectSendFlow({ isAr, projectIds, recipient, onClo
                         </div>
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
-                        <button onClick={() => move(id, -1)} disabled={idx === 0} className="p-1 rounded text-charcoal/40 hover:text-copper hover:bg-cream disabled:opacity-30" aria-label={L('لأعلى', 'Move up')}><ArrowUp size={14} /></button>
-                        <button onClick={() => move(id, 1)} disabled={idx === configuredOrder.length - 1} className="p-1 rounded text-charcoal/40 hover:text-copper hover:bg-cream disabled:opacity-30" aria-label={L('لأسفل', 'Move down')}><ArrowDown size={14} /></button>
-                        <button onClick={() => editProject(id)} className="p-1 rounded text-charcoal/40 hover:text-copper hover:bg-cream" aria-label={L('تعديل', 'Edit')}><Pencil size={14} /></button>
-                        <button onClick={() => removeProject(id)} className="p-1 rounded text-charcoal/40 hover:text-red-600 hover:bg-red-50" aria-label={L('إزالة', 'Remove')}><Trash2 size={14} /></button>
+                        <button onClick={() => move(id, -1)} disabled={idx === 0} className="p-1 rounded-sm text-charcoal/40 hover:text-copper hover:bg-cream disabled:opacity-30" aria-label={L('لأعلى', 'Move up')}><ArrowUp size={14} /></button>
+                        <button onClick={() => move(id, 1)} disabled={idx === configuredOrder.length - 1} className="p-1 rounded-sm text-charcoal/40 hover:text-copper hover:bg-cream disabled:opacity-30" aria-label={L('لأسفل', 'Move down')}><ArrowDown size={14} /></button>
+                        <button onClick={() => editProject(id)} className="p-1 rounded-sm text-charcoal/40 hover:text-copper hover:bg-cream" aria-label={L('تعديل', 'Edit')}><Pencil size={14} /></button>
+                        <button onClick={() => removeProject(id)} className="p-1 rounded-sm text-charcoal/40 hover:text-red-600 hover:bg-red-50" aria-label={L('إزالة', 'Remove')}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   </li>
@@ -313,7 +313,7 @@ function Shell({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4"
+      className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4"
       onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
     >
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]" dir={isAr ? 'rtl' : 'ltr'}>

@@ -149,7 +149,7 @@ export default function ClientPicker({ onPick }: { onPick: (client: PickedClient
         <select
           value={scope}
           onChange={(e) => setScope(e.target.value)}
-          className="form-input text-sm w-auto max-w-[10rem] shrink-0"
+          className="form-input text-sm w-auto max-w-40 shrink-0"
           title={isAr ? 'نطاق البحث' : 'Search scope'}
           aria-label={isAr ? 'نطاق البحث' : 'Search scope'}
         >
@@ -162,7 +162,7 @@ export default function ClientPicker({ onPick }: { onPick: (client: PickedClient
           ))}
         </select>
         <div className="relative flex-1 min-w-0">
-          <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+          <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
           <input
             type="text"
             value={query}

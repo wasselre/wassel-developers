@@ -176,7 +176,7 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => savingId == null && onClose()}>
+    <div className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => savingId == null && onClose()}>
       <div
         className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl bg-cream p-5 shadow-2xl"
         onMouseDown={(e) => e.stopPropagation()}
@@ -218,7 +218,7 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
               : tab === 'unit' ? L('ابحث برقم الوحدة أو اسم المشروع…', 'Search by unit number or project name…')
               : L('ابحث بعنوان الإعلان أو رقمه أو اسم المعلن…', 'Search by ad title, id, or advertiser…')
             }
-            className="w-full bg-transparent text-sm text-charcoal placeholder:text-charcoal/35 focus:outline-none"
+            className="w-full bg-transparent text-sm text-charcoal placeholder:text-charcoal/35 focus:outline-hidden"
           />
         </div>
 

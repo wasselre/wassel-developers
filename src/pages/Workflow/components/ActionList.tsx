@@ -289,7 +289,7 @@ export default function ActionList({ actions, triggerFields, triggerModelId, onC
             <div key={action.id}>
               {idx > 0 && (
                 <div className="flex items-center gap-2 my-1.5 ms-2">
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-emerald-700/70 bg-emerald-500/10 px-2 py-0.5 rounded">
+                  <span className="text-[10px] font-bold tracking-wider uppercase text-emerald-700/70 bg-emerald-500/10 px-2 py-0.5 rounded-sm">
                     {isAr ? 'ثم' : 'THEN'}
                   </span>
                   <div className="flex-1 h-px bg-sand/30" />
@@ -1103,7 +1103,7 @@ function RoleVariableConfig({
                     className="form-input text-xs py-1.5 flex-1 min-w-[80px]"
                   />
                 )}
-                <button onClick={() => deleteCondition(cond.id)} className="p-1 rounded hover:bg-red-50 text-charcoal/20 hover:text-red-500">
+                <button onClick={() => deleteCondition(cond.id)} className="p-1 rounded-sm hover:bg-red-50 text-charcoal/20 hover:text-red-500">
                   <Trash2 size={12} />
                 </button>
               </div>
@@ -1298,7 +1298,7 @@ function AssignUserConfig({
                     ) : (
                       <input type={roleField.type === 'number' ? 'number' : 'text'} value={String(cond.value ?? '')} onChange={(e) => updateCondition(cond.id, { value: roleField.type === 'number' ? Number(e.target.value) : e.target.value })} className="form-input text-xs py-1.5 flex-1 min-w-[100px]" />
                     )}
-                    <button onClick={() => deleteCondition(cond.id)} className="p-1 rounded hover:bg-red-50 text-charcoal/20 hover:text-red-500"><Trash2 size={12} /></button>
+                    <button onClick={() => deleteCondition(cond.id)} className="p-1 rounded-sm hover:bg-red-50 text-charcoal/20 hover:text-red-500"><Trash2 size={12} /></button>
                   </div>
                 );
               })}
@@ -1562,7 +1562,7 @@ function FormulaEditor({
             <button
               type="button"
               onClick={() => removeRow(row.id)}
-              className="p-1 rounded hover:bg-red-50 text-charcoal/25 hover:text-red-500 shrink-0"
+              className="p-1 rounded-sm hover:bg-red-50 text-charcoal/25 hover:text-red-500 shrink-0"
               aria-label={isAr ? 'حذف' : 'Remove'}
             >
               <Trash2 size={12} />
@@ -1673,7 +1673,7 @@ function DateOffsetEditor({ value, onChange }: { value: string; onChange: (next:
           <button
             type="button"
             onClick={() => removeRow(row.id)}
-            className="p-1 rounded hover:bg-red-50 text-charcoal/25 hover:text-red-500"
+            className="p-1 rounded-sm hover:bg-red-50 text-charcoal/25 hover:text-red-500"
             aria-label={isAr ? 'حذف' : 'Remove'}
           >
             <Trash2 size={12} />
@@ -1696,7 +1696,7 @@ function DateOffsetEditor({ value, onChange }: { value: string; onChange: (next:
             type="checkbox"
             checked={timeOfDayEnabled}
             onChange={(e) => toggleTimeOfDay(e.target.checked)}
-            className="rounded border-charcoal/30"
+            className="rounded-sm border-charcoal/30"
           />
           <span className="font-bold">{isAr ? 'تثبيت وقت اليوم' : 'Set time of day'}</span>
           <span className="text-charcoal/40">
@@ -1827,12 +1827,12 @@ function HttpRequestConfig({
               value={h.value}
               onChange={(e) => updateHeader(h.id, { value: e.target.value })}
               placeholder="Bearer eyJ..."
-              className="form-input text-xs flex-[2] font-mono"
+              className="form-input text-xs flex-2 font-mono"
             />
             <button
               type="button"
               onClick={() => removeHeader(h.id)}
-              className="p-1 rounded hover:bg-red-50 text-charcoal/25 hover:text-red-500"
+              className="p-1 rounded-sm hover:bg-red-50 text-charcoal/25 hover:text-red-500"
               aria-label={isAr ? 'حذف' : 'Remove'}
             >
               <Trash2 size={12} />
@@ -1863,7 +1863,7 @@ function HttpRequestConfig({
           <label className="block text-xs font-bold text-charcoal/40 mb-1">
             {isAr ? 'القالب' : 'Template'}{' '}
             <span className="text-charcoal/35 font-normal">
-              ({isAr ? 'استخدم' : 'use'} <code className="bg-sand/20 px-1 rounded">{'{field_slug}'}</code>)
+              ({isAr ? 'استخدم' : 'use'} <code className="bg-sand/20 px-1 rounded-sm">{'{field_slug}'}</code>)
             </span>
           </label>
           <textarea
@@ -1878,7 +1878,7 @@ function HttpRequestConfig({
             <div className="mt-1 text-[10px] text-charcoal/40">
               {isAr ? 'حقول متاحة:' : 'Available fields:'}{' '}
               {triggerFields.map((f) => (
-                <code key={f.id} className="bg-sand/15 px-1 rounded mx-0.5">{`{${f.name}}`}</code>
+                <code key={f.id} className="bg-sand/15 px-1 rounded-sm mx-0.5">{`{${f.name}}`}</code>
               ))}
             </div>
           )}

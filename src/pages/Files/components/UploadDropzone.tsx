@@ -330,7 +330,7 @@ export default function UploadDropzone({ folderId, enabled, onUploaded }: Props)
 
       {/* Full-page drag overlay */}
       {dragging && enabled && (
-        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-charcoal/30 backdrop-blur-sm">
+        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-charcoal/30 backdrop-blur-xs">
           <div className="bg-white border-4 border-dashed border-copper rounded-3xl px-12 py-10 text-center shadow-2xl shadow-copper/20">
             <CloudUpload size={56} className="text-copper mx-auto mb-3" />
             <div className="text-lg font-bold text-charcoal">{t('files.upload.dropzone_active')}</div>
@@ -340,7 +340,7 @@ export default function UploadDropzone({ folderId, enabled, onUploaded }: Props)
 
       {/* Inline upload tickets */}
       {items.length > 0 && (
-        <div className="fixed bottom-4 end-4 z-30 w-80 space-y-2 max-h-[60vh] overflow-y-auto">
+        <div className="fixed bottom-4 inset-e-4 z-30 w-80 space-y-2 max-h-[60vh] overflow-y-auto">
           {items.map((it) => (
             <div
               key={it.id}

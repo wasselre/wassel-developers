@@ -69,7 +69,7 @@ export default function HireOfferPage() {
           تحصل على <b>15% من عمولة وصل</b> على الصفقة، وليست 15% من سعر العقار.
         </div>
 
-        <div className="mt-3 rounded-2xl border border-sand/40 bg-white p-4 shadow-sm">
+        <div className="mt-3 rounded-2xl border border-sand/40 bg-white p-4 shadow-xs">
           <ExampleRow label="متوسط عمولة وصل للصفقة" value="12,000 ريال" />
           <ExampleRow label="حصتك بنسبة 15%" value="1,800 ريال" strong />
           <p className="mt-2 text-xs text-charcoal/55">رقم 12,000 ريال متوسط تقريبي للتوضيح، ويختلف من صفقة لأخرى.</p>
@@ -142,7 +142,7 @@ export default function HireOfferPage() {
           <button
             type="button"
             onClick={() => navigate(`${base}/decline`)}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border bg-white px-6 text-base font-bold shadow-sm"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border bg-white px-6 text-base font-bold shadow-xs"
             style={{ borderColor: 'rgba(212,184,150,0.6)', color: '#4A4E54', minHeight: 52 }}
           >
             <XCircle size={18} /> العرض غير مناسب لي
@@ -158,7 +158,7 @@ export default function HireOfferPage() {
 // ── cards / rows ──────────────────────────────────────────────────────────────
 function CompCard({ icon, value, label, small }: { icon: ReactNode; value: string; label: string; small?: boolean }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-sand/40 bg-white p-4 text-center shadow-sm">
+    <div className="flex flex-col items-center rounded-2xl border border-sand/40 bg-white p-4 text-center shadow-xs">
       <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-copper/10 text-copper">{icon}</span>
       <div className={`font-extrabold text-chocolate ${small ? 'text-lg' : 'text-2xl'}`}>{value}</div>
       <div className="mt-1 text-sm text-charcoal/60">{label}</div>
@@ -169,7 +169,7 @@ function CompCard({ icon, value, label, small }: { icon: ReactNode; value: strin
 // ── why the base salary is modest — the philosophy panel ───────────────────────
 function WhyBaseSalary() {
   return (
-    <section className="mt-6 rounded-3xl border border-sand/45 p-5 shadow-sm" style={{ background: 'linear-gradient(180deg,#FFFDFA 0%,#FBF3E6 100%)' }}>
+    <section className="mt-6 rounded-3xl border border-sand/45 p-5 shadow-xs" style={{ background: 'linear-gradient(180deg,#FFFDFA 0%,#FBF3E6 100%)' }}>
       <div className="mb-3.5 flex items-center gap-2.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper/10 text-copper"><Lightbulb size={20} /></span>
         <h3 className="text-lg font-bold leading-snug text-chocolate sm:text-xl">لماذا الراتب الثابت أقل مما قد تتوقّع؟</h3>
@@ -236,7 +236,7 @@ function ExampleRow({ label, value, strong }: { label: string; value: string; st
 
 function ArrangeRow({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="flex items-start gap-3 rounded-2xl border border-sand/40 bg-white p-3.5 shadow-sm">
+    <div className="flex items-start gap-3 rounded-2xl border border-sand/40 bg-white p-3.5 shadow-xs">
       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper/10 text-copper">{icon}</span>
       <div className="min-w-0">
         <div className="text-sm font-bold text-chocolate">{label}</div>
@@ -263,7 +263,7 @@ function IncomeChart() {
   const ticks = useMemo(() => SERIES.map((p) => ({ m: p.m, x: xOf(p.m) })), []); // eslint-disable-line
 
   return (
-    <div className="mt-4 rounded-3xl border border-sand/40 bg-white p-3 shadow-sm sm:p-4">
+    <div className="mt-4 rounded-3xl border border-sand/40 bg-white p-3 shadow-xs sm:p-4">
       {/* legend */}
       <div className="mb-1 flex items-center justify-center gap-4 text-xs sm:text-sm">
         <span className="inline-flex items-center gap-1.5 text-charcoal/70"><span className="inline-block h-2.5 w-4 rounded-full" style={{ background: '#B8734F' }} /> إجمالي الدخل التقديري</span>

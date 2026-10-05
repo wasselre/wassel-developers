@@ -97,7 +97,7 @@ export default function ResetPassword() {
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-sand/20 p-6">
+        <div className="bg-white rounded-2xl shadow-xs border border-sand/20 p-6">
           {hasRecoverySession === null && (
             <div className="flex items-center justify-center py-8">
               <Loader2 size={20} className="animate-spin text-copper" />
@@ -126,7 +126,7 @@ export default function ResetPassword() {
                 <div className="relative">
                   <Lock
                     size={16}
-                    className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40"
+                    className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40"
                   />
                   <input
                     type="password"
@@ -134,7 +134,7 @@ export default function ResetPassword() {
                     dir="ltr"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
+                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
                     disabled={submitting}
                   />
                 </div>
@@ -147,7 +147,7 @@ export default function ResetPassword() {
                 <div className="relative">
                   <Lock
                     size={16}
-                    className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40"
+                    className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40"
                   />
                   <input
                     type="password"
@@ -155,7 +155,7 @@ export default function ResetPassword() {
                     dir="ltr"
                     value={confirm}
                     onChange={(e) => setConfirm(e.target.value)}
-                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
+                    className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
                     disabled={submitting}
                   />
                 </div>

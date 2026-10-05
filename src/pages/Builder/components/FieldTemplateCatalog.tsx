@@ -59,7 +59,7 @@ export default function FieldTemplateCatalog({ onSelectTemplate }: FieldTemplate
                 return (
                   <div
                     key={tpl.id}
-                    className="group relative flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-copper/[0.06] transition-colors"
+                    className="group relative flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-copper/6 transition-colors"
                   >
                     <button
                       type="button"
@@ -79,7 +79,7 @@ export default function FieldTemplateCatalog({ onSelectTemplate }: FieldTemplate
                       type="button"
                       onClick={() => setPendingDelete(tpl)}
                       title={isAr ? 'حذف' : 'Delete'}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-50 text-charcoal/30 hover:text-red-500 transition-all"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-sm hover:bg-red-50 text-charcoal/30 hover:text-red-500 transition-all"
                     >
                       <X size={11} />
                     </button>

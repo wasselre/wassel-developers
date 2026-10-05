@@ -106,12 +106,12 @@ export default function SendToClientModal({
   };
 
   const text = message ? (isAr ? message.ar : message.en) || message.ar : '';
-  const input = 'w-full h-11 rounded-xl border border-sand bg-white px-3 text-sm text-charcoal focus:outline-none focus:border-copper';
+  const input = 'w-full h-11 rounded-xl border border-sand bg-white px-3 text-sm text-charcoal focus:outline-hidden focus:border-copper';
 
   return (
-    <div className="fixed inset-0 z-[75] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="fixed inset-0 z-75 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-cream-light rounded-t-3xl sm:rounded-2xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-white/95 backdrop-blur border-b border-sand/40">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-white/95 backdrop-blur-sm border-b border-sand/40">
           <div className="min-w-0">
             <div className="text-xs text-charcoal/50 truncate">{projectName}</div>
             <div className="text-lg font-bold text-chocolate">{t('sendToClient')}</div>

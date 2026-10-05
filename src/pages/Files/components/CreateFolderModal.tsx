@@ -75,7 +75,7 @@ export default function CreateFolderModal({ open, parentFolderId, existingNames,
             if (e.key === 'Enter') void submit();
           }}
           placeholder={t('files.new_folder.placeholder')}
-          className="w-full px-4 py-2.5 rounded-xl border border-sand/40 bg-white focus:outline-none focus:ring-2 focus:ring-copper/30 focus:border-copper/40 text-charcoal"
+          className="w-full px-4 py-2.5 rounded-xl border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40 text-charcoal"
         />
         {error && <div className="text-sm text-red-600">{error}</div>}
       </div>

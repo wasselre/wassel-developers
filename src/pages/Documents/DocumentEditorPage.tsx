@@ -723,7 +723,7 @@ export default function DocumentEditorPage() {
         // documents.css so they still appear on top. Esc exits. The canvas
         // class is the gray area AROUND the page.
         isFullscreen
-          ? 'fixed inset-0 z-[60] overflow-y-auto wassel-doc-canvas wassel-doc-surface'
+          ? 'fixed inset-0 z-60 overflow-y-auto wassel-doc-canvas wassel-doc-surface'
           : 'min-h-screen wassel-doc-canvas wassel-doc-surface'
       }
       dir={isAr ? 'rtl' : 'ltr'}
@@ -754,7 +754,7 @@ export default function DocumentEditorPage() {
               disabled={!canEdit}
               dir="auto"
               placeholder={t('doc.editor.untitled')}
-              className="flex-1 min-w-0 px-2 py-1.5 rounded-md text-lg font-bold text-charcoal bg-transparent border border-transparent hover:border-sand/40 focus:border-copper focus:outline-none disabled:hover:border-transparent"
+              className="flex-1 min-w-0 px-2 py-1.5 rounded-md text-lg font-bold text-charcoal bg-transparent border border-transparent hover:border-sand/40 focus:border-copper focus:outline-hidden disabled:hover:border-transparent"
             />
             <SaveStatusBadge status={canEdit ? saveStatus : 'idle'} canEdit={canEdit} />
 
@@ -834,7 +834,7 @@ export default function DocumentEditorPage() {
                 onClick={toggleComments}
               />
               {openThreadCount > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 min-w-[1rem] h-4 px-1 rounded-full bg-copper text-white text-[0.625rem] font-bold flex items-center justify-center pointer-events-none">
+                <span className="absolute -top-0.5 -inset-e-0.5 min-w-4 h-4 px-1 rounded-full bg-copper text-white text-[0.625rem] font-bold flex items-center justify-center pointer-events-none">
                   {openThreadCount}
                 </span>
               )}
@@ -968,7 +968,7 @@ export default function DocumentEditorPage() {
           control so the user can bring the header back or exit. Stays subtle
           until hovered so it doesn't intrude on the page. */}
       {isFullscreen && headerHidden && (
-        <div className="fixed top-3 end-3 z-[61] flex items-center gap-1 bg-white/80 hover:bg-white backdrop-blur-sm border border-sand/40 rounded-full shadow-md px-1 py-1 transition-colors">
+        <div className="fixed top-3 inset-e-3 z-61 flex items-center gap-1 bg-white/80 hover:bg-white backdrop-blur-xs border border-sand/40 rounded-full shadow-md px-1 py-1 transition-colors">
           <HeaderIconBtn
             icon={PanelTopOpen}
             label={t('doc.editor.show_header')}

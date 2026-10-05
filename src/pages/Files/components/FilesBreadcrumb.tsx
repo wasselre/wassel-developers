@@ -55,13 +55,13 @@ export default function FilesBreadcrumb({ folders, currentFolderId, sharedRoot =
           <div key={folder.id} className="flex items-center gap-1">
             <Chevron size={14} className="text-charcoal/30" />
             {isLast ? (
-              <span className="px-2 py-1 text-charcoal font-bold truncate max-w-[14rem]">
+              <span className="px-2 py-1 text-charcoal font-bold truncate max-w-56">
                 {folder.name}
               </span>
             ) : (
               <Link
                 to={`/files/${folder.id}`}
-                className="px-2 py-1 rounded-lg text-charcoal/60 hover:text-charcoal hover:bg-cream transition-colors font-bold truncate max-w-[12rem]"
+                className="px-2 py-1 rounded-lg text-charcoal/60 hover:text-charcoal hover:bg-cream transition-colors font-bold truncate max-w-48"
               >
                 {folder.name}
               </Link>

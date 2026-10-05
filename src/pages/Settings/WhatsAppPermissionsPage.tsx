@@ -271,7 +271,7 @@ export default function WhatsAppPermissionsPage() {
                       aria-pressed={selected}
                       className={`text-start rounded-xl border p-3 transition ${
                         selected
-                          ? 'border-transparent ring-2 shadow-sm'
+                          ? 'border-transparent ring-2 shadow-xs'
                           : 'border-sand/50 hover:border-sand hover:bg-cream/40'
                       }`}
                       style={selected ? { background: `${lvl.color}0F` , boxShadow: `0 0 0 2px ${lvl.color}` } : undefined}

@@ -346,7 +346,7 @@ export default function UsersPage() {
               <div className="flex items-center gap-2">
                 <label className="relative inline-flex items-center cursor-pointer" title={user.is_active ? (isAr ? 'إلغاء التفعيل' : 'Deactivate') : (isAr ? 'تفعيل' : 'Activate')}>
                   <input type="checkbox" checked={user.is_active} onChange={() => onToggleActiveClick(user)} className="sr-only peer" />
-                  <div className="w-9 h-5 bg-sand/50 rounded-full peer peer-checked:bg-copper peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all" />
+                  <div className="w-9 h-5 bg-sand/50 rounded-full peer peer-checked:bg-copper peer-checked:after:translate-x-full peer-checked:rtl:after:-translate-x-full after:content-[''] after:absolute after:top-[2px] after:inset-s-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all" />
                 </label>
                 {isAuthAvailable() && (
                   <button
@@ -427,7 +427,7 @@ export default function UsersPage() {
                 type="checkbox"
                 checked={sendInvite}
                 onChange={(e) => setSendInvite(e.target.checked)}
-                className="w-4 h-4 mt-0.5 rounded border-sand text-copper focus:ring-copper/30"
+                className="w-4 h-4 mt-0.5 rounded-sm border-sand text-copper focus:ring-copper/30"
               />
               <span className="text-sm text-charcoal">
                 <span className="font-bold block">{isAr ? 'إرسال دعوة للبريد الإلكتروني' : 'Send invite email'}</span>
@@ -458,7 +458,7 @@ export default function UsersPage() {
               type="checkbox"
               checked={canPreviewProfiles}
               onChange={(e) => setCanPreviewProfiles(e.target.checked)}
-              className="w-4 h-4 mt-0.5 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 mt-0.5 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-sm text-charcoal">
               <span className="font-bold flex items-center gap-1.5">
@@ -491,7 +491,7 @@ export default function UsersPage() {
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleRole(role.id)}
-                        className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+                        className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
                       />
                       <span className="text-sm font-bold text-charcoal">{isAr ? role.label_ar : role.label_en}</span>
                       <span className="text-xs text-charcoal/30">{fieldCount} {isAr ? 'حقل' : 'fields'}</span>
@@ -538,7 +538,7 @@ export default function UsersPage() {
                           checked={held}
                           disabled={grantBusy !== null}
                           onChange={() => void toggleMarketingRole(editing, role, !held)}
-                          className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+                          className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
                         />
                         <span className="text-sm font-bold text-charcoal">{isAr ? role.label_ar : role.label_en}</span>
                         {grantBusy === role.id && <Loader2 size={13} className="animate-spin text-charcoal/40" />}

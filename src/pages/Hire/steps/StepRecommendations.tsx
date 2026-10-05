@@ -43,7 +43,7 @@ export default function StepRecommendations() {
             <div className="text-base font-bold text-chocolate">وصل يطابق تفضيلات العميل…</div>
             <div className="text-sm text-charcoal/55">يفحص 312 مشروعًا ووحداتها المتاحة</div>
             <div className="mt-1 h-2 w-64 overflow-hidden rounded-full bg-sand/40">
-              <div className="h-full animate-[hire-bar_2.2s_ease-in-out_forwards] rounded-full bg-gradient-to-r from-gold to-copper" />
+              <div className="h-full animate-[hire-bar_2.2s_ease-in-out_forwards] rounded-full bg-linear-to-r from-gold to-copper" />
             </div>
           </div>
         ) : (
@@ -77,11 +77,11 @@ function Card({ r }: { r: ProjectCard }) {
     <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white shadow-md">
       <div className="relative h-44 w-full">
         <ProjectImage variant={r.image} className="h-full w-full" />
-        <div className="absolute bottom-2 start-2 flex flex-wrap gap-1.5">
+        <div className="absolute bottom-2 inset-s-2 flex flex-wrap gap-1.5">
           <SourcePill source={r.source} />
           {r.offPlan && <OffPlanPill />}
         </div>
-        <div className="absolute top-2 end-2">
+        <div className="absolute top-2 inset-e-2">
           <BandBadge band={r.band} score={r.score} />
         </div>
       </div>

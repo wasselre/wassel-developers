@@ -180,7 +180,7 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
           type="checkbox"
           checked={checked}
           readOnly
-          className="w-3.5 h-3.5 rounded border-sand text-copper focus:ring-0 pointer-events-none"
+          className="w-3.5 h-3.5 rounded-sm border-sand text-copper focus:ring-0 pointer-events-none"
         />
         <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: opt.color ?? '#6B7280' }} />
         <span className="truncate">{isAr ? opt.label_ar : opt.label_en}</span>
@@ -227,7 +227,7 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
           {showSearch && (
             <div className="border-b border-sand/20 p-2">
               <div className="relative">
-                <Search size={12} className="absolute start-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
                 <input
                   ref={searchInputRef}
                   type="text"

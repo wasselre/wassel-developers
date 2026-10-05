@@ -117,7 +117,7 @@ export default function ContactIntakeModal({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
             placeholder={isAr ? 'الاسم' : 'Name'}
           />
         </label>
@@ -127,7 +127,7 @@ export default function ContactIntakeModal({
             value={phoneVal}
             onChange={(e) => setPhoneVal(e.target.value)}
             dir="ltr"
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-none"
+            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-hidden"
           />
         </label>
         <div className="mb-3 grid grid-cols-2 gap-3">
@@ -138,7 +138,7 @@ export default function ContactIntakeModal({
             <input
               value={company}
               onChange={(e) => setCompany(e.target.value)}
-              className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+              className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
               placeholder={isAr ? 'اختياري' : 'Optional'}
             />
           </label>
@@ -147,7 +147,7 @@ export default function ContactIntakeModal({
             <input
               value={position}
               onChange={(e) => setPosition(e.target.value)}
-              className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+              className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
               placeholder={isAr ? 'اختياري' : 'Optional'}
             />
           </label>
@@ -158,7 +158,7 @@ export default function ContactIntakeModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            className="w-full resize-none rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+            className="w-full resize-none rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
             placeholder={isAr ? 'اختياري — من هو ولماذا نحفظ رقمه' : 'Optional — who they are and why we keep the number'}
           />
         </label>

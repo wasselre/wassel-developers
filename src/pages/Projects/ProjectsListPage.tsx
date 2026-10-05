@@ -217,7 +217,7 @@ export default function ProjectsListPage() {
       {/* Filter bar */}
       <div className="card p-4 space-y-3">
         <div className="relative">
-          <Search size={16} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+          <Search size={16} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -259,7 +259,7 @@ export default function ProjectsListPage() {
           <input className={selectCls} type="number" value={priceMin} onChange={(e) => setPriceMin(e.target.value)} placeholder={isAr ? 'أدنى سعر' : 'Min price'} />
           <input className={selectCls} type="number" value={priceMax} onChange={(e) => setPriceMax(e.target.value)} placeholder={isAr ? 'أعلى سعر' : 'Max price'} />
           <label className="flex items-center gap-2 text-sm text-charcoal/70 px-1">
-            <input type="checkbox" checked={targetedOnly} onChange={(e) => setTargetedOnly(e.target.checked)} className="rounded border-sand text-copper focus:ring-copper/30" />
+            <input type="checkbox" checked={targetedOnly} onChange={(e) => setTargetedOnly(e.target.checked)} className="rounded-sm border-sand text-copper focus:ring-copper/30" />
             {isAr ? 'المستهدفة فقط' : 'Targeted only'}
           </label>
         </div>
@@ -320,7 +320,7 @@ export default function ProjectsListPage() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4"
           onClick={(e) => { if (e.target === e.currentTarget) setPickClient(false); }}
         >
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]" dir={isAr ? 'rtl' : 'ltr'}>
@@ -394,27 +394,27 @@ function ProjectCard({
       onClick={selectable ? onToggleSelect : onOpen}
     >
       {/* Image / placeholder */}
-      <div className="h-36 bg-gradient-to-br from-copper/20 to-terracotta/20 relative flex items-center justify-center">
+      <div className="h-36 bg-linear-to-br from-copper/20 to-terracotta/20 relative flex items-center justify-center">
         {img ? (
           <img src={img} alt={v.name ?? ''} className="w-full h-full object-cover" loading="lazy" />
         ) : (
           <Building2 size={36} className="text-copper/40" />
         )}
         {selectable && (
-          <span className={`absolute top-2 ${isAr ? 'start-2' : 'end-2'} flex h-6 w-6 items-center justify-center rounded-md border shadow-sm ${selected ? 'border-copper bg-copper text-white' : 'border-sand bg-white/90 text-transparent'}`}>
+          <span className={`absolute top-2 ${isAr ? 'inset-s-2' : 'inset-e-2'} flex h-6 w-6 items-center justify-center rounded-md border shadow-xs ${selected ? 'border-copper bg-copper text-white' : 'border-sand bg-white/90 text-transparent'}`}>
             <Check size={15} />
           </span>
         )}
-        <div className="absolute top-2 start-2 flex gap-1.5">
+        <div className="absolute top-2 inset-s-2 flex gap-1.5">
           {v.status && <Badge label={isAr ? v.status.label_ar : v.status.label_en} color={v.status.color ?? undefined} />}
         </div>
         {v.construction && (
-          <div className="absolute bottom-2 start-2">
+          <div className="absolute bottom-2 inset-s-2">
             <Badge label={isAr ? v.construction.label_ar : v.construction.label_en} color={v.construction.color ?? '#C09B5F'} />
           </div>
         )}
         {v.isTargeted && (
-          <div className="absolute top-2 end-2 bg-white/90 rounded-full p-1" title={isAr ? 'مستهدف' : 'Targeted'}>
+          <div className="absolute top-2 inset-e-2 bg-white/90 rounded-full p-1" title={isAr ? 'مستهدف' : 'Targeted'}>
             <Target size={14} className="text-copper" />
           </div>
         )}
@@ -449,7 +449,7 @@ function ProjectCard({
         {v.unitTypes.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
             {v.unitTypes.slice(0, 4).map((u) => (
-              <span key={u.value} className="text-[11px] px-1.5 py-0.5 rounded bg-cream text-charcoal/60 border border-sand/50">
+              <span key={u.value} className="text-[11px] px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/60 border border-sand/50">
                 {isAr ? u.label_ar : u.label_en}
               </span>
             ))}
@@ -457,7 +457,7 @@ function ProjectCard({
         )}
 
         <div className="mt-3 pt-2 border-t border-sand/40">
-          <Button variant="secondary" className="w-full !py-1.5 text-sm" onClick={(e) => { e.stopPropagation(); onOpen(); }}>
+          <Button variant="secondary" className="w-full py-1.5! text-sm" onClick={(e) => { e.stopPropagation(); onOpen(); }}>
             {isAr ? 'فتح' : 'Open'}
           </Button>
         </div>

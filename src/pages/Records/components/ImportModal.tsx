@@ -370,7 +370,7 @@ export default function ImportModal({ open, onClose, model }: ImportModalProps) 
             onDrop={handleDrop}
             onDragOver={(e) => e.preventDefault()}
             onClick={() => fileRef.current?.click()}
-            className="border-2 border-dashed border-sand/50 rounded-2xl p-12 text-center cursor-pointer hover:border-copper/40 hover:bg-copper/[0.02] transition-all"
+            className="border-2 border-dashed border-sand/50 rounded-2xl p-12 text-center cursor-pointer hover:border-copper/40 hover:bg-copper/2 transition-all"
           >
             <div className="w-16 h-16 rounded-2xl bg-copper/8 flex items-center justify-center mx-auto mb-4">
               <Upload size={28} className="text-copper" />
@@ -419,7 +419,7 @@ export default function ImportModal({ open, onClose, model }: ImportModalProps) 
 
           {/* Duplicate-check notice — informs the user about skipped rows */}
           {dupCheckFieldName && (
-            <div className="mb-4 px-4 py-2.5 rounded-xl bg-copper/[0.06] border border-copper/20 text-xs text-charcoal/70">
+            <div className="mb-4 px-4 py-2.5 rounded-xl bg-copper/6 border border-copper/20 text-xs text-charcoal/70">
               {isAr
                 ? `سيتم تخطي السجلات المكررة بناءً على الحقل: `
                 : `Duplicates will be skipped based on field: `}
@@ -445,7 +445,7 @@ export default function ImportModal({ open, onClose, model }: ImportModalProps) 
                   key={idx}
                   className={`p-4 rounded-xl border transition-colors ${
                     isMapped
-                      ? 'border-copper/20 bg-copper/[0.02]'
+                      ? 'border-copper/20 bg-copper/2'
                       : 'border-sand/20 bg-white'
                   }`}
                 >
@@ -537,7 +537,7 @@ export default function ImportModal({ open, onClose, model }: ImportModalProps) 
                   key={nd.key}
                   className={`p-3 rounded-xl border transition-colors ${
                     decision === 'add'
-                      ? 'border-copper/40 bg-copper/[0.04]'
+                      ? 'border-copper/40 bg-copper/4'
                       : 'border-sand/20 bg-white'
                   }`}
                 >

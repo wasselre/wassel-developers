@@ -48,7 +48,7 @@ interface Props {
 
 export default function GeoChoroplethMap({
   shapes, level, keyOf, colorOf, metricOf, labelOf, selectedKey, onFeatureClick,
-  focusBounds, isAr, language, heightClass = 'h-[32rem]',
+  focusBounds, isAr, language, heightClass = 'h-128',
 }: Props) {
   const { isLoaded } = useJsApiLoader(getMapsLoaderOptions(language));
   const divRef = useRef<HTMLDivElement | null>(null);
@@ -231,7 +231,7 @@ export default function GeoChoroplethMap({
       {shapes.length === 0 && <div className="absolute inset-0 grid place-items-center bg-cream/60 text-sm text-charcoal/40">{isAr ? 'لا توجد مناطق لعرضها' : 'No areas to display'}</div>}
 
       {/* Legend */}
-      <div className="absolute bottom-3 start-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] shadow-sm">
+      <div className="absolute bottom-3 inset-s-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] shadow-xs">
         <div className="mb-1 font-bold text-charcoal">{isAr ? 'فجوة الطلب مقابل المعروض' : 'Demand vs supply'}</div>
         <div className="flex items-center gap-1">
           <span className="text-charcoal/50">{isAr ? 'مغطّى' : 'Covered'}</span>
@@ -244,7 +244,7 @@ export default function GeoChoroplethMap({
 
       {/* Hover card */}
       {hover && hoverMetric && (
-        <div className="pointer-events-none absolute top-3 end-3 max-w-[240px] rounded-lg bg-white/97 px-3 py-2 text-[12px] shadow-md">
+        <div className="pointer-events-none absolute top-3 inset-e-3 max-w-[240px] rounded-lg bg-white/97 px-3 py-2 text-[12px] shadow-md">
           <div className="font-bold text-charcoal">{labelOf(hover)}</div>
           <div className="mt-1 text-charcoal/70">{isAr ? `${hoverMetric.demand} طلب · ${hoverMetric.available} متاحة` : `${hoverMetric.demand} demand · ${hoverMetric.available} available`}</div>
           {hoverMetric.severity > 0 && <div className="text-charcoal/50">{isAr ? `${hoverMetric.severity} بلا مخزون مناسب` : `${hoverMetric.severity} unmet`}</div>}

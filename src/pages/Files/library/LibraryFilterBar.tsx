@@ -111,7 +111,7 @@ function FacetMenu({
       </button>
 
       {open && (
-        <div className="absolute z-30 mt-1 min-w-[15rem] max-h-72 overflow-auto rounded-xl bg-white border border-sand/40 shadow-lg p-1 start-0">
+        <div className="absolute z-30 mt-1 min-w-60 max-h-72 overflow-auto rounded-xl bg-white border border-sand/40 shadow-lg p-1 inset-s-0">
           {entries.map(([value, count]) => {
             const on = selected.includes(value);
             return (
@@ -177,13 +177,13 @@ function OptionMenu({
         <ChevronDown size={13} aria-hidden />
       </button>
       {open && (
-        <div className="absolute z-30 mt-1 min-w-[15rem] max-h-72 overflow-auto rounded-xl bg-white border border-sand/40 shadow-lg p-1 start-0">
+        <div className="absolute z-30 mt-1 min-w-60 max-h-72 overflow-auto rounded-xl bg-white border border-sand/40 shadow-lg p-1 inset-s-0">
           {options.map((o) => {
             const on = selected.includes(o.value);
             return (
               <button key={o.value} type="button" onClick={() => onToggle(o.value)}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-charcoal hover:bg-cream text-start">
-                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`}>
+                <span className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`}>
                   {on && <Check size={10} className="text-white" aria-hidden />}
                 </span>
                 <span className="flex-1 truncate" dir="auto">{o.label}</span>
@@ -249,7 +249,7 @@ export default function LibraryFilterBar({
         <div className="relative flex-1 min-w-[16rem] max-w-xl">
           <Search
             size={16}
-            className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none"
+            className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
             aria-hidden
           />
           <input
@@ -257,14 +257,14 @@ export default function LibraryFilterBar({
             onChange={(e) => onSearchInput(e.target.value)}
             placeholder={t('files.library.search_placeholder')}
             dir="auto"
-            className="w-full ps-9 pe-9 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-none focus:ring-2 focus:ring-copper/30"
+            className="w-full ps-9 pe-9 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
           />
           {searchInput && (
             <button
               type="button"
               onClick={() => onSearchInput('')}
               aria-label={t('files.search.clear_aria')}
-              className="absolute top-1/2 -translate-y-1/2 end-2 p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
+              className="absolute top-1/2 -translate-y-1/2 inset-e-2 p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
             >
               <X size={15} aria-hidden />
             </button>
@@ -276,7 +276,7 @@ export default function LibraryFilterBar({
           id="lib-group"
           value={grouping}
           onChange={(e) => onGrouping(e.target.value as LibraryGrouping)}
-          className="px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-none focus:ring-2 focus:ring-copper/30"
+          className="px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
         >
           {LIBRARY_GROUPINGS.map((g) => (
             <option key={g} value={g}>{t(`files.library.grouping.${g}`)}</option>
@@ -288,7 +288,7 @@ export default function LibraryFilterBar({
           id="lib-sort"
           value={sort}
           onChange={(e) => onSort(e.target.value as BusinessFileSort)}
-          className="px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-none focus:ring-2 focus:ring-copper/30"
+          className="px-3 py-2 rounded-xl bg-white border border-sand/40 text-xs font-bold text-charcoal/70 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
         >
           {LIBRARY_SORTS.map((s) => (
             <option key={s} value={s}>{t(`files.library.sort.${s}`)}</option>
@@ -303,7 +303,7 @@ export default function LibraryFilterBar({
               onClick={() => onLayout(l)}
               aria-pressed={layout === l}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                layout === l ? 'bg-white text-copper shadow-sm' : 'text-charcoal/60 hover:text-charcoal'
+                layout === l ? 'bg-white text-copper shadow-xs' : 'text-charcoal/60 hover:text-charcoal'
               }`}
             >
               {t(`files.library.layout.${l}`)}

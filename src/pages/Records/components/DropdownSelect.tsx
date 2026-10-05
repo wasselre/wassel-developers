@@ -174,7 +174,7 @@ export default function DropdownSelect({ options, groups, value, onChange, place
           {showSearch && (
             <div className="border-b border-sand/20 p-2">
               <div className="relative">
-                <Search size={12} className="absolute start-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
                 <input
                   ref={searchInputRef}
                   type="text"

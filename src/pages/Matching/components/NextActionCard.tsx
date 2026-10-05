@@ -9,7 +9,7 @@ import type { NextActionPayload, LeadTemperature } from '@/lib/matching/cards';
 export default function NextActionCard({ payload, isAr }: { payload: NextActionPayload; isAr: boolean }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   return (
-    <div className="mt-2 w-full max-w-[88%] self-start rounded-2xl border border-copper/30 bg-white shadow-sm overflow-hidden">
+    <div className="mt-2 w-full max-w-[88%] self-start rounded-2xl border border-copper/30 bg-white shadow-xs overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-2.5 bg-copper/10 border-b border-copper/20">
         <Compass size={16} className="text-copper shrink-0" />
         <div className="min-w-0 flex-1">

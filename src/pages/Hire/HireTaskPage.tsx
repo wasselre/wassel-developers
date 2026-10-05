@@ -107,7 +107,7 @@ const toAr = (n: number) => ['٠', '١', '٢', '٣'][n] ?? String(n);
 // ── A · brief ─────────────────────────────────────────────────────────────────
 function Brief({ onStart }: { onStart: () => void }) {
   return (
-    <div className="rounded-3xl border bg-white/85 p-7 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+    <div className="rounded-3xl border bg-white/85 p-7 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
       <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-copper/10 text-copper"><MessageCircle size={26} /></span>
       <h1 className="mt-4 text-2xl font-bold" style={{ color: '#4A2C2A' }}>دورك الآن</h1>
       <p className="mx-auto mt-3 max-w-sm text-base leading-loose" style={{ color: '#4A4E54' }}>
@@ -135,7 +135,7 @@ function Capture({ recorded, toggle, onNext }: { recorded: string[]; toggle: (k:
     <div>
       <StepDots step={1} />
       {/* pinned customer request — stays visible while recording */}
-      <div className="sticky top-14 z-10 mb-3 rounded-2xl border border-sand/40 bg-[#EDE0CC] p-3 shadow-sm">
+      <div className="sticky top-14 z-10 mb-3 rounded-2xl border border-sand/40 bg-[#EDE0CC] p-3 shadow-xs">
         <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-charcoal/60">
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#25D366]/20 text-[#128C7E]"><MessageCircle size={13} /></span>
           {TASK_CLIENT.name} · واتساب
@@ -144,10 +144,10 @@ function Capture({ recorded, toggle, onNext }: { recorded: string[]; toggle: (k:
       </div>
 
       {/* enquired project — over budget */}
-      <div className="mb-4 overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-sm">
+      <div className="mb-4 overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-xs">
         <div className="relative h-28 w-full">
           <img src={TASK_ENQUIRED.url} alt={TASK_ENQUIRED.name} className="h-full w-full object-cover" />
-          <span className="absolute bottom-2 start-2 inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
+          <span className="absolute bottom-2 inset-s-2 inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
             <AlertTriangle size={11} /> {TASK_ENQUIRED.overBudgetNote}
           </span>
         </div>
@@ -182,7 +182,7 @@ function Capture({ recorded, toggle, onNext }: { recorded: string[]; toggle: (k:
       </div>
 
       {/* client file */}
-      <div className="mt-4 rounded-2xl border border-sand/40 bg-white p-3.5 shadow-sm">
+      <div className="mt-4 rounded-2xl border border-sand/40 bg-white p-3.5 shadow-xs">
         <div className="mb-2 text-xs font-bold uppercase tracking-wide text-copper">ملف العميل</div>
         {recorded.length === 0 ? (
           <div className="text-sm text-charcoal/40">لم تُسجَّل تفضيلات بعد.</div>
@@ -253,12 +253,12 @@ function RecCard({ r, on, onPick }: { r: TaskRec; on: boolean; onPick: () => voi
     <button
       type="button"
       onClick={onPick}
-      className={`w-full overflow-hidden rounded-2xl border-2 bg-white text-start shadow-sm transition-colors ${on ? 'border-copper ring-2 ring-copper/30' : 'border-sand/40'}`}
+      className={`w-full overflow-hidden rounded-2xl border-2 bg-white text-start shadow-xs transition-colors ${on ? 'border-copper ring-2 ring-copper/30' : 'border-sand/40'}`}
     >
       <div className="relative h-32 w-full">
         <img src={r.url} alt={r.name} className="h-full w-full object-cover" />
-        <span className="absolute top-2 end-2 rounded-full bg-green-600 px-2.5 py-0.5 text-[11px] font-bold text-white">ضمن الميزانية</span>
-        {on && <span className="absolute bottom-2 start-2 inline-flex items-center gap-1 rounded-full bg-copper px-2.5 py-0.5 text-[11px] font-bold text-white"><CheckCircle2 size={12} /> مختار</span>}
+        <span className="absolute top-2 inset-e-2 rounded-full bg-green-600 px-2.5 py-0.5 text-[11px] font-bold text-white">ضمن الميزانية</span>
+        {on && <span className="absolute bottom-2 inset-s-2 inline-flex items-center gap-1 rounded-full bg-copper px-2.5 py-0.5 text-[11px] font-bold text-white"><CheckCircle2 size={12} /> مختار</span>}
       </div>
       <div className="p-3">
         <div className="flex items-center justify-between gap-2">
@@ -282,7 +282,7 @@ function SendStep({ rec, sent, onSend, onNext }: { rec: TaskRec; sent: boolean; 
 
       <div className="rounded-2xl p-3" style={{ background: '#EDE0CC' }}>
         <div className="flex justify-end">
-          <div className="max-w-[90%] overflow-hidden rounded-2xl rounded-br-md bg-[#D9FDD3] shadow-sm">
+          <div className="max-w-[90%] overflow-hidden rounded-2xl rounded-br-md bg-[#D9FDD3] shadow-xs">
             <div className="flex items-center gap-1.5 border-b border-black/5 bg-white/50 px-3 py-1.5 text-[11px] font-semibold text-green-700">
               <Sparkles size={12} className="text-copper" /> رسالة مشروع جاهزة
             </div>
@@ -320,7 +320,7 @@ function SendStep({ rec, sent, onSend, onNext }: { rec: TaskRec; sent: boolean; 
 function Done({ onOffer }: { onOffer: () => void }) {
   return (
     <div>
-      <div className="rounded-3xl border bg-white/90 p-6 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+      <div className="rounded-3xl border bg-white/90 p-6 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
         <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full" style={{ background: '#10B98118' }}><CheckCircle2 size={38} style={{ color: '#10B981' }} /></span>
         <h1 className="mt-4 text-2xl font-bold" style={{ color: '#4A2C2A' }}>أحسنت</h1>
         <p className="mx-auto mt-3 max-w-sm text-base leading-loose" style={{ color: '#4A4E54' }}>
@@ -335,7 +335,7 @@ function Done({ onOffer }: { onOffer: () => void }) {
 
       {/* passive payoff — the system already organized the next step */}
       <p className="mt-5 text-center text-sm font-semibold text-charcoal/60">وجهّز لك وصل الخطوة التالية تلقائيًا</p>
-      <div className="mt-2 overflow-hidden rounded-2xl border border-sand/40 bg-white p-4 shadow-sm" style={{ borderInlineStartWidth: 5, borderInlineStartColor: '#25D366' }}>
+      <div className="mt-2 overflow-hidden rounded-2xl border border-sand/40 bg-white p-4 shadow-xs" style={{ borderInlineStartWidth: 5, borderInlineStartColor: '#25D366' }}>
         <div className="flex items-center justify-between gap-2">
           <span className="text-base font-bold text-chocolate">{TASK_CLIENT.name}</span>
           <span className="inline-flex items-center gap-1 rounded-full bg-[#10B981]/15 px-2.5 py-1 text-[11px] font-bold text-[#0f7a52]"><CalendarClock size={12} /> مجدولة تلقائيًا</span>

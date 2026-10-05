@@ -349,7 +349,7 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
 
           {/* Search for the active level */}
           <div className="relative px-2 pt-2">
-            <Search size={14} className="absolute start-4 top-1/2 -translate-y-1/2 text-charcoal/30" />
+            <Search size={14} className="absolute inset-s-4 top-1/2 -translate-y-1/2 text-charcoal/30" />
             <input
               type="text"
               autoFocus
@@ -400,7 +400,7 @@ export default function LocationCascadeField({ field, value, onChange, maxLevelK
         <button
           type="button"
           onClick={() => onChange(undefined)}
-          className="absolute top-1/2 -translate-y-1/2 end-2 text-charcoal/30 hover:text-red-500"
+          className="absolute top-1/2 -translate-y-1/2 inset-e-2 text-charcoal/30 hover:text-red-500"
           title={isAr ? 'مسح' : 'Clear'}
         >
           <X size={14} />

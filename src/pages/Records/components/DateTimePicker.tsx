@@ -347,7 +347,7 @@ export default function DateTimePicker({ value, onChange, mode, placeholder }: D
               const base = 'h-9 w-9 mx-auto flex items-center justify-center rounded-full text-sm transition-colors';
               let cls = base;
               if (selected) {
-                cls += ' bg-copper text-white font-bold shadow-sm';
+                cls += ' bg-copper text-white font-bold shadow-xs';
               } else if (todayFlag) {
                 cls += ' text-copper font-bold hover:bg-copper/10';
               } else if (c.outside) {

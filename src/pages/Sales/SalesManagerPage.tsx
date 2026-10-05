@@ -206,7 +206,7 @@ export default function SalesManagerPage() {
 function Stat({ label, value, tone, icon, hint }: { label: string; value: number; tone: 'good' | 'bad' | 'warn' | 'neutral'; icon?: ReactNode; hint?: string }) {
   const color = tone === 'good' ? '#10B981' : tone === 'bad' ? '#8E4E3A' : tone === 'warn' ? '#C09B5F' : '#4A4E54';
   return (
-    <div className="h-full rounded-2xl border border-sand/30 bg-white px-5 pb-5 pt-4 shadow-sm" style={{ borderTop: `3px solid ${color}` }}>
+    <div className="h-full rounded-2xl border border-sand/30 bg-white px-5 pb-5 pt-4 shadow-xs" style={{ borderTop: `3px solid ${color}` }}>
       <div className="flex items-center justify-between text-charcoal/60">
         <span className="text-xs font-medium">{label}</span>
         <span style={{ color }}>{icon}</span>

@@ -348,7 +348,7 @@ export default function BaseMapView({
         <button
           type="button"
           onClick={toggleFs}
-          className="absolute top-3 end-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-sand/50 bg-white/95 text-charcoal shadow-sm backdrop-blur transition hover:bg-cream"
+          className="absolute top-3 inset-e-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-sand/50 bg-white/95 text-charcoal shadow-xs backdrop-blur-sm transition hover:bg-cream"
           aria-label={isFs ? L('إنهاء العرض الكامل', 'Exit full view') : L('عرض كامل', 'Full view')}
           title={isFs ? L('إنهاء العرض الكامل', 'Exit full view') : L('عرض كامل', 'Full view')}
         >
@@ -365,7 +365,7 @@ export default function BaseMapView({
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className="absolute end-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-charcoal/70 shadow ring-1 ring-black/5 transition hover:bg-white hover:text-charcoal"
+              className="absolute inset-e-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-charcoal/70 shadow-sm ring-1 ring-black/5 transition hover:bg-white hover:text-charcoal"
               aria-label={L('إغلاق', 'Close')}
             >
               <X size={14} />
@@ -390,13 +390,13 @@ export default function BaseMapView({
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             {area.hasInclude && (
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm border" style={{ background: '#B8734F22', borderColor: '#B8734F' }} />
+                <span className="inline-block h-2.5 w-2.5 rounded-xs border" style={{ background: '#B8734F22', borderColor: '#B8734F' }} />
                 {L('منطقة العميل', "Client's area")}
               </span>
             )}
             {area.hasExclude && (
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm border" style={{ background: '#B91C1C1A', borderColor: '#B91C1C' }} />
+                <span className="inline-block h-2.5 w-2.5 rounded-xs border" style={{ background: '#B91C1C1A', borderColor: '#B91C1C' }} />
                 {L('منطقة مستثناة', 'Excluded area')}
               </span>
             )}

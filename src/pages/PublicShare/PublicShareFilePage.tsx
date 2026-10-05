@@ -174,7 +174,7 @@ function BrandHeader() {
             </div>
           </div>
         </div>
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/50 backdrop-blur-sm border border-sand/40 text-xs font-bold text-chocolate/70">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/50 backdrop-blur-xs border border-sand/40 text-xs font-bold text-chocolate/70">
           <Sparkles size={12} className="text-copper" />
           {t('files.share.viewing')}
         </div>
@@ -188,7 +188,7 @@ function BrandFooter() {
   return (
     <footer className="px-6 lg:px-10 pb-6 pt-4">
       <div className="max-w-6xl mx-auto flex items-center justify-center">
-        <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-white/40 backdrop-blur-sm border border-sand/30 text-xs text-chocolate/60">
+        <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-white/40 backdrop-blur-xs border border-sand/30 text-xs text-chocolate/60">
           <img src="/assets/alkhoyool-mark.png" alt="" className="w-5 h-5 object-contain opacity-80" />
           <span className="font-bold tracking-wide" style={{ fontFamily: '"Amiri", serif' }}>
             {isAr ? 'مدعوم من الخيول العربية' : 'Powered by Alkhoyool Alarabia'}
@@ -206,13 +206,13 @@ function WatermarkSignature() {
         src="/assets/alkhoyool-mark.png"
         alt=""
         aria-hidden="true"
-        className="absolute -bottom-12 -end-12 w-80 h-80 object-contain opacity-[0.04] pointer-events-none select-none"
+        className="absolute -bottom-12 -inset-e-12 w-80 h-80 object-contain opacity-[0.04] pointer-events-none select-none"
       />
       <img
         src="/assets/alkhoyool-mark.png"
         alt=""
         aria-hidden="true"
-        className="absolute -top-20 -start-20 w-72 h-72 object-contain opacity-[0.03] pointer-events-none select-none"
+        className="absolute -top-20 -inset-s-20 w-72 h-72 object-contain opacity-[0.03] pointer-events-none select-none"
       />
     </>
   );
@@ -253,7 +253,7 @@ function PasswordGate({ password, error, submitting, onChange, onSubmit }: PWPro
   const { t } = useTranslation();
   return (
     <div className="bg-white rounded-3xl shadow-2xl shadow-chocolate/10 p-10 max-w-md w-full mx-auto text-center border border-sand/30">
-      <div className="w-20 h-20 rounded-3xl mx-auto mb-5 flex items-center justify-center bg-gradient-to-br from-copper/15 to-terracotta/10 ring-1 ring-copper/20">
+      <div className="w-20 h-20 rounded-3xl mx-auto mb-5 flex items-center justify-center bg-linear-to-br from-copper/15 to-terracotta/10 ring-1 ring-copper/20">
         <Lock size={36} className="text-copper" />
       </div>
       <h1 className="text-xl font-bold text-chocolate mb-2" style={{ fontFamily: '"Amiri", serif' }}>
@@ -269,7 +269,7 @@ function PasswordGate({ password, error, submitting, onChange, onSubmit }: PWPro
           if (e.key === 'Enter' && password.length > 0) onSubmit();
         }}
         placeholder="•••••••••"
-        className="w-full text-center tracking-[0.4em] px-4 py-3 rounded-2xl border-2 border-sand/40 bg-cream/40 focus:outline-none focus:ring-4 focus:ring-copper/20 focus:border-copper/50 text-charcoal text-lg mb-4"
+        className="w-full text-center tracking-[0.4em] px-4 py-3 rounded-2xl border-2 border-sand/40 bg-cream/40 focus:outline-hidden focus:ring-4 focus:ring-copper/20 focus:border-copper/50 text-charcoal text-lg mb-4"
       />
       {error && <div className="text-sm text-red-600 mb-3">{error}</div>}
       <button
@@ -300,7 +300,7 @@ function ReadyState({ data, onDownload, isAr }: ReadyProps) {
       {/* File header card */}
       <div className="bg-white rounded-3xl shadow-2xl shadow-chocolate/10 border border-sand/30 overflow-hidden">
         {/* Metadata strip */}
-        <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-sand/30 bg-gradient-to-r from-cream/40 to-transparent">
+        <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-sand/30 bg-linear-to-r from-cream/40 to-transparent">
           <div className="flex items-center gap-4 min-w-0">
             <div className="w-12 h-12 rounded-2xl bg-copper/10 flex items-center justify-center shrink-0">
               <Icon size={24} className="text-copper" />
@@ -338,7 +338,7 @@ function ReadyState({ data, onDownload, isAr }: ReadyProps) {
 
       {/* Trust badge below the card */}
       <div className="mt-5 flex items-center justify-center">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/50 backdrop-blur-sm border border-sand/30 text-xs text-chocolate/60">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/50 backdrop-blur-xs border border-sand/30 text-xs text-chocolate/60">
           <Eye size={12} className="text-copper" />
           <span className="font-bold">
             {isAr ? 'مشاركة آمنة' : 'Secure share'}
@@ -386,7 +386,7 @@ function SharePreviewBody({ data }: { data: SharedFileResponse }) {
     const Icon = kindIcon.audio;
     return (
       <div className="flex flex-col items-center justify-center p-10 gap-5">
-        <div className="w-28 h-28 rounded-3xl bg-gradient-to-br from-purple-500/15 to-copper/10 ring-1 ring-purple-500/20 flex items-center justify-center">
+        <div className="w-28 h-28 rounded-3xl bg-linear-to-br from-purple-500/15 to-copper/10 ring-1 ring-purple-500/20 flex items-center justify-center">
           <Icon size={56} className="text-purple-600" />
         </div>
         <audio src={data.url} controls autoPlay className="w-full max-w-md" />
@@ -404,7 +404,7 @@ function SharePreviewBody({ data }: { data: SharedFileResponse }) {
   const Icon = kindIcon[kind];
   return (
     <div className="flex flex-col items-center justify-center p-12 text-center gap-4">
-      <div className="w-28 h-28 rounded-3xl bg-gradient-to-br from-copper/15 to-terracotta/10 ring-1 ring-copper/20 flex items-center justify-center">
+      <div className="w-28 h-28 rounded-3xl bg-linear-to-br from-copper/15 to-terracotta/10 ring-1 ring-copper/20 flex items-center justify-center">
         <Icon size={56} className="text-copper" />
       </div>
       <p className="text-charcoal/70 text-sm max-w-sm">

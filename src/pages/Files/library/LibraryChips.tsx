@@ -137,7 +137,7 @@ export default function LibraryChips({ filters, onFilters, types, q, onClearQuer
           className="inline-flex items-center gap-1.5 ps-2.5 pe-1 py-1 rounded-lg bg-white border border-sand/40 text-xs"
         >
           <span className="text-charcoal/45">{c.label}</span>
-          <span className="font-bold text-charcoal max-w-[14rem] truncate" dir="auto">{c.value}</span>
+          <span className="font-bold text-charcoal max-w-56 truncate" dir="auto">{c.value}</span>
           <button
             type="button"
             onClick={c.onRemove}

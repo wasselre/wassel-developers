@@ -1,8 +1,62 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-amiri: Alkhoyool Arabic, serif;
+
+  --color-copper-50: #fdfaf5;
+  --color-copper-100: #e3ccb8;
+  --color-copper-200: #e3ccb8;
+  --color-copper-300: #c2a285;
+  --color-copper-400: #4c3c70;
+  --color-copper-500: #3a2d57;
+  --color-copper-600: #4c3c70;
+  --color-copper: #4c3c70;
+
+  --color-charcoal-700: #3a3d42;
+  --color-charcoal-800: #2d2f33;
+  --color-charcoal-900: #1f2124;
+  --color-charcoal: #4a4e54;
+
+  --color-cream-50: #fbf8f3;
+  --color-cream-100: #fdfaf5;
+  --color-cream-200: #ede1cf;
+  --color-cream: #fdfaf5;
+  --color-cream-light: #fdfaf5;
+
+  --color-sand: #e3ccb8;
+  --color-sand-light: #e5d5bd;
+  --color-sand-dark: #c0a67e;
+
+  --color-terracotta: #3a2d57;
+  --color-terracotta-light: #a66b53;
+
+  --color-chocolate: #4c3c70;
+  --color-chocolate-light: #9680cd;
+
+  --color-gold: #c2a285;
+  --color-gold-light: #d4b680;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
 @font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/alkhoyool-arabic.otf') format('opentype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/alkhoyool-arabic-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
 
 :root {
   --copper: #4C3C70;

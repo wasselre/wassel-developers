@@ -58,7 +58,7 @@ export default function CampaignsPanel({ orgId }: { orgId: string }) {
                   <div className="text-[11px] text-charcoal/50 mt-0.5">{c.key_message?.slice(0, 90)}</div>
                 </div>
                 <div className="flex items-center gap-3 text-[11px] text-charcoal/60 shrink-0">
-                  <span className="flex gap-1">{c.platforms.map((p) => <span key={p} className="px-1.5 py-0.5 rounded bg-sand/30">{p}</span>)}</span>
+                  <span className="flex gap-1">{c.platforms.map((p) => <span key={p} className="px-1.5 py-0.5 rounded-sm bg-sand/30">{p}</span>)}</span>
                   <span>{c.organic_count}🅾 · {c.paid_count}💰</span>
                   {c.reused_creatives > 0 && <span className="text-copper flex items-center gap-0.5"><Link2 size={11} />{c.reused_creatives}</span>}
                   <span className={`px-1.5 py-0.5 rounded-full ${c.confidence >= 0.8 ? 'bg-green-100 text-green-800' : c.confidence >= 0.6 ? 'bg-amber-100 text-amber-800' : 'bg-charcoal/10 text-charcoal/50'}`}>{Math.round(c.confidence * 100)}%</span>
@@ -92,7 +92,7 @@ function CampaignModal({ campaign, onClose, onChange, L, isAr, addToast }: { cam
         <div className="sticky top-0 bg-cream border-b border-sand/50 px-4 py-3 flex items-center justify-between">
           <div className="text-sm font-semibold text-charcoal flex items-center gap-2"><Layers size={15} /> {campaign.manual_label ?? campaign.label}</div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => { const v = prompt(L('اسم الحملة', 'Campaign name'), campaign.manual_label ?? campaign.label ?? ''); if (v) void correct('rename', { campaign_id: campaign.id, label: v }); }} className="text-xs px-2 py-1 rounded bg-white/60 hover:bg-white">{L('إعادة تسمية', 'Rename')}</button>
+            <button type="button" onClick={() => { const v = prompt(L('اسم الحملة', 'Campaign name'), campaign.manual_label ?? campaign.label ?? ''); if (v) void correct('rename', { campaign_id: campaign.id, label: v }); }} className="text-xs px-2 py-1 rounded-sm bg-white/60 hover:bg-white">{L('إعادة تسمية', 'Rename')}</button>
             <button type="button" onClick={onClose} className="text-charcoal/50 hover:text-charcoal"><X size={18} /></button>
           </div>
         </div>
@@ -120,11 +120,11 @@ function CampaignModal({ campaign, onClose, onChange, L, isAr, addToast }: { cam
                       {m.member_type === 'ad' ? '💰' : cp?.post_type && ['video', 'reel', 'short'].includes(cp.post_type) ? <Film size={11} /> : <ImageIcon size={11} />}
                       {m.mkt_content_posts?.platform ?? 'meta'} · {m.status}
                     </div>
-                    {thumb && <img src={thumb} alt="" className="w-full aspect-video object-cover rounded mb-1" loading="lazy" />}
+                    {thumb && <img src={thumb} alt="" className="w-full aspect-video object-cover rounded-sm mb-1" loading="lazy" />}
                     <div className="text-[10px] text-charcoal/60 line-clamp-2">{cp?.caption?.slice(0, 70) ?? ad?.headline?.slice(0, 70)}</div>
                     <div className="flex gap-1 mt-1">
-                      <button type="button" title={L('تأكيد', 'confirm')} onClick={() => correct('status', { member_id: m.id, status: 'confirmed' })} className="text-green-600 hover:bg-green-50 rounded p-0.5"><CheckCircle2 size={13} /></button>
-                      <button type="button" title={L('رفض', 'reject')} onClick={() => correct('status', { member_id: m.id, status: 'rejected' })} className="text-red-500 hover:bg-red-50 rounded p-0.5"><XCircle size={13} /></button>
+                      <button type="button" title={L('تأكيد', 'confirm')} onClick={() => correct('status', { member_id: m.id, status: 'confirmed' })} className="text-green-600 hover:bg-green-50 rounded-sm p-0.5"><CheckCircle2 size={13} /></button>
+                      <button type="button" title={L('رفض', 'reject')} onClick={() => correct('status', { member_id: m.id, status: 'rejected' })} className="text-red-500 hover:bg-red-50 rounded-sm p-0.5"><XCircle size={13} /></button>
                     </div>
                   </div>
                 );
@@ -137,7 +137,7 @@ function CampaignModal({ campaign, onClose, onChange, L, isAr, addToast }: { cam
               <div className="text-[11px] text-charcoal/40 mb-1">{L('الخط الزمني', 'Timeline')}</div>
               <div className="space-y-1">
                 {events.map((e, i) => (
-                  <div key={i} className="text-[11px] text-charcoal/60 flex items-center gap-2"><span className="px-1.5 py-0.5 rounded bg-sand/30">{e.kind}</span> <span className="text-charcoal/40">{new Date(e.at).toLocaleDateString(isAr ? 'ar' : 'en')}</span></div>
+                  <div key={i} className="text-[11px] text-charcoal/60 flex items-center gap-2"><span className="px-1.5 py-0.5 rounded-sm bg-sand/30">{e.kind}</span> <span className="text-charcoal/40">{new Date(e.at).toLocaleDateString(isAr ? 'ar' : 'en')}</span></div>
                 ))}
               </div>
             </div>

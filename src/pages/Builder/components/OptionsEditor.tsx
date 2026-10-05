@@ -101,7 +101,7 @@ function GroupPickerButton({
         <Folder size={12} />
       </button>
       {open && (
-        <div className="absolute z-30 mt-1 end-0 min-w-[140px] max-w-[200px] bg-white rounded-lg border border-sand shadow-lg py-1 animate-[fadeIn_0.1s_ease]">
+        <div className="absolute z-30 mt-1 inset-e-0 min-w-[140px] max-w-[200px] bg-white rounded-lg border border-sand shadow-lg py-1 animate-[fadeIn_0.1s_ease]">
           <button
             type="button"
             onClick={() => { onChange(undefined); setOpen(false); }}
@@ -323,7 +323,7 @@ function OptionRow({
         {translation.status === 'pending' && (
           <Loader2
             size={11}
-            className="animate-spin text-copper/60 absolute top-1/2 -translate-y-1/2 end-2 pointer-events-none"
+            className="animate-spin text-copper/60 absolute top-1/2 -translate-y-1/2 inset-e-2 pointer-events-none"
           />
         )}
       </div>
@@ -340,7 +340,7 @@ function OptionRow({
       />
       <button
         onClick={onDelete}
-        className="p-1 rounded hover:bg-red-50 text-charcoal/25 hover:text-red-500 shrink-0"
+        className="p-1 rounded-sm hover:bg-red-50 text-charcoal/25 hover:text-red-500 shrink-0"
         title={isAr ? 'حذف' : 'Delete'}
       >
         <Trash2 size={13} />
@@ -385,7 +385,7 @@ function ColorPickerButton({
         title={isAr ? 'اللون' : 'Color'}
       />
       {open && (
-        <div className="absolute z-30 mt-1 end-0 bg-white rounded-lg border border-sand shadow-lg p-2 grid grid-cols-4 gap-1.5 animate-[fadeIn_0.1s_ease]">
+        <div className="absolute z-30 mt-1 inset-e-0 bg-white rounded-lg border border-sand shadow-lg p-2 grid grid-cols-4 gap-1.5 animate-[fadeIn_0.1s_ease]">
           {OPTION_COLORS.map((c) => (
             <button
               key={c}
@@ -472,13 +472,13 @@ function GroupHeader({
       )}
       <button
         onClick={() => setEditing(true)}
-        className="p-1 rounded text-charcoal/20 hover:text-copper hover:bg-copper/5"
+        className="p-1 rounded-sm text-charcoal/20 hover:text-copper hover:bg-copper/5"
       >
         <Pencil size={12} />
       </button>
       <button
         onClick={onDelete}
-        className="p-1 rounded text-charcoal/20 hover:text-red-500 hover:bg-red-50"
+        className="p-1 rounded-sm text-charcoal/20 hover:text-red-500 hover:bg-red-50"
       >
         <Trash2 size={12} />
       </button>
@@ -701,7 +701,7 @@ export default function OptionsEditor({
           {previewLabels.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
               {previewLabels.map((l, i) => (
-                <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-sand/20 text-charcoal/55 truncate max-w-[110px]">
+                <span key={i} className="text-[10px] px-1.5 py-0.5 rounded-sm bg-sand/20 text-charcoal/55 truncate max-w-[110px]">
                   {l}
                 </span>
               ))}

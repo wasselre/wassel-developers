@@ -118,7 +118,7 @@ export default function FieldConstraintControl({
                         patch({ tolerance_pct: Math.min(Math.max(v, 0), MAX_TOLERANCE_PCT * 100) / 100 });
                       }
                     }}
-                    className="w-14 rounded border border-sand/60 px-1 py-0.5 text-[11px]"
+                    className="w-14 rounded-sm border border-sand/60 px-1 py-0.5 text-[11px]"
                   />
                   %
                 </label>

@@ -427,7 +427,7 @@ export default function ListingMessageModal({
                   type="button"
                   onClick={() => removeTemplateVideo(i)}
                   title={tr('إزالة الفيديو', 'Remove video')}
-                  className="absolute top-1 end-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
                 >
                   <Trash2 size={13} />
                 </button>
@@ -449,7 +449,7 @@ export default function ListingMessageModal({
                     type="button"
                     onClick={() => removeTemplateImage(i)}
                     title={tr('إزالة الصورة', 'Remove image')}
-                    className="absolute top-1 end-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -686,7 +686,7 @@ function ErrorBox({ message, onRetry, isAr }: { message: string; onRetry: () => 
   return (
     <div className="flex items-start gap-2 bg-red-50 text-red-700 rounded-xl px-3 py-2.5 text-sm mb-3">
       <AlertCircle size={16} className="shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0 break-words">{message}</div>
+      <div className="flex-1 min-w-0 wrap-break-word">{message}</div>
       <button onClick={onRetry} className="shrink-0 inline-flex items-center gap-1 text-xs font-bold hover:underline">
         <RefreshCw size={13} />
         {isAr ? 'إعادة' : 'Retry'}
@@ -729,7 +729,7 @@ function CleaningTile({
         <button
           onClick={onRedo}
           title={isAr ? 'إعادة تنظيف' : 'Redo'}
-          className="absolute top-1 end-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-copper shadow opacity-0 group-hover:opacity-100 transition-opacity"
+          className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-copper shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
         >
           <RefreshCw size={13} />
         </button>

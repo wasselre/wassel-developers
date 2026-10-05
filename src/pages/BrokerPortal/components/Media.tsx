@@ -108,7 +108,7 @@ export function Lightbox({
 
   if (!item) return null;
   return (
-    <div className="fixed inset-0 z-[80] bg-black/90 flex flex-col" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-80 bg-black/90 flex flex-col" role="dialog" aria-modal="true">
       <div className="flex items-center justify-between gap-3 px-4 py-3 text-white/90">
         <div className="text-sm truncate min-w-0">
           <span className="opacity-60 me-2">{index + 1} / {items.length}</span>
@@ -159,7 +159,7 @@ export function Lightbox({
               type="button"
               aria-label={t('prev')}
               onClick={(e) => { e.stopPropagation(); go(-1); }}
-              className="absolute start-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/25 text-white"
+              className="absolute inset-s-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/25 text-white"
             >
               {isAr ? <ChevronRight size={22} /> : <ChevronLeft size={22} />}
             </button>
@@ -167,7 +167,7 @@ export function Lightbox({
               type="button"
               aria-label={t('next')}
               onClick={(e) => { e.stopPropagation(); go(1); }}
-              className="absolute end-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/25 text-white"
+              className="absolute inset-e-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/25 text-white"
             >
               {isAr ? <ChevronLeft size={22} /> : <ChevronRight size={22} />}
             </button>
@@ -224,7 +224,7 @@ function TileActions({ f, isAr }: { f: PortalFile; isAr: boolean }) {
   const t = makeT(isAr);
   const btn = 'w-8 h-8 rounded-lg bg-black/60 hover:bg-black/80 text-white flex items-center justify-center';
   return (
-    <div className="absolute bottom-2 end-2 flex gap-1.5 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition">
+    <div className="absolute bottom-2 inset-e-2 flex gap-1.5 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition">
       {f.kind === 'image' && (
         <button type="button" aria-label={t('copyImage')} title={t('copyImage')} className={btn}
           onClick={() => void copyImageToClipboard(f.url, f.download, isAr)}>
@@ -251,7 +251,7 @@ export function MediaGrid({ files, isAr, square = true }: { files: PortalFile[];
         {files.map((f, i) => (
           <div
             key={f.id}
-            className={`group relative overflow-hidden rounded-xl bg-cream-200 border border-sand/40 ${square ? 'aspect-square' : 'aspect-[4/3]'}`}
+            className={`group relative overflow-hidden rounded-xl bg-cream-200 border border-sand/40 ${square ? 'aspect-square' : 'aspect-4/3'}`}
           >
             <button type="button" onClick={() => setOpen(i)} className="absolute inset-0 w-full h-full" aria-label={f.name || t('open')}>
             {f.kind === 'video' ? (
@@ -263,11 +263,11 @@ export function MediaGrid({ files, isAr, square = true }: { files: PortalFile[];
                   </span>
                 </span>
                 {fmtDuration(f.duration_seconds) && (
-                  <span className="absolute top-2 end-2 text-[11px] px-1.5 py-0.5 rounded bg-black/60 text-white">
+                  <span className="absolute top-2 inset-e-2 text-[11px] px-1.5 py-0.5 rounded-sm bg-black/60 text-white">
                     {fmtDuration(f.duration_seconds)}
                   </span>
                 )}
-                <AudioBadge audio={f.audio ?? null} isAr={isAr} className="absolute top-2 start-2" />
+                <AudioBadge audio={f.audio ?? null} isAr={isAr} className="absolute top-2 inset-s-2" />
               </>
             ) : (
               <img
@@ -391,7 +391,7 @@ export function AudioBadge({ audio, isAr, className = '' }: { audio: VideoAudio;
   const label = audio === 'speech' ? t('audioSpeech') : audio === 'music' ? t('audioMusic') : t('audioSilent');
   const icon = audio === 'speech' ? '🎙️' : audio === 'music' ? '🎵' : '🔇';
   return (
-    <span className={`${className} inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-bold ${style}`}>
+    <span className={`${className} inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-sm font-bold ${style}`}>
       <span aria-hidden>{icon}</span> {label}
     </span>
   );
@@ -480,7 +480,7 @@ export function DocumentsSection({
         </div>
       )}
       {viewing && (
-        <div className="fixed inset-0 z-[80] bg-black/70 flex flex-col p-2 sm:p-6" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-80 bg-black/70 flex flex-col p-2 sm:p-6" role="dialog" aria-modal="true">
           <div className="flex items-center justify-between gap-2 bg-white rounded-t-2xl px-4 py-3">
             <div className="text-sm font-bold text-chocolate truncate">{viewing.name}</div>
             <div className="flex items-center gap-2 shrink-0">

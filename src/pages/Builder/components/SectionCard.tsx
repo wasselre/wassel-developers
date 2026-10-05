@@ -526,7 +526,7 @@ function FieldGroupRow({
           type="checkbox"
           checked={!!group.default_collapsed}
           onChange={(e) => onToggleDefaultCollapsed(e.target.checked)}
-          className="w-3.5 h-3.5 rounded text-copper focus:ring-copper/20"
+          className="w-3.5 h-3.5 rounded-sm text-copper focus:ring-copper/20"
         />
         {isAr ? 'مطوية افتراضياً' : 'Collapsed by default'}
       </label>

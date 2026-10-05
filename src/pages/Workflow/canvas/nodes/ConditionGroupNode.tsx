@@ -155,7 +155,7 @@ export default function ConditionGroupNode({ data, selected, id }: ConditionGrou
             <div key={cond.id}>
               {idx > 0 && (
                 <div className="flex items-center gap-2 my-1.5 ms-1">
-                  <span className={`text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded ${connectorChipClasses}`}>
+                  <span className={`text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded-sm ${connectorChipClasses}`}>
                     {connectorLabel}
                   </span>
                   <div className="flex-1 h-px bg-sky-100" />

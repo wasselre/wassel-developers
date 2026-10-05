@@ -120,7 +120,7 @@ export default function AuditLogPage() {
 
   return (
     <div className="space-y-4">
-      <BackToSettings className="!mb-0" />
+      <BackToSettings className="mb-0!" />
       <div className="flex items-center gap-3">
         <ScrollText size={22} className="text-copper" />
         <h1 className="text-xl font-bold text-chocolate">
@@ -262,7 +262,7 @@ function AuditRow({
         className="w-full text-start px-4 py-3 hover:bg-cream/50 flex items-center gap-3"
       >
         {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <span className={`text-[10px] font-bold uppercase border rounded px-1.5 py-0.5 ${actionColor}`}>
+        <span className={`text-[10px] font-bold uppercase border rounded-sm px-1.5 py-0.5 ${actionColor}`}>
           {actionLabel}
         </span>
         <span className="text-[11px] text-charcoal/50 font-bold">{entityLabel}</span>
@@ -288,7 +288,7 @@ function DiffBlock({ label, value }: { label: string; value: unknown }) {
       <div className="text-[10px] font-bold uppercase tracking-wider text-charcoal/50 mb-1">
         {label}
       </div>
-      <pre className="text-[11px] bg-sand/5 border border-sand/20 rounded p-2 overflow-x-auto whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
+      <pre className="text-[11px] bg-sand/5 border border-sand/20 rounded-sm p-2 overflow-x-auto whitespace-pre-wrap break-all max-h-48 overflow-y-auto">
         {value === null || value === undefined ? '—' : JSON.stringify(value, null, 2)}
       </pre>
     </div>

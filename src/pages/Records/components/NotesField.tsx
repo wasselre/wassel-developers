@@ -103,7 +103,7 @@ export default function NotesField({ value, onChange }: NotesFieldProps) {
           {sorted.map((entry) => (
             <li
               key={entry.id}
-              className="p-3 rounded-xl bg-white border border-sand/20 shadow-sm"
+              className="p-3 rounded-xl bg-white border border-sand/20 shadow-xs"
             >
               <div className="flex items-center gap-3 text-[11px] text-charcoal/50 mb-1.5">
                 <span className="inline-flex items-center gap-1 font-semibold">
@@ -115,7 +115,7 @@ export default function NotesField({ value, onChange }: NotesFieldProps) {
                   {formatTs(entry.created_at)}
                 </span>
               </div>
-              <p className="text-sm text-charcoal whitespace-pre-wrap break-words">
+              <p className="text-sm text-charcoal whitespace-pre-wrap wrap-break-word">
                 {entry.text}
               </p>
             </li>

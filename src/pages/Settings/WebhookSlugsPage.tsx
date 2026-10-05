@@ -75,7 +75,7 @@ export default function WebhookSlugsPage() {
 
   return (
     <div className={embedded ? 'max-w-5xl space-y-5' : 'p-6 md:p-8 max-w-5xl mx-auto space-y-5'}>
-      <BackToSettings className="!mb-0" />
+      <BackToSettings className="mb-0!" />
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           {!embedded && (
@@ -161,13 +161,13 @@ function SlugRow({
           <div className="flex items-center gap-2 mb-0.5">
             <h3 className="font-bold text-charcoal truncate">{slug.name}</h3>
             {!slug.is_active && (
-              <span className="text-[10px] font-bold tracking-widest uppercase bg-sand/30 text-charcoal/60 px-2 py-0.5 rounded">
+              <span className="text-[10px] font-bold tracking-widest uppercase bg-sand/30 text-charcoal/60 px-2 py-0.5 rounded-sm">
                 {isAr ? 'معطّل' : 'Disabled'}
               </span>
             )}
             {slug.secret && (
               <span
-                className="text-[10px] font-bold tracking-widest uppercase bg-emerald-500/10 text-emerald-700 px-2 py-0.5 rounded"
+                className="text-[10px] font-bold tracking-widest uppercase bg-emerald-500/10 text-emerald-700 px-2 py-0.5 rounded-sm"
                 title={isAr ? 'يستخدم توقيع HMAC' : 'HMAC signature required'}
               >
                 {isAr ? 'موقّع' : 'Signed'}
@@ -179,7 +179,7 @@ function SlugRow({
           )}
           <div className="flex items-center gap-2">
             <code
-              className="text-[11px] font-mono text-copper bg-copper/5 border border-copper/20 rounded px-2 py-1 truncate flex-1"
+              className="text-[11px] font-mono text-copper bg-copper/5 border border-copper/20 rounded-sm px-2 py-1 truncate flex-1"
               dir="ltr"
               title={url}
             >
@@ -261,7 +261,7 @@ function SlugEditor({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
         <div className="sticky top-0 bg-white border-b border-sand/30 px-6 py-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-charcoal">
@@ -410,7 +410,7 @@ function SlugEditor({
                     <button
                       type="button"
                       onClick={() => removeField(i)}
-                      className="p-1 rounded text-charcoal/30 hover:text-red-500 hover:bg-red-50"
+                      className="p-1 rounded-sm text-charcoal/30 hover:text-red-500 hover:bg-red-50"
                       aria-label="remove"
                     >
                       <Trash2 size={13} />

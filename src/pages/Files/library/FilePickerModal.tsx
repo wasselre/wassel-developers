@@ -226,7 +226,7 @@ export default function FilePickerModal({
     );
   }
 
-  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30';
+  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30';
 
   return (
     <Modal open={open} onClose={uploading ? () => {} : onClose} maxWidth="max-w-4xl">
@@ -246,7 +246,7 @@ export default function FilePickerModal({
                onChange={(e) => { void onUpload(e.target.files); e.currentTarget.value = ''; }} />
         <div className="flex gap-2">
           <div className="relative flex-1">
-            <Search size={15} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none" aria-hidden />
+            <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" aria-hidden />
             <input className={`${field} ps-9`} dir="auto" autoFocus value={q}
                    placeholder={t('files.picker.search')} onChange={(e) => setQ(e.target.value)} />
           </div>
@@ -261,7 +261,7 @@ export default function FilePickerModal({
           <div className="p-3 rounded-lg bg-red-500/5 border border-red-500/25 text-xs text-red-700" role="alert">{error}</div>
         )}
 
-        <div className="min-h-[16rem] max-h-[60vh] overflow-auto">
+        <div className="min-h-64 max-h-[60vh] overflow-auto">
           {loading && rows.length === 0 ? (
             <div className="py-16 flex justify-center"><Loader2 size={26} className="animate-spin text-copper" aria-hidden /></div>
           ) : empty ? (

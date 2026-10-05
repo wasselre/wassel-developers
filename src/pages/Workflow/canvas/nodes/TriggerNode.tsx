@@ -27,12 +27,12 @@ export default function TriggerNode({ data, selected }: NodeProps & { data: Trig
 
   return (
     <div
-      className={`h-full w-full rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 shadow-lg shadow-amber-500/20 text-white transition-all cursor-pointer ${
+      className={`h-full w-full rounded-2xl bg-linear-to-br from-amber-400 via-amber-500 to-amber-600 shadow-lg shadow-amber-500/20 text-white transition-all cursor-pointer ${
         selected ? 'ring-4 ring-copper/60' : 'hover:shadow-xl hover:-translate-y-0.5'
       }`}
     >
       <div className="h-full w-full p-4 flex items-center gap-3">
-        <div className="w-12 h-12 rounded-xl bg-white/25 backdrop-blur flex items-center justify-center shrink-0">
+        <div className="w-12 h-12 rounded-xl bg-white/25 backdrop-blur-sm flex items-center justify-center shrink-0">
           <Zap size={24} className="text-white" fill="white" />
         </div>
         <div className="min-w-0 flex-1">

@@ -237,14 +237,14 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
           >
             {selectionEnabled && (
               <label
-                className="absolute top-2 end-2 z-10 bg-white/90 rounded p-1 shadow-sm cursor-pointer"
+                className="absolute top-2 inset-e-2 z-10 bg-white/90 rounded-sm p-1 shadow-xs cursor-pointer"
                 onClick={(e) => e.stopPropagation()}
               >
                 <input
                   type="checkbox"
                   checked={isSelected}
                   onChange={() => onToggleSelect!(record.id)}
-                  className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30 cursor-pointer block"
+                  className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer block"
                 />
               </label>
             )}

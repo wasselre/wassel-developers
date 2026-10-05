@@ -394,7 +394,7 @@ export default function DriveBrowserModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-charcoal/60 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-charcoal/60 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -415,7 +415,7 @@ export default function DriveBrowserModal({
               <button
                 type="button"
                 onClick={() => setFolderId(null)}
-                className={`px-1.5 py-0.5 rounded hover:bg-cream/60 transition-colors ${folderId === null ? 'font-bold text-charcoal' : ''}`}
+                className={`px-1.5 py-0.5 rounded-sm hover:bg-cream/60 transition-colors ${folderId === null ? 'font-bold text-charcoal' : ''}`}
               >
                 {t('fields.attachment.root')}
               </button>
@@ -425,7 +425,7 @@ export default function DriveBrowserModal({
                   <button
                     type="button"
                     onClick={() => setFolderId(b.id)}
-                    className={`px-1.5 py-0.5 rounded hover:bg-cream/60 transition-colors truncate max-w-[140px] ${i === breadcrumb.length - 1 ? 'font-bold text-charcoal' : ''}`}
+                    className={`px-1.5 py-0.5 rounded-sm hover:bg-cream/60 transition-colors truncate max-w-[140px] ${i === breadcrumb.length - 1 ? 'font-bold text-charcoal' : ''}`}
                   >
                     {b.name}
                   </button>
@@ -701,7 +701,7 @@ function PickerFolderTile({
       className={`relative group rounded-xl border bg-white overflow-hidden transition-all ${checked ? 'border-copper ring-2 ring-copper/20' : 'border-sand/40 hover:border-sand/70'}`}
     >
       {showSelector && !isRenaming && (
-        <label className="absolute top-1.5 start-1.5 z-10 p-1 bg-white/90 rounded-md cursor-pointer">
+        <label className="absolute top-1.5 inset-s-1.5 z-10 p-1 bg-white/90 rounded-md cursor-pointer">
           <input
             type="checkbox"
             checked={checked}
@@ -711,7 +711,7 @@ function PickerFolderTile({
         </label>
       )}
       {canManage && !isRenaming && (
-        <div className="absolute top-1 end-1 z-10">
+        <div className="absolute top-1 inset-e-1 z-10">
           <button
             ref={kebabRef}
             type="button"
@@ -772,7 +772,7 @@ function PickerFolderTile({
                 if (e.key === 'Escape') onCancelRename();
               }}
               dir="auto"
-              className="flex-1 min-w-0 text-xs px-1.5 py-1 border border-copper/40 rounded focus:outline-none focus:border-copper"
+              className="flex-1 min-w-0 text-xs px-1.5 py-1 border border-copper/40 rounded-sm focus:outline-hidden focus:border-copper"
             />
             <button
               type="button"
@@ -781,7 +781,7 @@ function PickerFolderTile({
                 e.stopPropagation();
                 onCommitRename();
               }}
-              className="p-1 rounded text-copper hover:bg-copper/10"
+              className="p-1 rounded-sm text-copper hover:bg-copper/10"
               aria-label={t('common.save')}
             >
               <Check size={12} />
@@ -793,7 +793,7 @@ function PickerFolderTile({
                 e.stopPropagation();
                 onCancelRename();
               }}
-              className="p-1 rounded text-charcoal/50 hover:bg-cream"
+              className="p-1 rounded-sm text-charcoal/50 hover:bg-cream"
               aria-label={t('common.cancel')}
             >
               <X size={12} />
@@ -870,7 +870,7 @@ function PickerFileTile({
       className={`relative group rounded-xl border bg-white overflow-hidden transition-all ${checked ? 'border-copper ring-2 ring-copper/20' : 'border-sand/40 hover:border-sand/70'} ${isDisabled ? 'opacity-50' : ''}`}
     >
       {showSelector && !isRenaming && (
-        <label className="absolute top-1.5 start-1.5 z-10 p-1 bg-white/90 rounded-md cursor-pointer">
+        <label className="absolute top-1.5 inset-s-1.5 z-10 p-1 bg-white/90 rounded-md cursor-pointer">
           <input
             type="checkbox"
             checked={checked}
@@ -880,7 +880,7 @@ function PickerFileTile({
         </label>
       )}
       {!isRenaming && (
-        <div className="absolute top-1 end-1 z-10">
+        <div className="absolute top-1 inset-e-1 z-10">
           <button
             ref={kebabRef}
             type="button"
@@ -975,7 +975,7 @@ function PickerFileTile({
                 if (e.key === 'Escape') onCancelRename();
               }}
               dir="auto"
-              className="flex-1 min-w-0 text-xs px-1.5 py-1 border border-copper/40 rounded focus:outline-none focus:border-copper"
+              className="flex-1 min-w-0 text-xs px-1.5 py-1 border border-copper/40 rounded-sm focus:outline-hidden focus:border-copper"
             />
             <button
               type="button"
@@ -984,7 +984,7 @@ function PickerFileTile({
                 e.stopPropagation();
                 onCommitRename();
               }}
-              className="p-1 rounded text-copper hover:bg-copper/10"
+              className="p-1 rounded-sm text-copper hover:bg-copper/10"
               aria-label={t('common.save')}
             >
               <Check size={12} />
@@ -996,7 +996,7 @@ function PickerFileTile({
                 e.stopPropagation();
                 onCancelRename();
               }}
-              className="p-1 rounded text-charcoal/50 hover:bg-cream"
+              className="p-1 rounded-sm text-charcoal/50 hover:bg-cream"
               aria-label={t('common.cancel')}
             >
               <X size={12} />

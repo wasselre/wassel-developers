@@ -245,12 +245,12 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           {(project || chatPdf) && (
             <div className="flex flex-wrap items-center gap-2">
               {project && (chatPdf ? (
-                <Button variant="primary" className="text-sm !py-1.5" onClick={() => setPdfOpen(true)}>
+                <Button variant="primary" className="text-sm py-1.5!" onClick={() => setPdfOpen(true)}>
                   <FileText size={14} className="inline -mt-0.5 me-1" />
                   {isAr ? 'إرسال رابط الوحدة للعميل' : 'Send unit link'}
                 </Button>
               ) : (
-                <Button variant="secondary" className="text-sm !py-1.5" disabled={downloading} onClick={() => void downloadUnit()}>
+                <Button variant="secondary" className="text-sm py-1.5!" disabled={downloading} onClick={() => void downloadUnit()}>
                   {downloading ? <Loader2 size={14} className="inline -mt-0.5 me-1 animate-spin" /> : <Download size={14} className="inline -mt-0.5 me-1" />}
                   {isAr ? 'تنزيل PDF الوحدة' : 'Download unit PDF'}
                 </Button>
@@ -283,7 +283,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
                 {isAr ? 'مستبعدة — أعِد تفعيلها من قائمة الخيارات' : 'Eliminated — reactivate from the options list'}
               </div>
             ) : (
-              <Button variant="secondary" className="text-sm !py-1.5" disabled={saveOptionState === 'saving'} onClick={onSaveToClient}>
+              <Button variant="secondary" className="text-sm py-1.5!" disabled={saveOptionState === 'saving'} onClick={onSaveToClient}>
                 {saveOptionState === 'saving'
                   ? <Loader2 size={14} className="inline -mt-0.5 me-1 animate-spin" />
                   : <ListPlus size={14} className="inline -mt-0.5 me-1" />}
@@ -391,7 +391,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
               <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المكونات' : 'Components'}</h3>
               <div className="flex flex-wrap gap-1">
                 {unit.components.map((c) => (
-                  <span key={c.value} className="text-[11px] px-1.5 py-0.5 rounded bg-cream text-charcoal/70 border border-sand/50">{lab(c)}</span>
+                  <span key={c.value} className="text-[11px] px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/70 border border-sand/50">{lab(c)}</span>
                 ))}
               </div>
             </section>

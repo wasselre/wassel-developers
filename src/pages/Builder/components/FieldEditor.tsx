@@ -908,7 +908,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
               checked={(type === 'mirror' || type === 'section_mirror' || type === 'whatsapp_history' || type === 'call_history') ? false : required}
               disabled={type === 'mirror' || type === 'section_mirror' || type === 'whatsapp_history' || type === 'call_history'}
               onChange={(e) => setRequired(e.target.checked)}
-              className="w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20 transition-colors"
+              className="w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20 transition-colors"
             />
             <span className="text-[13px] font-semibold text-charcoal/70 group-hover:text-charcoal transition-colors">
               {t('fields.required')}
@@ -920,7 +920,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                 type="checkbox"
                 checked={showInTable}
                 onChange={(e) => setShowInTable(e.target.checked)}
-                className="w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20 transition-colors"
+                className="w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20 transition-colors"
               />
               <span className="text-[13px] font-semibold text-charcoal/70 group-hover:text-charcoal transition-colors">
                 {t('fields.show_in_table')}
@@ -942,7 +942,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                   onClick={() => setWidth(w)}
                   className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     width === w
-                      ? 'bg-copper text-white shadow-sm'
+                      ? 'bg-copper text-white shadow-xs'
                       : 'text-charcoal/40 hover:text-charcoal/60'
                   }`}
                 >
@@ -1007,7 +1007,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                                 checked ? prev.filter((v) => v !== opt.value) : [...prev, opt.value],
                               )
                             }
-                            className="w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20"
+                            className="w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20"
                           />
                           <span className="text-[13px] text-charcoal/70">
                             {isAr ? opt.label_ar : opt.label_en}
@@ -1144,7 +1144,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                   type="checkbox"
                   checked={isMulti}
                   onChange={(e) => setIsMulti(e.target.checked)}
-                  className="w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20 transition-colors"
+                  className="w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20 transition-colors"
                 />
                 <span className="text-[13px] font-semibold text-charcoal/70 group-hover:text-charcoal transition-colors">
                   {isAr ? 'السماح بتحديد أكثر من قيمة' : 'Allow multiple values'}
@@ -1185,7 +1185,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                   type="checkbox"
                   checked={locationMulti}
                   onChange={(e) => setLocationMulti(e.target.checked)}
-                  className="w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20 transition-colors"
+                  className="w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20 transition-colors"
                 />
                 <span className="text-[13px] font-semibold text-charcoal/70 group-hover:text-charcoal transition-colors">
                   {isAr ? 'السماح بتحديد أكثر من قيمة لكل مستوى' : 'Allow multiple values per level'}
@@ -1302,7 +1302,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                   type="checkbox"
                   checked={isMulti}
                   onChange={(e) => setIsMulti(e.target.checked)}
-                  className="w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20 transition-colors"
+                  className="w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20 transition-colors"
                 />
                 <span className="text-[13px] font-semibold text-charcoal/70 group-hover:text-charcoal transition-colors">
                   {isAr ? 'السماح باختيار عدة وحدات' : 'Allow selecting multiple units'}
@@ -1458,7 +1458,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                         onClick={() => setSmFieldMode(m)}
                         className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
                           smFieldMode === m
-                            ? 'bg-copper text-white shadow-sm'
+                            ? 'bg-copper text-white shadow-xs'
                             : 'text-charcoal/40 hover:text-charcoal/60'
                         }`}
                       >
@@ -1498,7 +1498,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                         onClick={() => setSmEditMode(m)}
                         className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
                           smEditMode === m
-                            ? 'bg-copper text-white shadow-sm'
+                            ? 'bg-copper text-white shadow-xs'
                             : 'text-charcoal/40 hover:text-charcoal/60'
                         }`}
                       >
@@ -1537,7 +1537,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                         onClick={() => setSmSyncMode(m)}
                         className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
                           smSyncMode === m
-                            ? 'bg-copper text-white shadow-sm'
+                            ? 'bg-copper text-white shadow-xs'
                             : 'text-charcoal/40 hover:text-charcoal/60'
                         }`}
                       >
@@ -1581,7 +1581,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                     <label
                       key={mode}
                       className={`flex items-start gap-2.5 cursor-pointer py-2 px-3 rounded-lg transition-colors ${
-                        selected ? 'bg-copper/[0.05]' : 'hover:bg-sand/[0.06]'
+                        selected ? 'bg-copper/5' : 'hover:bg-sand/6'
                       }`}
                     >
                       <input
@@ -1619,7 +1619,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                           <label
                             key={p.id}
                             className={`flex items-center gap-2.5 cursor-pointer py-2 px-3 rounded-lg transition-colors ${
-                              checked ? 'bg-copper/[0.05]' : 'hover:bg-sand/[0.06]'
+                              checked ? 'bg-copper/5' : 'hover:bg-sand/6'
                             }`}
                           >
                             <input
@@ -1630,7 +1630,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                                   prev.includes(p.id) ? prev.filter((id) => id !== p.id) : [...prev, p.id],
                                 );
                               }}
-                              className="w-3.5 h-3.5 rounded border-sand/50 text-copper focus:ring-copper/20"
+                              className="w-3.5 h-3.5 rounded-sm border-sand/50 text-copper focus:ring-copper/20"
                             />
                             <span className={`text-[13px] font-semibold flex-1 ${checked ? 'text-charcoal' : 'text-charcoal/60'}`}>
                               {isAr ? p.label_ar : p.label_en}
@@ -1662,7 +1662,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                           <label
                             key={role.id}
                             className={`flex items-center gap-2.5 cursor-pointer py-2 px-3 rounded-lg transition-colors ${
-                              checked ? 'bg-copper/[0.05]' : 'hover:bg-sand/[0.06]'
+                              checked ? 'bg-copper/5' : 'hover:bg-sand/6'
                             }`}
                           >
                             <input
@@ -1673,7 +1673,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                                   prev.includes(role.id) ? prev.filter((id) => id !== role.id) : [...prev, role.id],
                                 );
                               }}
-                              className="w-3.5 h-3.5 rounded border-sand/50 text-copper focus:ring-copper/20"
+                              className="w-3.5 h-3.5 rounded-sm border-sand/50 text-copper focus:ring-copper/20"
                             />
                             <span className={`text-[13px] font-semibold flex-1 ${checked ? 'text-charcoal' : 'text-charcoal/60'}`}>
                               {isAr ? role.label_ar : role.label_en}
@@ -1838,7 +1838,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
         {type === 'section_selector' && (
           <>
             <div className="border-t border-sand/10" />
-            <div className="flex items-start gap-2.5 p-3 bg-copper/[0.04] rounded-xl text-charcoal/50 text-[12px] leading-relaxed">
+            <div className="flex items-start gap-2.5 p-3 bg-copper/4 rounded-xl text-charcoal/50 text-[12px] leading-relaxed">
               <Info size={14} className="shrink-0 mt-0.5 text-copper/50" />
               <span>{t('fields.section_selector_info')}</span>
             </div>
@@ -1924,7 +1924,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                   </select>
                   <p className="text-[11px] text-charcoal/30 mt-1.5">{t('fields.auto_id.scope_hint')}</p>
                 </div>
-                <div className="flex items-center gap-2 px-3 py-2 bg-copper/[0.04] rounded-lg">
+                <div className="flex items-center gap-2 px-3 py-2 bg-copper/4 rounded-lg">
                   <span className="text-[11px] font-bold text-charcoal/50">
                     {t('fields.auto_id.preview')}:
                   </span>
@@ -2077,7 +2077,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                         type="button"
                         onClick={() => insertAtCaret(b.snippet)}
                         title={b.title}
-                        className="px-2.5 py-1 rounded-md bg-sand/15 hover:bg-copper/10 text-xs text-charcoal/70 hover:text-copper font-mono font-bold transition-colors min-w-[2rem]"
+                        className="px-2.5 py-1 rounded-md bg-sand/15 hover:bg-copper/10 text-xs text-charcoal/70 hover:text-copper font-mono font-bold transition-colors min-w-8"
                       >
                         {b.label}
                       </button>
@@ -2124,7 +2124,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                   const sampleData: Record<string, unknown> = {};
                   const preview = evaluateFormula(formulaExpression, sampleData);
                   return (
-                    <div className="flex items-center gap-2 px-3 py-2 bg-copper/[0.04] rounded-lg text-[11px]">
+                    <div className="flex items-center gap-2 px-3 py-2 bg-copper/4 rounded-lg text-[11px]">
                       <span className="font-bold text-charcoal/50">{t('fields.formula.preview_label')}:</span>
                       <span className="font-mono text-copper truncate" dir="ltr">
                         {preview === null ? '—' : String(preview)}
@@ -2177,7 +2177,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
                             type="checkbox"
                             checked={formulaThousandsSeparator}
                             onChange={(e) => setFormulaThousandsSeparator(e.target.checked)}
-                            className="rounded border-sand/40 text-copper focus:ring-copper/30"
+                            className="rounded-sm border-sand/40 text-copper focus:ring-copper/30"
                           />
                           <span className="text-xs text-charcoal/70">
                             {t('fields.formula.output_thousands')}
@@ -2451,7 +2451,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
               key={mode}
               className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
                 restartMode === mode
-                  ? 'border-copper bg-copper/[0.05]'
+                  ? 'border-copper bg-copper/5'
                   : 'border-sand/40 hover:border-sand/70 bg-white'
               }`}
             >
@@ -2515,7 +2515,7 @@ export function FieldEditorEmpty() {
 
       {/* Centered empty state */}
       <div className="flex-1 flex flex-col items-center justify-center px-8">
-        <div className="w-14 h-14 rounded-2xl bg-copper/[0.06] flex items-center justify-center mb-4">
+        <div className="w-14 h-14 rounded-2xl bg-copper/6 flex items-center justify-center mb-4">
           <Layers size={24} className="text-copper/30" />
         </div>
         <p className="text-[13px] font-bold text-charcoal/35 text-center leading-relaxed">
@@ -2766,7 +2766,7 @@ function ColumnRow({
             {columnTranslation.status === 'pending' && !enTouchedRef.current && (
               <Loader2
                 size={13}
-                className="animate-spin text-copper absolute end-1.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="animate-spin text-copper absolute inset-e-1.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-label={isAr ? 'جارٍ الترجمة' : 'Translating'}
               />
             )}
@@ -2811,7 +2811,7 @@ function ColumnRow({
           <button
             type="button"
             onClick={onRemove}
-            className="p-1.5 rounded text-red-600/60 hover:text-red-700 hover:bg-red-50"
+            className="p-1.5 rounded-sm text-red-600/60 hover:text-red-700 hover:bg-red-50"
             aria-label={isAr ? 'حذف' : 'Remove'}
           >
             <Trash2Icon />
@@ -2821,7 +2821,7 @@ function ColumnRow({
 
       {/* Formula configuration row — only for formula columns */}
       {col.type === 'formula' && (
-        <tr className="border-b border-sand/25 bg-cream/[0.15]">
+        <tr className="border-b border-sand/25 bg-cream/15">
           <td />
           <td colSpan={6} className="px-2 pb-3 pt-1">
             <div className="space-y-2">
@@ -2916,7 +2916,7 @@ function ColumnRow({
 
       {/* Dropdown options config — small inline editor for dropdown columns */}
       {col.type === 'dropdown' && (
-        <tr className="border-b border-sand/25 bg-cream/[0.15]">
+        <tr className="border-b border-sand/25 bg-cream/15">
           <td />
           <td colSpan={6} className="px-2 pb-3 pt-1">
             <DropdownColumnOptionsEditor
@@ -3010,7 +3010,7 @@ function DropdownColumnOptionsEditor({
             <button
               type="button"
               onClick={() => remove(opt.id)}
-              className="p-1 rounded text-red-600/60 hover:text-red-700 hover:bg-red-50"
+              className="p-1 rounded-sm text-red-600/60 hover:text-red-700 hover:bg-red-50"
               aria-label={isAr ? 'حذف' : 'Remove'}
             >
               <Trash2Icon />

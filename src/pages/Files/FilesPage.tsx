@@ -725,7 +725,7 @@ export default function FilesPage({ forceShared = false }: Props) {
 
   // ─── Render ──────────────────────────────────────────────────────────
   return (
-    <div className="p-6 max-w-screen-2xl mx-auto">
+    <div className="p-6 max-w-(--breakpoint-2xl) mx-auto">
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4 mb-6">
         <div>
@@ -755,7 +755,7 @@ export default function FilesPage({ forceShared = false }: Props) {
               </button>
               <button
                 onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors shadow-sm shadow-copper/20"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors shadow-xs shadow-copper/20"
               >
                 <Upload size={16} />
                 {t('files.upload.button')}
@@ -770,20 +770,20 @@ export default function FilesPage({ forceShared = false }: Props) {
         <div className="relative max-w-lg">
           <Search
             size={16}
-            className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none"
+            className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
           />
           <input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder={t('files.search.placeholder')}
             dir="auto"
-            className="w-full ps-9 pe-9 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-none focus:ring-2 focus:ring-copper/30"
+            className="w-full ps-9 pe-9 py-2.5 rounded-xl bg-white border border-sand/40 text-sm text-charcoal placeholder-charcoal/40 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
           />
           {searchInput && (
             <button
               onClick={() => setSearchInput('')}
               aria-label={t('files.search.clear_aria')}
-              className="absolute top-1/2 -translate-y-1/2 end-2 p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
+              className="absolute top-1/2 -translate-y-1/2 inset-e-2 p-1 rounded-md text-charcoal/40 hover:text-charcoal hover:bg-cream"
             >
               <X size={15} />
             </button>
@@ -933,11 +933,11 @@ export default function FilesPage({ forceShared = false }: Props) {
           {marquee && (marquee.w > 2 || marquee.h > 2) && (
             <div
               aria-hidden
-              // !mt-0 is load-bearing: the grid uses `space-y-6`, which injects
+              // mt-0! is load-bearing: the grid uses `space-y-6`, which injects
               // margin-top onto every non-first child. As a later child the
               // overlay would inherit a 24px top margin that shifts the visible
               // box down from where `top: marquee.y` places it. Reset it.
-              className="absolute pointer-events-none z-30 border border-copper/70 bg-copper/10 rounded-sm !mt-0"
+              className="absolute pointer-events-none z-30 border border-copper/70 bg-copper/10 rounded-xs mt-0!"
               style={{
                 left: marquee.x,
                 top: marquee.y,
@@ -1045,7 +1045,7 @@ export default function FilesPage({ forceShared = false }: Props) {
                 if (e.key === 'Enter') void onRenameCommit();
                 if (e.key === 'Escape') setRenamingFolder(null);
               }}
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 mb-4 focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full px-3 py-2 rounded-lg border border-sand/40 mb-4 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -1082,7 +1082,7 @@ export default function FilesPage({ forceShared = false }: Props) {
                 if (e.key === 'Escape') setRenamingFileRow(null);
               }}
               dir="auto"
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 mb-4 focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full px-3 py-2 rounded-lg border border-sand/40 mb-4 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
             <div className="flex justify-end gap-2">
               <button

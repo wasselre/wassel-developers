@@ -295,13 +295,13 @@ export default function MarketingIntelligencePage() {
 function SearchBox({ value, onChange, isAr }: { value: string; onChange: (v: string) => void; isAr: boolean }) {
   return (
     <div className="relative mb-3">
-      <Search className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-charcoal/30 start-3" />
+      <Search className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-charcoal/30 inset-s-3" />
       <input
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={isAr ? 'بحث…' : 'Search…'}
-        className="w-full rounded-xl border border-sand/60 bg-white py-2 text-[13px] text-charcoal placeholder:text-charcoal/35 focus:border-copper focus:outline-none focus:ring-1 focus:ring-copper/30 ps-9 pe-3"
+        className="w-full rounded-xl border border-sand/60 bg-white py-2 text-[13px] text-charcoal placeholder:text-charcoal/35 focus:border-copper focus:outline-hidden focus:ring-1 focus:ring-copper/30 ps-9 pe-3"
       />
     </div>
   );

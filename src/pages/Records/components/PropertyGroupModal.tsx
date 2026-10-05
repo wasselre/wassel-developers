@@ -82,7 +82,7 @@ export default function PropertyGroupModal({ group, onOpenListing, onClose }: Pr
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4"
+      className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

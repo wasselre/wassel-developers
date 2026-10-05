@@ -90,7 +90,7 @@ export default function TemplatesPickerModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] bg-charcoal/60 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-90 bg-charcoal/60 flex items-center justify-center p-4" onClick={onClose}>
       <div
         className="bg-cream rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -101,7 +101,7 @@ export default function TemplatesPickerModal({
             {isAr ? 'اختر القوالب' : 'Pick templates'}
           </h2>
           <div className="relative flex-1 max-w-sm">
-            <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/40" />
+            <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/40" />
             <input
               type="text"
               value={query}
@@ -145,7 +145,7 @@ export default function TemplatesPickerModal({
                   >
                     {/* Checkmark */}
                     <div
-                      className={`absolute top-2 end-2 z-10 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
+                      className={`absolute top-2 inset-e-2 z-10 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
                         isSelected
                           ? 'bg-copper text-cream'
                           : 'bg-cream/80 border border-sand/60 text-transparent group-hover:text-charcoal/40'

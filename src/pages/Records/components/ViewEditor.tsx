@@ -289,7 +289,7 @@ export default function ViewEditor({
               type="checkbox"
               checked={isShared}
               onChange={(e) => setIsShared(e.target.checked)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-charcoal">{t('views.is_shared')}</span>
           </label>
@@ -298,7 +298,7 @@ export default function ViewEditor({
               type="checkbox"
               checked={isDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-charcoal">{t('views.is_default')}</span>
           </label>
@@ -351,7 +351,7 @@ function ColumnRow({
       )}
       <button
         onClick={onRemove}
-        className="p-1 rounded hover:bg-red-50 text-charcoal/30 hover:text-red-500"
+        className="p-1 rounded-sm hover:bg-red-50 text-charcoal/30 hover:text-red-500"
         aria-label="remove"
       >
         <Trash2 size={12} />
@@ -511,7 +511,7 @@ function ConditionsEditor({
                 )}
                 <button
                   onClick={() => deleteCondition(cond.id)}
-                  className="p-1 rounded hover:bg-red-50 text-charcoal/20 hover:text-red-500 shrink-0"
+                  className="p-1 rounded-sm hover:bg-red-50 text-charcoal/20 hover:text-red-500 shrink-0"
                 >
                   <Trash2 size={12} />
                 </button>

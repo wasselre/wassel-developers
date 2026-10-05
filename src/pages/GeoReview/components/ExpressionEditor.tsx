@@ -58,7 +58,7 @@ export default function ExpressionEditor({
               return (
                 <div key={ci} className="flex items-center justify-between gap-2 rounded-lg bg-cream/50 px-2.5 py-1.5">
                   <span className="min-w-0 flex-1 truncate text-xs">
-                    <span className={`me-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${exclude ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700'}`}>
+                    <span className={`me-1.5 rounded-sm px-1.5 py-0.5 text-[10px] font-bold ${exclude ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700'}`}>
                       {exclude ? (isAr ? 'استثناء' : 'EXCLUDE') : (isAr ? 'تضمين' : 'INCLUDE')}
                     </span>
                     {d.parts.join(isAr ? ' أو ' : ' or ') || (isAr ? 'غير محدد' : 'unresolved')}

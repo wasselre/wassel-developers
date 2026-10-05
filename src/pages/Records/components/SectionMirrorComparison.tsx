@@ -217,7 +217,7 @@ export default function SectionMirrorComparison({
             <thead>
               <tr className="bg-cream/60">
                 <th
-                  className="text-[11px] font-bold text-charcoal/60 px-3 py-2 text-start sticky start-0 top-0 bg-cream/60 border-b border-sand/40 min-w-[160px] z-20"
+                  className="text-[11px] font-bold text-charcoal/60 px-3 py-2 text-start sticky inset-s-0 top-0 bg-cream/60 border-b border-sand/40 min-w-[160px] z-20"
                 >
                   {isAr ? 'المشروع' : 'Project'}
                 </th>
@@ -250,7 +250,7 @@ export default function SectionMirrorComparison({
                 return (
                   <tr key={t.id} className="border-b border-sand/20 last:border-b-0">
                     <th
-                      className="text-[12px] font-semibold text-charcoal/80 px-3 py-2 text-start sticky start-0 bg-white align-top z-10 border-b border-sand/20"
+                      className="text-[12px] font-semibold text-charcoal/80 px-3 py-2 text-start sticky inset-s-0 bg-white align-top z-10 border-b border-sand/20"
                       title={rowLabel}
                     >
                       <span className="truncate block max-w-[220px]">{rowLabel}</span>

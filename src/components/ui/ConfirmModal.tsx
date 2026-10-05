@@ -63,7 +63,7 @@ export default function ConfirmModal({
         )}
         <div className="min-w-0">
           <h3 className="font-bold text-charcoal mb-1">{title}</h3>
-          <div className="text-sm text-charcoal/60 leading-relaxed break-words">{message}</div>
+          <div className="text-sm text-charcoal/60 leading-relaxed wrap-break-word">{message}</div>
         </div>
       </div>
     </Modal>

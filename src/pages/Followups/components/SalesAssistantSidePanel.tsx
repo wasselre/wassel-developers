@@ -286,7 +286,7 @@ export default function SalesAssistantSidePanel({
   if (PROJECT_FINDER_ONLY) {
     return (
       <div className="w-full xl:w-[340px] xl:shrink-0 xl:sticky xl:top-4">
-        <div className="rounded-2xl border border-copper/30 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-copper/30 bg-white p-4 shadow-xs">
           <div className="flex items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-copper/15">
               <Compass size={18} className="text-copper" />
@@ -335,7 +335,7 @@ export default function SalesAssistantSidePanel({
 
   return (
     <div className="w-full xl:w-[400px] xl:shrink-0 xl:sticky xl:top-4">
-      <div className="flex h-[600px] flex-col overflow-hidden rounded-2xl border border-copper/30 bg-white shadow-sm xl:h-[calc(100vh-6rem)]">
+      <div className="flex h-[600px] flex-col overflow-hidden rounded-2xl border border-copper/30 bg-white shadow-xs xl:h-[calc(100vh-6rem)]">
         {/* Header */}
         <div className="flex items-center gap-2 border-b border-sand/30 bg-copper/10 px-3 py-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-copper/15">
@@ -464,7 +464,7 @@ function Bubble({ role, content, typing }: { role: 'user' | 'assistant'; content
     <div className={`flex w-full flex-col ${isUser ? 'items-end' : 'items-start'}`}>
       <div
         dir="auto"
-        className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-sm ${
+        className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-xs ${
           isUser ? 'border border-copper bg-copper text-white' : 'border border-sand/30 bg-cream text-charcoal'
         }`}
       >

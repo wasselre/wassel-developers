@@ -152,7 +152,7 @@ function WorkflowsList() {
               <option key={g.id} value={g.id}>{isAr ? g.label_ar : g.label_en}</option>
             ))}
           </select>
-          <FolderInput size={12} className="absolute start-2 top-1/2 -translate-y-1/2 text-charcoal/40 pointer-events-none" />
+          <FolderInput size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-charcoal/40 pointer-events-none" />
         </div>
         <label className="relative inline-flex items-center cursor-pointer">
           <input
@@ -161,7 +161,7 @@ function WorkflowsList() {
             onChange={() => toggleActive(wf)}
             className="sr-only peer"
           />
-          <div className="w-11 h-6 bg-sand/50 rounded-full peer peer-checked:bg-copper peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
+          <div className="w-11 h-6 bg-sand/50 rounded-full peer peer-checked:bg-copper peer-checked:after:translate-x-full peer-checked:rtl:after:-translate-x-full after:content-[''] after:absolute after:top-[2px] after:inset-s-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
         </label>
         <button
           onClick={() => navigate(`/workflow/${wf.id}`)}
@@ -241,7 +241,7 @@ function WorkflowsList() {
           ) : (
             <h2 className="text-sm font-bold text-charcoal/80">{title}</h2>
           )}
-          <span className="text-xs text-charcoal/40 px-1.5 py-0.5 rounded bg-sand/30">
+          <span className="text-xs text-charcoal/40 px-1.5 py-0.5 rounded-sm bg-sand/30">
             {count}
           </span>
           {!isUngrouped && group && !isRenaming && (
@@ -304,7 +304,7 @@ function WorkflowsList() {
           </button>
           <button
             onClick={() => navigate('/workflow/agent')}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-linear-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
             title={isAr ? 'أنشئ قاعدة بمحادثة طبيعية' : 'Build a workflow by chatting in natural language'}
           >
             <Sparkles size={14} />

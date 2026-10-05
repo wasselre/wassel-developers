@@ -125,7 +125,7 @@ export default function WhatsAppOwnerBell() {
       >
         <MessageCircle size={15} className="text-charcoal/70" />
         {count > 0 && (
-          <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-terracotta text-white text-[11px] font-bold leading-[18px] text-center">
+          <span className="absolute -top-1 -inset-e-1 min-w-[18px] h-[18px] px-1 rounded-full bg-terracotta text-white text-[11px] font-bold leading-[18px] text-center">
             {count > 99 ? '99+' : count}
           </span>
         )}

@@ -208,14 +208,14 @@ export default function GeoPrefMap({ items, isAr, height = 320 }: Props) {
       ) : (
         <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-copper" size={22} /></div>
       )}
-      {loading && <div className="absolute end-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/60"><Loader2 className="inline animate-spin" size={12} /> {isAr ? 'تحميل الحدود…' : 'loading shapes…'}</div>}
+      {loading && <div className="absolute inset-e-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/60"><Loader2 className="inline animate-spin" size={12} /> {isAr ? 'تحميل الحدود…' : 'loading shapes…'}</div>}
       {error && <div className="absolute inset-x-2 bottom-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{isAr ? `تعذّر تحميل الخريطة: ${error}` : `Map load failed: ${error}`}</div>}
       {!loading && !error && !nothingToLoad && polygons.length === 0 && lines.length === 0 && (
         <div className="absolute inset-x-2 bottom-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{isAr ? 'لا توجد حدود مرسومة لهذه العناصر (لم يُحدَّد حي حقيقي).' : 'No boundaries drawn for these items (no real district was selected).'}</div>
       )}
-      <div className="absolute start-2 top-2 flex gap-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/70">
-        <span><span className="inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: COPPER }} /> {isAr ? 'يريد' : 'wants'}</span>
-        <span><span className="inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: RED }} /> {isAr ? 'لا يريد' : 'excludes'}</span>
+      <div className="absolute inset-s-2 top-2 flex gap-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/70">
+        <span><span className="inline-block h-2.5 w-2.5 rounded-xs align-middle" style={{ background: COPPER }} /> {isAr ? 'يريد' : 'wants'}</span>
+        <span><span className="inline-block h-2.5 w-2.5 rounded-xs align-middle" style={{ background: RED }} /> {isAr ? 'لا يريد' : 'excludes'}</span>
       </div>
     </div>
   );

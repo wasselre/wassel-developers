@@ -135,15 +135,15 @@ export default function ContentIntelligencePage() {
               <button key={it.id} type="button" onClick={() => setDetail(it)} className="card p-0 overflow-hidden text-start hover:ring-2 hover:ring-copper/30 transition">
                 <div className="aspect-square bg-charcoal/5 relative">
                   {thumb ? <img src={thumb} alt="" loading="lazy" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-charcoal/20"><TypeIcon t={it.post_type} /></div>}
-                  <span className={`absolute top-1.5 start-1.5 px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_CLS[it.processing_status] ?? ''}`}>{it.processing_status}</span>
-                  <span className="absolute top-1.5 end-1.5 bg-black/50 text-white rounded-full p-1"><TypeIcon t={it.post_type} /></span>
+                  <span className={`absolute top-1.5 inset-s-1.5 px-1.5 py-0.5 rounded-full text-[10px] ${STATUS_CLS[it.processing_status] ?? ''}`}>{it.processing_status}</span>
+                  <span className="absolute top-1.5 inset-e-1.5 bg-black/50 text-white rounded-full p-1"><TypeIcon t={it.post_type} /></span>
                 </div>
                 <div className="p-2">
                   <div className="text-[11px] text-charcoal/60 line-clamp-2 min-h-[28px]">{it.caption?.slice(0, 90) || '—'}</div>
                   <div className="flex flex-wrap gap-1 mt-1">
-                    {tx && <span className="text-[9px] px-1 py-0.5 rounded bg-blue-50 text-blue-700 flex items-center gap-0.5"><FileText size={9} /> {tx.language ?? 'ar'}</span>}
-                    {enr?.primary_project_id && <span className="text-[9px] px-1 py-0.5 rounded bg-copper/10 text-copper flex items-center gap-0.5"><Tag size={9} /> {L('مشروع', 'project')}</span>}
-                    {typeof (enr?.result as Record<string, unknown>)?.offer === 'string' && <span className="text-[9px] px-1 py-0.5 rounded bg-amber-50 text-amber-700">{L('عرض', 'offer')}</span>}
+                    {tx && <span className="text-[9px] px-1 py-0.5 rounded-sm bg-blue-50 text-blue-700 flex items-center gap-0.5"><FileText size={9} /> {tx.language ?? 'ar'}</span>}
+                    {enr?.primary_project_id && <span className="text-[9px] px-1 py-0.5 rounded-sm bg-copper/10 text-copper flex items-center gap-0.5"><Tag size={9} /> {L('مشروع', 'project')}</span>}
+                    {typeof (enr?.result as Record<string, unknown>)?.offer === 'string' && <span className="text-[9px] px-1 py-0.5 rounded-sm bg-amber-50 text-amber-700">{L('عرض', 'offer')}</span>}
                   </div>
                 </div>
               </button>
@@ -154,9 +154,9 @@ export default function ContentIntelligencePage() {
 
       {pages > 1 && (
         <div className="flex items-center justify-center gap-2 mt-4 text-sm">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 rounded bg-sand/30 disabled:opacity-40">{L('السابق', 'Prev')}</button>
+          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 rounded-sm bg-sand/30 disabled:opacity-40">{L('السابق', 'Prev')}</button>
           <span className="text-charcoal/50">{page} / {pages}</span>
-          <button type="button" disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded bg-sand/30 disabled:opacity-40">{L('التالي', 'Next')}</button>
+          <button type="button" disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-sm bg-sand/30 disabled:opacity-40">{L('التالي', 'Next')}</button>
         </div>
       )}
 
@@ -196,7 +196,7 @@ function DetailModal({ item, onClose, L }: { item: ContentItem; onClose: () => v
               {media.map((m) => (
                 <div key={m.id} className="aspect-square bg-charcoal/5 rounded-lg overflow-hidden relative">
                   {m.media_kind === 'video' ? <video src={m.stored_url ?? ''} controls className="w-full h-full object-cover" /> : <img src={m.stored_url ?? ''} alt="" className="w-full h-full object-cover" />}
-                  <span className="absolute bottom-1 start-1 bg-black/50 text-white text-[9px] px-1 rounded">{m.media_kind}{m.duration_ms ? ` ${Math.round(m.duration_ms / 1000)}s` : ''}</span>
+                  <span className="absolute bottom-1 inset-s-1 bg-black/50 text-white text-[9px] px-1 rounded-sm">{m.media_kind}{m.duration_ms ? ` ${Math.round(m.duration_ms / 1000)}s` : ''}</span>
                 </div>
               ))}
             </div>
@@ -220,7 +220,7 @@ function DetailModal({ item, onClose, L }: { item: ContentItem; onClose: () => v
               <div className="text-[11px] text-charcoal/40 mb-1">{L('النص المرئي (OCR)', 'Visual text (OCR)')}</div>
               <div className="text-sm text-charcoal/70 bg-white rounded-lg p-2 max-h-32 overflow-y-auto">{item.mkt_visual_text.map((v) => v.text).filter(Boolean).join(' · ') || '—'}</div>
               <div className="flex flex-wrap gap-1 mt-2">
-                {(['prices', 'offers', 'payment_plans', 'unit_types', 'districts', 'phones', 'urls'] as const).flatMap((k) => collect(k).map((v) => <span key={k + v} className="text-[10px] px-1.5 py-0.5 rounded bg-copper/10 text-copper">{v}</span>))}
+                {(['prices', 'offers', 'payment_plans', 'unit_types', 'districts', 'phones', 'urls'] as const).flatMap((k) => collect(k).map((v) => <span key={k + v} className="text-[10px] px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper">{v}</span>))}
               </div>
             </div>
           )}

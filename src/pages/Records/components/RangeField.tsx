@@ -130,7 +130,7 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
           placeholder={t('fields.range_min')}
         />
         {unit && (
-          <span className="absolute end-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40 font-bold pointer-events-none">
+          <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40 font-bold pointer-events-none">
             {unit}
           </span>
         )}
@@ -150,7 +150,7 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
           placeholder={t('fields.range_max')}
         />
         {unit && (
-          <span className="absolute end-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40 font-bold pointer-events-none">
+          <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40 font-bold pointer-events-none">
             {unit}
           </span>
         )}

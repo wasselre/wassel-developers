@@ -95,7 +95,7 @@ export default function FieldTypeCatalog({ onSelectType }: FieldTypeCatalogProps
               <button
                 key={type}
                 onClick={() => onSelectType(type)}
-                className="flex flex-col items-center gap-1 p-2 rounded-lg border border-transparent hover:border-sand/40 hover:shadow-sm transition-all text-center group"
+                className="flex flex-col items-center gap-1 p-2 rounded-lg border border-transparent hover:border-sand/40 hover:shadow-xs transition-all text-center group"
                 style={{ backgroundColor: bg }}
               >
                 <div

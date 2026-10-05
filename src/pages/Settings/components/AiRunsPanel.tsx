@@ -194,13 +194,13 @@ export default function AiRunsPanel({
                       <div className="flex items-center gap-1.5 text-[10px]">
                         <span className="text-charcoal/40">{r.provider}</span>
                         {r.is_fallback && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 text-amber-700">
+                          <span className="inline-flex items-center gap-0.5 rounded-sm bg-amber-100 px-1 text-amber-700">
                             <CornerDownRight size={9} />
                             {isAr ? `بديل عن ${r.fallback_from ?? ''}` : `fallback from ${r.fallback_from ?? ''}`}
                           </span>
                         )}
                         {failed && (
-                          <span className="rounded bg-red-100 px-1 font-bold text-red-700">
+                          <span className="rounded-sm bg-red-100 px-1 font-bold text-red-700">
                             {isAr ? 'أخفق' : 'failed'}
                           </span>
                         )}
@@ -229,7 +229,7 @@ export default function AiRunsPanel({
                             <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-red-700">
                               {isAr ? 'رسالة المزوّد' : 'What the provider said'}
                             </div>
-                            <div className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-red-800">
+                            <div className="whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-relaxed text-red-800">
                               {r.error}
                             </div>
                           </div>

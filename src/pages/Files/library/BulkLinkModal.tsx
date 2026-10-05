@@ -104,7 +104,7 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
   }, [recordId, effectiveModelId, fileIds, role, onApplied, onClose]);
 
   if (!open) return null;
-  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30';
+  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30';
 
   return (
     <Modal open={open} onClose={busy ? () => {} : onClose} maxWidth="max-w-lg">
@@ -139,7 +139,7 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
         </div>
 
         <div className="relative">
-          <Search size={15} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none" aria-hidden />
+          <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" aria-hidden />
           <input
             className={`${field} ps-9`} dir="auto" autoFocus value={query}
             placeholder={t('files.bulk.link_search')}
@@ -190,12 +190,12 @@ export default function BulkLinkModal({ open, fileIds, types, onClose, onApplied
         )}
 
         <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" className="!px-3 !py-2 text-xs" disabled={!recordId || busy}
+          <Button variant="secondary" className="px-3! py-2! text-xs" disabled={!recordId || busy}
                   onClick={() => void run('unlink')}>
             <Unlink size={13} aria-hidden />
             {t('files.bulk.unlink')}
           </Button>
-          <Button className="!px-3 !py-2 text-xs" disabled={!recordId || busy} onClick={() => void run('link')}>
+          <Button className="px-3! py-2! text-xs" disabled={!recordId || busy} onClick={() => void run('link')}>
             {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Link2 size={13} aria-hidden />}
             {t('files.bulk.link_action', { count: fileIds.length })}
           </Button>

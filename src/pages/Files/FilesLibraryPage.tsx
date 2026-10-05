@@ -448,7 +448,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const sysView = view && !view.startsWith('saved:') ? systemView(view) : undefined;
 
   return (
-    <div className="p-6 max-w-screen-2xl mx-auto">
+    <div className="p-6 max-w-(--breakpoint-2xl) mx-auto">
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4 mb-5">
         <div>
@@ -461,7 +461,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             Library organises by metadata, and dropping a file into a hidden
             "current folder" would be the folder model creeping back in. */}
         <Button
-          className="!px-4 !py-2.5"
+          className="px-4! py-2.5!"
           onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
         >
           <Upload size={16} aria-hidden />
@@ -563,12 +563,12 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-red-700">{t('files.library.search_failed')}</p>
-                  <p className="mt-0.5 text-xs text-red-700/80 break-words">{error}</p>
+                  <p className="mt-0.5 text-xs text-red-700/80 wrap-break-word">{error}</p>
                   <p className="mt-1 text-xs text-charcoal/50">{t('files.library.search_failed_hint')}</p>
                 </div>
                 <Button
                   variant="secondary"
-                  className="!px-3 !py-1.5 text-xs shrink-0"
+                  className="px-3! py-1.5! text-xs shrink-0"
                   onClick={() => setReloadKey((k) => k + 1)}
                 >
                   {t('files.library.retry')}
@@ -595,7 +595,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                   {activeCount > 0 && (
                     <Button
                       variant="secondary"
-                      className="mt-4 !px-4 !py-2 text-xs"
+                      className="mt-4 px-4! py-2! text-xs"
                       onClick={() => { setSearchInput(''); navigate({ pathname: basePath, search: '' }); }}
                     >
                       {t('files.library.clear_all')}

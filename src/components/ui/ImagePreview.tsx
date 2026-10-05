@@ -39,10 +39,10 @@ export default function ImagePreview({ url, onClose, alt = '' }: ImagePreviewPro
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-black/85 flex items-center justify-center p-6 cursor-zoom-out"
+      className="fixed inset-0 z-100 bg-black/85 flex items-center justify-center p-6 cursor-zoom-out"
       onClick={onClose}
     >
-      <div className="absolute top-4 end-4 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+      <div className="absolute top-4 inset-e-4 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
         <a
           href={url}
           target="_blank"

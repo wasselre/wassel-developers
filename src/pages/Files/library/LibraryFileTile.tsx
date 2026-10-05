@@ -60,7 +60,7 @@ export default function LibraryFileTile({ file, types, thumbUrl, fullUrl, active
       // `text-start` rather than text-left: the tile must read from the right
       // in Arabic, and a hard-coded side is the single most common way an RTL
       // layout breaks.
-      className={`group relative text-start w-full rounded-2xl border bg-white overflow-hidden transition-all hover:shadow-md focus:outline-none focus:ring-2 focus:ring-copper/30 ${
+      className={`group relative text-start w-full rounded-2xl border bg-white overflow-hidden transition-all hover:shadow-md focus:outline-hidden focus:ring-2 focus:ring-copper/30 ${
         selected ? 'border-copper ring-2 ring-copper/30'
           : active ? 'border-copper ring-2 ring-copper/15'
           : 'border-sand/30'
@@ -76,7 +76,7 @@ export default function LibraryFileTile({ file, types, thumbUrl, fullUrl, active
         aria-label={file.title}
         tabIndex={-1}
         onClick={(e) => { e.stopPropagation(); onToggle(file, true); }}
-        className={`absolute top-2 start-2 z-10 w-5 h-5 rounded-md border flex items-center justify-center transition-opacity cursor-pointer ${
+        className={`absolute top-2 inset-s-2 z-10 w-5 h-5 rounded-md border flex items-center justify-center transition-opacity cursor-pointer ${
           selected ? 'bg-copper border-copper opacity-100'
                    : `bg-white/90 border-sand/60 ${selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`
         }`}
@@ -92,7 +92,7 @@ export default function LibraryFileTile({ file, types, thumbUrl, fullUrl, active
         {file.kind === 'video' && (
           <>
             <span className="absolute inset-0 flex items-center justify-center" aria-hidden>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-charcoal shadow">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-sm">
                 <Play size={15} className="ms-0.5" fill="currentColor" />
               </span>
             </span>
@@ -101,7 +101,7 @@ export default function LibraryFileTile({ file, types, thumbUrl, fullUrl, active
         )}
         {file.link_count > 0 && (
           <span
-            className="absolute top-2 end-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/90 border border-sand/40 text-[10px] font-bold text-charcoal/70"
+            className="absolute top-2 inset-e-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/90 border border-sand/40 text-[10px] font-bold text-charcoal/70"
             title={t('files.library.linked_count', { count: file.link_count })}
           >
             <Link2 size={10} aria-hidden />

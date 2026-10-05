@@ -33,7 +33,7 @@ export default function StepPreferences() {
               <span>{p.label}</span>
               {p.fromCall && <FromCallChip />}
             </label>
-            <div className="form-input min-h-[3rem] bg-white text-base">{p.value}</div>
+            <div className="form-input min-h-12 bg-white text-base">{p.value}</div>
           </div>
         ))}
       </div>

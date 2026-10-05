@@ -282,7 +282,7 @@ export default function ProjectMessageComposeStep({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4"
+      className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4"
       onClick={(e) => { if (e.target === e.currentTarget && !saving) onCancel(); }}
     >
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]" dir={isAr ? 'rtl' : 'ltr'}>

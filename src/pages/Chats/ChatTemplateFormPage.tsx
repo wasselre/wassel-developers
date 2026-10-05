@@ -382,7 +382,7 @@ export default function ChatTemplateFormPage() {
         </div>
         <Button
           onClick={() => setShowGenerator(true)}
-          className="!bg-copper/10 !text-copper hover:!bg-copper/20 !border-copper/20 shrink-0"
+          className="bg-copper/10! text-copper! hover:bg-copper/20! border-copper/20! shrink-0"
         >
           <Sparkles size={15} />
           {isAr ? 'توليد رسائل المشاريع' : 'Generate project messages'}
@@ -498,7 +498,7 @@ export default function ChatTemplateFormPage() {
               <button
                 onClick={clearMedia}
                 type="button"
-                className="p-1.5 rounded text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
+                className="p-1.5 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
                 aria-label={isAr ? 'إزالة' : 'Remove'}
                 title={isAr ? 'إزالة' : 'Remove'}
               >
@@ -589,7 +589,7 @@ export default function ChatTemplateFormPage() {
                         setListingVideos((arr) => arr.filter((_, j) => j !== i));
                       }}
                       title={isAr ? 'إزالة الفيديو' : 'Remove video'}
-                      className="absolute top-1 end-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -616,7 +616,7 @@ export default function ChatTemplateFormPage() {
                       type="button"
                       onClick={tile.remove}
                       title={isAr ? 'إزالة الصورة' : 'Remove image'}
-                      className="absolute top-1 end-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -640,7 +640,7 @@ export default function ChatTemplateFormPage() {
       {/* Footer actions */}
       <div className="flex items-center justify-between mt-5">
         {existing ? (
-          <Button onClick={handleDelete} className="!bg-red-50 !text-red-700 hover:!bg-red-100 !border-red-200">
+          <Button onClick={handleDelete} className="bg-red-50! text-red-700! hover:bg-red-100! border-red-200!">
             <Trash2 size={14} />
             {isAr ? 'حذف' : 'Delete'}
           </Button>

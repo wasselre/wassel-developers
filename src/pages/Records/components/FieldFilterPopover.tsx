@@ -225,7 +225,7 @@ function ValuesPicker({
             onClick={() => onChange(value, m)}
             className={`flex-1 px-2 py-1 rounded-md text-[11px] font-bold transition-colors ${
               mode === m
-                ? 'bg-white text-copper shadow-sm'
+                ? 'bg-white text-copper shadow-xs'
                 : 'text-charcoal/50 hover:text-charcoal'
             }`}
           >
@@ -235,7 +235,7 @@ function ValuesPicker({
       </div>
       {options.length > 6 && (
         <div className="relative mb-2">
-          <Search size={12} className="absolute start-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
+          <Search size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
           <input
             type="text"
             value={query}
@@ -254,13 +254,13 @@ function ValuesPicker({
           return (
             <label
               key={opt.value}
-              className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer ${checked ? 'bg-copper/[0.06] text-charcoal' : 'hover:bg-cream text-charcoal/80'}`}
+              className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer ${checked ? 'bg-copper/6 text-charcoal' : 'hover:bg-cream text-charcoal/80'}`}
             >
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggle(opt.value)}
-                className="w-3.5 h-3.5 rounded border-sand text-copper focus:ring-copper/30"
+                className="w-3.5 h-3.5 rounded-sm border-sand text-copper focus:ring-copper/30"
               />
               <span className="truncate flex-1">{opt.label}</span>
             </label>
@@ -287,7 +287,7 @@ function CheckboxPicker({
           onClick={() => onChange(value === v ? null : v)}
           className={`flex-1 px-3 py-2 rounded-lg text-sm border transition-colors ${
             value === v
-              ? 'border-copper/40 bg-copper/[0.08] text-copper font-bold'
+              ? 'border-copper/40 bg-copper/8 text-copper font-bold'
               : 'border-sand/40 text-charcoal/70 hover:border-copper/30'
           }`}
         >
@@ -482,7 +482,7 @@ function LocationPicker({
       </div>
 
       <div className="relative mb-2">
-        <Search size={12} className="absolute start-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
+        <Search size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
         <input
           type="text"
           value={query}
@@ -503,13 +503,13 @@ function LocationPicker({
             return (
               <label
                 key={r.id}
-                className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer ${checked ? 'bg-copper/[0.06] text-charcoal' : 'hover:bg-cream text-charcoal/80'}`}
+                className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer ${checked ? 'bg-copper/6 text-charcoal' : 'hover:bg-cream text-charcoal/80'}`}
               >
                 <input
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggle(lv.key, r.id)}
-                  className="w-3.5 h-3.5 rounded border-sand text-copper focus:ring-copper/30"
+                  className="w-3.5 h-3.5 rounded-sm border-sand text-copper focus:ring-copper/30"
                 />
                 <span className="truncate flex-1">{name}</span>
               </label>
@@ -546,7 +546,7 @@ function ContainsPicker({
         {value && (
           <button
             onClick={() => onChange('')}
-            className="absolute end-2 top-1/2 -translate-y-1/2 text-charcoal/30 hover:text-charcoal"
+            className="absolute inset-e-2 top-1/2 -translate-y-1/2 text-charcoal/30 hover:text-charcoal"
           >
             <X size={12} />
           </button>

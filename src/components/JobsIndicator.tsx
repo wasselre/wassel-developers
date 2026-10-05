@@ -60,12 +60,12 @@ export default function JobsIndicator() {
   };
 
   return (
-    <div className="fixed bottom-4 start-4 z-[55]" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="fixed bottom-4 inset-s-4 z-55" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Panel */}
       {open && (
         <>
-          <div className="fixed inset-0 z-[54]" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-14 start-0 z-[56] w-80 max-h-[60vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-sand/30 p-3">
+          <div className="fixed inset-0 z-54" onClick={() => setOpen(false)} />
+          <div className="absolute bottom-14 inset-s-0 z-56 w-80 max-h-[60vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-sand/30 p-3">
             <div className="flex items-center justify-between mb-2">
               <div className="text-sm font-bold text-chocolate">
                 {isAr ? 'المهام' : 'Jobs'}
@@ -114,7 +114,7 @@ export default function JobsIndicator() {
           <CheckCircle2 size={20} className="text-green-600" />
         )}
         {running.length > 0 && (
-          <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-chocolate text-white text-[10px] font-bold flex items-center justify-center">
+          <span className="absolute -top-1 -inset-e-1 min-w-[18px] h-[18px] px-1 rounded-full bg-chocolate text-white text-[10px] font-bold flex items-center justify-center">
             {running.length}
           </span>
         )}
@@ -157,7 +157,7 @@ function JobRow({ job, isAr, onOpen }: { job: AppJob; isAr: boolean; onOpen: () 
           {job.href && (
             <button
               onClick={onOpen}
-              className="p-1 rounded text-charcoal/40 hover:text-copper"
+              className="p-1 rounded-sm text-charcoal/40 hover:text-copper"
               aria-label={isAr ? 'فتح' : 'Open'}
               title={isAr ? 'فتح' : 'Open'}
               type="button"
@@ -168,7 +168,7 @@ function JobRow({ job, isAr, onOpen }: { job: AppJob; isAr: boolean; onOpen: () 
           {job.status !== 'running' && (
             <button
               onClick={() => dismissJob(job.id)}
-              className="p-1 rounded text-charcoal/40 hover:text-red-600"
+              className="p-1 rounded-sm text-charcoal/40 hover:text-red-600"
               aria-label={isAr ? 'إزالة' : 'Dismiss'}
               type="button"
             >

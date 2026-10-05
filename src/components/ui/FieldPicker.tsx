@@ -53,14 +53,14 @@ export default function FieldPicker({
             <label
               key={f.id}
               className={`flex items-center gap-2.5 py-1.5 px-2 rounded-md cursor-pointer transition-colors ${
-                checked ? 'bg-copper/[0.08]' : 'hover:bg-sand/15'
+                checked ? 'bg-copper/8' : 'hover:bg-sand/15'
               }`}
             >
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggle(f.name)}
-                className="w-3.5 h-3.5 rounded border-sand/50 text-copper focus:ring-copper/20"
+                className="w-3.5 h-3.5 rounded-sm border-sand/50 text-copper focus:ring-copper/20"
               />
               <span className={`text-[12px] flex-1 ${checked ? 'text-charcoal font-semibold' : 'text-charcoal/60'}`}>
                 {isAr ? f.label_ar : f.label_en}

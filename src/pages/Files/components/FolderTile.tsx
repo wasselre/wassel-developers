@@ -67,9 +67,9 @@ export default function FolderTile({
         onMouseDown={(e) => e.stopPropagation()}
         aria-label={t('files.bulk.toggle_select_aria')}
         aria-pressed={selected}
-        className={`absolute z-10 top-2 end-2 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
+        className={`absolute z-10 top-2 inset-e-2 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
           selected
-            ? 'bg-copper text-white opacity-100 shadow-sm'
+            ? 'bg-copper text-white opacity-100 shadow-xs'
             : selectionActive
             ? 'bg-white text-charcoal/40 border border-sand/50 opacity-100 hover:text-copper'
             : 'bg-white text-charcoal/40 border border-sand/50 opacity-0 group-hover:opacity-100 hover:text-copper'

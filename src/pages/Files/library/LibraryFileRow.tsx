@@ -59,7 +59,7 @@ export default function LibraryFileRow({ file, types, links, thumbUrl, fullUrl, 
         if (selectionActive) { onToggle(file, false); return; }
         onOpen(file);
       }}
-      className={`w-full text-start grid grid-cols-[auto_minmax(0,3fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_auto] items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors hover:bg-cream focus:outline-none focus:ring-2 focus:ring-copper/30 ${
+      className={`w-full text-start grid grid-cols-[auto_minmax(0,3fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_auto] items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors hover:bg-cream focus:outline-hidden focus:ring-2 focus:ring-copper/30 ${
         selected ? 'border-copper bg-copper/10'
           : active ? 'border-copper/40 bg-copper/5'
           : 'border-transparent'

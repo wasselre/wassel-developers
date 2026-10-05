@@ -223,7 +223,7 @@ export default function MarketMap({
       <div ref={divRef} className="h-full w-full" />
 
       {/* Legend */}
-      <div className="absolute bottom-3 start-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] shadow-sm">
+      <div className="absolute bottom-3 inset-s-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] shadow-xs">
         <div className="mb-1 font-bold text-charcoal">
           {metric === 'price_per_sqm' ? (isAr ? 'متوسط ر.س/م²' : 'Median SAR/m²')
             : metric === 'our_units' ? (isAr ? 'وحداتنا' : 'Our units')
@@ -244,7 +244,7 @@ export default function MarketMap({
 
       {/* Hover card */}
       {hover && (
-        <div className="pointer-events-none absolute top-3 end-3 max-w-[240px] rounded-lg bg-white/97 px-3 py-2 text-[12px] shadow-md">
+        <div className="pointer-events-none absolute top-3 inset-e-3 max-w-[240px] rounded-lg bg-white/97 px-3 py-2 text-[12px] shadow-md">
           <div className="font-bold text-charcoal">{isAr ? hover.district_name : (hover.district_name_en || hover.district_name)}</div>
           <div className="text-charcoal/55">{hover.city_name}</div>
           <div className="mt-1 space-y-0.5">

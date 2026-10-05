@@ -37,15 +37,15 @@ export default function LibraryBulkBar({ count, busy, onEdit, onLink, onDownload
       </span>
       <span className="w-px h-6 bg-sand/40" aria-hidden />
 
-      <Button variant="secondary" className="!px-3 !py-1.5 text-xs" disabled={busy} onClick={onEdit}>
+      <Button variant="secondary" className="px-3! py-1.5! text-xs" disabled={busy} onClick={onEdit}>
         {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Pencil size={13} aria-hidden />}
         {t('files.bulk.edit')}
       </Button>
-      <Button variant="secondary" className="!px-3 !py-1.5 text-xs" disabled={busy} onClick={onLink}>
+      <Button variant="secondary" className="px-3! py-1.5! text-xs" disabled={busy} onClick={onLink}>
         <Link2 size={13} aria-hidden />
         {t('files.bulk.link')}
       </Button>
-      <Button variant="secondary" className="!px-3 !py-1.5 text-xs" disabled={busy} onClick={onDownload}>
+      <Button variant="secondary" className="px-3! py-1.5! text-xs" disabled={busy} onClick={onDownload}>
         <Download size={13} aria-hidden />
         {t('files.bulk.download')}
       </Button>

@@ -19,7 +19,7 @@ import { outcomeLabel, taskTypeLabel } from '../lib/useChatOutcomeSuggestion';
  * against it (the accuracy ledger) — and «تجاهل» resolves it 'dismissed'.
  */
 
-const BTN = '!px-3 !py-1 !text-[11px] !rounded-full !gap-1';
+const BTN = 'px-3! py-1! text-[11px]! rounded-full! gap-1!';
 
 export default function OutcomeSuggestionSlide({ live, task, dismissing, onDismiss, onRecordOutcome, isAr }: {
   live: ChatOutcomeSuggestion | null;

@@ -204,16 +204,16 @@ export default function WahaConnectionCard({
         </div>
         <div className="flex gap-2 shrink-0">
           {working ? (
-            <Button variant="secondary" onClick={restartConnected} disabled={busy} className="!text-xs">
+            <Button variant="secondary" onClick={restartConnected} disabled={busy} className="text-xs!">
               <RefreshCw size={14} className={busy ? 'animate-spin' : ''} />
               {isAr ? 'إعادة تشغيل' : 'Restart'}
             </Button>
           ) : pairing ? (
-            <Button variant="secondary" onClick={() => setPairing(false)} disabled={busy} className="!text-xs">
+            <Button variant="secondary" onClick={() => setPairing(false)} disabled={busy} className="text-xs!">
               {isAr ? 'إيقاف الإقران' : 'Stop pairing'}
             </Button>
           ) : (
-            <Button onClick={startPairing} disabled={busy || !status} className="!text-xs">
+            <Button onClick={startPairing} disabled={busy || !status} className="text-xs!">
               <QrCode size={14} />
               {isAr ? 'إعادة الإقران (QR)' : 'Re-pair (QR)'}
             </Button>

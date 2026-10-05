@@ -376,15 +376,15 @@ export default function JobApplicationsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isAr ? 'ابحث بالاسم أو رقم الجوال…' : 'Search by name or phone…'}
-            className="w-full rounded-xl border border-sand/40 bg-white py-2.5 text-sm outline-none focus:ring-2 focus:ring-copper/20"
+            className="w-full rounded-xl border border-sand/40 bg-white py-2.5 text-sm outline-hidden focus:ring-2 focus:ring-copper/20"
             style={{ paddingInlineStart: 38, paddingInlineEnd: 12 }}
           />
         </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-sand/40 bg-white px-3 py-2.5 text-sm outline-none">
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-sand/40 bg-white px-3 py-2.5 text-sm outline-hidden">
           <option value="">{isAr ? 'كل الحالات' : 'All statuses'}</option>
           {STATUSES.map((s) => <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}{counts[s.value] ? ` (${counts[s.value]})` : ''}</option>)}
         </select>
-        <select value={expFilter} onChange={(e) => setExpFilter(e.target.value)} className="rounded-xl border border-sand/40 bg-white px-3 py-2.5 text-sm outline-none">
+        <select value={expFilter} onChange={(e) => setExpFilter(e.target.value)} className="rounded-xl border border-sand/40 bg-white px-3 py-2.5 text-sm outline-hidden">
           <option value="">{isAr ? 'كل مستويات الخبرة' : 'All experience'}</option>
           {EXPERIENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
@@ -475,9 +475,9 @@ function MessageSettingsModal({
   const preview = value
     .split('{name}').join('أبو فيصل')
     .split('{link}').join('https://alkhoyool.invalid/careers/experience/…');
-  const inputCls = 'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal outline-none focus:ring-2 focus:ring-copper/20';
+  const inputCls = 'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal outline-hidden focus:ring-2 focus:ring-copper/20';
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!saving) onClose(); }}>
+    <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!saving) onClose(); }}>
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
@@ -498,7 +498,7 @@ function MessageSettingsModal({
         <div className="mt-3">
           <p className="text-xs text-charcoal/40 mb-1.5 flex items-center gap-1.5"><Eye size={13} /> {isAr ? 'معاينة' : 'Preview'}</p>
           <div className="rounded-xl p-3" style={{ background: '#EDE0CC' }}>
-            <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-white px-3 py-2 text-sm leading-relaxed text-charcoal whitespace-pre-wrap break-words">{preview}</div>
+            <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-white px-3 py-2 text-sm leading-relaxed text-charcoal whitespace-pre-wrap wrap-break-word">{preview}</div>
           </div>
         </div>
 
@@ -645,7 +645,7 @@ function DetailDrawer({
     if (ok) onToast(isAr ? 'تم حفظ الملاحظات' : 'Notes saved', 'success');
   };
 
-  const inputCls = 'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal outline-none focus:ring-2 focus:ring-copper/20';
+  const inputCls = 'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal outline-hidden focus:ring-2 focus:ring-copper/20';
 
   const openCv = async (download: boolean) => {
     setBusy(download ? 'cv-dl' : 'cv');
@@ -669,7 +669,7 @@ function DetailDrawer({
   const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
     <div className="py-3 border-b border-sand/20">
       <p className="text-xs text-charcoal/40 mb-1">{label}</p>
-      <div className="text-charcoal font-medium break-words whitespace-pre-wrap">{children}</div>
+      <div className="text-charcoal font-medium wrap-break-word whitespace-pre-wrap">{children}</div>
     </div>
   );
 
@@ -680,7 +680,7 @@ function DetailDrawer({
     <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true">
       <div className="flex-1 bg-black/40" onClick={onClose} />
       <div className="w-full max-w-md bg-cream-light h-full overflow-y-auto overflow-x-hidden shadow-2xl" style={{ [isAr ? 'borderLeft' : 'borderRight']: 'none' }}>
-        <div className="sticky top-0 bg-cream-light/95 backdrop-blur border-b border-sand/30 px-5 py-4 flex items-center justify-between z-10">
+        <div className="sticky top-0 bg-cream-light/95 backdrop-blur-sm border-b border-sand/30 px-5 py-4 flex items-center justify-between z-10">
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-charcoal truncate">{app.full_name}</h2>
             <a href={`tel:${app.phone}`} className="text-sm text-copper flex items-center gap-1.5" dir="ltr"><Phone size={13} /> {app.phone}</a>
@@ -864,7 +864,7 @@ function DetailDrawer({
               <div className="mt-3 flex items-center gap-2 rounded-lg bg-cream/60 border border-sand/30 px-2.5 py-2">
                 <Link2 size={13} className="text-charcoal/40 shrink-0" />
                 <span className="flex-1 text-[11px] text-charcoal/60 truncate" dir="ltr">{experienceLink}</span>
-                <button onClick={() => void copyLink()} className="shrink-0 p-1 rounded hover:bg-sand/30" title={isAr ? 'نسخ' : 'Copy'}><Copy size={14} className="text-charcoal/50" /></button>
+                <button onClick={() => void copyLink()} className="shrink-0 p-1 rounded-sm hover:bg-sand/30" title={isAr ? 'نسخ' : 'Copy'}><Copy size={14} className="text-charcoal/50" /></button>
               </div>
             )}
 
@@ -931,7 +931,7 @@ function DetailDrawer({
       </div>
 
       {confirmSend && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!busy) setConfirmSend(false); }}>
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!busy) setConfirmSend(false); }}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#25D366]/15 text-[#128C7E]"><MessageCircle size={18} /></span>

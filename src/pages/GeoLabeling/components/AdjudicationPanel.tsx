@@ -79,7 +79,7 @@ export default function AdjudicationPanel({
                 <td className="px-3 py-1.5 text-center">{f.n}</td>
                 <td className="px-3 py-1.5 text-center">{(f.raw_agreement * 100).toFixed(0)}%</td>
                 <td className="px-3 py-1.5 text-center">
-                  <span className={`rounded px-1.5 py-0.5 font-bold ${f.cohen_kappa >= 0.8 ? 'bg-emerald-100 text-emerald-700' : f.cohen_kappa >= 0.6 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
+                  <span className={`rounded-sm px-1.5 py-0.5 font-bold ${f.cohen_kappa >= 0.8 ? 'bg-emerald-100 text-emerald-700' : f.cohen_kappa >= 0.6 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
                     {f.cohen_kappa.toFixed(2)}
                   </span>
                 </td>
@@ -146,10 +146,10 @@ export default function AdjudicationPanel({
                   onChange={(e) => setCanon((c) => ({ ...c, [s.subject.subject_ref]: e.target.value }))}
                   placeholder='{"schema_version":"v7","groups":[]}'
                   rows={4}
-                  className="mt-1.5 w-full rounded-lg border border-sand/50 bg-cream/20 p-2 font-mono text-[11px] text-charcoal focus:border-copper focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-sand/50 bg-cream/20 p-2 font-mono text-[11px] text-charcoal focus:border-copper focus:outline-hidden"
                 />
                 <div className="mt-1.5 flex justify-end">
-                  <Button variant="secondary" className="!py-1.5 !text-xs" onClick={() => saveCanonical(s.subject.subject_ref)}>
+                  <Button variant="secondary" className="py-1.5! text-xs!" onClick={() => saveCanonical(s.subject.subject_ref)}>
                     {isAr ? 'حفظ المفتاح' : 'Save answer key'}
                   </Button>
                 </div>

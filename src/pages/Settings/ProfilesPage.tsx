@@ -302,7 +302,7 @@ function ProfileEditor({ profile, onBack }: { profile: Profile; onBack: () => vo
               checked={profile.is_admin ? true : canViewWorkflows}
               disabled={profile.is_admin}
               onChange={(e) => setCanViewWorkflows(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="mt-0.5 w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-sm">
               <span className="font-bold text-charcoal">

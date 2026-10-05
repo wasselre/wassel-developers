@@ -761,7 +761,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
         : null;
 
     return (
-      <div key={r.id} className={`overflow-hidden rounded-xl border bg-white shadow-sm ${selectedIds.has(r.id) ? 'border-copper ring-2 ring-copper/40' : isMain ? 'border-copper/60 ring-1 ring-copper/30' : isEliminated ? 'border-red-200 opacity-80' : 'border-sand/50'}`}>
+      <div key={r.id} className={`overflow-hidden rounded-xl border bg-white shadow-xs ${selectedIds.has(r.id) ? 'border-copper ring-2 ring-copper/40' : isMain ? 'border-copper/60 ring-1 ring-copper/30' : isEliminated ? 'border-red-200 opacity-80' : 'border-sand/50'}`}>
         {/* Header */}
         <div className="flex items-center gap-2 border-b border-sand/30 px-3 py-2">
           {canEdit && (
@@ -909,7 +909,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
             d.sales_notes ? (
               <div className="flex items-start gap-1.5 rounded-lg bg-cream/40 px-2.5 py-1.5 text-xs text-charcoal/80">
                 <span className="font-semibold text-charcoal/50">{L('ملاحظات:', 'Notes:')}</span>
-                <span className="flex-1 whitespace-pre-wrap break-words">{d.sales_notes}</span>
+                <span className="flex-1 whitespace-pre-wrap wrap-break-word">{d.sales_notes}</span>
               </div>
             ) : null
           )}
@@ -1011,7 +1011,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
                   value={d.status}
                   onChange={(e) => onChangeStatus(r, e.target.value as ClientOptionStatus)}
                   disabled={busy}
-                  className="form-input !w-auto !py-1 text-[11px] disabled:opacity-50"
+                  className="form-input w-auto! py-1! text-[11px] disabled:opacity-50"
                   title={L('تحديث الحالة', 'Update status')}
                 >
                   {CLIENT_OPTION_STATUS_ORDER.map((s) => (
@@ -1095,7 +1095,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as ClientOptionStatus | 'all')}
-          className="form-input !w-auto !py-1 text-xs"
+          className="form-input w-auto! py-1! text-xs"
         >
           <option value="all">{L('كل الحالات', 'All statuses')} ({counts['all'] ?? 0})</option>
           {CLIENT_OPTION_STATUS_ORDER.map((s) => (
@@ -1144,18 +1144,18 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
         {/* Search + source filter + sort */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[180px] flex-1">
-            <Search size={13} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-charcoal/40" />
+            <Search size={13} className="pointer-events-none absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-charcoal/40" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={L('بحث بالاسم أو الحي أو رقم الإعلان…', 'Search name, district, or ad id…')}
-              className="form-input w-full !py-1 ps-8 text-xs"
+              className="form-input w-full py-1! ps-8 text-xs"
             />
           </div>
           <select
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value as 'all' | ClientOptionSourceType)}
-            className="form-input !w-auto !py-1 text-xs"
+            className="form-input w-auto! py-1! text-xs"
             title={L('نوع المصدر', 'Source type')}
           >
             <option value="all">{L('كل المصادر', 'All sources')} ({options.length})</option>
@@ -1169,7 +1169,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           <select
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as OptionSortKey)}
-            className="form-input !w-auto !py-1 text-xs"
+            className="form-input w-auto! py-1! text-xs"
             title={L('ترتيب الخيارات', 'Sort options')}
           >
             {(Object.keys(SORT_LABELS) as OptionSortKey[]).map((k) => (
@@ -1203,34 +1203,34 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           <div className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2">
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('السعر من', 'Price from')}</label>
-              <input type="number" min={0} value={refine.priceMin} onChange={(e) => setRefine((f) => ({ ...f, priceMin: e.target.value }))} className="form-input !w-28 !py-1 text-xs" placeholder="1,000,000" />
+              <input type="number" min={0} value={refine.priceMin} onChange={(e) => setRefine((f) => ({ ...f, priceMin: e.target.value }))} className="form-input w-28! py-1! text-xs" placeholder="1,000,000" />
             </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('السعر إلى', 'Price to')}</label>
-              <input type="number" min={0} value={refine.priceMax} onChange={(e) => setRefine((f) => ({ ...f, priceMax: e.target.value }))} className="form-input !w-28 !py-1 text-xs" placeholder="3,000,000" />
+              <input type="number" min={0} value={refine.priceMax} onChange={(e) => setRefine((f) => ({ ...f, priceMax: e.target.value }))} className="form-input w-28! py-1! text-xs" placeholder="3,000,000" />
             </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('المساحة من (م²)', 'Area from (m²)')}</label>
-              <input type="number" min={0} value={refine.areaMin} onChange={(e) => setRefine((f) => ({ ...f, areaMin: e.target.value }))} className="form-input !w-24 !py-1 text-xs" />
+              <input type="number" min={0} value={refine.areaMin} onChange={(e) => setRefine((f) => ({ ...f, areaMin: e.target.value }))} className="form-input w-24! py-1! text-xs" />
             </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('المساحة إلى (م²)', 'Area to (m²)')}</label>
-              <input type="number" min={0} value={refine.areaMax} onChange={(e) => setRefine((f) => ({ ...f, areaMax: e.target.value }))} className="form-input !w-24 !py-1 text-xs" />
+              <input type="number" min={0} value={refine.areaMax} onChange={(e) => setRefine((f) => ({ ...f, areaMax: e.target.value }))} className="form-input w-24! py-1! text-xs" />
             </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('الغرف (على الأقل)', 'Bedrooms (min)')}</label>
-              <input type="number" min={0} value={refine.bedsMin} onChange={(e) => setRefine((f) => ({ ...f, bedsMin: e.target.value }))} className="form-input !w-20 !py-1 text-xs" />
+              <input type="number" min={0} value={refine.bedsMin} onChange={(e) => setRefine((f) => ({ ...f, bedsMin: e.target.value }))} className="form-input w-20! py-1! text-xs" />
             </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('الحي', 'District')}</label>
-              <select value={refine.district} onChange={(e) => setRefine((f) => ({ ...f, district: e.target.value }))} className="form-input !w-auto !py-1 text-xs">
+              <select value={refine.district} onChange={(e) => setRefine((f) => ({ ...f, district: e.target.value }))} className="form-input w-auto! py-1! text-xs">
                 <option value="all">{L('كل الأحياء', 'All districts')}</option>
                 {optionDistricts.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div>
               <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('الجودة', 'Quality')}</label>
-              <select value={refine.grade} onChange={(e) => setRefine((f) => ({ ...f, grade: e.target.value }))} className="form-input !w-auto !py-1 text-xs">
+              <select value={refine.grade} onChange={(e) => setRefine((f) => ({ ...f, grade: e.target.value }))} className="form-input w-auto! py-1! text-xs">
                 <option value="all">{L('الكل', 'All')}</option>
                 {['A', 'B', 'C', 'D'].map((g) => <option key={g} value={g}>{g}</option>)}
               </select>
@@ -1275,7 +1275,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
               value=""
               disabled={bulkBusy}
               onChange={(e) => { if (e.target.value) bulkSetStatus(e.target.value as ClientOptionStatus); }}
-              className="form-input !w-auto !py-1 text-xs disabled:opacity-50"
+              className="form-input w-auto! py-1! text-xs disabled:opacity-50"
             >
               <option value="">{L('تغيير الحالة إلى…', 'Set status to…')}</option>
               {CLIENT_OPTION_STATUS_ORDER
@@ -1465,7 +1465,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
 
       {/* Hard-delete confirm — spells out how it differs from eliminate. */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => setDeleteTarget(null)}>
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => setDeleteTarget(null)}>
           <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
             <div className="mb-2 flex items-center gap-2 text-chocolate">
               <Trash2 size={18} className="text-charcoal/70" />
@@ -1500,7 +1500,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           (one shared reason, applied to every selected option). */}
       {(eliminateTarget || bulkEliminate) && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4"
           onMouseDown={() => { if (busyId == null && !bulkBusy) { setEliminateTarget(null); setBulkEliminate(false); } }}
         >
           <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
@@ -1539,7 +1539,7 @@ function Spec({ icon, label, value, isAr }: { icon: React.ReactNode; label: stri
       <span className="mt-0.5 shrink-0 text-copper">{icon}</span>
       <div className="min-w-0">
         <div className="text-charcoal/50">{label}</div>
-        {value ? <div className="break-words font-medium text-charcoal/90">{value}</div> : <div className="italic text-charcoal/40">{L('غير متوفر', 'n/a')}</div>}
+        {value ? <div className="wrap-break-word font-medium text-charcoal/90">{value}</div> : <div className="italic text-charcoal/40">{L('غير متوفر', 'n/a')}</div>}
       </div>
     </div>
   );

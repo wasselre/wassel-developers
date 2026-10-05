@@ -44,7 +44,7 @@ function Select({
 }) {
   return (
     <select
-      className="form-input !py-1.5 text-sm"
+      className="form-input py-1.5! text-sm"
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value || null)}
     >
@@ -71,10 +71,10 @@ export default function ClientsFilterBar({ filters, onChange, onReset, options, 
     <div className="card p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
-          <Search size={15} className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-charcoal/40 start-3" />
+          <Search size={15} className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-charcoal/40 inset-s-3" />
           <input
             type="text"
-            className="form-input !py-1.5 ps-9 text-sm"
+            className="form-input py-1.5! ps-9 text-sm"
             placeholder={isAr ? 'بحث بالاسم أو رقم الجوال…' : 'Search name or phone…'}
             value={filters.search}
             onChange={(e) => onChange({ search: e.target.value })}

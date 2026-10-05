@@ -238,7 +238,7 @@ export default function PermissionMatrix({
           data resolves in the modules this profile actually navigates. Read-only
           and hidden from this profile's sidebar; removable here. */}
       {referenceEntries.length > 0 && (
-        <div className="rounded-xl border border-copper/25 bg-copper/[0.04] p-3">
+        <div className="rounded-xl border border-copper/25 bg-copper/4 p-3">
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-copper/80 mb-1 inline-flex items-center gap-1.5">
             <Link2 size={12} />
             {isAr ? 'وحدات مرجعية (بيانات فقط)' : 'Reference modules (data-only)'}
@@ -262,7 +262,7 @@ export default function PermissionMatrix({
                   <button
                     type="button"
                     onClick={() => setSidebarHidden(model.id, shown)}
-                    className="p-0.5 rounded hover:bg-sand/30 text-charcoal/40 hover:text-charcoal transition-colors"
+                    className="p-0.5 rounded-sm hover:bg-sand/30 text-charcoal/40 hover:text-charcoal transition-colors"
                     title={
                       shown
                         ? isAr ? 'مخفي من القائمة الجانبية — اضغط للإظهار' : 'Hidden from sidebar — click to show'
@@ -274,7 +274,7 @@ export default function PermissionMatrix({
                   <button
                     type="button"
                     onClick={() => removeEntry(model.id)}
-                    className="p-0.5 rounded hover:bg-terracotta/15 text-charcoal/40 hover:text-terracotta transition-colors"
+                    className="p-0.5 rounded-sm hover:bg-terracotta/15 text-charcoal/40 hover:text-terracotta transition-colors"
                     title={isAr ? 'إزالة الوصول المرجعي' : 'Remove reference access'}
                   >
                     <X size={12} />
@@ -442,7 +442,7 @@ function ModelCard({
           {isAr ? model.label_ar : model.label_en}
         </span>
         {isReference && (
-          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-copper bg-copper/10 px-1.5 py-0.5 rounded uppercase tracking-wide">
+          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-copper bg-copper/10 px-1.5 py-0.5 rounded-sm uppercase tracking-wide">
             <Link2 size={9} />
             {isAr ? 'مرجعي' : 'reference'}
           </span>
@@ -457,7 +457,7 @@ function ModelCard({
         )}
         {hasAnyAccess ? (
           <div className="flex items-center gap-1.5 text-[10px]">
-            <span className="font-bold text-copper bg-copper/10 px-1.5 py-0.5 rounded">
+            <span className="font-bold text-copper bg-copper/10 px-1.5 py-0.5 rounded-sm">
               {perms.length}/{ALL_PERMISSIONS.length}
             </span>
             <span className="text-charcoal/50 hidden sm:inline">
@@ -499,7 +499,7 @@ function ModelCard({
                     type="checkbox"
                     checked={perms.includes(p)}
                     onChange={() => togglePerm(p)}
-                    className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+                    className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
                   />
                   {labels[p]}
                 </label>
@@ -533,7 +533,7 @@ function ModelCard({
                 checked={canView && !sidebarHidden}
                 disabled={!canView}
                 onChange={(e) => onSetSidebarHidden(!e.target.checked)}
-                className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+                className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
               />
               {isAr ? 'إظهار في القائمة الجانبية لهذا الملف' : "Show in this profile's sidebar"}
             </label>
@@ -678,13 +678,13 @@ function ToggleList({
         return (
           <label
             key={item.id}
-            className="flex items-center gap-2 px-2 py-1.5 rounded bg-white/60 border border-sand/20 cursor-pointer"
+            className="flex items-center gap-2 px-2 py-1.5 rounded-sm bg-white/60 border border-sand/20 cursor-pointer"
           >
             <input
               type="checkbox"
               checked={visible}
               onChange={() => onToggle(item.id)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-xs text-charcoal flex-1 truncate">{item.label}</span>
             {item.badge && (
@@ -775,7 +775,7 @@ function FieldRulesEditor({ model, rules, isAr, onChange }: FieldRulesEditorProp
         return (
           <div
             key={field.id}
-            className="flex items-center gap-2 px-2 py-1.5 rounded bg-white/60 border border-sand/20"
+            className="flex items-center gap-2 px-2 py-1.5 rounded-sm bg-white/60 border border-sand/20"
           >
             <span className="text-xs text-charcoal flex-1 truncate">
               {isAr ? field.label_ar : field.label_en}

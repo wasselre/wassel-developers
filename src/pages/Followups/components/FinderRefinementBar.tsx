@@ -98,7 +98,7 @@ export default function FinderRefinementBar({
           <select
             value={sortKey}
             onChange={(e) => onSort(e.target.value as SortKey)}
-            className="form-input !w-auto !py-1 text-xs"
+            className="form-input w-auto! py-1! text-xs"
             aria-label={L('ترتيب', 'Sort')}
           >
             {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
@@ -128,25 +128,25 @@ export default function FinderRefinementBar({
             <label className="mb-1 block text-[11px] font-bold text-charcoal/60">{L('أعلى سعر (ر.س)', 'Max price (SAR)')}</label>
             <input type="number" min={0} value={refine.priceMax}
               onChange={(e) => onRefine({ ...refine, priceMax: numOrEmpty(e.target.value) })}
-              placeholder={L('أي', 'Any')} className="form-input w-full !py-1 text-xs" />
+              placeholder={L('أي', 'Any')} className="form-input w-full py-1! text-xs" />
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-bold text-charcoal/60">{L('أقل مساحة (م²)', 'Min area (m²)')}</label>
             <input type="number" min={0} value={refine.areaMin}
               onChange={(e) => onRefine({ ...refine, areaMin: numOrEmpty(e.target.value) })}
-              placeholder={L('أي', 'Any')} className="form-input w-full !py-1 text-xs" />
+              placeholder={L('أي', 'Any')} className="form-input w-full py-1! text-xs" />
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-bold text-charcoal/60">{L('أعلى مساحة (م²)', 'Max area (m²)')}</label>
             <input type="number" min={0} value={refine.areaMax}
               onChange={(e) => onRefine({ ...refine, areaMax: numOrEmpty(e.target.value) })}
-              placeholder={L('أي', 'Any')} className="form-input w-full !py-1 text-xs" />
+              placeholder={L('أي', 'Any')} className="form-input w-full py-1! text-xs" />
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-bold text-charcoal/60">{L('أقل عدد غرف', 'Min bedrooms')}</label>
             <select value={refine.bedroomsMin}
               onChange={(e) => onRefine({ ...refine, bedroomsMin: numOrEmpty(e.target.value) })}
-              className="form-input w-full !py-1 text-xs">
+              className="form-input w-full py-1! text-xs">
               <option value="">{L('أي', 'Any')}</option>
               {BEDROOM_OPTS.map((n) => <option key={n} value={n}>{n}+</option>)}
             </select>

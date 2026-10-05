@@ -127,7 +127,7 @@ export default function DiscoveryPanel({ orgs }: { orgs: OrgLite[] }) {
                           </div>
                           <div className="flex flex-wrap gap-1 mt-1">
                             {(c.reasons ?? []).map((r, i) => (
-                              <span key={i} className={`text-[10px] px-1.5 py-0.5 rounded ${r.delta >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`} title={isAr ? r.label_ar : r.label_en}>
+                              <span key={i} className={`text-[10px] px-1.5 py-0.5 rounded-sm ${r.delta >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`} title={isAr ? r.label_ar : r.label_en}>
                                 {isAr ? r.label_ar : r.label_en} {r.delta >= 0 ? '+' : ''}{r.delta}
                               </span>
                             ))}

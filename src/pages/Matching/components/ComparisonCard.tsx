@@ -22,7 +22,7 @@ export default function ComparisonCard({ payload, isAr }: { payload: ComparisonP
   };
 
   return (
-    <div className="mt-2 w-full max-w-[88%] self-start rounded-2xl border border-copper/30 bg-white shadow-sm overflow-hidden">
+    <div className="mt-2 w-full max-w-[88%] self-start rounded-2xl border border-copper/30 bg-white shadow-xs overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-2.5 bg-copper/10 border-b border-copper/20">
         <GitCompareArrows size={16} className="text-copper shrink-0" />
         <div className="text-sm font-bold text-charcoal">{payload.title || L('مقارنة المشاريع', 'Project comparison')}</div>

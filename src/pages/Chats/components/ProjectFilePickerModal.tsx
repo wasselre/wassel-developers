@@ -201,7 +201,7 @@ export default function ProjectFilePickerModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-charcoal/40 p-4"
+      className="fixed inset-0 z-70 flex items-center justify-center bg-charcoal/40 p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" dir={isAr ? 'rtl' : 'ltr'}>
@@ -288,7 +288,7 @@ export default function ProjectFilePickerModal({
                               onClick={() => toggle(it.ref)}
                               aria-pressed={on}
                               aria-label={on ? L('إلغاء التحديد', 'Deselect') : L('تحديد', 'Select')}
-                              className={`absolute top-1.5 ${isAr ? 'start-1.5' : 'end-1.5'} z-10 w-6 h-6 rounded-md flex items-center justify-center shadow-sm transition-colors ${
+                              className={`absolute top-1.5 ${isAr ? 'inset-s-1.5' : 'inset-e-1.5'} z-10 w-6 h-6 rounded-md flex items-center justify-center shadow-xs transition-colors ${
                                 on ? 'bg-copper text-white' : 'bg-white/90 text-transparent border border-sand hover:border-copper'
                               }`}
                             >
@@ -329,7 +329,7 @@ export default function ProjectFilePickerModal({
                                 )}
                                 {/* View overlay hint */}
                                 <div className="absolute inset-0 flex items-center justify-center bg-charcoal/0 group-hover:bg-charcoal/30 transition-colors">
-                                  <span className={`${it.group === 'video' ? 'opacity-90' : 'opacity-0 group-hover:opacity-100'} transition-opacity w-9 h-9 rounded-full bg-white/90 text-charcoal flex items-center justify-center shadow`}>
+                                  <span className={`${it.group === 'video' ? 'opacity-90' : 'opacity-0 group-hover:opacity-100'} transition-opacity w-9 h-9 rounded-full bg-white/90 text-charcoal flex items-center justify-center shadow-sm`}>
                                     {it.group === 'video' ? <Play size={16} className="ms-0.5" fill="currentColor" /> : <Eye size={16} />}
                                   </span>
                                 </div>
@@ -454,14 +454,14 @@ function FilePreviewLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4"
+      className="fixed inset-0 z-80 bg-black/80 flex items-center justify-center p-4"
       onClick={onClose}
       dir={isAr ? 'rtl' : 'ltr'}
     >
       <button
         type="button"
         onClick={onClose}
-        className="absolute top-4 end-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+        className="absolute top-4 inset-e-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
         aria-label={L('إغلاق', 'Close')}
       >
         <X size={20} />

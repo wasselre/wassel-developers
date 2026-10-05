@@ -148,14 +148,14 @@ function VideoLightbox({ value, onClose }: { value: string; onClose: () => void 
   const embed = useVideoEmbed(value);
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 p-4"
       onClick={onClose}
     >
       <button
         type="button"
         onClick={onClose}
         aria-label="close"
-        className="absolute top-4 end-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
+        className="absolute top-4 inset-e-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
       >
         <X size={20} />
       </button>
@@ -184,7 +184,7 @@ function VideoThumb({
   size?: 'lg' | 'sm';
 }) {
   const embed = useVideoEmbed(value);
-  const box = size === 'lg' ? 'w-24 h-24 rounded-xl' : 'w-10 h-10 rounded';
+  const box = size === 'lg' ? 'w-24 h-24 rounded-xl' : 'w-10 h-10 rounded-sm';
   // For direct media we can render a real first-frame poster via <video>; for
   // iframe embeds (YouTube/Vimeo) and while-pending we fall back to a film tile.
   const showPoster = embed.kind === 'file';
@@ -206,7 +206,7 @@ function VideoThumb({
         />
       ) : null}
       <span className="absolute inset-0 flex items-center justify-center">
-        <span className="flex items-center justify-center rounded-full bg-white/85 text-charcoal shadow-sm w-7 h-7">
+        <span className="flex items-center justify-center rounded-full bg-white/85 text-charcoal shadow-xs w-7 h-7">
           {embed.kind === 'pending' ? (
             <Loader2 size={14} className="animate-spin" />
           ) : (
@@ -409,7 +409,7 @@ export function MultiVideoFieldInput({
               type="button"
               onClick={() => handleRemove(entry)}
               aria-label={t('fields.attachment.remove')}
-              className="absolute -top-1.5 -end-1.5 p-1 rounded-full bg-white border border-sand/40 text-charcoal/50 hover:text-red-500 hover:border-red-200 transition-colors opacity-0 group-hover:opacity-100 shadow-sm"
+              className="absolute -top-1.5 -inset-e-1.5 p-1 rounded-full bg-white border border-sand/40 text-charcoal/50 hover:text-red-500 hover:border-red-200 transition-colors opacity-0 group-hover:opacity-100 shadow-xs"
             >
               <X size={12} />
             </button>
@@ -476,7 +476,7 @@ export function MultiVideoCell({ values, isAr }: { values: string[]; isAr: boole
       <span className="relative inline-block">
         <VideoThumb value={first} size="sm" onClick={() => setLightboxValue(first)} />
         {extra > 0 && (
-          <span className="absolute -top-1 -end-1 text-[10px] font-bold bg-copper text-white rounded-full px-1.5 py-0.5">
+          <span className="absolute -top-1 -inset-e-1 text-[10px] font-bold bg-copper text-white rounded-full px-1.5 py-0.5">
             +{extra}
           </span>
         )}

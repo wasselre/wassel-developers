@@ -53,9 +53,9 @@ export default function TriggerPanel({
   );
 
   return (
-    <div className="rounded-2xl bg-gradient-to-br from-amber-500/5 via-amber-500/[0.03] to-transparent border border-amber-400/30 p-5">
+    <div className="rounded-2xl bg-linear-to-br from-amber-500/5 via-amber-500/3 to-transparent border border-amber-400/30 p-5">
       <div className="flex items-center gap-3 mb-4">
-        <div className="w-11 h-11 rounded-xl bg-amber-400 shadow-sm shadow-amber-500/20 flex items-center justify-center">
+        <div className="w-11 h-11 rounded-xl bg-amber-400 shadow-xs shadow-amber-500/20 flex items-center justify-center">
           <Zap size={20} className="text-white" fill="white" />
         </div>
         <div className="flex-1">
@@ -126,7 +126,7 @@ export default function TriggerPanel({
       {isWebhook && selectedSlug && (
         <div className="mt-3 text-sm text-charcoal/60 leading-relaxed">
           <span className="text-charcoal/40">{isAr ? 'سيتم التشغيل عند استقبال طلب على ' : 'Will fire on POST to '}</span>
-          <code className="text-[11px] font-mono text-copper bg-copper/5 border border-copper/20 rounded px-1.5 py-0.5" dir="ltr">
+          <code className="text-[11px] font-mono text-copper bg-copper/5 border border-copper/20 rounded-sm px-1.5 py-0.5" dir="ltr">
             /functions/v1/inbox/{selectedSlug.slug}
           </code>
         </div>

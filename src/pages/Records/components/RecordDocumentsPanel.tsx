@@ -142,7 +142,7 @@ export default function RecordDocumentsPanel({ modelId, recordId }: Props) {
               {generating ? t('doc.gen.generating') : t('doc.gen.generate')}
             </Button>
             {showPicker && templates.length > 1 && (
-              <div className="absolute z-10 mt-1 end-0 w-64 bg-white rounded-xl border border-sand/40 shadow-lg p-1">
+              <div className="absolute z-10 mt-1 inset-e-0 w-64 bg-white rounded-xl border border-sand/40 shadow-lg p-1">
                 <div className="px-3 py-1.5 text-xs font-bold text-charcoal/40">{t('doc.gen.pick_template')}</div>
                 {templates.map((tpl) => (
                   <button
@@ -166,7 +166,7 @@ export default function RecordDocumentsPanel({ modelId, recordId }: Props) {
           <AlertCircle size={16} className="shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <div className="font-bold">{t('doc.gen.failed')}</div>
-            <div className="text-red-600/80 break-words">{genError}</div>
+            <div className="text-red-600/80 wrap-break-word">{genError}</div>
           </div>
           {templates.length > 0 && (
             <button

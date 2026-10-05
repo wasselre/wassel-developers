@@ -115,7 +115,7 @@ export default function CardBuilder({ model, onChange, readOnly = false }: CardB
                     type="checkbox"
                     checked={card_config.shown_field_ids.includes(ef.id)}
                     onChange={() => toggleShownField(ef.id)}
-                    className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+                    className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
                   />
                   <span className="text-sm text-charcoal">{isAr ? ef.field.label_ar : ef.field.label_en}</span>
                   {ef.kind === 'mirrored' && (

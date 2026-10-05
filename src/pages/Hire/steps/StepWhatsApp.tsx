@@ -57,8 +57,8 @@ function Bubble({ m }: { m: ChatMessage }) {
   return (
     <div className={`flex w-full ${out ? 'justify-end' : 'justify-start'}`}>
       <div className={`flex max-w-[80%] flex-col ${out ? 'items-end' : 'items-start'}`}>
-        <div className={`rounded-2xl px-4 py-2.5 shadow-sm ${out ? 'rounded-br-md bg-[#D9FDD3] text-charcoal' : 'rounded-bl-md bg-white text-charcoal'}`}>
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed sm:text-base">{m.text}</p>
+        <div className={`rounded-2xl px-4 py-2.5 shadow-xs ${out ? 'rounded-br-md bg-[#D9FDD3] text-charcoal' : 'rounded-bl-md bg-white text-charcoal'}`}>
+          <p className="whitespace-pre-wrap wrap-break-word text-sm leading-relaxed sm:text-base">{m.text}</p>
         </div>
         <div className="mt-0.5 flex items-center gap-1 text-[11px] text-charcoal/50">
           <span dir="ltr">{m.time}</span>
@@ -73,7 +73,7 @@ function ProjectBubble() {
   return (
     <div className="hire-fade flex w-full justify-end">
       <div className="flex max-w-[88%] flex-col items-end sm:max-w-[78%]">
-        <div className="overflow-hidden rounded-2xl rounded-br-md bg-[#D9FDD3] shadow-sm">
+        <div className="overflow-hidden rounded-2xl rounded-br-md bg-[#D9FDD3] shadow-xs">
           <div className="flex items-center gap-1.5 border-b border-black/5 bg-white/50 px-3 py-1.5 text-xs font-semibold text-green-700">
             <Sparkles size={13} className="text-copper" /> رسالة مشروع مُدقّقة الأرقام
           </div>
@@ -82,7 +82,7 @@ function ProjectBubble() {
               <div key={i} className="h-24 sm:h-28"><ProjectImage variant={v} className="h-full w-full" /></div>
             ))}
           </div>
-          <p className="whitespace-pre-wrap break-words px-4 py-2.5 text-sm leading-relaxed text-charcoal sm:text-base">{PROJECT_MESSAGE}</p>
+          <p className="whitespace-pre-wrap wrap-break-word px-4 py-2.5 text-sm leading-relaxed text-charcoal sm:text-base">{PROJECT_MESSAGE}</p>
         </div>
         <div className="mt-0.5 flex items-center gap-1 text-[11px] text-charcoal/50">
           <span dir="ltr">10:25 ص</span>

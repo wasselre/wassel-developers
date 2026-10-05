@@ -220,7 +220,7 @@ function Bubble({ role, content, typing }: { role: 'user' | 'assistant'; content
   const isUser = role === 'user';
   return (
     <div className={`flex w-full flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-      <div dir="auto" className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-sm ${isUser ? 'border border-copper bg-copper text-white' : 'border border-sand/30 bg-cream text-charcoal'}`}>
+      <div dir="auto" className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-xs ${isUser ? 'border border-copper bg-copper text-white' : 'border border-sand/30 bg-cream text-charcoal'}`}>
         {content}
         {typing && <span className="ms-1 inline-block h-4 w-2 animate-pulse bg-current opacity-50" />}
       </div>

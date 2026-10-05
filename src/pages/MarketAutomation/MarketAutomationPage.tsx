@@ -280,7 +280,7 @@ function FieldTable({ rows, isAr, labels, emptyDecisions, onDecide }: { rows: Fi
                 <td className="px-3 py-2 align-top max-w-[280px]">
                   <div className="flex flex-wrap gap-1">
                     {exampleList(r.example_values).map((ex, i) => (
-                      <span key={i} className="bg-sand/15 text-charcoal/70 text-[11px] px-1.5 py-0.5 rounded truncate max-w-[130px]">{ex}</span>
+                      <span key={i} className="bg-sand/15 text-charcoal/70 text-[11px] px-1.5 py-0.5 rounded-sm truncate max-w-[130px]">{ex}</span>
                     ))}
                   </div>
                 </td>

@@ -44,7 +44,7 @@ export default function TailAddPill({ spec, isAr }: TailAddPillProps) {
   return (
     <button
       onClick={onClick}
-      className="absolute -bottom-3.5 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-10 w-7 h-7 rounded-full bg-white border-2 border-copper text-copper hover:bg-copper hover:text-white transition-all shadow-md flex items-center justify-center"
+      className="absolute -bottom-3.5 inset-s-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-10 w-7 h-7 rounded-full bg-white border-2 border-copper text-copper hover:bg-copper hover:text-white transition-all shadow-md flex items-center justify-center"
       aria-label={isAr ? 'إضافة خطوة' : 'Add step'}
       title={isAr ? 'إضافة خطوة' : 'Add step'}
     >

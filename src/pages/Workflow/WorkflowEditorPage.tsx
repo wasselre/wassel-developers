@@ -156,10 +156,10 @@ export default function WorkflowEditorPage() {
   return (
     <div className={
       isFullscreen
-        ? 'workflow-editor-shell fixed inset-0 z-[60] flex flex-col bg-cream-light'
+        ? 'workflow-editor-shell fixed inset-0 z-60 flex flex-col bg-cream-light'
         : 'workflow-editor-shell -mx-4 md:-mx-8 -my-6 flex flex-col h-[calc(100vh-4rem)]'
     }>
-      <div className="shrink-0 px-4 md:px-8 py-3 flex items-center gap-3 border-b border-sand/40 bg-white/70 backdrop-blur-sm">
+      <div className="shrink-0 px-4 md:px-8 py-3 flex items-center gap-3 border-b border-sand/40 bg-white/70 backdrop-blur-xs">
         <button
           onClick={() => navigate(backTo)}
           className="p-2 rounded-lg hover:bg-sand/30 text-charcoal/40 hover:text-charcoal transition-colors shrink-0"

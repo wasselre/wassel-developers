@@ -437,13 +437,13 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
       {/* Search */}
       <div className="px-3 py-2 shrink-0 border-b border-sand/10">
         <div className="relative">
-          <Search size={14} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+          <Search size={14} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isAr ? 'بحث...' : 'Search…'}
-            className="w-full bg-cream/60 border-0 rounded-lg text-sm py-1.5 ps-8 pe-3 focus:outline-none focus:ring-2 focus:ring-copper/30"
+            className="w-full bg-cream/60 border-0 rounded-lg text-sm py-1.5 ps-8 pe-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             dir={isAr ? 'rtl' : 'ltr'}
           />
         </div>
@@ -667,7 +667,7 @@ function ChatRow({
         {(status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || prefChips.length > 0) && (
           <div className="flex items-center gap-1 mt-1 flex-wrap">
             {isContact && (
-              <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-charcoal/8 text-charcoal/70">
+              <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-sm bg-charcoal/8 text-charcoal/70">
                 {/* The contact's name is the row title now — this only says
                     what kind of number it is. */}
                 {isAr ? 'جهة اتصال' : 'Contact'}
@@ -675,7 +675,7 @@ function ChatRow({
             )}
             {officerName && (
               <span
-                className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-copper/10 text-copper truncate max-w-[180px]"
+                className="text-[9px] font-medium px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper truncate max-w-[180px]"
                 title={officerName}
               >
                 {/* The officer's name is the row title now — this says what kind
@@ -685,7 +685,7 @@ function ChatRow({
             )}
             {advertiserName && (
               <span
-                className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-gold/20 text-chocolate truncate max-w-[180px]"
+                className="text-[9px] font-medium px-1.5 py-0.5 rounded-sm bg-gold/20 text-chocolate truncate max-w-[180px]"
                 title={advertiserName}
               >
                 {isAr ? 'معلن · ' : 'Advertiser · '}
@@ -693,26 +693,26 @@ function ChatRow({
               </span>
             )}
             {status === 'resolved' && (
-              <span className="text-[9px] font-medium text-charcoal/50 px-1.5 py-0.5 rounded bg-charcoal/5">
+              <span className="text-[9px] font-medium text-charcoal/50 px-1.5 py-0.5 rounded-sm bg-charcoal/5">
                 {isAr ? 'محلول' : 'Resolved'}
               </span>
             )}
             {status === 'archived' && (
-              <span className="text-[9px] font-medium text-charcoal/50 px-1.5 py-0.5 rounded bg-charcoal/5">
+              <span className="text-[9px] font-medium text-charcoal/50 px-1.5 py-0.5 rounded-sm bg-charcoal/5">
                 {isAr ? 'مؤرشف' : 'Archived'}
               </span>
             )}
             {prefChips.map((chip) => (
               <span
                 key={chip.key}
-                className={`text-[9px] font-medium px-1.5 py-0.5 rounded truncate max-w-[160px] ${CHIP_STYLES[chip.kind]}`}
+                className={`text-[9px] font-medium px-1.5 py-0.5 rounded-sm truncate max-w-[160px] ${CHIP_STYLES[chip.kind]}`}
                 title={chip.text}
               >
                 {chip.text}
               </span>
             ))}
             {deviceLabel && (
-              <span className="text-[9px] font-medium text-copper/80 px-1.5 py-0.5 rounded bg-copper/10 truncate max-w-[100px]">
+              <span className="text-[9px] font-medium text-copper/80 px-1.5 py-0.5 rounded-sm bg-copper/10 truncate max-w-[100px]">
                 {deviceLabel}
               </span>
             )}

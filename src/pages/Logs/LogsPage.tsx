@@ -369,7 +369,7 @@ function LogRow({
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${meta.bg} ${meta.fg}`}>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-sm font-bold ${meta.bg} ${meta.fg}`}>
             {isAr ? meta.ar : meta.en}
           </span>
           {statusMeta && (
@@ -505,7 +505,7 @@ function LogDetail({
             {isAr ? 'البيانات الكاملة' : 'Full payload'}
           </div>
         </div>
-        <pre className="card p-3 bg-charcoal/[0.02] text-[11px] font-mono whitespace-pre-wrap break-words text-charcoal/80 overflow-x-auto max-h-96 overflow-y-auto">
+        <pre className="card p-3 bg-charcoal/2 text-[11px] font-mono whitespace-pre-wrap wrap-break-word text-charcoal/80 overflow-x-auto max-h-96 overflow-y-auto">
 {JSON.stringify(entry.details, null, 2)}
         </pre>
       </div>
@@ -549,13 +549,13 @@ function AiAgentDetail({ entry, isAr }: { entry: ActivityLogEntry; isAr: boolean
               <div className="text-[11px] font-bold text-charcoal/50 uppercase mb-1">
                 {isAr ? 'الإدخال' : 'Input'}
               </div>
-              <pre className="text-[11px] font-mono bg-white/60 p-2 rounded mb-2 whitespace-pre-wrap break-words overflow-x-auto">
+              <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm mb-2 whitespace-pre-wrap wrap-break-word overflow-x-auto">
 {JSON.stringify(tc.input, null, 2)}
               </pre>
               <div className="text-[11px] font-bold text-charcoal/50 uppercase mb-1">
                 {isAr ? 'النتيجة' : 'Result'}
               </div>
-              <pre className="text-[11px] font-mono bg-white/60 p-2 rounded whitespace-pre-wrap break-words overflow-x-auto max-h-64 overflow-y-auto">
+              <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word overflow-x-auto max-h-64 overflow-y-auto">
 {tc.result}
               </pre>
               {tc.error && (
@@ -592,13 +592,13 @@ function RecordDiffDetail({ entry, isAr }: { entry: ActivityLogEntry; isAr: bool
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <div className="text-[10px] font-bold text-red-700 uppercase mb-1">{isAr ? 'قبل' : 'Before'}</div>
-                  <pre className="text-[11px] font-mono bg-white/60 p-2 rounded whitespace-pre-wrap break-words">
+                  <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word">
 {JSON.stringify(change.before, null, 2)}
                   </pre>
                 </div>
                 <div>
                   <div className="text-[10px] font-bold text-emerald-700 uppercase mb-1">{isAr ? 'بعد' : 'After'}</div>
-                  <pre className="text-[11px] font-mono bg-white/60 p-2 rounded whitespace-pre-wrap break-words">
+                  <pre className="text-[11px] font-mono bg-white/60 p-2 rounded-sm whitespace-pre-wrap wrap-break-word">
 {JSON.stringify(change.after, null, 2)}
                   </pre>
                 </div>

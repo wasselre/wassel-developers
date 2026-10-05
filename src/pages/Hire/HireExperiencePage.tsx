@@ -162,7 +162,7 @@ export default function HireExperiencePage() {
                   <PlayCircle size={52} className="text-copper" />
                 </span>
               </span>
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/40 to-transparent p-5 text-center">
+              <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/40 to-transparent p-5 text-center">
                 <span className="text-lg font-bold text-white sm:text-xl">شاهد العملية كاملة داخل وصل</span>
               </span>
             </button>
@@ -212,7 +212,7 @@ function WelcomeScreen({ onStart }: { onStart: () => void }) {
           </span>
         </header>
 
-        <div className="rounded-3xl border bg-white/85 p-7 shadow-xl backdrop-blur sm:p-9" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+        <div className="rounded-3xl border bg-white/85 p-7 shadow-xl backdrop-blur-sm sm:p-9" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
           <div className="text-center">
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-copper/10 text-copper"><Award size={32} /></span>
             <h1 className="mt-4 text-3xl font-bold leading-snug sm:text-4xl" style={{ color: '#4A2C2A' }}>تهانينا 🎉 لقد تأهّلت للمرحلة التالية</h1>
@@ -227,7 +227,7 @@ function WelcomeScreen({ onStart }: { onStart: () => void }) {
             <p className="mb-3 text-center text-sm font-bold uppercase tracking-wider text-copper">ماذا ستستعرض؟</p>
             <div className="space-y-2.5">
               {items.map(({ icon: Icon, title, text }) => (
-                <div key={title} className="flex items-start gap-3 rounded-2xl border border-sand/40 bg-white p-3.5 shadow-sm">
+                <div key={title} className="flex items-start gap-3 rounded-2xl border border-sand/40 bg-white p-3.5 shadow-xs">
                   <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper/10 text-copper"><Icon size={18} /></span>
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-chocolate sm:text-base">{title}</div>
@@ -272,7 +272,7 @@ function ReceivedScreen({ decision }: { decision: 'interested' | 'declined' | nu
               <Lock size={12} /> تجربة خاصة بالمرشّحين
             </span>
           </header>
-          <div className="rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+          <div className="rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
             <span
               className="mx-auto flex h-16 w-16 items-center justify-center rounded-full"
               style={{ background: interested ? '#10B98118' : '#B8734F18' }}
@@ -306,7 +306,7 @@ function ExpiredScreen() {
           <header className="mb-6 flex flex-col items-center text-center">
             <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
           </header>
-          <div className="rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+          <div className="rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-charcoal/10 text-charcoal/60">
               <Clock size={36} />
             </span>
@@ -339,11 +339,11 @@ function ConfirmGate({ invite, loading, onConfirm }: { invite: InviteInfo | null
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center gap-2 rounded-3xl border bg-white/85 p-10 text-charcoal/60 shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+            <div className="flex items-center justify-center gap-2 rounded-3xl border bg-white/85 p-10 text-charcoal/60 shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
               <Loader2 size={20} className="animate-spin text-copper" /> جارٍ فتح تجربتك…
             </div>
           ) : (
-            <div className="rounded-3xl border bg-white/85 p-7 text-center shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+            <div className="rounded-3xl border bg-white/85 p-7 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-copper/10 text-copper"><User size={26} /></span>
               <h1 className="mt-4 text-2xl font-bold" style={{ color: '#4A2C2A' }}>أهلًا {invite?.name || 'وسهلًا'} 👋</h1>
 

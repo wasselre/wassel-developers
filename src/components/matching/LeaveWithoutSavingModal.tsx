@@ -13,7 +13,7 @@ export default function LeaveWithoutSavingModal({ isAr, clientName, onStay, onLe
 }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={onStay}>
+    <div className="fixed inset-0 z-70 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={onStay}>
       <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
         <div className="mb-2 flex items-center gap-2 text-chocolate">
           <AlertTriangle size={18} className="text-amber-600" />

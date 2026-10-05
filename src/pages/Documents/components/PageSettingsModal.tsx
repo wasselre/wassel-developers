@@ -40,7 +40,7 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay"
+      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
       onClick={() => !busy && onClose()}
     >
       <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-y-auto">
@@ -99,7 +99,7 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
               onChange={(e) => set('header_text', e.target.value)}
               placeholder={t('doc.page.header_placeholder')}
               dir="auto"
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
           </div>
           <div>
@@ -111,7 +111,7 @@ export default function PageSettingsModal({ open, value, onClose, onSave }: Prop
               onChange={(e) => set('footer_text', e.target.value)}
               placeholder={t('doc.page.footer_placeholder')}
               dir="auto"
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="w-full px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
           </div>
 

@@ -39,11 +39,11 @@ export default function ScrapedExtrasField({ value }: { value: unknown }) {
             </span>
             <span className="flex items-center gap-2 min-w-0">
               {isPlatform && (
-                <span className="shrink-0 text-[10px] text-copper bg-copper/10 rounded px-1.5 py-0.5">
+                <span className="shrink-0 text-[10px] text-copper bg-copper/10 rounded-sm px-1.5 py-0.5">
                   خاص بالمنصة
                 </span>
               )}
-              <span className="text-charcoal font-medium text-right break-words">{e.details || '—'}</span>
+              <span className="text-charcoal font-medium text-right wrap-break-word">{e.details || '—'}</span>
             </span>
           </div>
         );

@@ -142,25 +142,25 @@ export default function LibraryView({ token, isAr, title }: { token: string; isA
         <p className="mt-1 text-sm text-charcoal/60 leading-7">{t('libraryIntro')}</p>
         <div className="mt-4 flex flex-col md:flex-row gap-2">
           <label className="relative flex-1">
-            <Search size={16} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+            <Search size={16} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('searchLibrary')}
-              className="w-full h-11 rounded-xl border border-sand bg-white ps-9 pe-3 text-sm focus:outline-none focus:border-copper"
+              className="w-full h-11 rounded-xl border border-sand bg-white ps-9 pe-3 text-sm focus:outline-hidden focus:border-copper"
             />
           </label>
           <select
             value={project}
             onChange={(e) => setProject(e.target.value)}
-            className="h-11 rounded-xl border border-sand bg-white px-3 text-sm text-charcoal focus:outline-none focus:border-copper md:w-64"
+            className="h-11 rounded-xl border border-sand bg-white px-3 text-sm text-charcoal focus:outline-hidden focus:border-copper md:w-64"
             aria-label={t('projects')}
           >
             <option value="">{t('allProjects')}</option>
             {lib.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
-        <div className="mt-3 flex gap-1.5 overflow-x-auto [scrollbar-width:none] pb-1">
+        <div className="mt-3 flex gap-1.5 overflow-x-auto scrollbar-none pb-1">
           {chips.filter((c) => c.k === 'all' || counts[c.k] > 0).map(({ k, label, icon: Icon }) => (
             <button
               key={k}

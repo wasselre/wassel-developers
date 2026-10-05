@@ -296,7 +296,7 @@ export default function CallResultConfirmHost() {
       <button
         type="button"
         onClick={() => setMinimized(false)}
-        className="fixed bottom-24 end-4 z-[54] flex items-center gap-2 rounded-full bg-copper px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-terracotta"
+        className="fixed bottom-24 inset-e-4 z-54 flex items-center gap-2 rounded-full bg-copper px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-terracotta"
         title={isAr ? 'تأكيد نتيجة مكالمة' : 'Confirm a call result'}
       >
         <Bell size={16} />

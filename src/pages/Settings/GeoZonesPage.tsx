@@ -359,7 +359,7 @@ export default function GeoZonesPage() {
   if (!supabase) {
     return (
       <div className="space-y-4">
-        <BackToSettings className="!mb-0" />
+        <BackToSettings className="mb-0!" />
         <p className="rounded-xl border border-dashed border-sand/40 px-4 py-3 text-sm text-charcoal/60">
           {isAr
             ? 'هذه الصفحة تحتاج اتصالًا بقاعدة البيانات (Supabase غير مضبوط في هذه البيئة).'
@@ -371,7 +371,7 @@ export default function GeoZonesPage() {
 
   return (
     <div className="space-y-4">
-      <BackToSettings className="!mb-0" />
+      <BackToSettings className="mb-0!" />
 
       <div className="flex items-start gap-2">
         <Compass size={20} className="mt-0.5 shrink-0 text-copper" />
@@ -425,7 +425,7 @@ export default function GeoZonesPage() {
                     onClick={() => pickZone(z)}
                     className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-bold transition ${
                       active
-                        ? 'border-copper bg-copper text-white shadow-sm shadow-copper/20'
+                        ? 'border-copper bg-copper text-white shadow-xs shadow-copper/20'
                         : 'border-sand/40 bg-white text-charcoal hover:border-copper/50 hover:bg-cream'
                     }`}
                   >
@@ -495,7 +495,7 @@ export default function GeoZonesPage() {
             <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-copper" size={22} /></div>
           )}
           {(shapesLoading || stateLoading) && (
-            <div className="absolute end-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/60">
+            <div className="absolute inset-e-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[11px] text-charcoal/60">
               <Loader2 className="inline animate-spin" size={12} /> {isAr ? 'تحميل…' : 'loading…'}
             </div>
           )}
@@ -509,16 +509,16 @@ export default function GeoZonesPage() {
 
       {/* ── Toolbar ────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sand/40 bg-white p-3">
-        <Button variant="secondary" className="!px-3 !py-2 !text-xs" onClick={startFromDefault} disabled={saving}>
+        <Button variant="secondary" className="px-3! py-2! text-xs!" onClick={startFromDefault} disabled={saving}>
           <Compass size={14} /> {isAr ? 'ابدأ من الافتراضي الإحداثي' : 'Start from coordinate default'}
         </Button>
-        <Button variant="secondary" className="!px-3 !py-2 !text-xs" onClick={clearAll} disabled={working.size === 0 || saving}>
+        <Button variant="secondary" className="px-3! py-2! text-xs!" onClick={clearAll} disabled={working.size === 0 || saving}>
           <Eraser size={14} /> {isAr ? 'مسح الكل' : 'Clear all'}
         </Button>
-        <Button className="!px-3 !py-2 !text-xs" onClick={() => void save()} disabled={!dirty || saving}>
+        <Button className="px-3! py-2! text-xs!" onClick={() => void save()} disabled={!dirty || saving}>
           {saving ? <Loader2 className="animate-spin" size={14} /> : <Save size={14} />} {isAr ? 'حفظ' : 'Save'}
         </Button>
-        <Button variant="ghost" className="!px-3 !py-2 !text-xs" onClick={() => void resetToDefault()} disabled={!curated || saving}>
+        <Button variant="ghost" className="px-3! py-2! text-xs!" onClick={() => void resetToDefault()} disabled={!curated || saving}>
           <RotateCcw size={14} /> {isAr ? 'إعادة للافتراضي' : 'Reset to default'}
         </Button>
         <span className="text-xs font-bold text-charcoal/70">
@@ -571,9 +571,9 @@ export default function GeoZonesPage() {
         <div className="rounded-xl border border-sand/40 bg-white p-3">
           <p className="mb-2 text-xs font-bold text-charcoal/70">{isAr ? 'إضافة حي بالاسم' : 'Add a district by name'}</p>
           <div className="relative">
-            <Search size={14} className="absolute top-1/2 -translate-y-1/2 text-charcoal/30 start-2.5" />
+            <Search size={14} className="absolute top-1/2 -translate-y-1/2 text-charcoal/30 inset-s-2.5" />
             <input
-              className="form-input w-full !ps-8 text-sm"
+              className="form-input w-full ps-8! text-sm"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder={isAr ? 'ابحث في أحياء المدينة…' : 'Search this city’s districts…'}

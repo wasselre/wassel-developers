@@ -449,7 +449,7 @@ export default function RecordListPage() {
       <button
         onClick={() => toggleView('table')}
         className={`p-2 rounded-md transition-colors ${
-          viewMode === 'table' ? 'bg-white text-copper shadow-sm' : 'text-charcoal/40 hover:text-charcoal'
+          viewMode === 'table' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/40 hover:text-charcoal'
         }`}
         title={t('records.view_table')}
       >
@@ -458,7 +458,7 @@ export default function RecordListPage() {
       <button
         onClick={() => toggleView('cards')}
         className={`p-2 rounded-md transition-colors ${
-          viewMode === 'cards' ? 'bg-white text-copper shadow-sm' : 'text-charcoal/40 hover:text-charcoal'
+          viewMode === 'cards' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/40 hover:text-charcoal'
         }`}
         title={t('records.view_cards')}
       >
@@ -467,7 +467,7 @@ export default function RecordListPage() {
       <button
         onClick={() => toggleView('maps')}
         className={`p-2 rounded-md transition-colors ${
-          viewMode === 'maps' ? 'bg-white text-copper shadow-sm' : 'text-charcoal/40 hover:text-charcoal'
+          viewMode === 'maps' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/40 hover:text-charcoal'
         }`}
         title={t('records.view_maps')}
       >
@@ -549,7 +549,7 @@ export default function RecordListPage() {
               <select
                 value={searchField}
                 onChange={(e) => setSearchField(e.target.value)}
-                className="form-input text-sm w-auto max-w-[12rem] shrink-0"
+                className="form-input text-sm w-auto max-w-48 shrink-0"
                 title={isAr ? 'نطاق البحث' : 'Search scope'}
                 aria-label={isAr ? 'نطاق البحث' : 'Search scope'}
               >
@@ -562,7 +562,7 @@ export default function RecordListPage() {
                 ))}
               </select>
               <div className="relative flex-1 min-w-0">
-                <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={16} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
                 <input
                   type="text"
                   value={search}

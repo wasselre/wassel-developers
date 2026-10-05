@@ -65,7 +65,7 @@ export default function PageAccessMatrix({ value, onChange, profileIsAdmin }: Pr
               checked={checked}
               disabled={profileIsAdmin}
               onChange={() => toggle(pg.id, defaultAll)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <Icon size={14} className="text-charcoal/50 shrink-0" />
             <span className="text-xs text-charcoal flex-1 truncate">

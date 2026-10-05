@@ -88,7 +88,7 @@ export default function AddNodeMenu({ payload, onClose, onPick }: AddNodeMenuPro
   return createPortal(
     <div
       ref={ref}
-      className="fixed z-[1000] rounded-xl bg-white border border-sand/60 shadow-xl shadow-black/10 py-1.5 min-w-[220px]"
+      className="fixed z-1000 rounded-xl bg-white border border-sand/60 shadow-xl shadow-black/10 py-1.5 min-w-[220px]"
       style={{ left, top }}
       dir={isAr ? 'rtl' : 'ltr'}
     >

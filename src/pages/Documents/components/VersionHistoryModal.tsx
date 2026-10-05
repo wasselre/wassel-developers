@@ -137,7 +137,7 @@ export default function VersionHistoryModal({
               onChange={(e) => setLabel(e.target.value)}
               dir="auto"
               placeholder={t('doc.versions.label_placeholder')}
-              className="flex-1 min-w-0 text-sm rounded-lg border border-sand/60 bg-white px-3 py-2 focus:border-copper focus:outline-none"
+              className="flex-1 min-w-0 text-sm rounded-lg border border-sand/60 bg-white px-3 py-2 focus:border-copper focus:outline-hidden"
             />
             <Button variant="primary" disabled={saving} onClick={() => void saveManual()}>
               {saving ? <Loader2 size={14} className="animate-spin" /> : null}

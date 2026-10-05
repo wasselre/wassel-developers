@@ -74,7 +74,7 @@ export default function HireVideoPage() {
           <button
             type="button"
             onClick={() => navigate(base)}
-            className="inline-flex items-center gap-2 rounded-2xl border bg-white px-6 py-3.5 text-sm font-bold shadow-sm"
+            className="inline-flex items-center gap-2 rounded-2xl border bg-white px-6 py-3.5 text-sm font-bold shadow-xs"
             style={{ borderColor: 'rgba(212,184,150,0.6)', color: '#4A4E54' }}
           >
             <ChevronRight size={18} /> العودة إلى الشرح

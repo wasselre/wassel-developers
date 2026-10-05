@@ -35,12 +35,12 @@ export default function MapLayersOverlay({ map, isAr }: { map: google.maps.Map |
   const activeCount = active.size;
 
   return (
-    <div className="absolute top-3 start-3 z-10" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="absolute top-3 inset-s-3 z-10" dir={isAr ? 'rtl' : 'ltr'}>
       {!open ? (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="flex items-center gap-1.5 rounded-lg border border-sand/50 bg-white/95 px-2.5 py-1.5 text-[13px] font-semibold text-charcoal shadow-sm backdrop-blur hover:bg-cream"
+          className="flex items-center gap-1.5 rounded-lg border border-sand/50 bg-white/95 px-2.5 py-1.5 text-[13px] font-semibold text-charcoal shadow-xs backdrop-blur-sm hover:bg-cream"
           aria-label={L('طبقات الخريطة', 'Map layers')}
         >
           <Layers size={15} className="text-copper" />
@@ -50,7 +50,7 @@ export default function MapLayersOverlay({ map, isAr }: { map: google.maps.Map |
           )}
         </button>
       ) : (
-        <div className="w-56 overflow-hidden rounded-xl border border-sand/50 bg-white/97 shadow-lg backdrop-blur">
+        <div className="w-56 overflow-hidden rounded-xl border border-sand/50 bg-white/97 shadow-lg backdrop-blur-sm">
           <div className="flex items-center justify-between border-b border-sand/40 px-3 py-2">
             <div className="flex items-center gap-1.5 text-[13px] font-bold text-charcoal">
               <Layers size={14} className="text-copper" />

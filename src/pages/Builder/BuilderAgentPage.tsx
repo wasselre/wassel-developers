@@ -237,7 +237,7 @@ export default function BuilderAgentPage() {
         >
           <ArrowRight size={18} className="rtl:rotate-0 ltr:rotate-180" />
         </button>
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-xl bg-linear-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
           <Wand2 size={20} />
         </div>
         <div className="min-w-0">
@@ -308,7 +308,7 @@ export default function BuilderAgentPage() {
         )}
       </div>
 
-      <div className="mt-3 flex items-end gap-2 rounded-2xl bg-white border border-sand/40 p-2 shadow-sm">
+      <div className="mt-3 flex items-end gap-2 rounded-2xl bg-white border border-sand/40 p-2 shadow-xs">
         <textarea
           ref={taRef}
           value={input}
@@ -316,7 +316,7 @@ export default function BuilderAgentPage() {
           onKeyDown={handleKeyDown}
           rows={1}
           placeholder={isAr ? 'صف النموذج أو التعديل الذي تريده...' : 'Describe the model or change you want...'}
-          className="flex-1 resize-none bg-transparent border-0 outline-none px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 max-h-32"
+          className="flex-1 resize-none bg-transparent border-0 outline-hidden px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 max-h-32"
           dir={isAr ? 'rtl' : 'ltr'}
           disabled={sending}
         />
@@ -338,7 +338,7 @@ function Bubble({ role, content, isAr, typing }: BubbleProps) {
   if (role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-copper text-white px-4 py-2.5 text-sm whitespace-pre-wrap shadow-sm" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-copper text-white px-4 py-2.5 text-sm whitespace-pre-wrap shadow-xs" dir={isAr ? 'rtl' : 'ltr'}>
           {content}
         </div>
       </div>
@@ -346,10 +346,10 @@ function Bubble({ role, content, isAr, typing }: BubbleProps) {
   }
   return (
     <div className="flex justify-start gap-2">
-      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
+      <div className="w-7 h-7 rounded-lg bg-linear-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
         <Wand2 size={14} />
       </div>
-      <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white border border-sand/40 text-charcoal px-4 py-2.5 text-sm whitespace-pre-wrap shadow-sm" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white border border-sand/40 text-charcoal px-4 py-2.5 text-sm whitespace-pre-wrap shadow-xs" dir={isAr ? 'rtl' : 'ltr'}>
         {content}
         {typing && <span className="ms-1 inline-block w-1.5 h-4 align-text-bottom bg-copper animate-pulse" />}
       </div>
@@ -380,7 +380,7 @@ function ChangeChip({ card, isAr, onOpen }: ChangeChipProps) {
   const Icon = isDeleted ? Trash2 : FilePlus2;
 
   return (
-    <div className={`rounded-2xl bg-gradient-to-br via-white to-cream-light border-2 ${accentClass} p-4 shadow-sm`}>
+    <div className={`rounded-2xl bg-linear-to-br via-white to-cream-light border-2 ${accentClass} p-4 shadow-xs`}>
       <div className="flex items-center gap-3">
         <div className={`w-10 h-10 rounded-xl ${iconBg} text-white flex items-center justify-center shrink-0`}>
           <Icon size={18} />

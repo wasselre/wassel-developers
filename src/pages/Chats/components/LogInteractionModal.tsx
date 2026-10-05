@@ -315,13 +315,13 @@ export default function LogInteractionModal({
                 type="datetime-local"
                 value={extra[slug] ?? ''}
                 onChange={(e) => setExtra((x) => ({ ...x, [slug]: e.target.value }))}
-                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
               />
             ) : (
               <input
                 value={extra[slug] ?? ''}
                 onChange={(e) => setExtra((x) => ({ ...x, [slug]: e.target.value }))}
-                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
               />
             )}
           </label>
@@ -334,7 +334,7 @@ export default function LogInteractionModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={3}
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
             placeholder={isAr ? 'ماذا قال العميل؟ (١٥ حرفًا على الأقل يحفظ الجودة)' : 'What did the client say?'}
           />
         </label>

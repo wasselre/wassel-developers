@@ -159,7 +159,7 @@ export default function ModelEditor({ model }: ModelEditorProps) {
           onClick={() => setActiveTab('fields')}
           className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
             activeTab === 'fields'
-              ? 'bg-white text-copper shadow-sm'
+              ? 'bg-white text-copper shadow-xs'
               : 'text-charcoal/50 hover:text-charcoal'
           }`}
         >
@@ -169,7 +169,7 @@ export default function ModelEditor({ model }: ModelEditorProps) {
           onClick={() => setActiveTab('card')}
           className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
             activeTab === 'card'
-              ? 'bg-white text-copper shadow-sm'
+              ? 'bg-white text-copper shadow-xs'
               : 'text-charcoal/50 hover:text-charcoal'
           }`}
         >
@@ -179,7 +179,7 @@ export default function ModelEditor({ model }: ModelEditorProps) {
           onClick={() => setActiveTab('maps')}
           className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
             activeTab === 'maps'
-              ? 'bg-white text-copper shadow-sm'
+              ? 'bg-white text-copper shadow-xs'
               : 'text-charcoal/50 hover:text-charcoal'
           }`}
         >
@@ -189,7 +189,7 @@ export default function ModelEditor({ model }: ModelEditorProps) {
           onClick={() => setActiveTab('buttons')}
           className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
             activeTab === 'buttons'
-              ? 'bg-white text-copper shadow-sm'
+              ? 'bg-white text-copper shadow-xs'
               : 'text-charcoal/50 hover:text-charcoal'
           }`}
         >

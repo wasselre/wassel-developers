@@ -1357,7 +1357,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-charcoal/50 p-2 sm:p-4"
+      className="fixed inset-0 z-70 flex items-center justify-center bg-charcoal/50 p-2 sm:p-4"
       dir={isAr ? 'rtl' : 'ltr'}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
@@ -1386,7 +1386,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
               <select
                 value={drawPolarity}
                 onChange={(e) => setDrawPolarity(e.target.value as GeoPolarity)}
-                className="rounded-lg border bg-white px-2 py-1.5 text-xs font-bold focus:outline-none"
+                className="rounded-lg border bg-white px-2 py-1.5 text-xs font-bold focus:outline-hidden"
                 style={{ borderColor: drawPolarity === 'exclude' ? RED : GOLD, color: drawPolarity === 'exclude' ? RED : '#8a6a38' }}
               >
                 <option value="include">{L('مرغوبة', 'Wanted')}</option>
@@ -1471,13 +1471,13 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
               {/* Hovered district name — content set imperatively (see setHoverName). */}
               <div
                 ref={hoverElRef}
-                className="pointer-events-none absolute top-3 z-10 rounded-lg bg-white/95 px-3 py-1.5 text-sm font-bold text-chocolate shadow ring-1 ring-black/5"
+                className="pointer-events-none absolute top-3 z-10 rounded-lg bg-white/95 px-3 py-1.5 text-sm font-bold text-chocolate shadow-sm ring-1 ring-black/5"
                 style={{ insetInlineStart: '0.75rem', display: 'none' }}
               />
               {/* Search: jump to a district (and select it) or a landmark */}
               {!drawMode && (
                 <div className="absolute top-3 left-1/2 z-20 w-[min(88%,22rem)] -translate-x-1/2">
-                  <div className="flex items-center gap-2 rounded-xl border border-sand/50 bg-white/95 px-3 py-2 shadow ring-1 ring-black/5 backdrop-blur">
+                  <div className="flex items-center gap-2 rounded-xl border border-sand/50 bg-white/95 px-3 py-2 shadow-sm ring-1 ring-black/5 backdrop-blur-sm">
                     <Search size={16} className="shrink-0 text-charcoal/50" />
                     <input
                       type="text"
@@ -1494,7 +1494,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
                         else if (e.key === 'Escape') { setSearch(''); (e.target as HTMLInputElement).blur(); }
                       }}
                       placeholder={L('ابحث عن حي أو طريق أو معلم…', 'Search a district, road, or landmark…')}
-                      className="min-w-0 flex-1 bg-transparent text-sm text-charcoal outline-none placeholder:text-charcoal/40"
+                      className="min-w-0 flex-1 bg-transparent text-sm text-charcoal outline-hidden placeholder:text-charcoal/40"
                     />
                     {search && (
                       <button
@@ -1508,7 +1508,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
                     )}
                   </div>
                   {searchFocused && search.trim() && (
-                    <div className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-sand/50 bg-white/97 shadow-lg ring-1 ring-black/5 backdrop-blur">
+                    <div className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-sand/50 bg-white/97 shadow-lg ring-1 ring-black/5 backdrop-blur-sm">
                       {searchHits.length === 0 ? (
                         <div className="px-3 py-2.5 text-sm text-charcoal/50">{L('لا نتائج', 'No matches')}</div>
                       ) : (
@@ -1542,7 +1542,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
                   {/* Selected roads staging: pick 2+ roads → build one editable
                       polygon spanning the area between them. */}
                   {selectedRoads.length > 0 && (
-                    <div className="mt-1.5 rounded-xl border border-sand/50 bg-white/97 p-2 shadow-lg ring-1 ring-black/5 backdrop-blur">
+                    <div className="mt-1.5 rounded-xl border border-sand/50 bg-white/97 p-2 shadow-lg ring-1 ring-black/5 backdrop-blur-sm">
                       <div className="mb-1.5 flex flex-wrap gap-1">
                         {selectedRoads.map((r) => (
                           <span

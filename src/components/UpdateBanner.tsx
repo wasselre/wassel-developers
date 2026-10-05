@@ -40,7 +40,7 @@ export default function UpdateBanner() {
     <div
       role="alert"
       aria-live="assertive"
-      className={`fixed bottom-4 inset-x-4 md:inset-x-auto md:end-6 md:bottom-6 md:max-w-md z-[60] rounded-2xl text-white shadow-2xl border p-4 flex items-center gap-3 animate-[fadeIn_0.2s_ease] ${
+      className={`fixed bottom-4 inset-x-4 md:inset-x-auto md:inset-e-6 md:bottom-6 md:max-w-md z-60 rounded-2xl text-white shadow-2xl border p-4 flex items-center gap-3 animate-[fadeIn_0.2s_ease] ${
         hasUnsaved ? 'bg-terracotta border-amber-300/60' : 'bg-chocolate border-copper/40'
       }`}
       dir={isAr ? 'rtl' : 'ltr'}

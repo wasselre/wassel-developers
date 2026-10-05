@@ -115,7 +115,7 @@ export default function InsightsFeed({
                 <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-charcoal/45">
                   {isAr ? 'الدليل والحدود المستخدمة' : 'Evidence & thresholds applied'}
                 </div>
-                <pre dir="ltr" className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-white p-3 text-[11.5px] leading-relaxed text-charcoal/75">
+                <pre dir="ltr" className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-lg bg-white p-3 text-[11.5px] leading-relaxed text-charcoal/75">
                   {JSON.stringify(r.evidence, null, 2)}
                 </pre>
               </div>

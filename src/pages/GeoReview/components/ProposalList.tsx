@@ -30,7 +30,7 @@ export default function ProposalList({
                   {p.client_name || (isAr ? 'عميل غير معروف' : 'Unknown client')}
                 </span>
                 {p.status === 'must_confirm' && (
-                  <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+                  <span className="shrink-0 rounded-sm bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
                     {isAr ? 'تأكيد' : 'confirm'}
                   </span>
                 )}

@@ -173,7 +173,7 @@ export default function RecordValueTranslationsPanel() {
                     </span>
                   </div>
                   {(f.samples ?? []).slice(0, 5).map((s, i) => (
-                    <div key={i} className="mt-1 grid grid-cols-2 gap-2 text-xs bg-cream-light/40 rounded p-1.5">
+                    <div key={i} className="mt-1 grid grid-cols-2 gap-2 text-xs bg-cream-light/40 rounded-sm p-1.5">
                       <span dir="rtl" className="text-charcoal/70 truncate">{s.src}</span>
                       <span dir="ltr" className="text-charcoal/70 truncate">{s.en}</span>
                     </div>

@@ -198,12 +198,12 @@ export default function PaymentPlansTabPane({
           {canShare && (
             <>
               {chatPdf && (
-                <Button variant="primary" className="text-sm !py-1.5" onClick={() => setSendOpen(true)}>
+                <Button variant="primary" className="text-sm py-1.5!" onClick={() => setSendOpen(true)}>
                   <Send size={14} className="inline -mt-0.5 me-1" />
                   {isAr ? 'إرسال للعميل' : 'Send to client'}
                 </Button>
               )}
-              <Button variant="secondary" className="text-sm !py-1.5" disabled={downloading} onClick={() => void handleDownload()}>
+              <Button variant="secondary" className="text-sm py-1.5!" disabled={downloading} onClick={() => void handleDownload()}>
                 {downloading
                   ? <Loader2 size={14} className="inline -mt-0.5 me-1 animate-spin" />
                   : chatPdf ? <Download size={14} className="inline -mt-0.5 me-1" /> : <FileText size={14} className="inline -mt-0.5 me-1" />}

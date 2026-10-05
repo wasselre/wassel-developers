@@ -213,7 +213,7 @@ export default function MapTab({ isAr }: { isAr: boolean }) {
 
         {/* Search by district name */}
         <div className="relative min-w-[180px] flex-1">
-          <Search size={14} className="absolute top-1/2 -translate-y-1/2 text-charcoal/35 start-2.5" />
+          <Search size={14} className="absolute top-1/2 -translate-y-1/2 text-charcoal/35 inset-s-2.5" />
           <input value={query} onChange={(e) => setQuery(e.target.value)}
             placeholder={isAr ? 'ابحث عن حي…' : 'Search a district…'}
             className="w-full rounded-lg border border-sand/50 bg-white py-1.5 text-sm ps-8 pe-2.5" />
@@ -259,7 +259,7 @@ export default function MapTab({ isAr }: { isAr: boolean }) {
             />
           </div>
           {loadingMap && (
-            <div className="absolute top-3 start-3 rounded-lg bg-white/90 px-2.5 py-1 text-[11px] text-charcoal/55 shadow-sm">
+            <div className="absolute top-3 inset-s-3 rounded-lg bg-white/90 px-2.5 py-1 text-[11px] text-charcoal/55 shadow-xs">
               {isAr ? 'جارٍ تحميل الأحياء…' : 'Loading districts…'}
             </div>
           )}

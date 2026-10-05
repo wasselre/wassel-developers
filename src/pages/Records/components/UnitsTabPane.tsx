@@ -267,7 +267,7 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
               <select
                 value={searchField}
                 onChange={(e) => setSearchField(e.target.value)}
-                className="form-input text-sm w-auto max-w-[11rem] shrink-0"
+                className="form-input text-sm w-auto max-w-44 shrink-0"
                 title={isAr ? 'نطاق البحث' : 'Search scope'}
                 aria-label={isAr ? 'نطاق البحث' : 'Search scope'}
               >
@@ -280,7 +280,7 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
                 ))}
               </select>
               <div className="relative flex-1 min-w-0 max-w-xs">
-                <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={16} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
                 <input
                   type="text"
                   value={search}

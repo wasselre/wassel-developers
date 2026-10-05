@@ -45,7 +45,7 @@ export default function OpeningSummary() {
 function SectionScale() {
   return (
     <Reveal>
-      <section className="overflow-hidden rounded-3xl border bg-white/85 shadow-xl backdrop-blur" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+      <section className="overflow-hidden rounded-3xl border bg-white/85 shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
         <div className="p-6 sm:p-9">
           {/* prominent 100+ */}
           <div className="flex items-end justify-center gap-3">
@@ -74,7 +74,7 @@ function SectionScale() {
           {CAROUSEL_PROJECTS.map((p) => (
             <figure key={p.name} className="relative shrink-0 basis-[82%] snap-start overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-md sm:basis-[300px]">
               <img src={p.url} alt={p.name} loading="lazy" className="h-52 w-full object-cover sm:h-56" />
-              <figcaption className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-3">
+              <figcaption className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-linear-to-t from-black/70 to-transparent p-3">
                 <span className="text-base font-bold text-white sm:text-lg">{p.name}</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-xs font-bold text-chocolate">
                   <MapPin size={11} /> {p.city}
@@ -104,7 +104,7 @@ function SectionHow() {
   ];
   return (
     <Reveal>
-      <section className="rounded-3xl border bg-cream/60 p-6 shadow-xl backdrop-blur sm:p-9" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+      <section className="rounded-3xl border bg-cream/60 p-6 shadow-xl backdrop-blur-sm sm:p-9" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
         <h2 className="text-center text-2xl font-bold sm:text-4xl" style={{ color: '#4A2C2A' }}>كيف تعمل على كل هذه المشاريع؟</h2>
         <p className="mx-auto mt-4 max-w-2xl text-center text-base leading-loose sm:text-lg" style={{ color: '#4A4E54' }}>
           تسجّل احتياجات العميل، فيرشّح نظام وصل المشاريع المناسبة ويجهّز معلومات المشروع وملف الوحدة للإرسال عبر واتساب.
@@ -128,7 +128,7 @@ function SectionHow() {
           {/* 2. two recommendations */}
           <div className="grid grid-cols-1 gap-2.5">
             {OVERVIEW_RECS.map((r) => (
-              <div key={r.name} className="flex items-center gap-3 rounded-2xl border border-sand/40 bg-white p-2.5 shadow-sm">
+              <div key={r.name} className="flex items-center gap-3 rounded-2xl border border-sand/40 bg-white p-2.5 shadow-xs">
                 <img src={r.url} alt={r.name} loading="lazy" className="h-16 w-20 shrink-0 rounded-xl object-cover" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -148,7 +148,7 @@ function SectionHow() {
 
           {/* 3. prepared WhatsApp message */}
           <div className="flex justify-end">
-            <div className="max-w-[92%] overflow-hidden rounded-2xl rounded-br-md bg-[#D9FDD3] shadow-sm">
+            <div className="max-w-[92%] overflow-hidden rounded-2xl rounded-br-md bg-[#D9FDD3] shadow-xs">
               <div className="flex items-center gap-1.5 border-b border-black/5 bg-white/50 px-3 py-1.5 text-[11px] font-semibold text-green-700">
                 <MessageCircle size={12} className="text-[#128C7E]" /> رسالة جاهزة للإرسال
               </div>
@@ -173,7 +173,7 @@ function SectionHow() {
 function SectionFollowup() {
   return (
     <Reveal>
-      <section className="rounded-3xl border bg-white/85 p-6 shadow-xl backdrop-blur sm:p-9" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+      <section className="rounded-3xl border bg-white/85 p-6 shadow-xl backdrop-blur-sm sm:p-9" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
         <h2 className="text-center text-2xl font-bold sm:text-4xl" style={{ color: '#4A2C2A' }}>ركّز على العميل، والنظام ينظّم المتابعة</h2>
         <p className="mx-auto mt-4 max-w-2xl text-center text-base leading-loose sm:text-lg" style={{ color: '#4A4E54' }}>
           وصل يجدول متابعاتك تلقائيًا ويلخّص لك حالة العميل قبل كل تواصل. دورك هو فهم العميل، وبناء ثقته، ومساعدته على اتخاذ القرار.
@@ -181,7 +181,7 @@ function SectionFollowup() {
 
         <div className="mx-auto mt-7 max-w-md space-y-3">
           {/* follow-up task */}
-          <div className="overflow-hidden rounded-2xl border border-sand/40 bg-white p-4 shadow-sm" style={{ borderInlineStartWidth: 5, borderInlineStartColor: '#25D366' }}>
+          <div className="overflow-hidden rounded-2xl border border-sand/40 bg-white p-4 shadow-xs" style={{ borderInlineStartWidth: 5, borderInlineStartColor: '#25D366' }}>
             <div className="flex items-center justify-between gap-2">
               <span className="text-base font-bold text-chocolate">{CLIENT.name}</span>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#10B981]/15 px-2.5 py-1 text-[11px] font-bold text-[#0f7a52]">
@@ -227,7 +227,7 @@ function SectionFollowup() {
 // ── small helpers ─────────────────────────────────────────────────────────────
 function Panel({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-sand/40 bg-white p-3.5 shadow-sm">
+    <div className="rounded-2xl border border-sand/40 bg-white p-3.5 shadow-xs">
       <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-copper">
         {icon} {label}
       </div>

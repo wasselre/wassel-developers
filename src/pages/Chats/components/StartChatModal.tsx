@@ -267,7 +267,7 @@ export default function StartChatModal({
                 type="button"
                 onClick={() => switchMode('client')}
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md font-medium transition-colors ${
-                  mode === 'client' ? 'bg-white shadow-sm text-copper' : 'text-charcoal/60 hover:text-charcoal'
+                  mode === 'client' ? 'bg-white shadow-xs text-copper' : 'text-charcoal/60 hover:text-charcoal'
                 }`}
               >
                 <User size={14} />
@@ -277,7 +277,7 @@ export default function StartChatModal({
                 type="button"
                 onClick={() => switchMode('manual')}
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md font-medium transition-colors ${
-                  mode === 'manual' ? 'bg-white shadow-sm text-copper' : 'text-charcoal/60 hover:text-charcoal'
+                  mode === 'manual' ? 'bg-white shadow-xs text-copper' : 'text-charcoal/60 hover:text-charcoal'
                 }`}
               >
                 <PhoneIcon size={14} />

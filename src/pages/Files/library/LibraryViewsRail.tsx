@@ -129,7 +129,7 @@ export default function LibraryViewsRail({
                   <Bookmark size={15} aria-hidden className={row.pinned ? 'fill-current' : undefined} />
                   <span className="flex-1 truncate" dir="auto">{row.name}</span>
                   {row.visibility === 'shared' && (
-                    <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-charcoal/10 text-charcoal/50 uppercase">
+                    <span className="text-[9px] font-bold px-1 py-0.5 rounded-sm bg-charcoal/10 text-charcoal/50 uppercase">
                       {t('files.library.shared')}
                     </span>
                   )}
@@ -141,7 +141,7 @@ export default function LibraryViewsRail({
                     type="button"
                     onClick={() => onDeleteSaved(row)}
                     aria-label={t('files.library.delete_view', { name: row.name })}
-                    className="absolute top-1/2 -translate-y-1/2 end-2 p-1 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:!text-red-600 hover:bg-red-500/10 transition-colors"
+                    className="absolute top-1/2 -translate-y-1/2 inset-e-2 p-1 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:text-red-600! hover:bg-red-500/10 transition-colors"
                   >
                     <Trash2 size={13} aria-hidden />
                   </button>

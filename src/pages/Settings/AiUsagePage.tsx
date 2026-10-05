@@ -757,7 +757,7 @@ function PriceForm({
     }
   }
 
-  const field = 'w-full rounded-lg border border-sand/40 bg-white px-2.5 py-2 text-xs text-charcoal outline-none focus:border-copper focus:ring-2 focus:ring-copper/20';
+  const field = 'w-full rounded-lg border border-sand/40 bg-white px-2.5 py-2 text-xs text-charcoal outline-hidden focus:border-copper focus:ring-2 focus:ring-copper/20';
 
   return (
     <div className="border-t border-amber-200 bg-cream/40 px-3 py-3">
@@ -800,7 +800,7 @@ function PriceForm({
             ? 'أدخل السعر المنشور لدى المزوّد. لا تُخمّن — السعر الخاطئ أسوأ من غيابه.'
             : "Use the provider's published rate. Don't guess — a wrong price is worse than a missing one."}
         </p>
-        <Button onClick={save} disabled={!canSave || saving} className="!px-3 !py-1.5 !text-xs">
+        <Button onClick={save} disabled={!canSave || saving} className="px-3! py-1.5! text-xs!">
           {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
           {isAr ? 'حفظ وإعادة التسعير' : 'Save & re-cost'}
         </Button>

@@ -227,7 +227,7 @@ export default function OurProjectsPortfolioPage() {
       {/* Filter bar */}
       <div className="card p-4 space-y-3">
         <div className="relative">
-          <Search size={16} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+          <Search size={16} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={isAr ? 'ابحث بالاسم أو المطور أو المسوّق أو المدينة…' : 'Search by name, developer, marketer, city…'} className="form-input w-full ps-9" />
         </div>
         {/* Common filters — always visible */}
@@ -256,7 +256,7 @@ export default function OurProjectsPortfolioPage() {
             <SlidersHorizontal size={14} />
             {isAr ? 'فلاتر متقدمة' : 'More filters'}
             {advancedCount > 0 && (
-              <span className="ms-1 min-w-[1.25rem] h-5 px-1 inline-flex items-center justify-center rounded-full bg-copper text-white text-[11px] font-bold">{advancedCount}</span>
+              <span className="ms-1 min-w-5 h-5 px-1 inline-flex items-center justify-center rounded-full bg-copper text-white text-[11px] font-bold">{advancedCount}</span>
             )}
           </button>
           {anyFilterActive && (
@@ -296,7 +296,7 @@ export default function OurProjectsPortfolioPage() {
               <input type="number" inputMode="numeric" className={selectCls} value={priceMin} onChange={(e) => setPriceMin(e.target.value)} placeholder={isAr ? 'السعر من (ر.س)' : 'Price from (SAR)'} />
               <input type="number" inputMode="numeric" className={selectCls} value={priceMax} onChange={(e) => setPriceMax(e.target.value)} placeholder={isAr ? 'السعر إلى (ر.س)' : 'Price to (SAR)'} />
               <label className="flex items-center gap-2 text-sm text-charcoal/70 cursor-pointer select-none md:col-span-2">
-                <input type="checkbox" checked={onlyAvailable} onChange={(e) => setOnlyAvailable(e.target.checked)} className="w-4 h-4 rounded border-sand text-copper focus:ring-copper" />
+                <input type="checkbox" checked={onlyAvailable} onChange={(e) => setOnlyAvailable(e.target.checked)} className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper" />
                 {isAr ? 'وحدات متاحة فقط' : 'Has available units only'}
               </label>
             </div>
@@ -381,16 +381,16 @@ function PortfolioCard({ item, isAr, onOpenDetail, onEdit, onEditMaster }: { ite
 
   return (
     <div className="card overflow-hidden flex flex-col">
-      <div className="h-32 bg-gradient-to-br from-copper/25 to-terracotta/20 relative flex items-center justify-center cursor-pointer" onClick={onOpenDetail} title={isAr ? 'فتح التفاصيل' : 'Open details'}>
+      <div className="h-32 bg-linear-to-br from-copper/25 to-terracotta/20 relative flex items-center justify-center cursor-pointer" onClick={onOpenDetail} title={isAr ? 'فتح التفاصيل' : 'Open details'}>
         {heroUrl ? <img src={heroUrl} alt={name} className="w-full h-full object-cover" loading="lazy" /> : <Building2 size={32} className="text-copper/40" />}
-        <div className="absolute top-2 start-2 flex gap-1.5">
+        <div className="absolute top-2 inset-s-2 flex gap-1.5">
           {item.status && <Badge label={isAr ? item.status.label_ar : item.status.label_en} color={item.status.color ?? undefined} />}
         </div>
-        <div className="absolute top-2 end-2 bg-white/90 rounded-full p-1" title={item.showOnWebsite ? (isAr ? 'منشور' : 'Public') : (isAr ? 'مخفي' : 'Hidden')}>
+        <div className="absolute top-2 inset-e-2 bg-white/90 rounded-full p-1" title={item.showOnWebsite ? (isAr ? 'منشور' : 'Public') : (isAr ? 'مخفي' : 'Hidden')}>
           {item.showOnWebsite ? <Eye size={14} className="text-green-600" /> : <EyeOff size={14} className="text-charcoal/40" />}
         </div>
         {item.displayOrder !== null && (
-          <div className="absolute bottom-2 end-2 bg-white/90 rounded px-1.5 text-[11px] font-bold text-charcoal/60">#{item.displayOrder}</div>
+          <div className="absolute bottom-2 inset-e-2 bg-white/90 rounded-sm px-1.5 text-[11px] font-bold text-charcoal/60">#{item.displayOrder}</div>
         )}
       </div>
       <div className="p-3 flex-1 flex flex-col">
@@ -399,8 +399,8 @@ function PortfolioCard({ item, isAr, onOpenDetail, onEdit, onEditMaster }: { ite
           <MapPin size={13} /> <span className="truncate">{[linked?.district, linked?.city].filter(Boolean).join(isAr ? '، ' : ', ') || dash}</span>
         </div>
         <div className="mt-1 flex flex-wrap gap-1">
-          {item.priority && <span className="text-[11px] px-1.5 py-0.5 rounded bg-cream text-charcoal/70 border border-sand/50">{isAr ? 'أولوية: ' : 'Priority: '}{isAr ? item.priority.label_ar : item.priority.label_en}</span>}
-          {item.exclusive && <span className="text-[11px] px-1.5 py-0.5 rounded bg-cream text-charcoal/70 border border-sand/50">{isAr ? item.exclusive.label_ar : item.exclusive.label_en}</span>}
+          {item.priority && <span className="text-[11px] px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/70 border border-sand/50">{isAr ? 'أولوية: ' : 'Priority: '}{isAr ? item.priority.label_ar : item.priority.label_en}</span>}
+          {item.exclusive && <span className="text-[11px] px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/70 border border-sand/50">{isAr ? item.exclusive.label_ar : item.exclusive.label_en}</span>}
         </div>
         <div className="mt-2 space-y-1 text-sm">
           {/* Developer */}
@@ -452,14 +452,14 @@ function PortfolioCard({ item, isAr, onOpenDetail, onEdit, onEditMaster }: { ite
         </div>
 
         <div className="mt-3 pt-2 border-t border-sand/40 flex items-center gap-2">
-          <Button variant="primary" className="flex-1 !py-1.5 text-sm" onClick={onOpenDetail}>
+          <Button variant="primary" className="flex-1 py-1.5! text-sm" onClick={onOpenDetail}>
             <ExternalLink size={13} className="inline -mt-0.5 me-1" /> {isAr ? 'التفاصيل' : 'Details'}
           </Button>
           {/* Edits the linked all_projects master in a popup — no page jump. */}
           {onEditMaster && (
             <Button
               variant="secondary"
-              className="!py-1.5 text-sm"
+              className="py-1.5! text-sm"
               onClick={onEditMaster}
               title={isAr ? 'تحرير بيانات المشروع (المشروع الرئيسي)' : 'Edit project data (master project)'}
             >

@@ -201,10 +201,10 @@ export default function AiActivityPanel({ clientId, chatWid, isAr, refreshKey, p
           )}
         </button>
         <div className="flex shrink-0 items-center gap-1">
-          <button type="button" onClick={() => void reload()} className="rounded p-2.5 md:p-1 text-charcoal/50 hover:bg-cream" aria-label={t('chats.ai_act.refresh')} title={t('chats.ai_act.refresh')}>
+          <button type="button" onClick={() => void reload()} className="rounded-sm p-2.5 md:p-1 text-charcoal/50 hover:bg-cream" aria-label={t('chats.ai_act.refresh')} title={t('chats.ai_act.refresh')}>
             {loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
           </button>
-          <Button variant="secondary" className="!px-4 !py-2.5 md:!px-3 md:!py-1 !text-xs" onClick={onReply}>
+          <Button variant="secondary" className="px-4! py-2.5! md:px-3! md:py-1! text-xs!" onClick={onReply}>
             <PenLine size={13} aria-hidden /> {t('chats.ai_act.write_reply')}
           </Button>
           {/* Same fold button as the chat's top section (ChatDetail), so the

@@ -113,7 +113,7 @@ function ProjectCard({
           </div>
         )}
         {count > 0 && (
-          <span className="absolute bottom-2 end-2 inline-flex items-center gap-1 rounded-full bg-charcoal/70 text-white text-[11px] px-2 py-0.5">
+          <span className="absolute bottom-2 inset-e-2 inline-flex items-center gap-1 rounded-full bg-charcoal/70 text-white text-[11px] px-2 py-0.5">
             <Images size={11} /> {count}
           </span>
         )}
@@ -224,13 +224,13 @@ function ProjectsList() {
       </div>
 
       <div className="relative mb-4 max-w-sm">
-        <Search size={14} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none" />
+        <Search size={14} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" />
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={isAr ? 'ابحث عن مشروع…' : 'Search projects…'}
-          className="w-full bg-white border border-sand/60 rounded-full ps-9 pe-4 py-2 text-sm focus:outline-none focus:border-copper/60"
+          className="w-full bg-white border border-sand/60 rounded-full ps-9 pe-4 py-2 text-sm focus:outline-hidden focus:border-copper/60"
         />
       </div>
 

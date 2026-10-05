@@ -354,7 +354,7 @@ export default function TemplatePickerModal({
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-copper/30"
+                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                   placeholder={isAr ? 'مثال: ترحيب بعميل جديد' : 'e.g. New client welcome'}
                   dir="auto"
                   autoFocus
@@ -367,7 +367,7 @@ export default function TemplatePickerModal({
                 <select
                   value={newLanguage}
                   onChange={(e) => setNewLanguage(e.target.value)}
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-copper/30"
+                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                 >
                   <option value="ar">{isAr ? 'العربية' : 'Arabic'}</option>
                   <option value="en">{isAr ? 'الإنجليزية' : 'English'}</option>
@@ -387,7 +387,7 @@ export default function TemplatePickerModal({
                   onChange={(e) => setNewBodyAr(e.target.value)}
                   rows={4}
                   dir="rtl"
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-copper/30"
+                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                   placeholder={isAr ? 'اكتب النص الذي سيظهر في الرسالة...' : 'Arabic message text…'}
                 />
               </div>
@@ -402,7 +402,7 @@ export default function TemplatePickerModal({
                   onChange={(e) => setNewBodyEn(e.target.value)}
                   rows={4}
                   dir="ltr"
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-copper/30"
+                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                   placeholder="English message text…"
                 />
               </div>
@@ -430,7 +430,7 @@ export default function TemplatePickerModal({
                   <button
                     onClick={() => setNewMedia(null)}
                     type="button"
-                    className="p-1.5 rounded text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
+                    className="p-1.5 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
                     aria-label={isAr ? 'إزالة' : 'Remove'}
                   >
                     <X size={14} />
@@ -498,7 +498,7 @@ export default function TemplatePickerModal({
                     onClick={() => setCategoryFilter(c)}
                     className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 transition-colors ${
                       categoryFilter === c
-                        ? 'bg-white text-copper font-bold shadow-sm'
+                        ? 'bg-white text-copper font-bold shadow-xs'
                         : 'text-charcoal/60 hover:text-charcoal'
                     }`}
                   >
@@ -508,13 +508,13 @@ export default function TemplatePickerModal({
                 ))}
               </div>
               <div className="relative">
-                <Search size={14} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+                <Search size={14} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={isAr ? 'ابحث في القوالب...' : 'Search templates…'}
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 ps-9 pe-3 focus:outline-none focus:ring-2 focus:ring-copper/30"
+                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 ps-9 pe-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                   autoFocus
                 />
               </div>
@@ -693,7 +693,7 @@ export default function TemplatePickerModal({
                           ))}
                         </div>
                         {preview && (
-                          <p className="text-xs text-charcoal/60 mt-1 line-clamp-2 whitespace-pre-wrap break-words" dir="auto">
+                          <p className="text-xs text-charcoal/60 mt-1 line-clamp-2 whitespace-pre-wrap wrap-break-word" dir="auto">
                             {preview}
                           </p>
                         )}

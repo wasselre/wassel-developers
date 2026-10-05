@@ -42,7 +42,7 @@ export function Screen({
   bodyClassName?: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-2xl ring-1 ring-black/[0.02]">
+    <div className="overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-2xl ring-1 ring-black/2">
       <div className="flex items-center gap-2 border-b border-sand/30 bg-white px-4 py-3 sm:px-5">
         {icon && <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-copper/10 text-copper">{icon}</span>}
         <span className="text-sm font-bold text-chocolate sm:text-base">{title}</span>
@@ -59,14 +59,14 @@ const STAGES = ['التعريف', 'الفيديو', 'التجربة', 'العر�
 
 export function ProgressRail({ active = 0 }: { active?: number }) {
   return (
-    <div className="sticky top-0 z-30 border-b border-sand/40 bg-cream-light/85 backdrop-blur">
+    <div className="sticky top-0 z-30 border-b border-sand/40 bg-cream-light/85 backdrop-blur-sm">
       <div className="mx-auto flex max-w-5xl items-center justify-center gap-1 px-3 py-2.5 sm:gap-2">
         {STAGES.map((s, i) => (
           <div key={s} className="flex items-center gap-1 sm:gap-2">
             <span
               className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold transition-colors sm:text-sm ${
                 i === active
-                  ? 'bg-copper text-white shadow-sm'
+                  ? 'bg-copper text-white shadow-xs'
                   : i < active
                     ? 'text-copper'
                     : 'text-charcoal/40'
@@ -94,9 +94,9 @@ export function JourneyStep({
   return (
     <div className="relative ps-10 sm:ps-14">
       {/* spine */}
-      {!last && <span className="absolute inset-y-0 start-4 top-3 w-0.5 bg-gradient-to-b from-copper/60 to-sand/40 sm:start-5" />}
+      {!last && <span className="absolute inset-y-0 inset-s-4 top-3 w-0.5 bg-linear-to-b from-copper/60 to-sand/40 sm:inset-s-5" />}
       {/* node */}
-      <span className="absolute start-0 top-0 flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-gold to-copper text-sm font-bold text-white shadow-md sm:h-10 sm:w-10 sm:text-base">
+      <span className="absolute inset-s-0 top-0 flex h-8 w-8 items-center justify-center rounded-full bg-linear-to-br from-gold to-copper text-sm font-bold text-white shadow-md sm:h-10 sm:w-10 sm:text-base">
         {n}
       </span>
       <div className="pb-2">
@@ -113,7 +113,7 @@ export function FlowConnector({ children }: { children: string }) {
   return (
     <div className="relative my-5 ps-10 sm:ps-14">
       {/* spine continues through the connector so the journey reads unbroken */}
-      <span className="absolute inset-y-0 start-4 w-0.5 bg-sand/40 sm:start-5" />
+      <span className="absolute inset-y-0 inset-s-4 w-0.5 bg-sand/40 sm:inset-s-5" />
       <div className="relative inline-flex items-center gap-2 rounded-full border border-copper/25 bg-copper/10 px-3.5 py-1.5 text-xs font-semibold text-copper sm:text-sm">
         <span className="flex h-4 w-4 animate-bounce items-center justify-center">
           <ChevronLeft size={14} className="-rotate-90" />

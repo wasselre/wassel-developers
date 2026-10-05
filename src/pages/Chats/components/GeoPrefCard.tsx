@@ -74,7 +74,7 @@ interface ReadResultDTO {
 }
 
 const OPEN = GEO_OPEN;
-const COMPACT_BTN = '!px-2.5 !py-0.5 !text-[11px] !rounded-full !gap-1';
+const COMPACT_BTN = 'px-2.5! py-0.5! text-[11px]! rounded-full! gap-1!';
 
 interface Props {
   clientId: string;
@@ -307,7 +307,7 @@ export default function GeoPrefCard({ clientId, chatWid, task, outcome, onRecord
     >
       <RefreshCw size={11} />
       {!compact && t('chats.prefs.reread')}
-      {compact && staleText && <span className="absolute -top-0.5 -end-0.5 h-1.5 w-1.5 rounded-full bg-copper" />}
+      {compact && staleText && <span className="absolute -top-0.5 -inset-e-0.5 h-1.5 w-1.5 rounded-full bg-copper" />}
     </button>
   );
   const readButton = (

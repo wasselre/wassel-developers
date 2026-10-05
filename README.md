@@ -28,18 +28,20 @@ Every application API capability except `/api/version` is disabled in handlers a
 
 Run `npm ci`, then `npm ci --prefix worker`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
 
-Validate with `npm run build`, `npm test -- --maxWorkers=2 --minWorkers=1`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.
+Use Node 22.12 or newer. Validate with `npm run build`, `npm test -- --maxWorkers=2`, `npm audit`, `npm audit --prefix worker`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.
 
 Verified on the new project: administrator password sign-in in the browser, configuration reads, denial of anonymous and unapproved accounts, record creation/read/update/delete, private file upload/download and denial of anonymous downloads. Synthetic test records and files were removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
+
+The security update has 21 passing tests, including optional MFA behavior and Arabic spreadsheet round trips. The SQL checks in `scripts/verify-foundation-permissions.sql` and `scripts/verify-core-workflow.sql` passed against the bound project: inactive and non-administrator access was denied, editable metadata could not grant access, and a synthetic project/portfolio/unit/client/reservation chain updated project totals correctly. Both SQL checks roll back their fixture changes.
 
 The offline schema generator accepts only the approved capture and writes reviewed SQL; it does not access either company's database. The capture and administrator credentials are held outside Git. Do not fetch business records from the source project or import its environment files.
 
 ## Later activation
 
-- Configure Auth recovery redirects, MFA and leaked-password protection before broader onboarding.
+- Configure Auth recovery redirects and leaked-password protection before broader onboarding. Two-step verification is optional, per the owner's preference; administrators who enroll must verify their second factor when entering administrator areas. The current password was not changed.
 - Review and enable permissions for additional users and core API-backed features individually.
 - Configure WhatsApp, email, social, AI, mapping and background workers using independent accounts and secrets.
-- Review inherited dependency advisories before broader production use. No broad dependency upgrades were included in the architecture fork.
+- Dependency updates include Tiptap 3.31.4, jsPDF 4.2.1, official SheetJS 0.20.3, Vite 7.3.6, Vitest 5.0.3, React Router 7.18.4 and Tailwind 4.3.3. ExcelJS keeps version 4.4.0 with a tested UUID 11.1.1 override; only its UUID v4 API is used. Existing component CSS and the brand theme are preserved. Supabase packages are pinned. Both dependency audits report zero findings as of 2026-10-05.
 - Review inherited performance advisories before significant data growth; parked legacy policies and unused indexes are intentionally preserved.
 - Add the company's domain when ready.
 

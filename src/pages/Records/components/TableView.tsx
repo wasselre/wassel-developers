@@ -302,7 +302,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                   type="checkbox"
                   checked={allSelected}
                   onChange={onToggleSelectAll}
-                  className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30 cursor-pointer"
+                  className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer"
                   title={isAr ? (allSelected ? 'إلغاء تحديد الكل' : 'تحديد الكل') : (allSelected ? 'Deselect all' : 'Select all')}
                 />
               </th>
@@ -346,7 +346,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
             return (
               <tr
                 key={record.id}
-                className={`cursor-pointer ${isEditing ? 'bg-copper/[0.03]' : isSelected ? 'bg-copper/[0.06]' : ''}`}
+                className={`cursor-pointer ${isEditing ? 'bg-copper/3' : isSelected ? 'bg-copper/6' : ''}`}
                 onClick={() => {
                   if (readOnly) { onRowClick(record); return; }
                   if (!isEditing) startEdit(record);
@@ -358,7 +358,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => onToggleSelect!(record.id)}
-                      className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30 cursor-pointer"
+                      className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer"
                     />
                   </td>
                 )}
@@ -582,14 +582,14 @@ function InlineInput({
           type="checkbox"
           checked={!!value}
           onChange={(e) => onChange(e.target.checked)}
-          className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30 cursor-pointer"
+          className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer"
           onClick={(e) => e.stopPropagation()}
         />
       );
 
     case 'dropdown': {
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[9rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-36">
           <DropdownSelect
             options={field.options ?? []}
             groups={field.option_groups}
@@ -605,7 +605,7 @@ function InlineInput({
     case 'section_selector': {
       const selected = Array.isArray(value) ? (value as string[]) : [];
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[10rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-40">
           <MultiSelect
             options={field.options ?? []}
             groups={field.option_groups}
@@ -623,7 +623,7 @@ function InlineInput({
       }
       if (field.is_multi) {
         return (
-          <div onClick={(e) => e.stopPropagation()} className="min-w-[10rem]">
+          <div onClick={(e) => e.stopPropagation()} className="min-w-40">
             <LookupCombobox
               lookupModelId={field.lookup_model_id}
               lookupDisplayField={field.lookup_display_field}
@@ -664,7 +664,7 @@ function InlineInput({
 
     case 'location':
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <LocationCascadeField field={field} value={value} onChange={onChange} />
         </div>
       );
@@ -698,7 +698,7 @@ function InlineInput({
     // themselves portal out (fixed inset-0), so they escape the table scroll box.
     case 'image':
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <ImageFieldInput
             value={typeof value === 'string' ? value : ''}
             acceptMime={field.image_accept ?? 'image/*'}
@@ -717,7 +717,7 @@ function InlineInput({
         ? value.filter((v): v is string => typeof v === 'string')
         : [];
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <MultiImageFieldInput
             value={list}
             acceptMime={field.image_accept ?? 'image/*'}
@@ -735,7 +735,7 @@ function InlineInput({
 
     case 'video':
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <VideoFieldInput
             value={typeof value === 'string' ? value : ''}
             acceptMime={field.image_accept ?? 'video/*'}
@@ -754,7 +754,7 @@ function InlineInput({
         ? value.filter((v): v is string => typeof v === 'string')
         : [];
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <MultiVideoFieldInput
             value={list}
             acceptMime={field.image_accept ?? 'video/*'}
@@ -772,7 +772,7 @@ function InlineInput({
 
     case 'file':
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <FileFieldInput
             value={typeof value === 'string' ? value : ''}
             acceptMime={field.image_accept}
@@ -791,7 +791,7 @@ function InlineInput({
         ? value.filter((v): v is string => typeof v === 'string')
         : [];
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <MultiFileFieldInput
             value={list}
             acceptMime={field.image_accept}
@@ -819,7 +819,7 @@ function InlineInput({
           )
         : [];
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-[12rem]">
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
           <AttachmentFieldInput
             value={refs}
             onChange={(v) => onChange(v)}
@@ -920,7 +920,7 @@ function UrlInlineEditor({
       )}
       {open && (
         <div
-          className="absolute z-30 top-full mt-1 start-0 w-72 bg-white rounded-lg border border-sand shadow-lg p-3 animate-[fadeIn_0.1s_ease]"
+          className="absolute z-30 top-full mt-1 inset-s-0 w-72 bg-white rounded-lg border border-sand shadow-lg p-3 animate-[fadeIn_0.1s_ease]"
         >
           <label className="block text-[11px] font-bold text-charcoal/60 mb-1">
             {isAr ? 'الرابط' : 'Link URL'}

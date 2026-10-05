@@ -100,7 +100,7 @@ export default function TileMenu({ open, anchorRef, onClose, isAr, width = 192, 
       dir={isAr ? 'rtl' : 'ltr'}
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
-      className="z-[200] bg-white border border-sand/30 rounded-xl shadow-lg shadow-charcoal/10 py-1"
+      className="z-200 bg-white border border-sand/30 rounded-xl shadow-lg shadow-charcoal/10 py-1"
     >
       {children}
     </div>,

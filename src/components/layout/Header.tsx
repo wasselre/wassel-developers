@@ -134,7 +134,7 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
               <select
                 value={previewProfileId ?? ''}
                 onChange={(e) => setPreviewProfile(e.target.value || null)}
-                className="bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-none cursor-pointer pe-5 appearance-none max-w-[9.5rem] truncate"
+                className="bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-hidden cursor-pointer pe-5 appearance-none max-w-38 truncate"
                 style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
                 aria-label={isAr ? 'معاينة كملف شخصي' : 'Preview as profile'}
               >
@@ -172,7 +172,7 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
                   onChange={(e) => {
                     if (e.target.value) setCurrentUser(e.target.value);
                   }}
-                  className="bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-none cursor-pointer pe-5 appearance-none"
+                  className="bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-hidden cursor-pointer pe-5 appearance-none"
                   style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
                 >
                   {users.map((u) => (

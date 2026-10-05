@@ -100,7 +100,7 @@ export default function TableField({
                   <button
                     type="button"
                     onClick={() => deleteRow(idx)}
-                    className="p-1 rounded text-red-600/70 hover:text-red-700 hover:bg-red-50"
+                    className="p-1 rounded-sm text-red-600/70 hover:text-red-700 hover:bg-red-50"
                     aria-label={isAr ? 'حذف الصف' : 'Delete row'}
                   >
                     <Trash2 size={14} />
@@ -143,7 +143,7 @@ function CellInput({
   onChange: (v: unknown) => void;
   isAr: boolean;
 }) {
-  const commonClass = 'w-full bg-transparent border border-sand/30 rounded px-2 py-1 text-sm focus:outline-none focus:border-copper';
+  const commonClass = 'w-full bg-transparent border border-sand/30 rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:border-copper';
   switch (column.type) {
     case 'textarea':
       return (
@@ -286,10 +286,10 @@ function ImageIconCell({
           <img
             src={url}
             alt="icon"
-            className="w-7 h-7 object-contain bg-white rounded border border-sand/20"
+            className="w-7 h-7 object-contain bg-white rounded-sm border border-sand/20"
           />
         ) : (
-          <span className="w-7 h-7 rounded border border-dashed border-sand/50 bg-cream/30 flex items-center justify-center">
+          <span className="w-7 h-7 rounded-sm border border-dashed border-sand/50 bg-cream/30 flex items-center justify-center">
             <ImagePlus size={14} className="text-charcoal/40" />
           </span>
         )}

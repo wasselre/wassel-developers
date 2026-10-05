@@ -25,7 +25,7 @@ export default function ProjectMatchCard({
   const L = (ar: string, en: string) => (isAr ? ar : en);
 
   return (
-    <div className="mt-2 w-full max-w-[88%] self-start rounded-2xl border border-copper/30 bg-white shadow-sm overflow-hidden">
+    <div className="mt-2 w-full max-w-[88%] self-start rounded-2xl border border-copper/30 bg-white shadow-xs overflow-hidden">
       {/* Header */}
       <div className="flex items-center gap-2 px-4 py-2.5 bg-copper/10 border-b border-copper/20">
         <Trophy size={16} className="text-copper shrink-0" />
@@ -189,7 +189,7 @@ function SpecGrid({ specs, isAr }: { specs: RecommendationSpecs; isAr: boolean }
           <span className="text-copper mt-0.5 shrink-0">{r.icon}</span>
           <div className="min-w-0">
             <div className="text-charcoal/50">{r.label}</div>
-            <div className="text-charcoal/90 font-medium break-words">{r.value}</div>
+            <div className="text-charcoal/90 font-medium wrap-break-word">{r.value}</div>
           </div>
         </div>
       ))}

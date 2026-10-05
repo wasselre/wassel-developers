@@ -26,7 +26,7 @@ export function PhotosSection({ photos, tracker, isAr }: { photos: LinkPhoto[]; 
             key={p.id}
             type="button"
             onClick={() => show(i)}
-            className="aspect-[4/3] overflow-hidden rounded-xl bg-sand/30"
+            className="aspect-4/3 overflow-hidden rounded-xl bg-sand/30"
           >
             {p.thumb && <img src={p.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />}
           </button>

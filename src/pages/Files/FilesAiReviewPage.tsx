@@ -410,7 +410,7 @@ export default function FilesAiReviewPage() {
   }, [focus, rows, busyIds, focusAct]);
 
   return (
-    <div className="p-6 max-w-screen-2xl mx-auto">
+    <div className="p-6 max-w-(--breakpoint-2xl) mx-auto">
       {/* ── FOCUS MODE — full-screen, one decision at a time ──────────────── */}
       {focus && (
         <div className="fixed inset-0 z-50 bg-cream flex flex-col" role="dialog" aria-modal="true">
@@ -456,7 +456,7 @@ export default function FilesAiReviewPage() {
                   {/* the file + the AI read */}
                   <div className="space-y-3">
                     <button type="button" onClick={() => void openPreview(cur.id)}
-                            className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-white border border-sand/40 flex items-center justify-center hover:ring-2 hover:ring-copper/40">
+                            className="w-full aspect-4/3 rounded-2xl overflow-hidden bg-white border border-sand/40 flex items-center justify-center hover:ring-2 hover:ring-copper/40">
                       {curThumb ? <img src={curThumb} alt="" className="w-full h-full object-contain" />
                                 : <CurIcon size={48} className="text-copper/40" aria-hidden />}
                     </button>
@@ -565,7 +565,7 @@ export default function FilesAiReviewPage() {
 
       {/* Full metadata editor — every field editable, AI suggestions badged. */}
       {editFile && (
-        <div className="fixed inset-0 z-[60] flex justify-end bg-charcoal/40"
+        <div className="fixed inset-0 z-60 flex justify-end bg-charcoal/40"
              onClick={(e) => { if (e.target === e.currentTarget) setEditFile(null); }}>
           <div className="h-full overflow-auto shadow-2xl">
             <LibraryDetailPanel
@@ -587,11 +587,11 @@ export default function FilesAiReviewPage() {
         </div>
         {rows.length > 0 && (
           <div className="flex items-center gap-2">
-            <Button variant="secondary" className="!px-4 !py-2.5" onClick={() => setFocus(true)}>
+            <Button variant="secondary" className="px-4! py-2.5!" onClick={() => setFocus(true)}>
               <Sparkles size={16} aria-hidden />
               {t('files.ai_review.focus_mode')}
             </Button>
-            <Button className="!px-4 !py-2.5" disabled={bulkBusy} onClick={() => void approveAll()}>
+            <Button className="px-4! py-2.5!" disabled={bulkBusy} onClick={() => void approveAll()}>
               {bulkBusy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
               {t('files.ai_review.approve_all', { count: rows.length })}
             </Button>
@@ -614,9 +614,9 @@ export default function FilesAiReviewPage() {
             <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-red-700">{t('files.ai_review.load_failed')}</p>
-              <p className="mt-0.5 text-xs text-red-700/80 break-words">{error}</p>
+              <p className="mt-0.5 text-xs text-red-700/80 wrap-break-word">{error}</p>
             </div>
-            <Button variant="secondary" className="!px-3 !py-1.5 text-xs shrink-0"
+            <Button variant="secondary" className="px-3! py-1.5! text-xs shrink-0"
                     onClick={() => setReloadKey((k) => k + 1)}>
               {t('files.library.retry')}
             </Button>
@@ -651,7 +651,7 @@ export default function FilesAiReviewPage() {
               : [];
             return (
               <div key={row.id}
-                   className="flex gap-4 p-3 rounded-2xl bg-white border border-sand/30 shadow-sm">
+                   className="flex gap-4 p-3 rounded-2xl bg-white border border-sand/30 shadow-xs">
                 {/* Thumbnail / preview trigger */}
                 <button type="button" onClick={() => void openPreview(row.id)}
                         className="w-24 h-24 shrink-0 rounded-xl overflow-hidden bg-cream flex items-center justify-center hover:ring-2 hover:ring-copper/40 transition"
@@ -798,7 +798,7 @@ export default function FilesAiReviewPage() {
               <p className="text-center text-xs text-charcoal/45">
                 {t('files.ai_review.showing_first', { shown: rows.length, total })}
               </p>
-              <Button variant="secondary" className="!px-4 !py-2 text-xs"
+              <Button variant="secondary" className="px-4! py-2! text-xs"
                       disabled={loadingMore} onClick={() => void loadMore()}>
                 {loadingMore ? <Loader2 size={13} className="animate-spin" aria-hidden /> : null}
                 {t('files.ai_review.load_more')}

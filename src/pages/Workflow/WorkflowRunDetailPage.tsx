@@ -147,7 +147,7 @@ export default function WorkflowRunDetailPage() {
             <AlertCircle size={16} className="text-red-500 shrink-0 mt-0.5" />
             <div className="flex-1">
               <div className="text-xs font-bold text-red-700">{isAr ? 'خطأ' : 'Error'}</div>
-              <code className="text-xs text-red-800 whitespace-pre-wrap break-words">{run.error}</code>
+              <code className="text-xs text-red-800 whitespace-pre-wrap wrap-break-word">{run.error}</code>
             </div>
           </div>
         )}
@@ -253,13 +253,13 @@ function ConditionsSection({
                 <span className="text-[10px] font-bold text-charcoal/30">#{idx + 1}</span>
                 {c.result ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} className="text-red-500" />}
                 <span className="font-bold text-charcoal">{fieldLabel(c.field_id)}</span>
-                <code className="text-xs bg-white px-1.5 py-0.5 rounded border border-sand/30">{c.operator}</code>
+                <code className="text-xs bg-white px-1.5 py-0.5 rounded-sm border border-sand/30">{c.operator}</code>
                 <span className="text-charcoal/40 text-xs">{isAr ? 'متوقّع:' : 'expected:'}</span>
-                <code className="text-xs bg-white px-1.5 py-0.5 rounded border border-sand/30 max-w-xs truncate">{formatValue(c.expected_value)}</code>
+                <code className="text-xs bg-white px-1.5 py-0.5 rounded-sm border border-sand/30 max-w-xs truncate">{formatValue(c.expected_value)}</code>
               </div>
               <div className="flex items-center gap-2 flex-wrap mt-1.5 text-xs">
                 <span className="text-charcoal/40">{isAr ? 'فعلي:' : 'actual:'}</span>
-                <code className="text-xs bg-white px-1.5 py-0.5 rounded border border-sand/30 max-w-xs truncate">{formatValue(c.actual_value)}</code>
+                <code className="text-xs bg-white px-1.5 py-0.5 rounded-sm border border-sand/30 max-w-xs truncate">{formatValue(c.actual_value)}</code>
                 {c.only_on_change && (
                   <>
                     <span className="text-charcoal/20">·</span>
@@ -326,7 +326,7 @@ function ActionTraceCard({ action, isAr, models }: { action: WorkflowActionTrace
         {targetModel && (
           <span className="text-xs text-charcoal/40">→ {isAr ? targetModel.label_ar : targetModel.label_en}</span>
         )}
-        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ms-auto ${statusChip}`}>
+        <span className={`text-[10px] px-1.5 py-0.5 rounded-sm font-bold ms-auto ${statusChip}`}>
           {labelStatus(action.status, isAr)}
         </span>
         <span className="text-[11px] text-charcoal/30 font-mono">{action.duration_ms}ms</span>
@@ -354,7 +354,7 @@ function ActionTraceCard({ action, isAr, models }: { action: WorkflowActionTrace
 function InlineNote({ kind, text }: { kind: 'info' | 'error'; text: string }) {
   const cls = kind === 'error' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900';
   return (
-    <div className={`text-xs rounded-lg px-3 py-2 border ${cls} whitespace-pre-wrap break-words`}>
+    <div className={`text-xs rounded-lg px-3 py-2 border ${cls} whitespace-pre-wrap wrap-break-word`}>
       {text}
     </div>
   );
@@ -532,7 +532,7 @@ function IvrTraceBody({
       {action.response_snippet && (
         <KvRow
           label={isAr ? 'ردّ الخادم' : 'Server response'}
-          value={<code className="text-xs font-mono break-all whitespace-pre-wrap bg-sand/20 px-2 py-1 rounded block">{action.response_snippet}</code>}
+          value={<code className="text-xs font-mono break-all whitespace-pre-wrap bg-sand/20 px-2 py-1 rounded-sm block">{action.response_snippet}</code>}
         />
       )}
     </>
@@ -836,7 +836,7 @@ function BranchesSection({
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-bold text-sm text-chocolate">{label}</span>
                   {b.is_else && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-chocolate/10 text-chocolate/70 tracking-wider">
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-chocolate/10 text-chocolate/70 tracking-wider">
                       {isAr ? 'وإلا' : 'ELSE'}
                     </span>
                   )}

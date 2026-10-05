@@ -76,7 +76,7 @@ export default function ProposalDetail({
             {isAr ? 'أُنشئ' : 'Created'} {new Date(proposal.created_at).toLocaleString(isAr ? 'ar' : 'en')}
             {' · '}{isAr ? 'الإجراء المقترح' : 'proposed'}: <span className="font-bold">{proposal.proposed_action}</span>
             {proposal.status === 'must_confirm' && (
-              <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-700">
+              <span className="ms-2 rounded-sm bg-amber-100 px-1.5 py-0.5 font-bold text-amber-700">
                 {isAr ? 'يحتاج تأكيد' : 'needs confirm'}
               </span>
             )}
@@ -123,7 +123,7 @@ export default function ProposalDetail({
           onChange={(e) => setNote(e.target.value)}
           rows={2}
           placeholder={isAr ? 'سبب القرار…' : 'Reason for the decision…'}
-          className="w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal focus:border-copper focus:outline-none focus:ring-2 focus:ring-copper/20"
+          className="w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal focus:border-copper focus:outline-hidden focus:ring-2 focus:ring-copper/20"
         />
       </Section>
 

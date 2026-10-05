@@ -84,10 +84,10 @@ export default function ProjectView({
         {cover && (
           <img src={cover.url} alt="" className="absolute inset-0 w-full h-full object-cover opacity-45" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-chocolate via-chocolate/60 to-transparent" />
+        <div className="absolute inset-0 bg-linear-to-t from-chocolate via-chocolate/60 to-transparent" />
         <div className="relative px-5 sm:px-8 pt-24 sm:pt-40 pb-6 sm:pb-8">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            {p.status && <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur text-xs font-bold">{bi(p.status, isAr)}</span>}
+            {p.status && <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-xs font-bold">{bi(p.status, isAr)}</span>}
             {p.unit_types.map((u) => (
               <span key={u.ar} className="px-2.5 py-1 rounded-full bg-copper/80 text-xs font-bold">{bi(u, isAr)}</span>
             ))}
@@ -110,7 +110,7 @@ export default function ProjectView({
               <button
                 type="button"
                 onClick={() => setHeroIdx(0)}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur text-xs font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm text-xs font-bold"
               >
                 <Maximize2 size={14} /> {heroImages.length} {t('images')}
               </button>
@@ -128,15 +128,15 @@ export default function ProjectView({
       </section>
 
       {/* Tabs */}
-      <nav className="sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream-light/90 backdrop-blur border-b border-sand/40">
-        <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+      <nav className="sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream-light/90 backdrop-blur-sm border-b border-sand/40">
+        <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
           {visibleTabs.map(({ key, label, icon: Icon, count }) => (
             <button
               key={key}
               type="button"
               onClick={() => { onTab(key); if (key !== 'units') setFocusUnits(null); }}
               className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition ${
-                tab === key ? 'bg-copper text-white shadow' : 'text-charcoal hover:bg-white'
+                tab === key ? 'bg-copper text-white shadow-sm' : 'text-charcoal hover:bg-white'
               }`}
             >
               <Icon size={15} /> {t(label)}
@@ -364,7 +364,7 @@ function PlansSection({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {cards.map((c, i) => (
           <div key={c.f.id} className="rounded-2xl bg-white border border-sand/50 overflow-hidden flex flex-col">
-            <button type="button" onClick={() => setOpen(i)} className="aspect-[4/3] bg-cream-50 flex items-center justify-center">
+            <button type="button" onClick={() => setOpen(i)} className="aspect-4/3 bg-cream-50 flex items-center justify-center">
               <img src={c.f.thumb ?? c.f.url} alt={c.title} loading="lazy" className="w-full h-full object-contain p-2" />
             </button>
             <div className="p-3 flex-1 flex flex-col gap-1.5">

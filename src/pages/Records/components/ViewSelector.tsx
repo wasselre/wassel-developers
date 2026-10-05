@@ -110,11 +110,11 @@ export default function ViewSelector({
     <div ref={rootRef} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-lg border border-sand/40 text-sm text-charcoal hover:border-copper/40 hover:bg-copper/[0.03] transition-colors"
+        className="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-lg border border-sand/40 text-sm text-charcoal hover:border-copper/40 hover:bg-copper/3 transition-colors"
         title={t('views.current_view')}
       >
         <Eye size={14} className="text-charcoal/50" />
-        <span className="font-bold max-w-[12rem] truncate">{activeLabel}</span>
+        <span className="font-bold max-w-48 truncate">{activeLabel}</span>
         {activeView?.is_default && <Star size={12} className="text-copper fill-copper" />}
         <ChevronDown size={14} className="text-charcoal/40" />
       </button>
@@ -122,12 +122,12 @@ export default function ViewSelector({
       {open && (
         <div
           style={{ left: menuLeft }}
-          className="absolute top-full mt-1 z-20 w-80 bg-white rounded-xl shadow-lg border border-sand/40 py-2 max-h-[28rem] overflow-y-auto"
+          className="absolute top-full mt-1 z-20 w-80 bg-white rounded-xl shadow-lg border border-sand/40 py-2 max-h-112 overflow-y-auto"
         >
           {/* Default option — show_in_table fallback */}
           <button
             onClick={() => { onSelect(null); setOpen(false); }}
-            className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-cream ${activeViewId === null ? 'bg-copper/[0.05] text-copper font-bold' : 'text-charcoal'}`}
+            className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-cream ${activeViewId === null ? 'bg-copper/5 text-copper font-bold' : 'text-charcoal'}`}
           >
             {activeViewId === null ? <Check size={14} /> : <span className="w-3.5" />}
             <span className="flex-1 text-start">{t('views.default_view')}</span>
@@ -180,7 +180,7 @@ export default function ViewSelector({
           <div className="border-t border-sand/40 mt-2 pt-1">
             <button
               onClick={() => { setOpen(false); onCreateNew(); }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-copper hover:bg-copper/[0.05] font-bold"
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-copper hover:bg-copper/5 font-bold"
             >
               <Plus size={14} />
               {t('views.save_as_new')}
@@ -243,7 +243,7 @@ function ViewRow({
   const { t } = useTranslation();
   return (
     <div
-      className={`group flex items-center gap-1.5 px-3 py-1.5 hover:bg-cream cursor-pointer text-sm ${active ? 'bg-copper/[0.05]' : ''}`}
+      className={`group flex items-center gap-1.5 px-3 py-1.5 hover:bg-cream cursor-pointer text-sm ${active ? 'bg-copper/5' : ''}`}
       onClick={onSelect}
     >
       {active ? <Check size={14} className="text-copper" /> : <span className="w-3.5" />}
@@ -269,7 +269,7 @@ function ViewRow({
           {onToggleDefault && (
             <button
               onClick={(e) => { e.stopPropagation(); onToggleDefault(); }}
-              className="p-1 rounded hover:bg-white text-charcoal/40 hover:text-copper"
+              className="p-1 rounded-sm hover:bg-white text-charcoal/40 hover:text-copper"
               title={view.is_default ? t('views.clear_default') : t('views.set_as_default')}
             >
               <Star size={12} className={view.is_default ? 'fill-copper text-copper' : ''} />
@@ -278,7 +278,7 @@ function ViewRow({
           {onEdit && (
             <button
               onClick={(e) => { e.stopPropagation(); onEdit(); }}
-              className="p-1 rounded hover:bg-white text-charcoal/40 hover:text-copper"
+              className="p-1 rounded-sm hover:bg-white text-charcoal/40 hover:text-copper"
               title={t('common.edit')}
             >
               <Pencil size={12} />
@@ -287,7 +287,7 @@ function ViewRow({
           {onDelete && (
             <button
               onClick={(e) => { e.stopPropagation(); onDelete(); }}
-              className="p-1 rounded hover:bg-white text-charcoal/40 hover:text-red-500"
+              className="p-1 rounded-sm hover:bg-white text-charcoal/40 hover:text-red-500"
               title={t('common.delete')}
             >
               <Trash2 size={12} />

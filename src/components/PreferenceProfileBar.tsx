@@ -125,7 +125,7 @@ export default function PreferenceProfileBar({
                   value={renameName}
                   onChange={(e) => setRenameName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') doRename(p.id); if (e.key === 'Escape') setRenamingId(null); }}
-                  className="w-32 bg-transparent text-xs font-bold text-charcoal outline-none"
+                  className="w-32 bg-transparent text-xs font-bold text-charcoal outline-hidden"
                   autoFocus
                 />
                 <button type="button" onClick={() => doRename(p.id)} className="text-copper hover:opacity-70" aria-label={isAr ? 'حفظ' : 'save'}>
@@ -180,7 +180,7 @@ export default function PreferenceProfileBar({
               onChange={(e) => setNewName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') doAdd(); if (e.key === 'Escape') { setAdding(false); setNewName(''); } }}
               placeholder={isAr ? 'اسم الملف…' : 'Profile name…'}
-              className="w-32 bg-transparent text-xs font-bold text-charcoal outline-none placeholder:text-charcoal/30"
+              className="w-32 bg-transparent text-xs font-bold text-charcoal outline-hidden placeholder:text-charcoal/30"
               autoFocus
             />
             <button type="button" onClick={doAdd} className="text-copper hover:opacity-70" aria-label={isAr ? 'إضافة' : 'add'}>

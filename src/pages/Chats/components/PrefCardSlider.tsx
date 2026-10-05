@@ -156,11 +156,11 @@ export default function PrefCardSlider({
         )}
         {slides.length > 1 && (
           <div className="flex items-center gap-0.5 text-charcoal/50">
-            <button type="button" onClick={() => step(-1)} disabled={index === 0 || hideSlides} className="rounded p-0.5 hover:text-copper disabled:opacity-30" aria-label={t('chats.prefs.prev')} title={t('chats.prefs.prev')}>
+            <button type="button" onClick={() => step(-1)} disabled={index === 0 || hideSlides} className="rounded-sm p-0.5 hover:text-copper disabled:opacity-30" aria-label={t('chats.prefs.prev')} title={t('chats.prefs.prev')}>
               <PrevIcon size={14} />
             </button>
             <span className="text-[10.5px] tabular-nums">{num(index + 1, isAr)} / {num(slides.length, isAr)}</span>
-            <button type="button" onClick={() => step(1)} disabled={index >= slides.length - 1 || hideSlides} className="rounded p-0.5 hover:text-copper disabled:opacity-30" aria-label={t('chats.prefs.next')} title={t('chats.prefs.next')}>
+            <button type="button" onClick={() => step(1)} disabled={index >= slides.length - 1 || hideSlides} className="rounded-sm p-0.5 hover:text-copper disabled:opacity-30" aria-label={t('chats.prefs.next')} title={t('chats.prefs.next')}>
               <NextIcon size={14} />
             </button>
           </div>
@@ -173,7 +173,7 @@ export default function PrefCardSlider({
       {showSlides && (
         <div
           ref={scroller}
-          className="relative mt-1.5 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="relative mt-1.5 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain scrollbar-none [&::-webkit-scrollbar]:hidden"
         >
           {slides.map((s) => (
             <div

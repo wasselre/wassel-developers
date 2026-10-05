@@ -263,7 +263,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
             rows={2}
             maxLength={2000}
             placeholder={L('مثال: يبي فيلا ٥ غرف شمال الرياض قريب من مترو، الميزانية بحدود ٣ مليون، للسكن، جاهزة', 'e.g. wants a 5-bedroom villa in north Riyadh near a metro, budget around 3M, to live in, ready')}
-            className="min-w-0 flex-1 resize-none rounded-lg border border-sand bg-white px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 focus:border-copper focus:outline-none focus:ring-1 focus:ring-copper"
+            className="min-w-0 flex-1 resize-none rounded-lg border border-sand bg-white px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 focus:border-copper focus:outline-hidden focus:ring-1 focus:ring-copper"
           />
           <button type="button" onClick={() => void fillFromText()} disabled={reading || !freeText.trim()}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-xs font-bold text-white transition hover:bg-terracotta disabled:opacity-50">

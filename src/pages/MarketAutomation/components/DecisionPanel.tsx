@@ -133,7 +133,7 @@ export default function DecisionPanel({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
       {/* ── top bar: title, position, gamification, progress ── */}
-      <div className="border-b border-sand/40 bg-white/80 backdrop-blur px-4 sm:px-6 py-3">
+      <div className="border-b border-sand/40 bg-white/80 backdrop-blur-sm px-4 sm:px-6 py-3">
         <div className="max-w-5xl mx-auto flex items-center gap-3 flex-wrap">
           <button onClick={onClose} className="text-charcoal/40 hover:text-charcoal shrink-0" title={isAr ? 'إغلاق' : 'Close'}><X className="w-5 h-5" /></button>
           <h2 className="text-sm font-semibold text-charcoal">{isAr ? 'مراجعة الحقول' : 'Field review'}</h2>
@@ -194,7 +194,7 @@ export default function DecisionPanel({
                   {examples.length === 0
                     ? <span className="text-[12px] text-charcoal/35">{isAr ? 'لا أمثلة بعد' : 'No examples yet'}</span>
                     : examples.map((ex, i) => (
-                      <span key={i} className="bg-sand/15 border border-sand/40 text-charcoal/75 text-[12px] px-2 py-0.5 rounded">{ex}</span>
+                      <span key={i} className="bg-sand/15 border border-sand/40 text-charcoal/75 text-[12px] px-2 py-0.5 rounded-sm">{ex}</span>
                     ))}
                 </div>
                 <div className="text-[12px] text-charcoal/45 mt-3 flex flex-wrap gap-x-3 gap-y-1">
@@ -216,7 +216,7 @@ export default function DecisionPanel({
                       <a key={i} href={s.url} target="_blank" rel="noopener noreferrer"
                         className="flex items-center gap-1.5 text-[12px] text-copper hover:text-terracotta hover:underline">
                         <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        {s.value != null && <span className="shrink-0 font-mono text-[11px] bg-copper/10 text-copper rounded px-1.5 py-0.5">{s.value.slice(0, 24)}</span>}
+                        {s.value != null && <span className="shrink-0 font-mono text-[11px] bg-copper/10 text-copper rounded-sm px-1.5 py-0.5">{s.value.slice(0, 24)}</span>}
                         <span className="truncate" dir="ltr">{decodeURIComponent(s.url.replace(/^https?:\/\//, ''))}</span>
                       </a>
                     ))}

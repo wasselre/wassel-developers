@@ -510,7 +510,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
 
       {/* Mobile: edge-to-edge composer pinned at the bottom with a top hairline;
           desktop (md+): the framed, inset card as before. */}
-      <div className="bg-white p-3 flex flex-col gap-2 border-t border-sand/20 md:mt-3 md:rounded-2xl md:border md:shadow-sm">
+      <div className="bg-white p-3 flex flex-col gap-2 border-t border-sand/20 md:mt-3 md:rounded-2xl md:border md:shadow-xs">
         {/* Scheduled messages waiting in Haberchat's queue for THIS chat. */}
         <ScheduledStrip
           deviceId={deviceId}
@@ -546,7 +546,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
             </button>
             <button
               onClick={() => setUnsentDrafts((prev) => prev.filter((d) => d.id !== draft.id))}
-              className="shrink-0 rounded p-1 text-red-500 transition-colors hover:bg-red-100"
+              className="shrink-0 rounded-sm p-1 text-red-500 transition-colors hover:bg-red-100"
               aria-label={isAr ? 'تجاهل' : 'Dismiss'}
               type="button"
             >
@@ -578,7 +578,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
             </div>
             <button
               onClick={() => { setProjectImageFileIds([]); setProjectId(null); }}
-              className="p-1 rounded text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
+              className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
               aria-label={isAr ? 'إزالة الصور' : 'Remove images'}
               type="button"
             >
@@ -630,7 +630,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
                 : (isAr ? 'اكتب رسالتك...' : 'Type a message…')
             }
             rows={1}
-            className="flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm text-charcoal placeholder:text-charcoal/40 focus:outline-none leading-relaxed"
+            className="flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm text-charcoal placeholder:text-charcoal/40 focus:outline-hidden leading-relaxed"
             dir="auto"
           />
           {/* Schedule — hand the composed message (incl. any gallery, which
@@ -811,7 +811,7 @@ function ScheduledStrip({
       <button
         onClick={() => void cancel(m.id)}
         disabled={cancelingId === m.id || cancelingAll}
-        className="p-1 rounded text-charcoal/50 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors shrink-0"
+        className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors shrink-0"
         aria-label={isAr ? 'إلغاء الرسالة المجدولة' : 'Cancel scheduled message'}
         title={isAr ? 'إلغاء الجدولة' : 'Cancel'}
         type="button"
@@ -860,7 +860,7 @@ function ScheduledStrip({
         <button
           onClick={() => void cancelAll()}
           disabled={cancelingAll}
-          className="shrink-0 text-[11px] font-medium text-charcoal/60 hover:text-red-600 hover:bg-red-50 rounded px-2 py-1 disabled:opacity-50 transition-colors inline-flex items-center gap-1"
+          className="shrink-0 text-[11px] font-medium text-charcoal/60 hover:text-red-600 hover:bg-red-50 rounded-sm px-2 py-1 disabled:opacity-50 transition-colors inline-flex items-center gap-1"
           type="button"
         >
           {cancelingAll ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
@@ -941,7 +941,7 @@ function AttachmentTray({
             <button
               type="button"
               onClick={() => onRemove(i)}
-              className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-charcoal text-white shadow flex items-center justify-center opacity-90 hover:bg-red-600 transition-colors"
+              className="absolute -top-1.5 -inset-e-1.5 w-5 h-5 rounded-full bg-charcoal text-white shadow-sm flex items-center justify-center opacity-90 hover:bg-red-600 transition-colors"
               aria-label={isAr ? `إزالة ${f.name}` : `Remove ${f.name}`}
             >
               <X size={11} />
@@ -999,14 +999,14 @@ function AttachmentLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4"
+      className="fixed inset-0 z-100 bg-black/80 flex items-center justify-center p-4"
       onClick={onClose}
       dir={isAr ? 'rtl' : 'ltr'}
     >
       <button
         type="button"
         onClick={onClose}
-        className="absolute top-4 end-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+        className="absolute top-4 inset-e-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
         aria-label={isAr ? 'إغلاق' : 'Close'}
       >
         <X size={20} />
@@ -1017,7 +1017,7 @@ function AttachmentLightbox({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onIndex((index - 1 + files.length) % files.length); }}
-            className="absolute start-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+            className="absolute inset-s-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
             aria-label={isAr ? 'السابق' : 'Previous'}
           >
             <ChevronLeft size={22} />
@@ -1025,7 +1025,7 @@ function AttachmentLightbox({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onIndex((index + 1) % files.length); }}
-            className="absolute end-16 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+            className="absolute inset-e-16 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
             aria-label={isAr ? 'التالي' : 'Next'}
           >
             <ChevronRight size={22} />
@@ -1111,7 +1111,7 @@ function AttachmentChip({
         </div>
         <button
           onClick={onRemove}
-          className="p-1 rounded text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
+          className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
           aria-label={isAr ? 'إزالة المرفق' : 'Remove attachment'}
           type="button"
         >

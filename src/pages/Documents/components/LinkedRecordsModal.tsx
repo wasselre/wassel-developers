@@ -115,7 +115,7 @@ export default function LinkedRecordsModal({ fileId, open, onClose }: Props) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay"
+      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
       onClick={onClose}
     >
       <div
@@ -190,7 +190,7 @@ export default function LinkedRecordsModal({ fileId, open, onClose }: Props) {
                   setModelId(e.target.value);
                   setQuery('');
                 }}
-                className="px-3 py-2 rounded-lg border border-sand/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-copper/30 max-w-[45%]"
+                className="px-3 py-2 rounded-lg border border-sand/40 bg-white text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30 max-w-[45%]"
               >
                 {pickable.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -203,7 +203,7 @@ export default function LinkedRecordsModal({ fileId, open, onClose }: Props) {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t('doc.links.search_placeholder')}
                 dir="auto"
-                className="flex-1 px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+                className="flex-1 px-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
               />
             </div>
             <div className="space-y-1">

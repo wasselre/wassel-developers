@@ -113,9 +113,9 @@ export default function BulkEditModal({ open, fileIds, types, onClose, onApplied
       addTags, removeTags, onApplied, onClose]);
 
   const row = 'flex items-center gap-2.5';
-  const field = 'flex-1 px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal disabled:bg-cream/70 disabled:text-charcoal/40 focus:outline-none focus:ring-2 focus:ring-copper/30';
+  const field = 'flex-1 px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal disabled:bg-cream/70 disabled:text-charcoal/40 focus:outline-hidden focus:ring-2 focus:ring-copper/30';
   const box = (on: boolean) =>
-    `w-4 h-4 rounded border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`;
+    `w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 ${on ? 'bg-copper border-copper' : 'border-sand/60'}`;
 
   return (
     <Modal open={open} onClose={busy ? () => {} : onClose} maxWidth="max-w-lg">

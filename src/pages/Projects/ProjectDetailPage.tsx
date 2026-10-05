@@ -266,7 +266,7 @@ export default function ProjectDetailPage(
 
       {/* Hero */}
       <div className="card overflow-hidden">
-        <div className="h-40 bg-gradient-to-br from-copper/25 to-terracotta/20 relative flex items-center justify-center">
+        <div className="h-40 bg-linear-to-br from-copper/25 to-terracotta/20 relative flex items-center justify-center">
           {heroImage ? (
             <img src={heroImage} alt={heroName} className="w-full h-full object-cover" />
           ) : <Building2 size={48} className="text-copper/40" />}
@@ -396,7 +396,7 @@ function Chips({ items }: { items: { value: string; label: string }[] }) {
   if (items.length === 0) return <span className="text-charcoal/40 text-sm">—</span>;
   return (
     <div className="flex flex-wrap gap-1">
-      {items.map((i) => <span key={i.value} className="text-xs px-1.5 py-0.5 rounded bg-cream text-charcoal/70 border border-sand/50">{i.label}</span>)}
+      {items.map((i) => <span key={i.value} className="text-xs px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/70 border border-sand/50">{i.label}</span>)}
     </div>
   );
 }

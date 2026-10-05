@@ -185,7 +185,7 @@ export default function WorkflowAgentPage() {
         >
           <ArrowRight size={18} className="rtl:rotate-0 ltr:rotate-180" />
         </button>
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-xl bg-linear-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
           <Sparkles size={20} />
         </div>
         <div className="min-w-0">
@@ -267,7 +267,7 @@ export default function WorkflowAgentPage() {
         )}
       </div>
 
-      <div className="mt-3 flex items-end gap-2 rounded-2xl bg-white border border-sand/40 p-2 shadow-sm">
+      <div className="mt-3 flex items-end gap-2 rounded-2xl bg-white border border-sand/40 p-2 shadow-xs">
         <textarea
           ref={taRef}
           value={input}
@@ -275,7 +275,7 @@ export default function WorkflowAgentPage() {
           onKeyDown={handleKeyDown}
           rows={1}
           placeholder={isAr ? 'اكتب ما تحتاج أتمتته...' : 'Describe what you want to automate...'}
-          className="flex-1 resize-none bg-transparent border-0 outline-none px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 max-h-32"
+          className="flex-1 resize-none bg-transparent border-0 outline-hidden px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 max-h-32"
           dir={isAr ? 'rtl' : 'ltr'}
           disabled={sending}
         />
@@ -297,7 +297,7 @@ function Bubble({ role, content, isAr, typing }: BubbleProps) {
   if (role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-copper text-white px-4 py-2.5 text-sm whitespace-pre-wrap shadow-sm" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-copper text-white px-4 py-2.5 text-sm whitespace-pre-wrap shadow-xs" dir={isAr ? 'rtl' : 'ltr'}>
           {content}
         </div>
       </div>
@@ -305,10 +305,10 @@ function Bubble({ role, content, isAr, typing }: BubbleProps) {
   }
   return (
     <div className="flex justify-start gap-2">
-      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
+      <div className="w-7 h-7 rounded-lg bg-linear-to-br from-amber-400 to-copper text-white flex items-center justify-center shrink-0">
         <Sparkles size={14} />
       </div>
-      <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white border border-sand/40 text-charcoal px-4 py-2.5 text-sm whitespace-pre-wrap shadow-sm" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="max-w-[80%] rounded-2xl rounded-tl-sm bg-white border border-sand/40 text-charcoal px-4 py-2.5 text-sm whitespace-pre-wrap shadow-xs" dir={isAr ? 'rtl' : 'ltr'}>
         {content}
         {typing && <span className="ms-1 inline-block w-1.5 h-4 align-text-bottom bg-copper animate-pulse" />}
       </div>
@@ -319,7 +319,7 @@ function Bubble({ role, content, isAr, typing }: BubbleProps) {
 interface CreatedChipProps { card: CreatedWorkflowCard; isAr: boolean; onOpen: () => void }
 function CreatedWorkflowChip({ card, isAr, onOpen }: CreatedChipProps) {
   return (
-    <div className="rounded-2xl bg-gradient-to-br from-emerald-50 via-white to-cream-light border-2 border-emerald-200 p-4 shadow-sm">
+    <div className="rounded-2xl bg-linear-to-br from-emerald-50 via-white to-cream-light border-2 border-emerald-200 p-4 shadow-xs">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
           <FilePlus2 size={18} />
@@ -333,7 +333,7 @@ function CreatedWorkflowChip({ card, isAr, onOpen }: CreatedChipProps) {
             <Database size={10} />
             {isAr ? `${card.branch_count} فرع · ${card.action_count} إجراء` : `${card.branch_count} branch${card.branch_count === 1 ? '' : 'es'} · ${card.action_count} action${card.action_count === 1 ? '' : 's'}`}
             {!card.is_active && (
-              <span className="ms-2 text-[10px] font-bold tracking-wider uppercase bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+              <span className="ms-2 text-[10px] font-bold tracking-wider uppercase bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-sm">
                 {isAr ? 'غير مفعّل' : 'inactive'}
               </span>
             )}

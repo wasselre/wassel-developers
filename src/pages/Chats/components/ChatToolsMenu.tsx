@@ -101,7 +101,7 @@ export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onR
         role="menu"
         dir={isRtl ? 'rtl' : 'ltr'}
         style={{ position: 'fixed', top: pos.top, left: pos.left, width: MENU_WIDTH }}
-        className="z-[70] rounded-xl border border-sand/60 bg-white py-1 shadow-lg"
+        className="z-70 rounded-xl border border-sand/60 bg-white py-1 shadow-lg"
       >
         {items.map(({ key, icon: Icon, label, hint, onSelect }) => (
           <button

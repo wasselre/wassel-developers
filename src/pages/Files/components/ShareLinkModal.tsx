@@ -129,7 +129,7 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
                 type="datetime-local"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-none focus:ring-2 focus:ring-copper/30"
+                className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30"
               />
               <p className="text-xs text-charcoal/40 mt-1">{t('files.share.never_expires')}</p>
             </div>
@@ -142,7 +142,7 @@ export default function ShareLinkModal({ file, open, onClose }: Props) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t('files.share.password_placeholder')}
-                className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-none focus:ring-2 focus:ring-copper/30"
+                className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30"
               />
             </div>
             <label className="inline-flex items-center gap-2 cursor-pointer">

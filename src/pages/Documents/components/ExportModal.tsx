@@ -75,7 +75,7 @@ export default function ExportModal({ open, title, settings, getJson, getHtml, o
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay"
+      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
       onClick={() => !busy && onClose()}
     >
       <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">

@@ -120,9 +120,9 @@ export default function FileCard({
         onMouseDown={(e) => e.stopPropagation()}
         aria-label={t('files.bulk.toggle_select_aria')}
         aria-pressed={selected}
-        className={`absolute z-10 top-2 end-2 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
+        className={`absolute z-10 top-2 inset-e-2 w-6 h-6 rounded-full flex items-center justify-center transition-all ${
           selected
-            ? 'bg-copper text-white opacity-100 shadow-sm'
+            ? 'bg-copper text-white opacity-100 shadow-xs'
             : selectionActive
             ? 'bg-white/90 text-charcoal/40 border border-sand/50 opacity-100 hover:text-copper'
             : 'bg-white/90 text-charcoal/40 border border-sand/50 opacity-0 group-hover:opacity-100 hover:text-copper'
@@ -132,7 +132,7 @@ export default function FileCard({
       </button>
 
       {/* Thumb area */}
-      <div className={`aspect-[4/3] flex items-center justify-center relative ${accent.bg}`}>
+      <div className={`aspect-4/3 flex items-center justify-center relative ${accent.bg}`}>
         {shownThumb ? (
           <ThumbImg
             src={shownThumb}
@@ -147,7 +147,7 @@ export default function FileCard({
           <>
             {shownThumb && (
               <span className="absolute inset-0 flex items-center justify-center" aria-hidden>
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-charcoal shadow">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-sm">
                   <Play size={16} className="ms-0.5" fill="currentColor" />
                 </span>
               </span>
@@ -156,7 +156,7 @@ export default function FileCard({
           </>
         )}
         {shared && (
-          <div className="absolute top-2 start-2 inline-flex items-center gap-1 text-[0.6875rem] font-bold text-white bg-charcoal/70 backdrop-blur-sm px-2 py-0.5 rounded-md">
+          <div className="absolute top-2 inset-s-2 inline-flex items-center gap-1 text-[0.6875rem] font-bold text-white bg-charcoal/70 backdrop-blur-xs px-2 py-0.5 rounded-md">
             {t('files.shared_badge')}
           </div>
         )}

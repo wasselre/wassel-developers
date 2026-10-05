@@ -437,7 +437,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
             <div className="shrink-0 space-y-2 border-b border-sand/40 bg-white px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
-                  <Search size={15} className="absolute top-1/2 start-2.5 -translate-y-1/2 text-charcoal/40" />
+                  <Search size={15} className="absolute top-1/2 inset-s-2.5 -translate-y-1/2 text-charcoal/40" />
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
@@ -534,7 +534,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
                       type="checkbox"
                       checked={availableOnly}
                       onChange={(e) => setAvailableOnly(e.target.checked)}
-                      className="rounded border-sand text-copper focus:ring-copper/30"
+                      className="rounded-sm border-sand text-copper focus:ring-copper/30"
                     />
                     {L('التي بها وحدات متاحة فقط', 'Only projects with available units')}
                   </label>
@@ -847,7 +847,7 @@ function ProjectRow({
           <Check size={13} />
         </span>
       )}
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-copper/20 to-terracotta/20">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-linear-to-br from-copper/20 to-terracotta/20">
         {img ? (
           <img src={img} alt="" className="h-full w-full object-cover" loading="lazy" />
         ) : (
@@ -940,7 +940,7 @@ function ProjectDetail({
               <Badge label={isAr ? v.construction.label_ar : v.construction.label_en} color={v.construction.color ?? '#C09B5F'} />
             )}
             {v.unitTypes.slice(0, 4).map((u) => (
-              <span key={u.value} className="rounded border border-sand/50 bg-cream px-1.5 py-0.5 text-[11px] text-charcoal/60">
+              <span key={u.value} className="rounded-sm border border-sand/50 bg-cream px-1.5 py-0.5 text-[11px] text-charcoal/60">
                 {isAr ? u.label_ar : u.label_en}
               </span>
             ))}

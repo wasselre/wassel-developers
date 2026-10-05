@@ -57,11 +57,11 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
         onClick={show}
         title={L('تفضيلات العميل', 'Client preferences')}
         aria-label={L('تفضيلات العميل', 'Client preferences')}
-        className="fixed bottom-6 left-6 z-[55] flex h-14 w-14 items-center justify-center rounded-full bg-copper text-white shadow-xl ring-4 ring-white transition hover:scale-105 hover:bg-terracotta"
+        className="fixed bottom-6 left-6 z-55 flex h-14 w-14 items-center justify-center rounded-full bg-copper text-white shadow-xl ring-4 ring-white transition hover:scale-105 hover:bg-terracotta"
       >
         <SlidersHorizontal size={22} />
         {pendingReview > 0 && (
-          <span className="absolute -top-1 -end-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white"
+          <span className="absolute -top-1 -inset-e-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white"
             title={L('حقول عبّأها الذكاء الاصطناعي بانتظار مراجعتك', 'AI-filled fields waiting for your review')}>
             {pendingReview}
           </span>

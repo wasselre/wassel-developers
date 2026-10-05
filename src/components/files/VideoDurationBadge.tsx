@@ -8,7 +8,7 @@ export default function VideoDurationBadge({ seconds }: { seconds: number | null
   return (
     <span
       dir="ltr"
-      className="absolute bottom-1.5 end-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+      className="absolute bottom-1.5 inset-e-1.5 rounded-sm bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
     >
       {label}
     </span>

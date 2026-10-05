@@ -13,7 +13,7 @@ export default function StepProjectDetail() {
   return (
     <Screen title={`المشروع — ${PROJECT.name}`} icon={<Building2 size={16} />} bodyClassName="p-4 sm:p-6 space-y-4">
       {/* hero */}
-      <div className="overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-sand/40 bg-white shadow-xs">
         <div className="h-52 w-full sm:h-64">
           <ProjectImage variant="villaDay" className="h-full w-full" />
         </div>

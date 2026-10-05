@@ -128,7 +128,7 @@ export default function UnitsSection({
   }, [units, focusUnitIds, status, type, beds, building, maxPrice, sort]);
 
   const openUnit = units.find((u) => u.id === openId) ?? null;
-  const select = 'h-10 rounded-lg border border-sand bg-white px-3 text-sm text-charcoal focus:outline-none focus:border-copper';
+  const select = 'h-10 rounded-lg border border-sand bg-white px-3 text-sm text-charcoal focus:outline-hidden focus:border-copper';
 
   if (units.length === 0) {
     return (
@@ -342,12 +342,12 @@ function UnitSheet({
   ].filter((f): f is [string, string] => !!f[1]);
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="fixed inset-0 z-70 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" onClick={onClose}>
       <div
         className="w-full sm:max-w-3xl max-h-[92vh] overflow-y-auto bg-cream-light rounded-t-3xl sm:rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-white/95 backdrop-blur border-b border-sand/40">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-white/95 backdrop-blur-sm border-b border-sand/40">
           <div className="min-w-0">
             <div className="text-xs text-charcoal/50 truncate">{projectName}</div>
             <div className="text-lg font-bold text-chocolate truncate">{unitTitle(unit, isAr)}</div>
@@ -364,7 +364,7 @@ function UnitSheet({
               {plan ? (
                 <button type="button" onClick={() => setZoom(true)} className="w-full h-full group">
                   <img src={plan.url} alt={t('viewPlan')} className="w-full max-h-[360px] object-contain p-2" />
-                  <span className="absolute top-2 end-2 p-1.5 rounded-lg bg-black/50 text-white opacity-80 group-hover:opacity-100"><Maximize2 size={16} /></span>
+                  <span className="absolute top-2 inset-e-2 p-1.5 rounded-lg bg-black/50 text-white opacity-80 group-hover:opacity-100"><Maximize2 size={16} /></span>
                 </button>
               ) : (
                 <Ruler size={36} className="text-sand-dark" />

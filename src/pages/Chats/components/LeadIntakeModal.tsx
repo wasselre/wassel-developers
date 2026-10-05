@@ -194,7 +194,7 @@ export default function LeadIntakeModal({
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
                 placeholder={isAr ? 'الاسم' : 'Name'}
               />
             </label>
@@ -204,7 +204,7 @@ export default function LeadIntakeModal({
                 value={phoneVal}
                 onChange={(e) => setPhoneVal(e.target.value)}
                 dir="ltr"
-                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-none"
+                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-hidden"
               />
             </label>
             <button

@@ -15,8 +15,8 @@
  * `listMfaFactors()`. Once aal2 is reached, navigates to the originally-
  * requested route (or `/` as a fallback).
  *
- * MFA is required only for `is_admin` profiles. The `RequireAdmin` route
- * guard sends users here when their session is aal1.
+ * Enrollment is optional. The `RequireAdmin` route guard challenges an
+ * administrator only when they have already enabled a verified factor.
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -171,7 +171,7 @@ export default function MfaSetup() {
                 <summary className="cursor-pointer">
                   {isAr ? 'لا يمكنك مسح الرمز؟' : 'Can\'t scan the QR?'}
                 </summary>
-                <code className="block mt-1 break-all bg-sand/10 px-2 py-1 rounded">
+                <code className="block mt-1 break-all bg-sand/10 px-2 py-1 rounded-sm">
                   {enrollState.secret}
                 </code>
               </details>

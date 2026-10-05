@@ -95,7 +95,7 @@ export default function SchedulePopover({
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
         className={`absolute bottom-full mb-2 z-50 w-64 bg-white rounded-xl shadow-lg border border-sand/30 p-3 ${
-          align === 'end' ? 'end-0' : 'start-0'
+          align === 'end' ? 'inset-e-0' : 'inset-s-0'
         }`}
       >
         <div className="flex items-center gap-1.5 text-xs font-bold text-chocolate mb-2">
@@ -126,7 +126,7 @@ export default function SchedulePopover({
             value={customValue}
             min={toLocalInputValue(new Date(Date.now() + 2 * 60 * 1000))}
             onChange={(e) => setCustomValue(e.target.value)}
-            className="w-full text-xs border border-sand rounded-lg px-2 py-1.5 text-charcoal focus:outline-none focus:border-copper"
+            className="w-full text-xs border border-sand rounded-lg px-2 py-1.5 text-charcoal focus:outline-hidden focus:border-copper"
             dir="ltr"
           />
           <button

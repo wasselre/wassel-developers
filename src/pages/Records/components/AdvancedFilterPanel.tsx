@@ -120,7 +120,7 @@ export default function AdvancedFilterPanel({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); clearAll(); }
               }}
-              className="text-[11px] text-charcoal/50 hover:text-copper font-bold px-2 py-1 rounded hover:bg-cream cursor-pointer"
+              className="text-[11px] text-charcoal/50 hover:text-copper font-bold px-2 py-1 rounded-sm hover:bg-cream cursor-pointer"
             >
               {t('adhoc.clear_all')}
             </span>
@@ -211,7 +211,7 @@ const FieldChip = forwardRef<HTMLButtonElement, FieldChipProps>(function FieldCh
           onClick={onClick}
           className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-sm transition-colors text-start ${
             active
-              ? 'border-copper/40 bg-copper/[0.06] text-charcoal'
+              ? 'border-copper/40 bg-copper/6 text-charcoal'
               : 'border-dashed border-sand/50 bg-transparent text-charcoal/50 hover:border-copper/30 hover:text-charcoal'
           }`}
         >

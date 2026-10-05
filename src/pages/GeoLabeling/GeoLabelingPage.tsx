@@ -83,7 +83,7 @@ export default function GeoLabelingPage() {
             </p>
           </div>
         </div>
-        <Button variant="secondary" className="!py-1.5 !text-xs" onClick={doExport}>
+        <Button variant="secondary" className="py-1.5! text-xs!" onClick={doExport}>
           <Download size={14} /> {isAr ? 'تصدير الذهبي' : 'Export gold'}
         </Button>
       </header>
@@ -95,9 +95,9 @@ export default function GeoLabelingPage() {
           onChange={(e) => setBatchId(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') load(batchId); }}
           placeholder={isAr ? 'معرّف الدفعة (batch id)…' : 'batch id…'}
-          className="min-w-[16rem] flex-1 rounded-lg border border-sand/50 bg-cream/30 px-3 py-1.5 text-sm text-charcoal focus:border-copper focus:outline-none"
+          className="min-w-[16rem] flex-1 rounded-lg border border-sand/50 bg-cream/30 px-3 py-1.5 text-sm text-charcoal focus:border-copper focus:outline-hidden"
         />
-        <Button className="!py-1.5 !text-sm" onClick={() => load(batchId)} disabled={loading}>
+        <Button className="py-1.5! text-sm!" onClick={() => load(batchId)} disabled={loading}>
           {loading ? <Loader2 className="animate-spin" size={15} /> : (isAr ? 'تحميل' : 'Load')}
         </Button>
       </div>
@@ -196,7 +196,7 @@ function SubjectCard({
       {/* PII-redacted context */}
       <details className="mb-3 rounded-lg border border-sand/40 bg-cream/20 p-2">
         <summary className="cursor-pointer text-[11px] font-semibold text-charcoal/60">{isAr ? 'السياق (منقّح)' : 'context (redacted)'}</summary>
-        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px] text-charcoal/70" dir="ltr">
+        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap wrap-break-word text-[11px] text-charcoal/70" dir="ltr">
           {JSON.stringify(subject.context, null, 2)}
         </pre>
       </details>

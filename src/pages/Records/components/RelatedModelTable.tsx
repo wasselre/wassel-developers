@@ -237,7 +237,7 @@ function ColumnsButton({
       </button>
 
       {open && (
-        <div className="absolute z-30 top-full mt-1 end-0 w-72 bg-white rounded-xl border border-sand shadow-lg p-3 animate-[fadeIn_0.1s_ease]">
+        <div className="absolute z-30 top-full mt-1 inset-e-0 w-72 bg-white rounded-xl border border-sand shadow-lg p-3 animate-[fadeIn_0.1s_ease]">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-charcoal">
               {isAr ? 'الأعمدة المعروضة' : 'Shown columns'}
@@ -338,7 +338,7 @@ function ColumnRow({
       {canRemove && (
         <button
           onClick={onRemove}
-          className="p-1 rounded hover:bg-red-50 text-charcoal/30 hover:text-red-500"
+          className="p-1 rounded-sm hover:bg-red-50 text-charcoal/30 hover:text-red-500"
           aria-label="remove"
         >
           <X size={12} />

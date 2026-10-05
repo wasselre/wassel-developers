@@ -302,7 +302,7 @@ export function MultiImageFieldInput({
                 type="button"
                 onClick={() => handleRemove(id)}
                 aria-label={t('fields.attachment.remove')}
-                className="absolute -top-1.5 -end-1.5 p-1 rounded-full bg-white border border-sand/40 text-charcoal/50 hover:text-red-500 hover:border-red-200 transition-colors opacity-0 group-hover:opacity-100 shadow-sm"
+                className="absolute -top-1.5 -inset-e-1.5 p-1 rounded-full bg-white border border-sand/40 text-charcoal/50 hover:text-red-500 hover:border-red-200 transition-colors opacity-0 group-hover:opacity-100 shadow-xs"
               >
                 <X size={12} />
               </button>

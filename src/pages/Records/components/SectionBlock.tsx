@@ -336,7 +336,7 @@ export default function SectionBlock({
                     <label className="text-[11px] font-bold text-charcoal/60 mb-1 block">
                       {isAr ? field.label_ar : field.label_en}
                     </label>
-                    <div className="form-input bg-sand/5 cursor-default opacity-80 [&_*]:pointer-events-none">
+                    <div className="form-input bg-sand/5 cursor-default opacity-80 **:pointer-events-none">
                       <DynamicCell
                         field={field}
                         value={formData[field.name]}
@@ -497,7 +497,7 @@ export default function SectionBlock({
                     recordData={effective}
                   />
                 ) : (
-                  <div className="form-input bg-sand/5 cursor-default opacity-80 [&_*]:pointer-events-none">
+                  <div className="form-input bg-sand/5 cursor-default opacity-80 **:pointer-events-none">
                     <DynamicCell
                       field={child}
                       value={effective[child.name]}

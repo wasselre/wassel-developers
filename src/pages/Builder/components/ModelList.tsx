@@ -39,7 +39,7 @@ export default function ModelList({ selectedModelId, onSelect }: ModelListProps)
         </button>
         <button
           onClick={() => navigate('/builder/agent')}
-          className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-gradient-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
+          className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-linear-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
           title={isAr ? 'ابنِ نموذجًا بمحادثة طبيعية' : 'Build a model by chatting in natural language'}
         >
           <Wand2 size={14} />

@@ -85,7 +85,7 @@ export default function NewDocumentModal({ open, folderId, onClose, onCreated }:
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={() => !busyId && onClose()}
     >
       <div

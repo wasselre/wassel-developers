@@ -302,7 +302,7 @@ function GapRow({ gap, name, city, isAr, navigate }: { gap: OpportunityGap; name
         <div className="px-3 pb-3 border-t border-sand/30 pt-2">
           <div className="flex flex-wrap gap-1.5 mb-2">
             {gap.demandClientIds.slice(0, 40).map((id) => (
-              <button key={id} onClick={() => navigate(`/model/clients/${id}`)} className="text-[11px] px-1.5 py-0.5 rounded bg-cream border border-sand/50 text-charcoal/70 hover:text-copper hover:border-copper/40">
+              <button key={id} onClick={() => navigate(`/model/clients/${id}`)} className="text-[11px] px-1.5 py-0.5 rounded-sm bg-cream border border-sand/50 text-charcoal/70 hover:text-copper hover:border-copper/40">
                 {nameOf(id)}
               </button>
             ))}

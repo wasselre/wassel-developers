@@ -185,7 +185,7 @@ export default function PaseetQueryConfig({ action, triggerFields, onUpdate }: P
           <button
             type="button"
             onClick={addMapping}
-            className="flex items-center gap-1 text-xs text-copper hover:text-copper/80 px-2 py-1 rounded hover:bg-copper/5"
+            className="flex items-center gap-1 text-xs text-copper hover:text-copper/80 px-2 py-1 rounded-sm hover:bg-copper/5"
           >
             <Plus size={12} />
             {isAr ? 'إضافة وجهة' : 'Add mapping'}
@@ -333,7 +333,7 @@ export default function PaseetQueryConfig({ action, triggerFields, onUpdate }: P
                       <button
                         type="button"
                         onClick={() => removeMapping(m.id)}
-                        className="flex items-center gap-1 text-xs text-red-600 hover:text-red-700 px-2 py-1 rounded hover:bg-red-50"
+                        className="flex items-center gap-1 text-xs text-red-600 hover:text-red-700 px-2 py-1 rounded-sm hover:bg-red-50"
                       >
                         <Trash2 size={12} />
                         {isAr ? 'حذف الوجهة' : 'Delete mapping'}
@@ -394,7 +394,7 @@ function TableColumnMappingsEditor({ mapping, targetColumns, isAr, onUpdate }: T
           type="button"
           onClick={addColMapping}
           disabled={targetColumns.length === 0}
-          className="flex items-center gap-1 text-xs text-copper hover:text-copper/80 px-2 py-1 rounded hover:bg-copper/5 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="flex items-center gap-1 text-xs text-copper hover:text-copper/80 px-2 py-1 rounded-sm hover:bg-copper/5 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Plus size={12} />
           {isAr ? 'إضافة عمود' : 'Add column'}
@@ -421,7 +421,7 @@ function TableColumnMappingsEditor({ mapping, targetColumns, isAr, onUpdate }: T
         {colMappings.map((cm) => {
           const targetCol = targetColumns.find((c) => c.id === cm.target_column_id);
           return (
-            <div key={cm.id} className="grid grid-cols-12 gap-2 items-start p-2 rounded border border-sand/30 bg-cream/30">
+            <div key={cm.id} className="grid grid-cols-12 gap-2 items-start p-2 rounded-sm border border-sand/30 bg-cream/30">
               <div className="col-span-4">
                 <label className="block text-[10px] font-bold text-charcoal/50 mb-0.5">
                   {isAr ? 'عمود الجدول' : 'CRM column'}
@@ -471,7 +471,7 @@ function TableColumnMappingsEditor({ mapping, targetColumns, isAr, onUpdate }: T
                 <button
                   type="button"
                   onClick={() => remove(cm.id)}
-                  className="p-1.5 rounded text-red-500 hover:bg-red-50"
+                  className="p-1.5 rounded-sm text-red-500 hover:bg-red-50"
                   title={isAr ? 'حذف' : 'Remove'}
                 >
                   <Trash2 size={12} />

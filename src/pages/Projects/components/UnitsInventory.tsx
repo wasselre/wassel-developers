@@ -333,30 +333,30 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
 
   // `.form-input` is `width:100%` (correct inside a form grid), so in this
   // wrapping toolbar every select used to claim a whole line — four stacked
-  // full-width bars for four one-word choices. `!w-auto` shrinks each to its
+  // full-width bars for four one-word choices. `w-auto!` shrinks each to its
   // own content so they sit side by side as compact pills. An engaged filter
   // wears the copper border, so "what is narrowing this list" is visible
   // without opening each menu.
   const selectCls = (on: boolean) =>
-    `form-input !w-auto !py-1 !px-2 text-xs ${on ? '!border-copper bg-copper/5 font-bold text-copper' : ''}`;
+    `form-input w-auto! py-1! px-2! text-xs ${on ? 'border-copper! bg-copper/5 font-bold text-copper' : ''}`;
 
   return (
     <div className="space-y-3">
       {/* Toolbar — search + the filter pills on one wrapping row. */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[190px] flex-1">
-          <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-charcoal/40" />
+          <Search size={14} className="pointer-events-none absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-charcoal/40" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isAr ? 'بحث بكود الوحدة أو رمز المطور أو النوع…' : 'Search unit code, developer code, or type…'}
-            className="form-input w-full !py-1 ps-8 pe-7 text-xs"
+            className="form-input w-full py-1! ps-8 pe-7 text-xs"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="absolute end-2 top-1/2 -translate-y-1/2 text-charcoal/40 hover:text-charcoal"
+              className="absolute inset-e-2 top-1/2 -translate-y-1/2 text-charcoal/40 hover:text-charcoal"
               aria-label={isAr ? 'مسح البحث' : 'Clear search'}
             >
               <X size={13} />
@@ -404,12 +404,12 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
         {projectView && filtered.length > 0 && (
           <div className="ms-auto">
             {chatPdf ? (
-              <Button variant="secondary" className="text-xs !py-1" onClick={() => setPdfOpen(true)}>
+              <Button variant="secondary" className="text-xs py-1!" onClick={() => setPdfOpen(true)}>
                 <FileText size={13} className="inline -mt-0.5 me-1" />
                 {isAr ? `إرسال رابط الوحدات (${filtered.length})` : `Send units link (${filtered.length})`}
               </Button>
             ) : (
-              <Button variant="secondary" className="text-xs !py-1" disabled={downloading} onClick={() => void downloadTable()}>
+              <Button variant="secondary" className="text-xs py-1!" disabled={downloading} onClick={() => void downloadTable()}>
                 {downloading ? <Loader2 size={13} className="inline -mt-0.5 me-1 animate-spin" /> : <Download size={13} className="inline -mt-0.5 me-1" />}
                 {isAr ? `تنزيل PDF (${filtered.length})` : `Download PDF (${filtered.length})`}
               </Button>
@@ -493,7 +493,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
       {selected.size > 0 && (
         <div className="flex items-center gap-2 bg-copper/10 rounded-lg px-3 py-2">
           <span className="text-sm text-charcoal/70">{isAr ? `${selected.size} محددة` : `${selected.size} selected`}</span>
-          <Button variant="secondary" className="text-sm !py-1" onClick={() => setCompareOpen(true)} disabled={selected.size < 2}>
+          <Button variant="secondary" className="text-sm py-1!" onClick={() => setCompareOpen(true)} disabled={selected.size < 2}>
             <GitCompare size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'مقارنة' : 'Compare'}
           </Button>
           <button onClick={() => setSelected(new Set())} className="text-charcoal/40 hover:text-charcoal ms-auto" aria-label="clear"><X size={16} /></button>
@@ -533,7 +533,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
               {filtered.map((u) => (
                 <tr key={u.id} className="border-b border-sand/30 hover:bg-cream/50 cursor-pointer" onClick={() => setDrawerUnitId(u.id)}>
                   <td className="p-2" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} className="rounded border-sand text-copper focus:ring-copper/30" />
+                    <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} className="rounded-sm border-sand text-copper focus:ring-copper/30" />
                   </td>
                   <td className="p-2 font-medium text-charcoal">{u.code ?? `#${u.id.slice(0, 6)}`}</td>
                   <td className="p-2 text-charcoal/60">{u.developerCode ?? '—'}</td>

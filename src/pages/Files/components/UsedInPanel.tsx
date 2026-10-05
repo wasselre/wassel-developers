@@ -104,7 +104,7 @@ export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: bo
                   canNavigate ? 'hover:bg-cream hover:border-copper/30' : 'cursor-default'
                 }`}
               >
-                <span className="font-bold text-charcoal min-w-0 break-words" dir="auto">{title}</span>
+                <span className="font-bold text-charcoal min-w-0 wrap-break-word" dir="auto">{title}</span>
                 <span className="ms-auto flex items-center gap-1 flex-wrap shrink-0">
                   {g.roles.map((r) => (
                     <span

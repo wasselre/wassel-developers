@@ -141,8 +141,8 @@ export default function ProfilePage() {
   const handleUnenrollFactor = async (factorId: string) => {
     const confirmed = window.confirm(
       isAr
-        ? 'حذف عامل المصادقة؟ ستحتاج إلى إعادة تسجيل عامل جديد للوصول إلى الإدارة.'
-        : 'Remove this MFA factor? You\'ll need to enroll a new one to access admin areas.',
+        ? 'إيقاف التحقق بخطوتين لهذا الحساب؟'
+        : 'Turn off two-step verification for this account?',
     );
     if (!confirmed) return;
     const { error } = await unenrollMfaFactor(factorId);
@@ -288,7 +288,7 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* MFA — admins are forced to enroll; non-admins can opt in */}
+      {/* Two-step verification is optional for all accounts. */}
       {isAuthAvailable() && (
         <div className="card p-4">
           <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold mb-3 flex items-center gap-1.5">
@@ -303,13 +303,7 @@ export default function ProfilePage() {
           ) : factors.length === 0 ? (
             <div className="space-y-2">
               <p className="text-sm text-charcoal/70">
-                {myProfile?.is_admin
-                  ? isAr
-                    ? 'مطلوب لحساب المسؤول. لم يتم تفعيله بعد.'
-                    : 'Required for admin accounts. Not yet enrolled.'
-                  : isAr
-                    ? 'تفعيل اختياري لزيادة الأمان.'
-                    : 'Optional, but strongly recommended.'}
+                {isAr ? 'تفعيل اختياري لزيادة الأمان.' : 'Optional. Set it up whenever you choose.'}
               </p>
               <Button onClick={() => navigate('/auth/mfa-setup')}>
                 {isAr ? 'تفعيل الآن' : 'Set up now'}
@@ -326,7 +320,7 @@ export default function ProfilePage() {
               {factors.map((f) => (
                 <div
                   key={f.id}
-                  className="flex items-center gap-2 text-xs px-2 py-1.5 rounded bg-sand/10 border border-sand/30"
+                  className="flex items-center gap-2 text-xs px-2 py-1.5 rounded-sm bg-sand/10 border border-sand/30"
                 >
                   <span className="font-bold uppercase text-charcoal/60">{f.factor_type}</span>
                   <span className="flex-1">{f.friendly_name ?? '—'}</span>
@@ -342,7 +336,7 @@ export default function ProfilePage() {
                 </div>
               ))}
               {myProfile?.is_admin && aal === 'aal1' && (
-                <div className="flex items-start gap-2 text-xs p-2 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                <div className="flex items-start gap-2 text-xs p-2 rounded-sm bg-amber-50 border border-amber-200 text-amber-800">
                   <ShieldAlert size={14} className="shrink-0 mt-0.5" />
                   <span>
                     {isAr
@@ -365,7 +359,7 @@ function Row({ label, value, badge }: { label: string; value: string; badge?: st
       <span className="text-charcoal/50 w-24 shrink-0">{label}</span>
       <span className="text-charcoal flex-1">{value}</span>
       {badge && (
-        <span className="text-[10px] uppercase font-bold text-copper bg-copper/10 border border-copper/20 px-1.5 py-0.5 rounded">
+        <span className="text-[10px] uppercase font-bold text-copper bg-copper/10 border border-copper/20 px-1.5 py-0.5 rounded-sm">
           {badge}
         </span>
       )}

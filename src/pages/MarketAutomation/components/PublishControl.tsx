@@ -116,7 +116,7 @@ export default function PublishControl({ rows, isAr, labels }: { rows: FieldStat
                     <td className="px-3 py-1.5">
                       <div className="flex flex-wrap gap-1">
                         {exampleList(r.example_values, 3).map((ex, i) => (
-                          <span key={i} className="bg-white/70 border border-amber-200 text-charcoal/60 text-[11px] px-1.5 py-0.5 rounded truncate max-w-[120px]">{ex}</span>
+                          <span key={i} className="bg-white/70 border border-amber-200 text-charcoal/60 text-[11px] px-1.5 py-0.5 rounded-sm truncate max-w-[120px]">{ex}</span>
                         ))}
                       </div>
                     </td>
@@ -186,7 +186,7 @@ export default function PublishControl({ rows, isAr, labels }: { rows: FieldStat
                     <td className="px-3 py-2 text-[12px] text-charcoal/60">{f.platform}</td>
                     <td className="px-3 py-2 max-w-[260px]">
                       <div className="flex flex-wrap gap-1">
-                        {f.sources.slice(0, 4).map((s) => <span key={s} className="bg-sand/15 text-charcoal/60 text-[11px] px-1.5 py-0.5 rounded font-mono truncate max-w-[130px]">{s}</span>)}
+                        {f.sources.slice(0, 4).map((s) => <span key={s} className="bg-sand/15 text-charcoal/60 text-[11px] px-1.5 py-0.5 rounded-sm font-mono truncate max-w-[130px]">{s}</span>)}
                         {f.sources.length === 0 && <span className="text-charcoal/30 text-[11px]">—</span>}
                       </div>
                     </td>

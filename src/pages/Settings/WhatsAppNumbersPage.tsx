@@ -299,7 +299,7 @@ function NumberControls({
           variant="secondary"
           onClick={saveNames}
           disabled={saving}
-          className="!px-3"
+          className="px-3!"
           title={isAr ? 'حفظ' : 'Save'}
         >
           <Check size={16} />
@@ -308,7 +308,7 @@ function NumberControls({
           variant="secondary"
           onClick={cancelNames}
           disabled={saving}
-          className="!px-3"
+          className="px-3!"
           title={isAr ? 'إلغاء' : 'Cancel'}
         >
           <X size={16} />
@@ -335,7 +335,7 @@ function NumberControls({
         <Button
           variant="secondary"
           onClick={() => setEditing(true)}
-          className="!px-3 !text-xs"
+          className="px-3! text-xs!"
           disabled={saving}
         >
           {isAr ? 'تعديل الاسم' : 'Rename'}
@@ -344,7 +344,7 @@ function NumberControls({
           <Button
             variant="secondary"
             onClick={() => persist({ is_default: true, is_operations: false })}
-            className="!px-3 !text-xs"
+            className="px-3! text-xs!"
             disabled={saving || !row.is_active}
             title={!row.is_active ? (isAr ? 'يجب التفعيل أولاً' : 'Activate first') : undefined}
           >
@@ -357,7 +357,7 @@ function NumberControls({
         <Button
           variant="secondary"
           onClick={() => persist({ is_operations: !row.is_operations })}
-          className="!px-3 !text-xs"
+          className="px-3! text-xs!"
           disabled={saving || !row.is_active || (!row.is_operations && row.is_default)}
           title={
             row.is_default
@@ -375,7 +375,7 @@ function NumberControls({
         <Button
           variant="secondary"
           onClick={() => persist({ is_active: !row.is_active, is_default: row.is_active ? false : row.is_default })}
-          className="!px-3 !text-xs"
+          className="px-3! text-xs!"
           disabled={saving}
         >
           {row.is_active ? <EyeOff size={12} /> : <Eye size={12} />}

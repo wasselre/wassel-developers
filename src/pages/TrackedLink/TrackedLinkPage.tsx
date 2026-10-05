@@ -87,7 +87,7 @@ export default function TrackedLinkPage() {
         {p.cover_url
           ? <img src={p.cover_url} alt="" className="h-52 w-full object-cover sm:h-72" />
           : <div className="h-24 w-full bg-chocolate" />}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-4 pb-3 pt-10 text-white">
+        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 to-transparent px-4 pb-3 pt-10 text-white">
           <h1 className="text-2xl font-bold">{p.name}</h1>
           <p className="text-sm text-white/85">
             {[place, p.readiness ? tr(p.readiness === 'ready' ? 'ready' : 'offPlan', isAr) : null,
@@ -97,7 +97,7 @@ export default function TrackedLinkPage() {
       </header>
 
       {page.kind === 'project' && page.sections.length > 1 && (
-        <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-sand/50 bg-cream/95 px-3 py-2 backdrop-blur">
+        <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-sand/50 bg-cream/95 px-3 py-2 backdrop-blur-sm">
           {page.sections.map((s) => (
             <Link
               key={s}

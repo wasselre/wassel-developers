@@ -215,7 +215,7 @@ function ConditionRow({ condition, model, fields, roles, isAr, opLabels, onChang
       <button
         type="button"
         onClick={onRemove}
-        className="p-1.5 rounded text-charcoal/40 hover:text-red-500 hover:bg-red-50"
+        className="p-1.5 rounded-sm text-charcoal/40 hover:text-red-500 hover:bg-red-50"
         title={isAr ? 'حذف' : 'Remove'}
       >
         <Trash2 size={13} />

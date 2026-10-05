@@ -115,7 +115,7 @@ export default function OfficerIntakeModal({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
             placeholder={isAr ? 'الاسم' : 'Name'}
           />
         </label>
@@ -125,7 +125,7 @@ export default function OfficerIntakeModal({
             value={phoneVal}
             onChange={(e) => setPhoneVal(e.target.value)}
             dir="ltr"
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-none"
+            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm font-mono focus:border-copper focus:outline-hidden"
           />
         </label>
         <label className="mb-4 block">
@@ -134,7 +134,7 @@ export default function OfficerIntakeModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            className="w-full resize-none rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-none"
+            className="w-full resize-none rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
             placeholder={isAr ? 'اختياري — أي مشروع/مطوّر يتبع له' : 'Optional — which project/developer they belong to'}
           />
         </label>

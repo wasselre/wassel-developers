@@ -58,7 +58,7 @@ import { chatLineRows, lineMessageFilter, switcherLines } from '../lib/chatLines
 /** Full-screen spinner shown while a lazy overlay chunk loads. */
 function OverlayFallback() {
   return (
-    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-charcoal/20">
+    <div className="fixed inset-0 z-55 flex items-center justify-center bg-charcoal/20">
       <Loader2 size={24} className="animate-spin text-copper" />
     </div>
   );
@@ -690,11 +690,11 @@ export default function ChatDetail({ recordId, line = null }: {
               On mobile: a single horizontally-scrollable row so a long list never
               pushes the thread down. Desktop: wraps as before. */}
           {prefChips.length > 0 && !collapsedHeader && (
-            <div className="flex items-center gap-1 mt-2 flex-nowrap overflow-x-auto md:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex items-center gap-1 mt-2 flex-nowrap overflow-x-auto md:flex-wrap scrollbar-none [&::-webkit-scrollbar]:hidden">
               {prefChips.map((chip) => (
                 <span
                   key={chip.key}
-                  className={`shrink-0 md:shrink text-[10px] font-medium px-1.5 py-0.5 rounded truncate max-w-[240px] ${DETAIL_CHIP_STYLES[chip.kind]}`}
+                  className={`shrink-0 md:shrink text-[10px] font-medium px-1.5 py-0.5 rounded-sm truncate max-w-[240px] ${DETAIL_CHIP_STYLES[chip.kind]}`}
                   title={chip.title ?? chip.text}
                 >
                   {chip.text}
@@ -844,7 +844,7 @@ export default function ChatDetail({ recordId, line = null }: {
                 <button
                   type="button"
                   onClick={() => setReplyOpenFor(null)}
-                  className="inline-flex items-center gap-1 rounded px-2 py-2 md:px-1.5 md:py-0.5 text-[11px] text-copper hover:bg-copper/10"
+                  className="inline-flex items-center gap-1 rounded-sm px-2 py-2 md:px-1.5 md:py-0.5 text-[11px] text-copper hover:bg-copper/10"
                 >
                   <Sparkles size={11} aria-hidden /> {t('chats.ai_act.back_to_cards')}
                 </button>
@@ -887,7 +887,7 @@ export default function ChatDetail({ recordId, line = null }: {
           <div className="fixed inset-0 z-40 overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
             <button
               onClick={() => setShowClient360(false)}
-              className="fixed end-3 top-3 z-[41] rounded-full bg-white/90 p-2 text-charcoal/70 shadow-md transition-colors hover:text-copper"
+              className="fixed inset-e-3 top-3 z-41 rounded-full bg-white/90 p-2 text-charcoal/70 shadow-md transition-colors hover:text-copper"
               aria-label={isAr ? 'إغلاق' : 'Close'}
             >
               <X size={18} />
@@ -912,7 +912,7 @@ export default function ChatDetail({ recordId, line = null }: {
           conversation stays mounted underneath. Same as the finder's source view. */}
       {detailsProjectId && (
         <Suspense fallback={<OverlayFallback />}>
-          <div className="fixed inset-0 z-[60] overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
+          <div className="fixed inset-0 z-60 overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
             <ProjectDetailPage
               recordId={detailsProjectId}
               modelName="all_projects"
@@ -1390,7 +1390,7 @@ function MobileActionSheet({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[55] flex items-end bg-charcoal/40 md:hidden"
+      className="fixed inset-0 z-55 flex items-end bg-charcoal/40 md:hidden"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -1444,7 +1444,7 @@ function OverflowMenu({
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className="absolute end-0 top-full mt-1 z-50 min-w-[190px] rounded-xl border border-sand/30 bg-white py-1 shadow-lg">
+      <div className="absolute inset-e-0 top-full mt-1 z-50 min-w-[190px] rounded-xl border border-sand/30 bg-white py-1 shadow-lg">
         <button onClick={pick(closed ? 'active' : 'resolved')} disabled={!chatWid} className={rowCls}>
           {closed ? <RotateCcw size={13} className="text-charcoal/50" /> : <CheckCheck size={13} className="text-copper" />}
           {closed ? (isAr ? 'إعادة فتح المحادثة' : 'Reopen conversation') : (isAr ? 'إنهاء المحادثة' : 'End conversation')}
@@ -1567,7 +1567,7 @@ function StatusPicker({
         <>
           {/* Click-outside overlay */}
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute top-full start-0 mt-1 z-50 bg-white rounded-lg shadow-lg border border-sand/20 py-1 min-w-[140px]">
+          <div className="absolute top-full inset-s-0 mt-1 z-50 bg-white rounded-lg shadow-lg border border-sand/20 py-1 min-w-[140px]">
             {options.map((opt) => {
               const c = statusColor(opt);
               const isCurrent = opt === status;

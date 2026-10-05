@@ -110,7 +110,7 @@ export default function SectionMirrorConfig({ open, onClose, model, section, onS
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
             disabled={hasLocalFields}
-            className="mt-0.5 w-4 h-4 rounded border-sand/50 text-copper focus:ring-copper/20"
+            className="mt-0.5 w-4 h-4 rounded-sm border-sand/50 text-copper focus:ring-copper/20"
           />
           <div>
             <span className="text-[13px] font-bold text-charcoal">

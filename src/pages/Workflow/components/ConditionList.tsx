@@ -164,7 +164,7 @@ export default function ConditionList({ conditions, fields, triggerEvent, onChan
             <div key={cond.id}>
               {idx > 0 && (
                 <div className="flex items-center gap-2 my-1.5 ms-2">
-                  <span className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded ${connectorChipClasses}`}>
+                  <span className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-sm ${connectorChipClasses}`}>
                     {connectorLabel}
                   </span>
                   <div className="flex-1 h-px bg-sand/30" />

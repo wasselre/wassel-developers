@@ -151,7 +151,7 @@ export default function BrokerPortalPage() {
   return (
     <div className="min-h-screen bg-cream-light text-charcoal overflow-x-hidden" style={{ fontFamily: '"Amiri", serif' }}>
       {/* Top bar */}
-      <header className="bg-white/90 backdrop-blur border-b border-sand/40">
+      <header className="bg-white/90 backdrop-blur-sm border-b border-sand/40">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img src="/assets/alkhoyool-mark.png" alt="" className="w-9 h-9 object-contain shrink-0" />
@@ -176,14 +176,14 @@ export default function BrokerPortalPage() {
         {overview.phase === 'error' && <Message title={t('errorTitle')} body={overview.message} onRetry={loadOverview} retryLabel={t('retry')} />}
 
         {data && !projectId && (
-          <nav className="mb-6 inline-flex p-1 rounded-2xl bg-white border border-sand/50 shadow-sm">
+          <nav className="mb-6 inline-flex p-1 rounded-2xl bg-white border border-sand/50 shadow-xs">
             {(['projects', 'library'] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => update({ view: v === 'library' ? 'library' : null })}
                 className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl text-sm font-bold transition ${
-                  view === v ? 'bg-chocolate text-white shadow' : 'text-charcoal hover:bg-cream'
+                  view === v ? 'bg-chocolate text-white shadow-sm' : 'text-charcoal hover:bg-cream'
                 }`}
               >
                 {v === 'projects' ? <Building2 size={16} /> : <Library size={16} />}
@@ -199,7 +199,7 @@ export default function BrokerPortalPage() {
           <div className="space-y-8">
             {/* Developer hero */}
             <section className="relative overflow-hidden rounded-3xl bg-chocolate text-white px-6 sm:px-10 py-10 sm:py-14 shadow-xl">
-              <img src="/assets/alkhoyool-mark.png" alt="" className="absolute -bottom-10 -end-10 w-64 opacity-[0.07] pointer-events-none" />
+              <img src="/assets/alkhoyool-mark.png" alt="" className="absolute -bottom-10 -inset-e-10 w-64 opacity-[0.07] pointer-events-none" />
               <div className="relative max-w-3xl">
                 <div className="text-copper-200 text-sm font-bold mb-2">{t('portalName')}</div>
                 <h1 className="text-3xl sm:text-5xl font-bold leading-tight">{title}</h1>
@@ -230,12 +230,12 @@ export default function BrokerPortalPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <h2 className="text-2xl font-bold text-chocolate">{t('projects')}</h2>
                 <label className="relative sm:w-80">
-                  <Search size={16} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+                  <Search size={16} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={t('searchProjects')}
-                    className="w-full h-11 rounded-xl border border-sand bg-white ps-9 pe-3 text-sm focus:outline-none focus:border-copper"
+                    className="w-full h-11 rounded-xl border border-sand bg-white ps-9 pe-3 text-sm focus:outline-hidden focus:border-copper"
                   />
                 </label>
               </div>
@@ -309,7 +309,7 @@ function ProjectCard({ p, isAr, onOpen, onSend }: { p: PortalProjectCard; isAr: 
   return (
     <div className="group rounded-3xl overflow-hidden bg-white border border-sand/50 hover:shadow-xl hover:-translate-y-0.5 transition flex flex-col">
     <button type="button" onClick={onOpen} className="text-start flex-1 flex flex-col">
-      <div className="relative w-full aspect-[3/2] bg-gradient-to-br from-chocolate to-copper overflow-hidden">
+      <div className="relative w-full aspect-3/2 bg-linear-to-br from-chocolate to-copper overflow-hidden">
         {p.cover ? (
           <img src={p.cover} alt={p.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
         ) : (
@@ -317,11 +317,11 @@ function ProjectCard({ p, isAr, onOpen, onSend }: { p: PortalProjectCard; isAr: 
             <Building2 size={48} className="text-white/30" />
           </div>
         )}
-        <div className="absolute top-3 start-3 flex flex-wrap gap-1.5">
-          {p.status && <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur text-white text-[11px] font-bold">{bi(p.status, isAr)}</span>}
+        <div className="absolute top-3 inset-s-3 flex flex-wrap gap-1.5">
+          {p.status && <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-sm text-white text-[11px] font-bold">{bi(p.status, isAr)}</span>}
         </div>
         {hasUnits && (
-          <div className={`absolute bottom-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-bold ${p.available_units > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}>
+          <div className={`absolute bottom-3 inset-e-3 px-2.5 py-1 rounded-full text-[11px] font-bold ${p.available_units > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}>
             {p.available_units > 0 ? `${fmtNum(p.available_units)} ${t('availableUnits')}` : t('soldOut')}
           </div>
         )}
@@ -366,7 +366,7 @@ function FlashHost() {
   }), []);
   if (!msgs.length) return null;
   return (
-    <div className="fixed bottom-4 inset-x-0 z-[90] flex flex-col items-center gap-2 px-4 pointer-events-none">
+    <div className="fixed bottom-4 inset-x-0 z-90 flex flex-col items-center gap-2 px-4 pointer-events-none">
       {msgs.map((m) => (
         <div
           key={m.id}
@@ -383,7 +383,7 @@ function FlashHost() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="px-4 py-2.5 rounded-2xl bg-white/10 backdrop-blur">
+    <div className="px-4 py-2.5 rounded-2xl bg-white/10 backdrop-blur-sm">
       <div className="text-2xl font-bold leading-none">{value}</div>
       <div className="text-xs text-white/70 mt-1">{label}</div>
     </div>

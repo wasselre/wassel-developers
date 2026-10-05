@@ -238,12 +238,12 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
             </div>
           </div>
         </button>
-        <span className="absolute top-1.5 end-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <span className="absolute top-1.5 inset-e-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             type="button"
             onClick={() => void download(e.file.id)}
             aria-label={t('files.library.download')}
-            className="p-1.5 rounded-md bg-white/90 border border-sand/40 text-charcoal/60 hover:!text-copper hover:bg-white transition-colors"
+            className="p-1.5 rounded-md bg-white/90 border border-sand/40 text-charcoal/60 hover:text-copper! hover:bg-white transition-colors"
           >
             <Download size={13} aria-hidden />
           </button>
@@ -252,7 +252,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
               type="button"
               onClick={() => setDetachTarget(e)}
               aria-label={t('files.record.unlink')}
-              className="p-1.5 rounded-md bg-white/90 border border-sand/40 text-charcoal/60 hover:!text-red-600 hover:bg-white transition-colors"
+              className="p-1.5 rounded-md bg-white/90 border border-sand/40 text-charcoal/60 hover:text-red-600! hover:bg-white transition-colors"
             >
               <Unlink size={13} aria-hidden />
             </button>
@@ -300,7 +300,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
             type="button"
             onClick={() => void download(e.file.id)}
             aria-label={t('files.library.download')}
-            className="p-1.5 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:!text-copper hover:bg-copper/10 transition-colors"
+            className="p-1.5 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:text-copper! hover:bg-copper/10 transition-colors"
           >
             <Download size={13} aria-hidden />
           </button>
@@ -309,7 +309,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
               type="button"
               onClick={() => setDetachTarget(e)}
               aria-label={t('files.record.unlink')}
-              className="p-1.5 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:!text-red-600 hover:bg-red-500/10 transition-colors"
+              className="p-1.5 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:text-red-600! hover:bg-red-500/10 transition-colors"
             >
               <Unlink size={13} aria-hidden />
             </button>
@@ -366,7 +366,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
           />
           <Button
             variant="secondary"
-            className="!px-3 !py-2 text-xs"
+            className="px-3! py-2! text-xs"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
           >
@@ -375,7 +375,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
           </Button>
           <Button
             variant="secondary"
-            className="!px-3 !py-2 text-xs"
+            className="px-3! py-2! text-xs"
             onClick={() => setAttachOpen(true)}
           >
             <Link2 size={13} aria-hidden />

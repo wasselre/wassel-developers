@@ -9,7 +9,7 @@ export default function PublicDashboardRetired() {
   const { t } = useTranslation();
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F5EDE0] px-4">
-      <p className="text-[#4A4E54] text-lg text-center">{t('dashboard.not_available')}</p>
+      <p className="text-charcoal text-lg text-center">{t('dashboard.not_available')}</p>
     </div>
   );
 }

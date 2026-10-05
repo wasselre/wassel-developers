@@ -60,7 +60,7 @@ export default function AiTimelineTab({ clientId, isAr }: { clientId: string; is
               {t(`clients.ai_timeline.f_${f}`)}
             </button>
           ))}
-          <button type="button" onClick={() => void reload()} className="rounded p-1 text-charcoal/50 hover:bg-cream" aria-label={t('chats.ai_act.refresh')}>
+          <button type="button" onClick={() => void reload()} className="rounded-sm p-1 text-charcoal/50 hover:bg-cream" aria-label={t('chats.ai_act.refresh')}>
             {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
           </button>
         </div>
@@ -79,7 +79,7 @@ export default function AiTimelineTab({ clientId, isAr }: { clientId: string; is
           const side = e.kind === 'customer' ? 'bg-sand/25' : e.kind === 'rep' ? 'bg-slate-100' : e.kind === 'ai_reply' ? 'bg-copper/10' : 'bg-white border border-sand/40';
           return (
             <li key={e.id} className="relative">
-              <span className="absolute -start-[25px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-white ring-1 ring-sand">
+              <span className="absolute inset-s-[-25px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-white ring-1 ring-sand">
                 <Icon size={10} className={e.kind === 'customer' ? 'text-charcoal/60' : 'text-copper'} aria-hidden />
               </span>
               <div className={`rounded-lg px-2.5 py-1.5 text-xs ${side}`}>
@@ -87,8 +87,8 @@ export default function AiTimelineTab({ clientId, isAr }: { clientId: string; is
                   <span className="text-[10.5px] font-semibold text-charcoal/60">{t(`clients.ai_timeline.k_${e.kind}`)}</span>
                   <span className="shrink-0 text-[10px] text-charcoal/45">{dateTimeShort(e.at, isAr)}</span>
                 </div>
-                <p className={`whitespace-pre-wrap break-words ${e.tone ? TONE[e.tone] : 'text-charcoal'}`}>{e.text}</p>
-                {e.detail && <p className="mt-0.5 break-words text-[10.5px] text-charcoal/50">{e.detail}</p>}
+                <p className={`whitespace-pre-wrap wrap-break-word ${e.tone ? TONE[e.tone] : 'text-charcoal'}`}>{e.text}</p>
+                {e.detail && <p className="mt-0.5 wrap-break-word text-[10.5px] text-charcoal/50">{e.detail}</p>}
               </div>
             </li>
           );

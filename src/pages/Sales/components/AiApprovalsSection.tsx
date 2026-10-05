@@ -23,7 +23,7 @@ import ChatThreadModal from '@/pages/Chats/components/ChatThreadModal';
  * when a rep records it in the chat).
  */
 
-const BTN = '!px-3 !py-1.5 !text-xs !rounded-lg !gap-1';
+const BTN = 'px-3! py-1.5! text-xs! rounded-lg! gap-1!';
 
 const DECISION_ERRORS: Record<string, { ar: string; en: string }> = {
   already_decided: { ar: 'تم التعامل معها من قبل', en: 'Already handled' },
@@ -164,7 +164,7 @@ function MessageCard({ action, isAr, clientName, onDone, onRestore, onSettled }:
               {said.map((m, i) => (
                 <div key={`${m.at ?? ''}-${i}`} className="flex gap-1.5" dir="auto">
                   {m.at && <span className="shrink-0 text-[10px] text-charcoal/50">{fmtAt(m.at, isAr)}</span>}
-                  <span className="whitespace-pre-wrap break-words">«{m.text}»</span>
+                  <span className="whitespace-pre-wrap wrap-break-word">«{m.text}»</span>
                 </div>
               ))}
             </div>

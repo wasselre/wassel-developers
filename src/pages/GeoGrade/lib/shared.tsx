@@ -133,7 +133,7 @@ export function Transcript({ text, mention }: { text: string; mention: string })
   return <>{parts.map((p, i) => (
     <span key={i}>
       {p}
-      {i < parts.length - 1 && <mark className="rounded bg-copper/25 px-0.5 font-bold text-chocolate">{m}</mark>}
+      {i < parts.length - 1 && <mark className="rounded-sm bg-copper/25 px-0.5 font-bold text-chocolate">{m}</mark>}
     </span>
   ))}</>;
 }

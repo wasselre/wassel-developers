@@ -45,7 +45,7 @@ export default function TranscriptModal({ title, text, durationSeconds, descript
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-charcoal/50 p-4"
+      className="fixed inset-0 z-90 flex items-center justify-center bg-charcoal/50 p-4"
       onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl" dir={isAr ? 'rtl' : 'ltr'}>

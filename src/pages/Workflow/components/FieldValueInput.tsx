@@ -83,7 +83,7 @@ export default function FieldValueInput({ field, value, onChange, className = ''
             {options.map((opt) => {
               const checked = selected.includes(opt.value);
               return (
-                <label key={opt.id} className="flex items-center gap-2 cursor-pointer py-0.5 px-1 rounded hover:bg-cream/50">
+                <label key={opt.id} className="flex items-center gap-2 cursor-pointer py-0.5 px-1 rounded-sm hover:bg-cream/50">
                   <input
                     type="checkbox"
                     checked={checked}
@@ -93,7 +93,7 @@ export default function FieldValueInput({ field, value, onChange, className = ''
                         : [...selected, opt.value];
                       onChange(next);
                     }}
-                    className="w-3.5 h-3.5 rounded border-sand text-copper focus:ring-copper/30"
+                    className="w-3.5 h-3.5 rounded-sm border-sand text-copper focus:ring-copper/30"
                   />
                   <div
                     className="w-2 h-2 rounded-full shrink-0"

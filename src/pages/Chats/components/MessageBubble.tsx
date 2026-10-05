@@ -85,7 +85,7 @@ export default function MessageBubble({
       <div className={`flex flex-col max-w-[75%] sm:max-w-[65%] ${isOut ? 'items-end' : 'items-start'}`}>
       <div
         dir={isAr ? 'rtl' : 'ltr'}
-        className={`max-w-full rounded-2xl px-3.5 py-2 shadow-sm ${
+        className={`max-w-full rounded-2xl px-3.5 py-2 shadow-xs ${
           isOut
             ? 'bg-copper/10 text-charcoal rounded-br-md'
             : 'bg-sand/20 text-charcoal rounded-bl-md'
@@ -161,7 +161,7 @@ function ReactionBadge({ reactions, isAr }: { reactions: ChatMessage[]; isAr: bo
     <div
       dir={isAr ? 'rtl' : 'ltr'}
       title={isAr ? `${total} تفاعل` : `${total} reaction${total > 1 ? 's' : ''}`}
-      className="-mt-1.5 flex items-center gap-1 rounded-full bg-white border border-sand/60 shadow-sm px-1.5 py-0.5"
+      className="-mt-1.5 flex items-center gap-1 rounded-full bg-white border border-sand/60 shadow-xs px-1.5 py-0.5"
     >
       {[...counts.entries()].map(([emoji, n]) => (
         <span key={emoji} className="text-[13px] leading-none">
@@ -236,7 +236,7 @@ function MessageBody({ message, isAr }: { message: ChatMessage; isAr: boolean })
 
   if (message.body) {
     return (
-      <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
+      <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-break-word">
         {message.body}
       </p>
     );
@@ -301,7 +301,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
           </a>
         )}
         {caption && (
-          <p className="text-sm mt-1.5 whitespace-pre-wrap break-words">{caption}</p>
+          <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
         )}
       </div>
     );
@@ -318,7 +318,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
           <video src={url} controls className="rounded-xl max-w-full max-h-80 bg-black" />
         )}
         {caption && (
-          <p className="text-sm mt-1.5 whitespace-pre-wrap break-words">{caption}</p>
+          <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
         )}
       </div>
     );
@@ -340,7 +340,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
         )}
         <AudioTranscript message={message} isAr={isAr} />
         {caption && (
-          <p className="text-sm mt-1.5 whitespace-pre-wrap break-words">{caption}</p>
+          <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
         )}
       </div>
     );
@@ -376,7 +376,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
         {status === 'ready' && url && <Download size={14} className="text-charcoal/40 shrink-0" />}
       </a>
       {caption && (
-        <p className="text-sm mt-1.5 whitespace-pre-wrap break-words">{caption}</p>
+        <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
       )}
     </div>
   );
@@ -408,12 +408,12 @@ function AudioTranscript({ message, isAr }: { message: ChatMessage; isAr: boolea
     // an English UI still reads an Arabic voice note right-to-left.
     const dir = message.transcript_lang === 'en' ? 'ltr' : message.transcript_lang === 'ar' ? 'rtl' : (isAr ? 'rtl' : 'ltr');
     return (
-      <div className="mt-1.5 rounded-lg bg-charcoal/[0.04] border-s-2 border-copper/40 px-2.5 py-1.5">
+      <div className="mt-1.5 rounded-lg bg-charcoal/4 border-s-2 border-copper/40 px-2.5 py-1.5">
         <div className="flex items-center gap-1 text-[10px] font-medium text-charcoal/45 mb-0.5">
           <Mic size={10} />
           <span>{isAr ? 'النص' : 'Transcript'}</span>
         </div>
-        <p dir={dir} className="text-[13px] leading-relaxed text-charcoal/80 whitespace-pre-wrap break-words">
+        <p dir={dir} className="text-[13px] leading-relaxed text-charcoal/80 whitespace-pre-wrap wrap-break-word">
           {text}
         </p>
       </div>

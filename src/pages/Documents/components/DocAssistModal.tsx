@@ -106,7 +106,7 @@ export default function DocAssistModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay"
+      className="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center p-4 modal-overlay"
       onClick={() => phase !== 'busy' && close()}
     >
       <div

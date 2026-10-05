@@ -116,7 +116,7 @@ export default function DocumentToolbar({
   };
 
   return (
-    <div className="border-b border-sand/30 bg-white/80 backdrop-blur-sm sticky top-0 z-10">
+    <div className="border-b border-sand/30 bg-white/80 backdrop-blur-xs sticky top-0 z-10">
       <div className="max-w-4xl mx-auto px-4 py-2 flex flex-wrap items-center gap-1">
         <Group>
           <Btn

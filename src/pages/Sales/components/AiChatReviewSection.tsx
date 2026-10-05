@@ -174,7 +174,7 @@ function ReviewModal({
             onChange={(e) => setNote(e.target.value)}
             rows={2}
             placeholder={isAr ? 'ملاحظة (اختياري) — ما المشكلة إن وُجدت؟' : 'Note (optional) — what went wrong, if anything?'}
-            className="w-full rounded-lg border border-sand px-3 py-2 text-sm focus:border-copper focus:outline-none"
+            className="w-full rounded-lg border border-sand px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
           />
           {err && <p className="text-sm text-terracotta">{err}</p>}
           <div className="flex justify-end gap-2">

@@ -51,7 +51,7 @@ export default function UnitCompareModal({ open, onClose, units, isAr }: UnitCom
                   <tr key={row.label} className="border-t border-sand/40">
                     <td className="p-2 text-charcoal/50 whitespace-nowrap">{row.label}</td>
                     {units.map((u) => (
-                      <td key={u.id} className={`p-2 text-center ${row.bestId === u.id ? 'bg-copper/10 font-bold text-copper rounded' : 'text-charcoal'}`}>
+                      <td key={u.id} className={`p-2 text-center ${row.bestId === u.id ? 'bg-copper/10 font-bold text-copper rounded-sm' : 'text-charcoal'}`}>
                         {row.render(u)}
                       </td>
                     ))}

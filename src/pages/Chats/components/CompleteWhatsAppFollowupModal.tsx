@@ -195,7 +195,7 @@ export default function CompleteWhatsAppFollowupModal({
   const scheduledISO = (followup.data as Record<string, unknown>).scheduled_datetime as string | undefined;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-60 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-6" onClick={onClose}>
       <div className="mt-6 w-full max-w-lg rounded-2xl bg-cream shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-sand/60 p-4">
           <div>

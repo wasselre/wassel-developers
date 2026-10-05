@@ -197,7 +197,7 @@ function IntroScreen({ onStart, hasDraft }: { onStart: () => void; hasDraft: boo
     { icon: Trophy, text: 'مكافآت عند تحقيق الأهداف' },
   ];
   return (
-    <div className="wassel-anim-1 rounded-3xl bg-white/80 backdrop-blur border shadow-xl p-7 sm:p-9 text-center" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+    <div className="wassel-anim-1 rounded-3xl bg-white/80 backdrop-blur-sm border shadow-xl p-7 sm:p-9 text-center" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
       <p className="text-sm mb-1" style={{ color: '#B8734F' }}>المسمى الوظيفي</p>
       <h1 className="text-3xl sm:text-4xl font-bold mb-6" style={{ color: '#4A2C2A' }}>مستشار مبيعات عقارية</h1>
 
@@ -250,7 +250,7 @@ function FormShell({
       </div>
 
       <div key={step} className={navDir === 1 ? 'wassel-anim-1' : 'wassel-anim--1'}>
-        <div className="rounded-3xl bg-white/85 backdrop-blur border shadow-xl p-6 sm:p-8 min-h-[280px] flex flex-col" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+        <div className="rounded-3xl bg-white/85 backdrop-blur-sm border shadow-xl p-6 sm:p-8 min-h-[280px] flex flex-col" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
           <div className="flex-1">{children}</div>
           {stepError && (
             <div className="mt-4 flex items-center gap-2 text-sm" style={{ color: '#8E4E3A' }}>
@@ -265,7 +265,7 @@ function FormShell({
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-bold text-sm bg-white border shadow-sm transition-colors hover:bg-cream"
+          className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-bold text-sm bg-white border shadow-xs transition-colors hover:bg-cream"
           style={{ borderColor: 'rgba(212,184,150,0.5)', color: '#4A4E54' }}
         >
           <ArrowRight size={18} /> السابق
@@ -297,7 +297,7 @@ function QuestionBody({
   );
   const hint = q.hint ? <p className="text-sm mb-5" style={{ color: '#A79B86' }}>{q.hint}</p> : <div className="mb-5" />;
 
-  const inputBase = 'w-full rounded-xl border px-4 py-3.5 text-lg bg-white outline-none focus:ring-2 transition';
+  const inputBase = 'w-full rounded-xl border px-4 py-3.5 text-lg bg-white outline-hidden focus:ring-2 transition';
   const inputStyle = { borderColor: 'rgba(212,184,150,0.7)' } as React.CSSProperties;
 
   switch (q.id) {
@@ -485,12 +485,12 @@ function ReviewScreen({
     <div className="wassel-anim-1">
       <h1 className="text-2xl sm:text-3xl font-bold text-center mb-6" style={{ color: '#4A2C2A' }}>مراجعة طلبك</h1>
 
-      <div className="rounded-3xl bg-white/85 backdrop-blur border shadow-xl divide-y" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+      <div className="rounded-3xl bg-white/85 backdrop-blur-sm border shadow-xl divide-y" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
         {rows.map((r) => (
           <div key={r.id} className="p-4 sm:p-5 flex items-start gap-3" style={{ borderColor: 'rgba(212,184,150,0.4)' }}>
             <div className="flex-1 min-w-0 text-right">
               <p className="text-xs mb-1" style={{ color: '#A79B86' }}>{r.label}</p>
-              <p className="font-bold break-words whitespace-pre-wrap" style={{ color: '#4A2C2A' }}>{r.value}</p>
+              <p className="font-bold wrap-break-word whitespace-pre-wrap" style={{ color: '#4A2C2A' }}>{r.value}</p>
             </div>
             <button type="button" onClick={() => onEdit(r.id)} className="flex items-center gap-1 text-xs font-bold shrink-0 rounded-lg px-2.5 py-1.5" style={{ color: '#8E4E3A', background: '#F5EDE0' }}>
               <Pencil size={13} /> تعديل
@@ -515,7 +515,7 @@ function ReviewScreen({
       <div className="mt-5 flex items-center gap-3">
         <button
           type="button" onClick={onBack} disabled={submitting}
-          className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-bold text-sm bg-white border shadow-sm disabled:opacity-40"
+          className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-bold text-sm bg-white border shadow-xs disabled:opacity-40"
           style={{ borderColor: 'rgba(212,184,150,0.5)', color: '#4A4E54' }}
         >
           <ArrowRight size={18} /> رجوع
@@ -535,7 +535,7 @@ function ReviewScreen({
 // ── Success ──────────────────────────────────────────────────────────────────
 function SuccessScreen() {
   return (
-    <div className="wassel-anim-1 rounded-3xl bg-white/85 backdrop-blur border shadow-xl p-9 text-center" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
+    <div className="wassel-anim-1 rounded-3xl bg-white/85 backdrop-blur-sm border shadow-xl p-9 text-center" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
       <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full" style={{ background: '#10B98118' }}>
         <CheckCircle2 size={44} style={{ color: '#10B981' }} />
       </div>

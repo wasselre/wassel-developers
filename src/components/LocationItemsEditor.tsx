@@ -430,7 +430,7 @@ export default function LocationItemsEditor({ items, onChange, locationField, lo
               </p>
             ) : (
               relevantPresets.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-2 rounded px-2 py-1.5 transition hover:bg-cream">
+                <div key={p.id} className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 transition hover:bg-cream">
                   <button
                     type="button"
                     onClick={() => applyPreset(p)}
@@ -575,7 +575,7 @@ export default function LocationItemsEditor({ items, onChange, locationField, lo
                       key={o.id}
                       type="button"
                       onClick={() => addDistrict(o)}
-                      className="block w-full rounded px-2 py-1.5 text-start text-xs text-charcoal/80 transition hover:bg-cream"
+                      className="block w-full rounded-sm px-2 py-1.5 text-start text-xs text-charcoal/80 transition hover:bg-cream"
                     >
                       {o.label}
                     </button>
@@ -673,7 +673,7 @@ export default function LocationItemsEditor({ items, onChange, locationField, lo
                       key={g.external_id}
                       type="button"
                       onClick={() => pickElement(g)}
-                      className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-start transition hover:bg-cream"
+                      className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-start transition hover:bg-cream"
                     >
                       <span className="min-w-0">
                         <span className="block truncate text-xs font-semibold text-charcoal/80">

@@ -171,7 +171,7 @@ export default function FilePreviewModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-charcoal/80 backdrop-blur-sm flex flex-col" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-charcoal/80 backdrop-blur-xs flex flex-col" onClick={onClose}>
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 bg-charcoal/90 text-white gap-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -189,7 +189,7 @@ export default function FilePreviewModal({
                   }}
                   disabled={renameBusy}
                   dir="auto"
-                  className="flex-1 min-w-0 bg-white/10 border border-white/20 rounded-md px-2 py-1 text-sm font-bold text-white placeholder-white/40 focus:outline-none focus:border-copper"
+                  className="flex-1 min-w-0 bg-white/10 border border-white/20 rounded-md px-2 py-1 text-sm font-bold text-white placeholder-white/40 focus:outline-hidden focus:border-copper"
                 />
                 <HeaderBtn
                   icon={Check}
@@ -336,7 +336,7 @@ function OfficePreview({ file, onDownload }: { file: FileRow; onDownload: () => 
       <div className="bg-white rounded-2xl p-8 shadow-xl flex flex-col items-center gap-4 max-w-md w-full mx-4 text-center">
         <Icon size={48} className="text-charcoal/40" />
         <div className="font-bold text-charcoal">{t('files.preview.unavailable')}</div>
-        {error && <p className="text-charcoal/50 text-xs break-words max-w-full">{error}</p>}
+        {error && <p className="text-charcoal/50 text-xs wrap-break-word max-w-full">{error}</p>}
         <div className="flex flex-col gap-2 w-full">
           <button
             onClick={() => startPolling(true)}

@@ -59,7 +59,7 @@ export default function AddableEdge(props: EdgeProps) {
         >
           <button
             onClick={onClick}
-            className="group w-7 h-7 rounded-full bg-white border-2 border-copper/40 text-copper hover:bg-copper hover:text-white hover:border-copper transition-all shadow-sm flex items-center justify-center"
+            className="group w-7 h-7 rounded-full bg-white border-2 border-copper/40 text-copper hover:bg-copper hover:text-white hover:border-copper transition-all shadow-xs flex items-center justify-center"
             aria-label="Add node"
             title="Add"
           >

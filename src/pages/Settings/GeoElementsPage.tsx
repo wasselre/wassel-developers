@@ -98,13 +98,13 @@ export default function GeoElementsPage() {
     setRows((rs) => rs.map((r) => (r.external_id === id ? { ...r, ...patch } : r)));
 
   const sel = (val: string, set: (v: string) => void, opts: string[], anyLabel: string) => (
-    <select value={val} onChange={(e) => set(e.target.value)} className="form-input !py-1.5 text-xs">
+    <select value={val} onChange={(e) => set(e.target.value)} className="form-input py-1.5! text-xs">
       <option value="">{anyLabel}</option>
       {opts.map((o) => <option key={o} value={o}>{o}</option>)}
     </select>
   );
   const tri = (val: string, set: (v: string) => void, label: string) => (
-    <select value={val} onChange={(e) => set(e.target.value)} className="form-input !py-1.5 text-xs" title={label}>
+    <select value={val} onChange={(e) => set(e.target.value)} className="form-input py-1.5! text-xs" title={label}>
       <option value="">{label}: {isAr ? 'الكل' : 'any'}</option>
       <option value="true">{label}: {isAr ? 'نعم' : 'yes'}</option>
       <option value="false">{label}: {isAr ? 'لا' : 'no'}</option>
@@ -113,7 +113,7 @@ export default function GeoElementsPage() {
 
   return (
     <div className="space-y-4">
-      <BackToSettings className="!mb-0" />
+      <BackToSettings className="mb-0!" />
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MapPin size={20} className="text-copper" />
@@ -322,7 +322,7 @@ function GeoElementDrawer({ externalId, isAr, canEdit, onClose, onSaved, addToas
           <div className="rounded-lg border border-sand/40 bg-cream/30 p-3 grid grid-cols-2 gap-3">
             <Labeled label={isAr ? 'حالة المراجعة' : 'review_status'}>
               {canEdit ? (
-                <select className="form-input !py-1.5" value={field('review_status') ?? el.review_status} onChange={(e) => setField('review_status', e.target.value)}>
+                <select className="form-input py-1.5!" value={field('review_status') ?? el.review_status} onChange={(e) => setField('review_status', e.target.value)}>
                   {REVIEW_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               ) : <span>{el.review_status}</span>}
@@ -373,8 +373,8 @@ function GeoElementDrawer({ externalId, isAr, canEdit, onClose, onSaved, addToas
             </div>
             {canEdit && (
               <div className="mt-2 flex gap-2">
-                <input className="form-input !py-1.5 text-xs flex-1" placeholder={isAr ? 'اسم بديل جديد…' : 'new alias…'} value={newAlias} onChange={(e) => setNewAlias(e.target.value)} />
-                <select className="form-input !py-1.5 text-xs w-20" value={newAliasLang} onChange={(e) => setNewAliasLang(e.target.value)}>
+                <input className="form-input py-1.5! text-xs flex-1" placeholder={isAr ? 'اسم بديل جديد…' : 'new alias…'} value={newAlias} onChange={(e) => setNewAlias(e.target.value)} />
+                <select className="form-input py-1.5! text-xs w-20" value={newAliasLang} onChange={(e) => setNewAliasLang(e.target.value)}>
                   <option value="">—</option><option value="ar">ar</option><option value="en">en</option>
                 </select>
                 <Button variant="secondary" onClick={() => void addAlias()} disabled={!newAlias.trim()}>{isAr ? 'إضافة' : 'Add'}</Button>
@@ -388,7 +388,7 @@ function GeoElementDrawer({ externalId, isAr, canEdit, onClose, onSaved, addToas
               {showRaw ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض' : 'Show')} {isAr ? 'البيانات الخام (JSON)' : 'raw JSON'}
             </button>
             {showRaw && (
-              <pre className="mt-1 max-h-60 overflow-auto rounded bg-charcoal/90 p-3 text-[10px] leading-4 text-cream">
+              <pre className="mt-1 max-h-60 overflow-auto rounded-sm bg-charcoal/90 p-3 text-[10px] leading-4 text-cream">
                 {JSON.stringify(el.raw ?? {}, null, 2)}
               </pre>
             )}

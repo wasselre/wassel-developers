@@ -745,7 +745,7 @@ export default function ProjectFinderPage() {
                           onChange={(e) => { setClientQuery(e.target.value); setClientPickerOpen(true); }}
                           onFocus={() => setClientPickerOpen(true)}
                           placeholder={L('ابحث بالاسم أو الجوال…', 'Search by name or phone…')}
-                          className="w-full bg-transparent text-sm text-charcoal placeholder:text-charcoal/35 focus:outline-none"
+                          className="w-full bg-transparent text-sm text-charcoal placeholder:text-charcoal/35 focus:outline-hidden"
                         />
                       </div>
                       {clientPickerOpen && (
@@ -1116,7 +1116,7 @@ export default function ProjectFinderPage() {
 
       {/* Eliminate-with-notes prompt */}
       {eliminateTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => !eliminating && setEliminateTarget(null)}>
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => !eliminating && setEliminateTarget(null)}>
           <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
             <div className="mb-2 flex items-center gap-2 text-chocolate">
               <XCircle size={18} className="text-red-600" />

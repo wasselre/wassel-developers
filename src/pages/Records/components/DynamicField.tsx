@@ -332,7 +332,7 @@ export default function DynamicField({
               className="form-input pe-14"
               placeholder="0"
             />
-            <span className="absolute end-3 top-1/2 -translate-y-1/2 text-sm text-charcoal/40 font-bold">
+            <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-sm text-charcoal/40 font-bold">
               {t('records.currency_sar')}
             </span>
           </div>
@@ -384,7 +384,7 @@ export default function DynamicField({
                   href={urlVal}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="absolute end-3 top-1/2 -translate-y-1/2 text-copper hover:text-terracotta"
+                  className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-copper hover:text-terracotta"
                 >
                   <ExternalLink size={14} />
                 </a>
@@ -413,7 +413,7 @@ export default function DynamicField({
               onChange={(e) => onChange(e.target.checked)}
               className="sr-only peer"
             />
-            <div className="w-11 h-6 bg-sand/50 peer-focus:ring-2 peer-focus:ring-copper/30 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-copper" />
+            <div className="w-11 h-6 bg-sand/50 peer-focus:ring-2 peer-focus:ring-copper/30 rounded-full peer peer-checked:after:translate-x-full peer-checked:rtl:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:inset-s-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-copper" />
           </label>
         );
 
@@ -1043,7 +1043,7 @@ function TemplatesPickerInput({ value, generations, onChange, isAr }: TemplatesP
                   <button
                     type="button"
                     onClick={() => removeOne(s.id)}
-                    className="absolute top-1.5 end-1.5 p-1 rounded-full bg-charcoal/70 text-white hover:bg-charcoal transition-colors"
+                    className="absolute top-1.5 inset-e-1.5 p-1 rounded-full bg-charcoal/70 text-white hover:bg-charcoal transition-colors"
                     aria-label={isAr ? 'إزالة' : 'Remove'}
                   >
                     <X size={12} />

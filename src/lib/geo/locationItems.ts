@@ -115,7 +115,7 @@ export const newElementRuleItem = (
   element_label,
 });
 
-/** Free-drawn polygon. `ring` must be CLOSED ([lng,lat], first === last) —
+/** Free-drawn polygon. `ring-3` must be CLOSED ([lng,lat], first === last) —
  *  the SQL compiler treats an open ring as needs_review. */
 export const newDrawnAreaItem = (
   ring: [number, number][],

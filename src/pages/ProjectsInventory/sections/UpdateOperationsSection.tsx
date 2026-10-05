@@ -98,7 +98,7 @@ export default function UpdateOperationsSection({ isAr }: { isAr: boolean }) {
                   <td className="p-3 text-charcoal/60 tabular-nums">{row.lastMigrated || dash}</td>
                   <td className="p-3 text-charcoal/60 tabular-nums">{row.nextDue || dash}</td>
                   <td className="p-3">
-                    <span className={`text-xs px-1.5 py-0.5 rounded ${row.active ? 'bg-green-100 text-green-700' : 'bg-charcoal/5 text-charcoal/40'}`}>
+                    <span className={`text-xs px-1.5 py-0.5 rounded-sm ${row.active ? 'bg-green-100 text-green-700' : 'bg-charcoal/5 text-charcoal/40'}`}>
                       {row.active ? (isAr ? 'نشط' : 'Active') : (isAr ? 'متوقف' : 'Paused')}
                     </span>
                   </td>

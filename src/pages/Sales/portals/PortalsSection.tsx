@@ -302,7 +302,7 @@ export default function PortalsSection() {
           <ul className="divide-y divide-sand/40">
             {liveRuns.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
-                <div className="min-w-[10rem]">{clientCell(r.client_record_id)}</div>
+                <div className="min-w-40">{clientCell(r.client_record_id)}</div>
                 <span className="text-charcoal/70">{portalName.get(r.portal_record_id) ?? '—'}</span>
                 <Badge cls={RUN_META[r.status]?.cls ?? ''}>
                   {r.parked_at ? t('متوقف حتى رد صاحب الجوال', 'Parked until the phone owner replies') : t(RUN_META[r.status]?.ar ?? r.status, RUN_META[r.status]?.en ?? r.status)}
@@ -322,8 +322,8 @@ export default function PortalsSection() {
           <ViewBtn active={view === 'failed'} onClick={() => setView('failed')} icon={<AlertTriangle size={14} />} label={t(`المحاولات الفاشلة (${openFailures.length})`, `Failed runs (${openFailures.length})`)} danger={openFailures.length > 0} />
           <ViewBtn active={view === 'runs'} onClick={() => setView('runs')} icon={<Activity size={14} />} label={t(`سجل المحاولات (${runs.length})`, `All runs (${runs.length})`)} />
         </div>
-        <div className="relative min-w-[12rem] flex-1">
-          <Search size={14} className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-charcoal/40 start-2.5" />
+        <div className="relative min-w-48 flex-1">
+          <Search size={14} className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-charcoal/40 inset-s-2.5" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -355,7 +355,7 @@ export default function PortalsSection() {
           {regRows.length === 0 ? (
             <Empty text={t('لا يوجد عملاء بهذه الحالة.', 'No clients match.')} />
           ) : (
-            <table className="w-full min-w-[56rem] text-xs">
+            <table className="w-full min-w-4xl text-xs">
               <thead className="bg-charcoal/5 text-charcoal/60">
                 <tr>
                   <Th>{t('العميل', 'Client')}</Th>
@@ -392,7 +392,7 @@ export default function PortalsSection() {
             {failedRows.length === 0 ? (
               <Empty text={showResolved ? t('لا توجد محاولات فاشلة.', 'No failed runs.') : t('لا توجد محاولات فاشلة تحتاج متابعة.', 'No failed runs need attention.')} ok />
             ) : (
-              <table className="w-full min-w-[56rem] text-xs">
+              <table className="w-full min-w-4xl text-xs">
                 <thead className="bg-charcoal/5 text-charcoal/60">
                   <tr>
                     <Th>{t('العميل', 'Client')}</Th>
@@ -423,7 +423,7 @@ export default function PortalsSection() {
                         </Td>
                         <Td>
                           <div className="font-medium text-red-800">{t(FAILURE_META[cat].ar, FAILURE_META[cat].en)}</div>
-                          <div className="max-w-[22rem] break-words text-[11px] text-charcoal/60" dir="auto">{pickErrorLine(r.error_message, isAr)}</div>
+                          <div className="max-w-88 wrap-break-word text-[11px] text-charcoal/60" dir="auto">{pickErrorLine(r.error_message, isAr)}</div>
                         </Td>
                         <Td><div className="max-w-[16rem] text-[11px] text-charcoal/70">{t(FAILURE_META[cat].hint_ar, FAILURE_META[cat].hint_en)}</div></Td>
                         <Td>{now ? <Badge cls={OUR_META[now.our_status].cls}>{t(OUR_META[now.our_status].ar, OUR_META[now.our_status].en)}</Badge> : '—'}</Td>
@@ -450,7 +450,7 @@ export default function PortalsSection() {
           {runRows.length === 0 ? (
             <Empty text={t('لا توجد محاولات.', 'No runs.')} />
           ) : (
-            <table className="w-full min-w-[50rem] text-xs">
+            <table className="w-full min-w-200 text-xs">
               <thead className="bg-charcoal/5 text-charcoal/60">
                 <tr>
                   <Th>{t('العميل', 'Client')}</Th>
@@ -482,7 +482,7 @@ export default function PortalsSection() {
                       </Badge>
                     </Td>
                     <Td><span className="whitespace-nowrap">{fmtDate(r.finished_at ?? r.created_at, true)}</span></Td>
-                    <Td><div className="max-w-[22rem] break-words text-[11px] text-charcoal/60" dir="auto">{pickErrorLine(r.error_message, isAr) || (LIVE_RUN.has(r.status) ? (isAr ? r.phase_ar : r.phase_en) : '')}</div></Td>
+                    <Td><div className="max-w-88 wrap-break-word text-[11px] text-charcoal/60" dir="auto">{pickErrorLine(r.error_message, isAr) || (LIVE_RUN.has(r.status) ? (isAr ? r.phase_ar : r.phase_en) : '')}</div></Td>
                     <Td>
                       {r.screenshot_count > 0 && r.client_record_id && (
                         <button type="button" onClick={() => void openShots(r)} className="inline-flex items-center gap-1 text-copper hover:underline">
@@ -583,7 +583,7 @@ function ViewBtn({ active, onClick, icon, label, danger }: { active: boolean; on
       type="button"
       onClick={onClick}
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-        active ? 'bg-white text-copper shadow-sm' : danger ? 'text-red-700 hover:text-red-800' : 'text-charcoal/60 hover:text-charcoal'
+        active ? 'bg-white text-copper shadow-xs' : danger ? 'text-red-700 hover:text-red-800' : 'text-charcoal/60 hover:text-charcoal'
       }`}
     >
       {icon}{label}

@@ -286,7 +286,7 @@ export default function MenuArrangementPage() {
             variant="ghost"
             onClick={resetStaging}
             disabled={!hasChanges || saving}
-            className="!px-3"
+            className="px-3!"
           >
             <RotateCcw size={15} />
             {isAr ? 'تراجع' : 'Reset'}
@@ -459,7 +459,7 @@ function BucketCard({
               onChange={(e) => setEditingLabelAr(e.target.value)}
               placeholder={isAr ? 'العربية' : 'Arabic label'}
               dir="rtl"
-              className="flex-1 px-2 py-1 rounded-md border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="flex-1 px-2 py-1 rounded-md border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
               autoFocus
             />
             <input
@@ -468,18 +468,18 @@ function BucketCard({
               onChange={(e) => setEditingLabelEn(e.target.value)}
               placeholder="English label"
               dir="ltr"
-              className="flex-1 px-2 py-1 rounded-md border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+              className="flex-1 px-2 py-1 rounded-md border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
             />
             <button
               onClick={onCommitEdit}
-              className="p-1 rounded text-green-600 hover:bg-green-50"
+              className="p-1 rounded-sm text-green-600 hover:bg-green-50"
               aria-label="Save"
             >
               <Check size={16} />
             </button>
             <button
               onClick={onCancelEdit}
-              className="p-1 rounded text-charcoal/50 hover:bg-cream"
+              className="p-1 rounded-sm text-charcoal/50 hover:bg-cream"
               aria-label="Cancel"
             >
               <X size={16} />
@@ -514,7 +514,7 @@ function BucketCard({
               <>
                 <button
                   onClick={() => onStartEdit(group)}
-                  className="p-1 rounded text-charcoal/40 hover:bg-cream hover:text-charcoal transition-colors"
+                  className="p-1 rounded-sm text-charcoal/40 hover:bg-cream hover:text-charcoal transition-colors"
                   aria-label={isAr ? 'تعديل' : 'Rename'}
                 >
                   <Pencil size={14} />
@@ -529,7 +529,7 @@ function BucketCard({
                         : 'Move models out first before deleting'
                       : undefined
                   }
-                  className="p-1 rounded text-charcoal/40 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-charcoal/40"
+                  className="p-1 rounded-sm text-charcoal/40 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-charcoal/40"
                   aria-label={isAr ? 'حذف' : 'Delete'}
                 >
                   <Trash2 size={14} />
@@ -642,7 +642,7 @@ function ModelRow({
       <select
         value={currentBucketId}
         onChange={(e) => onChangeModelBucket(model.id, e.target.value)}
-        className="text-xs px-2 py-1 rounded-md border border-sand/40 bg-white text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30 shrink-0 max-w-[140px]"
+        className="text-xs px-2 py-1 rounded-md border border-sand/40 bg-white text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 shrink-0 max-w-[140px]"
         dir={isAr ? 'rtl' : 'ltr'}
         aria-label={isAr ? 'المجموعة' : 'Group'}
       >

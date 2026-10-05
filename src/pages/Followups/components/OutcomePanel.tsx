@@ -311,7 +311,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
                   type="button"
                   disabled={readOnly}
                   onClick={() => selectOutcome(primary.value)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-bold text-white shadow-sm transition hover:opacity-90 disabled:opacity-40"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-bold text-white shadow-xs transition hover:opacity-90 disabled:opacity-40"
                   style={{ backgroundColor: c, outline: on ? `3px solid ${c}66` : 'none', outlineOffset: 2 }}
                 >
                   {on && <CheckCircle2 size={18} />}

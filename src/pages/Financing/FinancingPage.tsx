@@ -35,7 +35,7 @@ function fmt(n: number, isAr: boolean): string {
 }
 
 const inputCls =
-  'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm font-bold text-charcoal outline-none focus:border-copper focus:ring-2 focus:ring-copper/20';
+  'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm font-bold text-charcoal outline-hidden focus:border-copper focus:ring-2 focus:ring-copper/20';
 
 function Segmented<T extends string>({ value, options, onChange }: {
   value: T;
@@ -339,10 +339,10 @@ export default function FinancingPage() {
             <FinancingDonut interestShare={result.interestShare} totalPayable={result.totalPayableValue} isAr={isAr} />
             <div className="mt-2 flex items-center justify-center gap-4 text-[11px] text-charcoal/60">
               <span className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#4A2C2A]" /> {t('الفائدة', 'Interest')}
+                <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#4A2C2A]" /> {t('الفائدة', 'Interest')}
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sand" /> {t('قيمة التمويل', 'Financing value')}
+                <span className="inline-block h-2.5 w-2.5 rounded-xs bg-sand" /> {t('قيمة التمويل', 'Financing value')}
               </span>
             </div>
 

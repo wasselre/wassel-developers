@@ -351,7 +351,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
     }
   }, [files, subjects, batchPrimary, primaryCat, axes, batchTags, overrides, changedTitles, titles, recordId, effModel, onApplied]);
 
-  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30';
+  const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30';
   const label = 'block text-[11px] font-bold text-charcoal/60 mb-1';
   const editingFile = editing ? files.find((f) => f.id === editing) : null;
 
@@ -466,7 +466,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
               </div>
             ) : (
               <div className="relative">
-                <Search size={15} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none" aria-hidden />
+                <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none" aria-hidden />
                 <input className={`${field} ps-9`} dir="auto" value={recordQuery}
                   onChange={(e) => setRecordQuery(e.target.value)}
                   placeholder={t('files.post_upload.record_search')} />
@@ -514,7 +514,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                       : <span className={`w-full h-full flex items-center justify-center ${accent.bg}`}><Icon size={15} className={accent.fg} aria-hidden /></span>}
                   </button>
                   <input
-                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-sand/40 text-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-copper/30"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-sand/40 text-xs text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                     dir="auto" value={titles[f.id] ?? ''}
                     onChange={(e) => setTitles((prev) => ({ ...prev, [f.id]: e.target.value }))}
                     aria-label={f.original_name} title={f.original_name} />
@@ -545,12 +545,12 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
                     {((peek.ai_subjects?.length ?? 0) > 0 || (peek.tags?.length ?? 0) > 0) && (
                       <div className="flex flex-wrap gap-1">
                         {peek.ai_subjects.map((s) => (
-                          <span key={`s-${s}`} className="px-1.5 py-0.5 rounded bg-copper/10 text-copper text-[10px] font-bold" dir="auto">
+                          <span key={`s-${s}`} className="px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper text-[10px] font-bold" dir="auto">
                             {typeLabel(s)}
                           </span>
                         ))}
                         {(peek.tags ?? []).slice(0, 6).map((tg) => (
-                          <span key={`t-${tg}`} className="px-1.5 py-0.5 rounded bg-cream text-charcoal/55 text-[10px]" dir="auto">#{tg}</span>
+                          <span key={`t-${tg}`} className="px-1.5 py-0.5 rounded-sm bg-cream text-charcoal/55 text-[10px]" dir="auto">#{tg}</span>
                         ))}
                       </div>
                     )}
@@ -608,10 +608,10 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
         <p className="text-[11px] text-charcoal/45">{t('files.post_upload.skip_hint')}</p>
 
         <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="secondary" className="!px-3 !py-2 text-xs" onClick={onDismiss} disabled={busy}>
+          <Button variant="secondary" className="px-3! py-2! text-xs" onClick={onDismiss} disabled={busy}>
             {t('files.post_upload.skip')}
           </Button>
-          <Button className="!px-3 !py-2 text-xs" onClick={() => void apply()} disabled={busy || nothingToDo}>
+          <Button className="px-3! py-2! text-xs" onClick={() => void apply()} disabled={busy || nothingToDo}>
             {busy && <Loader2 size={13} className="animate-spin" aria-hidden />}
             {t('common.save')}
           </Button>

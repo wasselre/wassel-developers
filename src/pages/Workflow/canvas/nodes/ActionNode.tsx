@@ -47,7 +47,7 @@ export default function ActionNode({ data, selected, id }: ActionNodeProps) {
         style={{ background: '#B8734F', border: '2px solid white', width: 8, height: 8 }}
       />
       <div className="h-full w-full p-3 flex items-center gap-2.5">
-        <div className={`w-9 h-9 rounded-lg ${style.nodeBg} text-white flex items-center justify-center shrink-0 shadow-sm`}>
+        <div className={`w-9 h-9 rounded-lg ${style.nodeBg} text-white flex items-center justify-center shrink-0 shadow-xs`}>
           <Icon size={18} />
         </div>
         <div className="min-w-0 flex-1">

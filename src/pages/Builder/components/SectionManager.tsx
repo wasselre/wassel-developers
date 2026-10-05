@@ -431,7 +431,7 @@ export default function SectionManager({ model, onChange, ownerKind = 'model', r
 
         <button
           onClick={() => setShowAddSection(true)}
-          className="mt-5 w-full flex items-center justify-center gap-2 px-5 py-4 rounded-2xl border border-dashed border-sand/40 hover:border-copper/40 text-charcoal/25 hover:text-copper transition-all text-sm font-bold hover:bg-copper/[0.02]"
+          className="mt-5 w-full flex items-center justify-center gap-2 px-5 py-4 rounded-2xl border border-dashed border-sand/40 hover:border-copper/40 text-charcoal/25 hover:text-copper transition-all text-sm font-bold hover:bg-copper/2"
         >
           <Plus size={16} />
           {t('builder.add_section')}
@@ -517,7 +517,7 @@ export default function SectionManager({ model, onChange, ownerKind = 'model', r
               type="checkbox"
               checked={newSectionBase}
               onChange={(e) => setNewSectionBase(e.target.checked)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-sm font-bold text-charcoal">{t('builder.base_section')}</span>
           </label>

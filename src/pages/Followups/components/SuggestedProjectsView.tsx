@@ -990,7 +990,7 @@ export default function SuggestedProjectsView({
                 close the panel was the header toggle or running a search
                 (live report 2026-07-19: "no button to collapse the
                 preferences, the listings window stays tiny"). */}
-            <div className="sticky top-0 z-10 -mx-4 mb-2 flex items-center gap-2 bg-white/95 px-4 py-1.5 backdrop-blur sm:-mx-6 sm:px-6">
+            <div className="sticky top-0 z-10 -mx-4 mb-2 flex items-center gap-2 bg-white/95 px-4 py-1.5 backdrop-blur-sm sm:-mx-6 sm:px-6">
               <SlidersHorizontal size={14} className="shrink-0 text-copper" />
               <span className="text-xs font-bold text-charcoal/75">
                 {hasSearched
@@ -1564,7 +1564,7 @@ export default function SuggestedProjectsView({
 
       {/* Eliminate-with-notes prompt */}
       {eliminateTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => !eliminating && setEliminateTarget(null)}>
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => !eliminating && setEliminateTarget(null)}>
           <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
             <div className="mb-2 flex items-center gap-2 text-chocolate">
               <XCircle size={18} className="text-red-600" />

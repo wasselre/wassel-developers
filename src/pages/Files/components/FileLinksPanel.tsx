@@ -126,14 +126,14 @@ export default function FileLinksPanel({ fileId, canEdit }: Props) {
                 <div className="relative mb-2">
                   <Building2
                     size={15}
-                    className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40 pointer-events-none"
+                    className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40 pointer-events-none"
                   />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={t('files.links.project_search_placeholder')}
                     dir="auto"
-                    className="w-full ps-9 pe-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+                    className="w-full ps-9 pe-3 py-2 rounded-lg border border-sand/40 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
                   />
                 </div>
                 <div className="space-y-1">

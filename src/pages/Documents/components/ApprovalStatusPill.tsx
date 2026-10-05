@@ -77,7 +77,7 @@ export default function ApprovalStatusPill({ status, canEdit, isOwner, busy, onC
         <ChevronDown size={12} />
       </button>
       {open && (
-        <div className="absolute top-full mt-1 start-0 z-30 w-44 bg-white rounded-xl border border-sand/50 shadow-lg py-1">
+        <div className="absolute top-full mt-1 inset-s-0 z-30 w-44 bg-white rounded-xl border border-sand/50 shadow-lg py-1">
           {STATUS_ORDER.map((s) => {
             const ok = allowed(s);
             const current = s === status;

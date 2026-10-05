@@ -11,8 +11,8 @@ import { useCanAccessPage } from '@/hooks/usePermission';
  * Mirrors `RequireAdmin`'s shape MINUS the AAL/MFA step: these are
  * operational surfaces meant to be grantable to non-admin sales staff, who
  * may legitimately be at aal1 — forcing MFA setup here would lock them out.
- * The genuinely sensitive config routes (builder, workflows, settings) keep
- * `RequireAdmin` and its MFA gate. Server-side RLS is unaffected; this is a
+ * The config routes (builder, workflows, settings) keep `RequireAdmin` and
+ * challenge administrators who opted into MFA. Server-side RLS is unaffected; this is a
  * navigation/UX gate only.
  *
  * Not allowed → access-denied toast + redirect home. Renders null until the

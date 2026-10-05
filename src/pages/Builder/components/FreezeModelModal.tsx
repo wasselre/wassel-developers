@@ -237,7 +237,7 @@ export default function FreezeModelModal({ open, onClose, model }: FreezeModelMo
               type="text"
               value={confirmTyped}
               onChange={(e) => setConfirmTyped(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-sand/60 font-mono text-sm focus:border-copper focus:outline-none focus:ring-2 focus:ring-copper/20"
+              className="w-full px-3 py-2 rounded-lg border border-sand/60 font-mono text-sm focus:border-copper focus:outline-hidden focus:ring-2 focus:ring-copper/20"
               placeholder={expectedConfirm}
               autoFocus
             />

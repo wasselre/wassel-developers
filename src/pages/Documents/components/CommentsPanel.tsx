@@ -102,7 +102,7 @@ export default function CommentsPanel({
   }, [activeId]);
 
   return (
-    <div className="bg-white rounded-xl border border-sand/40 shadow-sm flex flex-col">
+    <div className="bg-white rounded-xl border border-sand/40 shadow-xs flex flex-col">
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-sand/30">
         <MessageSquareText size={16} className="text-copper shrink-0" />
         <span className="font-bold text-sm text-charcoal flex-1">
@@ -113,7 +113,7 @@ export default function CommentsPanel({
           <button
             type="button"
             onClick={() => setShowResolved((v) => !v)}
-            className="text-[0.6875rem] font-bold text-charcoal/50 hover:text-charcoal px-1.5 py-0.5 rounded hover:bg-cream"
+            className="text-[0.6875rem] font-bold text-charcoal/50 hover:text-charcoal px-1.5 py-0.5 rounded-sm hover:bg-cream"
           >
             {showResolved ? t('doc.comments.hide_resolved') : t('doc.comments.show_resolved', { count: resolved.length })}
           </button>
@@ -244,7 +244,7 @@ function PendingComposer({
         rows={2}
         dir="auto"
         placeholder={t('doc.comments.placeholder')}
-        className="w-full text-sm rounded-lg border border-sand/60 bg-white px-2.5 py-1.5 focus:border-copper focus:outline-none resize-y"
+        className="w-full text-sm rounded-lg border border-sand/60 bg-white px-2.5 py-1.5 focus:border-copper focus:outline-hidden resize-y"
       />
       <div className="flex items-center justify-end gap-1.5">
         <button
@@ -311,7 +311,7 @@ function ThreadCard({
       data-thread-id={root.id}
       onClick={() => onActivate(root.id)}
       className={`rounded-lg border p-2.5 space-y-2 cursor-pointer transition-colors ${
-        active ? 'border-copper bg-cream/50 shadow-sm' : 'border-sand/40 bg-white hover:border-sand'
+        active ? 'border-copper bg-cream/50 shadow-xs' : 'border-sand/40 bg-white hover:border-sand'
       } ${root.resolved ? 'opacity-70' : ''}`}
     >
       {/* Anchor snippet / orphan notice. */}
@@ -362,7 +362,7 @@ function ThreadCard({
           }}
           dir="auto"
           placeholder={t('doc.comments.reply_placeholder')}
-          className="flex-1 min-w-0 text-xs rounded-lg border border-sand/50 bg-white px-2 py-1.5 focus:border-copper focus:outline-none"
+          className="flex-1 min-w-0 text-xs rounded-lg border border-sand/50 bg-white px-2 py-1.5 focus:border-copper focus:outline-hidden"
         />
         {reply.trim() ? (
           <IconBtn
@@ -410,14 +410,14 @@ function CommentRow({
               e.stopPropagation();
               onDelete();
             }}
-            className="ms-auto opacity-0 group-hover/comment:opacity-100 p-0.5 rounded text-charcoal/40 hover:text-red-600 transition-opacity shrink-0"
+            className="ms-auto opacity-0 group-hover/comment:opacity-100 p-0.5 rounded-sm text-charcoal/40 hover:text-red-600 transition-opacity shrink-0"
             aria-label="delete"
           >
             <Trash2 size={12} />
           </button>
         )}
       </div>
-      <div className="text-sm text-charcoal/90 whitespace-pre-wrap break-words" dir="auto">
+      <div className="text-sm text-charcoal/90 whitespace-pre-wrap wrap-break-word" dir="auto">
         {comment.body}
       </div>
     </div>

@@ -189,7 +189,7 @@ export default function FinderCard({
   const requiresVerify = item.source !== 'our_projects';
 
   return (
-    <div className="overflow-hidden rounded-xl border border-sand/50 bg-white shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-sand/50 bg-white shadow-xs">
       {/* Main image (listing photo / project hero). Hidden if none or load fails. */}
       {imgUrl && !imgError && (
         <div className="h-40 w-full overflow-hidden bg-cream">
@@ -473,7 +473,7 @@ function StatusSelect({
       value={value ?? ''}
       disabled={saving}
       onChange={(e) => { const v = e.target.value; if (v) onChange(v as ClientOptionStatus); }}
-      className="rounded-lg border px-2 py-1 text-[11px] font-bold transition disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-copper/40"
+      className="rounded-lg border px-2 py-1 text-[11px] font-bold transition disabled:opacity-60 focus:outline-hidden focus:ring-1 focus:ring-copper/40"
       style={meta
         ? { color: meta.color, borderColor: `${meta.color}66`, backgroundColor: `${meta.color}12` }
         : { color: '#8E6E52', borderColor: 'rgba(212,184,150,0.6)', backgroundColor: '#fff' }}
@@ -504,7 +504,7 @@ function ResultSelect({ value, saving, isAr, onChange }: {
       value={current}
       disabled={saving}
       onChange={(e) => { const v = e.target.value; if (v) onChange(v as ClientOptionStatus); }}
-      className="flex-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-copper/40"
+      className="flex-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition disabled:opacity-60 focus:outline-hidden focus:ring-1 focus:ring-copper/40"
       style={meta
         ? { color: meta.color, borderColor: `${meta.color}66`, backgroundColor: `${meta.color}12` }
         : { color: '#8E6E52', borderColor: 'rgba(212,184,150,0.6)', backgroundColor: '#fff' }}
@@ -528,7 +528,7 @@ function Spec({ icon, label, value }: { icon: React.ReactNode; label: string; va
       <div className="min-w-0">
         <div className="text-charcoal/50">{label}</div>
         {value
-          ? <div className="break-words font-medium text-charcoal/90">{value}</div>
+          ? <div className="wrap-break-word font-medium text-charcoal/90">{value}</div>
           : <div className="text-charcoal/30" aria-label="—">—</div>}
       </div>
     </div>

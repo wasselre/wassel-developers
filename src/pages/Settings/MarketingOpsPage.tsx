@@ -271,7 +271,7 @@ export default function MarketingOpsPage() {
                       <span className="text-charcoal/40">({j.attempts}/{j.max_attempts})</span>
                       {j.error_message && <span className="text-red-600/70 text-xs block truncate max-w-md">{j.error_message}</span>}
                     </div>
-                    <button type="button" onClick={() => onRetry(j.id)} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-copper/10 text-copper hover:bg-copper/20 shrink-0">
+                    <button type="button" onClick={() => onRetry(j.id)} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-sm bg-copper/10 text-copper hover:bg-copper/20 shrink-0">
                       <RotateCw size={12} /> {L('إعادة', 'Retry')}
                     </button>
                   </div>
@@ -391,8 +391,8 @@ export default function MarketingOpsPage() {
                     </div>
                     {a.status !== 'resolved' && (
                       <div className="flex gap-1 shrink-0">
-                        {a.status === 'open' && <button type="button" onClick={() => onAlert(a.id, 'acknowledged')} className="text-xs px-2 py-0.5 rounded bg-white/60 hover:bg-white">{L('إقرار', 'Ack')}</button>}
-                        <button type="button" onClick={() => onAlert(a.id, 'resolved')} className="text-xs px-2 py-0.5 rounded bg-white/60 hover:bg-white">{L('حل', 'Resolve')}</button>
+                        {a.status === 'open' && <button type="button" onClick={() => onAlert(a.id, 'acknowledged')} className="text-xs px-2 py-0.5 rounded-sm bg-white/60 hover:bg-white">{L('إقرار', 'Ack')}</button>}
+                        <button type="button" onClick={() => onAlert(a.id, 'resolved')} className="text-xs px-2 py-0.5 rounded-sm bg-white/60 hover:bg-white">{L('حل', 'Resolve')}</button>
                       </div>
                     )}
                   </div>

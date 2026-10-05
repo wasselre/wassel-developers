@@ -267,14 +267,14 @@ export default function ResearchViewEditor({
                   <label
                     key={t.id}
                     className={`flex items-center gap-2.5 py-1.5 px-2 rounded-md cursor-pointer transition-colors ${
-                      checked ? 'bg-copper/[0.08]' : 'hover:bg-sand/15'
+                      checked ? 'bg-copper/8' : 'hover:bg-sand/15'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleProject(t.id)}
-                      className="w-3.5 h-3.5 rounded border-sand/50 text-copper focus:ring-copper/20"
+                      className="w-3.5 h-3.5 rounded-sm border-sand/50 text-copper focus:ring-copper/20"
                     />
                     <span className={`text-[12px] flex-1 ${checked ? 'text-charcoal font-semibold' : 'text-charcoal/60'}`}>
                       {label}
@@ -300,7 +300,7 @@ export default function ResearchViewEditor({
               type="checkbox"
               checked={isShared}
               onChange={(e) => setIsShared(e.target.checked)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-charcoal">{isAr ? 'مشاركة هذا العرض مع الفريق' : 'Share this view with the team'}</span>
           </label>
@@ -309,7 +309,7 @@ export default function ResearchViewEditor({
               type="checkbox"
               checked={isDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
-              className="w-4 h-4 rounded border-sand text-copper focus:ring-copper/30"
+              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
             />
             <span className="text-charcoal">{isAr ? 'جعله العرض الافتراضي' : 'Make it the default view'}</span>
           </label>
@@ -368,7 +368,7 @@ function ColumnRow({
       </span>
       <button
         onClick={onRemove}
-        className="p-1 rounded hover:bg-red-50 text-charcoal/30 hover:text-red-500"
+        className="p-1 rounded-sm hover:bg-red-50 text-charcoal/30 hover:text-red-500"
         aria-label="remove"
       >
         <Trash2 size={12} />

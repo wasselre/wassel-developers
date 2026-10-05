@@ -192,7 +192,7 @@ function TimelineRow({
 
       {expanded && canExpand ? (
         <div className="border-t border-sand/40 bg-cream/30 p-3">
-          <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
             {summary.map((row) => (
               <div key={row.label_en} className="contents">
                 <dt className="text-xs font-semibold text-charcoal/60">{isAr ? row.label_ar : row.label_en}</dt>

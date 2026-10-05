@@ -137,7 +137,7 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
             <select
               value={selectedUserId}
               onChange={(e) => setSelectedUserId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-none focus:ring-2 focus:ring-copper/30 text-sm"
+              className="w-full px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30 text-sm"
             >
               <option value="">—</option>
               {availableUsers.map((u) => (
@@ -152,7 +152,7 @@ export default function PermissionsPanel({ target, open, onClose }: Props) {
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as FilePermissionRole)}
-              className="px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-none focus:ring-2 focus:ring-copper/30 text-sm"
+              className="px-3 py-2 rounded-lg border border-sand/40 bg-white focus:outline-hidden focus:ring-2 focus:ring-copper/30 text-sm"
             >
               <option value="viewer">{t('files.permissions.role_viewer')}</option>
               <option value="editor">{t('files.permissions.role_editor')}</option>

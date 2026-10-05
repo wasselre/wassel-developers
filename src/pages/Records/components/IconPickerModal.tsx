@@ -182,7 +182,7 @@ export default function IconPickerModal({ open, onClose, selected, onSelect }: I
               )}
               rows={2}
               maxLength={300}
-              className="w-full bg-white border border-sand/50 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-copper"
+              className="w-full bg-white border border-sand/50 rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:border-copper"
             />
             <p className="text-[10px] text-charcoal/40 mt-1">
               {t(
@@ -213,7 +213,7 @@ export default function IconPickerModal({ open, onClose, selected, onSelect }: I
                 <img
                   src={imageDataUrl}
                   alt="reference"
-                  className="w-16 h-16 rounded object-cover border border-sand/30"
+                  className="w-16 h-16 rounded-sm object-cover border border-sand/30"
                 />
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center gap-3">
@@ -253,7 +253,7 @@ export default function IconPickerModal({ open, onClose, selected, onSelect }: I
                 <button
                   type="button"
                   onClick={() => setImageDataUrl(null)}
-                  className="p-1 rounded text-charcoal/50 hover:text-red-600 hover:bg-red-50"
+                  className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50"
                   aria-label={t('إزالة الصورة', 'Remove image')}
                   title={t('إزالة الصورة', 'Remove image')}
                 >

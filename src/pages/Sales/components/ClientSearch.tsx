@@ -87,13 +87,13 @@ export default function ClientSearch({ onPick }: ClientSearchProps) {
   return (
     <div className="space-y-2">
       <div className="relative">
-        <Search size={15} className="absolute top-1/2 -translate-y-1/2 start-3 text-charcoal/40" />
+        <Search size={15} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
         <input
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={isAr ? 'اكتب اسم العميل أو رقم جواله' : 'Type a client name or phone number'}
-          className="w-full rounded-lg border border-sand bg-white py-2 ps-9 pe-3 text-sm focus:outline-none focus:ring-2 focus:ring-copper/30"
+          className="w-full rounded-lg border border-sand bg-white py-2 ps-9 pe-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-copper/30"
         />
       </div>
 

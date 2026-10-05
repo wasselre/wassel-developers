@@ -49,14 +49,14 @@ export function SlideFooter({ tickedCount, saving, saveDisabled, onSave, onDismi
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
       <Button
-        className="!px-3 !py-1 !text-[11px] !rounded-full !gap-1"
+        className="px-3! py-1! text-[11px]! rounded-full! gap-1!"
         onClick={onSave}
         disabled={saving || !!saveDisabled || tickedCount === 0}
       >
         {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
         {t('chats.prefs.save_count', { n: num(tickedCount, isAr) })}
       </Button>
-      <Button variant="ghost" className="!px-3 !py-1 !text-[11px] !rounded-full" onClick={onDismiss} disabled={saving}>
+      <Button variant="ghost" className="px-3! py-1! text-[11px]! rounded-full!" onClick={onDismiss} disabled={saving}>
         {t('chats.prefs.dismiss')}
       </Button>
       <span className="inline-flex text-charcoal/40 hover:text-copper cursor-help" title={info} aria-label={info} role="img">

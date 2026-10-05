@@ -44,7 +44,7 @@ export default function RecordTabBar({ tabs, active, onChange }: RecordTabBarPro
               {isAr ? tab.label_ar : tab.label_en}
             </span>
             {isActive && (
-              <span className="absolute bottom-[-1px] start-0 end-0 h-[2px] bg-copper" />
+              <span className="absolute -bottom-px inset-s-0 inset-e-0 h-[2px] bg-copper" />
             )}
           </button>
         );

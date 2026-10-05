@@ -297,7 +297,7 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-bold text-chocolate"><Building2 size={15} className="text-copper" />{t('إرسال الطلب للمكاتب العقارية', 'Send the request to real-estate offices')}</h3>
                 <label className="ms-auto flex items-center gap-1.5 text-xs text-charcoal/70">
-                  <input type="checkbox" checked={includeCity} onChange={(e) => setIncludeCity(e.target.checked)} className="rounded border-sand text-copper" />
+                  <input type="checkbox" checked={includeCity} onChange={(e) => setIncludeCity(e.target.checked)} className="rounded-sm border-sand text-copper" />
                   {t('أضف مكاتب نفس المدينة', 'Include offices in the same city')}
                 </label>
               </div>
@@ -338,17 +338,17 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
                       const ok = eligible(c);
                       return (
                         <label key={c.office_id} className={`flex items-center gap-2 px-3 py-2 text-sm ${ok ? 'cursor-pointer hover:bg-cream' : 'opacity-50'}`}>
-                          <input type="checkbox" disabled={!ok} checked={selected.has(c.office_id)} className="rounded border-sand text-copper"
+                          <input type="checkbox" disabled={!ok} checked={selected.has(c.office_id)} className="rounded-sm border-sand text-copper"
                             onChange={() => setSelected((prev) => { const n = new Set(prev); if (n.has(c.office_id)) n.delete(c.office_id); else n.add(c.office_id); return n; })} />
                           <span className="flex min-w-0 flex-1 items-center gap-2">
                             <span className="truncate font-semibold text-charcoal">{c.office_name ?? t('مكتب بلا اسم', 'Unnamed office')}</span>
                             <span className="shrink-0 text-xs text-charcoal/50" dir="ltr">+{c.phone}</span>
                           </span>
                           <span className="shrink-0 text-xs text-charcoal/50">{c.district_name ?? ''}{c.match_kind === 'city' ? t(' · المدينة', ' · city') : ''}</span>
-                          {c.replied_before && <span className="shrink-0 rounded bg-emerald-50 px-1.5 text-[10px] font-semibold text-emerald-700">{t('ردّ سابقاً', 'replied before')}</span>}
-                          {c.do_not_contact && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[10px] font-semibold text-red-700">{t('لا يراسَل', 'do not contact')}</span>}
-                          {c.in_this_request && <span className="shrink-0 rounded bg-sky-50 px-1.5 text-[10px] font-semibold text-sky-700">{t('أُرسل له', 'already sent')}</span>}
-                          {!c.in_this_request && c.recently_contacted && !c.replied_before && <span className="shrink-0 rounded bg-amber-50 px-1.5 text-[10px] font-semibold text-amber-700">{t('رُوسل مؤخراً', 'messaged recently')}</span>}
+                          {c.replied_before && <span className="shrink-0 rounded-sm bg-emerald-50 px-1.5 text-[10px] font-semibold text-emerald-700">{t('ردّ سابقاً', 'replied before')}</span>}
+                          {c.do_not_contact && <span className="shrink-0 rounded-sm bg-red-50 px-1.5 text-[10px] font-semibold text-red-700">{t('لا يراسَل', 'do not contact')}</span>}
+                          {c.in_this_request && <span className="shrink-0 rounded-sm bg-sky-50 px-1.5 text-[10px] font-semibold text-sky-700">{t('أُرسل له', 'already sent')}</span>}
+                          {!c.in_this_request && c.recently_contacted && !c.replied_before && <span className="shrink-0 rounded-sm bg-amber-50 px-1.5 text-[10px] font-semibold text-amber-700">{t('رُوسل مؤخراً', 'messaged recently')}</span>}
                         </label>
                       );
                     })}
@@ -422,7 +422,7 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
                           </button>
                         )}
                       </div>
-                      {o.reply_preview && <div className="rounded bg-emerald-50/60 px-2 py-1 text-xs text-charcoal/80">«{o.reply_preview}»</div>}
+                      {o.reply_preview && <div className="rounded-sm bg-emerald-50/60 px-2 py-1 text-xs text-charcoal/80">«{o.reply_preview}»</div>}
                       {o.status === 'failed' && o.error && <div className="text-xs text-red-600">{o.error.slice(0, 160)}</div>}
                     </div>
                   );
@@ -455,7 +455,7 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
                   return (
                     <button key={o.record.id} type="button" onClick={() => openRecord(`/model/${o.kind === 'project' ? 'all_projects' : 'units'}/${o.record.id}`)}
                       className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-cream">
-                      <span className="rounded bg-cream px-1.5 text-[11px] font-semibold text-charcoal/70">
+                      <span className="rounded-sm bg-cream px-1.5 text-[11px] font-semibold text-charcoal/70">
                         {o.kind === 'project' ? t('مشروع', 'Project') : od.unit_source === 'office' ? t('وحدة مكتب', 'Office unit') : t('وحدة', 'Unit')}
                       </span>
                       <span className="flex-1 truncate font-semibold text-charcoal">{title}</span>

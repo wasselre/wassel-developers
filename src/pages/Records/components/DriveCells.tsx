@@ -69,7 +69,7 @@ export function ImageCell({ fileId, isAr }: { fileId: string; isAr: boolean }) {
           <img
             src={fileId}
             alt=""
-            className="block w-10 h-10 rounded object-cover border border-sand/30 bg-cream/40 hover:opacity-80 transition-opacity"
+            className="block w-10 h-10 rounded-sm object-cover border border-sand/30 bg-cream/40 hover:opacity-80 transition-opacity"
             loading="lazy"
           />
         </button>
@@ -174,14 +174,14 @@ export function MultiImageCell({ fileIds, isAr }: { fileIds: string[]; isAr: boo
           <img
             src={first}
             alt=""
-            className="block w-10 h-10 rounded object-cover border border-sand/30 bg-cream/40"
+            className="block w-10 h-10 rounded-sm object-cover border border-sand/30 bg-cream/40"
             loading="lazy"
           />
         ) : (
           <SignedThumb fileId={first} />
         )}
         {extra > 0 && (
-          <span className="absolute -top-1 -end-1 text-[10px] font-bold bg-copper text-white rounded-full px-1.5 py-0.5">
+          <span className="absolute -top-1 -inset-e-1 text-[10px] font-bold bg-copper text-white rounded-full px-1.5 py-0.5">
             +{extra}
           </span>
         )}
@@ -418,7 +418,7 @@ function SignedThumb({ fileId }: { fileId: string }) {
   const url = useSignedViewUrl(fileId);
   if (!url) {
     return (
-      <div className="w-10 h-10 rounded border border-sand/30 bg-cream/40 flex items-center justify-center">
+      <div className="w-10 h-10 rounded-sm border border-sand/30 bg-cream/40 flex items-center justify-center">
         <Loader2 size={12} className="animate-spin text-charcoal/30" />
       </div>
     );
@@ -427,7 +427,7 @@ function SignedThumb({ fileId }: { fileId: string }) {
     <img
       src={url}
       alt=""
-      className="block w-10 h-10 rounded object-cover border border-sand/30 bg-cream/40 hover:opacity-80 transition-opacity"
+      className="block w-10 h-10 rounded-sm object-cover border border-sand/30 bg-cream/40 hover:opacity-80 transition-opacity"
       loading="lazy"
     />
   );

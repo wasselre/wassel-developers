@@ -7,6 +7,7 @@ Independent application for الخيول العربية للتطوير العم�
 - Supabase: `bcarvwvdwybriatohjoz`, bound in `config/isolation.json`.
 - GitHub: https://github.com/wasselre/alkhoyool-os (private).
 - Vercel: `alkhoyool-os`, project `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
+- Application URL: https://alkhoyool-os-wassel1.vercel.app.
 - Reviewed baseline installed: 450 application tables, 79 views, inherited functions, constraints, triggers and indexes; all application tables have RLS.
 - Configuration only: 43 models, five model groups, seven roles, four profiles, five workflow groups and four marketing content types. Marketing content workflow references were cleared because business workflows are excluded.
 - Eleven private, empty storage buckets. No source users, records, conversations, files, credentials or historical migrations were imported.
@@ -29,7 +30,7 @@ Run `npm ci`, then `npm ci --prefix worker`. Supply this project's public creden
 
 Validate with `npm run build`, `npm test -- --maxWorkers=2 --minWorkers=1`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.
 
-Verified on the new project: administrator password sign-in, configuration reads, anonymous denial, and record creation/read/update/delete. The synthetic test record was removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
+Verified on the new project: administrator password sign-in in the browser, configuration reads, denial of anonymous and unapproved accounts, record creation/read/update/delete, private file upload/download and denial of anonymous downloads. Synthetic test records and files were removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
 
 The offline schema generator accepts only the approved capture and writes reviewed SQL; it does not access either company's database. The capture and administrator credentials are held outside Git. Do not fetch business records from the source project or import its environment files.
 
@@ -39,6 +40,7 @@ The offline schema generator accepts only the approved capture and writes review
 - Review and enable permissions for additional users and core API-backed features individually.
 - Configure WhatsApp, email, social, AI, mapping and background workers using independent accounts and secrets.
 - Review inherited dependency advisories before broader production use. No broad dependency upgrades were included in the architecture fork.
+- Review inherited performance advisories before significant data growth; parked legacy policies and unused indexes are intentionally preserved.
 - Add the company's domain when ready.
 
 The Alkhoyool organization currently reports **Pro**, although the owner requested Free. Billing reconciliation is pending; this setup did not change the organization's plan.

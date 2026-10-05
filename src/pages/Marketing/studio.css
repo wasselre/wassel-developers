@@ -859,6 +859,10 @@
   .alk-modal-header {
     padding: 17px 19px;
   }
+  .alk-modal-footer {
+    flex-wrap: wrap;
+    padding: 14px 19px;
+  }
   .alk-calendar-days > div {
     padding: 5px;
     min-height: 90px;

@@ -1,11 +1,14 @@
-import { next } from '@vercel/functions';
-import { apiPathEnabled } from './src/lib/isolation/policy.js';
-
 export default function middleware(request: Request) {
-  if (!apiPathEnabled(new URL(request.url).pathname)) {
+  // Keep this boundary self-contained: routing middleware runs before Node API handlers.
+  // Only deployment metadata is available during the foundation phase.
+  if (new URL(request.url).pathname !== '/api/version') {
     return Response.json({ error: 'This capability is disabled during Alkhoyool setup.', code: 'CAPABILITY_DISABLED' }, { status: 503 });
   }
-  return next();
+  const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+  return Response.json({
+    sha: raw && !/^0+$/.test(raw) ? raw.slice(0, 12) : 'unknown',
+    deployedAt: process.env.VERCEL_DEPLOYMENT_CREATED_AT ?? null,
+  }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'CDN-Cache-Control': 'no-store' } });
 }
 
 export const config = { matcher: ['/api/:path*'] };

@@ -8,6 +8,6 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["api/**/*.ts", "src/**/*.ts"],
+  "include": ["middleware.ts", "api/**/*.ts", "src/**/*.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "api/**/*.test.ts"]
 }

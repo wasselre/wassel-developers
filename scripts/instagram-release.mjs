@@ -1,6 +1,6 @@
 // Independent inactive release checks/provisioning. Never creates a provider post.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -67,6 +67,9 @@ if(mode==='--provision') {
   const settings=[{key:'ALKHOYOOL_INSTAGRAM_ENABLED',value:'false',type:'encrypted',target:['production']}];
   if(!production.some(e=>e.key==='SUPABASE_SERVICE_ROLE_KEY')) settings.push({key:'SUPABASE_SERVICE_ROLE_KEY',value:service,type:'sensitive',target:['production']});
   if(!production.some(e=>e.key==='CRON_SECRET')) settings.push({key:'CRON_SECRET',value:randomBytes(32).toString('hex'),type:'sensitive',target:['production']});
+  const privatePath=resolve(root,'.env.instagram-release.local');
+  git('check-ignore','--quiet',privatePath);
+  writeFileSync(privatePath,settings.map(e=>`${e.key}=${JSON.stringify(e.value)}`).join('\n')+'\n',{mode:0o600});
   const result=api(`/v10/projects/${project.id}/env?teamId=${team}&upsert=true`,settings);
   assert.ok(!result.error && !(result.errors?.length),'Vercel rejected a server setting');
   console.log('Staged independent production-only server settings with Instagram flag false. No scheduled cron or provider call.');

@@ -41,6 +41,7 @@ import AttachmentFieldInput from './AttachmentFieldInput';
 import FieldConstraintControl from '@/components/matching/FieldConstraintControl';
 import { CONSTRAINT_BY_SLUG, type RequirementConstraints } from '@/lib/matching/constraints';
 import type { AttachmentRef, FieldOption, ModelField } from '@/types';
+import { componentsWithCounts } from '@/lib/projects/unitComponentCounts';
 
 // Rotating palette used when the user inline-creates a new dropdown /
 // multiselect option from the record form. Matches the palette the Builder's
@@ -268,6 +269,21 @@ export default function DynamicField({
         return <RangeField field={field} value={value} onChange={onChange} />;
 
       case 'table':
+        if (field.name === 'unit_component_counts' && models.some(model => model.id === modelId && model.name === 'units')) {
+          const componentField = models.find(model => model.id === modelId)?.schema.sections
+            .flatMap(section => section.fields).find(item => item.name === 'unit_components');
+          const currentField = { ...field, table_columns: field.table_columns?.map(column =>
+            column.name === 'component' ? { ...column, options: componentField?.options ?? column.options } : column) };
+          return <div className="space-y-2">
+            <TableField field={currentField} value={value} onChange={next => {
+              onChange(next);
+              onPatch?.({ unit_components: componentsWithCounts(recordData?.unit_components, next) });
+            }}/>
+            <p className="text-xs text-charcoal/60">{isAr
+              ? 'أدخل الكميات المعروفة فقط كأعداد صحيحة أكبر من صفر. تُضاف المكونات المعدودة إلى مكونات الوحدة. غرف النوم والحمامات لها حقول عدد مستقلة.'
+              : 'Enter known quantities as positive whole numbers. Counted components also appear in Unit Components. Bedrooms and bathrooms have their own count fields.'}</p>
+          </div>;
+        }
         return <TableField field={field} value={value} onChange={onChange} />;
 
       case 'number':

@@ -9,6 +9,7 @@
 
 import type { AppRecord } from '@/types';
 import { commercialStatus, STATUS_OPTIONS } from '@/lib/inventory/commercial';
+import { componentsWithCounts, validComponentCounts } from './unitComponentCounts';
 import {
   type ProjectStoreSlices,
   type ProjectViewOpts,
@@ -156,7 +157,13 @@ export function resolveUnitView(
     deedArea: asFiniteNumber(data.deed_area),
     totalPrice,
     pricePerM2,
-    components: optionsFor(componentsField, componentsField ? data[componentsField.name] : null),
+    components: optionsFor(componentsField, componentsWithCounts(
+      componentsField ? data[componentsField.name] : null, data.unit_component_counts,
+    )).map(component => {
+      const quantity = validComponentCounts(data.unit_component_counts).find(row => row.component === component.value)?.quantity;
+      return quantity == null ? component : { ...component,
+        label_ar: `${component.label_ar} × ${quantity}`, label_en: `${component.label_en} × ${quantity}` };
+    }),
     facade: optionsFor(facadeField, facadeField ? data[facadeField.name] : null),
     parking: optionsFor(parkingField, parkingField ? data[parkingField.name] : null),
     elevator: optionFor(elevatorField, elevatorField ? data[elevatorField.name] : null),

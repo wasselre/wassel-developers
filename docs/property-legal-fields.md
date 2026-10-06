@@ -1,6 +1,6 @@
 # Project and unit legal fields
 
-Owner-approved scope: automatic inventory only; parcel/plan/parent-title and building identities; building permits, survey reports and occupancy certificates; unit subdivision (فرز) identity; registered areas and ownership allocation; multiple levels. Component quantities and individual private-part allocation tables are outside this change.
+Owner-approved scope: automatic inventory only; parcel/plan/parent-title and building identities; building permits, survey reports and occupancy certificates; unit subdivision (فرز) identity; registered areas and ownership allocation; multiple levels. On 2026-10-06 the owner additionally approved missing unit component options, component counting and deployment. Individual private-part allocation tables remain outside this change.
 
 ## Project model: `all_projects`
 
@@ -31,11 +31,19 @@ Keep numbers as strings and Hijri dates as source text. Do not coerce an officia
 
 **Unit levels** adds `unit_levels`, a multiselect using existing floor values plus distinct basement and annex options. When populated, it is authoritative for the unit's occupied levels. Existing `floor` is a legacy fallback only. The shared unit resolver displays all levels in inventory, drawer, comparison, PDF and AI facts; inventory filters match any occupied level and counts the unit once per selected level. Inventory unit totals remain automatic from actual unit records.
 
+**Unit component quantities** adds source-backed `درج` (Staircase) and `مغاسل` (Washbasins) to existing `unit_components`, retaining every existing option/value/ID. Optional `unit_component_counts` stores `{component, quantity}` rows: canonical component option value, positive whole-number quantity, one row per component. Unknown quantities have no row; an existing presence-only component is not assumed to have a quantity of one. Bedrooms and bathrooms keep their existing count fields. Counts do not represent a private-part allocation or its legal area.
+
+The form uses the current component options, validates quantities before saving and marks counted components as present. An invoker-rights private trigger validates record/API/import writes and merges counted components into `unit_components`, preserving uncounted presence, other fields and existing authorization. Empty counts are allowed. Malformed rows, unknown components, repeated components, zero, negative, fractional, textual or unsafe quantities are rejected. No existing records or quantities are backfilled. Shared component labels include known counts (for example `Washbasins × 2`) in the unit drawer, PDF and AI facts; option values remain unchanged for filters and workflows.
+
 ## Applying and verifying
 
 Migration `20261006062931_property_legal_fields.sql` adds only model configuration. It selects target models by name and locks each current model row before appending, preserving existing fields, rollups, options, schema metadata, customizations and record values. Field/section/column/option IDs are generated in the target database, not copied from another application. Incompatible existing field types/columns/options, duplicate names or malformed/missing target models abort the whole statement. Reapplying a successful migration is a no-op.
 
 Local PostgreSQL tests: `node scripts/test-property-legal-fields.mjs`. UI/resolver tests: `npx vitest run src/lib/projects/unitView.test.ts`. Run the repository release checks before shipping. No business project or unit data is imported by this migration.
+
+Forward migration `20261006064052_unit_component_quantities.sql` adds component options/count metadata and the private validation trigger. Test it with `node scripts/test-unit-component-quantities.mjs` and `npx vitest run src/lib/projects/unitComponentCounts.test.ts src/lib/projects/unitView.test.ts`.
+
+Component extension verified locally: five PostgreSQL scenarios covering additive metadata, preservation, normalization, invalid-count refusal, caller-role behavior and private function privileges; ten combined resolver/quantity tests; full session verification with 44 application tests and eight session checks. The actual field components saved quantities to synthetic PostgreSQL in English and Arabic, preserved an uncounted kitchen and rejected a fractional quantity. `scripts/verify-property-fields.sql` verifies the installed foundation, storage-independent legal data/count persistence, role boundaries and validation inside a rolled-back transaction.
 
 Verified locally on 2026-10-06: all six PostgreSQL scenarios, five new level/area tests, the full session verification (39 application tests, eight session checks, app/API/worker typechecks, isolation audits and zero dependency audit findings). The real inventory preview displays `Ground + 1st` on one unit and returns that same one unit under either floor filter; a separate legacy single-floor unit still displays its floor. Actual field components render project registers and unit fields in English and Arabic, retaining leading-zero IDs and slash-separated parcel/title references.
 

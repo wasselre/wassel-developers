@@ -17,6 +17,7 @@ import { setFormUnsaved } from '@/lib/staleBuild';
 import { shouldAdoptResync } from '@/lib/conflictBreaker';
 import { isSummaryModel } from '@/lib/lazyModels';
 import type { AppRecord, CustomButton } from '@/types';
+import { componentCountError } from '@/lib/projects/unitComponentCounts';
 
 /**
  * Resolve a lucide-react icon by name. Names are kebab-case in the Builder
@@ -1045,6 +1046,11 @@ function GenericRecordFormPage() {
     const allFields = model.schema.sections
       .filter((s) => !s.is_mirrored)
       .flatMap((s) => s.fields);
+    if (model.name === 'units') {
+      const error = componentCountError(formData.unit_component_counts,
+        allFields.find(field => field.name === 'unit_components')?.options?.map(option => option.value) ?? [], isAr);
+      if (error) { addToast(error, 'error'); return false; }
+    }
     // A required lookup that a save-time deferred create will fill (phone →
     // client_id) counts as satisfied — otherwise a phone-first appointment for
     // a brand-new client would be blocked by the required client_id before

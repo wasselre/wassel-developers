@@ -11,6 +11,10 @@ const model = {
   id: 'units', name: 'units', schema: { sections: [{ id: 'layout', fields: [
     { id: 'floor', name: 'floor', type: 'dropdown', options },
     { id: 'levels', name: 'unit_levels', type: 'multiselect', options },
+    { id: 'components', name: 'unit_components', type: 'multiselect', options: [
+      { id: 'wash', value: 'مغاسل', label_ar: 'مغاسل', label_en: 'Washbasins' },
+      { id: 'stairs', value: 'درج', label_ar: 'درج', label_en: 'Staircase' },
+    ] },
   ] }] },
 } as AppModel;
 const resolve = (data: Record<string, unknown>) => resolveUnitView(
@@ -52,5 +56,11 @@ describe('occupied unit levels', () => {
     expect(unit.privateArea).toBe(54);
     expect(unit.totalArea).toBe(314);
     expect(unit.pricePerM2).toBe(Math.round(2450000 / 260));
+  });
+  it('shares explicit component quantities with drawer, PDF, comparison and AI labels', () => {
+    const unit = resolve({ unit_components: ['درج'], unit_component_counts: [{component:'مغاسل',quantity:2}] });
+    expect(unit.components.map(component=>component.label_en)).toEqual(['Staircase','Washbasins × 2']);
+    expect(unit.components.map(component=>component.label_ar)).toEqual(['درج','مغاسل × 2']);
+    expect(unit.components.map(component=>component.value)).toEqual(['درج','مغاسل']);
   });
 });

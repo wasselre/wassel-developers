@@ -13,9 +13,15 @@ unit.schema.sections[0].fields.push({ id: 'floor', name: 'floor', type: 'dropdow
   { id: 'first', value: 'اول', label_ar: 'أول', label_en: '1st' },
   { id: 'second', value: '2', label_ar: 'ثاني', label_en: '2nd' },
 ] });
+unit.schema.sections[0].label_ar = 'التصميم الداخلي';
+unit.schema.sections[0].label_en = 'Layout';
+unit.schema.sections[0].fields.push({ id:'components',name:'unit_components',type:'multiselect',label_ar:'مكونات الوحدة',label_en:'Unit Components',options:[
+  {id:'kitchen',value:'مطبخ',label_ar:'مطبخ',label_en:'Kitchen'},
+] });
 await db.query('UPDATE models SET schema=$1 WHERE id=$2', [unit.schema, unit.id]);
 await db.exec(readFileSync(resolve('supabase/migrations/20261006062931_property_legal_fields.sql'), 'utf8'));
-await db.query("UPDATE records SET data=data || $1::jsonb WHERE id=$2", [{ unit_levels: ['ارضي','اول'], farz_unit_id: '0002007253152' }, ids.unit]);
+await db.exec(readFileSync(resolve('supabase/migrations/20261006064052_unit_component_quantities.sql'), 'utf8'));
+await db.query("UPDATE records SET data=data || $1::jsonb WHERE id=$2", [{ unit_levels: ['ارضي','اول'], farz_unit_id: '0002007253152',unit_components:['مطبخ'] }, ids.unit]);
 export default defineConfig({
   plugins: [react(), { name: 'property-legal-fixture', configureServer(server) {
     server.middlewares.use(async (req,res,next) => {
@@ -28,6 +34,15 @@ export default defineConfig({
           records: (await db.query('SELECT * FROM records')).rows,
           users: (await db.query('SELECT * FROM users')).rows,
         }));
+      } else if (req.url === '/.inventory-qa/component-save') {
+        try {
+          const chunks=[]; for await (const chunk of req) chunks.push(chunk);
+          const value=JSON.parse(Buffer.concat(chunks).toString());
+          const result=await db.query('UPDATE records SET data=data || $1::jsonb WHERE id=$2 RETURNING *',[
+            {unit_component_counts:value},ids.unit,
+          ]);
+          res.end(JSON.stringify({data:result.rows[0],error:null}));
+        } catch(error) {res.end(JSON.stringify({data:null,error:error.message}));}
       } else res.end(JSON.stringify({ data: [], error: null }));
     });
   } }],

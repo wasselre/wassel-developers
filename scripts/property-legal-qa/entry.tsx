@@ -14,8 +14,10 @@ useAppStore.setState({ models: fixture.models, records: Object.groupBy(fixture.r
 function App() {
   const language = useAppStore(state => state.language);
   const [tab, setTab] = React.useState('inventory');
+  const [message,setMessage] = React.useState('');
   const [data, setData] = React.useState<Record<string,unknown>>({
     farz_unit_id: '0002007253152', unit_levels: ['ارضي','اول'], ownership_land_share_percent: 7.614,
+    unit_components: ['مطبخ'],unit_component_counts:[{component:'مغاسل',quantity:2},{component:'درج',quantity:1}],
     project_parcels: [{ parcel_reference: 'WEST', plan_number: '1343', parcel_number: '2/6/450', parent_title_number: '5187616123900000', land_area_m2: 2080 }],
   });
   const model = fixture.models.find((item: any) => item.name === (tab === 'project' ? 'all_projects' : 'units'));
@@ -26,11 +28,19 @@ function App() {
       <button onClick={() => { const next = language === 'en' ? 'ar' : 'en'; useAppStore.setState({language:next}); void i18n.changeLanguage(next); }}>{language === 'en' ? 'العربية' : 'English'}</button>
     </div>
     {tab === 'inventory' ? <UnitsInventory projectId={fixture.ids.project} isAr={language === 'ar'}/> :
-      model.schema.sections.filter((section: any) => ['Land, titles and buildings','Permits and certificates','Subdivision identity','Registered areas and ownership','Unit levels'].includes(section.label_en))
+      model.schema.sections.filter((section: any) => ['Land, titles and buildings','Permits and certificates','Subdivision identity','Registered areas and ownership','Unit levels','Layout'].includes(section.label_en))
         .map((section: any) => <section key={section.id} className="card p-4 space-y-3">
           <h2>{language === 'ar' ? section.label_ar : section.label_en}</h2>
-          {section.fields.map((field: any) => <DynamicField key={field.id} field={field} value={data[field.name]} recordData={data} modelId={model.id}
+          {section.fields.filter((field:any)=>section.label_en!=='Layout'||['unit_components','unit_component_counts'].includes(field.name)).map((field: any) => <DynamicField key={field.id} field={field} value={data[field.name]} recordData={data} modelId={model.id}
+            onPatch={patch=>setData(current=>({...current,...patch}))}
             onChange={value => setData(current => ({...current,[field.name]:value}))}/>)}</section>)}
+    {tab==='unit'&&<><button className="form-input" onClick={async()=>{
+      const result=await (await fetch('/.inventory-qa/component-save',{method:'POST',body:JSON.stringify(data.unit_component_counts)})).json();
+      if(result.error) setMessage(result.error); else {
+        const store=useAppStore.getState();useAppStore.setState({records:{...store.records,[fixture.ids.units]:store.records[fixture.ids.units]!.map(record=>record.id===result.data.id?result.data:record)}});
+        setData(current=>({...current,unit_components:result.data.data.unit_components}));setMessage('Saved quantities to synthetic local PostgreSQL');
+      }
+    }}>Save quantities (local)</button><p role="status">{message}</p></>}
   </div></MemoryRouter>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

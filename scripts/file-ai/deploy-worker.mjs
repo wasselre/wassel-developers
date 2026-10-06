@@ -33,5 +33,7 @@ const run=(args,input)=>{
 if(process.argv.includes('--create')) run(['apps','create','alkhoyool-file-ai','--org','personal','--yes','--json']);
 else {
  run(['secrets','import','--app','alkhoyool-file-ai','--config',flyConfig,'--stage'],names.map(n=>`${n}=${env[n]}`).join('\n')+'\n');
- run(['deploy',root,'--app','alkhoyool-file-ai','--config',flyConfig,'--remote-only','--ha=false','--strategy','rolling','--build-arg',`RELEASE_SHA=${sha}`,'--wait-timeout','10m']);
+ run(['deploy',root,'--app','alkhoyool-file-ai','--config',flyConfig,
+  '--dockerfile',resolve(root,'infra/file-ai/Dockerfile'),'--ignorefile',resolve(root,'infra/file-ai/.dockerignore'),
+  '--remote-only','--ha=false','--strategy','rolling','--build-arg',`RELEASE_SHA=${sha}`,'--wait-timeout','10m']);
 }

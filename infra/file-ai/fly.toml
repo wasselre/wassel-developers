@@ -4,8 +4,8 @@ kill_signal = 'SIGTERM'
 kill_timeout = 300
 
 [build]
-  dockerfile = 'infra/file-ai/Dockerfile'
-  ignorefile = 'infra/file-ai/.dockerignore'
+  dockerfile = 'Dockerfile'
+  ignorefile = '.dockerignore'
 
 [env]
   NODE_ENV = 'production'

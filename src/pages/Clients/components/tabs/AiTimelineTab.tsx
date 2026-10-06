@@ -1,3 +1,4 @@
+import ClientAgentReview from '@/lib/whatsappAgent/ClientAgentReview';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -44,7 +45,7 @@ export default function AiTimelineTab({ clientId, isAr }: { clientId: string; is
   const shown = events.filter((e) => (filter === 'all' ? true : filter === 'changes' ? CHANGE_KINDS.has(e.kind) : e.kind !== 'customer' && e.kind !== 'rep'));
 
   return (
-    <div className="rounded-xl border border-sand/40 bg-white p-4" dir={isAr ? 'rtl' : 'ltr'}>
+    <><ClientAgentReview clientId={clientId} isAr={isAr}/><div className="rounded-xl border border-sand/40 bg-white p-4" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-chocolate">
           <Bot size={15} className="text-copper" aria-hidden /> {t('clients.ai_timeline.title')}
@@ -94,6 +95,6 @@ export default function AiTimelineTab({ clientId, isAr }: { clientId: string; is
           );
         })}
       </ol>
-    </div>
+    </div></>
   );
 }

@@ -6,6 +6,7 @@
  */
 import { MessageCircle, Phone, Bot } from 'lucide-react';
 import SettingsTabsShell from './components/SettingsTabsShell';
+import WhatsAppAiPage from './WhatsAppAiPage';
 import WhatsAppNumbersPage from './WhatsAppNumbersPage';
 import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
 import { whatsappStructure } from '@/lib/whatsappSetup/config';
@@ -21,7 +22,7 @@ export default function WhatsAppSettingsPage() {
       color="#5b3d83"
       tabs={[
         { id: 'numbers', ar: 'الاتصال والأرقام', en: 'Connection & numbers', icon: Phone, render: () => <><WhatsAppSetupPanel />{whatsappStructure.pairingEnabled && <WhatsAppNumbersPage />}</> },
-        { id: 'ai', ar: 'المساعد الذكي — لاحقاً', en: 'AI agent — later', icon: Bot, render: () => <p className="card p-5">المساعد الآلي غير مفعّل. Automated WhatsApp replies are not enabled.</p> },
+        { id: 'ai', ar: 'مساعد المشاريع', en: 'Project assistant', icon: Bot, render: () => <WhatsAppAiPage /> },
       ]}
     />
   );

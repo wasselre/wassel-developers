@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import Button from '@/components/ui/Button';
+import type { AgentFeed } from '@/pages/Settings/WhatsAppAiPage';
+import { preferenceReviewLines } from './preferenceReview';
+import config from '../../../config/whatsapp-agent.json';
+export default function ClientAgentReview({ clientId, isAr }: {
+    clientId: string;
+    isAr: boolean;
+}) {
+    const [feed, setFeed] = useState<AgentFeed | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [answers, setAnswers] = useState<Record<string, string>>({});
+    const t = (en: string, ar: string) => isAr ? ar : en;
+    const call = async <T,>(name: string, args: Record<string, unknown>) => {
+        if (!supabase)
+            throw new Error('Not configured');
+        const { data, error } = await supabase.rpc(name, args);
+        if (error)
+            throw new Error(error.message);
+        return data as T;
+    };
+    const load = async () => {
+        setError('');
+        try {
+            setFeed(await call<AgentFeed>('alk_wa_agent_feed', { p_client: clientId }));
+        }
+        catch {
+            setError(t('Agent review is not available yet, or this client is outside your access.', 'مراجعة المساعد غير متاحة بعد، أو العميل خارج صلاحيتك.'));
+        }
+    };
+    useEffect(() => { void load(); }, [clientId]);
+    const action = async (name: string, args: Record<string, unknown>) => {
+        setBusy(true);
+        try {
+            await call(name, args);
+            await load();
+        }
+        catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    return <section className="card p-4 mb-4 space-y-3" dir={isAr ? 'rtl' : 'ltr'}><div className="flex items-center justify-between gap-3"><h3 className="font-bold text-copper">{t('Project assistant · team review', 'مساعد المشاريع · مراجعة الفريق')}</h3><Button variant="secondary" disabled={busy} onClick={() => void load()}>{t('Refresh', 'تحديث')}</Button></div>{!config.enabled && <p className="text-xs text-charcoal/60">{t('Prepared locally. Automated replies remain inactive.', 'مجهز محلياً. الردود الآلية غير مفعّلة.')}</p>}{error && <p className="text-xs text-charcoal/70" role="status">{error}</p>}{feed && <>
+  {!feed.review.length && <p className="text-sm text-charcoal/50">{t('No open questions or review requests for this client.', 'لا توجد أسئلة أو طلبات مراجعة مفتوحة لهذا العميل.')}</p>}
+  {feed.review.map(r => <article className="border border-sand rounded-xl p-3 space-y-2" key={r.id}><strong className="text-sm">{({ question: t('Question for you', 'سؤال لك'), handoff: t('Human follow-up', 'متابعة بشرية'), visit_request: t('Visit request', 'طلب زيارة'), visit_report: t('Reported visit', 'زيارة مبلّغ عنها'), preferences: t('Preference review', 'مراجعة التفضيلات') } as Record<string, string>)[r.kind]}</strong><p className="text-sm whitespace-pre-wrap">{String(r.payload.question ?? r.payload.note ?? r.payload.customer_evidence ?? '')}</p>{!!r.payload.at && <p className="text-xs" dir="ltr">{String(r.payload.at)}</p>}
+   {r.kind === 'preferences' && <ul className="text-xs space-y-1">{preferenceReviewLines((r.payload.changes ?? {}) as Record<string, unknown>, isAr).map(line => <li key={line}>{line}</li>)}</ul>}
+   {r.kind === 'preferences' && <p className="text-xs">{t('Review the stated preference change in the Preferences tab.', 'راجع التغيير المقترح في تبويب التفضيلات.')}</p>}
+   {r.kind.startsWith('visit_') && <p className="text-xs">{t('Confirm or record the visit through Sales. This review does not book an appointment.', 'أكد أو سجل الزيارة من المبيعات. هذه المراجعة لا تحجز موعداً.')}</p>}
+   {r.status === 'answered' ? <p className="text-xs text-copper">{t('Factual answer saved; delivery pending.', 'الإجابة الموثقة محفوظة؛ التسليم معلق.')}</p> : <div className="flex flex-wrap items-end gap-2">{r.kind === 'question' && <><textarea className="form-input w-full" aria-label={t('Answer to relay', 'الإجابة للعميل')} value={answers[r.id] ?? ''} onChange={e => setAnswers(a => ({ ...a, [r.id]: e.target.value }))}/><Button disabled={busy || !answers[r.id]?.trim()} onClick={() => void action('alk_wa_agent_review', { p_id: r.id, p_action: 'answer', p_answer: answers[r.id] })}>{t('Save answer for relay', 'حفظ الإجابة للعميل')}</Button></>}<Button variant="secondary" disabled={busy} onClick={() => void action('alk_wa_agent_review', { p_id: r.id, p_action: 'handled', p_answer: null })}>{t('Mark reviewed', 'تمت المراجعة')}</Button></div>}
+  </article>)}
+  {feed.conversations.map(c => <div className="flex flex-wrap gap-2 items-center text-sm" key={c.session + c.chat_wid}><span>{t('Assistant status', 'حالة المساعد')}: {c.status}</span><Button variant="secondary" disabled={busy} onClick={() => void action('alk_wa_agent_control', { p_session: c.session, p_chat: c.chat_wid, p_action: c.status === 'active' ? 'pause' : 'resume' })}>{c.status === 'active' ? t('Pause', 'إيقاف') : t('Resume for future messages', 'استئناف للرسائل القادمة')}</Button></div>)}
+  {feed.deliveries.length > 0 && <p className="text-sm text-amber-700">{t('A delivery needs review. Check the original WhatsApp conversation before sending again.', 'توجد رسالة تحتاج مراجعة. راجع محادثة واتساب الأصلية قبل إعادة الإرسال.')}</p>}
+  {feed.jobs.length > 0 && <p className="text-sm text-amber-700">{t('A generation job failed. The team must review it.', 'تعذر إنشاء رد. يحتاج مراجعة الفريق.')}</p>}
+ </>}</section>;
+}

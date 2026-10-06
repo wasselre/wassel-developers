@@ -1,0 +1,17 @@
+{
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "sourceCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
+  "enabled": false,
+  "providerEnabled": false,
+  "workerEnabled": false,
+  "sendingEnabled": false,
+  "model": null,
+  "providerOrigin": "https://api.anthropic.com",
+  "maxRounds": 7,
+  "deadlineMs": 85000,
+  "maxHistory": 40,
+  "maxOutputTokens": 1200,
+  "debounceSeconds": 8,
+  "timezone": "Asia/Riyadh"
+}

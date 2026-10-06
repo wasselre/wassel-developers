@@ -1,8 +1,8 @@
 import { isolatedHandler } from '../_lib/isolation.js';
-import { requireAppUrl } from '../../src/lib/isolation/policy.js';
 import { assertInboundEnabled, requireRegisteredSession, WhatsAppSetupError } from '../_lib/whatsappConnection.js';
 import { verifyWahaSignature } from '../_lib/whatsappWebhookAuth.js';
 import whatsappConfig from '../../config/whatsapp.json';
+import agentConfig from '../../config/whatsapp-agent.json';
 /**
  * POST /api/webhook/waha
  *
@@ -303,14 +303,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
 
   const { isNew } = await upsertChatMessage(row);
 
-  // Would this inbound normally trigger the basic bot? (Same gate as the
-  // basic-reply block far below.) For a VOICE NOTE we defer that trigger to the
-  // transcription worker so the transcript can drive a real answer instead of an
-  // immediate "we got your media" hand-off — set true only once the media job is
-  // safely enqueued, so an enqueue failure falls back to the immediate reply.
-  const botEligible = whatsappConfig.aiRepliesEnabled && flow === 'in' && isNew && !!counterpartyPhone && inFunnel;
-  let deferBotToTranscription = false;
-
+  // Untranscribed customer media goes to team review; legacy bot dispatch is retired.
   // Proactively mirror WAHA-hosted media the instant it arrives, while the
   // gateway still holds its transient /api/files copy (it evicts within minutes).
   // Covers INBOUND client media — photos/voice notes/documents — which had no
@@ -328,9 +321,8 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     if (flow === 'in' && whatsappConfig.mediaWorkerEnabled) {
       try {
         const svc = getServiceSupabase();
-        // For a voice note the worker drives the bot after transcribing, so carry
-        // the bot-eligibility decision onto the job.
-        const triggerBot = kind === 'audio' && botEligible;
+        // A transcript may enrich history, but must not invoke the source responder.
+        const triggerBot = false;
         await svc.rpc('inbound_media_enqueue', {
           p_message_id: p.id, p_chat_wid: chatWid, p_session: session,
           p_fname: fname, p_mime: mime, p_kind: kind, p_trigger_bot: triggerBot,
@@ -338,9 +330,6 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
         if (kind === 'audio') {
           // Show "جارٍ التفريغ…/transcribing…" at once; the worker flips it to done/none/failed.
           await svc.from('chat_messages').update({ transcript_status: 'pending' }).eq('id', p.id);
-          // The job is queued — let the transcript drive the bot; skip the
-          // immediate media hand-off below.
-          if (triggerBot) deferBotToTranscription = true;
         }
       } catch (e) {
         console.error('[waha-webhook] inbound_media_enqueue failed:', e instanceof Error ? e.message : String(e));
@@ -395,6 +384,14 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     isOperations: internalLine,
     group: groupWid ? { name: () => getGroupSubject(session, groupWid) } : null,
   });
+
+  // Await durable enqueue on retries too: persisted message IDs provide dedupe.
+  // The database kill switch blocks generation without discarding human observations.
+  // When this integration is disabled, enqueue also checks prior human history at restart.
+  if (agentConfig.enabled && inFunnel && !groupWid) {
+    const { error } = await getServiceSupabase().rpc(flow === 'in' ? 'alk_wa_agent_enqueue' : 'alk_wa_agent_human', {p_session:session,p_message:row.id});
+    if(error) throw new Error('Agent event persistence failed');
+  }
 
   if (flow === 'in' && isNew && counterpartyPhone && (resolvedAd || adWithoutId) && inFunnel) {
     if (adWithoutId) {
@@ -460,42 +457,8 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // slow responses) and a missed auto-reply is far better than a duplicated
   // one. The actual reply is written by a real Claude Code session on the
   // wa-agent worker, not here.
-  // Requires a phone: the agent qualifies the lead against the client record,
-  // which is matched by number. A LID-only chat has nothing to match on, so
-  // storing the message (above) is the whole job here.
-  if (whatsappConfig.aiRepliesEnabled && flow === 'in' && isNew && counterpartyPhone && inFunnel && !deferBotToTranscription) {
-    // Route to the BASIC responder (fast, deterministic + one Kimi fallback — no
-    // Claude session). It internally delegates to the heavy Claude-session queue
-    // (whatsapp_ai_enqueue) only when responder_mode='agent'. The isNew guard
-    // above makes this safe against WAHA's webhook retries (a retry sees
-    // isNew=false and skips). Failures never block message ingestion.
-    try {
-      const base = requireAppUrl(process.env.APP_URL);
-      const resp = await fetch(`${base}/api/whatsapp/basic-reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-wassel-ai-secret': process.env.WHATSAPP_AI_SECRET ?? '' },
-        body: JSON.stringify({
-          chat_wid: chatWid,
-          trigger_message: row.body ?? null,
-          chat_record_id: uuidV5FromWidSync(chatWid),
-          device_id: session,
-          phone: counterpartyPhone,
-          // THIS message carries a Click-to-WhatsApp ad click (card, or card-less
-          // with an inferred campaign). The bot answers ad clicks even when we've
-          // talked before, and knows which project the ad was for.
-          ad: adMeta
-            ? {
-                project_id: resolvedAd && typeof resolvedAd.project_id === 'string' ? resolvedAd.project_id : null,
-                ad_id_missing: adWithoutId,
-              }
-            : null,
-        }),
-      });
-      if (!resp.ok) console.error('[waha-webhook] basic-reply failed:', resp.status);
-    } catch (err) {
-      console.error('[waha-webhook] basic-reply threw:', err);
-    }
-  }
+  // Automated replies use only alk_wa_agent_enqueue above; no generic source bot is invoked.
+
 }
 
 /**

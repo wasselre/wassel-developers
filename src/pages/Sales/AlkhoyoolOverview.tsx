@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy,Suspense,useEffect,useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, BarChart3 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -6,6 +6,7 @@ import { loadSalesSettings, salesRpc, type SalesSettings } from '@/lib/alkhoyool
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import type { AppRecord } from '@/types';
 import Modal from '@/components/ui/Modal';
+const ProjectAgentSettings=lazy(()=>import('@/pages/Settings/WhatsAppAiPage'));
 const idOf = (v: unknown) => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
 export default function AlkhoyoolOverview() {
     const { models, records, users, language, initialized } = useAppStore();
@@ -13,6 +14,7 @@ export default function AlkhoyoolOverview() {
     const navigate = useNavigate();
     const [settings, setSettings] = useState<SalesSettings | null>(null);
     const [error, setError] = useState('');
+    const [agentOpen,setAgentOpen]=useState(false);
     const [retrying, setRetrying] = useState(false);
     const [drill, setDrill] = useState<{
         title: string;
@@ -58,6 +60,7 @@ export default function AlkhoyoolOverview() {
     } }}>{isAr ? 'إعادة توزيع المهام غير المعيّنة' : 'Retry unassigned work'}</button><h3>{isAr ? 'التخصيص اليومي' : 'Daily allocations'}</h3><p>{isAr ? 'تشمل المهام المكتملة. تغيير موعد المهمة لا ينقل احتسابها إلى يوم آخر.' : 'Includes completed tasks. Rescheduling keeps the original allocation day. Legacy dates without allocation metadata are estimates.'}</p>{!settings ? <p className="alk-muted">{isAr ? 'بيانات غير متاحة' : 'Unavailable'}</p> : !settings.agents.length ? <p className="alk-muted">{isAr ? 'أضف الوكلاء من إعدادات المبيعات.' : 'Configure agents in Sales Settings.'}</p> : settings.agents.filter(a => a.role === 'agent').map(a => { const count = allocations.filter(l => l.agent_id === a.user_id).length; return <button key={a.user_id} className="alk-load-row w-full" onClick={() => setDrill({ title: users.find(u => u.id === a.user_id)?.name_en ?? a.user_id, rows: followups.filter(t => allocations.some(l => l.task_id === t.id && l.agent_id === a.user_id)) })}><strong>{users.find(u => u.id === a.user_id)?.[isAr ? 'name_ar' : 'name_en'] ?? a.user_id}</strong><span className="alk-load-bar"><i style={{ width: Math.min(100, count / a.daily_limit * 100) + '%' }}/></span><span>{count} / {a.daily_limit}</span><span className="alk-chip">{a.available ? (isAr ? 'متاح' : 'Available') : (isAr ? 'غير متاح' : 'Unavailable')}</span></button>; })}</section>
  <section className="alk-panel"><h3 className="flex items-center gap-2"><BarChart3 size={18}/>{isAr ? 'تقدم المبيعات' : 'Pipeline progress'}</h3><div className="alk-project-checks">{[...new Set(clients.map(c => String(c.data.client_stage ?? 'جديد')))].map(stage => <button className="alk-secondary" key={stage} onClick={() => setDrill({ title: stage, rows: clients.filter(c => c.data.client_stage === stage) })}>{stage} · {clients.filter(c => c.data.client_stage === stage).length}</button>)}{!clients.length && <p className="alk-muted">{isAr ? 'لم تصل بيانات عملاء بعد.' : 'No client records yet.'}</p>}</div></section>
  <p className="alk-muted">{isAr ? 'الأرقام من السجلات المسموح لهذا الحساب قراءتها. نشاط المكالمات والرسائل الآني يتطلب إعداد التكاملات؛ لا يُفترض وصوله.' : 'Figures reflect records this account can read. Live call and messaging activity requires configured integrations; delivery is not assumed.'}</p>
+ {settings?.is_manager && <section className="alk-panel"><button className="alk-secondary" aria-expanded={agentOpen} onClick={()=>setAgentOpen(v=>!v)}>{isAr?'إعداد ومراجعة مساعد واتساب المشاريع':'Configure & review the WhatsApp project assistant'}</button>{agentOpen&&<div className="mt-5"><Suspense fallback={<p>{isAr?'جارٍ التحميل…':'Loading…'}</p>}><ProjectAgentSettings/></Suspense></div>}</section>}
  {drill && <Modal open onClose={() => setDrill(null)} title={drill.title} maxWidth="max-w-3xl"><div className="alk-record-list">{drill.rows.length ? drill.rows.map(r => <button key={r.id} onClick={() => navigate(`/model/${models.find(m => m.id === r.model_id)?.name}/${r.id}`)}><span><strong>{String(r.data.client_name ?? r.data.client_id ?? r.id)}</strong><small>{String(r.data.scheduled_datetime ?? r.data.appointment_date ?? r.data.client_stage ?? '')}</small></span><ArrowUpRight size={16}/></button>) : <p>{isAr ? 'لا توجد سجلات لهذا الرقم.' : 'No records behind this figure.'}</p>}</div></Modal>}
  </div>;
 }

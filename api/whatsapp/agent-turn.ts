@@ -1,64 +1,39 @@
 import { isolatedHandler } from '../_lib/isolation.js';
-/**
- * POST /api/whatsapp/agent-turn — run ONE turn of the WhatsApp sales agent.
- *
- * Called by the Fly worker after it claims a debounced wa_agent_turn_jobs row
- * (never by the webhook — a turn runs an LLM call and the Finder). Auth: the
- * shared x-wassel-ai-secret (the worker already holds it for basic-reply).
- *
- * Body: { chat_wid, job_id? }                    → a real turn (sends + persists)
- *       { chat_wid, dry_run: true, sim?: {...} } → the real LLM + Finder, but
- *         nothing is sent or saved; `sim.messages` stands in for the chat. Used
- *         to test the agent without messaging anyone.
- * A thrown error returns 500 so the worker fails the job (it retries ≤ 3×; a turn
- * persists its watermark before sending, so a retry can never double-send).
- */
-import type { IncomingMessage, ServerResponse } from 'http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
-import { runAgentTurn, type SimInput } from '../_lib/salesAgent/turn.js';
-
+import { assertAgentActivated, runClaimedAgent, deliverAgentOnce, rpc } from '../_lib/alkhoyoolAgent/runtime.js';
+import { authorized, bodyOf, respond, uuid } from '../_lib/alkhoyoolAgent/http.js';
 export const config = { runtime: 'nodejs', maxDuration: 120 };
-
-async function readNodeBody(req: IncomingMessage): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(Buffer.from(chunk));
-  return Buffer.concat(chunks);
+async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'POST')
+        return respond(res, 405, { error: 'Method not allowed' });
+    if (!authorized(req))
+        return respond(res, 401, { error: 'unauthorized' });
+    let body: Record<string, unknown>;
+    try {
+        body = await bodyOf(req);
+    }
+    catch {
+        return respond(res, 400, { error: 'Invalid request' });
+    }
+    if (body.action !== 'turn' && body.action !== 'deliver')
+        return respond(res, 400, { error: 'Unknown action' });
+    if (Object.keys(body).some(k => !['action', 'job_id', 'token'].includes(k)) || (body.action === 'turn' && (!uuid(body.job_id) || !uuid(body.token))) || (body.action === 'deliver' && Object.keys(body).length !== 1))
+        return respond(res, 400, { error: 'Invalid claim' });
+    try {
+        assertAgentActivated();
+    }
+    catch {
+        return respond(res, 503, { error: 'Agent is prepared but inactive' });
+    }
+    const svc = getServiceSupabase();
+    try {
+        return respond(res, 200, body.action === 'deliver' ? await deliverAgentOnce(svc) : await runClaimedAgent(svc, { id: body.job_id as string, token: body.token as string }));
+    }
+    catch {
+        if (body.action === 'turn')
+            await rpc(svc, 'alk_wa_agent_fail', { p_job: body.job_id, p_token: body.token }).catch(() => { });
+        return respond(res, 500, { error: 'Agent operation failed; inspect the review queue' });
+    }
 }
-function jsonRes(nodeRes: ServerResponse, status: number, body: unknown): void {
-  nodeRes.statusCode = status;
-  nodeRes.setHeader('Content-Type', 'application/json');
-  nodeRes.end(JSON.stringify(body));
-}
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promise<void> {
-  if (nodeReq.method !== 'POST') return jsonRes(nodeRes, 405, { error: 'Method not allowed' });
-  const secret = process.env.WHATSAPP_AI_SECRET;
-  if (!secret) return jsonRes(nodeRes, 500, { error: 'WHATSAPP_AI_SECRET not configured' });
-  const provided = (nodeReq.headers['x-wassel-ai-secret'] as string | undefined) ?? '';
-  if (!constantTimeEqual(provided, secret)) return jsonRes(nodeRes, 401, { error: 'unauthorized' });
-
-  let body: { chat_wid?: string; job_id?: string; dry_run?: boolean; sim?: SimInput };
-  try { body = JSON.parse((await readNodeBody(nodeReq)).toString('utf-8') || '{}'); }
-  catch { return jsonRes(nodeRes, 400, { error: 'invalid JSON body' }); }
-
-  const chatWid = (body.chat_wid ?? '').trim();
-  if (!chatWid) return jsonRes(nodeRes, 400, { error: 'chat_wid is required' });
-
-  try {
-    const result = await runAgentTurn(getServiceSupabase(), chatWid, { dryRun: body.dry_run === true, sim: body.sim });
-    console.log(`[agent-turn] chat=${chatWid} job=${body.job_id ?? '-'} ${result.skipped ? `skipped=${result.skipped}` : `step=${result.step?.kind}${result.project ? ` project=${result.project.projectName}` : ''} sent=${result.sent}`}`);
-    return jsonRes(nodeRes, 200, result);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[agent-turn] chat=${chatWid} job=${body.job_id ?? '-'} FAILED: ${msg}`);
-    return jsonRes(nodeRes, 500, { error: msg });
-  }
-}
-
 export default isolatedHandler(handler);

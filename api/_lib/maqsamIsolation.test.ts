@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import binding from '../../config/maqsam.json';
+import { maqsam as binding } from '../../config/runtimeBindings.js';
 import { permitsMaqsam } from './networkIsolation';
 import { guardedFetch } from '../../src/lib/isolation/network';
 import { apiPathEnabled } from '../../src/lib/isolation/policy';

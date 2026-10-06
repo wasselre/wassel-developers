@@ -36,6 +36,8 @@ export interface UnitView {
   bedrooms: number | null;
   bathrooms: number | null;
   floor: OptionView | null;
+  /** Occupied levels; the legacy floor is used only when unit_levels is empty. */
+  levels: OptionView[];
   area: number | null; // unit_area (m²)
   privateArea: number | null;
   totalArea: number | null;
@@ -56,6 +58,21 @@ export interface UnitView {
   locationLink: string | null;
   notes: string | null;
   createdAt: string;
+}
+
+export function unitOccupiesLevel(unit: Pick<UnitView, 'levels'>, level: string): boolean {
+  return unit.levels.some(item => item.value === level);
+}
+
+/** Each unit contributes once to each occupied level, never to extra unit totals. */
+export function unitLevelCounts(units: Pick<UnitView, 'levels'>[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const unit of units) {
+    for (const value of new Set(unit.levels.map(level => level.value))) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+  }
+  return counts;
 }
 
 /** First lookup field on the units model that points at all_projects. */
@@ -93,6 +110,7 @@ export function resolveUnitView(
   const typeField = fieldByCandidates(um, ['unit_type']);
   const statusField = fieldByCandidates(um, ['unit_status']);
   const floorField = fieldByCandidates(um, ['floor']);
+  const levelsField = fieldByCandidates(um, ['unit_levels']);
   const componentsField = fieldByCandidates(um, ['unit_components']);
   const facadeField = fieldByCandidates(um, ['facade']);
   const parkingField = fieldByCandidates(um, ['parking_space']);
@@ -104,7 +122,17 @@ export function resolveUnitView(
 
   const pid = projectField ? (data[projectField.name] as unknown) : null;
   const projectId = Array.isArray(pid) ? (typeof pid[0] === 'string' ? pid[0] : null) : (typeof pid === 'string' ? pid : null);
-
+  const explicitLevels = optionsFor(levelsField, levelsField ? data[levelsField.name] : null);
+  const legacyFloor = optionFor(floorField, floorField ? data[floorField.name] : null);
+  const levels = explicitLevels.length ? explicitLevels : legacyFloor ? [legacyFloor] : [];
+  // Keep the existing display contract for drawer, compare, PDF and AI facts.
+  // Its value is the first level; filters must use levels rather than this summary.
+  const firstLevel = levels[0];
+  const floor = firstLevel ? {
+    ...firstLevel,
+    label_ar: levels.map(level => level.label_ar).join(' + '),
+    label_en: levels.map(level => level.label_en).join(' + '),
+  } : null;
 
   return {
     id: record.id,
@@ -119,7 +147,8 @@ export function resolveUnitView(
     status: STATUS_OPTIONS.find(s => s.value === commercialStatus(record)) ?? optionFor(statusField, statusField ? data[statusField.name] : null),
     bedrooms: asFiniteNumber(data.bedrooms),
     bathrooms: asFiniteNumber(data.bathrooms),
-    floor: optionFor(floorField, floorField ? data[floorField.name] : null),
+    floor,
+    levels,
     area,
     privateArea: asFiniteNumber(data.private_area),
     totalArea: asFiniteNumber(data.total_area),

@@ -6,7 +6,7 @@ import Badge from '@/components/ui/Badge';
 import DualRangeSlider from '@/components/ui/DualRangeSlider';
 import { normalizeForSearch } from '@/lib/recordSearch';
 import { modelByName, fieldByCandidates, resolveProjectView, type OptionView, type ProjectView } from '@/lib/projects/projectView';
-import { resolveUnitView, unitsForProject, sortUnits, type UnitView, type UnitSortKey } from '@/lib/projects/unitView';
+import { resolveUnitView, unitsForProject, sortUnits, unitOccupiesLevel, unitLevelCounts, type UnitView, type UnitSortKey } from '@/lib/projects/unitView';
 import { saveUnitToClient } from '@/lib/matching/saveUnitOption';
 import type { ClientOptionStatus } from '@/lib/matching/clientOptions';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
@@ -71,6 +71,10 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   }, [models, records, isAr]);
   const typeField = fieldByCandidates(unitsModel, ['unit_type']);
   const floorField = fieldByCandidates(unitsModel, ['floor']);
+  const levelsField = fieldByCandidates(unitsModel, ['unit_levels']);
+  const floorOptions = [...new Map([
+    ...(floorField?.options ?? []), ...(levelsField?.options ?? []),
+  ].map(option => [option.value, option])).values()];
 
   const translationVersion = useRecordTranslationVersion();
   const allUnits: UnitView[] = useMemo(
@@ -200,7 +204,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
       }
       if (status === 'open' ? !['available', 'under_offer'].includes(u.status?.value ?? '') : status && u.status?.value !== status) return false;
       if (type && u.type?.value !== type) return false;
-      if (floor && u.floor?.value !== floor) return false;
+      if (floor && !unitOccupiesLevel(u, floor)) return false;
       if (bMin !== null && (u.bedrooms ?? Infinity) < bMin) return false;
       if (bMax !== null && (u.bedrooms ?? 0) > bMax) return false;
       if (pMin !== null && (u.totalPrice ?? Infinity) < pMin) return false;
@@ -229,7 +233,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
     return {
       status: tally((u) => u.status),
       type: tally((u) => u.type),
-      floor: tally((u) => u.floor),
+      floor: unitLevelCounts(allUnits),
     };
   }, [allUnits]);
 
@@ -388,7 +392,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
         </select>
         <select className={selectCls(!!floor)} value={floor} onChange={(e) => setFloor(e.target.value)} title={isAr ? 'الطابق' : 'Floor'}>
           <option value="">{isAr ? 'كل الطوابق' : 'All floors'}</option>
-          {(floorField?.options ?? [])
+          {floorOptions
             .filter((o) => optionCounts.floor.has(o.value) || o.value === floor)
             .map((o) => <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en} ({optionCounts.floor.get(o.value) ?? 0})</option>)}
         </select>

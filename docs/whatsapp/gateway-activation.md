@@ -27,7 +27,7 @@ session routes are accepted. API keys and webhook configuration stay server-side
 Pairing attempts expire after two minutes and never restart automatically.
 Stopping an attempt preserves credentials; logout and deletion are excluded.
 
-## Built locally; activation pending
+## Implemented structure; application activation pending
 
 The primary runtime is **`infra/whatsapp/compose.yml`**. The older
 `infra/whatsapp-cloud-phone/compose.yaml` is a preparation reference, not the
@@ -50,9 +50,38 @@ Prepared here:
 The registry session remains `alkhoyool_sales`. The independent application
 bindings remain Supabase `bcarvwvdwybriatohjoz` and Vercel
 `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
-No gateway was created, no pairing attempted, no migrations applied, and no
-capabilities enabled by this build. No Docker runtime is installed locally,
-so image execution, persistence and restore tests remain unverified.
+The independent gateway was provisioned on 2026-10-06 after the owner approved
+US$40/month hosting. No pairing was attempted, no migrations were applied, and
+no application capabilities were enabled by this build. Docker execution was
+verified on the cloud host; no Docker runtime is installed locally.
+
+### Verified hosting, 2026-10-06
+
+- Project: `alkhoyool-whatsapp-261006` (number `740918563526`).
+- Billing: `01C4B2-C0CB46-1AE540`, selected under the owner's instruction to
+  inspect available credit. Its console showed US$300 available (100%), with
+  expiry 2027-01-03. The other three accounts showed no promotional credit.
+- VM: `alkhoyool-whatsapp`, Doha `me-central1-a`, `e2-medium`, 30 GB standard
+  persistent disk. Boot-disk auto-delete is disabled; daily snapshots retain
+  seven days. VM identity can read only its independent bootstrap secret.
+- Origin: `https://alkhoyool-34-18-30-200.sslip.io`. Normal TLS validation and
+  `/healthz` returned 200 with `gatewayReachable=true`. Authenticated relay
+  session listing returned `[]`; unauthenticated access returned 401.
+- A full VM reset recovered to healthy HTTPS through its startup script.
+- Manual snapshot `alk-whatsapp-recovery-261006` reached READY. A temporary
+  VM restored from that snapshot passed the same TLS, health, authenticated
+  empty-session and unauthorized-access checks, using `curl --resolve` to
+  target the clone while retaining certificate validation. This proves boot
+  recovery of the prepared empty gateway, not recovery of a paired phone's
+  credentials or customer history. The disposable clone is removed afterward.
+- Project-scoped monthly gross-cost budget
+  `d9cf9a5a-55dc-421a-b2db-49ec87aebbd3` tracks US$40 excluding credits.
+  It has no email recipients or threshold notifications and is not a hard cap.
+
+The production application's registry remains unpaired and its WhatsApp flags
+remain off. No inbound/outbound customer activity or live AI behavior has been
+verified. Operator SSH identity was verified, but noninteractive `sudo` was
+unavailable; container administration through that identity remains to resolve.
 
 ## Reviewed cost candidate, 2026-10-06
 
@@ -62,11 +91,11 @@ An active VM IPv4 costs US$0.005/hour: **US$3.65/month** at 730 hours.
 That gives **US$33.37/month before snapshots, Secret Manager, traffic and tax**.
 The calculator's separate IP item showed zero and is not used as pricing evidence.
 
-The proposed budget is **US$40/month**, subject to renewed verification of
+The approved budget is **US$40/month**, subject to renewed verification of
 snapshot and traffic assumptions and the selected billing account. This is
 an approval threshold, not a guaranteed provider billing cap. No commitments
 or negotiated discounts were selected. Phone/proxy purchases are separate;
-their prior approvals do not authorize this recurring server expense.
+their costs are separate from this approved recurring server expense.
 
 Pricing evidence:
 
@@ -75,10 +104,9 @@ Pricing evidence:
 - [Disk and snapshot pricing](https://cloud.google.com/compute/disks-image-pricing)
 - Local screenshots: `output/whatsapp-gateway-build` in the planning workspace.
 
-The cached Google CLI authentication needs renewal. No independent gateway
-project or billing account has yet been verified. The CLI's historical default
-project must never be used; every provisioning command passes the independent
-Alkhoyool project explicitly.
+Google CLI and billing-console authentication were renewed by the owner.
+The CLI's historical default project must never be used; every provisioning
+command passes the independent Alkhoyool project explicitly.
 
 ## Provision after approval and authentication
 
@@ -152,4 +180,5 @@ pairing deadlines, webhook configuration, role/capability gates, registered
 phone selection, wrong identity, working-session preservation and provider
 error privacy. `node --test scripts/whatsapp-gateway/test.mjs` adds five focused
 plan/relay tests. UI screenshots use the actual bilingual help component with
-**DEMO-CODE**, not a real linked session. Live behavior is still pending.
+**DEMO-CODE**, not a real linked session. Hosting observations are listed above;
+application integration and live WhatsApp behavior are still pending.

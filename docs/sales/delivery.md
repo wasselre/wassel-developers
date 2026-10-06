@@ -34,7 +34,9 @@ These defaults are proposals where the brief left exceptions open. Availability,
 
 Inventory's local migration **20261005212132_alkhoyool_inventory_commercial.sql** establishes commercial safeguards. Sales reads its records and responds to `offer_status` entering `sent/accepted/signed` and `reservation_status` entering `confirmed`; draft/pending insertion does not imply issuance/payment. Reconcile both migrations and transaction permissions before release. Sales neither edits the Inventory session nor reapplies its migration. Issue status is an internal business record, not proof of WhatsApp delivery. Financial/document generation controls stay with Inventory.
 
-## Configuration versus live behavior
+## Configuration versus live behavior at the original handoff
+
+The table below records the original local handoff. For the subsequently authorized release, see [release verification](release.md) and the shared session board's deployment evidence.
 
 | Layer | Current evidence |
 | --- | --- |

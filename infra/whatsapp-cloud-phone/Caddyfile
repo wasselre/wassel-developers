@@ -1,0 +1,10 @@
+{$GATEWAY_HOST} {
+  # Never log request URLs: pairing material or media parameters can be sensitive.
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+  }
+  @management path /dashboard* /swagger* /docs* /api-json* /
+  respond @management 404
+  reverse_proxy waha:3000
+}

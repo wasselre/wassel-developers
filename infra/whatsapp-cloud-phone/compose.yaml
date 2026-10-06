@@ -1,0 +1,45 @@
+name: alkhoyool-whatsapp-cloud-phone
+services:
+  waha:
+    image: ${WAHA_IMAGE:?Set the reviewed devlikeapro/waha image digest}
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file: .env.waha.local
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      TZ: Asia/Riyadh
+      WAHA_PRINT_QR: 'False'
+      WAHA_DASHBOARD_ENABLED: 'False'
+      WHATSAPP_SWAGGER_ENABLED: 'False'
+      WAHA_DEBUG_MODE: 'False'
+      WHATSAPP_FILES_FOLDER: /app/media
+      WHATSAPP_FILES_LIFETIME: '0'
+      WAHA_WORKER_RESTART_SESSIONS: 'True'
+    volumes:
+      - sessions:/app/.sessions
+      - media:/app/media
+    networks: [gateway]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+  https:
+    image: ${HTTPS_PROXY_IMAGE:?Set the reviewed caddy image digest}
+    restart: unless-stopped
+    environment:
+      GATEWAY_HOST: ${GATEWAY_HOST:?Set the independent Alkhoyool gateway hostname}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - https_config:/config
+    networks: [gateway]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+networks:
+  gateway: {}
+volumes:
+  sessions: {}
+  media: {}
+  certificates: {}
+  https_config: {}

@@ -1,0 +1,42 @@
+{
+  "application": "alkhoyool-os",
+  "expectedPhone": "+966539488231",
+  "sessionName": "alkhoyool_sales",
+  "purpose": "sales",
+  "provider": "waha",
+  "engine": "GOWS",
+  "hosting": "google_compute_engine",
+  "gcpProjectId": null,
+  "zone": null,
+  "gatewayOrigin": null,
+  "wahaImage": null,
+  "httpsProxyImage": null,
+  "appOrigin": "https://alkhoyool-os-wassel1.vercel.app",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "vercelProjectId": "prj_3JCxT3zGMQ1nKh955sobce5A2HAx",
+  "provisioningEnabled": false,
+  "pairingEnabled": false,
+  "inboundEnabled": false,
+  "sendingEnabled": false,
+  "aiRepliesEnabled": false,
+  "sourceCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
+  "cloudPhone": {
+    "provider": "duoplus",
+    "deviceId": "x0My7",
+    "deviceName": "Alkhoyool WhatsApp Business",
+    "androidVersion": "15",
+    "appName": "WhatsApp Business",
+    "appPackage": "com.whatsapp.w4b",
+    "proxyProvider": "dataimpulse",
+    "proxyId": null,
+    "registeredPhone": null,
+    "status": "purchased_unconfigured",
+    "purchase": {
+      "orderId": "2301ca68095b48b5807bc9a910d06b73",
+      "amountUsd": 2,
+      "durationDays": 30,
+      "autoRenew": false,
+      "verifiedOn": "2026-10-06"
+    }
+  }
+}

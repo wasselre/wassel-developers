@@ -1,9 +1,9 @@
 import { next } from '@vercel/functions';
-import { apiPathEnabled } from './src/lib/isolation/policy';
+import { apiPathEnabled } from './src/lib/isolation/policy.js';
 
 export default function middleware(request: Request) {
-  // Keep this boundary self-contained: routing middleware runs before Node API handlers.
-  // Only deployment metadata is available during the foundation phase.
+  // Share the capability boundary with Node handlers using native ESM imports.
+  // Enabled routes continue to their authenticated handlers; version stays public.
   const path = new URL(request.url).pathname;
   if (!apiPathEnabled(path)) {
     return Response.json({ error: 'This capability is disabled during Alkhoyool setup.', code: 'CAPABILITY_DISABLED' }, { status: 503 });

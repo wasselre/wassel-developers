@@ -1,4 +1,4 @@
-import { assertProjectUrl, externalActionsEnabled } from './policy';
+import { assertProjectUrl, externalActionsEnabled } from './policy.js';
 
 export function guardedFetch(original: typeof fetch, ownOrigin?: string, permits?: (url: URL, method: string) => boolean): typeof fetch {
   return async (input, init) => {

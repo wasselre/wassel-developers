@@ -1,4 +1,4 @@
-import {describe,it,expect,vi} from 'vitest';
+import {describe,it,expect,vi,afterEach} from 'vitest';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import binding from '../../../config/bundle-social.json';
 import * as provider from './provider';
@@ -19,6 +19,7 @@ function fixture() {
   return {db,writes,fake};
 }
 describe('Alkhoyool Instagram capability',()=>{
+  afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks();});
   it('rejects a foreign team, account, or selected Instagram channel',()=>{
     expect(()=>provider.verifyTeam({...team,id:uuid(99)})).toThrow();
     expect(provider.verifyTeam({...team,socialAccounts:[{...team.socialAccounts[0]!,externalId:'foreign'}]})).toBe(false);
@@ -62,5 +63,19 @@ describe('Alkhoyool Instagram capability',()=>{
     expect((await instagramHttp(new Request('https://alkhoyool.invalid/api/cron/instagram'),true)).status).toBe(401);
     expect((await instagramHttp(new Request('https://alkhoyool.invalid/api/instagram'))).status).toBe(401);
     expect(runtimeReady()).toBe(false);expect(instagramPathEnabled('/api/instagram')).toBe(true);expect(instagramPathEnabled('/api/marketing-os')).toBe(false);
+  });
+  it('keeps a fully configured inactive release inert, even with an accidentally enabled environment',async()=>{
+    vi.stubEnv('ALKHOYOOL_INSTAGRAM_ENABLED','true');
+    vi.stubEnv('BUNDLE_SOCIAL_API_KEY','synthetic-provider-key');
+    vi.stubEnv('BUNDLE_SOCIAL_TEAM_ID',binding.teamId);
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','synthetic-own-key');
+    vi.stubEnv('CRON_SECRET','x'.repeat(32));
+    const outbound=vi.spyOn(globalThis,'fetch');
+    expect(binding.automaticPublishingEnabled).toBe(false);
+    expect(runtimeReady()).toBe(false);
+    const response=await instagramHttp(new Request('https://alkhoyool.invalid/api/cron/instagram',{headers:{authorization:'Bearer '+'x'.repeat(32)}}),true);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ready:false,connected:false});
+    expect(outbound).not.toHaveBeenCalled();
   });
 });

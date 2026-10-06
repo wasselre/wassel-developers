@@ -33,5 +33,10 @@ for (const name of ['invite-user', 'delete-user', 'inbox', 'project-details-ai-v
   const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
   if (!source.includes('Deno.serve(setupOnlyHandler(')) throw new Error(`Unguarded Edge Function: ${name}`);
 }
-if (JSON.stringify(JSON.parse(readFileSync('vercel.json','utf8')).crons) !== JSON.stringify(instagram.crons)) throw new Error('Only the reviewed Instagram cron is allowed');
-console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, scoped Instagram cron.`);
+const binding=JSON.parse(readFileSync('config/bundle-social.json','utf8'));
+const reviewedCrons=binding.automaticPublishingEnabled ? [instagram.activationCron] : [];
+if (JSON.stringify(instagram.crons) !== JSON.stringify(reviewedCrons)
+ || JSON.stringify(JSON.parse(readFileSync('vercel.json','utf8')).crons) !== JSON.stringify(reviewedCrons)) {
+ throw new Error('Instagram cron must match explicit activation; inactive releases schedule no cron');
+}
+console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, ${reviewedCrons.length} reviewed crons.`);

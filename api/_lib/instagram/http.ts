@@ -14,7 +14,7 @@ export function cronAuthorized(value: string | null, secret = process.env.CRON_S
   return actual.length===expected.length && timingSafeEqual(actual,expected);
 }
 export function runtimeReady(): boolean {
-  return process.env.ALKHOYOOL_INSTAGRAM_ENABLED==='true' && !!process.env.BUNDLE_SOCIAL_API_KEY?.trim()
+  return binding.automaticPublishingEnabled && process.env.ALKHOYOOL_INSTAGRAM_ENABLED==='true' && !!process.env.BUNDLE_SOCIAL_API_KEY?.trim()
     && process.env.BUNDLE_SOCIAL_TEAM_ID?.trim()===binding.teamId && !!process.env.SUPABASE_SERVICE_ROLE_KEY
     && (process.env.CRON_SECRET?.length ?? 0)>=32;
 }

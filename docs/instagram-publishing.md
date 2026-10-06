@@ -6,7 +6,7 @@ This capability targets only Alkhoyool Instagram **@alkhoyool_ar**, selected ext
 
 Final approval snapshots the confirmed caption and ordered final files. Marketing → Organic Publishing → Schedule sends that immutable version to Bundle as a scheduled Instagram feed post, carousel, or single-video Reel. The media comes from signed Alkhoyool Storage URLs; image masters are served as 1080 × 1920 maximum renditions without changing the approved file. This uses Supabase image transformations, which must be available on the project's plan/settings ([documentation](https://supabase.com/docs/guides/storage/serving/image-transformations)). Other platforms and Stories are deferred.
 
-Bundle performs publication at the selected Riyadh time while the app is closed. `/api/cron/instagram` checks one queue item every five minutes, including pending/recovered jobs and provider status. Only `POSTED` with a provider timestamp becomes published. Errors and unconfirmed outcomes remain visible; a missing permalink does not invalidate a confirmed post.
+After a separately authorized activation, Bundle performs publication at the selected Riyadh time while the app is closed. The reviewed activation cron would check one queue item every five minutes at `/api/cron/instagram`, including pending/recovered jobs and provider status. **This inactive release schedules no cron and creates no provider post.** Only `POSTED` with a provider timestamp becomes published. Errors and unconfirmed outcomes remain visible; a missing permalink does not invalidate a confirmed post.
 
 The service-only queue uses exclusive, expiring leases. Before the create request it durably records `create_attempted_at`. Recovery checks that same reference key; **it never sends another create request after an uncertain handoff**, even if reference lookup returns 404. The provider documentation describes reference lookup but does not promise create idempotency. Such uncertainty may require provider reconciliation rather than an automatic retry.
 
@@ -22,19 +22,25 @@ Reconciled locally with main `e4a4bd43c0888e6de28b3eab02967323481fa975` and the 
 
 Use the repository's release lock and explicit deploy authorization. The new migration is `20261006060238_alkhoyool_instagram_publishing.sql`; inspect live migration history before applying it. It has **not been applied by implementation/testing**. Existing marketing migrations must not be reapplied.
 
-The shared routing owner must integrate the reviewed routes from `config/instagram-capability.json`. Its middleware intercepts all API routes before handlers. `config/instagram-routing.patch` contains the two-line addition for the Maqsam owner's updated policy; **the patch is a proposal and has not been applied**. That session's middleware already forwards allowed routes. The Instagram additions to the API inventory are kept in their own capability manifest to avoid overlapping another session's reserved inventory file. `scripts/audit-isolation.mjs` validates the union of inventories and the exact cron allowlist.
+Routing must allow only the reviewed Instagram routes from `config/instagram-capability.json`; middleware forwards them to handlers that authenticate callers before reporting inactive readiness. The Instagram additions to the API inventory are kept in their own capability manifest. `scripts/audit-isolation.mjs` validates the union of inventories and requires an empty cron list when `automaticPublishingEnabled` is false.
 
 Independent server settings required for activation:
 
 - Existing staged `BUNDLE_SOCIAL_API_KEY` and exact `BUNDLE_SOCIAL_TEAM_ID`.
 - Own `SUPABASE_URL`, anon/publishable key and `SUPABASE_SERVICE_ROLE_KEY`.
 - Fresh random `CRON_SECRET` of at least 32 characters.
-- `ALKHOYOOL_INSTAGRAM_ENABLED=true` on the reviewed deployment only.
+- `ALKHOYOOL_INSTAGRAM_ENABLED=false` for this completed inactive release.
 
-Do not expose server keys to Vite or preview deployments. Leave the runtime switch unset until the migration, routing and bindings are verified. The Bundle binding config records production activation separately from the implementation's code allowlist. The broad `externalActionsEnabled` and `workersEnabled` flags stay false.
+Do not expose server keys to Vite or preview deployments. The committed Bundle binding has `automaticPublishingEnabled:false`, so even an accidentally true environment flag cannot start posting. The broad `externalActionsEnabled` and `workersEnabled` flags stay false.
+
+## Separate activation
+
+An explicit owner activation request is required. In a reserved worktree and under the release lock, reconcile current database/provider state and confirm there are no stale jobs, set the reviewed binding's `automaticPublishingEnabled` to true, copy `activationCron` to both capability and Vercel cron lists, set the production-only environment flag to true, pass release checks and verify the deployment. Activation also needs a private-storage image rendition check on the project's enabled transformation service. Never create a dummy public post; the first publication requires owner-approved creative and a selected time.
 
 ## Verification
 
 `node scripts/test-instagram-database.mjs` executes the actual new migration on synthetic local Postgres tables, checks approval binding, exclusive leases, stale consumers, browser denial, immutable bytes, recovery, cancellation, publication evidence and compatibility with the deployed file-AI completion function. Vitest covers provider scope, approved-media handoff, uncertain create recovery, cancellation and cron/auth denial. `scripts/verify-session.ps1` includes this database test and the full build/audits. Tests never submit a real Instagram post.
 
 After deployment, verify the intended SHA, administrator status/readiness, denial without authentication, wrong cron-secret denial and inherited API isolation. Verify the connected selected channel against the binding. The first real publishing test should use owner-approved content and an explicitly selected time; no dummy post is authorized by this implementation task.
+
+`scripts/instagram-release.mjs` runs only under this worktree's release lock. `--dry-run` installs the pending migration inside a rolled-back real-foundation transaction, `--verify` runs the same Instagram/file-AI/marketing rollback checks after application, and `--provision --vercel-cli <installed entrypoint>` stages only independent server settings with the posting flag false. Migration application uses the connected Supabase migration transport; reconcile its assigned version with the local filename before release. The helper neither activates Instagram nor calls Bundle.

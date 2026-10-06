@@ -76,7 +76,8 @@ BEGIN
   SELECT id INTO STRICT model FROM public.models WHERE name='all_projects';
   INSERT INTO public.records(id,model_id,data,created_by_user_id) VALUES(project,model,jsonb_build_object('project_name','Instagram rollback project'),actor);
   UPDATE public.files SET usage_rights='licensed',tags=ARRAY['human'] WHERE id=file;
-  INSERT INTO public.file_metadata_provenance(file_id,field_path,state) VALUES(file,'title','human_approved'),(file,'usage_rights','human_modified');
+  INSERT INTO public.file_metadata_provenance(file_id,field_path,state) VALUES(file,'title','human_approved'),(file,'usage_rights','human_modified')
+    ON CONFLICT(file_id,field_path) DO UPDATE SET state=EXCLUDED.state;
   SELECT id INTO enrichment FROM public.file_enrichment_jobs WHERE file_id=file AND status='queued';
   IF enrichment IS NULL THEN RAISE EXCEPTION 'Existing enrichment upload trigger failed'; END IF;
   UPDATE public.file_enrichment_jobs SET status='running' WHERE id=enrichment;

@@ -7,12 +7,19 @@
   "subscription": "existing-owner-organization",
   "credentialEnvironmentVariable": "BUNDLE_SOCIAL_API_KEY",
   "teamEnvironmentVariable": "BUNDLE_SOCIAL_TEAM_ID",
-  "platforms": ["instagram", "tiktok", "snapchat"],
+  "platforms": ["instagram"],
+  "accounts": {
+    "instagram": {
+      "bundleAccountId": "a464979c-70b6-4948-9bb2-99a855a1d73c",
+      "externalId": "17841404329715151",
+      "handle": "alkhoyool_ar"
+    }
+  },
+  "deferredPlatforms": ["tiktok", "snapchat"],
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "vercelProjectId": "prj_3JCxT3zGMQ1nKh955sobce5A2HAx",
   "automaticPublishingEnabled": false,
   "pending": [
-    "Owner authorization of Alkhoyool social accounts in the hosted connection portal",
     "Execution adapter for the Alkhoyool approval snapshots and publication queue",
     "Reviewed, narrowly scoped capability activation and verified deployment"
   ]

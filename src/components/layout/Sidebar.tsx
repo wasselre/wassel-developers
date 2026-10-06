@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
+import BrandCredit from '@/components/BrandCredit';
 import { hasPermission, canAccessPage, isModelSidebarHidden, resolveEffectiveProfile } from '@/lib/permissions';
 import { CUSTOM_PAGES } from '@/lib/customPages';
 import { isRetiredModel, isWorkspaceHiddenModel } from '@/lib/featureFlags';
@@ -455,7 +456,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
         </nav>
 
         {/* Bottom user area */}
-        <div className={`border-t border-sand/20 ${railCollapsed ? 'p-2' : 'p-4'}`}>
+        <div className={`shrink-0 border-t border-sand/20 ${railCollapsed ? 'p-2' : 'p-4'}`}>
           {/* Builder shortcut — /builder is RequireAdmin-guarded, so showing
               the button to non-admins (real or previewed) is a dead-end. */}
           {isAdmin && (
@@ -482,6 +483,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               <div className="text-xs text-charcoal/40 truncate">{currentUser?.email ?? ''}</div>
             )}
           </div>
+          <BrandCredit isAr={isAr} compact={railCollapsed} className="mt-4" />
         </div>
       </div>
     </aside>

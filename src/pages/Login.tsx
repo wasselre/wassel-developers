@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Mail, Lock, Languages } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import BrandCredit from '@/components/BrandCredit';
 import { useAppStore } from '@/stores/appStore';
 import { signIn, sendPasswordResetEmail } from '@/lib/auth';
 
@@ -223,6 +224,7 @@ export default function Login() {
             ? 'للوصول إلى حسابك تواصل مع مسؤول النظام.'
             : 'Need an account? Contact your administrator.'}
         </p>
+        <BrandCredit isAr={isAr} className="mt-3" />
       </div>
     </div>
   );

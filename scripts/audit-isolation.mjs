@@ -34,6 +34,10 @@ for (const name of ['invite-user', 'delete-user', 'inbox', 'project-details-ai-v
   if (!source.includes('Deno.serve(setupOnlyHandler(')) throw new Error(`Unguarded Edge Function: ${name}`);
 }
 const binding=JSON.parse(readFileSync('config/bundle-social.json','utf8'));
+const nativeConfig='// Deployment-compatible configuration. audit-isolation checks exact JSON parity.\nexport const instagramBinding = '+JSON.stringify(binding,null,2)+';\nexport const instagramCapability = '+JSON.stringify(instagram,null,2)+';\n';
+if(readFileSync('src/lib/isolation/instagramConfig.ts','utf8').replaceAll('\r\n','\n')!==nativeConfig) {
+ throw new Error('Instagram native configuration must exactly match the reviewed JSON manifests');
+}
 const reviewedCrons=binding.automaticPublishingEnabled ? [instagram.activationCron] : [];
 if (JSON.stringify(instagram.crons) !== JSON.stringify(reviewedCrons)
  || JSON.stringify(JSON.parse(readFileSync('vercel.json','utf8')).crons) !== JSON.stringify(reviewedCrons)) {

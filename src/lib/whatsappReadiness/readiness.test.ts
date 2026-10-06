@@ -8,9 +8,9 @@ describe('Registered primary phone is separate from CRM capability approval', ()
     expect(emptySalesDraft().expected_phone).toBe('+966539488231');
     expect(emptySalesDraft().expected_phone).toBe(whatsappReadiness.phone);
   });
-  it('does not treat primary registration as gateway, send or AI activation', () => {
-    expect(whatsappReadiness.gatewayConfigured).toBe(false);
-    expect(whatsappReadiness.pairingEnabled).toBe(false);
+  it('reflects reviewed gateway pairing without treating it as receiving, sending or AI activation', () => {
+    expect(whatsappReadiness.gatewayConfigured).toBe(true);
+    expect(whatsappReadiness.pairingEnabled).toBe(true);
     expect(whatsappReadiness.inboundEnabled).toBe(false);
     expect(whatsappReadiness.sendingEnabled).toBe(false);
     expect(whatsappReadiness.scheduledSendingEnabled).toBe(false);

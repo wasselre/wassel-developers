@@ -1,5 +1,6 @@
 import { guardedFetch } from '../../src/lib/isolation/network.js';
 import { maqsam } from '../../config/runtimeBindings.js';
+import { permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
 
 export function permitsMaqsam(url: URL, method: string): boolean {
   if (!maqsam.enabled || process.env.MAQSAM_ENABLED !== 'true' || url.origin !== maqsam.apiOrigin || url.username || url.password) return false;
@@ -9,6 +10,7 @@ export function permitsMaqsam(url: URL, method: string): boolean {
 const marker = Symbol.for('alkhoyool.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
-  globalThis.fetch = guardedFetch(globalThis.fetch.bind(globalThis), process.env.APP_URL, permitsMaqsam);
+  globalThis.fetch = guardedFetch(globalThis.fetch.bind(globalThis), process.env.APP_URL,
+    (url, method) => permitsMaqsam(url, method) || permitsWhatsAppPairing(url, method));
   state[marker] = true;
 }

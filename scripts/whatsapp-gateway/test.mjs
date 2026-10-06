@@ -1,10 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGatewayPlan, validateDeploymentPlan } from './plan.mjs';
-import { gatewayHost } from './prepare.mjs';
+import { gatewayHost, privateBundleDirectory } from './prepare.mjs';
+import { resolve } from 'node:path';
 import { proxyWaha } from '../../infra/whatsapp/proxy.mjs';
 const secret = 'synthetic-fixture-only-'.repeat(3);
 const config = { gatewayOrigin: 'http://gateway:3000', internalGateway: true, apiKey: secret, proxySecret: secret };
+test('private bundle preparation cannot write secrets inside the checkout', () => {
+  const root = resolve('fixture-checkout');
+  assert.throws(() => privateBundleDirectory(root));
+  assert.throws(() => privateBundleDirectory(root, 'relative'));
+  assert.throws(() => privateBundleDirectory(root, root));
+  assert.throws(() => privateBundleDirectory(root, resolve(root, 'secrets')));
+  assert.equal(privateBundleDirectory(root, resolve('fixture-private')), resolve('fixture-private'));
+});
 function request(path, method = 'GET', body) {
   return new Request('https://alkhoyool-fixture.invalid' + path, { method, headers: { 'x-alkhoyool-proxy-secret': secret }, ...(body ? { body: JSON.stringify(body) } : {}) });
 }

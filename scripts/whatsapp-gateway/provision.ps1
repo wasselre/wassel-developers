@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory=$true)][string]$PlanPath,
   [ValidateSet('project','host')][string]$Phase = 'project',
-  [switch]$Apply
+  [switch]$Apply,
+  [string]$BundleDirectory
 )
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -42,7 +43,9 @@ if ($Phase -eq 'project') {
 # Host phase only accepts a project created for this dedicated application.
 $projectInfo = Cloud @('projects','describe',$plan.projectId,'--format=json') | ConvertFrom-Json
 if ($projectInfo.labels.application -ne 'alkhoyool-os' -or $projectInfo.labels.dedicated -ne 'whatsapp') { throw 'Project ownership labels mismatch.' }
-$bundleDir = Join-Path $repo 'secrets/whatsapp-gateway'
+if (-not $BundleDirectory -or -not [IO.Path]::IsPathRooted($BundleDirectory)) { throw 'Host provisioning requires an absolute private BundleDirectory outside the checkout.' }
+$bundleDir = [IO.Path]::GetFullPath($BundleDirectory)
+if ($bundleDir -eq $repo -or $bundleDir.StartsWith($repo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Keep gateway credentials outside the checkout.' }
 $binding = Get-Content (Join-Path $bundleDir 'binding.json') -Raw | ConvertFrom-Json
 $address = (Cloud @('compute','addresses','describe',$plan.address,"--region=$($plan.region)",'--format=value(address)')).Trim()
 $expectedOrigin = 'https://alkhoyool-' + $address.Replace('.','-') + '.sslip.io'

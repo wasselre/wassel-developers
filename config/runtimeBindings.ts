@@ -24,3 +24,21 @@ export const maqsam = {
     "/api/maqsam/recording"
   ]
 };
+
+export const whatsapp = {
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "provider": "waha",
+  "engine": "GOWS",
+  "sessionPrefix": "alkhoyool_",
+  "salesSession": "alkhoyool_sales",
+  "gatewayOrigin": null,
+  "proxyOrigin": "https://alkhoyool-34-18-30-200.sslip.io",
+  "pairingEnabled": true,
+  "inboundEnabled": false,
+  "sendingEnabled": false,
+  "scheduledSendingEnabled": false,
+  "aiRepliesEnabled": false,
+  "portalRelayEnabled": false,
+  "mediaWorkerEnabled": false
+};

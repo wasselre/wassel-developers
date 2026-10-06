@@ -54,6 +54,10 @@ The independent gateway was provisioned on 2026-10-06 after the owner approved
 US$40/month hosting. No pairing was attempted, no migrations were applied, and
 no application capabilities were enabled by this build. Docker execution was
 verified on the cloud host; no Docker runtime is installed locally.
+The subsequent local pairing-only capability diff is recorded in
+`pairing-capability.md`; its production release and privileged registry update
+are still pending. Private bundle/settings are preserved outside the checkout
+under the session's private directory; no credentials are tracked in Git.
 
 ### Verified hosting, 2026-10-06
 
@@ -128,13 +132,13 @@ If another session owns the lock, wait. Do not clear it by age alone.
    This creates the dedicated project/network/identity/static IP, then stops.
    Record actual resources; do not blindly repeat after a partial failure.
 5. Verify that new static IP. Run
-   `node scripts/whatsapp-gateway/prepare.mjs <verified-own-ip>`.
-   Fresh random secrets go to ignored `secrets/whatsapp-gateway`; existing keys
+   `node scripts/whatsapp-gateway/prepare.mjs <verified-own-ip> <absolute-private-directory>`.
+   Fresh random secrets stay outside the source checkout; existing keys
    cannot be overwritten. On Windows, verify local NTFS access; Unix mode bits
    alone do not enforce Windows permissions. `.env.vercel` is never bundled
    onto the VM. Add only the independently issued existing Alkhoyool deployment
    bypass key to that local server configuration through a private operation.
-6. Run the reviewed provisioner with `-Phase host -Apply` under the same lock.
+6. Run the reviewed provisioner with `-Phase host -Apply -BundleDirectory <absolute-private-directory>` under the same lock.
    The startup script reads its one secret bundle and starts the containers.
    The disk and snapshots stay in the dedicated project.
 7. Verify TLS, unauthorized denial, own session route access, container restart,
@@ -174,11 +178,11 @@ runtime and evaluations need their own reviewed activation.
 ## Local verification
 
 `scripts/verify-session.ps1` covers isolation, service factories, build,
-178 application tests, 13 synthetic local database checks, nine session-tool
+182 application tests, 13 synthetic local database checks, nine session-tool
 tests, worker typecheck and dependency audits. The new application tests cover
 pairing deadlines, webhook configuration, role/capability gates, registered
 phone selection, wrong identity, working-session preservation and provider
-error privacy. `node --test scripts/whatsapp-gateway/test.mjs` adds five focused
+error privacy. `node --test scripts/whatsapp-gateway/test.mjs` adds six focused
 plan/relay tests. UI screenshots use the actual bilingual help component with
 **DEMO-CODE**, not a real linked session. Hosting observations are listed above;
 application integration and live WhatsApp behavior are still pending.

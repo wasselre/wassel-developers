@@ -8,13 +8,15 @@ export function validateCloudPhone(c) {
  if(!phone || phone.provider!=='duoplus' || phone.androidVersion!=='15' || phone.appPackage!=='com.whatsapp.w4b' || phone.appName!=='WhatsApp Business') throw new Error('Actual WhatsApp Business app requires a dedicated DuoPlus Android phone');
  if(phone.status==='not_provisioned') {
   if(phone.deviceId!==null || phone.purchase) throw new Error('Unpurchased phone cannot have live device details');
- } else if(['purchased_unconfigured','configured_unregistered'].includes(phone.status)) {
+ } else if(['purchased_unconfigured','configured_unregistered','primary_registered'].includes(phone.status)) {
   if(!/^[A-Za-z0-9]{5}$/.test(phone.deviceId ?? '') || !/^[a-f0-9]{32}$/.test(phone.purchase?.orderId ?? '') || phone.purchase?.amountUsd!==2 || phone.purchase?.durationDays!==30 || phone.purchase?.autoRenew!==false) throw new Error('Reviewed dedicated device purchase evidence required');
  } else throw new Error('Phone setup and registration remain unverified');
- if(phone.status==='configured_unregistered') {
+ if(['configured_unregistered','primary_registered'].includes(phone.status)) {
   if(!/^[A-Za-z0-9]{5}$/.test(phone.proxyId ?? '') || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(phone.proxyPlanId ?? '') || phone.proxyCountry!=='SA' || !/^\d{4}-\d{2}-\d{2}$/.test(phone.proxyConnectionVerifiedOn ?? '')) throw new Error('Dedicated Saudi proxy configuration evidence required');
  } else if(phone.proxyId!==null) throw new Error('Unconfigured phone cannot have a verified proxy');
- if(phone.registeredPhone!==null) throw new Error('Phone registration remains unverified');
+ if(phone.status==='primary_registered') {
+  if(phone.registeredPhone!==c.expectedPhone || !/^\d{4}-\d{2}-\d{2}$/.test(phone.registrationVerifiedOn ?? '') || !String(phone.businessProfileName ?? '').trim()) throw new Error('Exact primary phone and profile verification evidence required');
+ } else if(phone.registeredPhone!==null) throw new Error('Phone registration remains unverified');
  if(c.application!=='alkhoyool-os' || c.supabaseProjectRef!==isolation.supabaseProjectRef || c.vercelProjectId!==isolation.vercelProjectId) throw new Error('Independent Alkhoyool resource binding required');
  if(c.expectedPhone!==phoneOf(c.expectedPhone)) throw new Error('Canonical phone required');
  if(c.sessionName!=='alkhoyool_sales' || c.purpose!=='sales' || c.provider!=='waha' || c.engine!=='GOWS' || c.hosting!=='google_compute_engine') throw new Error('Unexpected dedicated Sales gateway');

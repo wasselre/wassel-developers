@@ -32,8 +32,11 @@
     "proxyPlanId": "f6732d02-0bfe-4aea-a2e8-2f4863368741",
     "proxyCountry": "SA",
     "proxyConnectionVerifiedOn": "2026-10-06",
-    "registeredPhone": null,
-    "status": "configured_unregistered",
+    "registeredPhone": "+966539488231",
+    "registrationVerifiedOn": "2026-10-06",
+    "businessProfileName": "الخيول العربية",
+    "businessHours": "always_open",
+    "status": "primary_registered",
     "purchase": {
       "orderId": "2301ca68095b48b5807bc9a910d06b73",
       "amountUsd": 2,

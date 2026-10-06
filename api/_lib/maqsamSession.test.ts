@@ -29,4 +29,24 @@ describe('Maqsam calling authorization',()=>{
     vi.mocked(autoLoginUrl).mockResolvedValue('https://portal.mq.maqsam.com/autologin?auth_token=test');
     await sessionAction(req());expect(autoLoginUrl).toHaveBeenCalledWith('agent@example.test','966500000001');
   });
+  it('opens receiving mode without a destination or outbound permission',async()=>{
+    vi.mocked(maqsamCaller).mockResolvedValue({client:{} as never,context:{user_id:'u',email:'agent@example.test',is_manager:false}});
+    vi.mocked(listAgents).mockResolvedValue([{email:'agent@example.test',active:true,outgoingEnabled:false,incomingEnabled:true,state:{state:'Available'}}]);
+    vi.mocked(autoLoginUrl).mockResolvedValue('https://portal.mq.maqsam.com/autologin?auth_token=test');
+    const result=await sessionAction(new Request('https://alkhoyool.invalid/api/maqsam/session',{method:'POST',body:'{}'}));
+    expect(result).toMatchObject({status:{incomingEnabled:true,outgoingEnabled:false,state:'Available'}});
+    expect(autoLoginUrl).toHaveBeenCalledWith('agent@example.test',undefined);expect(accessiblePhone).not.toHaveBeenCalled();
+  });
+  it('refuses receiving mode for agents without incoming permission',async()=>{
+    vi.mocked(maqsamCaller).mockResolvedValue({client:{} as never,context:{user_id:'u',email:'agent@example.test',is_manager:false}});
+    vi.mocked(listAgents).mockResolvedValue([{email:'agent@example.test',active:true,outgoingEnabled:true,incomingEnabled:false}]);
+    await expect(sessionAction(new Request('https://alkhoyool.invalid/api/maqsam/session',{method:'POST',body:'{}'}))).rejects.toThrow('Incoming calls');
+    expect(autoLoginUrl).not.toHaveBeenCalled();
+  });
+  it('reads live agent status without minting another login token',async()=>{
+    vi.mocked(maqsamCaller).mockResolvedValue({client:{} as never,context:{user_id:'u',email:'agent@example.test',is_manager:false}});
+    vi.mocked(listAgents).mockResolvedValue([{email:'agent@example.test',active:true,outgoingEnabled:true,incomingEnabled:true,state:{state:'Busy'}}]);
+    expect(await sessionAction(new Request('https://alkhoyool.invalid/api/maqsam/session'))).toMatchObject({state:'Busy',incomingEnabled:true});
+    expect(autoLoginUrl).not.toHaveBeenCalled();expect(accessiblePhone).not.toHaveBeenCalled();
+  });
 });

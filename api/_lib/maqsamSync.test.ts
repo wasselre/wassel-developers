@@ -14,6 +14,11 @@ beforeEach(()=>{
   finish.mockResolvedValue({error:null});vi.mocked(listCalls).mockResolvedValue([]);vi.mocked(ingestMaqsamCall).mockResolvedValue({id:'id',maqsamId:'42',recording:'ready'});
 });
 describe('resumable call sync',()=>{
+  it('filters receiving-agent calls without claiming an account-wide cursor',async()=>{
+    await syncMaqsam(undefined,'own@example.test');
+    expect(listCalls).toHaveBeenCalledWith(expect.objectContaining({email:'own@example.test',page:1}));
+    expect(finish).not.toHaveBeenCalled();expect(getCall).not.toHaveBeenCalled();
+  });
   it('replays an incompletely saved page rather than advancing it',async()=>{
     vi.mocked(listCalls).mockResolvedValue([{id:42,type:'outbound',state:'completed',timestamp:1}]);
     vi.mocked(ingestMaqsamCall).mockRejectedValue(new Error('database failed'));

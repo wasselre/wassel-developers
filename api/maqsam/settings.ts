@@ -22,7 +22,7 @@ export async function settingsAction(req: Request) {
     client.from('alk_maqsam_sync').select('last_success_at,last_error,window_start,window_end,page').single(),
   ]);
   if (mappingError || syncError) throw new MaqsamError(500, 'Telephony settings could not be loaded.');
-  return { context, mappings, sync, agents: agents.map(a => ({ email: a.email, name: a.name, active: a.active, outgoingEnabled: a.outgoingEnabled })) };
+  return { context, mappings, sync, agents: agents.map(a => ({ email: a.email, name: a.name, active: a.active, outgoingEnabled: a.outgoingEnabled, incomingEnabled: a.incomingEnabled === true })) };
 }
 async function handler(req: IncomingMessage, res: ServerResponse) { await maqsamHttp(req, res, ['GET','POST'], settingsAction); }
 export default isolatedHandler(handler);

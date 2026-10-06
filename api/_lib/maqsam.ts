@@ -6,7 +6,7 @@ export class MaqsamError extends Error {
 }
 export interface MaqsamAgentRef { identifier?: string; email?: string | null; name?: string | null }
 export interface MaqsamAgent extends MaqsamAgentRef {
-  active: boolean; outgoingEnabled: boolean; state?: { state?: string } | string;
+  active: boolean; outgoingEnabled: boolean; incomingEnabled?: boolean; state?: { state?: string } | string;
 }
 export interface MaqsamCall {
   id: number | string; referenceId?: string | null;

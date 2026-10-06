@@ -3,13 +3,13 @@ import { listCalls, getCall } from './maqsam.js';
 import { ingestMaqsamCall } from './maqsamIngest.js';
 
 export interface SyncResult { ingested: number; pendingRecordings: number; recordingFailures: number; complete: boolean; busy?: boolean; errors: string[] }
-export async function syncMaqsam(phone?: string): Promise<SyncResult> {
+export async function syncMaqsam(phone?: string, agentEmail?: string): Promise<SyncResult> {
   const service = getServiceSupabase(); const deadline = Date.now()+45_000;
   const result: SyncResult = { ingested: 0, pendingRecordings: 0, recordingFailures: 0, complete: false, errors: [] };
   let lease: string | null = null; let page = 1;
   let scanError: string | null = null;
   let start = Math.floor(Date.now()/1000)-48*3600; let end = Math.floor(Date.now()/1000);
-  if (!phone) {
+  if (!phone && !agentEmail) {
     const { data, error } = await service.rpc('alk_maqsam_sync_claim');
     if (error) throw new Error('Sync cursor could not be claimed.');
     if (!data) return { ...result, busy: true };
@@ -25,7 +25,7 @@ export async function syncMaqsam(phone?: string): Promise<SyncResult> {
   try {
     // Refresh long calls and old audio outside the advancing creation-time window.
     // Bound this work so a slow archive cannot starve new call discovery.
-    if (!phone) {
+    if (!phone && !agentEmail) {
       const retryDeadline = Math.min(deadline, Date.now()+10_000);
       const { data: active, error: activeError } = await service.from('call_logs').select('raw_event').eq('provider','maqsam').in('status',['active','ringing']).order('updated_at').limit(3);
       if (activeError) result.errors.push('Active call refresh unavailable.');
@@ -40,9 +40,9 @@ export async function syncMaqsam(phone?: string): Promise<SyncResult> {
         try { await ingest(await getCall({ id: asset.provider_id })); } catch { result.errors.push('Recording retry failed.'); }
       }
     }
-    const maxPage = page+(phone ? 3 : 10);
+    const maxPage = page+(phone || agentEmail ? 3 : 10);
     while (page < maxPage && Date.now() < deadline) {
-      const calls = await listCalls({ page, ...(phone ? { phone } : {}), start_time: start, end_time: end });
+      const calls = await listCalls({ page, ...(phone ? { phone } : {}), ...(agentEmail ? { email: agentEmail } : {}), start_time: start, end_time: end });
       let pageComplete = true;
       for (const call of calls) {
         if (Date.now() >= deadline) { pageComplete = false; break; }

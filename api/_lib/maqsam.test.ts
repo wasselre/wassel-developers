@@ -42,6 +42,12 @@ describe('documented Maqsam v3 contract', () => {
     expect(transport.mock.calls).toHaveLength(1);
     expect(url.toString()).not.toContain('test-secret');
   });
+  it('keeps the receiving-session URL free of auto-dial instructions',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>Response.json({result:{token:'short-lived-token'}})));
+    const url=new URL(await autoLoginUrl('agent@example.test'));
+    expect(url.searchParams.get('continue_path')).toBe('/phone/dialer');
+    expect(url.toString()).not.toContain('autodial');
+  });
   it('retrieves MP3 bytes using the current endpoint and exposes 404 as retryable',async()=>{
     const transport=vi.fn(async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));vi.stubGlobal('fetch',transport);
     expect((await fetchRecording(42))?.byteLength).toBe(3);

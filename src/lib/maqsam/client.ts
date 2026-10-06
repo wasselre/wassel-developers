@@ -3,12 +3,13 @@ import binding from '../../../config/maqsam.json';
 
 export interface MaqsamSettingsData {
   context: { user_id: string; is_manager: boolean; email: string | null };
-  agents?: { email: string; name: string; active: boolean; outgoingEnabled: boolean }[];
+  agents?: { email: string; name: string; active: boolean; outgoingEnabled: boolean; incomingEnabled: boolean }[];
   mappings?: { user_id: string; email: string; enabled: boolean }[];
   sync?: { last_success_at: string | null; last_error: string | null; page: number };
 }
 export interface RecordingData { state: 'ready' | 'pending' | 'fetching' | 'error'; url?: string; expiresIn?: number; nextRetryAt?: string }
 export interface SyncData { ingested: number; complete: boolean; busy?: boolean; pendingRecordings: number; recordingFailures: number; errors: string[] }
+export interface AgentStatus { email: string; incomingEnabled: boolean; outgoingEnabled: boolean; state: string }
 let preview: ((path: string, body?: unknown) => Promise<unknown>) | null = null;
 export function installMaqsamPreview(fn: NonNullable<typeof preview>) {
   if (!import.meta.env.DEV) throw new Error('Synthetic preview is development-only.'); preview = fn;
@@ -30,6 +31,7 @@ export async function maqsamApi<T>(path: string, body?: unknown): Promise<T> {
   return result as T;
 }
 export const syncCalls = (phone?: string) => maqsamApi<SyncData>('sync-calls', phone ? { phone } : {});
+export const syncAgentCalls = () => maqsamApi<SyncData>('sync-calls', { agent: true });
 export const getRecording = (id: string, retry = false) => maqsamApi<RecordingData>(`recording?id=${encodeURIComponent(id)}`, retry ? {} : undefined);
 export function validSessionUrl(value: string): boolean {
   try {

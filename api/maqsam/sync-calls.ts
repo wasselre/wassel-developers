@@ -14,6 +14,10 @@ export async function syncAction(req: Request) {
   }
   const { client, context } = await maqsamCaller(req); const body = await requestBody(req);
   if (body.phone != null) return syncMaqsam(await accessiblePhone(client, body.phone));
+  if (body.agent === true) {
+    if (!context.email) throw new MaqsamError(409, 'A Maqsam agent mapping is required.');
+    return syncMaqsam(undefined, context.email);
+  }
   if (!context.is_manager) throw new MaqsamError(403, 'Sales manager access is required for account-wide sync.');
   return syncMaqsam();
 }

@@ -25,9 +25,11 @@ const connect=async()=>{
  const db=new pg.default.Client({host:`db.${config.supabaseProjectRef}.supabase.co`,user:'postgres',password:env.ALKHOYOOL_DB_PASSWORD,database:'postgres',port:5432,ssl:{rejectUnauthorized:true,ca:readFileSync(args['--ca'],'utf8')},connectionTimeoutMillis:10000,statement_timeout:45000});
  await db.connect();return db;
 };
-const file=readdirSync(resolve(root,'supabase/migrations')).find(n=>n.endsWith('_alkhoyool_sales_operating_model.sql'));
+const requested=args['--migration'];
+if (requested && !/^\d{14}_alkhoyool_sales_function_search_path\.sql$/.test(requested)) throw Error('Only the reviewed Sales helper forward migration is permitted');
+const file=requested??readdirSync(resolve(root,'supabase/migrations')).find(n=>n.endsWith('_alkhoyool_sales_operating_model.sql'));
 if (!file) throw Error('Sales migration is missing');
-const version=file.split('_')[0], name='alkhoyool_sales_operating_model';
+const version=file.split('_')[0], name=file.slice(15,-4);
 const original=readFileSync(resolve(root,'supabase/migrations',file),'utf8');
 const migration=original.replace(/^BEGIN;\r?\n/m,'').replace(/^COMMIT;\s*$/m,'');
 const smoke=readFileSync(resolve(root,'scripts/verify-sales-release.sql'),'utf8').replace(/^BEGIN;\r?\n/m,'').replace(/^ROLLBACK;\r?\n/m,'');

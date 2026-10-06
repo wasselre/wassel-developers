@@ -1,0 +1,19 @@
+import { ExternalLink, Phone, RefreshCw, AudioLines } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
+import { maqsamEnabled } from '@/lib/maqsam/client';
+import { maqsamPortalUrl } from '@/lib/maqsam/external';
+import MaqsamReceiver from './MaqsamReceiver';
+import './maqsam.css';
+
+export default function MaqsamWorkspacePanel() {
+  const isAr = useAppStore(s => s.language === 'ar');
+  const enabled = maqsamEnabled();
+  return <section className="alk-panel maqsam-workspace" aria-label={isAr ? 'مقسم' : 'Maqsam'}>
+    <div className="maqsam-workspace-copy"><h2><Phone size={18}/>{isAr ? 'مقسم' : 'Maqsam'}<span className="alk-chip">{enabled ? (isAr ? 'الربط مفعّل' : 'Integration enabled') : (isAr ? 'الربط غير مفعّل' : 'Not activated')}</span></h2>
+      <p>{enabled ? (isAr ? 'افتح هاتف الاستقبال للعمل على مكالماتك أثناء التنقل في التطبيق.' : 'Open the receiving phone to handle calls while moving through the app.') : (isAr ? 'المكالمات مستمرة عبر مقسم كالمعتاد. الاتصال والاستقبال والتسجيلات والمزامنة داخل التطبيق غير مفعّلة حالياً.' : 'Calls continue through Maqsam as usual. Calling, ringing, recordings and sync inside the app are currently disabled.')}</p>
+    </div>
+    <div className="maqsam-workspace-actions"><a className="maqsam-secondary" href={maqsamPortalUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>{isAr ? 'فتح مقسم' : 'Open Maqsam'}</a><MaqsamReceiver/>
+      {!enabled && <><button type="button" className="maqsam-secondary" disabled><AudioLines size={16}/>{isAr ? 'التسجيلات' : 'Recordings'}</button><button type="button" className="maqsam-secondary" disabled><RefreshCw size={16}/>{isAr ? 'المزامنة' : 'Sync'}</button></>}
+    </div>
+  </section>;
+}

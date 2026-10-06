@@ -5,6 +5,7 @@ import MaqsamCallButton from '@/components/MaqsamCallButton';
 import MaqsamDock from '@/components/MaqsamDock';
 import MaqsamRecording from '@/components/MaqsamRecording';
 import MaqsamSettings from '@/components/MaqsamSettings';
+import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
 import { installMaqsamPreview } from '@/lib/maqsam/client';
 import type { User } from '@/types';
 import '@/index.css';
@@ -14,7 +15,8 @@ if (!import.meta.env.DEV) throw new Error('Synthetic preview is development-only
 const id='00000000-0000-4000-8000-000000000001';
 useAppStore.setState({language:'ar',currentUserId:id,users:[{id,name_ar:'مستشار تجريبي',name_en:'Synthetic advisor',is_active:true} as User]});
 let mappings=[{user_id:id,email:'advisor@example.test',enabled:true}];
-installMaqsamPreview(async(path,body)=>{
+const inactive = new URLSearchParams(window.location.search).has('inactive');
+if (!inactive) installMaqsamPreview(async(path,body)=>{
   if (path==='session') {
     const status={email:'advisor@example.test',incomingEnabled:true,outgoingEnabled:true,state:sessionStorage.getItem('maqsam-preview-agent-state')??'Available'};
     return body ? {url:`${window.location.origin}/maqsam-preview.html?dialer=1`,expiresIn:60,status} : status;
@@ -51,6 +53,7 @@ function SyntheticPhone() {
 function Preview(){
   const [page,setPage]=useState('client'); const [language,setLanguage]=useState<'ar'|'en'>('ar'); const isAr=language==='ar';
   if(new URLSearchParams(window.location.search).has('dialer')) return <SyntheticPhone/>;
+  if(inactive) return <main className="alk-sales" dir={isAr?'rtl':'ltr'} style={{maxWidth:1080,margin:'auto',padding:24}}><p className="alk-eyebrow">{isAr?'معاينة الواجهة · الربط غير مفعّل':'UI PREVIEW · INTEGRATION OFF'}</p><h1>{isAr?'المبيعات':'Sales'}</h1><button className="alk-secondary" onClick={()=>{const l=isAr?'en':'ar';setLanguage(l);useAppStore.setState({language:l});}}>{isAr?'English':'العربية'}</button><MaqsamWorkspacePanel/><MaqsamSettings/><MaqsamCallButton phone="+966500000001" isAr={isAr}/><MaqsamDock/></main>;
   return <main className="alk-sales" dir={isAr?'rtl':'ltr'} style={{maxWidth:1080,margin:'auto',padding:24,color:'#2b2435'}}><p className="alk-eyebrow">ALKHOYOOL · {isAr?'معاينة ببيانات تجريبية':'SYNTHETIC PREVIEW'}</p><h1 style={{fontSize:28,fontWeight:800,margin:'12px 0'}}>{isAr?'مكالماتك، ضمن شغلك':'Your calls, alongside your work'}</h1><div className="flex flex-wrap gap-2 mb-6"><button className="alk-button" onClick={()=>setPage('client')}>{isAr?'ملف العميل':'Client'}</button><button className="alk-secondary" onClick={()=>setPage('settings')}>{isAr?'إعدادات مقسم':'Maqsam settings'}</button><button className="alk-secondary" onClick={()=>{const l=isAr?'en':'ar';setLanguage(l);useAppStore.setState({language:l});}}>{isAr?'English':'العربية'}</button></div>
     {page==='settings'?<MaqsamSettings/>:<><section className="alk-panel"><div className="flex flex-wrap items-center justify-between gap-4"><div><h2>{isAr?'عبدالله · عميل تجريبي':'Abdullah · Synthetic client'}</h2><p className="maqsam-status" dir="ltr">+966 50 000 0001</p><p>{isAr?'متابعة عرض السعر · مساكن لافندر':'Offer follow-up · Lavender Residences'}</p></div><MaqsamCallButton phone="+966500000001" isAr={isAr}/></div></section><section className="alk-panel" style={{marginTop:20}}><h3>{isAr?'سجل المكالمات':'Call history'}</h3><div className="flex flex-wrap gap-2 my-3"><span className="alk-chip">{isAr?'مقسم':'Maqsam'}</span><span className="alk-chip">{isAr?'مكالمة صادرة · مكتملة':'Outbound · Completed'}</span><span className="alk-chip">03:42</span></div><p style={{marginBottom:12}}>{isAr?'العميل مهتم بشقة من ثلاث غرف، وينتظر تحديث عرض السعر. هذا ملخص تجريبي.':'Client is interested in a three-bedroom apartment and awaits an updated offer. Synthetic summary.'}</p><MaqsamRecording id={id} isAr={isAr}/></section><section className="alk-panel" style={{marginTop:20}}><h3>{isAr?'تسجيلات تحت المتابعة':'Recordings to follow up'}</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(250px,1fr))',gap:12,marginTop:12}}><MaqsamRecording id="pending" isAr={isAr}/><MaqsamRecording id="error" isAr={isAr}/></div></section></>}
     <MaqsamDock/>

@@ -8,6 +8,7 @@ import AlkhoyoolMyWork from './AlkhoyoolMyWork';
 import AlkhoyoolOverview from './AlkhoyoolOverview';
 import SalesSettingsPage from './SalesSettingsPage';
 import SalesToolsMenu from './components/SalesToolsMenu';
+import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
 import './sales.css';
 const sections = [
     { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
@@ -30,6 +31,7 @@ export default function SalesWorkspace() {
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
     return <div className="alk-sales" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div><SalesToolsMenu /></div>
  <nav className="alk-sales-nav" aria-label="Sales navigation">{visible.map(s => <button key={s.key} className={active === s.key ? 'active' : ''} onClick={() => navigate(`/sales-workspace/${s.key}`)}><s.icon size={17}/>{isAr ? s.ar : s.en}</button>)}</nav>
+ {active && <MaqsamWorkspacePanel/>}
  {active === 'work-queue' && <AlkhoyoolMyWork />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </div>;

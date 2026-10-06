@@ -49,7 +49,13 @@ Ordinary call-webhook authentication/payloads lack a verified contract. The old 
 
 Audio is capped at 25 MiB per recording, MP3 only. Larger audio produces a visible archive error and requires a reviewed size-limit/storage change. Calls without provider audio can remain pending; a 404 is not proof that audio will become available. Transcripts/summaries depend on Maqsam account features. No retention/deletion policy was invented; align archive retention with the company's configured operational policy before long-term use.
 
-## Activation and release
+## Current release: deployed for review, activation off
+
+The owner requested deployment without activation. The Sales workspace displays a Maqsam card immediately below its navigation tabs, with a clear Not activated status. Open Maqsam opens the existing account's external dialer. Client call buttons also open the external dialer with the selected international number; the provider handles the call in its own tab using the existing Maqsam login. No app session token or provider API is requested for these links.
+
+Keep `config/maqsam.json.enabled=false`, all integration routes blocked, workers and schedules off. Do not provision production Maqsam secrets, apply migration `20261006060144`, change provider agent permissions/routing, map users or start an embedded receiver in this release. The private-recording and incoming-call implementation is shipped as disabled code. The future activation steps below are a separate change requiring explicit authorization.
+
+## Future activation and release
 
 Follow [the shared session release process](session-process.md), only after the user explicitly asks to publish/deploy.
 

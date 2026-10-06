@@ -33,6 +33,8 @@ BEGIN
   snapshot:=(SELECT data->'alk_approval' FROM public.mos_content WHERE id=content);
   IF snapshot->>'caption'<>'Synthetic approved caption' THEN RAISE EXCEPTION 'Saved approval mismatch'; END IF;
   EXECUTE 'RESET ROLE';
+  INSERT INTO storage.objects(bucket_id,name,metadata)
+    VALUES('wassel-files',caller::text||'/'||file::text||'.png','{"eTag":"synthetic-original"}');
   -- Only the rollback fixture marks this account eligible; release seeds none.
   PERFORM set_config('request.jwt.claims','{}',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
@@ -64,6 +66,10 @@ BEGIN
   BEGIN
     UPDATE public.mos_content SET data='{}' WHERE id=content;
     RAISE EXCEPTION 'Queued caption changed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+    UPDATE storage.objects SET metadata='{"eTag":"replacement"}' WHERE bucket_id='wassel-files' AND name=caller::text||'/'||file::text||'.png';
+    RAISE EXCEPTION 'Approved storage upsert allowed';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   EXECUTE 'RESET ROLE';
   -- Actual file-AI completion on the approved file while its publishing job is leased.

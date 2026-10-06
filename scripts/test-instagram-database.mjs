@@ -11,11 +11,23 @@ await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_
  CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text,metadata jsonb);
  GRANT USAGE ON SCHEMA public,auth,alkhoyool_private TO authenticated,service_role;`);
 const foundation=readFileSync('supabase/migrations/20261005154822_alkhoyool_foundation_02.sql','utf8');
-for(const table of ['files','mos_campaigns','mos_content','mos_publications','mos_platform_accounts','mos_assets','workflow_role_tasks']) {
+for(const table of ['files','mos_campaigns','mos_content','mos_publications','mos_platform_accounts','mos_assets','workflow_role_tasks',
+ 'models','records','document_links','file_enrichment_settings','file_enrichment_jobs','file_vocabularies','file_document_types','file_metadata_provenance','file_subjects']) {
  const start=foundation.indexOf(`CREATE TABLE IF NOT EXISTS public."${table}" (`);
  const end=foundation.indexOf('\n);',start)+4;
- assert.ok(start>=0 && end>start,table);await db.exec(foundation.slice(start,end));
+ assert.ok(start>=0 && end>start,table);await db.exec(foundation.slice(start,end).replaceAll('uuid_generate_v4()', 'gen_random_uuid()'));
 }
+// Run the exact deployed completion function with the pending Instagram guard.
+// The link view needs only the columns read by completion in this local fixture.
+await db.exec('CREATE VIEW public.file_links AS SELECT file_id,model_id,record_id FROM public.document_links;');
+function sqlFunction(source, name, terminator) {
+ const start=source.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
+ const end=source.indexOf(terminator,start)+terminator.length;
+ assert.ok(start>=0 && end>start,name);
+ return source.slice(start,end);
+}
+await db.exec(sqlFunction(readFileSync('supabase/migrations/20261005154902_alkhoyool_foundation_04.sql','utf8'),'file_enrichment_may_apply','$function$;'));
+await db.exec(sqlFunction(readFileSync('supabase/migrations/20261006071240_alkhoyool_file_ai_autolink.sql','utf8'),'file_enrichment_complete','$function$;'));
 const workspace=readFileSync('supabase/migrations/20261005203731_alkhoyool_marketing_workspace.sql','utf8');
 await db.exec(workspace.slice(workspace.indexOf('CREATE TABLE public.alkhoyool_marketing_execution'),workspace.indexOf('DO $policies$')));
 await db.exec('GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO authenticated;');
@@ -48,10 +60,28 @@ await test('local cancel cannot hide a remote scheduled post',async()=>{await db
 await test('confirmed cancellation releases the schedule for a new handoff',async()=>{job=await rpc('cancel_claim',{id:job.id});await rpc('finish',{id:job.id,lease_token:job.lease_token,status:'cancelled',provider_status:'DELETED'});assert.equal((await q('select status from mos_publications where id=$1',[publication]))[0].status,'cancelled');await q("update alkhoyool_marketing_execution set status='blocked' where id=$1",[execution]);const next=await rpc('enqueue',{publication_id:publication});assert.notEqual(next.id,job.id);job=await rpc('claim',{id:next.id});});
 await test('POSTED requires evidence; confirmed result becomes published',async()=>{await assert.rejects(rpc('finish',{id:job.id,lease_token:job.lease_token,status:'posted',provider_status:'SCHEDULED',provider_id:id(31)}),/PUBLICATION_EVIDENCE/);await rpc('finish',{id:job.id,lease_token:job.lease_token,status:'posted',provider_status:'POSTED',provider_id:id(31),published_at:new Date().toISOString()});assert.equal((await q('select status from mos_publications where id=$1',[publication]))[0].status,'published');});
 await test('an unapproved snapshot is rejected',async()=>{await q('insert into mos_publications(id,content_id,platform,status,scheduled_at) values($1,$2,\'instagram\',\'scheduled\',now()+interval \'1 day\')',[id(40),content]);await q("insert into alkhoyool_marketing_execution(id,kind,subject_id,content_id,publication_id,destination,snapshot) values($1,'organic',$2,$2,$3,'instagram:forged','{}')",[id(41),content,id(40)]);await assert.rejects(rpc('enqueue',{publication_id:id(40)}),/FINAL_APPROVAL/);});
-await test('descriptive enrichment and project linking preserve approved media',async()=>{
-  await q("update files set ai_description='Synthetic analysis',title='AI suggested title',tags=ARRAY['synthetic'],record_id=$2 where id=$1",[file,id(70)]);
-  const saved=(await q('select ai_description,storage_path,mime_type,size_bytes from files where id=$1',[file]))[0];
+await test('deployed file-AI completion enriches and links approved media',async()=>{
+  await q("insert into models(id,name,label_ar,label_en) values($1,'all_projects','Synthetic','Synthetic')",[id(70)]);
+  await q('insert into records(id,model_id) values($1,$2)',[id(71),id(70)]);
+  await q('insert into file_enrichment_settings(id,is_enabled,auto_link_enabled) values(true,true,true)');
+  await q("insert into file_vocabularies(dimension,value,label_ar,label_en) values('primary_category','raw_photo','Synthetic','Synthetic'),('asset_nature','real','Synthetic','Synthetic'),('usage_rights','owned','Synthetic','Synthetic')");
+  await q("insert into file_document_types(value,label_ar,label_en) values('interior','Synthetic','Synthetic')");
+  await q("update files set usage_rights='licensed',tags=ARRAY['human'] where id=$1",[file]);
+  await q("insert into file_metadata_provenance(file_id,field_path,state) values($1,'title','human_approved'),($1,'usage_rights','human_modified')",[file]);
+  await q("insert into file_enrichment_jobs(id,file_id,status,reason) values($1,$2,'running','upload')",[id(72),file]);
+  const result={model:'synthetic-test',description:'Synthetic analysis',title:'AI suggested title',primary_category:'raw_photo',asset_nature:'real',usage_rights:'owned',tags:['synthetic'],subjects:['interior'],link_suggestions:[{model_id:id(70),record_id:id(71),model_name:'all_projects'}]};
+  assert.equal((await q('select file_enrichment_complete($1,$2) as done',[id(72),result]))[0].done,true);
+  assert.equal((await q('select file_enrichment_complete($1,$2) as done',[id(72),result]))[0].done,false);
+  const saved=(await q('select * from files where id=$1',[file]))[0];
   assert.equal(saved.ai_description,'Synthetic analysis');
+  assert.equal(saved.primary_category,'raw_photo');
+  assert.equal(saved.asset_nature,'real');
+  assert.equal(saved.title,'Synthetic');
+  assert.equal(saved.usage_rights,'licensed');
+  assert.deepEqual([...saved.tags].sort(),['human','synthetic']);
+  assert.equal((await q('select record_id from document_links where file_id=$1',[file]))[0].record_id,id(71));
+  assert.equal((await q('select subject from file_subjects where file_id=$1',[file]))[0].subject,'interior');
+  assert.equal((await q('select status from file_enrichment_jobs where id=$1',[id(72)]))[0].status,'completed');
   assert.equal(saved.storage_path,'approved.jpg');
   assert.equal(saved.mime_type,'image/jpeg');
   assert.equal(Number(saved.size_bytes),100);

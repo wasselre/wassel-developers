@@ -71,7 +71,15 @@ if(mode==='--provision') {
   git('check-ignore','--quiet',privatePath);
   writeFileSync(privatePath,settings.map(e=>`${e.key}=${JSON.stringify(e.value)}`).join('\n')+'\n',{mode:0o600});
   const result=api(`/v10/projects/${project.id}/env?teamId=${team}&upsert=true`,settings);
-  assert.ok(!result.error && !(result.errors?.length),'Vercel rejected a server setting');
+  assert.ok(!result.error && !(result.errors?.length) && !(result.failed?.length),'Vercel rejected a server setting');
+  const updated=api(`/v10/projects/${project.id}/env?teamId=${team}`).envs
+    .filter(e=>e.target?.includes('production')&&!e.gitBranch&&!e.customEnvironmentIds?.length);
+  for(const name of ['ALKHOYOOL_INSTAGRAM_ENABLED','SUPABASE_SERVICE_ROLE_KEY','CRON_SECRET']) {
+    assert.equal(updated.filter(e=>e.key===name).length,1,`Production setting ${name} not verified`);
+  }
+  const flag=updated.find(e=>e.key==='ALKHOYOOL_INSTAGRAM_ENABLED');
+  assert.match(flag.id,/^[A-Za-z0-9_-]+$/);
+  assert.equal(api(`/v1/projects/${project.id}/env/${flag.id}?teamId=${team}`).value,'false','Production posting flag must be false');
   console.log('Staged independent production-only server settings with Instagram flag false. No scheduled cron or provider call.');
 } else {
   const history=await query("SELECT version,name FROM supabase_migrations.schema_migrations ORDER BY version",true);

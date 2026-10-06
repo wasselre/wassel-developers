@@ -37,7 +37,7 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
     <div className="rounded-2xl p-5 md:p-7 border border-sand" style={{background:'#f2ecfa'}}>
       <div className="flex items-center gap-3"><MessageCircle className="text-purple-800" size={28}/><h2 className="text-xl font-bold">{ar ? 'اتصال واتساب للشركة' : 'Company WhatsApp connection'}</h2></div>
       <p className="text-sm mt-2">{ar ? 'تطبيق الشركة مسجل على الهاتف السحابي. اربط النظام من قسم الأجهزة المرتبطة في تطبيق واتساب للأعمال.' : 'The business app is registered on the cloud phone. Pair the CRM through Linked devices in WhatsApp Business.'}</p>
-      <div className="flex gap-2 flex-wrap mt-4 text-xs"><span className="rounded-full bg-white px-3 py-1">{ar ? 'الرقم لم يُربط بعد' : 'No phone paired'}</span><span className="rounded-full bg-white px-3 py-1">{ar ? 'الإرسال والاستقبال غير مفعّلين' : 'Sending and receiving inactive'}</span></div>
+      <div className="flex gap-2 flex-wrap mt-4 text-xs"><span className="rounded-full bg-white px-3 py-1">{ar ? 'حالة الاتصال الفعلية أدناه' : 'Live connection status below'}</span><span className="rounded-full bg-white px-3 py-1">{ar ? 'الإرسال والاستقبال غير مفعّلين' : 'Sending and receiving inactive'}</span></div>
     </div>
     <WhatsAppReadiness isAr={ar} />
     {error && <p role="alert" className="rounded-xl p-3 bg-red-50 text-red-800 text-sm">{error}</p>}

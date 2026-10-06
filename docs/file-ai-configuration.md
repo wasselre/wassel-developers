@@ -1,12 +1,38 @@
 # Alkhoyool file AI: source trace and configuration
 
-Prepared 2026-10-06. This is a reviewed reference profile and implementation recipe, not an activated integration. `config/file-ai.json` and `config/file-ai.env.example` are not consumed by the runtime. No provider credentials were accessed, issued or copied; no migrations, deployments or provider requests were made.
+Prepared 2026-10-06. This is a reviewed reference profile and implementation recipe, not an activated integration. The application/worker runtime does not yet consume this profile. After the initial read-only trace, the owner explicitly authorized reuse of the same provider secrets and APIs. The production Anthropic and fal keys were configured locally and verified with synthetic requests; database/storage credentials remain independent. No live migrations, remote environment changes, production deployment or worker activation occurred.
 
 ## Evidence boundary
 
 Inspected Wassel Git source at `165f74499656685df81ebf6118fbb958380ac860`, using local Git objects rather than its older working checkout. The file-enrichment blob is `ac33cde90fac39c823d3333fe8f7c16fdc5ed5fb`: identical in that source revision, Alkhoyool's audited import `09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f`, and the Alkhoyool worktree based on main `c243a457a7169cf6fd5d2b3ea34d0d6d93d67360`.
 
-This establishes source parity for the analyzer. It does not establish Wassel's current production model overrides, settings, secrets, or results; those were not accessed. Alkhoyool's own configuration and function definitions were inspected read-only on project `bcarvwvdwybriatohjoz` at approximately 09:20 Riyadh on 2026-10-06. No business records or uploaded objects were queried.
+This establishes source parity for the analyzer. It does not establish Wassel's current database-based production model overrides or analysis results; those were not accessed. Only the two authorized provider keys were retrieved from the source Vercel project. No source database/storage credentials, business records or uploaded objects were accessed. Alkhoyool's own configuration and function definitions were inspected read-only on project `bcarvwvdwybriatohjoz` at approximately 09:20 Riyadh on 2026-10-06.
+
+## Authorized shared-provider setup and verification
+
+The owner's instruction, “Use the same secrets and codes, and use the same APIs exactly the same,” authorizes sharing `ANTHROPIC_API_KEY` and `FAL_KEY`. It overrides the repository's independent-provider-key requirement for these two keys only. Source database/storage credentials and business data remain outside the scope.
+
+`scripts/file-ai/provision-local.mjs` selects only the default production values for those two provider names from Vercel. It obtains data-resource keys from the bound Alkhoyool project through the authenticated Supabase CLI, validates the project/role claims, and writes `.env.file-ai.local` after verifying that Git ignores it. It also prepares public-only Alkhoyool browser settings in `.env.local` when that file does not exist. No full source environment file is pulled or copied, and no secret values are printed or committed.
+
+`scripts/file-ai/verify-provider-access.mjs` runs the actual inherited analyzer and transcription helper. Verification on 2026-10-06 at approximately 09:32 Riyadh confirmed:
+
+- Analyzer blob still matches the inspected Wassel source exactly.
+- A synthetic image produced real Haiku metadata: Arabic description, title, primary category, subject and all four classification axes.
+- The original `fal-ai/wizper` helper completed a request with explicit `language: null` using a short synthetic silent WAV. This verifies API authentication, submission/polling and private-file transport, not Saudi speech accuracy.
+- The temporary object was private, accessible through a signed URL, then deleted with absence verified.
+- Configuration/record reads used synthetic stubs; AI-usage writes were suppressed. No application or metering rows were written.
+
+Non-secret evidence is recorded in `config/file-ai-verification.json`. These checks establish that the reused keys and inherited processing APIs work; they do not activate automatic upload review.
+
+Full repository verification also passed: production build, 34 application tests, eight session checks, worker typecheck, isolation/service-client audits and both dependency audits with zero findings. Private credential values were absent from staged files and the browser build. Secret files remain Git-ignored in this local worktree.
+
+Repeat verification from this worktree, after provisioning:
+
+```powershell
+node --env-file=.env.file-ai.local --import ./worker/node_modules/tsx/dist/loader.mjs scripts/file-ai/verify-provider-access.mjs
+```
+
+This repeats a paid provider check and creates/removes one private synthetic audio object. It does not start a worker or modify application configuration in the database.
 
 ## How Wassel's source implements it
 
@@ -53,11 +79,11 @@ These are configuration/schema observations, not a production end-to-end analysi
 
 The reference keeps auto-linking, automatic backfill and image-v2 activation off. Newly proposed secondary subjects are also off until their persistence/review path is implemented. Usage rights remain a human-reviewed suggestion: visual appearance alone must not grant publishing eligibility.
 
-`config/file-ai.env.example` lists independent Alkhoyool server settings. Images/PDFs need Anthropic; speech analysis also needs fal. The source all-purpose worker requires an unrelated Wassel presentation skill ID and launches other queues. File analysis does not use that skill. Build a dedicated file-only entrypoint with its own environment validation; do not remove the inherited safety throw to launch every queue.
+`config/file-ai.env.example` lists Alkhoyool server settings with the explicitly authorized shared Anthropic/fal keys. Images/PDFs need Anthropic; speech analysis also needs fal. The source all-purpose worker requires an unrelated Wassel presentation skill ID and launches other queues. File analysis does not use that skill. Build a dedicated file-only entrypoint with its own environment validation; do not remove the inherited safety throw to launch every queue.
 
 ## Corrections required before activation
 
-1. Wire this profile into a file-only worker and validate the project binding before creating privileged clients. Permit only the selected AI providers and Alkhoyool storage. Use independent worker hosting and credentials; keep other queues and capabilities disabled.
+1. Wire this profile into a file-only worker and validate the project binding before creating privileged clients. Permit only the selected AI providers and Alkhoyool storage. Use independent worker hosting and Alkhoyool database credentials with the owner-authorized shared provider keys; keep other queues and capabilities disabled.
 2. Replace both Wassel-branded prompts and the tool description with Alkhoyool's name. Wire the baseline model and limits to this profile. Reconcile exact byte limits with worker memory: the inherited 400 MiB check does not guarantee a small container can process that file.
 3. Reconcile live migration history under the Alkhoyool release lock. Seed the settings row disabled, fresh vocabularies and subjects; do not reapply foundation or other sessions' migrations. Resolve shared `database/public/files` and storage claims with the marketing session before any database edits.
 4. Add a claim-time enable check. Turning enqueue off currently leaves queued jobs drainable. Define whether in-flight results can complete after disabling; verify that behavior explicitly.

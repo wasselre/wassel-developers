@@ -1,0 +1,53 @@
+{
+  "verifiedAt": "2026-10-06T06:33:36Z",
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "credentialPolicy": "owner-authorized-provider-reuse",
+  "providerKeysConfiguredLocally": ["ANTHROPIC_API_KEY", "FAL_KEY"],
+  "sourceAnalyzerBlob": "ac33cde90fac39c823d3333fe8f7c16fdc5ed5fb",
+  "analyzerUnchanged": true,
+  "vision": {
+    "model": "claude-haiku-4-5-20251001",
+    "input": "synthetic image",
+    "actualInheritedAnalyzer": true,
+    "descriptionReturned": true,
+    "primaryCategoryReturned": true,
+    "assetNatureReturned": true,
+    "allFourAxesReturned": true
+  },
+  "transcription": {
+    "model": "fal-ai/wizper",
+    "input": "two seconds of synthetic silence",
+    "actualInheritedHelper": true,
+    "languageRequest": null,
+    "privateSignedUrlFetch": true,
+    "submissionAndCompletion": true,
+    "speechAccuracyTested": false
+  },
+  "cleanup": {
+    "syntheticAudioDeleted": true,
+    "absenceVerified": true,
+    "applicationRowsWritten": false,
+    "meteringRowsWritten": false
+  },
+  "workerActivated": false,
+  "liveMigrationsApplied": false,
+  "remoteEnvironmentModified": false,
+  "productionDeployed": false,
+  "repositoryChecks": {
+    "build": "passed",
+    "applicationTestsPassed": 34,
+    "sessionTestsPassed": 8,
+    "workerTypecheck": "passed",
+    "isolationAndServiceClientAudits": "passed",
+    "dependencyAuditFindings": 0,
+    "noPrivateCredentialsInStagedFiles": true,
+    "noPrivateCredentialsInBrowserBuild": true
+  },
+  "limitations": [
+    "The automatic-upload pipeline remains disabled",
+    "Model role overrides stored in the source database were not inspected",
+    "Image analysis used synthetic configuration menus rather than Alkhoyool production menus",
+    "The private signed-audio path was verified but is not yet wired into the production worker"
+  ]
+}

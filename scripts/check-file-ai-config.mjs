@@ -12,11 +12,14 @@ export function validateProfile(profile, isolation, enrichmentSource, mediaSourc
   assert.equal(isolation.application, 'alkhoyool-os');
   assert.equal(profile.application, isolation.application);
   assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
+  assert.equal(profile.credentials.policy, 'owner-authorized-provider-reuse');
+  assert.deepEqual(profile.credentials.sharedProviderKeys, ['ANTHROPIC_API_KEY', 'FAL_KEY']);
+  assert.equal(profile.credentials.databaseAndStorage, 'independent-alkhoyool');
   assert.equal(profile.activation.enabled, false, 'Reference profile must stay inactive');
   assert.equal(profile.activation.workerDeployed, false);
   assert.equal(profile.activation.automaticBackfill, false);
   assert.equal(profile.activation.scope, 'file-enrichment-only');
-  assert.equal(profile.sourceEvidence.liveWasselSettingsInspected, false);
+  assert.equal(profile.sourceEvidence.liveWasselModelOverridesInspected, false);
   assert.equal(profile.analysis.companyName, 'الخيول العربية للتطوير العمراني');
   assert.ok(enrichmentSource.includes(`const ENRICH_MODEL = '${profile.analysis.model}'`));
   assert.ok(enrichmentSource.includes(`max_tokens: ${profile.analysis.maxOutputTokens}`));
@@ -51,5 +54,5 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     read('worker/src/marketing/content/ffmpegMedia.ts'),
   );
   console.log('PASS: inactive file-AI profile matches Alkhoyool binding and inspected source defaults.');
-  console.log('Runtime activation, provider access, live migration and deployment remain unverified.');
+  console.log('This static check does not verify provider access, worker activation, migrations or deployment.');
 }

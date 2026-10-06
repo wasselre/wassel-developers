@@ -3,6 +3,12 @@
   "purpose": "Inactive reference profile; no runtime consumes this file yet",
   "application": "alkhoyool-os",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "credentials": {
+    "policy": "owner-authorized-provider-reuse",
+    "sharedProviderKeys": ["ANTHROPIC_API_KEY", "FAL_KEY"],
+    "databaseAndStorage": "independent-alkhoyool",
+    "localEnvironmentFile": ".env.file-ai.local"
+  },
   "activation": {
     "enabled": false,
     "workerDeployed": false,
@@ -15,7 +21,7 @@
     "auditedImportCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
     "enrichmentBlob": "ac33cde90fac39c823d3333fe8f7c16fdc5ed5fb",
     "path": "worker/src/runEnrichmentJob.ts",
-    "liveWasselSettingsInspected": false
+    "liveWasselModelOverridesInspected": false
   },
   "analysis": {
     "provider": "anthropic",
@@ -82,7 +88,7 @@
     "vocabularyNote": "Fresh proposed values from source code menus; reconcile with Alkhoyool tables, labels and kind constraints before seeding. Retain existing generic classifications."
   },
   "prerequisites": [
-    "independent-provider-credentials",
+    "verified-owner-authorized-provider-credentials",
     "file-only-worker-entrypoint-and-network-capability",
     "alkhoyool-branded-prompts",
     "fresh-allowlists-and-settings-row",

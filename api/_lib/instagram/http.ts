@@ -35,7 +35,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       if (allowed.error || allowed.data!==true) return reply({error:'Marketing administrator required'},403);
       if (!['GET','POST'].includes(req.method)) return reply({error:'Method not allowed'},405);
     }
-    if (!runtimeReady()) return reply({ready:false,connected:false,handle:provider.INSTAGRAM.handle,error:'Instagram publishing has not been activated on this deployment.'},503);
+    if (!runtimeReady()) return reply({ready:false,connected:false,handle:provider.INSTAGRAM.handle,error:'Instagram publishing has not been activated on this deployment.'},!cron && req.method==='GET'?200:503);
     const db=makeServiceClient('api:alkhoyool-instagram');
     if (!db) throw new Error('Alkhoyool server database settings are missing.');
     if (cron) return reply({checked:await drain(db)});

@@ -34,7 +34,7 @@ const curl=(path,authorization,method='GET',payload)=>{
 const anonymous=curl('/api/instagram');assert.equal(anonymous.status,401);
 assert.equal(curl('/api/cron/instagram','wrong-secret').status,401);
 assert.equal(curl('/api/marketing-os').status,503);
-assert.equal(curl('/api/maqsam/status').status,503);
+assert.equal(curl('/api/maqsam/settings').status,503);
 const version=curl('/api/version');assert.equal(version.status,200);assert.equal(version.body.sha,args['--sha'].slice(0,12));
 const auth=await fetch(pub.VITE_SUPABASE_URL+'/auth/v1/token?grant_type=password',{method:'POST',
   headers:{apikey:pub.VITE_SUPABASE_ANON_KEY,'Content-Type':'application/json'},
@@ -43,7 +43,7 @@ assert.ok(auth.ok,'Independent administrator sign-in failed');
 const session=await auth.json();
 try {
   const status=curl('/api/instagram',session.access_token);
-  assert.equal(status.status,503);assert.deepEqual({ready:status.body.ready,connected:status.body.connected},{ready:false,connected:false});
+  assert.equal(status.status,200);assert.deepEqual({ready:status.body.ready,connected:status.body.connected},{ready:false,connected:false});
   assert.equal(status.body.handle,'alkhoyool_ar');
   for(const action of ['schedule','cancel','recheck']) {
     const blocked=curl('/api/instagram',session.access_token,'POST',{action,platform:'instagram'});

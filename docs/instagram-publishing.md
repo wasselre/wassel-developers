@@ -24,6 +24,8 @@ Use the repository's release lock and explicit deploy authorization. The new mig
 
 Routing must allow only the reviewed Instagram routes from `config/instagram-capability.json`; middleware forwards them to handlers that authenticate callers before reporting inactive readiness. The Instagram additions to the API inventory are kept in their own capability manifest. `scripts/audit-isolation.mjs` validates the union of inventories and requires an empty cron list when `automaticPublishingEnabled` is false.
 
+An authenticated administrator readiness GET returns HTTP 200 with `ready:false` on the inactive release. Schedule/cancel/recheck and authenticated cron execution return 503 before creating a service client or contacting Bundle. Anonymous requests and wrong cron credentials return 401. The inactive card therefore renders as a normal setup state.
+
 Independent server settings required for activation:
 
 - Existing staged `BUNDLE_SOCIAL_API_KEY` and exact `BUNDLE_SOCIAL_TEAM_ID`.

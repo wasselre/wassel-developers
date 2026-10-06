@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react';
+import { Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
+import { loadWhatsAppDrafts, saveWhatsAppDraft } from '@/lib/whatsappSetup/client';
+import { emptySalesDraft, normalizeWhatsAppPhone, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
+import WahaConnectionCard from './WahaConnectionCard';
+
+export type SetupServices = { load: () => Promise<WhatsAppDraft[]>; save: (draft: WhatsAppDraft) => Promise<WhatsAppDraft> };
+const liveServices: SetupServices = { load: loadWhatsAppDrafts, save: saveWhatsAppDraft };
+export default function WhatsAppSetupPanel({ services = liveServices }: { services?: SetupServices }) {
+  const ar = useAppStore(s => s.language === 'ar');
+  const [drafts, setDrafts] = useState<WhatsAppDraft[]>([]);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { let alive = true; setNotice(null); setError(null); setReady(false); void services.load().then(rows => {
+    if (alive) { setDrafts(rows.length ? rows : [emptySalesDraft()]); setReady(true); }
+  }).catch(() => { if (alive) { setDrafts([emptySalesDraft()]); setError(ar ? 'تجهيز قاعدة بيانات واتساب لم يُثبّت بعد، أو أن حسابك لا يملك صلاحية الإدارة. لا يمكن حفظ الإعدادات حالياً.' : 'WhatsApp database setup is not installed yet, or this account cannot manage it. Settings cannot be saved yet.'); } });
+    return () => { alive = false; };
+  }, [services, ar]);
+  const change = (index: number, patch: Partial<WhatsAppDraft>) => { setNotice(null); setDrafts(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row)); };
+  const save = async (index: number) => {
+    const draft = drafts[index]; if (!draft) return; setNotice(null); setError(null);
+    if (!validOwnSession(draft.session_name)) { setError(ar ? 'استخدم اسم جلسة يبدأ بـ alkhoyool_ وحروف إنجليزية صغيرة أو أرقام.' : 'Use an alkhoyool_ session name with lowercase letters, digits or underscores.'); return; }
+    setSaving(draft.session_name);
+    try {
+      const normalized = { ...draft, expected_phone: normalizeWhatsAppPhone(draft.expected_phone ?? '') };
+      const saved = await services.save(normalized);
+      setDrafts(rows => rows.map((row, i) => i === index ? saved : row));
+      setNotice(ar ? 'حُفظت مسودة الخط. لم يتم ربط رقم أو تشغيل إرسال الرسائل.' : 'Line draft saved. No number was paired and messaging has not been activated.');
+    } catch (err) { setError(ar && err instanceof Error && err.message === 'Enter a valid phone number with its country code.' ? 'أدخل رقماً صحيحاً مع رمز الدولة، أو اتركه فارغاً لإضافته لاحقاً.' : err instanceof Error ? err.message : String(err)); }
+    finally { setSaving(null); }
+  };
+  return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
+    <div className="rounded-2xl p-5 md:p-7 border border-sand" style={{background:'#f2ecfa'}}>
+      <div className="flex items-center gap-3"><MessageCircle className="text-purple-800" size={28}/><h2 className="text-xl font-bold">{ar ? 'اتصال واتساب للشركة' : 'Company WhatsApp connection'}</h2></div>
+      <p className="text-sm mt-2">{ar ? 'جهّز خطوط المبيعات الآن، وأضف رقم الشركة لاحقاً. الربط يتم من هاتف الشركة بمسح رمز QR.' : 'Prepare sales lines now and add the company phone later. Pairing uses a QR code scanned from the company phone.'}</p>
+      <div className="flex gap-2 flex-wrap mt-4 text-xs"><span className="rounded-full bg-white px-3 py-1">{ar ? 'الرقم لم يُربط بعد' : 'No phone paired'}</span><span className="rounded-full bg-white px-3 py-1">{ar ? 'الإرسال والاستقبال غير مفعّلين' : 'Sending and receiving inactive'}</span></div>
+    </div>
+    {error && <p role="alert" className="rounded-xl p-3 bg-red-50 text-red-800 text-sm">{error}</p>}
+    {notice && <p role="status" className="rounded-xl p-3 bg-green-50 text-green-800 text-sm">{notice}</p>}
+    {drafts.map((draft, index) => <div key={index} className="card p-5 md:p-6 space-y-4">
+      <div className="flex items-center gap-2"><Phone size={19}/><h3 className="font-bold">{(ar ? draft.label_ar : draft.label_en) || (ar ? 'خط جديد' : 'New line')}</h3><span className="text-xs ms-auto">{ar ? 'مسودة إعداد' : 'Setup draft'}</span></div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <label className="text-sm">{ar ? 'اسم الجلسة' : 'Session name'}<input aria-label="Session name" dir="ltr" className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" value={draft.session_name} disabled={draft.version > 0 || draft.pairing_enabled} onChange={e => change(index,{session_name:e.target.value})}/></label>
+        <label className="text-sm">{ar ? 'رقم الشركة — يمكن إضافته لاحقاً' : 'Company phone — can be added later'}<input aria-label="Company phone" dir="ltr" className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" type="tel" placeholder={ar ? 'غير محدد بعد' : 'Not provided yet'} value={draft.expected_phone ?? ''} disabled={draft.pairing_enabled} onChange={e => change(index,{expected_phone:e.target.value || null})}/></label>
+        <label className="text-sm">{ar ? 'الاسم بالعربية' : 'Arabic label'}<input aria-label="Arabic label" maxLength={120} className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" value={draft.label_ar} onChange={e => change(index,{label_ar:e.target.value})}/></label>
+        <label className="text-sm">{ar ? 'الاسم بالإنجليزية' : 'English label'}<input aria-label="English label" maxLength={120} className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" value={draft.label_en} onChange={e => change(index,{label_en:e.target.value})}/></label>
+        <label className="text-sm">{ar ? 'استخدام الخط' : 'Line purpose'}<select aria-label="Line purpose" className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" value={draft.purpose} onChange={e => change(index,{purpose:e.target.value as WhatsAppDraft['purpose']})}><option value="sales">{ar ? 'المبيعات والعملاء' : 'Sales and customers'}</option><option value="operations">{ar ? 'التواصل التشغيلي الداخلي' : 'Internal operations'}</option></select></label>
+      </div>
+      <div className="flex gap-3 flex-wrap items-center"><button className="rounded-xl px-4 py-3 bg-copper text-white hover:bg-copper-500 disabled:opacity-50 flex gap-2 items-center" disabled={!ready || !!saving || draft.pairing_enabled} onClick={() => void save(index)}><Save size={16}/>{ar ? 'حفظ مسودة الخط' : 'Save line draft'}</button><button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled>{ar ? 'ربط الهاتف — بعد تجهيز الاتصال' : 'Pair phone — after connection setup'}</button></div>
+      <p className="text-xs text-charcoal/60">{ar ? 'الرقم المسجل هنا يجب أن يطابق الرقم المرتبط فعلياً قبل السماح باستخدام الخط.' : 'The phone recorded here must match the linked phone before the line can be used.'}</p>
+      {whatsappStructure.pairingEnabled && draft.pairing_enabled && draft.expected_phone && <WahaConnectionCard session={draft.session_name} phone={draft.expected_phone} label={ar ? draft.label_ar : draft.label_en} allowCreate />}
+    </div>)}
+    <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),session_name: rows.some(d => d.session_name === 'alkhoyool_operations') ? `alkhoyool_operations_${rows.length+1}` : 'alkhoyool_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>
+    <div className="card p-5"><h3 className="font-bold flex gap-2 items-center"><ShieldCheck size={18}/>{ar ? 'الخطوة التالية' : 'Next step'}</h3><ol className="list-decimal list-inside text-sm space-y-2 mt-3"><li>{ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.'}</li><li>{ar ? 'تسجيل رقم الشركة والتحقق من تطابقه عند الربط.' : 'Record the company number and verify it during pairing.'}</li><li>{ar ? 'اختبار رسالة واردة وصادرة ثم تفعيل استخدام الخط.' : 'Test one incoming and outgoing message, then activate the line.'}</li></ol><p className="text-xs mt-3 text-charcoal/60">{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. المساعد الآلي مرحلة لاحقة.' : 'Messages join client history and create reply work through the Sales process. An automated WhatsApp assistant is a later phase.'}</p></div>
+    {whatsappStructure.pairingEnabled && <p className="text-sm">{ar ? 'اعرض الأرقام المتصلة للتحقق من الحالة الفعلية.' : 'View connected numbers to check their actual state.'}</p>}
+  </section>;
+}

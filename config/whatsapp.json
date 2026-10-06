@@ -1,0 +1,17 @@
+{
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "provider": "waha",
+  "engine": "GOWS",
+  "sessionPrefix": "alkhoyool_",
+  "salesSession": "alkhoyool_sales",
+  "gatewayOrigin": null,
+  "proxyOrigin": null,
+  "pairingEnabled": false,
+  "inboundEnabled": false,
+  "sendingEnabled": false,
+  "scheduledSendingEnabled": false,
+  "aiRepliesEnabled": false,
+  "portalRelayEnabled": false,
+  "mediaWorkerEnabled": false
+}

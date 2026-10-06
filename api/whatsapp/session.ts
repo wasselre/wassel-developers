@@ -1,5 +1,5 @@
 import { isolatedHandler } from '../_lib/isolation.js';
-import { requireAppUrl } from '../../src/lib/isolation/policy.js';
+import { assertPairingEnabled, approvedWebhookUrl, requireRegisteredSession, verifyPairedIdentity, WhatsAppSetupError } from '../_lib/whatsappConnection.js';
 /**
  * /api/whatsapp/session — admin-only WAHA session lifecycle + pairing.
  *
@@ -10,7 +10,7 @@ import { requireAppUrl } from '../../src/lib/isolation/policy.js';
  *   GET   ?session=<name>&mode=status  → { status, me, activityTs }
  *   GET   ?session=<name>&mode=qr      → image/png QR bytes for pairing
  *
- * Admin-gated via wassell_is_admin (same posture as geo-elements-admin). The
+ * Admin-gated through the active Alkhoyool user and administrator profile. The
  * WAHA host + API key stay server-side.
  */
 
@@ -23,8 +23,7 @@ export const config = {
 };
 
 function webhookUrl(): string {
-  const base = (requireAppUrl(process.env.APP_URL)).replace(/\/+$/, '');
-  return `${base}/api/webhook/waha`;
+  return approvedWebhookUrl(process.env.APP_URL);
 }
 
 async function handler(req: Request): Promise<Response> {
@@ -32,19 +31,23 @@ async function handler(req: Request): Promise<Response> {
     // Admin gate.
     const svc = makeServiceClient('api:whatsapp-session');
     if (!svc) return jsonError(500, 'service client unavailable');
-    const { data: isAdmin, error: adminErr } = await svc.rpc('wassell_is_admin', { auth_user_id: user.userId });
+    const { data: actor, error: adminErr } = await svc.from('users').select('is_active,profiles(is_admin)').eq('auth_uid',user.userId).maybeSingle();
     if (adminErr) return jsonError(500, `admin check failed: ${adminErr.message}`);
-    if (isAdmin !== true) return jsonError(403, 'WAHA session management is admin-only');
+    const profile = actor?.profiles as unknown as { is_admin?: boolean } | null;
+    if (!actor?.is_active || profile?.is_admin !== true) return jsonError(403, 'WAHA session management is admin-only');
 
     const hmac = process.env.WAHA_WEBHOOK_SECRET;
     if (!hmac) return jsonError(500, 'WAHA_WEBHOOK_SECRET not configured');
 
     try {
+      assertPairingEnabled();
       if (req.method === 'GET') {
         const url = new URL(req.url);
         const session = url.searchParams.get('session') ?? '';
         const mode = url.searchParams.get('mode') ?? 'status';
         if (!session) return jsonError(400, 'session is required');
+        const registered = await requireRegisteredSession(session, true);
+        if (!['qr','status'].includes(mode)) return jsonError(400, 'mode must be qr or status');
         if (mode === 'qr') {
           const upstream = await getQrImage(session);
           return new Response(upstream.body, {
@@ -56,6 +59,7 @@ async function handler(req: Request): Promise<Response> {
           });
         }
         const st = await getSessionStatus(session);
+        verifyPairedIdentity(registered.expected_phone, st);
         return jsonOk(st);
       }
 
@@ -64,6 +68,7 @@ async function handler(req: Request): Promise<Response> {
         const session = body.session ?? '';
         const action = body.action ?? 'create';
         if (!session) return jsonError(400, 'session is required');
+        const registered = await requireRegisteredSession(session, true);
         if (action === 'create') {
           await createSession(session, webhookUrl(), hmac);
         } else if (action === 'start') {
@@ -74,11 +79,13 @@ async function handler(req: Request): Promise<Response> {
           return jsonError(400, `unknown action: ${action}`);
         }
         const st = await getSessionStatus(session);
+        verifyPairedIdentity(registered.expected_phone, st);
         return jsonOk(st);
       }
 
       return jsonError(405, `Method ${req.method} not allowed`);
     } catch (err) {
+      if (err instanceof WhatsAppSetupError) return Response.json({ error: err.message, code: err.code }, { status: err.status });
       if (err instanceof WahaError) return jsonError(err.status === 401 ? 502 : err.status, err.message);
       return jsonError(500, err instanceof Error ? err.message : String(err));
     }

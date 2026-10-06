@@ -20,6 +20,7 @@
  */
 
 import { makeServiceClient } from './serviceClient.js';
+import { assertSendingEnabled } from './whatsappConnection.js';
 import * as waha from './waha.js';
 import { HaberchatError } from './whatsappTypes.js';
 import { WahaError } from './waha.js';
@@ -269,6 +270,7 @@ async function sendDeviceId(deviceId: string | null | undefined): Promise<string
 }
 
 export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0]): ReturnType<typeof waha.sendMessage> {
+  assertSendingEnabled();
   const deviceId = await sendDeviceId(input.deviceId);
   const next = deviceId === input.deviceId ? input : { ...input, deviceId };
   return dispatch(() => waha.sendMessage(next as Parameters<typeof waha.sendMessage>[0]));
@@ -367,6 +369,7 @@ export async function maybeScheduleWaha(
   userId: string,
 ): Promise<{ wid: string; status: string; reference: string | null } | null> {
   if (!input.deliverAt) return null;
+  assertSendingEnabled(true);
   const svc = makeServiceClient('api:wa-gateway');
   if (!svc) throw new HaberchatError(500, 'Supabase service client unavailable');
   const phone = input.phone ?? '';

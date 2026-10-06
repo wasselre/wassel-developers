@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { QrCode, RefreshCw, Wifi, WifiOff, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
-import { getWahaSessionState, restartWahaSession, getWahaQrBlob, type WahaSessionState } from '@/lib/waha/client';
+import { getWahaSessionState, restartWahaSession, createWahaSession, getWahaQrBlob, WahaClientError, type WahaSessionState } from '@/lib/waha/client';
+import { whatsappStructure } from '@/lib/whatsappSetup/config';
 
 /**
  * Admin card: live WAHA session status + in-app re-pairing.
@@ -27,19 +28,21 @@ import { getWahaSessionState, restartWahaSession, getWahaQrBlob, type WahaSessio
  * settings row. `highlight` outlines the default number.
  */
 export default function WahaConnectionCard({
-  session, label, phone, highlight = false, children,
+  session, label, phone, highlight = false, children, allowCreate = false,
 }: {
   session: string;
   label?: string;
   phone?: string;
   highlight?: boolean;
   children?: ReactNode;
+  allowCreate?: boolean;
 }) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const addToast = useAppStore((s) => s.addToast);
 
   const [state, setState] = useState<WahaSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [missingSession, setMissingSession] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
@@ -57,6 +60,7 @@ export default function WahaConnectionCard({
       const st = await getWahaSessionState(session);
       setState(st);
       setError(null);
+      setMissingSession(false);
       // Announce transitions into/out of WORKING once (not on first load).
       if (wasWorkingRef.current !== null && wasWorkingRef.current !== (st.status === 'WORKING')) {
         addToast(
@@ -71,6 +75,7 @@ export default function WahaConnectionCard({
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
+      setMissingSession(err instanceof WahaClientError && err.status === 404);
       console.error('[WahaConnectionCard] status fetch failed:', err);
       return null;
     }
@@ -90,6 +95,7 @@ export default function WahaConnectionCard({
 
   // Status poll: fast while pairing, slow when idle.
   useEffect(() => {
+    if (!whatsappStructure.pairingEnabled) return;
     void refreshStatus();
     const id = setInterval(() => void refreshStatus(), pairing ? 5000 : 20000);
     return () => clearInterval(id);
@@ -137,7 +143,8 @@ export default function WahaConnectionCard({
   const startPairing = async () => {
     setBusy(true);
     try {
-      await restartWahaSession(session);
+      if (allowCreate && missingSession) await createWahaSession(session);
+      else await restartWahaSession(session);
       setPairing(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -173,6 +180,8 @@ export default function WahaConnectionCard({
   const status = state?.status ?? null;
   const working = status === 'WORKING';
   const scanning = pairing && status === 'SCAN_QR_CODE' && !!qrUrl;
+
+  if (!whatsappStructure.pairingEnabled) return <div className="card p-5"><h3 className="font-bold">{label || session}</h3><p className="text-sm mt-2">{isAr ? 'الربط غير مفعّل بعد. لا يجري الاتصال بخادم واتساب.' : 'Pairing is not enabled yet. No WhatsApp gateway is being contacted.'}</p>{children}</div>;
 
   return (
     <div className={`card p-5 mb-4 ${highlight ? 'border-copper' : ''}`}>
@@ -213,7 +222,7 @@ export default function WahaConnectionCard({
               {isAr ? 'إيقاف الإقران' : 'Stop pairing'}
             </Button>
           ) : (
-            <Button onClick={startPairing} disabled={busy || !status} className="text-xs!">
+            <Button onClick={startPairing} disabled={busy || (!status && !(allowCreate && missingSession))} className="text-xs!">
               <QrCode size={14} />
               {isAr ? 'إعادة الإقران (QR)' : 'Re-pair (QR)'}
             </Button>

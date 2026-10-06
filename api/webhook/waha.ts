@@ -1,5 +1,8 @@
 import { isolatedHandler } from '../_lib/isolation.js';
 import { requireAppUrl } from '../../src/lib/isolation/policy.js';
+import { assertInboundEnabled, requireRegisteredSession, WhatsAppSetupError } from '../_lib/whatsappConnection.js';
+import { verifyWahaSignature } from '../_lib/whatsappWebhookAuth.js';
+import whatsappConfig from '../../config/whatsapp.json';
 /**
  * POST /api/webhook/waha
  *
@@ -62,9 +65,11 @@ async function handler(req: Request): Promise<Response> {
   if (!secret) return json({ error: 'WAHA_WEBHOOK_SECRET not configured' }, 500);
 
   // Read the RAW body once — HMAC is computed over these exact bytes.
-  const rawBody = await req.text();
+  if (Number(req.headers.get('content-length') ?? 0) > 2_000_000) return json({ error: 'Webhook body too large' }, 413);
+  const rawBytes = new Uint8Array(await req.arrayBuffer());
+  if (rawBytes.length > 2_000_000) return json({ error: 'Webhook body too large' }, 413);
   const sig = req.headers.get('x-webhook-hmac');
-  const ok = await verifyHmacSha512(rawBody, secret, sig);
+  const ok = await verifyWahaSignature(rawBytes, secret, sig);
   if (!ok) {
     console.warn('[webhook.waha] 401 bad HMAC — sigPresent:', sig !== null);
     return json({ error: 'bad signature' }, 401);
@@ -72,13 +77,21 @@ async function handler(req: Request): Promise<Response> {
 
   let event: WahaEvent;
   try {
-    event = JSON.parse(rawBody) as WahaEvent;
+    event = JSON.parse(new TextDecoder().decode(rawBytes)) as WahaEvent;
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return json({ error: 'Invalid event' }, 400);
   } catch {
     return json({ error: 'invalid JSON body' }, 400);
   }
 
   const type = String(event.event ?? '').toLowerCase();
   const session = String(event.session ?? '');
+  try {
+    assertInboundEnabled();
+    await requireRegisteredSession(session, true, true);
+  } catch (err) {
+    if (err instanceof WhatsAppSetupError) return json({ error: err.message, code: err.code }, err.status);
+    return json({ error: 'WhatsApp registry unavailable' }, 503);
+  }
 
   // In-instance dedupe on the WAHA event id (retries + any accidental double
   // registration). chat_messages upsert is also idempotent, but this keeps the
@@ -90,7 +103,8 @@ async function handler(req: Request): Promise<Response> {
   // `message.any` that does the actual write — inbound messages never landed
   // while outbound (which only fires `message.any`) worked. Caught live
   // 2026-07-19.
-  if (event.id && seenEvent(`${type}:${event.id}`)) {
+  const eventKey = event.id ? `${session}:${type}:${event.id}` : null;
+  if (eventKey && seen.has(eventKey)) {
     return json({ ok: true, dedup: true });
   }
 
@@ -124,7 +138,7 @@ async function handler(req: Request): Promise<Response> {
   } catch (err) {
     console.error('[webhook.waha] handler error:', err);
     handlerError = err instanceof Error ? err.message : String(err);
-    void writeDlq(type, session, event, err).catch((e) => console.error('[webhook.waha] DLQ failed:', e));
+    await writeDlq(type, session, event, err).catch((e) => console.error('[webhook.waha] DLQ failed:', e));
   }
 
   void logWebhookReceipt({
@@ -135,6 +149,8 @@ async function handler(req: Request): Promise<Response> {
     error: handlerError,
   });
 
+  if (handlerError) return json({ error: 'WhatsApp event was not fully processed; retry delivery.', code: 'INGEST_RETRY' }, 503);
+  if (eventKey) seenEvent(eventKey); // Mark only successful work; failed events remain retryable.
   return json({ ok: true });
 }
 
@@ -292,7 +308,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // transcription worker so the transcript can drive a real answer instead of an
   // immediate "we got your media" hand-off — set true only once the media job is
   // safely enqueued, so an enqueue failure falls back to the immediate reply.
-  const botEligible = flow === 'in' && isNew && !!counterpartyPhone && inFunnel;
+  const botEligible = whatsappConfig.aiRepliesEnabled && flow === 'in' && isNew && !!counterpartyPhone && inFunnel;
   let deferBotToTranscription = false;
 
   // Proactively mirror WAHA-hosted media the instant it arrives, while the
@@ -309,7 +325,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     // Fly worker, which retries the WAHA fetch over a LONGER window than this hot
     // path allows (voice notes transcode async and miss the 10s budget) and
     // transcribes audio via fal wizper. INBOUND only; fire-safe (never blocks ingest).
-    if (flow === 'in') {
+    if (flow === 'in' && whatsappConfig.mediaWorkerEnabled) {
       try {
         const svc = getServiceSupabase();
         // For a voice note the worker drives the bot after transcribing, so carry
@@ -363,7 +379,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     chatWid,
     deviceId: session,
     messageId: row.id,
-    attribution: resolvedAd ? { ad_id: adMeta?.ad_id, campaign_id: resolvedAd.campaign_id, project_id: resolvedAd.project_id, name: p._data?.Info?.PushName } : undefined,
+    attribution: adMeta ? { ad_id: adMeta.ad_id, ad_id_missing: adMeta.ad_id_missing, campaign_id: resolvedAd?.campaign_id, project_id: resolvedAd?.project_id, name: p._data?.Info?.PushName } : undefined,
     // The composer's identity gate needs the phone on the record. We already
     // resolved it above (may be null for a LID-only chat with no map entry yet).
     phone: groupWid ? null : counterpartyPhone,
@@ -372,6 +388,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     lastFlow: flow,
     // Only a genuinely new inbound message bumps unread (retry-safe).
     incrementUnread: flow === 'in' && isNew,
+    processInbound: flow === 'in', // Sales event ledger deduplicates retries even when the message already persisted.
     // No reopen push-back for WAHA — chat status is fully CRM-owned.
     // Operations- and outreach-line threads skip client-linking + the
     // sales-funnel reconcile.
@@ -405,7 +422,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // restart and a NEW code is texted). Only inbound, new, ops-line messages
   // from a known phone; a phone that relays no portal is a no-op in SQL.
   // Fire-safe: the message is already stored above.
-  if (flow === 'in' && isNew && counterpartyPhone && isOps && !groupWid) {
+  if (whatsappConfig.portalRelayEnabled && flow === 'in' && isNew && counterpartyPhone && isOps && !groupWid) {
     try {
       const svc = getServiceSupabase();
       const { data, error } = await svc.rpc('portal_otp_relay_inbound', {
@@ -446,7 +463,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // Requires a phone: the agent qualifies the lead against the client record,
   // which is matched by number. A LID-only chat has nothing to match on, so
   // storing the message (above) is the whole job here.
-  if (flow === 'in' && isNew && counterpartyPhone && inFunnel && !deferBotToTranscription) {
+  if (whatsappConfig.aiRepliesEnabled && flow === 'in' && isNew && counterpartyPhone && inFunnel && !deferBotToTranscription) {
     // Route to the BASIC responder (fast, deterministic + one Kimi fallback — no
     // Claude session). It internally delegates to the heavy Claude-session queue
     // (whatsapp_ai_enqueue) only when responder_mode='agent'. The isNew guard
@@ -753,26 +770,6 @@ async function isOfficeOutreachSession(session: string): Promise<boolean> {
   return outreachLine.device !== null && outreachLine.device === session;
 }
 
-async function verifyHmacSha512(body: string, secret: string, headerHex: string | null): Promise<boolean> {
-  if (!headerHex) return false;
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-512' },
-    false,
-    ['sign'],
-  );
-  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body));
-  const computed = Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, '0')).join('');
-  // Constant-time-ish compare.
-  const a = computed.toLowerCase();
-  const b = headerHex.trim().toLowerCase();
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 async function writeDlq(eventType: string, session: string, payload: unknown, err: unknown): Promise<void> {
   const supa = getServiceSupabase();
   const { error } = await supa.from('haberchat_webhook_dlq').insert({
@@ -790,3 +787,4 @@ function json(body: unknown, status = 200): Response {
 }
 
 export default isolatedHandler(handler);
+export { handler as handleWahaWebhook }; // Core handler for local transport fixtures; the deployed default retains isolation.

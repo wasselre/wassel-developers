@@ -1,0 +1,38 @@
+name: alkhoyool-whatsapp
+services:
+  gateway:
+    profiles: [manual-whatsapp]
+    # Set an explicitly reviewed version/digest; no latest fallback and no source host/account binding.
+    image: ${ALK_WAHA_IMAGE:?Set a reviewed pinned WAHA image}
+    restart: unless-stopped
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${ALK_WAHA_API_KEY:?Issue an independent gateway key}
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+      WHATSAPP_RESTART_ALL_SESSIONS: 'false'
+      WAHA_BASE_URL: https://${ALK_WHATSAPP_HOST:?Set the independent gateway hostname}
+    volumes:
+      - gateway-sessions:/app/.sessions
+      - gateway-media:/app/.media
+    expose: ['3000']
+    networks: [gateway]
+  https:
+    profiles: [manual-whatsapp]
+    image: ${ALK_CADDY_IMAGE:?Set a reviewed pinned Caddy image}
+    restart: unless-stopped
+    environment:
+      ALK_WHATSAPP_HOST: ${ALK_WHATSAPP_HOST:?Set the independent gateway hostname}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - https-data:/data
+      - https-config:/config
+    networks: [gateway]
+networks:
+  gateway:
+volumes:
+  gateway-sessions:
+  gateway-media:
+  https-data:
+  https-config:

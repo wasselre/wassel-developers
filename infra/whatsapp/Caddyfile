@@ -1,0 +1,3 @@
+{$ALK_WHATSAPP_HOST} {
+  reverse_proxy gateway:3000
+}

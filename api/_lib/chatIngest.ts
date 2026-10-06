@@ -181,11 +181,12 @@ async function inferAdFromGreeting(body: string | null): Promise<Record<string, 
  */
 export async function upsertChatMessage(row: ChatMessageRow): Promise<{ isNew: boolean }> {
   const supa = getServiceSupabase();
-  const { data: existing } = await supa
+  const { data: existing, error: existingError } = await supa
     .from('chat_messages')
     .select('id, ack')
     .eq('id', row.id)
     .maybeSingle();
+  if (existingError) throw new Error(`WhatsApp message lookup: ${existingError.message}`);
 
   if (existing) {
     // An echo must not DESTROY what the send already recorded.
@@ -213,7 +214,7 @@ export async function upsertChatMessage(row: ChatMessageRow): Promise<{ isNew: b
     if (nextRank <= prevRank) delete patch.ack;
 
     const { error } = await supa.from('chat_messages').update(patch).eq('id', row.id);
-    if (error) console.error('[chatIngest] chat_messages merge failed:', error.message);
+    if (error) throw new Error(`WhatsApp message merge: ${error.message}`);
     return { isNew: false };
   }
 
@@ -234,7 +235,7 @@ export async function upsertChatMessage(row: ChatMessageRow): Promise<{ isNew: b
   }
 
   const { error } = await supa.from('chat_messages').upsert(row, { onConflict: 'id', ignoreDuplicates: false });
-  if (error) console.error('[chatIngest] chat_messages upsert failed:', error.message);
+  if (error) throw new Error(`WhatsApp message insert: ${error.message}`);
   return { isNew: true };
 }
 
@@ -287,6 +288,7 @@ export async function bumpConversationRecord(args: {
   lastFlow: 'in' | 'out';
   incrementUnread: boolean;
   reopenPushBack?: (deviceId: string, chatWid: string) => Promise<void>;
+  processInbound?: boolean; // Actual delivery, including retries after a partial write; not a passive history read.
   /** When true, this thread arrived on the OPERATIONS line (internal outreach to
    *  project officers), NOT the sales/customer line. We still record the
    *  conversation so it shows in its own inbox, but we do NOT resolve a
@@ -355,7 +357,7 @@ export async function bumpConversationRecord(args: {
     { id: recordId, model_id: modelId, data: nextData },
     { onConflict: 'id' },
   );
-  if (error) console.error('[chatIngest] record bump upsert failed:', error.message);
+  if (error) throw new Error(`WhatsApp conversation write: ${error.message}`);
 
   if (reopen && args.reopenPushBack) {
     try {
@@ -374,7 +376,7 @@ export async function bumpConversationRecord(args: {
   // get actionable reply work even when their previous deal was closed.
   let clientLink = typeof prevData.client_link === 'string' ? prevData.client_link : null;
   const phone = args.phone ?? phoneFromChatWid(args.chatWid);
-  if (args.lastFlow === 'in' && phone && args.incrementUnread) {
+  if (args.lastFlow === 'in' && phone && (args.processInbound || args.incrementUnread)) {
     const { data: captured, error: captureError } = await supa.rpc('alk_sales_intake', {
       p_event: `whatsapp:${args.messageId ?? `${args.chatWid}:${args.lastAt}`}`,
       p_source: args.attribution?.ad_id ? 'whatsapp_ad' : 'whatsapp',

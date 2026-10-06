@@ -39,11 +39,19 @@ export async function getWahaSessionState(session: string): Promise<WahaSessionS
 }
 
 export async function restartWahaSession(session: string): Promise<WahaSessionState> {
+  return manageWahaSession(session, 'restart');
+}
+
+export async function createWahaSession(session: string): Promise<WahaSessionState> {
+  return manageWahaSession(session, 'create');
+}
+
+async function manageWahaSession(session: string, action: 'create' | 'restart'): Promise<WahaSessionState> {
   const path = '/api/whatsapp/session';
   const res = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-    body: JSON.stringify({ session, action: 'restart' }),
+    body: JSON.stringify({ session, action }),
   });
   if (!res.ok) return readError(res, path);
   return (await res.json()) as WahaSessionState;

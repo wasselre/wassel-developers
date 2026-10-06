@@ -7,20 +7,21 @@
 import { MessageCircle, Phone, Bot } from 'lucide-react';
 import SettingsTabsShell from './components/SettingsTabsShell';
 import WhatsAppNumbersPage from './WhatsAppNumbersPage';
-import WhatsAppAiPage from './WhatsAppAiPage';
+import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
+import { whatsappStructure } from '@/lib/whatsappSetup/config';
 
 export default function WhatsAppSettingsPage() {
   return (
     <SettingsTabsShell
       titleAr="واتساب"
       titleEn="WhatsApp"
-      descAr="الأرقام المتصلة بالنظام، وإعدادات المساعد الذكي. من يرى أي محادثات يُضبط في «الفريق والصلاحيات»."
-      descEn="The connected numbers and the AI agent. Who sees which chats is set in Team & Access."
+      descAr="تجهيز خطوط الشركة وربطها لاحقاً. صلاحيات المحادثات تُضبط في «الفريق والصلاحيات»."
+      descEn="Prepare company lines and pair them later. Conversation access is set in Team & Access."
       icon={MessageCircle}
-      color="#25D366"
+      color="#5b3d83"
       tabs={[
-        { id: 'numbers', ar: 'الأرقام', en: 'Numbers', icon: Phone, render: () => <WhatsAppNumbersPage /> },
-        { id: 'ai', ar: 'المساعد الذكي', en: 'AI agent', icon: Bot, render: () => <WhatsAppAiPage /> },
+        { id: 'numbers', ar: 'الاتصال والأرقام', en: 'Connection & numbers', icon: Phone, render: () => <><WhatsAppSetupPanel />{whatsappStructure.pairingEnabled && <WhatsAppNumbersPage />}</> },
+        { id: 'ai', ar: 'المساعد الذكي — لاحقاً', en: 'AI agent — later', icon: Bot, render: () => <p className="card p-5">المساعد الآلي غير مفعّل. Automated WhatsApp replies are not enabled.</p> },
       ]}
     />
   );

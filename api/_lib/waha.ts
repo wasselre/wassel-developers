@@ -27,6 +27,7 @@
  */
 
 import { makeServiceClient } from './serviceClient.js';
+import { gatewayTransport, assertSendingEnabled } from './whatsappConnection.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
 
 const OUTBOUND_BUCKET = 'wassel-files';
@@ -64,16 +65,8 @@ export class WahaError extends Error {
  *
  * The proxy mounts WAHA under `/waha`, so paths stay identical.
  */
-function usingProxy(): boolean {
-  return Boolean(process.env.WAHA_PROXY_URL);
-}
-
 function wahaUrl(): string {
-  const proxy = process.env.WAHA_PROXY_URL;
-  if (proxy) return `${proxy.replace(/\/+$/, '')}/waha`;
-  const u = process.env.WAHA_URL;
-  if (!u) throw new WahaError(500, 'WAHA_URL is not set');
-  return u.replace(/\/+$/, '');
+  return gatewayTransport(process.env).url;
 }
 
 /**
@@ -81,27 +74,17 @@ function wahaUrl(): string {
  * the shared proxy secret instead (the worker attaches the real key), so the
  * gateway credential never has to exist in Vercel's environment.
  */
-function wahaKey(): string {
-  if (usingProxy()) {
-    const s = process.env.WHATSAPP_AI_SECRET;
-    if (!s) throw new WahaError(500, 'WHATSAPP_AI_SECRET is not set (required for the WAHA proxy)');
-    return s;
-  }
-  const k = process.env.WAHA_API_KEY;
-  if (!k) throw new WahaError(500, 'WAHA_API_KEY is not set');
-  return k;
-}
-
 /** Header name differs: the proxy authenticates callers, WAHA authenticates us. */
 function wahaAuthHeaders(): Record<string, string> {
-  return usingProxy()
-    ? { 'x-wassel-proxy-secret': wahaKey() }
-    : { 'X-Api-Key': wahaKey() };
+  return gatewayTransport(process.env).headers;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (path.startsWith('/api/send')) assertSendingEnabled();
   const res = await fetch(`${wahaUrl()}${path}`, {
     ...init,
+    redirect: 'error',
+    signal: init.signal ?? AbortSignal.timeout(20_000),
     headers: {
       ...wahaAuthHeaders(),
       'Content-Type': 'application/json',
@@ -440,7 +423,7 @@ export async function createSession(session: string, webhookUrl: string, hmacKey
   const config = {
     webhooks: [{
       url: webhookUrl,
-      events: ['message', 'message.any', 'message.ack', 'session.status'],
+      events: ['message.any', 'message.ack', 'message.reaction', 'message.revoked', 'message.edited', 'session.status'],
       hmac: { key: hmacKey },
       retries: { policy: 'exponential', delaySeconds: 2, attempts: 6 },
     }],
@@ -452,8 +435,8 @@ export async function createSession(session: string, webhookUrl: string, hmacKey
     if (e instanceof WahaError && (e.status === 422 || e.status === 409)) {
       await request(`/api/sessions/${encodeURIComponent(session)}`, {
         method: 'PUT', body: JSON.stringify({ config }),
-      }).catch(() => { /* PUT may be unsupported on older builds; start still works */ });
-      await startSession(session).catch(() => { /* already running */ });
+      }); // A webhook update failure must stop pairing; otherwise the CRM silently receives no events.
+      await startSession(session);
       return;
     }
     throw e;
@@ -994,6 +977,7 @@ async function resolveMediaFile(mediaFileId: string): Promise<{ url: string; mim
 // ─── File upload (temp-store the bytes for the two-step send) ─────────
 
 export async function uploadFile(formData: FormData): Promise<{ fileId: string; mime: string | null; size: number | null; filename: string | null }> {
+  assertSendingEnabled();
   const file = formData.get('file');
   // Duck-type the multipart entry: a Blob/File exposes arrayBuffer() + type;
   // (`File` isn't a value type in the API tsconfig lib set).

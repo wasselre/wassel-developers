@@ -91,7 +91,8 @@ if(mode==='--provision') {
   // Include existing file-AI and marketing regression fixtures in the same rollback.
   const fileAi=stripTransaction(readFileSync(resolve(root,'scripts/verify-file-ai.sql'),'utf8'));
   const marketing=stripTransaction(readFileSync(resolve(root,'scripts/verify-marketing-workspace.sql'),'utf8'));
-  await query(`BEGIN; SET LOCAL statement_timeout='45s'; ${mode==='--dry-run'?sql:''}\n${smoke}\n${fileAi}\n${marketing}\nROLLBACK; SELECT 'Instagram, file-AI and marketing rollback checks passed' AS verification;`);
+  const reset="RESET ROLE; SET CONSTRAINTS ALL DEFERRED; SELECT set_config('request.jwt.claim.sub','',true),set_config('request.jwt.sub','',true),set_config('request.jwt.claims','{}',true);";
+  await query(`BEGIN; SET LOCAL statement_timeout='45s'; ${mode==='--dry-run'?sql:''}\n${smoke}\n${reset}\n${fileAi}\n${reset}\n${marketing}\nROLLBACK; SELECT 'Instagram, file-AI and marketing rollback checks passed' AS verification;`);
   const state=await query("SELECT to_regclass('public.alkhoyool_instagram_jobs') IS NOT NULL AS installed, (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.files'::regclass AND tgname='files_enqueue_enrichment') AS upload_trigger, (SELECT is_enabled FROM public.file_enrichment_settings WHERE id) AS file_ai_enabled",true);
   assert.equal(state[0].installed,mode==='--verify');
   assert.equal(state[0].upload_trigger,'O');assert.equal(state[0].file_ai_enabled,true);

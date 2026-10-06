@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
-// Offline reference-profile validation. Does not contact providers or a database,
+// Offline capability-profile validation. Does not contact providers or a database,
 // inspect secret files, authorize deployment, or establish runtime readiness.
 export function validateProfile(profile, isolation, enrichmentSource, mediaSource) {
   assert.equal(profile.schemaVersion, 1);

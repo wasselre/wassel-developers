@@ -6,7 +6,7 @@ DO $sales_check$
 DECLARE
  profile uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
  au uuid:=gen_random_uuid(); bu uuid:=gen_random_uuid(); project uuid:=gen_random_uuid();
- client uuid; second_client uuid; task uuid; cm uuid; fm uuid; d jsonb; v integer;
+ client uuid; second_client uuid; task uuid; coverage uuid; cm uuid; fm uuid; d jsonb; v integer;
  event text:='sales-release-smoke:'||gen_random_uuid()::text;
  denied boolean;
 BEGIN
@@ -52,8 +52,13 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.alk_sales_allocations WHERE task_id=task AND agent_id=a)
  THEN RAISE EXCEPTION 'Completed allocation no longer counts'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.records WHERE model_id=fm AND data->>'client_id'=client::text
- AND data->>'followup_status'='open' AND data->>'sales_rep'=b::text)
- THEN RAISE EXCEPTION 'Completion did not generate overflow retry'; END IF;
+ AND data->>'followup_status'='open')
+ THEN RAISE EXCEPTION 'Completion did not generate source retry'; END IF;
+ -- The source retry is due tomorrow. Cover distinct work due today to check
+ -- today's completed slot still blocks another preferred-agent allocation.
+ coverage:=alkhoyool_private.sales_task(client,'whatsapp_follow_up',now(),event||':coverage');
+ IF (SELECT data->>'sales_rep' FROM public.records WHERE id=coverage) IS DISTINCT FROM b::text
+ THEN RAISE EXCEPTION 'Completed slot did not cause cross-project coverage'; END IF;
  IF (SELECT data->>'client_owner' FROM public.records WHERE id=client) IS DISTINCT FROM a::text
  THEN RAISE EXCEPTION 'Overflow transferred permanent ownership'; END IF;
  second_client:=public.alk_sales_intake(event||':second','lead_form',jsonb_build_object(

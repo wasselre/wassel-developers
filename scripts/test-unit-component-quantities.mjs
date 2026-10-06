@@ -15,7 +15,7 @@ const unitModel = (await db.query("INSERT INTO models(name,schema) VALUES('units
 const otherModel = (await db.query("INSERT INTO models(name,schema) VALUES('other',$1) RETURNING id",[schema])).rows[0].id;
 const originalData = {unit_components:['مطبخ'],bedrooms:3,bathrooms:4,unit_area:260,total_price:2450000};
 const existing = (await db.query('INSERT INTO records(model_id,data) VALUES($1,$2) RETURNING id',[unitModel,originalData])).rows[0].id;
-const migration = readFileSync(new URL('../supabase/migrations/20261006064052_unit_component_quantities.sql',import.meta.url),'utf8');
+const migration = readFileSync(new URL('../supabase/migrations/20261006065635_unit_component_quantities.sql',import.meta.url),'utf8');
 await db.exec(migration);
 const updated = (await db.query('SELECT * FROM models WHERE id=$1',[unitModel])).rows[0];
 assert.deepEqual(updated.schema.custom_buttons,schema.custom_buttons);

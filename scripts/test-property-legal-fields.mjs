@@ -6,7 +6,7 @@ process.on('uncaughtException', error => {
   process.exit(1);
 });
 
-const migration = readFileSync(new URL('../supabase/migrations/20261006062931_property_legal_fields.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../supabase/migrations/20261006065626_property_legal_fields.sql', import.meta.url), 'utf8');
 const db = new PGlite();
 await db.exec(`CREATE TABLE models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, schema jsonb, updated_at timestamptz DEFAULT now());
 CREATE TABLE records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid REFERENCES models, data jsonb);`);

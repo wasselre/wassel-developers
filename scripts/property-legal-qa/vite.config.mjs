@@ -19,8 +19,8 @@ unit.schema.sections[0].fields.push({ id:'components',name:'unit_components',typ
   {id:'kitchen',value:'مطبخ',label_ar:'مطبخ',label_en:'Kitchen'},
 ] });
 await db.query('UPDATE models SET schema=$1 WHERE id=$2', [unit.schema, unit.id]);
-await db.exec(readFileSync(resolve('supabase/migrations/20261006062931_property_legal_fields.sql'), 'utf8'));
-await db.exec(readFileSync(resolve('supabase/migrations/20261006064052_unit_component_quantities.sql'), 'utf8'));
+await db.exec(readFileSync(resolve('supabase/migrations/20261006065626_property_legal_fields.sql'), 'utf8'));
+await db.exec(readFileSync(resolve('supabase/migrations/20261006065635_unit_component_quantities.sql'), 'utf8'));
 await db.query("UPDATE records SET data=data || $1::jsonb WHERE id=$2", [{ unit_levels: ['ارضي','اول'], farz_unit_id: '0002007253152',unit_components:['مطبخ'] }, ids.unit]);
 export default defineConfig({
   plugins: [react(), { name: 'property-legal-fixture', configureServer(server) {

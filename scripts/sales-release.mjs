@@ -48,6 +48,12 @@ try {
   console.log(`Applied only ${version}_${name}; migration and history committed atomically.`);
  } else {
   await db.query(smoke);
+  // Preserve the newly released Inventory commercial contracts with Sales active.
+  // Run its committed transactional fixture inside this same outer rollback.
+  const inventory=readFileSync(resolve(root,'scripts/verify-inventory.sql'),'utf8')
+   .replace(/^BEGIN;\r?\n/m,'').replace(/^ROLLBACK;\r?\n/m,'');
+  await db.query("SELECT set_config('request.jwt.claim.sub','',true)");
+  await db.query(inventory);
   if (mode==='--contention') {
    peer=await connect();await peer.query('BEGIN');
    const tryLock=await peer.query("SELECT pg_try_advisory_xact_lock(hashtextextended('alk-sales-transaction',0)) AS acquired");

@@ -12,8 +12,9 @@ DECLARE
   v_job uuid;
   v_result jsonb;
   v_count integer;
+  v_denied boolean;
 BEGIN
-  SELECT id,auth_user_id INTO v_user,v_auth FROM public.users WHERE is_active AND auth_user_id IS NOT NULL LIMIT 1;
+  SELECT id,auth_uid INTO v_user,v_auth FROM public.users WHERE is_active AND auth_uid IS NOT NULL LIMIT 1;
   IF v_user IS NULL THEN RAISE EXCEPTION 'Approved administrator missing'; END IF;
   PERFORM set_config('request.jwt.claim.sub',v_auth::text,true);
   PERFORM set_config('request.jwt.sub',v_auth::text,true);
@@ -34,6 +35,8 @@ BEGIN
     'primary_category','raw_photo','asset_nature','real','subjects',jsonb_build_array('interior'),
     'link_suggestions',public.file_link_suggest(ARRAY['File AI rollback QA '||v_record::text]));
   IF NOT public.file_enrichment_complete(v_job,v_result) THEN RAISE EXCEPTION 'Completion failed'; END IF;
+  -- The inherited file-link projection flushes at transaction end.
+  EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
   IF NOT EXISTS(SELECT 1 FROM public.document_links WHERE file_id=v_file AND record_id=v_record)
      OR NOT EXISTS(SELECT 1 FROM public.file_links WHERE file_id=v_file AND record_id=v_record) THEN
     RAISE EXCEPTION 'Automatic document link or file-link projection failed';
@@ -61,6 +64,27 @@ BEGIN
   IF EXISTS(SELECT 1 FROM storage.buckets WHERE id IN ('wassel-files','marketing-assets') AND public) THEN
     RAISE EXCEPTION 'File buckets unexpectedly public';
   END IF;
+  -- Signed-in callers without the approved administrator identity cannot review.
+  PERFORM set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',current_setting('request.jwt.claim.sub'),'role','authenticated')::text,true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  IF public.file_ai_review_count()<>0 OR public.file_enrichment_peek(ARRAY[v_file])<>'[]'::jsonb
+     OR EXISTS(SELECT 1 FROM public.file_ai_review_queue()) THEN
+    RAISE EXCEPTION 'Unapproved signed-in caller can read AI review';
+  END IF;
+  v_denied:=false;
+  BEGIN
+    PERFORM public.file_suggestions_approve(v_file);
+  EXCEPTION WHEN raise_exception THEN v_denied:=true;
+  END;
+  IF NOT v_denied THEN RAISE EXCEPTION 'Unapproved caller can approve'; END IF;
+  v_denied:=false;
+  BEGIN
+    PERFORM public.file_suggestions_dismiss(v_file);
+  EXCEPTION WHEN raise_exception THEN v_denied:=true;
+  END;
+  IF NOT v_denied THEN RAISE EXCEPTION 'Unapproved caller can dismiss'; END IF;
+  EXECUTE 'RESET ROLE';
 END
 $verify$;
 SELECT 'PASS actual foundation upload trigger, matcher, automatic document/file-link projection, subject provenance, authenticated review/approval, preserved human approval and private storage; fixtures rolled back' AS verification;

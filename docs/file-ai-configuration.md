@@ -30,6 +30,8 @@ The database enqueue and claim both honor is_enabled. The auto-link setting is s
 
 The reviewed migration initially leaves settings disabled. Deploy the worker and verify its health before turning on is_enabled and auto_link_enabled. AI Review RPCs are restored for the approved Alkhoyool administrator; worker RPCs remain service-only. Classification rights remain suggestions requiring human review for publishing eligibility.
 
+Supabase's advisor flags the five authenticated SECURITY DEFINER review RPCs. Their authenticated grants are intentional for the existing UI; each checks the approved administrator identity, and file-specific reads/writes also preserve the inherited access check. The live rollback test verifies an unapproved signed-in caller receives no review data and cannot approve or dismiss. Anonymous callers have no execute grant. Existing Sales RPC-only table notices are unchanged.
+
 ## Verification
 
 ```powershell

@@ -89,7 +89,7 @@ END $function$;
  CREATE TRIGGER files_enqueue_enrichment AFTER INSERT ON files FOR EACH ROW EXECUTE FUNCTION tg_files_enqueue_enrichment();
  ALTER TABLE files DISABLE TRIGGER files_enqueue_enrichment;
 `);
-await db.exec(readFileSync(new URL('../../supabase/migrations/20261006064702_alkhoyool_file_ai_autolink.sql', import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('../../supabase/migrations/20261006071240_alkhoyool_file_ai_autolink.sql', import.meta.url),'utf8'));
 const user=crypto.randomUUID(),model=crypto.randomUUID(),devModel=crypto.randomUUID(),project=crypto.randomUUID(),other=crypto.randomUUID(),developer=crypto.randomUUID();
 await db.query("INSERT INTO models VALUES($1,'all_projects'),($2,'developers')",[model,devModel]);
 await db.query("INSERT INTO records VALUES($1,$2,$3),($4,$2,$5),($6,$7,$8)",[project,model,{project_name:'Synthetic project'},other,{project_name:'Other synthetic project'},developer,devModel,{name:'Synthetic developer'}]);

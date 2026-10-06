@@ -31,7 +31,7 @@ await db.exec(sqlFunction(readFileSync('supabase/migrations/20261006071240_alkho
 const workspace=readFileSync('supabase/migrations/20261005203731_alkhoyool_marketing_workspace.sql','utf8');
 await db.exec(workspace.slice(workspace.indexOf('CREATE TABLE public.alkhoyool_marketing_execution'),workspace.indexOf('DO $policies$')));
 await db.exec('GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO authenticated;');
-await db.exec(readFileSync('supabase/migrations/20261006060238_alkhoyool_instagram_publishing.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261006082135_alkhoyool_instagram_publishing.sql','utf8'));
 const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
 const rpc=async(action,payload={})=>(await q('select alkhoyool_instagram_service($1,$2) as result',[action,payload]))[0].result;
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;

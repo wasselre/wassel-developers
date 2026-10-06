@@ -1,10 +1,11 @@
 // Independent inactive release checks/provisioning. Never creates a provider post.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { parseEnv } from 'node:util';
 const [mode,...options]=process.argv.slice(2);
 assert.ok(['--dry-run','--verify','--provision'].includes(mode),'Choose --dry-run, --verify or --provision');
 assert.equal(options.length%2,0);
@@ -66,12 +67,17 @@ if(mode==='--provision') {
   assert.equal(claims.ref,isolation.supabaseProjectRef);assert.equal(claims.role,'service_role');
   const settings=[{key:'ALKHOYOOL_INSTAGRAM_ENABLED',value:'false',type:'encrypted',target:['production']}];
   if(!production.some(e=>e.key==='SUPABASE_SERVICE_ROLE_KEY')) settings.push({key:'SUPABASE_SERVICE_ROLE_KEY',value:service,type:'sensitive',target:['production']});
-  if(!production.some(e=>e.key==='CRON_SECRET')) settings.push({key:'CRON_SECRET',value:randomBytes(32).toString('hex'),type:'sensitive',target:['production']});
   const privatePath=resolve(root,'.env.instagram-release.local');
+  const previous=existsSync(privatePath)?parseEnv(readFileSync(privatePath,'utf8')):{};
+  if(!production.some(e=>e.key==='CRON_SECRET')) settings.push({key:'CRON_SECRET',value:previous.CRON_SECRET?.length>=32?previous.CRON_SECRET:randomBytes(32).toString('hex'),type:'sensitive',target:['production']});
   git('check-ignore','--quiet',privatePath);
-  writeFileSync(privatePath,settings.map(e=>`${e.key}=${JSON.stringify(e.value)}`).join('\n')+'\n',{mode:0o600});
-  const result=api(`/v10/projects/${project.id}/env?teamId=${team}&upsert=true`,settings);
-  assert.ok(!result.error && !(result.errors?.length) && !(result.failed?.length),'Vercel rejected a server setting');
+  const retained={...previous,...Object.fromEntries(settings.map(e=>[e.key,e.value]))};
+  writeFileSync(privatePath,Object.entries(retained).map(([key,value])=>`${key}=${JSON.stringify(value)}`).join('\n')+'\n',{mode:0o600});
+  // The CLI's request transport serializes JSON objects correctly; avoid array bodies.
+  for(const setting of settings) {
+    const result=api(`/v10/projects/${project.id}/env?teamId=${team}&upsert=true`,setting);
+    assert.ok(!result.error && !(result.errors?.length) && !(result.failed?.length),'Vercel rejected a server setting');
+  }
   const updated=api(`/v10/projects/${project.id}/env?teamId=${team}`).envs
     .filter(e=>e.target?.includes('production')&&!e.gitBranch&&!e.customEnvironmentIds?.length);
   for(const name of ['ALKHOYOOL_INSTAGRAM_ENABLED','SUPABASE_SERVICE_ROLE_KEY','CRON_SECRET']) {
@@ -82,10 +88,13 @@ if(mode==='--provision') {
   assert.equal(api(`/v1/projects/${project.id}/env/${flag.id}?teamId=${team}`).value,'false','Production posting flag must be false');
   console.log('Staged independent production-only server settings with Instagram flag false. No scheduled cron or provider call.');
 } else {
-  const history=await query("SELECT version,name FROM supabase_migrations.schema_migrations ORDER BY version",true);
+  const history=await query("SELECT version,name,statements FROM supabase_migrations.schema_migrations ORDER BY version",true);
   const applied=history.find(m=>m.name==='alkhoyool_instagram_publishing');
   assert.equal(Boolean(applied),mode==='--verify',mode==='--verify'?'Instagram migration absent':'Instagram already applied; do not repeat');
-  if(applied) assert.equal(applied.version,migration[0].slice(0,14),'Reconcile the actual migration filename first');
+  if(applied) {
+    assert.equal(applied.version,migration[0].slice(0,14),'Reconcile the actual migration filename first');
+    assert.equal(applied.statements.join('\n').trim(),sql.trim(),'Applied migration SQL differs from reviewed source');
+  }
   const stripTransaction=s=>s.replace(/^BEGIN;\s*/m,'').replace(/^ROLLBACK;\s*/m,'');
   const smoke=stripTransaction(readFileSync(resolve(root,'scripts/verify-instagram.sql'),'utf8'));
   // Include existing file-AI and marketing regression fixtures in the same rollback.

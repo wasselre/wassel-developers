@@ -1,5 +1,7 @@
 # WhatsApp and Chats local integration — 6 October 2026
 
+The owner subsequently requested deployment. See [release and installed migration versions](whatsapp/release-20261006.md) for the current state; the preparation audit below records the local handoff before that release.
+
 Prepared in `codex/whatsapp-fork-96219bde`, sibling worktree `alkhoyool-worktrees/whatsapp-fork-96219bde`, reserved port 5190. Based on freshly fetched `origin/main` at `7318fb1`. The owner approved transferring the completed original handoff's reservations and integrating its three commits through `753be9a`; its checkout and server were not changed. No production push, migration or external activation was performed.
 
 ## Source audit: retained, adapted, gaps

@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -10,7 +10,9 @@ GRANT EXECUTE ON FUNCTION alkhoyool_private.sales_manager() TO authenticated;
 CREATE TABLE public.whatsapp_numbers(device_id text primary key,phone text,is_active boolean);
 CREATE TABLE public.chat_messages(id text primary key,body text);
 INSERT INTO whatsapp_numbers VALUES('historic','+966500000000',false); INSERT INTO chat_messages VALUES('historic-message','preserve history');`);
-await db.exec(readFileSync('supabase/migrations/20261006060242_alkhoyool_whatsapp_connection_structure.sql','utf8'));
+const migrations = readdirSync('supabase/migrations').filter(n => n.endsWith('_alkhoyool_whatsapp_connection_structure.sql'));
+assert.equal(migrations.length, 1, 'Expected exactly one connection migration');
+await db.exec(readFileSync('supabase/migrations/' + migrations[0],'utf8'));
 await db.exec("SET ROLE authenticated; SELECT set_config('test.actor','manager',false);");
 const save=async draft => (await db.query('SELECT public.alk_whatsapp_save_draft($1::jsonb) AS draft',[JSON.stringify(draft)])).rows[0].draft;
 const base={session_name:'alkhoyool_sales',expected_phone:null,purpose:'sales',label_ar:'خط اختبار',label_en:'Test line',version:0};

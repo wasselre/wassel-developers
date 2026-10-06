@@ -22,8 +22,11 @@ const migration=readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyoo
 await db.exec(readFileSync('supabase/migrations/'+migration,'utf8'));
 
 await db.exec(`CREATE TABLE call_logs(id uuid primary key,contact_id uuid,creation_time timestamptz,summary text,transcription jsonb); CREATE TABLE files(id uuid primary key,record_id uuid,status text,storage_bucket text,mime_type text,original_name text); CREATE TABLE chat_messages(id text primary key,device_id text,chat_wid text,conversation_record_id uuid,flow text,kind text,body text,transcript text,media_caption text,date timestamptz,send_source text,created_at timestamptz default now());`);
-await db.exec(readFileSync('supabase/migrations/20261006060242_alkhoyool_whatsapp_connection_structure.sql','utf8'));
-await db.exec(readFileSync('supabase/migrations/20261006062607_alkhoyool_whatsapp_project_agent.sql','utf8'));
+for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyool_whatsapp_project_agent.sql']) {
+ const files = readdirSync('supabase/migrations').filter(n => n.endsWith(suffix));
+ assert.equal(files.length,1,'Expected exactly one reviewed migration: '+suffix);
+ await db.exec(readFileSync('supabase/migrations/'+files[0],'utf8'));
+}
 // Synthetic database only. No environment files, remote database or provider calls.
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const a=uuid(1),b=uuid(2),manager=uuid(3),pa=uuid(100),pb=uuid(101),ptr=uuid(102),ua=uuid(201),ub=uuid(202),sold=uuid(203),foreign=uuid(204),asset=uuid(301);

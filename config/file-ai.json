@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Inactive reference profile; no runtime consumes this file yet",
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "activation": {
+    "enabled": false,
+    "workerDeployed": false,
+    "automaticBackfill": false,
+    "scope": "file-enrichment-only"
+  },
+  "sourceEvidence": {
+    "repository": "wasselre/wassell-claude-code",
+    "inspectedCommit": "165f74499656685df81ebf6118fbb958380ac860",
+    "auditedImportCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
+    "enrichmentBlob": "ac33cde90fac39c823d3333fe8f7c16fdc5ed5fb",
+    "path": "worker/src/runEnrichmentJob.ts",
+    "liveWasselSettingsInspected": false
+  },
+  "analysis": {
+    "provider": "anthropic",
+    "model": "claude-haiku-4-5-20251001",
+    "maxOutputTokens": 800,
+    "outputLanguage": "ar",
+    "companyName": "الخيول العربية للتطوير العمراني",
+    "tool": "propose_metadata",
+    "readableKinds": ["image", "pdf", "video", "audio"],
+    "fallbackOnlyKinds": ["document"],
+    "limits": {
+      "pdfBytes": 20971520,
+      "mediaBytes": 419430400,
+      "videoFrames": 6,
+      "imageLongEdgePx": 1600,
+      "transcriptPromptCharacters": 6000
+    },
+    "imageV2": {
+      "enabled": false,
+      "proposedRole": {
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5-20251001",
+        "params": { "max_tokens": 1200 }
+      },
+      "fields": ["has_text", "headline_space", "ocr_text", "scene_subjects"],
+      "ocrCharacterLimit": 500,
+      "note": "Optional code path. This role is an Alkhoyool proposal, not a recovered live Wassel setting."
+    }
+  },
+  "transcription": {
+    "provider": "fal",
+    "model": "fal-ai/wizper",
+    "language": null,
+    "chunkLevel": "segment",
+    "retainTranscript": true,
+    "preserveExistingTranscript": true,
+    "transport": "private-signed-url-required-before-activation"
+  },
+  "queue": {
+    "table": "file_enrichment_jobs",
+    "settingsTable": "file_enrichment_settings",
+    "maxDepth": 500,
+    "pollIntervalMs": 3000,
+    "watchdogIntervalMs": 300000,
+    "staleJobMinutes": 30,
+    "workerConcurrency": 1,
+    "automaticJobRetry": false,
+    "requireEnableCheckAtClaim": true
+  },
+  "metadata": {
+    "autoApplyAsSuggestions": true,
+    "autoLinkEnabled": false,
+    "allowNewSubjects": false,
+    "humanReviewRequiredForUsageRights": true,
+    "structuredFields": ["primary_category", "asset_nature", "acquisition_source", "usage_rights", "production_state"],
+    "proposedVocabularyValues": {
+      "primary_category": ["raw_photo", "design", "unit_plan", "brochure", "hero_image", "raw_video", "ready_video", "voiceover", "music", "ai_content"],
+      "asset_nature": ["real", "graphic_design", "cgi_render", "ai_generated", "ai_edited", "screenshot"],
+      "acquisition_source": ["internal", "developer", "competitor", "client", "public", "unknown"],
+      "usage_rights": ["approved", "needs_review", "do_not_use"],
+      "production_state": ["raw", "edited", "final"]
+    },
+    "proposedSceneSubjects": ["exterior", "interior", "plan", "aerial", "lifestyle", "people", "amenity", "pool", "kitchen", "bedroom", "majlis", "facade", "garden", "street", "render", "logo", "text_card"],
+    "vocabularyNote": "Fresh proposed values from source code menus; reconcile with Alkhoyool tables, labels and kind constraints before seeding. Retain existing generic classifications."
+  },
+  "prerequisites": [
+    "independent-provider-credentials",
+    "file-only-worker-entrypoint-and-network-capability",
+    "alkhoyool-branded-prompts",
+    "fresh-allowlists-and-settings-row",
+    "review-rpc-permissions-and-provenance-corrections",
+    "claim-time-enable-check",
+    "private-media-transcription-transport",
+    "persist-link-suggestions-with-autolink-off",
+    "synthetic-end-to-end-verification",
+    "explicit-production-release-request"
+  ]
+}

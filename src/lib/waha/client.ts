@@ -26,6 +26,32 @@ async function authHeader(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+// API requests are outside Supabase's own login-recovery fetch. A cached token
+// can therefore be expired even while database reads recover successfully.
+// Share one renewal, retry only a rejected (401) request, and stop renewing a
+// token rejected again until sign-in/normal auth renewal supplies another one.
+let renewal: { token: string; promise: Promise<string | null> } | null = null;
+let rejectedToken: string | null = null;
+async function authenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const auth = await authHeader();
+  if (auth.Authorization) headers.set('Authorization', auth.Authorization);
+  const response = await fetch(path, { ...init, headers });
+  if (response.status !== 401 || !supabase || !auth.Authorization) return response;
+  const token = auth.Authorization.slice(7);
+  if (rejectedToken === token) return response;
+  if (renewal?.token !== token) {
+    renewal = { token, promise: supabase.auth.refreshSession().then(({ data, error }) =>
+      error ? null : data.session?.access_token ?? null).catch(() => null) };
+  }
+  const fresh = await renewal.promise;
+  if (!fresh) { rejectedToken = token; return response; }
+  headers.set('Authorization', `Bearer ${fresh}`);
+  const retried = await fetch(path, { ...init, headers });
+  if (retried.status === 401) rejectedToken = fresh;
+  return retried;
+}
+
 async function readError(res: Response, path: string): Promise<never> {
   const body = (await res.json().catch(() => ({ error: res.statusText }))) as { error?: string };
   throw new WahaClientError(res.status, body?.error ?? `Request to ${path} failed (${res.status})`);
@@ -33,7 +59,7 @@ async function readError(res: Response, path: string): Promise<never> {
 
 export async function getWahaSessionState(session: string): Promise<WahaSessionState> {
   const path = `/api/whatsapp/session?session=${encodeURIComponent(session)}&mode=status`;
-  const res = await fetch(path, { headers: await authHeader() });
+  const res = await authenticatedFetch(path);
   if (!res.ok) return readError(res, path);
   return (await res.json()) as WahaSessionState;
 }
@@ -52,8 +78,8 @@ export async function stopWahaPairing(session: string): Promise<WahaSessionState
 
 export async function requestWahaPairingCode(session: string): Promise<{ code: string }> {
   const path = '/api/whatsapp/session';
-  const res = await fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+  const res = await authenticatedFetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session, action: 'request-code' }),
   });
   if (!res.ok) return readError(res, path);
@@ -62,9 +88,9 @@ export async function requestWahaPairingCode(session: string): Promise<{ code: s
 
 async function manageWahaSession(session: string, action: 'create' | 'restart' | 'stop-pairing'): Promise<WahaSessionState> {
   const path = '/api/whatsapp/session';
-  const res = await fetch(path, {
+  const res = await authenticatedFetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session, action }),
   });
   if (!res.ok) return readError(res, path);
@@ -78,7 +104,7 @@ async function manageWahaSession(session: string, action: 'create' | 'restart' |
  */
 export async function getWahaQrBlob(session: string): Promise<Blob> {
   const path = `/api/whatsapp/session?session=${encodeURIComponent(session)}&mode=qr`;
-  const res = await fetch(path, { headers: await authHeader() });
+  const res = await authenticatedFetch(path);
   if (!res.ok) return readError(res, path);
   return await res.blob();
 }

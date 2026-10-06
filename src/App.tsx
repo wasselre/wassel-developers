@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import MaqsamDock from '@/components/MaqsamDock';
 import { useEffect, lazy, Suspense, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { isAuthAvailable } from '@/lib/auth';
@@ -617,6 +618,7 @@ export default function App() {
       </Routes>
       </Suspense>
       <ToastContainer />
+      <MaqsamDock />
       <UpdateBanner />
     </BrowserRouter>
   );

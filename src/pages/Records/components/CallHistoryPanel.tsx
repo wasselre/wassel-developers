@@ -15,6 +15,9 @@ import {
 import { useAppStore } from '@/stores/appStore';
 import type { CallLog, CallStatus, CallSentiment } from '@/types';
 import { listCallsForPhone, subscribeToCallsForPhone } from '@/lib/hatif/client';
+import MaqsamCallButton from '@/components/MaqsamCallButton';
+import MaqsamRecording from '@/components/MaqsamRecording';
+import { maqsamEnabled, syncCalls } from '@/lib/maqsam/client';
 
 interface CallHistoryPanelProps {
   phones: string[];                    // one or more phone values from the record
@@ -29,9 +32,9 @@ interface CallHistoryPanelProps {
 }
 
 /**
- * Shows every Hatif-logged call for any phone number on the record.
- * Mounts a Supabase Realtime subscription so newly-arriving webhooks stream
- * in live. Accepts multiple phones because a client record may have main +
+ * Shows authorized call evidence for any phone number on the record.
+ * Realtime plus background refresh keeps newly synchronized calls visible.
+ * Accepts multiple phones because a client record may have main +
  * alternate phones (we look each up, dedupe by call id).
  */
 export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistoryPanelProps) {
@@ -40,6 +43,9 @@ export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistor
 
   const [calls, setCalls] = useState<CallLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [syncing, setSyncing] = useState(false);
 
   // Dedupe phone list so two fields with the same number don't double-fetch.
   //
@@ -64,11 +70,14 @@ export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistor
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
 
     async function load() {
-      setLoading(true);
-      const all = await Promise.all(uniquePhones.map(listCallsForPhone));
+      let all: CallLog[][];
+      try { all = await Promise.all(uniquePhones.map(listCallsForPhone)); }
+      catch { if (!cancelled) { setError(isAr ? 'تعذر تحميل سجل المكالمات.' : 'Call history could not be loaded.'); setLoading(false); } return; }
       if (cancelled) return;
+      setError('');
       const byId = new Map<string, CallLog>();
       for (const list of all) for (const c of list) byId.set(c.id, c);
       const merged = Array.from(byId.values()).sort(
@@ -83,16 +92,26 @@ export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistor
     const unsubs = uniquePhones.map((p) =>
       subscribeToCallsForPhone(p, () => { void load(); }),
     );
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
       for (const u of unsubs) u();
     };
-  }, [uniquePhones]);
+  }, [uniquePhones, refresh]);
 
   if (uniquePhones.length === 0) return null;
 
   const body = (
     <>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {uniquePhones.map(phone => <MaqsamCallButton key={phone} phone={phone} isAr={isAr} className="alk-secondary"/>)}
+        <button type="button" className="maqsam-secondary" disabled={syncing} onClick={() => {
+          setSyncing(true); setError('');
+          void (async () => { try { if (maqsamEnabled()) for (const phone of uniquePhones) { const r = await syncCalls(phone); if (r.errors.length) throw new Error(); } setRefresh(v => v+1); } catch { setError(isAr ? 'تعذرت مزامنة المكالمات. أعد المحاولة.' : 'Calls could not sync. Retry.'); } finally { setSyncing(false); } })();
+        }}>{isAr ? 'تحديث المكالمات' : 'Refresh calls'}</button>
+      </div>
+      {error && <p role="alert" className="text-sm text-terracotta mb-2">{error}</p>}
       {loading ? (
         <p className="text-sm text-charcoal/60">
           {isAr ? 'جارٍ التحميل…' : 'Loading…'}
@@ -149,7 +168,8 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
   const statusLabel = statusLabelOf(call.status, isAr);
   const sentimentTone = sentimentClass(call.sentiment);
 
-  const hasDetail = !!(call.summary || call.transcription?.text || call.recording_url);
+  const isMaqsam = (call as CallLog & { provider?: string }).provider === 'maqsam';
+  const hasDetail = isMaqsam || !!(call.summary || call.transcription?.text || call.recording_url);
 
   return (
     <li className="border border-sand/40 rounded-xl overflow-hidden">
@@ -176,6 +196,7 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
           </div>
           <div className="flex items-center gap-2 flex-wrap mt-1">
             <span className={`badge ${statusBadgeClass(call.status)}`}>{statusLabel}</span>
+            {isMaqsam && <span className="badge bg-copper/10 text-copper">{isAr ? 'مقسم' : 'Maqsam'}</span>}
             {call.sentiment && call.sentiment !== 'unknown' && (
               <span className={`badge ${sentimentTone}`}>
                 {sentimentLabelOf(call.sentiment, isAr)}
@@ -214,7 +235,7 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
             </div>
           )}
 
-          {call.recording_url && (
+          {isMaqsam ? <MaqsamRecording id={call.id} isAr={isAr}/> : call.recording_url && (
             <div>
               <h4 className="text-xs font-semibold text-charcoal/70 mb-1 inline-flex items-center gap-1">
                 <Play size={12} />

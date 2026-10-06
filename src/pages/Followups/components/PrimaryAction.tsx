@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Copy, Check, MessageCircle, User, Calendar, Phone } from 'lucide-react';
+import { Copy, Check, MessageCircle, User, Calendar } from 'lucide-react';
+import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import type { PrimaryChannel } from '@/lib/salesProcess';
@@ -16,8 +17,7 @@ interface PrimaryActionProps {
   onViewClient: () => void;
 }
 
-/** The contact row. Calls are placed OUTSIDE the app (copy the number → paste into
- *  Hatif), so there is no in-app "call" button — just Copy Number + WhatsApp. */
+/** Outreach starts in the app's persistent Maqsam dialer or WhatsApp popup. */
 export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient }: PrimaryActionProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const navigate = useNavigate();
@@ -60,21 +60,21 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
         {channel === 'whatsapp' ? (
           <>
             {whatsappButton(isAr ? 'فتح محادثة واتساب' : 'Open WhatsApp')}
-            {phone && <a href={`tel:${phone}`} className={copyBtn}><Phone size={18} />{isAr ? 'اتصال عبر مقسم' : 'Call with Maqsam'}</a>}
+            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn}/>
             {copyButton()}
           </>
         ) : (
           <>
-            {phone && <a href={`tel:${phone}`} className={copyBtn}><Phone size={18} />{isAr ? 'اتصال عبر مقسم' : 'Call with Maqsam'}</a>}
+            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn}/>
             {copyButton()}
             {whatsappButton(isAr ? 'واتساب' : 'WhatsApp')}
           </>
         )}
       </div>
       {isAr ? (
-        <p className="mt-2 text-xs text-charcoal/50">استخدم تطبيق مقسم المعتمد للاتصال. يمكنك نسخ الرقم إذا لم يكن التطبيق مسجلاً كبرنامج الاتصال.</p>
+        <p className="mt-2 text-xs text-charcoal/50">تفتح لوحة مقسم داخل التطبيق. تقدر تصغّرها وتكمل تسجيل نتيجة المتابعة أثناء المكالمة.</p>
       ) : (
-        <p className="mt-2 text-xs text-charcoal/50">Use the approved Maqsam softphone. Copy the number if it is not registered as your call handler.</p>
+        <p className="mt-2 text-xs text-charcoal/50">Maqsam opens inside the app. Minimize the dialer and record the follow-up outcome while calling.</p>
       )}
       {(appointmentId || clientId) && (
         <div className="mt-3 flex flex-wrap gap-2">

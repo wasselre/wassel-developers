@@ -1,8 +1,14 @@
 import { guardedFetch } from '../../src/lib/isolation/network.js';
+import maqsam from '../../config/maqsam.json';
+
+export function permitsMaqsam(url: URL, method: string): boolean {
+  if (!maqsam.enabled || process.env.MAQSAM_ENABLED !== 'true' || url.origin !== maqsam.apiOrigin || url.username || url.password) return false;
+  return (method === 'GET' && (/^\/v3\/calls(?:\/(?:id|reference_id)\/[A-Za-z0-9_-]+)?$/.test(url.pathname) || /^\/v3\/recording\/id\/[A-Za-z0-9_-]+$/.test(url.pathname) || /^\/v1\/agents\/page\/[0-9]+$/.test(url.pathname))) || (method === 'POST' && url.pathname === '/v2/token');
+}
 
 const marker = Symbol.for('alkhoyool.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
-  globalThis.fetch = guardedFetch(globalThis.fetch.bind(globalThis), process.env.APP_URL);
+  globalThis.fetch = guardedFetch(globalThis.fetch.bind(globalThis), process.env.APP_URL, permitsMaqsam);
   state[marker] = true;
 }

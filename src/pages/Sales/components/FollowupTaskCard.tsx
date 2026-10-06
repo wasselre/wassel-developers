@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Phone, MessageCircle, AlertTriangle, Clock, Flame, BellRing } from 'lucide-react';
+import { MessageCircle, AlertTriangle, Clock, Flame, BellRing } from 'lucide-react';
 import type { FollowupTask, PriorityTier } from '../lib/myWork';
 import { HOT_LEAD_SLA_MS, isCampaignReplied, isHotLead } from '../lib/myWork';
-import { telUrl, whatsappUrl } from '@/lib/phone';
+import { whatsappUrl } from '@/lib/phone';
+import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
 
 interface Props {
@@ -85,7 +86,6 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
   const objective = cfg ? (isAr ? cfg.objective_ar : cfg.objective_en) : '';
   const late = task.bucket === 'late';
   const isWhatsApp = task.channel === 'whatsapp';
-  const tel = telUrl(task.phone);
   const wa = whatsappUrl(task.phone);
   const stripe = tier ? TIER_STRIPE[tier] : late ? '#B5462F' : isWhatsApp ? '#25D366' : '#B8734F';
   const isHot = tier === 1;
@@ -129,11 +129,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
               )
             )
           ) : (
-            tel && (
-              <a href={tel} className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta">
-                <Phone size={16} /> {isAr ? 'اتصال' : 'Call'}
-              </a>
-            )
+            <MaqsamCallButton phone={task.phone} isAr={isAr} className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-40" />
           )}
         </div>
 

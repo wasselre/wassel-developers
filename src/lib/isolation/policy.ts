@@ -1,4 +1,5 @@
 import isolation from '../../../config/isolation.json';
+import maqsam from '../../../config/maqsam.json';
 
 export const PROJECT_REF = isolation.supabaseProjectRef as string | null;
 export const CACHE_NAMESPACE = `alkhoyool-os:${PROJECT_REF ?? 'unconfigured'}:`;
@@ -15,7 +16,7 @@ export function assertProjectUrl(value: string): string {
 // Only version detection is enabled until the new backend has been verified.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version';
+  return path === '/api/version' || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

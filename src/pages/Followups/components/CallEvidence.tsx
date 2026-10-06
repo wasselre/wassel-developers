@@ -3,6 +3,7 @@ import { Check, Phone } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { CALL_MATCH_WINDOW_MINUTES, resolveCallForFollowup } from '@/lib/salesProcess/callMatch';
 import type { AppRecord } from '@/types';
+import MaqsamRecording from '@/components/MaqsamRecording';
 
 interface CallEvidenceProps {
   clientId: string | null;
@@ -77,11 +78,12 @@ export default function CallEvidence({ clientId, phones, value, anchor, onAttach
       ? d.toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'short', timeStyle: 'short' })
       : '';
     return (
-      <div className="flex items-center gap-1.5 rounded-xl border border-[#10B981] bg-[#10B981]/10 px-3 py-2.5 text-sm font-semibold text-[#10B981]">
+      <div className="space-y-2"><div className="flex items-center gap-1.5 rounded-xl border border-[#10B981] bg-[#10B981]/10 px-3 py-2.5 text-sm font-semibold text-[#10B981]">
         <Check size={15} />
         {isAr ? 'تم إرفاق المكالمة تلقائيًا' : 'Call linked automatically'}
         {when ? <span className="font-normal text-charcoal" dir="ltr">· {when}</span> : null}
       </div>
+      {attached?.data.provider === 'maqsam' && <MaqsamRecording id={attached.id} isAr={isAr}/>}</div>
     );
   }
 

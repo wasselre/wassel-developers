@@ -1,0 +1,12 @@
+{
+  "application": "alkhoyool-os",
+  "accountName": "alkhyool",
+  "baseDomain": "mq.maqsam.com",
+  "apiOrigin": "https://api.mq.maqsam.com",
+  "portalOrigin": "https://portal.mq.maqsam.com",
+  "enabled": false,
+  "recordingBucket": "maqsam-recordings",
+  "recordingMaxBytes": 26214400,
+  "signedUrlSeconds": 300,
+  "apiPaths": ["/api/maqsam/session", "/api/maqsam/settings", "/api/maqsam/sync-calls", "/api/maqsam/recording"]
+}

@@ -26,8 +26,7 @@ export async function listCallsForPhone(phone: string | null | undefined): Promi
     .eq('contact_phone', normalized)
     .order('creation_time', { ascending: false });
   if (error) {
-    console.error('[hatif.listCallsForPhone] failed:', error.message);
-    return [];
+    throw new Error('Call history could not be loaded.');
   }
   return (data ?? []) as CallLog[];
 }

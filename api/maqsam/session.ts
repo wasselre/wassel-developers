@@ -1,0 +1,19 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isolatedHandler } from '../_lib/isolation.js';
+import { maqsamHttp, requestBody } from '../_lib/maqsamHttp.js';
+import { maqsamCaller, accessiblePhone } from '../_lib/maqsamAccess.js';
+import { autoLoginUrl, listAgents, MaqsamError } from '../_lib/maqsam.js';
+
+export const maxDuration = 60;
+export async function sessionAction(req: Request) {
+  const { client, context } = await maqsamCaller(req);
+  if (!context.email) throw new MaqsamError(409, 'Your app account needs a Maqsam agent mapping in Sales settings.');
+  const body = await requestBody(req);
+  const phone = body.phone == null ? undefined : await accessiblePhone(client, body.phone);
+  const agent = (await listAgents()).find(a => a.email?.toLowerCase() === context.email);
+  if (!agent?.active || (phone && !agent.outgoingEnabled)) throw new MaqsamError(409, 'Your mapped Maqsam agent is inactive or outbound calling is disabled.');
+  // Login token creation does not place a call. Auto-dial runs once in the user-opened dialer.
+  return { url: await autoLoginUrl(context.email, phone), expiresIn: 60, agent: context.email };
+}
+async function handler(req: IncomingMessage, res: ServerResponse) { await maqsamHttp(req, res, ['POST'], sessionAction); }
+export default isolatedHandler(handler);

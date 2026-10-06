@@ -359,7 +359,7 @@ export default function CallResultConfirmHost() {
               ) : null}
             </span>
           </div>
-          {recordingUrl ? (
+          {callRec?.data.provider === 'maqsam' ? <MaqsamRecording id={callRec.id} isAr={isAr}/> : recordingUrl ? (
             <audio controls src={recordingUrl} className="w-full" preload="none" />
           ) : (
             <p className="text-xs text-charcoal/60">{isAr ? 'لا يوجد تسجيل لهذه المكالمة' : 'No recording for this call'}</p>
@@ -442,3 +442,4 @@ export default function CallResultConfirmHost() {
     </Modal>
   );
 }
+import MaqsamRecording from '@/components/MaqsamRecording';

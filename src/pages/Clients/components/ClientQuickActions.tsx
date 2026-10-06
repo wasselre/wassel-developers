@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { Phone, ListChecks, MessageCircle, User as UserIcon, Calculator } from 'lucide-react';
-import { telUrl } from '../lib/phoneLinks';
+import { ListChecks, MessageCircle, User as UserIcon, Calculator } from 'lucide-react';
+import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { useCanAccessPage } from '@/hooks/usePermission';
 
 interface QuickActionsProps {
@@ -35,7 +35,7 @@ const L = {
 /**
  * Shared quick actions for the Clients list rows and the Client 360 header.
  * Labels/tooltips are bilingual. WhatsApp + Call resolve in-app: WhatsApp opens
- * the chat popup via `onWhatsApp`; Call uses a tel: link.
+ * the chat popup via `onWhatsApp`; Call opens the persistent Maqsam dialer.
  */
 export default function ClientQuickActions({
   clientId,
@@ -49,7 +49,6 @@ export default function ClientQuickActions({
 }: QuickActionsProps) {
   const navigate = useNavigate();
   const isHeader = variant === 'header';
-  const tel = telUrl(phone);
   const t = (k: keyof typeof L) => (isAr ? L[k].ar : L[k].en);
   // The financing action only appears for profiles granted the calculator page —
   // it reads salary and debt data, so it is not a universal quick action.
@@ -117,20 +116,7 @@ export default function ClientQuickActions({
         </button>
       )}
 
-      <a
-        href={tel ?? undefined}
-        title={t('call')}
-        aria-label={t('call')}
-        aria-disabled={!tel}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (!tel) e.preventDefault();
-        }}
-        className={`${btn} ${isHeader ? 'bg-charcoal/10 text-charcoal hover:bg-charcoal/20' : 'text-charcoal/70 hover:bg-charcoal/10'} ${!tel ? 'pointer-events-none opacity-30' : ''}`}
-      >
-        <Phone size={16} />
-        {isHeader && <span>{t('call')}</span>}
-      </a>
+      <MaqsamCallButton phone={phone} isAr={isAr} compact={!isHeader} className={`${btn} ${isHeader ? 'bg-charcoal/10 text-charcoal hover:bg-charcoal/20' : 'text-charcoal/70 hover:bg-charcoal/10'}`} />
     </div>
   );
 }

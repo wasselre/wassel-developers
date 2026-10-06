@@ -16,6 +16,8 @@ The execution API requires a verified Supabase user and the existing database fo
 
 ## Release requirements
 
+File-AI coordination: the Instagram reservation covers only `database/public/files/triggers/alkhoyool_instagram_file_guard`. The file-analysis session may separately reserve the inherited `files_enqueue_enrichment` AFTER INSERT trigger, preserving its `social_intake` exclusion. The guard permits descriptive AI annotations, classification and record/project links after approval. It continues to block changes to approved media identity, bytes, storage location, checksums, MIME/size/dimensions, lifecycle state and deletions. The guard is part of the pending Instagram migration, not a live trigger installed by this coordination.
+
 Use the repository's release lock and explicit deploy authorization. The new migration is `20261006060238_alkhoyool_instagram_publishing.sql`; inspect live migration history before applying it. It has **not been applied by implementation/testing**. Existing marketing migrations must not be reapplied.
 
 The shared routing owner must integrate the reviewed routes from `config/instagram-capability.json`. Its middleware intercepts all API routes before handlers. `config/instagram-routing.patch` contains the two-line addition for the Maqsam owner's updated policy; **the patch is a proposal and has not been applied**. That session's middleware already forwards allowed routes. The Instagram additions to the API inventory are kept in their own capability manifest to avoid overlapping another session's reserved inventory file. `scripts/audit-isolation.mjs` validates the union of inventories and the exact cron allowlist.

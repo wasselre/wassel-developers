@@ -89,6 +89,26 @@ test('overlapping file claims and reserved ports are rejected before creating an
   assert.equal(f.git(f.main, 'worktree', 'list', '--porcelain').split('worktree ').length - 1, 2);
 });
 
+test('unclaim releases only exact owned claims and preserves other reservations and handoff', t => {
+  const f = fixture(t);
+  const first = f.start('marketing', 'database/public/files');
+  assert.equal(f.cli(first.worktree, 'claim', '--claim', 'database/public/files/triggers/instagram_guard').code, 0);
+  assert.equal(f.cli(first.worktree, 'status', '--status', 'handoff').code, 0);
+  const before = JSON.stringify(f.entries());
+  assert.equal(f.cli(first.worktree, 'unclaim', '--claim', 'database/public/files/triggers/enrichment').code, 1);
+  assert.equal(JSON.stringify(f.entries()), before);
+  assert.equal(f.cli(first.worktree, 'unclaim', '--claim', 'DATABASE/public/files', '--note', 'Release table reservation for upload-trigger owner').code, 0);
+  const current = f.entries()[0];
+  assert.deepEqual(current.claims, ['database/public/files/triggers/instagram_guard']);
+  assert.equal(current.status, 'handoff');
+  assert.equal(current.port, 5184);
+  assert.ok(current.history.length > 0);
+  f.start('enrichment', 'database/public/files/triggers/enrichment', 5185);
+  assert.equal(f.cli(first.worktree, 'unclaim', '--claim', 'database/public/files/triggers/enrichment').code, 1);
+  assert.equal(f.cli(first.worktree, 'unclaim', '--claim', 'database/public/files/triggers/instagram_guard').code, 1);
+  assert.equal(f.cli(f.main, 'unclaim', '--claim', 'database/public/files/triggers/instagram_guard').code, 1);
+});
+
 test('handoff retains ownership and complete releases the claims and port', t => {
   const f = fixture(t);
   const first = f.start('filter', 'src/filter.ts');

@@ -106,7 +106,7 @@ GRANT EXECUTE ON FUNCTION public.alkhoyool_instagram_service(text,jsonb) TO serv
 -- A saved handoff cannot be changed behind the provider's back. Cancel through the API first.
 CREATE FUNCTION alkhoyool_private.instagram_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,storage,pg_temp AS $guard$
-DECLARE blocked boolean;
+DECLARE blocked boolean; protected_changed boolean := false;
 BEGIN
   IF TG_TABLE_NAME='alkhoyool_marketing_execution' THEN
     IF auth.uid() IS NOT NULL AND EXISTS(SELECT 1 FROM public.alkhoyool_instagram_jobs WHERE execution_id=OLD.id AND status<>'cancelled') THEN
@@ -127,12 +127,18 @@ BEGIN
     END IF;
   ELSE
     -- Protect approved bytes/metadata, including Storage upserts and deletions.
+    -- Enrichment annotations and project links do not change the approved media.
+    IF TG_TABLE_NAME='files' AND TG_OP='UPDATE' THEN
+      SELECT bool_or((to_jsonb(NEW)->k) IS DISTINCT FROM (to_jsonb(OLD)->k)) INTO protected_changed
+      FROM unnest(ARRAY['id','storage_bucket','storage_path','mime_type','size_bytes','content_etag','checksum_sha256',
+        'kind','status','archived_at','width_px','height_px','duration_seconds','aspect_ratio']) AS fields(k);
+    END IF;
     SELECT EXISTS(SELECT 1 FROM public.mos_content c CROSS JOIN LATERAL jsonb_array_elements(COALESCE(c.data->'alk_approval'->'files','[]')) f
       WHERE NOT EXISTS(SELECT 1 FROM public.workflow_role_tasks t WHERE t.status='open' AND ((t.subject_table='mos_content' AND t.subject_id=c.id) OR (t.subject_table='mos_content_rows' AND t.subject_id=c.row_id)))
       AND CASE WHEN TG_TABLE_NAME='files' THEN f->>'file_id'=to_jsonb(OLD)->>'id'
                WHEN TG_TABLE_NAME='mos_assets' THEN f->>'asset_id'=to_jsonb(OLD)->>'id'
                ELSE f->>'bucket'=to_jsonb(OLD)->>'bucket_id' AND f->>'path'=to_jsonb(OLD)->>'name' END) INTO blocked;
-    IF blocked AND (TG_OP='DELETE' OR (TG_TABLE_NAME='files' AND (to_jsonb(NEW)-'updated_at') IS DISTINCT FROM (to_jsonb(OLD)-'updated_at')) OR TG_TABLE_NAME='mos_assets'
+    IF blocked AND (TG_OP='DELETE' OR protected_changed OR TG_TABLE_NAME='mos_assets'
        OR (TG_TABLE_NAME='objects' AND (to_jsonb(NEW)->'metadata' IS DISTINCT FROM to_jsonb(OLD)->'metadata' OR to_jsonb(NEW)->'name' IS DISTINCT FROM to_jsonb(OLD)->'name' OR to_jsonb(NEW)->'bucket_id' IS DISTINCT FROM to_jsonb(OLD)->'bucket_id'))) THEN
       RAISE EXCEPTION 'INSTAGRAM:OPEN_REVISION_BEFORE_CHANGING_APPROVED_FILE' USING ERRCODE='42501';
     END IF;

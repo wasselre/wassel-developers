@@ -91,8 +91,8 @@ function session(ctx, entries) {
 }
 export function run(args, cwd = process.cwd()) {
   const [command, ...rest] = args;
-  if (!['start', 'register', 'claim', 'status', 'list', 'lock', 'unlock'].includes(command)) {
-    throw new Error('Commands: start, register, claim, status, list, lock, unlock. See docs/session-process.md.');
+  if (!['start', 'register', 'claim', 'unclaim', 'status', 'list', 'lock', 'unlock'].includes(command)) {
+    throw new Error('Commands: start, register, claim, unclaim, status, list, lock, unlock. See docs/session-process.md.');
   }
   const opts = options(rest);
   const ctx = context(cwd);
@@ -139,11 +139,24 @@ export function run(args, cwd = process.cwd()) {
     console.log(`Registered ${ctx.branch}`);
     return;
   }
-  if (command === 'claim' || command === 'status') {
+  if (command === 'claim' || command === 'unclaim' || command === 'status') {
     board(ctx, entries => {
       const entry = session(ctx, entries);
-      const updated = { ...entry, claims: [...new Set([...entry.claims, ...opts.claim])], port: port ?? entry.port,
-        status: opts.status ?? entry.status, note: opts.note ?? entry.note, updatedAt: new Date().toISOString() };
+      let claims = [...new Set([...entry.claims, ...opts.claim])];
+      let note = opts.note ?? entry.note;
+      if (command === 'unclaim') {
+        if (!opts.claim.length) throw new Error('Supply the exact owned --claim to release.');
+        if (opts.status || opts.port) throw new Error('unclaim preserves session status and port.');
+        const released = new Set(opts.claim.map(c => c.toLowerCase()));
+        for (const claim of opts.claim) {
+          if (!entry.claims.some(c => c.toLowerCase() === claim.toLowerCase())) throw new Error(`Claim is not owned by this session: ${claim}`);
+        }
+        claims = entry.claims.filter(c => !released.has(c.toLowerCase()));
+        if (!claims.length) throw new Error('Retain a session claim; use the handoff/completion process for closing a session.');
+        note = `${note} Released exact claims: ${opts.claim.join(', ')}.`;
+      }
+      const updated = { ...entry, claims, port: port ?? entry.port,
+        status: opts.status ?? entry.status, note, updatedAt: new Date().toISOString() };
       if (updated.note !== entry.note || updated.status !== entry.status) {
         updated.history = [...(entry.history ?? []), { at: entry.updatedAt, status: entry.status, note: entry.note }];
       }

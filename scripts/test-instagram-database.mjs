@@ -48,4 +48,18 @@ await test('local cancel cannot hide a remote scheduled post',async()=>{await db
 await test('confirmed cancellation releases the schedule for a new handoff',async()=>{job=await rpc('cancel_claim',{id:job.id});await rpc('finish',{id:job.id,lease_token:job.lease_token,status:'cancelled',provider_status:'DELETED'});assert.equal((await q('select status from mos_publications where id=$1',[publication]))[0].status,'cancelled');await q("update alkhoyool_marketing_execution set status='blocked' where id=$1",[execution]);const next=await rpc('enqueue',{publication_id:publication});assert.notEqual(next.id,job.id);job=await rpc('claim',{id:next.id});});
 await test('POSTED requires evidence; confirmed result becomes published',async()=>{await assert.rejects(rpc('finish',{id:job.id,lease_token:job.lease_token,status:'posted',provider_status:'SCHEDULED',provider_id:id(31)}),/PUBLICATION_EVIDENCE/);await rpc('finish',{id:job.id,lease_token:job.lease_token,status:'posted',provider_status:'POSTED',provider_id:id(31),published_at:new Date().toISOString()});assert.equal((await q('select status from mos_publications where id=$1',[publication]))[0].status,'published');});
 await test('an unapproved snapshot is rejected',async()=>{await q('insert into mos_publications(id,content_id,platform,status,scheduled_at) values($1,$2,\'instagram\',\'scheduled\',now()+interval \'1 day\')',[id(40),content]);await q("insert into alkhoyool_marketing_execution(id,kind,subject_id,content_id,publication_id,destination,snapshot) values($1,'organic',$2,$2,$3,'instagram:forged','{}')",[id(41),content,id(40)]);await assert.rejects(rpc('enqueue',{publication_id:id(40)}),/FINAL_APPROVAL/);});
+await test('descriptive enrichment and project linking preserve approved media',async()=>{
+  await q("update files set ai_description='Synthetic analysis',title='AI suggested title',tags=ARRAY['synthetic'],record_id=$2 where id=$1",[file,id(70)]);
+  const saved=(await q('select ai_description,storage_path,mime_type,size_bytes from files where id=$1',[file]))[0];
+  assert.equal(saved.ai_description,'Synthetic analysis');
+  assert.equal(saved.storage_path,'approved.jpg');
+  assert.equal(saved.mime_type,'image/jpeg');
+  assert.equal(Number(saved.size_bytes),100);
+});
+await test('enrichment cannot change media evidence or delete an approved file',async()=>{
+  for(const edit of ["mime_type='video/mp4'","size_bytes=200","content_etag='replacement'","checksum_sha256='replacement'","status='archived'","archived_at=now()"]){
+    await assert.rejects(q('update files set '+edit+' where id=$1',[file]),/OPEN_REVISION/);
+  }
+  await assert.rejects(q('delete from files where id=$1',[file]),/OPEN_REVISION/);
+});
 await db.close();console.log(`${checks} Instagram database checks passed; synthetic local data only.`);

@@ -60,6 +60,15 @@ The JSON registry is authoritative; the Markdown board is its human-readable vie
 
 The imported marketing reservations came from the workspace instructions and current Git status. Its owner must confirm which migrations were already applied; this process has not inspected the live migration history.
 
+To narrow a broad reservation after coordination, first claim the exact area you still own, then release only the original claim:
+
+```powershell
+node scripts/session.mjs claim --claim database/public/files/triggers/instagram_guard
+node scripts/session.mjs unclaim --claim database/public/files --note "Upload-trigger owner may reserve its separate trigger."
+```
+
+`unclaim` matches an exact claim owned by the calling session, preserves its status and port, and records the release on the board. It cannot release another session's claim or implicitly remove child reservations. Retain at least one claim until using the normal handoff/completion process. Worktrees with an older helper can invoke the updated helper by absolute path from their own worktree.
+
 ## Commit, synchronize, and check
 
 Review before staging and stage exact paths:

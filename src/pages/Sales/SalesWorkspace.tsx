@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
-import { BarChart3, UserCheck, ListChecks, Settings2 } from 'lucide-react';
+import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useCanAccessPage } from '@/hooks/usePermission';
+import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import MyClientsPage from './MyClientsPage';
 import AlkhoyoolMyWork from './AlkhoyoolMyWork';
 import AlkhoyoolOverview from './AlkhoyoolOverview';
@@ -13,6 +13,7 @@ import './sales.css';
 const sections = [
     { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
     { key: 'clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
+    { key: 'whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
     { key: 'overview', icon: BarChart3, ar: 'نظرة المبيعات', en: 'Sales Overview' },
     { key: 'settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
 ];
@@ -23,10 +24,16 @@ export default function SalesWorkspace() {
     const canWork = useCanAccessPage('sw_work_queue');
     const canClients = useCanAccessPage('sw_clients');
     const canOverview = useCanAccessPage('sw_overview');
-    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, overview: canOverview, settings: canOverview };
-    const visible = useMemo(() => sections.filter(s => access[s.key]), [canWork, canClients, canOverview]);
+    const canWhatsAppPage = useCanAccessPage('sw_whatsapp');
+    const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
+    const canViewChats = usePermission(chatsModelId, 'view');
+    const canWhatsApp = !!chatsModelId && canWhatsAppPage && canViewChats;
+    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, settings: canOverview };
+    const visible = useMemo(() => sections.filter(s => access[s.key]), [canWork, canClients, canWhatsApp, canOverview]);
     const requested = params.section;
     const active = requested && access[requested] ? requested : visible[0]?.key;
+    // Keep the existing inbox and conversation URLs as the single chat workspace.
+    if (active === 'whatsapp') return <Navigate to="/model/chats" replace/>;
     if (active && requested !== active)
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
     return <div className="alk-sales" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div><SalesToolsMenu /></div>

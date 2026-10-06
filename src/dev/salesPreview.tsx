@@ -9,6 +9,7 @@ import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
+import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
 import type { AppRecord, User, Profile } from '@/types';
 import '@/index.css';
 import '@/lib/i18n';
@@ -39,12 +40,12 @@ specs.forEach((s, i) => row('followups', 301 + i, { client_id: id(201 + i), clie
 row('appointments', 401, { client_id: id(204), appointment_date: stamp(4), appointment_status: 'confirmed', sales_rep: id(1) });
 const users = [{ id: id(1), name_ar: 'سلمان · نموذج', name_en: 'Salman · sample' }, { id: id(2), name_ar: 'هند · نموذج', name_en: 'Hind · sample' }].map(u => ({ ...u, email: 'synthetic@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp(-2), updated_at: stamp(-2) })) as User[];
 const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp(-2), updated_at: stamp(-2) } as Profile;
-useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, users, profiles: [profile], records, saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Synthetic preview: database writes are disabled.' }) });
+useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, users, profiles: [profile], records, loadChatsFromHaberchat: async () => {}, subscribeToAllChats: () => {}, unsubscribeFromAllChats: () => {}, saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Synthetic preview: database writes are disabled.' }) });
 const settings: SalesSettings = { is_manager: true, agents: users.map(u => ({ user_id: u.id, role: 'agent', available: true, daily_limit: 8, project_ids: [id(u.id === id(1) ? 101 : 102)] })), mappings: [{ signal: 'ad', value: 'synthetic-ad', project_id: id(101) }], allocations: specs.map((_, i) => ({ task_id: id(301 + i), agent_id: id(1), working_day: riyadhDay(), reason: i === 2 ? 'overflow' : 'project' })), policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
 installSalesPreviewRpc(name => { if (name === 'alk_sales_settings') return settings; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
 function Preview() {
   const language = useAppStore(s => s.language);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
-  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter><Routes><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes></HashRouter></>;
+  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter><Routes><Route path="/model/chats" element={<ChatsSplitPage/>}/><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes></HashRouter></>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

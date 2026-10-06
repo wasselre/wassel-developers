@@ -1,0 +1,20 @@
+diff --git a/src/lib/isolation/policy.ts b/src/lib/isolation/policy.ts
+index a9742c8..c80f0f6 100644
+--- a/src/lib/isolation/policy.ts
++++ b/src/lib/isolation/policy.ts
+@@ -1,5 +1,6 @@
+ import isolation from '../../../config/isolation.json';
+ import maqsam from '../../../config/maqsam.json';
++import { instagramPathEnabled } from './instagram';
+
+ export const PROJECT_REF = isolation.supabaseProjectRef as string | null;
+ export const CACHE_NAMESPACE = `alkhoyool-os:${PROJECT_REF ?? 'unconfigured'}:`;
+@@ -16,7 +17,7 @@ export function assertProjectUrl(value: string): string {
+ // Only version detection is enabled until the new backend has been verified.
+ // New capabilities require a reviewed change to this allowlist.
+ export function apiPathEnabled(path: string): boolean {
+-  return path === '/api/version' || (maqsam.enabled && maqsam.apiPaths.includes(path));
++  return path === '/api/version' || instagramPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+ }
+
+ export function externalActionsEnabled(): boolean {

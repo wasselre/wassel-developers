@@ -24,8 +24,10 @@ import {
   type WorkspaceData,
 } from "@/lib/marketingOS/alkhoyool";
 import "./studio.css";
+import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
 
 interface StudioContext {
+  instagram: InstagramConnection;
   data: WorkspaceData;
   ar: boolean;
   userId: string | null;
@@ -156,6 +158,7 @@ export default function StudioWorkspace() {
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
   const [data, setData] = useState<WorkspaceData | null>(null);
+  const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:'alkhoyool_ar'});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -164,13 +167,14 @@ export default function StudioWorkspace() {
   );
   const text = (a: string, e: string) => (ar ? a : e);
   async function reload() {
+    setInstagram(await loadInstagram());
     const next = await loadMarketing();
     setData(next);
     setError(null);
   }
   useEffect(() => {
     let active = true;
-    loadMarketing()
+    loadInstagram().then(connection=>{if(active)setInstagram(connection);return loadMarketing();})
       .then((d) => {
         if (active) {
           setData(d);
@@ -329,6 +333,7 @@ export default function StudioWorkspace() {
       ) : (
         <Studio.Provider
           value={{
+            instagram,
             data,
             ar,
             userId,

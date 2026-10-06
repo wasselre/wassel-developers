@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { instagramRequest } from './instagram';
 
 export interface Step {
   key: string;
@@ -306,6 +307,10 @@ export async function marketingAction<T = { id?: string }>(
   payload: Record<string, unknown>,
 ): Promise<T> {
   if (!supabase) throw new Error("Supabase is not configured");
+  const instagramAction = ({publication_schedule:'schedule',instagram_cancel:'cancel',instagram_recheck:'recheck'} as Record<string,string>)[action];
+  if (instagramAction) {
+    return instagramRequest<T>({...payload,action:instagramAction});
+  }
   const result = await supabase.rpc("alkhoyool_marketing", {
     p_action: action,
     p_payload: payload,
@@ -353,6 +358,8 @@ export function publicationState(
     execution.published_at
   )
     return "published";
+  if (pub.hold_reason || pub.bundle_error || ["blocked", "failed"].includes(execution?.status ?? "")) return "attention";
+  if (execution?.status === 'submitted' && pub.bundle_status === 'SCHEDULED' && pub.scheduled_at && Date.parse(pub.scheduled_at)>now) return 'scheduled';
   if (execution?.status === "processing" || execution?.status === "submitted")
     return "publishing";
   if (

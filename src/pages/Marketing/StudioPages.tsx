@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InstagramConnection } from './InstagramConnection';
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -957,6 +958,7 @@ export function MarketingStudioSettings() {
           </section>
         </div>
         <aside className="alk-stack">
+          <InstagramConnection />
           <section className="alk-card">
             <h3 className="alk-panel-title">
               {s.text("حالة الربط", "Connections")}
@@ -967,13 +969,6 @@ export function MarketingStudioSettings() {
                 s.text(
                   "إنشاء الحملات والإعلانات، التشغيل والنتائج",
                   "Campaign and ad creation, activation and results",
-                ),
-              ],
-              [
-                s.text("النشر العضوي", "Organic publishing"),
-                s.text(
-                  "خدمة النشر والحسابات المستقلة",
-                  "Publishing service and independent accounts",
                 ),
               ],
               [
@@ -1010,10 +1005,10 @@ export function MarketingStudioSettings() {
                     {a.platform} · {a.handle}
                   </strong>
                   <p>
-                    {a.is_connected
+                    {a.is_connected && s.instagram.ready
                       ? s.text(
-                          "الحساب مربوط؛ خدمة التنفيذ لا تزال غير مفعلة.",
-                          "Account connected; execution service is still disabled.",
+                          "الحساب مربوط وخدمة النشر التلقائي جاهزة.",
+                          "Account connected; automatic publishing is ready.",
                         )
                       : s.text("غير مربوط", "Not connected")}
                   </p>

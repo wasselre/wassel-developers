@@ -21,7 +21,8 @@ for (const file of files) {
   if (forbiddenPatterns.some(pattern=>pattern.test(readFileSync(file,'utf8')))) throw new Error(`Source connection found: ${file}`);
   if (/(^|[\\/])(?:secrets|\.vercel|\.env)([\\/]|$)/.test(file)) throw new Error(`Disallowed source artifact: ${file}`);
 }
-const inventory=JSON.parse(readFileSync('config/api-isolation-inventory.json','utf8')).wrappedEntryPoints;
+const instagram=JSON.parse(readFileSync('config/instagram-capability.json','utf8'));
+const inventory=[...JSON.parse(readFileSync('config/api-isolation-inventory.json','utf8')).wrappedEntryPoints,...instagram.wrappedEntryPoints];
 const actual=files.filter(file=>file.replaceAll('\\','/').startsWith('api/')&&!file.replaceAll('\\','/').includes('/_lib/')&&file.endsWith('.ts'));
 for (const file of actual) {
   const source=readFileSync(file,'utf8');
@@ -32,5 +33,5 @@ for (const name of ['invite-user', 'delete-user', 'inbox', 'project-details-ai-v
   const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
   if (!source.includes('Deno.serve(setupOnlyHandler(')) throw new Error(`Unguarded Edge Function: ${name}`);
 }
-if (JSON.parse(readFileSync('vercel.json','utf8')).crons.length) throw new Error('Crons must be empty during setup');
-console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, no scheduled jobs.`);
+if (JSON.stringify(JSON.parse(readFileSync('vercel.json','utf8')).crons) !== JSON.stringify(instagram.crons)) throw new Error('Only the reviewed Instagram cron is allowed');
+console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, scoped Instagram cron.`);

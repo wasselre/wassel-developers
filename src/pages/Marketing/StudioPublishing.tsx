@@ -24,6 +24,7 @@ import {
   dateText,
 } from "./StudioWorkspace";
 import { Field, Modal } from "./StudioForms";
+import { InstagramConnection } from './InstagramConnection';
 
 export function riyadhISO(value: string) {
   return value ? new Date(`${value}:00+03:00`).toISOString() : null;
@@ -64,10 +65,8 @@ export function SchedulePublication({
     contentId ?? publication?.content_id ?? eligible[0]?.id ?? "",
   );
   const content = eligible.find((c) => c.id === id);
-  const [platform, setPlatform] = useState(
-    publication?.platform ?? content?.organic_platforms[0] ?? "instagram",
-  );
-  const [account, setAccount] = useState(publication?.account_id ?? "");
+  const platform = 'instagram';
+  const [account, setAccount] = useState(publication?.account_id ?? s.instagram.accountId ?? "");
   const [date, setDate] = useState(
     riyadhInput(
       publication?.scheduled_at ?? content?.target_publish_at ?? null,
@@ -83,7 +82,7 @@ export function SchedulePublication({
     .filter((a) => Boolean(a));
   const rules = preflightPublishSet(
     platform,
-    assets.filter((a) => a !== undefined),
+    assets.filter((a) => a !== undefined).map(a=>({...a,rendered:Boolean(a.file_id && ['photo','design'].includes(a.kind) && /^image\/(jpeg|png|webp)$/.test(a.mime_type ?? ''))})),
     String(content?.data.caption ?? ""),
     { captionRequired: true },
   );
@@ -133,10 +132,10 @@ export function SchedulePublication({
           </button>
           <button
             className="alk-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok}
+            disabled={s.busy || !eligible.length || !rules.ok || !s.instagram.ready || !connected}
             onClick={() => void schedule()}
           >
-            {s.text("حفظ الجدولة", "Save schedule")}
+            {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
           </button>
         </>
       }
@@ -161,21 +160,9 @@ export function SchedulePublication({
             <Field label={s.text("القناة", "Channel")}>
               <select
                 value={platform}
-                disabled={Boolean(publication)}
-                onChange={(e) => {
-                  setPlatform(e.target.value);
-                  setAccount("");
-                }}
+                disabled
               >
-                {[
-                  "instagram",
-                  "facebook",
-                  "tiktok",
-                  "snapchat",
-                  "youtube",
-                  "linkedin",
-                  "x",
-                ].map((p) => (
+                {["instagram"].map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>
@@ -191,7 +178,7 @@ export function SchedulePublication({
                   {s.text("لم يُربط بعد", "Not connected yet")}
                 </option>
                 {s.data.accounts
-                  .filter((a) => a.platform === platform)
+                  .filter((a) => a.platform === platform && a.id === s.instagram.accountId)
                   .map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.handle}
@@ -244,7 +231,7 @@ export function SchedulePublication({
               s.text("حساب الوجهة مربوط", "Destination account connected"),
             ],
             [
-              false,
+              s.instagram.ready,
               s.text(
                 "خدمة النشر التلقائي مهيأة",
                 "Automatic publishing service configured",
@@ -271,8 +258,8 @@ export function SchedulePublication({
           <div className="alk-notice">
             <AlertCircle size={17} />
             {s.text(
-              "يمكن حفظ الموعد الآن. سيظهر المنشور في «يحتاج إجراء» إلى أن يُربط حساب الشركة وتُهيأ خدمة النشر. لن يُنشر بمجرد حفظه.",
-              "You can save a planned time now. The publication appears in Needs Attention until the company account and publishing service are configured. Saving does not publish it.",
+              "بعد الجدولة، تُرسل النسخة المعتمدة إلى إنستغرام للنشر التلقائي في الموعد المحدد بتوقيت الرياض، حتى لو أغلقت التطبيق. اختر موعداً بعد دقيقتين على الأقل.",
+              "Scheduling sends the approved version for automatic Instagram publishing at the selected Riyadh time, even while the app is closed. Choose a time at least two minutes ahead.",
             )}
           </div>
         </>
@@ -376,7 +363,7 @@ export function OrganicPublishing() {
     const ex = job(p);
     if (!ex) return;
     try {
-      await s.act("execution_cancel", { id: ex.id });
+      await s.act("instagram_cancel", { id: ex.id });
       setSelected(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -399,6 +386,7 @@ export function OrganicPublishing() {
           {s.text("جدولة منشور", "Schedule publication")}
         </button>
       </div>
+      <InstagramConnection />
       <div className="alk-kpis">
         {["scheduled", "publishing", "published", "attention"].map((key) => (
           <button
@@ -636,7 +624,7 @@ export function OrganicPublishing() {
           onClose={() => setSelected(null)}
           footer={
             <>
-              {!["published", "publishing", "cancelled"].includes(
+              {!["published", "cancelled"].includes(
                 state(selected),
               ) && (
                 <>
@@ -663,13 +651,7 @@ export function OrganicPublishing() {
                       const ex = job(selected);
                       if (ex) {
                         try {
-                          await s.act("execution_retry", { id: ex.id });
-                          setError(
-                            s.text(
-                              "لم يُرسل المنشور؛ لا يزال الربط غير مهيأ.",
-                              "Publication was not sent; the connection is still not configured.",
-                            ),
-                          );
+                          await s.act("instagram_recheck", { id: ex.id });
                           setSelected(null);
                         } catch (e) {
                           setError(e instanceof Error ? e.message : String(e));
@@ -677,7 +659,7 @@ export function OrganicPublishing() {
                       }
                     }}
                   >
-                    {s.text("إعادة الفحص", "Recheck readiness")}
+                    {s.text("تحديث نتيجة النشر", "Check publishing result")}
                   </button>
                 </>
               )}

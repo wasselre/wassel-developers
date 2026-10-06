@@ -11,7 +11,7 @@ CREATE TABLE public.alk_maqsam_assets (
  path text, bytes integer, sha256 text, attempts integer NOT NULL DEFAULT 0,
  next_retry_at timestamptz NOT NULL DEFAULT now(), lease uuid, lease_until timestamptz,
  error_code text, updated_at timestamptz NOT NULL DEFAULT now(),
- CHECK (state<>'ready' OR (path=call_id::text||'.mp3' AND bytes>0 AND sha256 ~ '^[a-f0-9]{64}$'))
+ CHECK (state<>'ready' OR (path IS NOT NULL AND bytes IS NOT NULL AND sha256 IS NOT NULL AND path=call_id::text||'.mp3' AND bytes>0 AND sha256 ~ '^[a-f0-9]{64}$'))
 );
 CREATE INDEX alk_maqsam_assets_retry ON public.alk_maqsam_assets(next_retry_at) WHERE state<>'ready';
 CREATE TABLE public.alk_maqsam_sync (

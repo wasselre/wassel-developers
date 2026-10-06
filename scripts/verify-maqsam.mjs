@@ -86,6 +86,7 @@ await test('recording leases serialize retries, back off 404, and freeze complet
  await q("update alk_maqsam_assets set next_retry_at=now()-interval '1 second' where call_id=$1",[call]);
  const next=await scalar('select alk_maqsam_asset_claim($1,$2)',[call,'42']);
  await assert.rejects(q("select alk_maqsam_asset_finish($1,$2,'ready',$3,12,$4,null)",[call,token,`${call}.mp3`,'a'.repeat(64)]),/lease changed/);
+ await assert.rejects(q("select alk_maqsam_asset_finish($1,$2,'ready',null,null,null,null)",[call,next]),/check constraint/);
  await q("select alk_maqsam_asset_finish($1,$2,'ready',$3,12,$4,null)",[call,next,`${call}.mp3`,'a'.repeat(64)]);
  assert.equal(await scalar('select alk_maqsam_asset_claim($1,$2)',[call,'42']),null);
 });

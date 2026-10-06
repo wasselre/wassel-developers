@@ -135,4 +135,3 @@ await db.query("SELECT set_config('test.admin','true',false)");
 assert.ok(Number(await scalar('SELECT file_ai_review_count()'))>0);
 console.log('PASS PostgreSQL: upload/claim kill switches, unique auto-link, ambiguous staging, developer-only, existing links, late completion, human edits and review permissions.');
 } catch(e) { console.error(e.message, e.where ?? ''); process.exitCode=1; } finally { await db.close(); }
-

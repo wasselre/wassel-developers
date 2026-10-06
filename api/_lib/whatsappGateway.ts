@@ -270,6 +270,8 @@ async function sendDeviceId(deviceId: string | null | undefined): Promise<string
 }
 
 export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0]): ReturnType<typeof waha.sendMessage> {
+  // Enforce the direct-client Sales scope at the server boundary as well as UI.
+  if (!input.phone || input.group || input.channel) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   assertSendingEnabled();
   const deviceId = await sendDeviceId(input.deviceId);
   const next = deviceId === input.deviceId ? input : { ...input, deviceId };

@@ -1,4 +1,5 @@
 import config from '../../../config/whatsapp.json';
+import phone from '../../../config/whatsapp-cloud-phone.json';
 
 export const whatsappStructure = config;
 export type WhatsAppPurpose = 'sales' | 'operations';
@@ -12,7 +13,7 @@ export interface WhatsAppDraft {
   version: number;
 }
 export function emptySalesDraft(): WhatsAppDraft {
-  return { session_name: config.salesSession, expected_phone: null, purpose: 'sales', label_ar: 'مبيعات الخيول العربية', label_en: 'Alkhoyool Sales', pairing_enabled: false, version: 0 };
+  return { session_name: config.salesSession, expected_phone: phone.expectedPhone, purpose: 'sales', label_ar: 'مبيعات الخيول العربية', label_en: 'Alkhoyool Sales', pairing_enabled: false, version: 0 };
 }
 export function normalizeWhatsAppPhone(value: string): string | null {
   let phone = value.trim().replace(/[٠-٩]/g, n => String('٠١٢٣٤٥٦٧٨٩'.indexOf(n))).replace(/[\s()-]/g, '');

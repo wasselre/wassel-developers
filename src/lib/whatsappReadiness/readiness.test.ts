@@ -1,0 +1,19 @@
+import { describe, it, expect } from 'vitest';
+import { whatsappReadiness } from './index';
+import { emptySalesDraft } from '../whatsappSetup/config';
+
+describe('Registered primary phone is separate from CRM capability approval', () => {
+  it('uses the actual registered Alkhoyool phone for the Sales line draft', () => {
+    expect(whatsappReadiness.primaryRegistered).toBe(true);
+    expect(emptySalesDraft().expected_phone).toBe('+966539488231');
+    expect(emptySalesDraft().expected_phone).toBe(whatsappReadiness.phone);
+  });
+  it('does not treat primary registration as gateway, send or AI activation', () => {
+    expect(whatsappReadiness.gatewayConfigured).toBe(false);
+    expect(whatsappReadiness.pairingEnabled).toBe(false);
+    expect(whatsappReadiness.inboundEnabled).toBe(false);
+    expect(whatsappReadiness.sendingEnabled).toBe(false);
+    expect(whatsappReadiness.scheduledSendingEnabled).toBe(false);
+    expect(whatsappReadiness.agentEnabled).toBe(false);
+  });
+});

@@ -1,3 +1,4 @@
+import { assertWhatsAppChatAccess } from '../../_lib/whatsappChatAccess.js';
 import { isolatedHandler } from '../../_lib/isolation.js';
 /**
  * PATCH /api/haberchat/chats/:wid?deviceId=<24-hex>
@@ -49,6 +50,8 @@ async function handler(req: Request): Promise<Response> {
       return jsonError(400, 'at least one of status / labels is required');
     }
 
+    await assertWhatsAppChatAccess(req, deviceId, chatWid);
+    if (labels !== null) return jsonError(409, 'Gateway label editing is not available. Manage conversation status through the CRM.');
     try {
       await patchChat(deviceId, chatWid, {
         status: status ?? undefined,

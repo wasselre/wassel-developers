@@ -2,6 +2,8 @@
 
 Local implementation, 6 October 2026. This work does not activate the connection, make model/provider calls, apply a live migration, or deploy a worker/app.
 
+Subsequent integration status: the owner-supplied number is now `+966539488231`, primary Android registration was verified, and the connection/agent handoff is integrated into the WhatsApp fork. A read-only live Alkhoyool migration check confirms the two feature versions remain unapplied. The earlier verification counts and missing-phone notes below describe the original handoff; [current Chats integration and release boundaries](../whatsapp-chats.md) supersedes them.
+
 ## What was rebuilt
 
 See [source audit](agent-source-audit.md) for the three Wassel paths, precise Git revisions and observed weaknesses. The sustained September/October tool-using brain is the baseline; the archived internal AI page and two-reply basic bot are not the product baseline.

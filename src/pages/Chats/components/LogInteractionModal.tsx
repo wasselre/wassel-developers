@@ -1,10 +1,11 @@
+import { completeLoggedInteraction } from '../lib/logInteractionCompletion';
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { X, Loader2, PhoneIncoming, PhoneOutgoing, MessageCircle, Building2, NotebookPen } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import {
-  getFollowUpTypeConfig, getOutcome, requiredFieldSlugs, validateFollowUpCompletion, buildFieldLabels,
+  getFollowUpTypeConfig, getOutcome, requiredFieldSlugs, buildFieldLabels,
 } from '@/lib/salesProcess';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 
@@ -49,6 +50,7 @@ export default function LogInteractionModal({
   const followupsModel = models.find((m) => m.name === 'followups');
   const clientsModel = models.find((m) => m.name === 'clients');
 
+  const interactionId = useMemo(() => uuid(), []);
   const [direction, setDirection] = useState<Direction>('outbound_call');
   const [outcome, setOutcome] = useState('');
   const [notes, setNotes] = useState('');
@@ -115,10 +117,9 @@ export default function LogInteractionModal({
     const nowISO = new Date().toISOString();
     const clientData = clientsModel ? (records[clientsModel.id] ?? []).find((r) => r.id === clientId)?.data as Record<string, unknown> | undefined : undefined;
 
-    // The client's owner (Sales Consultant) is auto-derived from the newest
-    // assigned follow-up's sales_rep. Logging an interaction — e.g. an admin
-    // recording a chat/call on a rep's client — must NOT steal that ownership,
-    // so any follow-up we create here inherits the client's EXISTING owner.
+    // Permanent ownership is stored on the client separately from task cover.
+    // Logging a chat/call must not steal that ownership, so any follow-up
+    // created as interaction evidence inherits the client's existing owner.
     // Only when the client has no owner yet does the logger take it.
     const ownerRaw = clientData?.client_owner;
     const existingOwner =
@@ -126,6 +127,19 @@ export default function LogInteractionModal({
         ? (typeof ownerRaw[0] === 'string' ? ownerRaw[0] : null)
         : (typeof ownerRaw === 'string' ? ownerRaw : null);
     const assignedRep = existingOwner || currentUserId;
+
+    const extraValues: Record<string, string> = {};
+    for (const [key, value] of Object.entries(extra)) {
+      if (!value.trim()) continue;
+      if (key.endsWith('_datetime') || key.endsWith('_date')) {
+        const date = new Date(value + '+03:00');
+        if (!Number.isFinite(date.getTime())) {
+          addToast(isAr ? 'أدخل موعداً صحيحاً بتوقيت الرياض.' : 'Enter a valid date and time in Riyadh time.', 'error');
+          return;
+        }
+        extraValues[key] = date.toISOString();
+      } else extraValues[key] = value;
+    }
 
     const completion: Record<string, unknown> = {
       call_result: outcome,
@@ -136,76 +150,31 @@ export default function LogInteractionModal({
       interaction_direction: direction,
       whatsapp_state: null,
       ...(chatRecordId && direction === 'whatsapp' ? { completed_by_chat_id: chatRecordId } : {}),
-      ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim())),
+      ...extraValues,
       source_stage_snapshot: (clientData?.client_stage as string | undefined) ?? null,
       source_status_snapshot: (clientData?.client_status as string | undefined) ?? null,
     };
 
-    // Same guard as the Workspace: a required field can't be skipped.
-    const check = validateFollowUpCompletion({
-      followupType: effectiveType,
-      selectedOutcome: outcome,
-      draft: { ...(openTask && taskAction === 'complete' ? openTask.data : {}), ...completion },
-      fieldLabels,
-      clientData: clientData ?? null,
-    });
-    if (!check.ok) {
-      addToast(isAr ? (check.hardErrors[0]?.message_ar ?? 'حقول مطلوبة ناقصة') : (check.hardErrors[0]?.message_en ?? 'Required fields missing'), 'error');
-      return;
-    }
-
     setSaving(true);
     try {
-      if (openTask && taskAction === 'complete') {
-        // Complete the CURRENT task with this interaction's result.
-        const res = await saveRecord(
-          { ...openTask, data: { ...openTask.data, ...completion }, updated_at: nowISO },
-          { expectedVersion: openTask.version ?? null },
-        );
-        if (res.status === 'conflict') {
-          addToast(isAr ? 'تم تعديل المهمة من مكان آخر — أعد المحاولة' : 'The task was edited elsewhere — try again', 'error');
-          return;
-        }
-      } else {
-        if (openTask && taskAction === 'cancel') {
-          await saveRecord(
-            {
-              ...openTask,
-              data: {
-                ...openTask.data,
-                followup_status: 'cancelled',
-                cancel_reason: 'superseded_by_logged_interaction',
-                cancelled_at: nowISO,
-              },
-              updated_at: nowISO,
-            },
-            { expectedVersion: openTask.version ?? null },
-          );
-        }
-        // No (surviving) task → create one, then complete it in a second save
-        // so the update-triggered outcome workflows fire.
-        const id = uuid();
-        const base: Record<string, unknown> = {
-          client_id: clientId,
-          sales_rep: assignedRep,
-          followup_type: [effectiveType],
-          followup_status: 'open',
-          followup_number: 1,
-          scheduled_datetime: nowISO,
-          creation_source: 'logged_interaction',
-        };
-        await saveRecord({ id, model_id: followupsModel.id, data: base, created_at: nowISO, updated_at: nowISO });
-        const created = (useAppStore.getState().records[followupsModel.id] ?? []).find((r) => r.id === id);
-        await saveRecord(
-          { id, model_id: followupsModel.id, data: { ...base, ...completion }, created_at: nowISO, updated_at: nowISO },
-          { expectedVersion: created?.version ?? null },
-        );
+      const result = await completeLoggedInteraction({ openTask, taskAction,
+        newTask: { id: interactionId, model_id: followupsModel.id, created_at: nowISO, updated_at: nowISO,
+          data: { client_id: clientId, sales_rep: assignedRep, followup_type: [effectiveType], followup_status: 'open', followup_number: 1, scheduled_datetime: nowISO, creation_source: 'logged_interaction' } },
+        readTask: id => (useAppStore.getState().records[followupsModel.id] ?? []).find(r => r.id === id),
+        model: followupsModel, draft: completion, outcomeKey: outcome, typeKey: effectiveType,
+        currentUserId, clientData, clientStage: typeof clientData?.client_stage === 'string' ? clientData.client_stage : null,
+        clientStatus: typeof clientData?.client_status === 'string' ? clientData.client_status : null, saveRecord });
+      if (!result.ok) {
+        addToast(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en)
+          : result.reason === 'pending' ? (isAr ? 'حفظ المهمة معلق؛ زامن ثم أعد تسجيل النتيجة.' : 'Task save is pending; sync before recording the outcome.')
+          : (isAr ? 'حدّث المهمة قبل تسجيل التواصل؛ لم تُحفظ النتيجة.' : 'Refresh the task before logging this interaction; the outcome was not saved.'), result.reason === 'pending' ? 'info' : 'error');
+        return;
       }
-      addToast(isAr ? 'تم تسجيل التواصل وتحريك العميل' : 'Interaction logged — client moved', 'success');
+      addToast(result.queued ? (isAr ? 'حُفظت النتيجة محلياً؛ تقدم العميل ينتظر المزامنة.' : 'Outcome saved locally; client progression awaits sync.') : (isAr ? 'تم تسجيل التواصل والنتيجة' : 'Interaction and outcome recorded'), result.queued ? 'info' : 'success');
       onClose();
-    } finally {
-      setSaving(false);
-    }
+    } catch (error) { addToast(error instanceof Error ? error.message : String(error), 'error'); }
+    finally { setSaving(false); }
+
   };
 
   const DIRECTIONS: { id: Direction; label: { ar: string; en: string }; icon: React.ReactNode }[] = [

@@ -1,3 +1,4 @@
+import { visibleWhatsAppChats } from '../_lib/whatsappChatAccess.js';
 import { isolatedHandler } from '../_lib/isolation.js';
 /**
  * GET /api/haberchat/chats?deviceId=<24-hex>
@@ -32,9 +33,10 @@ async function handler(req: Request): Promise<Response> {
     }
     const size = clampInt(url.searchParams.get('size'), 1, 200, 100);
     const page = clampInt(url.searchParams.get('page'), 0, 10_000, 0);
+    const visible = await visibleWhatsAppChats(req, deviceId);
     try {
       const chats = await listChats(deviceId, { size, page });
-      return jsonOk({ deviceId, chats, size, page });
+      return jsonOk({ deviceId, chats: chats.filter(chat => visible.has(chat.wid)), size, page });
     } catch (err) {
       if (err instanceof HaberchatError) {
         // 401 from Haberchat is a bad token — surface as 502 so the browser

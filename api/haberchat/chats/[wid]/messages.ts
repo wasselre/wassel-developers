@@ -1,3 +1,4 @@
+import { assertWhatsAppChatAccess } from '../../../_lib/whatsappChatAccess.js';
 import { isolatedHandler } from '../../../_lib/isolation.js';
 /**
  * GET /api/haberchat/chats/:wid/messages?deviceId=...&size=50&before=<ISO>
@@ -44,6 +45,7 @@ async function handler(req: Request): Promise<Response> {
     const size = clampInt(url.searchParams.get('size'), 50, 200, 50);
     const before = url.searchParams.get('before') ?? undefined;
 
+    await assertWhatsAppChatAccess(req, deviceId, chatWid);
     try {
       const messages = await listMessages(deviceId, chatWid, { size, before });
       // hasMore is a best-effort hint — if we got a full page, there's

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { completeFollowUp } from '@/pages/Followups/lib/completeFollowup';
+import { useState } from 'react';
 import { X, Loader2, Clock } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord } from '@/types';
-import { buildFieldLabels, getFollowUpTypeConfig, validateFollowUpCompletion } from '@/lib/salesProcess';
+import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import OutcomePanel from '@/pages/Followups/components/OutcomePanel';
 import { resolveChatSuggestion, type ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
@@ -73,10 +74,6 @@ export default function CompleteWhatsAppFollowupModal({
 
   const typeKey = readFollowupType(followup.data);
   const typeConfig = getFollowUpTypeConfig(typeKey);
-  const fieldLabels = useMemo(
-    () => buildFieldLabels(followupModel.schema.sections.flatMap((s) => s.fields)),
-    [followupModel],
-  );
 
   // Local editable draft, seeded from the follow-up's real state. The panel then
   // shows the honest choice ("did the client reply?"): send a check-in, mark as
@@ -114,14 +111,18 @@ export default function CompleteWhatsAppFollowupModal({
       source_followup_id: followup.id,
     };
     setSaving(true);
-    const res = await saveRecord({ ...followup, data: finalData, updated_at: now.toISOString() }, { expectedVersion: followup.version ?? null });
-    setSaving(false);
-    if (res.status === 'conflict') {
-      addToast(isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة.' : 'This follow-up was edited elsewhere — open the task.', 'error');
-      return;
-    }
-    addToast(isAr ? 'بانتظار رد العميل' : 'Marked as waiting for reply', 'success');
-    onClose(); // deliberately NOT resolving the chat
+    try {
+      const res = await saveRecord({ ...followup, data: finalData, updated_at: now.toISOString() }, { expectedVersion: followup.version ?? null });
+      if (res.status === 'conflict') {
+        addToast(isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة.' : 'This follow-up was edited elsewhere — open the task.', 'error');
+        return;
+      }
+      addToast(res.status === 'queued'
+        ? (isAr ? 'حُفظ الانتظار محلياً؛ التذكير التلقائي ينتظر المزامنة.' : 'Waiting saved locally; automated reminders await sync.')
+        : (isAr ? 'بانتظار رد العميل' : 'Marked as waiting for reply'), res.status === 'queued' ? 'info' : 'success');
+      onClose(); // deliberately NOT resolving the chat
+    } catch (error) { addToast(error instanceof Error ? error.message : String(error), 'error'); }
+    finally { setSaving(false); }
   };
 
   const doComplete = async (outcomeKey: string) => {
@@ -141,28 +142,26 @@ export default function CompleteWhatsAppFollowupModal({
       source_status_snapshot: (draft.source_status_snapshot as string) ?? clientStatus ?? null,
     };
 
-    // Reuse the exact workspace validation so the chat path can't produce an
-    // under-specified completion (e.g. not_interested without a lost_reason).
-    const result = validateFollowUpCompletion({
-      followupType: typeKey ?? '',
-      selectedOutcome: outcomeKey,
-      draft: finalData,
-      fieldLabels,
-      clientData,
-    });
-    if (!result.ok) {
-      addToast(isAr ? (result.hardErrors[0]?.message_ar ?? 'حقول مطلوبة ناقصة') : (result.hardErrors[0]?.message_en ?? 'Required fields missing'), 'error');
+    setSaving(true);
+    let result;
+    try {
+      result = await completeFollowUp({ record: followup, model: followupModel, draft: finalData,
+        outcomeKey, typeKey, currentUserId, clientStage, clientStatus, clientData,
+        expectedVersion: followup.version ?? null, saveRecord });
+    } catch (error) {
+      setSaving(false);
+      addToast(error instanceof Error ? error.message : String(error), 'error');
       return;
     }
-
-    setSaving(true);
-    const saveResult = await saveRecord(
-      { ...followup, data: finalData, updated_at: now },
-      { expectedVersion: followup.version ?? null },
-    );
-    if (saveResult.status === 'conflict') {
+    if (!result.ok) {
       setSaving(false);
-      addToast(isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة وأكملها.' : 'This follow-up was edited elsewhere — open the task to complete it.', 'error');
+      addToast(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en) : (isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة وأكملها.' : 'This follow-up was edited elsewhere — open the task to complete it.'), 'error');
+      return;
+    }
+    if (result.queued) {
+      setSaving(false);
+      addToast(isAr ? 'حُفظت النتيجة محلياً؛ المحادثة تبقى مفتوحة حتى المزامنة.' : 'Outcome saved locally; conversation stays open until sync.', 'info');
+      onClose();
       return;
     }
 

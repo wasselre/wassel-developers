@@ -3,11 +3,16 @@ import { createHmac } from 'node:crypto';
 import { gatewayTransport, approvedWebhookUrl, assertPairingEnabled, assertInboundEnabled, assertSendingEnabled, verifyPairedIdentity, requireRegisteredSession } from '../whatsappConnection';
 import { verifyWahaSignature } from '../whatsappWebhookAuth';
 import { normalizeWhatsAppPhone, emptySalesDraft, pairedPhoneMatches, validOwnSession } from '../../../src/lib/whatsappSetup/config';
+import { sendMessage } from '../whatsappGateway';
 const registry = vi.hoisted(() => ({ lookup: vi.fn() }));
 vi.mock('../serviceClient', () => ({ makeServiceClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: registry.lookup }) }) }) }) }));
 const binding={application:'alkhoyool-os',supabaseProjectRef:'bcarvwvdwybriatohjoz',gatewayOrigin:'https://gateway.example.test',proxyOrigin:'https://proxy.example.test'};
 describe('independent WhatsApp structure',()=>{
- it('has no invented phone and accepts a real phone later',()=>{expect(emptySalesDraft().expected_phone).toBeNull();expect(normalizeWhatsAppPhone('')).toBeNull();expect(normalizeWhatsAppPhone('٠٥٠٠٠٠٠٠٠١')).toBe('+966500000001');expect(()=>normalizeWhatsAppPhone('not supplied')).toThrow();});
+ it('uses the owner supplied phone and validates independent phone input',()=>{expect(emptySalesDraft().expected_phone).toBe('+966539488231');expect(normalizeWhatsAppPhone('')).toBeNull();expect(normalizeWhatsAppPhone('٠٥٠٠٠٠٠٠٠١')).toBe('+966500000001');expect(()=>normalizeWhatsAppPhone('not supplied')).toThrow();});
+ it('rejects group and channel sends on the server before transport',async()=>{
+  for (const target of [{group:'group@g.us'}, {channel:'news@newsletter'}, {phone:'+966500000001',group:'group@g.us'}])
+   await expect(sendMessage({deviceId:'alkhoyool_sales',body:'fixture',...target})).rejects.toThrow(/direct client conversations only/);
+ });
  it('does not accept source or arbitrary session names',()=>{expect(validOwnSession('sales')).toBe(false);expect(validOwnSession('alkhoyool_sales')).toBe(true);expect(validOwnSession('alkhoyool_../sales')).toBe(false);});
  it('binds direct gateway requests and keeps the provider key on the server',()=>{expect(gatewayTransport({WAHA_URL:binding.gatewayOrigin,WAHA_API_KEY:'fixture-key'},binding)).toEqual({url:binding.gatewayOrigin,headers:{'X-Api-Key':'fixture-key'}});});
  it('retains the source proxy topology with a separate non-AI secret',()=>{expect(gatewayTransport({WAHA_PROXY_URL:binding.proxyOrigin,ALK_WHATSAPP_PROXY_SECRET:'fixture-secret'},binding)).toEqual({url:binding.proxyOrigin+'/waha',headers:{'x-alkhoyool-proxy-secret':'fixture-secret'}});});

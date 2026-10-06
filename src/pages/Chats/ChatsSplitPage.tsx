@@ -3,6 +3,8 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import ChatList from './components/ChatList';
 import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
+import WhatsAppReadiness from './components/WhatsAppReadiness';
+import { useIsAdmin } from '@/hooks/usePermission';
 
 /**
  * Two-pane chats layout. Replaces both the standalone ChatListPage and
@@ -24,6 +26,7 @@ export default function ChatsSplitPage() {
   const [searchParams] = useSearchParams();
   const line = searchParams.get('line');
   const isAr = useAppStore((s) => s.language === 'ar');
+  const canManage = useIsAdmin();
   const subscribeToAllChats = useAppStore((s) => s.subscribeToAllChats);
   const unsubscribeFromAllChats = useAppStore((s) => s.unsubscribeFromAllChats);
 
@@ -43,7 +46,9 @@ export default function ChatsSplitPage() {
     // (68px). Desktop (md+) unchanged: the framed, inset two-pane card.
     // With a conversation open the app bar is hidden on phones (AppLayout), so
     // the split takes the full visual viewport.
-    <div className={`chats-split -mx-4 -mt-6 ${recordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] flex overflow-hidden bg-white md:rounded-2xl md:border md:border-sand/20`}>
+    <div className={`chats-split -mx-4 -mt-6 ${recordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] flex flex-col overflow-hidden bg-white md:rounded-2xl md:border md:border-sand/20`}>
+      <WhatsAppReadiness isAr={isAr} canManage={canManage} />
+      <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Left: list. Hidden on mobile when a chat is selected. */}
       <div
         className={`w-full md:w-[360px] shrink-0 border-e border-sand/20 flex-col ${
@@ -60,6 +65,7 @@ export default function ChatsSplitPage() {
         ) : (
           <ChatDetailEmptyPane isAr={isAr} />
         )}
+      </div>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import { useState, useRef, useEffect, useMemo, useCallback, type KeyboardEvent } from 'react';
 import { Send, Loader2, Paperclip, X, Image as ImageIcon, FileText, Video, Mic, MessageSquare, Clock, Play, ChevronLeft, ChevronRight, AlertCircle, RotateCcw } from 'lucide-react';
 import { v4 as uuid } from 'uuid';
@@ -171,8 +172,8 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
 
   // NOTE: deliberately NOT gated on an in-flight send. Sending message N-1
   // must never stop the rep from composing and sending message N.
-  const canSend =
-    text.trim().length > 0 || localFiles.length > 0 || templateAtt !== null || projectImageFileIds.length > 0;
+  const canSend = whatsappReadiness.sendingEnabled &&
+    (text.trim().length > 0 || localFiles.length > 0 || templateAtt !== null || projectImageFileIds.length > 0);
 
   const kindForLocalFile = (file: File): ChatMessage['kind'] => {
     if (file.type.startsWith('image/')) return 'image';
@@ -190,7 +191,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
    * the rep can start typing the next message the instant they hit Send.
    */
   const doSend = (deliverAt?: string) => {
-    if (!canSend) return;
+    if (!canSend || (deliverAt && !whatsappReadiness.scheduledSendingEnabled)) return;
     // Capture the conversation identity for THIS send. An identity that
     // re-resolves later — or a switch to a different chat — can never
     // re-target work that is already on its way.
@@ -512,13 +513,14 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
           desktop (md+): the framed, inset card as before. */}
       <div className="bg-white p-3 flex flex-col gap-2 border-t border-sand/20 md:mt-3 md:rounded-2xl md:border md:shadow-xs">
         {/* Scheduled messages waiting in Haberchat's queue for THIS chat. */}
-        <ScheduledStrip
+        {whatsappReadiness.scheduledSendingEnabled && <ScheduledStrip
           deviceId={deviceId}
           phone={chatPhone}
           refreshKey={scheduledRefreshKey}
           isAr={isAr}
-        />
+        />}
 
+        {!whatsappReadiness.sendingEnabled && <p className="text-xs text-charcoal/60" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. يمكنك كتابة مسودة؛ لن تُرسل الآن.' : 'Sending awaits the CRM connection. You can write a draft; it will not be sent now.'}</p>}
         {/* Composed messages that never reached the thread. Loud, and one
             click from being back in the box — nothing typed is ever lost. */}
         {unsentDrafts.map((draft) => (
@@ -638,7 +640,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
           <div className="relative shrink-0">
             <button
               onClick={() => setShowSchedule((v) => !v)}
-              disabled={!canSend}
+              disabled={!canSend || !whatsappReadiness.scheduledSendingEnabled}
               className="w-9 h-9 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream disabled:text-charcoal/20 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
               aria-label={isAr ? 'جدولة الرسالة' : 'Schedule message'}
               title={isAr ? 'جدولة الإرسال لوقت لاحق' : 'Schedule for later'}
@@ -675,6 +677,18 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
 }
 
 // ─── Scheduling ─────────────────────────────────────────────────────
+
+/** Preserve text drafts even before a send-from device has been linked. */
+export function OfflineChatDraft({ chatWid, isAr }: { chatWid: string; isAr: boolean }) {
+  const [text, setText] = useState(() => loadDraftText(chatWid));
+  return <div className="bg-white p-3 border-t border-sand/20 md:rounded-2xl md:border space-y-2">
+    <p className="text-xs text-charcoal/60" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. المسودة محفوظة على هذا الجهاز.' : 'Sending awaits the CRM connection. Your draft is saved on this device.'}</p>
+    <div className="flex items-end gap-2">
+      <textarea aria-label={isAr ? 'مسودة الرسالة' : 'Message draft'} dir="auto" className="form-input flex-1 resize-none" rows={2} value={text} placeholder={isAr ? 'اكتب مسودة…' : 'Write a draft…'} onChange={e => { setText(e.target.value); saveDraftText(chatWid, e.target.value); }} />
+      <button disabled className="h-10 w-10 rounded-full bg-charcoal/20 text-white flex items-center justify-center" aria-label={isAr ? 'إرسال' : 'Send'}><Send size={16} /></button>
+    </div>
+  </div>;
+}
 
 /**
  * Chips for scheduled messages waiting in Haberchat's queue for this chat.

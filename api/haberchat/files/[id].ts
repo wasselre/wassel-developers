@@ -1,3 +1,4 @@
+import { assertWhatsAppMediaAccess } from '../../_lib/whatsappChatAccess.js';
 import { isolatedHandler } from '../../_lib/isolation.js';
 /**
  * GET /api/haberchat/files/:id[?deviceId=<24-hex>]
@@ -36,6 +37,7 @@ async function handler(req: Request): Promise<Response> {
     if (!fileId) return jsonError(400, 'fileId is missing from path');
     const deviceId = url.searchParams.get('deviceId') || undefined;
 
+    await assertWhatsAppMediaAccess(req, fileId, deviceId);
     try {
       const upstream = await downloadFile(fileId, deviceId);
       // Copy through content-type + size + cache headers. Haberchat URLs

@@ -1,6 +1,7 @@
 # Alkhoyool WhatsApp: cloud Android phone and linked CRM gateway
 
 Owner-provided business number: **+966539488231**. Preserve this exact number; do not buy a replacement cloud number.
+The owner confirmed on 6 October that this is a **new number with no existing WhatsApp account**, so no chat transfer is expected before primary registration.
 
 ## Where the actual Business app lives
 
@@ -20,16 +21,17 @@ Existing Saudi number +966539488231
 
 - Source code/runbook inspected at `09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f`. `docs/runbooks/whatsapp.md` describes a Google Cloud VM hosting WAHA, a proxy/queue/watchdog worker, and signed inbound webhooks. Its July 29 correction requires GOWS in place of NOWEB. This is historical source evidence; Wassel production was not queried.
 - The user's current browser shows the authenticated DuoPlus service. Its existing Android phone has **not** been started, opened, renamed or repurposed. The proxy inventory identifies DataImpulse as the existing provider. Its credentials have not been read or reused.
-- Following the owner's explicit **US$3** phone/initial-setup approval, a **new Android 15 / 30-day / quantity-one device was purchased for US$2**, auto-renewal **off**. Device ID: **x0My7**; order: `2301ca68095b48b5807bc9a910d06b73`. The provider confirmed one phone purchased and showed the new device in its setup form. No startup was performed. The name **Alkhoyool WhatsApp Business** is entered in the unfinished setup form and is not yet saved. Temporary startup is quoted at US$0.06 / 10 minutes, capped US$1.20 / day; 30 startup minutes were granted as a bonus. The approval excludes a new proxy and indefinite runtime.
-- The external source proxy provider is **DataImpulse**: DuoPlus shows an **imported** SOCKS5 endpoint `gw.dataimpulse.com:10000`. DataImpulse's authenticated Plans page shows **Mobile Proxy / Plan 1**, created **4 October 2026**. The payment receipt confirms **US$5 paid through Stripe on that date**. A new Mobile plan form currently requires **US$50 minimum** (25 GB at US$2/GB); a US$5 draft was rejected by validation. No new proxy plan, payment, credential or source phone configuration was changed. Original purchase cost does not establish today's minimum.
-- `config/whatsapp-cloud-phone.json` records the purchased device as **purchased_unconfigured**. Proxy and verified registration fields remain empty; WhatsApp Business has not been installed or registered.
+- Following the owner's explicit **US$3** phone/initial-setup approval, a **new Android 15 / 30-day / quantity-one device was purchased for US$2**, auto-renewal **off**. Device ID: **x0My7**; order: `2301ca68095b48b5807bc9a910d06b73`. Device name **Alkhoyool WhatsApp** is saved (DuoPlus limits names to 20 characters). Its own proxy configuration is saved and its Saudi connection test passed. The first temporary startup began at approximately **10:36 Riyadh time** on 6 October, using the 30 granted bonus minutes first. Quoted fees after bonus time: US$0.06 / 10 minutes, capped US$1.20 / provider billing day. The device/setup approval excludes indefinite runtime; power off after setup if waiting for account-holder action.
+- The external source proxy provider is **DataImpulse**: DuoPlus shows an **imported** SOCKS5 endpoint `gw.dataimpulse.com:10000`. The original Mobile plan was created **4 October 2026** and its receipt confirms **US$5** paid through Stripe. DataImpulse documents this as a one-time introductory offer per proxy type, followed by a US$50 minimum for another plan or top-up of that type.
+- The owner separately approved **US$50**, completed Stripe checkout, and confirmed payment. DataImpulse now shows a separate **Alkhoyool WhatsApp Business** Mobile plan with **25 GB**: `f6732d02-0bfe-4aea-a2e8-2f4863368741`. Saudi country targeting and sticky SOCKS5 were selected. Its freshly issued credentials were transferred only into the new DuoPlus proxy **Alkhoyool Mobile SA**, ID **yCLUl**, attached to device **x0My7**. Connection test passed with Saudi region and **Asia/Riyadh** timezone. Source credentials, proxy and phone remain untouched. No auto-recharge was enabled. Credentials were kept out of Git and screenshots.
+- `config/whatsapp-cloud-phone.json` records the device as **configured_unregistered**, with independent provider identifiers. Phone registration remains empty; WhatsApp installation and registration must be verified separately.
 - The independent gateway hosting project, zone, HTTPS hostname and image digests remain unspecified. The locally selected Google Cloud project was not assumed to belong to Alkhoyool; the read-only Alkhoyool-project lookup requires sign-in again. No VM, cloud account, gateway session, app registration or external activation was created.
 - This fork owns `codex/whatsapp-fork-96219bde`, port 5190. The original `codex/whatsapp-structure-e7f1b59d` session still owns the application connection, registry, UI and AI-agent files. None were edited by this fork. Its unmerged migrations must be integrated/reviewed before the configuration here can become an active app connection. Do not duplicate its migrations or rewrite its capability files.
 
 ## Provisioning sequence
 
-1. Device purchase is complete. Finish setup and save the intended label **Alkhoyool WhatsApp Business** on **x0My7** after configuring its independent proxy. Keep source devices untouched.
-2. Prepare a separately identified Alkhoyool proxy on the chosen provider. Do not copy or attach a source phone's proxy credentials. Approve any additional price or subscription before charging it. Check its connection from the new phone.
+1. Device purchase and saved setup are complete: **Alkhoyool WhatsApp / x0My7**. Keep source devices untouched. If resuming configuration, use the device row's Initialize Proxy or settings action rather than the original purchase order URL.
+2. Independent proxy purchase, import and connection check are complete: **Alkhoyool Mobile SA / yCLUl** backed by the own 25 GB DataImpulse plan. Preserve separate credentials and country targeting. Additional purchases or indefinite paid startup require their own budget.
 3. Install the genuine WhatsApp Business app through an official app channel. Confirm package `com.whatsapp.w4b`. Register **+966539488231** with its account holder's verification code. If the account is already registered elsewhere, review backup/transfer behavior with the account holder before moving the primary registration. Preserve existing customer history deliberately. No OTP, PIN or credentials go in Git.
 4. Confirm the Business app shows the intended company phone and company profile. Record installation/registration evidence; do not mark the phone ready from a provider purchase toast alone.
 5. Separately provision the Alkhoyool WAHA gateway using the prepared immutable-image Compose + HTTPS template. Choose independent hosting/billing, fresh keys and a dedicated persistent disk; test restoring session/media storage. Source VM, session state, data and credentials are excluded.
@@ -52,6 +54,8 @@ Existing Saudi number +966539488231
 - [DuoPlus fees](https://help.duoplus.net/docs/cost)
 - [DataImpulse proxy connection setup](https://help.dataimpulse.com/en/articles/9355731-how-do-i-setup-my-proxy-connection)
 - [DataImpulse proxy parameters](https://docs.dataimpulse.com/proxies/parameters)
+- [DataImpulse introductory and minimum plan sizes](https://help.dataimpulse.com/en/articles/15930995-minimum-payment-and-plan-sizes-explained)
+- [Official WhatsApp Business Android app](https://play.google.com/store/apps/details?id=com.whatsapp.w4b)
 - [WAHA sessions and linking](https://waha.devlike.pro/docs/how-to/sessions/)
 - [WAHA GOWS](https://waha.devlike.pro/docs/engines/gows/)
 - [WAHA security](https://waha.devlike.pro/docs/how-to/security/)

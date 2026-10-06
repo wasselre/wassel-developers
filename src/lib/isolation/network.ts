@@ -10,7 +10,13 @@ export function guardedFetch(original: typeof fetch, ownOrigin?: string, permits
     if (!ownProject && url.origin !== ownOrigin && !permits?.(url, method) && !externalActionsEnabled()) {
       throw new Error('External network actions are disabled during Alkhoyool setup.');
     }
-    // A permitted host cannot silently redirect a credential-bearing request elsewhere.
-    return original(input, { ...init, redirect: 'error' });
+    // Vercel's edge runtime supports manual redirects, but rejects 'error'.
+    // Never follow a redirect or expose it as a usable response to callers.
+    const response = await original(input, { ...init, redirect: 'manual' });
+    if (response.type === 'opaqueredirect' || [301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      throw new Error('Redirects are disabled during Alkhoyool setup.');
+    }
+    return response;
   };
 }

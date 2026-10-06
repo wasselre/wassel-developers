@@ -14,7 +14,7 @@ describe('independent foundation', () => {
     expect(assertProjectUrl(origin)).toBe(origin);
     const transport = vi.fn(async () => new Response('ok'));
     await guardedFetch(transport, 'https://alkhoyool.example')(`${origin}/rest/v1/models`);
-    expect(transport).toHaveBeenCalledWith(`${origin}/rest/v1/models`, { redirect: 'error' });
+    expect(transport).toHaveBeenCalledWith(`${origin}/rest/v1/models`, { redirect: 'manual' });
   });
   it.each(['/api/whatsapp/ai-send','/api/marketing','/api/workflows/run','/api/internal/run-workflow-job','/api/cron/release-sweep','/api/webhook/waha','/api/anything-new'])(
     'blocks manual, scheduled, webhook and future API capabilities: %s', (path) => expect(apiPathEnabled(path)).toBe(false),
@@ -40,7 +40,7 @@ describe('independent foundation', () => {
     await expect(fetch('https://external.example/send')).rejects.toThrow('disabled');
     expect(transport).not.toHaveBeenCalled();
     await fetch('https://alkhoyool.example/api/version');
-    expect(transport).toHaveBeenCalledWith('https://alkhoyool.example/api/version', { redirect: 'error' });
+    expect(transport).toHaveBeenCalledWith('https://alkhoyool.example/api/version', { redirect: 'manual' });
   });
   it('blocks a Web handler before its body can send or enqueue anything', async () => {
     const action = vi.fn(async () => new Response('sent'));

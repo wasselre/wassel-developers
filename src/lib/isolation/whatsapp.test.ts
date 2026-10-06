@@ -38,7 +38,7 @@ describe('reviewed Alkhoyool pairing capability', () => {
     const transport = vi.fn(async () => new Response('ok'));
     const fetch = guardedFetch(transport, 'https://alkhoyool.example', permitsWhatsAppPairing);
     await fetch(origin + '/waha/api/sessions');
-    expect(transport).toHaveBeenCalledWith(origin + '/waha/api/sessions', { redirect: 'error' });
+    expect(transport).toHaveBeenCalledWith(origin + '/waha/api/sessions', { redirect: 'manual' });
     await expect(fetch(origin + '/waha/api/sendText', { method: 'POST' })).rejects.toThrow('disabled');
   });
 });

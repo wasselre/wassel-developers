@@ -1,5 +1,5 @@
 import { request } from 'node:https';
-import binding from '../../../config/bundle-social.json';
+import binding from '../../../config/bundle-social.json' with { type: 'json' };
 
 export const INSTAGRAM = binding.accounts.instagram;
 export class ProviderError extends Error {

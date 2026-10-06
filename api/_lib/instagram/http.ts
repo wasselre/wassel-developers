@@ -4,7 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { verifySupabaseJWT } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
-import binding from '../../../config/bundle-social.json';
+import binding from '../../../config/bundle-social.json' with { type: 'json' };
 import * as provider from './provider.js';
 import { drain, service, type Job } from './runner.js';
 

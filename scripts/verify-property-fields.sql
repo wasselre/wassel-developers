@@ -44,8 +44,9 @@ BEGIN
   EXECUTE 'SET LOCAL ROLE authenticated';
   SELECT count(*) INTO current_count FROM public.records WHERE id=unit_id;
   IF current_count<>1 THEN RAISE EXCEPTION 'Administrator cannot read test unit'; END IF;
-  UPDATE public.records SET data=jsonb_set(data,'{unit_component_counts}',
-    jsonb_build_array(jsonb_build_object('component','مغاسل','quantity',3))) WHERE id=unit_id;
+  PERFORM public.record_save(unit_model,unit_id,jsonb_set(saved,'{unit_component_counts}',
+    jsonb_build_array(jsonb_build_object('component','مغاسل','quantity',3))),administrator,
+    (SELECT version FROM public.records WHERE id=unit_id));
   SELECT data INTO saved FROM public.records WHERE id=unit_id;
   IF saved->'unit_component_counts'->0->>'quantity'<>'3' THEN RAISE EXCEPTION 'Authenticated component-count update failed'; END IF;
   EXECUTE 'SET LOCAL ROLE anon';

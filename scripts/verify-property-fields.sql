@@ -61,7 +61,7 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE p.proname='normalize_unit_component_quantities' AND n.nspname='alkhoyool_private';
   IF function_info.prosecdef OR function_info.anon OR function_info.authenticated THEN RAISE EXCEPTION 'Component trigger privileges widened'; END IF;
-  IF EXISTS(SELECT 1 FROM public.model_view_sync_failures WHERE model_id IN(project_model,unit_model) AND created_at>=transaction_timestamp()) THEN
+  IF EXISTS(SELECT 1 FROM public.model_view_sync_failures WHERE model_id IN(project_model,unit_model) AND resolved_at IS NULL) THEN
     RAISE EXCEPTION 'Current model-view synchronization failed';
   END IF;
 END

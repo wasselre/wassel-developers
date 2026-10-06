@@ -11,7 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
 const branch=execFileSync('git',['branch','--show-current'],{encoding:'utf8'}).trim();
 const owner=JSON.parse(readFileSync(resolve(root,'../../alkhoyool-sessions/.release.lock/owner.json')));
-assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCase(),root.toLowerCase());
+assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCase(),resolve(root).toLowerCase());
 const require=createRequire(resolve(root,'worker/package.json'));
 const {createClient}=require('@supabase/supabase-js');
 const sharp=require('sharp');

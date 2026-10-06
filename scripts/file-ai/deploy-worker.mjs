@@ -9,7 +9,7 @@ const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'})
 const branch=execFileSync('git',['branch','--show-current'],{encoding:'utf8'}).trim();
 const sha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const owner=JSON.parse(readFileSync(resolve(root,'../../alkhoyool-sessions/.release.lock/owner.json'),'utf8'));
-assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCase(),root.toLowerCase());
+assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCase(),resolve(root).toLowerCase());
 assert.equal(execFileSync('git',['status','--porcelain'],{encoding:'utf8'}).trim(),'','Commit reviewed changes before deploying');
 const config=JSON.parse(readFileSync(resolve(root,'config/isolation.json'),'utf8'));
 assert.equal(config.application,'alkhoyool-os');assert.equal(config.supabaseProjectRef,'bcarvwvdwybriatohjoz');

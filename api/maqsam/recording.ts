@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import binding from '../../config/maqsam.json';
+import binding from '../../config/maqsam.json' with { type: 'json' };
 import { isolatedHandler } from '../_lib/isolation.js';
 import { maqsamHttp } from '../_lib/maqsamHttp.js';
 import { maqsamCaller } from '../_lib/maqsamAccess.js';

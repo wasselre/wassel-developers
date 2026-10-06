@@ -1,4 +1,4 @@
-import binding from '../../../config/maqsam.json';
+import binding from '../../../config/maqsam.json' with { type: 'json' };
 import { normalizePhone } from '@/lib/phone';
 
 export const maqsamPortalUrl = `${binding.portalOrigin}/phone/dialer`;

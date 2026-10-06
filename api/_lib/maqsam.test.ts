@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import binding from '../../config/maqsam.json';
+import binding from '../../config/maqsam.json' with { type: 'json' };
 import { autoLoginUrl, fetchRecording, getCall, listCalls, mapMaqsamStatus, maqsamCallUuid, parseCall } from './maqsam';
 import { callSummary, transcriptionText, providerPhone } from './maqsamIngest';
 const fixture = { id: 42, timestamp: 1791260000, state: 'completed', type: 'outbound', summary: { ar: 'ملخص تجريبي', en: 'Synthetic summary' }, transcription: 'Synthetic transcript', agents: [] };

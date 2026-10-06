@@ -1,4 +1,4 @@
-import binding from '../../config/maqsam.json';
+import binding from '../../config/maqsam.json' with { type: 'json' };
 import { getServiceSupabase } from './supabaseServer.js';
 import { fetchRecording } from './maqsam.js';
 

@@ -151,7 +151,7 @@ export async function createInventoryDatabase(packagePath) {
   await db.exec(
     readFileSync(
       new URL(
-        "../../supabase/migrations/20261005212132_alkhoyool_inventory_commercial.sql",
+        "../../supabase/migrations/20261006043230_alkhoyool_inventory_commercial.sql",
         import.meta.url,
       ),
       "utf8",

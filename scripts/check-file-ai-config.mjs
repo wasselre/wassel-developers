@@ -15,8 +15,7 @@ export function validateProfile(profile, isolation, enrichmentSource, mediaSourc
   assert.equal(profile.credentials.policy, 'owner-authorized-provider-reuse');
   assert.deepEqual(profile.credentials.sharedProviderKeys, ['ANTHROPIC_API_KEY', 'FAL_KEY']);
   assert.equal(profile.credentials.databaseAndStorage, 'independent-alkhoyool');
-  assert.equal(profile.activation.enabled, false, 'Reference profile must stay inactive');
-  assert.equal(profile.activation.workerDeployed, false);
+  assert.equal(profile.activation.enabled, true, 'File-only capability must be explicitly reviewed');
   assert.equal(profile.activation.automaticBackfill, false);
   assert.equal(profile.activation.scope, 'file-enrichment-only');
   assert.equal(profile.sourceEvidence.liveWasselModelOverridesInspected, false);
@@ -33,7 +32,7 @@ export function validateProfile(profile, isolation, enrichmentSource, mediaSourc
   assert.equal(profile.transcription.model, 'fal-ai/wizper');
   assert.equal(profile.transcription.language, null);
   assert.equal(profile.transcription.chunkLevel, 'segment');
-  assert.equal(profile.metadata.autoLinkEnabled, false);
+  assert.equal(profile.metadata.autoLinkEnabled, true);
   assert.equal(profile.metadata.allowNewSubjects, false);
   assert.equal(profile.metadata.humanReviewRequiredForUsageRights, true);
   assert.equal(profile.queue.requireEnableCheckAtClaim, true);
@@ -53,6 +52,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     read('worker/src/runEnrichmentJob.ts'),
     read('worker/src/marketing/content/ffmpegMedia.ts'),
   );
-  console.log('PASS: inactive file-AI profile matches Alkhoyool binding and inspected source defaults.');
+  console.log('PASS: file-only AI profile matches Alkhoyool binding and inspected source API defaults.');
   console.log('This static check does not verify provider access, worker activation, migrations or deployment.');
 }

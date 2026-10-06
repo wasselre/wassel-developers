@@ -1,0 +1,14 @@
+**
+!worker
+!worker/package.json
+!worker/package-lock.json
+!worker/tsconfig.json
+!worker/src
+!worker/src/**
+!config
+!config/isolation.json
+!config/file-ai.json
+!infra
+!infra/file-ai
+!infra/file-ai/Dockerfile
+!infra/file-ai/.dockerignore

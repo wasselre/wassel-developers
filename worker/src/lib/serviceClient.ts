@@ -22,7 +22,7 @@ import type { WorkerEnv } from '../env.js';
 import { assertProjectUrl } from './isolationPolicy.js';
 
 export function makeServiceClient(
-  env: WorkerEnv,
+  env: Pick<WorkerEnv, 'SUPABASE_URL' | 'SUPABASE_SERVICE_ROLE_KEY' | 'WORKER_ID'>,
   serviceName = 'worker',
   opts: { requestTimeoutMs?: number } = {},
 ): SupabaseClient {

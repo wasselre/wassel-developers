@@ -29,8 +29,7 @@ import {
   imageToBoundedJpeg,
 } from './marketing/content/ffmpegMedia.js';
 import { transcribeAudioUrl } from './marketing/content/falTranscribe.js';
-import { uploadBytes } from './marketing/content/contentStore.js';
-import { sha256Hex } from './marketing/adIntel.js';
+import { withPrivateAudio } from './fileAi/privateAudio.js';
 
 export interface EnrichmentJob {
   id: string;
@@ -162,7 +161,8 @@ function parseV2Fields(out: Record<string, unknown>): EnrichV2Fields {
 
 export interface RunEnrichmentJobArgs {
   supabase: SupabaseClient;
-  env: WorkerEnv;
+  env?: WorkerEnv;
+  allowImageV2?: boolean;
   job: EnrichmentJob;
 }
 
@@ -189,7 +189,7 @@ function fallbackPrimary(
 /** Returns the result jsonb for file_enrichment_complete ({} = no-op). Throws
  *  on a genuine failure — index.ts routes that to file_enrichment_fail. */
 export async function runEnrichmentJob(
-  { supabase, job }: RunEnrichmentJobArgs,
+  { supabase, job, allowImageV2 = true }: RunEnrichmentJobArgs,
 ): Promise<Record<string, unknown>> {
   const kind = job.kind;
   if (!['image', 'pdf', 'video', 'audio'].includes(kind)) {
@@ -277,11 +277,10 @@ export async function runEnrichmentJob(
       if (await hasAudioStream(tmp.path).catch(() => false)) {
         try {
           const audio = await extractAudio(tmp.path);
-          const up = await uploadBytes(audio, 'content/audio', sha256Hex(audio), 'm4a', 'audio/mp4');
-          const tx = await transcribeAudioUrl(up.storedUrl, durationMs || null, {
+          const tx = await withPrivateAudio(supabase, audio, (url) => transcribeAudioUrl(url, durationMs || null, {
             track: { area: 'internal', callSite: 'worker/runEnrichmentJob', operation: 'transcribe' },
             language: null, // auto-detect: Saudi Arabic stays Arabic, English stays English
-          });
+          }));
           transcript = (tx.text ?? '').trim().slice(0, 6000);
           // Keep what was just paid for: until 2026-09-30 this transcript was
           // used for the description and then thrown away, so our own videos had
@@ -358,12 +357,12 @@ export async function runEnrichmentJob(
     ...(stateValues.length ? ['production_state'] : [])];
   const tool = {
     name: 'propose_metadata',
-    description: 'Propose metadata for a Wassel real-estate marketing file.',
+    description: 'Propose metadata for an Alkhoyool real-estate file.',
     input_schema: { type: 'object' as const, properties: props, required },
   };
   const pcatMenu = menu(pcatRows);
   let prompt =
-    `أنت تصنّف ملفاً تسويقياً عقارياً لشركة وصل العقارية. استدعِ الأداة propose_metadata واملأ كل الحقول.\n` +
+    `أنت تصنّف ملفاً عقارياً لشركة الخيول العربية للتطوير العمراني. استدعِ الأداة propose_metadata واملأ كل الحقول.\n` +
     // primary_category is the REQUIRED, most consequential field, and until
     // 2026-09-15 it was the ONLY one handed to the model as a bare list of
     // labels, while acquisition_source / production_state / usage_rights each
@@ -397,7 +396,7 @@ export async function runEnrichmentJob(
   // Images only, only when creative_writer.asset_enrich_v2 is on AND
   // ai_roles.asset_enrich_v2 resolves. Everything else takes the original path.
   let v2Role: RoleConfig | null = null;
-  if (kind === 'image' && imageJpegB64 !== null) {
+  if (allowImageV2 && kind === 'image' && imageJpegB64 !== null) {
     v2Role = await resolveAssetEnrichV2Role(supabase);
   }
 
@@ -436,7 +435,7 @@ export async function runEnrichmentJob(
       `\n- ocr_text: انسخ كل النص الظاهر في الصورة كما هو حرفياً (٥٠٠ حرف كحد أقصى)، واتركها فارغة إن لم يوجد نص.` +
       `\n- scene_subjects: صنّف محتوى المشهد من هذه القائمة المغلقة فقط: ${SCENE_SUBJECTS.join('، ')}.`;
     const call = await callRole<EnrichModelOutput>(v2Role, {
-      system: 'أنت تصنّف ملفات تسويقية عقارية لشركة وصل العقارية. التزم بالمخطط المطلوب وبالقوائم المغلقة فقط.',
+      system: 'أنت تصنّف ملفات عقارية لشركة الخيول العربية للتطوير العمراني. التزم بالمخطط المطلوب وبالقوائم المغلقة فقط.',
       user: v2Prompt,
       images: [{ base64: imageJpegB64, mime: 'image/jpeg' }],
       schema: v2Schema,

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "purpose": "Inactive reference profile; no runtime consumes this file yet",
+  "purpose": "Reviewed file-only worker capability; live deployment evidence is recorded separately",
   "application": "alkhoyool-os",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "credentials": {
@@ -10,8 +10,7 @@
     "localEnvironmentFile": ".env.file-ai.local"
   },
   "activation": {
-    "enabled": false,
-    "workerDeployed": false,
+    "enabled": true,
     "automaticBackfill": false,
     "scope": "file-enrichment-only"
   },
@@ -58,7 +57,7 @@
     "chunkLevel": "segment",
     "retainTranscript": true,
     "preserveExistingTranscript": true,
-    "transport": "private-signed-url-required-before-activation"
+    "transport": "private-signed-url"
   },
   "queue": {
     "table": "file_enrichment_jobs",
@@ -73,7 +72,7 @@
   },
   "metadata": {
     "autoApplyAsSuggestions": true,
-    "autoLinkEnabled": false,
+    "autoLinkEnabled": true,
     "allowNewSubjects": false,
     "humanReviewRequiredForUsageRights": true,
     "structuredFields": ["primary_category", "asset_nature", "acquisition_source", "usage_rights", "production_state"],
@@ -95,7 +94,7 @@
     "review-rpc-permissions-and-provenance-corrections",
     "claim-time-enable-check",
     "private-media-transcription-transport",
-    "persist-link-suggestions-with-autolink-off",
+    "persist-link-suggestions-and-autolink-single-project",
     "synthetic-end-to-end-verification",
     "explicit-production-release-request"
   ]

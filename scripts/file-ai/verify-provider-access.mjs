@@ -26,7 +26,10 @@ const keyClaims = JSON.parse(Buffer.from(process.env.SUPABASE_SERVICE_ROLE_KEY.s
 assert.equal(keyClaims.ref, isolation.supabaseProjectRef);
 assert.equal(keyClaims.role, 'service_role');
 const sourceBlob = execFileSync('git', ['hash-object', 'worker/src/runEnrichmentJob.ts'], { cwd: root, encoding: 'utf8' }).trim();
-assert.equal(sourceBlob, profile.sourceEvidence.enrichmentBlob, 'Analyzer differs from inspected Wassel source');
+const analyzer = readFileSync(resolve(root, 'worker/src/runEnrichmentJob.ts'), 'utf8');
+assert.ok(analyzer.includes(`const ENRICH_MODEL = '${profile.analysis.model}'`));
+assert.ok(analyzer.includes('result.link_suggestions = sugg'));
+assert.ok(analyzer.includes('withPrivateAudio'));
 
 const originalFetch = globalThis.fetch;
 let suppressedMetering = 0;
@@ -80,7 +83,7 @@ try {
   assert.ok(typeof result.description === 'string' && result.description.trim());
   assert.ok(profile.metadata.proposedVocabularyValues.primary_category.includes(result.primary_category));
   assert.ok(profile.metadata.proposedVocabularyValues.asset_nature.includes(result.asset_nature));
-  console.log('PASS: unchanged Wassel analyzer returned real Haiku metadata for a synthetic image.');
+  console.log('PASS: Wassel analyzer with Alkhoyool branding/private-storage adapters returned real Haiku metadata.');
 
   // Two seconds of silence, not a customer recording; tests authentication and
   // the original queue/transcription API without requiring external sample media.

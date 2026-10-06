@@ -9,6 +9,8 @@
     "build": "tsc",
     "start": "node ../scripts/check-isolation.mjs --worker",
     "dev": "node ../scripts/check-isolation.mjs --worker",
+    "start:file-ai": "node dist/fileAi.js",
+    "dev:file-ai": "tsx src/fileAi.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

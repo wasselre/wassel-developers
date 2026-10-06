@@ -23,9 +23,11 @@ BEGIN
     'confirm_caption',true));
   INSERT INTO public.files(id,uploaded_by_user_id,original_name,mime_type,size_bytes,storage_bucket,storage_path,kind,title)
     VALUES(file,actor,'instagram-rollback.png','image/png',100,'wassel-files',caller::text||'/'||file::text||'.png','image','Human title');
-  result:=public.alkhoyool_marketing('asset_attach',jsonb_build_object('id',content,'file_id',file,'role','final'));
-  asset:=(result->>'asset_id')::uuid;
   FOR i IN 1..5 LOOP
+    IF i=4 THEN
+      result:=public.alkhoyool_marketing('asset_attach',jsonb_build_object('id',content,'file_id',file,'role','final'));
+      asset:=(result->>'asset_id')::uuid;
+    END IF;
     SELECT id INTO STRICT task FROM public.workflow_role_tasks WHERE subject_table='mos_content' AND subject_id=content AND status='open';
     PERFORM public.alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task,'event_id',gen_random_uuid(),
       'result',CASE WHEN i IN (3,5) THEN 'approved' ELSE 'submitted' END));

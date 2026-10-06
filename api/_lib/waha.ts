@@ -28,6 +28,8 @@
 
 import { makeServiceClient } from './serviceClient.js';
 import { gatewayTransport, assertSendingEnabled } from './whatsappConnection.js';
+import { buildWhatsAppSessionConfig } from './whatsappSessionConfig.js';
+import { pairingPhone, safePairingCode } from '../../src/lib/whatsappSetup/pairing.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
 
 const OUTBOUND_BUCKET = 'wassel-files';
@@ -420,14 +422,9 @@ export async function getSessionStatus(session: string): Promise<WahaSessionStat
  * per-session webhook pointing at our WAHA webhook, HMAC-signed + retried.
  */
 export async function createSession(session: string, webhookUrl: string, hmacKey: string): Promise<void> {
-  const config = {
-    webhooks: [{
-      url: webhookUrl,
-      events: ['message.any', 'message.ack', 'message.reaction', 'message.revoked', 'message.edited', 'session.status'],
-      hmac: { key: hmacKey },
-      retries: { policy: 'exponential', delaySeconds: 2, attempts: 6 },
-    }],
-  };
+  const origin = new URL(webhookUrl).origin;
+  const config = buildWhatsAppSessionConfig(origin, hmacKey, process.env.ALK_WHATSAPP_WEBHOOK_BYPASS);
+  if (config.webhooks[0]?.url !== webhookUrl) throw new WahaError(503, 'Unexpected webhook destination');
   try {
     await request(`/api/sessions`, { method: 'POST', body: JSON.stringify({ name: session, start: true, config }) });
   } catch (e) {
@@ -451,6 +448,25 @@ export async function restartSession(session: string): Promise<void> {
   await request(`/api/sessions/${encodeURIComponent(session)}/restart`, { method: 'POST' });
 }
 
+/** Stops retries without logging out or removing the persisted companion identity. */
+export async function stopSession(session: string): Promise<void> {
+  await request(`/api/sessions/${encodeURIComponent(session)}/stop`, { method: 'POST' });
+}
+
+export async function requestPairingCode(session: string, expectedPhone: string | null): Promise<{ code: string }> {
+  const current = await getSessionStatus(session);
+  if (current.status !== 'SCAN_QR_CODE') throw new WahaError(409, 'Wait for the linking screen before requesting a code.');
+  try {
+    const raw = await request<{ code?: unknown }>(`/api/${encodeURIComponent(session)}/auth/request-code`, {
+      method: 'POST', body: JSON.stringify({ phoneNumber: pairingPhone(expectedPhone) }),
+    });
+    return { code: safePairingCode(raw.code) };
+  } catch (err) {
+    // Auth endpoint responses can contain link material; do not expose raw errors.
+    throw new WahaError(err instanceof WahaError ? err.status : 502, 'Unable to obtain a linking code. Check the phone and session, or use QR.');
+  }
+}
+
 /** QR value for pairing (raw string form). */
 export async function getQr(session: string): Promise<{ value: string | null }> {
   const raw = await request<{ value?: string | null }>(`/api/${encodeURIComponent(session)}/auth/qr?format=raw`);
@@ -461,6 +477,7 @@ export async function getQr(session: string): Promise<{ value: string | null }> 
 export async function getQrImage(session: string): Promise<Response> {
   const res = await fetch(`${wahaUrl()}/api/${encodeURIComponent(session)}/auth/qr?format=image`, {
     headers: wahaAuthHeaders(),
+    redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) {
     const preview = await res.text().catch(() => '');

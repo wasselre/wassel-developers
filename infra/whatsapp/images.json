@@ -1,0 +1,10 @@
+{
+  "verifiedOn": "2026-10-06",
+  "registry": "https://registry-1.docker.io",
+  "wahaTag": "devlikeapro/waha:gows",
+  "waha": "devlikeapro/waha@sha256:1ae3c6a994ee97e5039bf41103193d7bf9175f1a31db73ba89bdeed6277901bc",
+  "caddyTag": "caddy:2-alpine",
+  "caddy": "caddy@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f",
+  "nodeTag": "node:24-alpine",
+  "node": "node@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1"
+}

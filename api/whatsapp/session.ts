@@ -16,7 +16,7 @@ import { assertPairingEnabled, approvedWebhookUrl, requireRegisteredSession, ver
 
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
-import { createSession, startSession, restartSession, getSessionStatus, getQrImage, WahaError } from '../_lib/waha.js';
+import { createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage, WahaError } from '../_lib/waha.js';
 
 export const config = {
   runtime: 'edge',
@@ -69,12 +69,20 @@ async function handler(req: Request): Promise<Response> {
         const action = body.action ?? 'create';
         if (!session) return jsonError(400, 'session is required');
         const registered = await requireRegisteredSession(session, true);
+        if (action === 'request-code') {
+          const code = await requestPairingCode(session, registered.expected_phone);
+          return Response.json(code, { headers: { 'Cache-Control': 'no-store' } });
+        }
         if (action === 'create') {
           await createSession(session, webhookUrl(), hmac);
         } else if (action === 'start') {
           await startSession(session);
         } else if (action === 'restart') {
           await restartSession(session);
+        } else if (action === 'stop-pairing') {
+          const current = await getSessionStatus(session);
+          // Check again because cancellation may race successful linking.
+          if (current.status !== 'WORKING') await stopSession(session);
         } else {
           return jsonError(400, `unknown action: ${action}`);
         }

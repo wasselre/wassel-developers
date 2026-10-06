@@ -1,0 +1,7 @@
+ARG ALK_NODE_IMAGE
+FROM ${ALK_NODE_IMAGE}
+WORKDIR /srv
+COPY --chown=node:node proxy.mjs server.mjs ./
+USER node
+EXPOSE 8080
+CMD ["node", "server.mjs"]

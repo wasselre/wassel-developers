@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { QrCode, RefreshCw, Wifi, WifiOff, Loader2 } from 'lucide-react';
+import { QrCode, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
-import { getWahaSessionState, restartWahaSession, createWahaSession, getWahaQrBlob, WahaClientError, type WahaSessionState } from '@/lib/waha/client';
+import { getWahaSessionState, restartWahaSession, createWahaSession, getWahaQrBlob, requestWahaPairingCode, stopWahaPairing, WahaClientError, type WahaSessionState } from '@/lib/waha/client';
 import { whatsappStructure } from '@/lib/whatsappSetup/config';
+import { pairingDecision, safePairingCode } from '@/lib/whatsappSetup/pairing';
+import WahaPairingHelp from './WahaPairingHelp';
 
 /**
  * Admin card: live WAHA session status + in-app re-pairing.
@@ -11,11 +13,9 @@ import { whatsappStructure } from '@/lib/whatsappSetup/config';
  * States and what the admin sees:
  *   WORKING       → green pill + connected number; a Restart button for the
  *                   rare "connected but misbehaving" case.
- *   FAILED/STOPPED→ red pill + a "Re-pair (QR)" button that restarts the
- *                   session and rolls straight into the QR flow.
- *   SCAN_QR_CODE  → the QR image, auto-refreshed every 15s (WAHA rotates the
- *                   code ~20s and drops the session ~60s after each attempt —
- *                   the card restarts + refetches transparently on expiry).
+ *   FAILED/STOPPED→ red pill + explicit Link phone action.
+ *   SCAN_QR_CODE  → phone-code linking with QR fallback. Each attempt ends
+ *                   after two minutes; a retry requires an explicit action.
  *   STARTING      → spinner pill.
  *
  * Polling: 5s while a pairing attempt is active, 20s when idle. The QR blob
@@ -45,6 +45,9 @@ export default function WahaConnectionCard({
   const [missingSession, setMissingSession] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pairing, setPairing] = useState(false);
+  const [pairingMethod, setPairingMethod] = useState<'qr' | 'code'>('code');
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const pairingStarted = useRef(0);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const qrUrlRef = useRef<string | null>(null);
   const wasWorkingRef = useRef<boolean | null>(null);
@@ -86,8 +89,8 @@ export default function WahaConnectionCard({
       const blob = await getWahaQrBlob(session);
       setQr(URL.createObjectURL(blob));
     } catch (err) {
-      // Expected when the session collapsed mid-pairing (WAHA 422s the QR
-      // endpoint outside SCAN_QR_CODE) — the pairing loop below restarts it.
+      // QR can become unavailable when status changes during the request.
+      // Never restart automatically in response to a failed QR fetch.
       console.error('[WahaConnectionCard] QR fetch failed:', err);
       setQr(null);
     }
@@ -95,47 +98,53 @@ export default function WahaConnectionCard({
 
   // Status poll: fast while pairing, slow when idle.
   useEffect(() => {
-    if (!whatsappStructure.pairingEnabled) return;
+    if (!whatsappStructure.pairingEnabled || pairing) return;
     void refreshStatus();
-    const id = setInterval(() => void refreshStatus(), pairing ? 5000 : 20000);
+    const id = setInterval(() => void refreshStatus(), 20000);
     return () => clearInterval(id);
   }, [refreshStatus, pairing]);
 
-  // Pairing loop: keep a scannable QR on screen until WORKING.
-  // WAHA drops the session to FAILED ~60s after each unscanned QR window, so
-  // on FAILED we restart and keep going; the QR itself refreshes every 15s.
+  // One bounded attempt. A failed/expired link needs an explicit retry;
+  // automatic restarts can amplify refusals or invalidate a code mid-entry.
   useEffect(() => {
     if (!pairing) {
       setQr(null);
+      setPairingCode(null);
       return;
     }
     let cancelled = false;
+    let inFlight = false;
+    let qrFetchedAt = 0;
     const tick = async () => {
-      if (cancelled) return;
-      const st = await refreshStatus();
-      if (cancelled || !st) return;
-      if (st.status === 'WORKING') {
-        setPairing(false);
-        return;
-      }
-      if (st.status === 'SCAN_QR_CODE') {
-        await refreshQr();
-      } else if (st.status === 'FAILED' || st.status === 'STOPPED') {
-        setQr(null);
-        try {
-          await restartWahaSession(session);
-        } catch (err) {
-          console.error('[WahaConnectionCard] auto-restart during pairing failed:', err);
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const st = await refreshStatus();
+        if (cancelled) return;
+        const decision = pairingDecision(st?.status ?? 'UNKNOWN', pairingStarted.current, Date.now());
+        if (decision === 'connected') { setPairing(false); return; }
+        if (decision === 'expired' || decision === 'failed') {
+          setPairing(false);
+          setError(useAppStore.getState().language === 'ar' ? 'انتهت محاولة الربط. تأكد من جاهزية الهاتف ثم أعد المحاولة.' : 'Linking ended. Check the phone before trying again.');
+          // stop keeps the credentials; it never logs out or deletes history.
+          await stopWahaPairing(session).catch(() => {
+            setError(useAppStore.getState().language === 'ar' ? 'تعذر التأكد من إيقاف المحاولة. تحقق من حالة الخادم قبل إعادة المحاولة.' : 'Could not confirm that linking stopped. Check the server before retrying.');
+          });
+          return;
         }
-      }
+        if (st?.status === 'SCAN_QR_CODE' && pairingMethod === 'qr' && Date.now() - qrFetchedAt >= 15000) {
+          await refreshQr();
+          qrFetchedAt = Date.now();
+        }
+      } finally { inFlight = false; }
     };
     void tick();
-    const id = setInterval(() => void tick(), 15000);
+    const id = setInterval(() => void tick(), 5000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [pairing, refreshStatus, refreshQr, session, setQr]);
+  }, [pairing, pairingMethod, refreshStatus, refreshQr, session, setQr]);
 
   // Revoke the last object URL on unmount.
   useEffect(() => () => { if (qrUrlRef.current) URL.revokeObjectURL(qrUrlRef.current); }, []);
@@ -143,8 +152,11 @@ export default function WahaConnectionCard({
   const startPairing = async () => {
     setBusy(true);
     try {
-      if (allowCreate && missingSession) await createWahaSession(session);
-      else await restartWahaSession(session);
+      const next = allowCreate && missingSession ? await createWahaSession(session) : await restartWahaSession(session);
+      setState(next);
+      pairingStarted.current = Date.now();
+      setPairingCode(null);
+      setPairingMethod('code');
       setPairing(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -166,7 +178,8 @@ export default function WahaConnectionCard({
     if (!ok) return;
     setBusy(true);
     try {
-      await restartWahaSession(session);
+      setState(await restartWahaSession(session));
+      pairingStarted.current = Date.now();
       setPairing(true); // rolls into the QR flow automatically if needed
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -177,9 +190,23 @@ export default function WahaConnectionCard({
     }
   };
 
+  const stopPairing = async () => {
+    setBusy(true);
+    try { setState(await stopWahaPairing(session)); setPairing(false); }
+    catch (err) { addToast(err instanceof Error ? err.message : 'Unable to stop linking', 'error'); }
+    finally { setBusy(false); }
+  };
+  const requestCode = async () => {
+    setBusy(true);
+    try {
+      const result = await requestWahaPairingCode(session);
+      setPairingCode(safePairingCode(result.code));
+    } catch (err) { addToast(err instanceof Error ? err.message : 'Unable to request a code', 'error'); }
+    finally { setBusy(false); }
+  };
+
   const status = state?.status ?? null;
   const working = status === 'WORKING';
-  const scanning = pairing && status === 'SCAN_QR_CODE' && !!qrUrl;
 
   if (!whatsappStructure.pairingEnabled) return <div className="card p-5"><h3 className="font-bold">{label || session}</h3><p className="text-sm mt-2">{isAr ? 'الربط غير مفعّل بعد. لا يجري الاتصال بخادم واتساب.' : 'Pairing is not enabled yet. No WhatsApp gateway is being contacted.'}</p>{children}</div>;
 
@@ -218,13 +245,13 @@ export default function WahaConnectionCard({
               {isAr ? 'إعادة تشغيل' : 'Restart'}
             </Button>
           ) : pairing ? (
-            <Button variant="secondary" onClick={() => setPairing(false)} disabled={busy} className="text-xs!">
+            <Button variant="secondary" onClick={stopPairing} disabled={busy} className="text-xs!">
               {isAr ? 'إيقاف الإقران' : 'Stop pairing'}
             </Button>
           ) : (
             <Button onClick={startPairing} disabled={busy || (!status && !(allowCreate && missingSession))} className="text-xs!">
               <QrCode size={14} />
-              {isAr ? 'إعادة الإقران (QR)' : 'Re-pair (QR)'}
+              {isAr ? 'ربط الهاتف' : 'Link phone'}
             </Button>
           )}
         </div>
@@ -233,28 +260,9 @@ export default function WahaConnectionCard({
       {children && <div className="mt-4 pt-4 border-t border-sand/40">{children}</div>}
 
       {pairing && (
-        <div className="mt-4 flex flex-col sm:flex-row items-center gap-4 rounded-xl bg-cream/60 p-4">
-          <div className="w-48 h-48 rounded-lg bg-white flex items-center justify-center shrink-0 border border-sand">
-            {scanning ? (
-              <img src={qrUrl ?? undefined} alt="WhatsApp QR" className="w-44 h-44" />
-            ) : (
-              <Loader2 size={28} className="animate-spin text-charcoal/30" />
-            )}
-          </div>
-          <div className="text-sm text-charcoal/70 space-y-1.5">
-            <p className="font-bold text-charcoal">
-              {isAr ? 'اربط الجهاز من هاتف الشركة:' : 'Pair from the company phone:'}
-            </p>
-            <p>{isAr ? '١. افتح واتساب ← الإعدادات ← الأجهزة المرتبطة' : '1. WhatsApp → Settings → Linked devices'}</p>
-            <p>{isAr ? '٢. اضغط «ربط جهاز»' : '2. Tap “Link a device”'}</p>
-            <p>{isAr ? '٣. امسح الرمز — يتجدد تلقائياً كل ١٥ ثانية' : '3. Scan the code — it auto-refreshes every 15s'}</p>
-            <p className="text-xs text-charcoal/45">
-              {isAr
-                ? 'اترك هذه الصفحة مفتوحة حتى تتحول الحالة إلى «متصل».'
-                : 'Keep this page open until the status turns “Connected”.'}
-            </p>
-          </div>
-        </div>
+        <WahaPairingHelp isAr={isAr} phone={phone} method={pairingMethod} code={pairingCode}
+          qrUrl={status === 'SCAN_QR_CODE' ? qrUrl : null} busy={busy} canRequestCode={status === 'SCAN_QR_CODE'}
+          onMethod={method => { setPairingMethod(method); setQr(null); setPairingCode(null); }} onRequestCode={requestCode}/>
       )}
     </div>
   );

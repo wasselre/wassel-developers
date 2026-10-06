@@ -1,0 +1,155 @@
+# Alkhoyool WhatsApp gateway
+
+## Source audit
+
+Wassel's tracked source at `09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f`
+in `C:/Users/rayan/Claude/wassell-files-phase3` contains the relevant deployment
+guide (`docs/waha-doha-gateway.md`) and subsequent incident runbook
+(`docs/runbooks/whatsapp.md`). No source production systems, credentials or
+business records were accessed.
+
+The July 24 guide moved the gateway from Fly to Google Compute Engine:
+Doha `me-central1-a`, `e2-medium`, 30 GB persistent disk, startup script,
+Caddy TLS and an IP-based sslip.io hostname. The July 29 incident runbook
+replaced NOWEB with GOWS after number-linking refusals. The latter is the
+engine baseline. Wassel kept its relay in general workers, separate from
+the AI singleton. Its unrelated worker fleet is unnecessary for this gateway.
+
+The retained structure is: WhatsApp Business on a dedicated Android cloud
+phone; WAHA as its linked device; application requests through an authenticated
+relay; HMAC-signed inbound events into the application's existing intake path.
+The cloud phone's Saudi proxy is independent of the gateway VM.
+
+Alkhoyool adapts the relay to a small service alongside WAHA on its own VM.
+Only Caddy ports 80/443 are public; WAHA port 3000 stays inside Docker.
+This closes the historical plain-HTTP public gateway hop. Only Alkhoyool
+session routes are accepted. API keys and webhook configuration stay server-side.
+Pairing attempts expire after two minutes and never restart automatically.
+Stopping an attempt preserves credentials; logout and deletion are excluded.
+
+## Built locally; activation pending
+
+The primary runtime is **`infra/whatsapp/compose.yml`**. The older
+`infra/whatsapp-cloud-phone/compose.yaml` is a preparation reference, not the
+provisioning target. The phone plan now agrees on `e2-medium`.
+
+Prepared here:
+
+- Immutable WAHA GOWS, Caddy and Node image digests in `images.json`.
+- Persistent sessions, media and TLS volumes; bounded container logs.
+- Scoped relay, private gateway authentication, request size/time limits.
+- Two-phase Google Cloud provisioning with explicit independent project IDs,
+  custom network, IAP-only SSH, VM identity limited to one Secret Manager bundle,
+  retained boot disk and daily snapshots retained for seven days.
+- Admin-only phone-code linking for registered `+966539488231`, QR fallback,
+  no-store responses, identity verification and manual retries.
+- Protected webhook configuration: HMAC plus an existing Alkhoyool Vercel
+  automation bypass header. The key must never appear in a query, browser,
+  source file or log. Project-wide deployment protection stays enabled.
+
+The registry session remains `alkhoyool_sales`. The independent application
+bindings remain Supabase `bcarvwvdwybriatohjoz` and Vercel
+`prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
+No gateway was created, no pairing attempted, no migrations applied, and no
+capabilities enabled by this build. No Docker runtime is installed locally,
+so image execution, persistence and restore tests remain unverified.
+
+## Reviewed cost candidate, 2026-10-06
+
+Google's public calculator, with Doha, regular on-demand `e2-medium`, 730 hours
+and a 30 GiB **standard** persistent disk, showed **US$29.72/month**.
+An active VM IPv4 costs US$0.005/hour: **US$3.65/month** at 730 hours.
+That gives **US$33.37/month before snapshots, Secret Manager, traffic and tax**.
+The calculator's separate IP item showed zero and is not used as pricing evidence.
+
+The proposed budget is **US$40/month**, subject to renewed verification of
+snapshot and traffic assumptions and the selected billing account. This is
+an approval threshold, not a guaranteed provider billing cap. No commitments
+or negotiated discounts were selected. Phone/proxy purchases are separate;
+their prior approvals do not authorize this recurring server expense.
+
+Pricing evidence:
+
+- [Google Cloud calculator](https://cloud.google.com/products/calculator)
+- [Public IPv4 pricing](https://cloud.google.com/vpc/network-pricing)
+- [Disk and snapshot pricing](https://cloud.google.com/compute/disks-image-pricing)
+- Local screenshots: `output/whatsapp-gateway-build` in the planning workspace.
+
+The cached Google CLI authentication needs renewal. No independent gateway
+project or billing account has yet been verified. The CLI's historical default
+project must never be used; every provisioning command passes the independent
+Alkhoyool project explicitly.
+
+## Provision after approval and authentication
+
+Follow `docs/session-process.md`: fresh main, clean rebase, checks, then an
+Alkhoyool release lock covering this branch/worktree for remote changes.
+If another session owns the lock, wait. Do not clear it by age alone.
+
+1. Renew the owner's Google login. List only the candidate independent project
+   and billing accounts; never inspect Wassel's project. Confirm the selected
+   billing account with the owner and check permissions/quota for Doha.
+2. Produce the plan with `node scripts/whatsapp-gateway/plan.mjs`. The committed
+   `infra/whatsapp/plan.json` intentionally has budget zero and no billing account.
+   Save the approval, verified quote, timestamp and billing selection in an
+   ignored local plan. The validator rejects stale estimates, changed resource
+   bindings, mutable images, over-budget plans and reuse of an existing host.
+3. Review without effects:
+   `powershell -NoProfile -File scripts/whatsapp-gateway/provision.ps1 -PlanPath <local-plan>`.
+4. After authorization, run the same command with `-Phase project -Apply`.
+   This creates the dedicated project/network/identity/static IP, then stops.
+   Record actual resources; do not blindly repeat after a partial failure.
+5. Verify that new static IP. Run
+   `node scripts/whatsapp-gateway/prepare.mjs <verified-own-ip>`.
+   Fresh random secrets go to ignored `secrets/whatsapp-gateway`; existing keys
+   cannot be overwritten. On Windows, verify local NTFS access; Unix mode bits
+   alone do not enforce Windows permissions. `.env.vercel` is never bundled
+   onto the VM. Add only the independently issued existing Alkhoyool deployment
+   bypass key to that local server configuration through a private operation.
+6. Run the reviewed provisioner with `-Phase host -Apply` under the same lock.
+   The startup script reads its one secret bundle and starts the containers.
+   The disk and snapshots stay in the dedicated project.
+7. Verify TLS, unauthorized denial, own session route access, container restart,
+   disk persistence, snapshot creation and a **real snapshot restore** using
+   only synthetic state before linking. Disk snapshots are crash-consistent;
+   the restore must prove the engine state is usable. WAHA's session autostart
+   remains off during preparation. Review its recovery setting separately when
+   enabling a live session. Monitor disk and snapshot growth before approval.
+
+## App wiring and bounded live acceptance
+
+Provisioning does not activate the app. Prepare and review a separate capability
+diff with the actual own origin and selected transport, and integrate on fresh
+main. Do not broadly enable disabled workers, arbitrary HTTP, AI or schedules.
+The server settings use `WAHA_PROXY_URL`, `ALK_WHATSAPP_PROXY_SECRET`,
+`WAHA_WEBHOOK_SECRET`, `APP_URL` and `ALK_WHATSAPP_WEBHOOK_BYPASS`.
+Check the existing isolation/API checks against the exact target before release.
+
+Create/update only the registered session with its signed webhook configuration.
+Power on the dedicated Alkhoyool phone within its approved runtime allowance.
+Link using the phone's **Linked devices** menu. Phone-code requests are single
+POSTs while `SCAN_QR_CODE`; code failure offers QR instead of a retry loop.
+The owner handles any account verification. Do not re-register or buy a new number.
+
+Require `WORKING` and an exact `me.id` match to the registered phone before
+reporting connected. With approved test participants, verify inbound text/media
+and acknowledgements, original history access, duplicate-event intake, returning
+client tasks, authorized outbound messages, agent/admin boundaries and a gateway
+restart. Never resend unknown-delivery messages blindly. Stop and investigate
+after a refused/expired link. No blanket retry watchdog is introduced.
+
+Record app deployment SHA, own host/identity and each actual live observation
+separately from local checks. Keep the release lock until verification/recovery
+is recorded. AI replies remain disabled; their project catalog, model credentials,
+runtime and evaluations need their own reviewed activation.
+
+## Local verification
+
+`scripts/verify-session.ps1` covers isolation, service factories, build,
+178 application tests, 13 synthetic local database checks, nine session-tool
+tests, worker typecheck and dependency audits. The new application tests cover
+pairing deadlines, webhook configuration, role/capability gates, registered
+phone selection, wrong identity, working-session preservation and provider
+error privacy. `node --test scripts/whatsapp-gateway/test.mjs` adds five focused
+plan/relay tests. UI screenshots use the actual bilingual help component with
+**DEMO-CODE**, not a real linked session. Live behavior is still pending.

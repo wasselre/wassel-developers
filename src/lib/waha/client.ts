@@ -46,7 +46,21 @@ export async function createWahaSession(session: string): Promise<WahaSessionSta
   return manageWahaSession(session, 'create');
 }
 
-async function manageWahaSession(session: string, action: 'create' | 'restart'): Promise<WahaSessionState> {
+export async function stopWahaPairing(session: string): Promise<WahaSessionState> {
+  return manageWahaSession(session, 'stop-pairing');
+}
+
+export async function requestWahaPairingCode(session: string): Promise<{ code: string }> {
+  const path = '/api/whatsapp/session';
+  const res = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+    body: JSON.stringify({ session, action: 'request-code' }),
+  });
+  if (!res.ok) return readError(res, path);
+  return await res.json() as { code: string };
+}
+
+async function manageWahaSession(session: string, action: 'create' | 'restart' | 'stop-pairing'): Promise<WahaSessionState> {
   const path = '/api/whatsapp/session';
   const res = await fetch(path, {
     method: 'POST',

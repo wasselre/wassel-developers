@@ -1,3 +1,16 @@
 {$ALK_WHATSAPP_HOST} {
-  reverse_proxy gateway:3000
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+  }
+  # No access logs: URLs and auth material must stay out of logs.
+  handle /waha/api/* {
+    reverse_proxy relay:8080
+  }
+  handle /healthz {
+    reverse_proxy relay:8080
+  }
+  handle {
+    respond 404
+  }
 }

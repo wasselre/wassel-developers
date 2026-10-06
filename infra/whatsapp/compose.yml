@@ -7,16 +7,44 @@ services:
     restart: unless-stopped
     environment:
       WHATSAPP_DEFAULT_ENGINE: GOWS
-      WAHA_API_KEY: ${ALK_WAHA_API_KEY:?Issue an independent gateway key}
+      WAHA_API_KEY: ${ALK_WAHA_API_KEY_HASH:?Set the SHA512 hash of the gateway key}
       WAHA_DASHBOARD_ENABLED: 'false'
       WHATSAPP_SWAGGER_ENABLED: 'false'
-      WHATSAPP_RESTART_ALL_SESSIONS: 'false'
-      WAHA_BASE_URL: https://${ALK_WHATSAPP_HOST:?Set the independent gateway hostname}
+      WAHA_WORKER_RESTART_SESSIONS: 'false'
+      WAHA_BASE_URL: https://${ALK_WHATSAPP_HOST:?Set the independent gateway hostname}/waha
+      TZ: Asia/Riyadh
+      WAHA_PRINT_QR: 'false'
+      WAHA_DEBUG_MODE: 'false'
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: '0'
     volumes:
       - gateway-sessions:/app/.sessions
       - gateway-media:/app/.media
     expose: ['3000']
     networks: [gateway]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+  relay:
+    profiles: [manual-whatsapp]
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+      args:
+        ALK_NODE_IMAGE: ${ALK_NODE_IMAGE:?Set the pinned Node image}
+    restart: unless-stopped
+    environment:
+      ALK_WAHA_API_KEY: ${ALK_WAHA_API_KEY:?Set the independent gateway API key}
+      ALK_WHATSAPP_PROXY_SECRET: ${ALK_WHATSAPP_PROXY_SECRET:?Set the independent relay secret}
+    expose: ['8080']
+    networks: [gateway]
+    depends_on: [gateway]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
   https:
     profiles: [manual-whatsapp]
     image: ${ALK_CADDY_IMAGE:?Set a reviewed pinned Caddy image}

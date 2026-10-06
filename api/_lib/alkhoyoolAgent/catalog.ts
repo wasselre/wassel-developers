@@ -1,4 +1,5 @@
 import type { AgentContext, AvailableUnit, SearchCriteria } from '../../../src/lib/whatsappAgent/types.js';
+import {validComponentCounts} from '../../../src/lib/projects/unitComponentCounts.js';
 import { normalizeUnitType } from '../salesAgent/decide.js';
 import { componentsOf, resolveFeatures } from '../salesAgent/features.js';
 export function fold(value: string): string {
@@ -6,7 +7,7 @@ export function fold(value: string): string {
 }
 function type(value: string) { return normalizeUnitType(value) ?? fold(value); }
 export function validateCriteria(input: Record<string, unknown>): SearchCriteria {
-    const allowed = ['project_id', 'city', 'district', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id'];
+    const allowed = ['project_id', 'city', 'district', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id', 'unit_code'];
     if (Object.keys(input).some(k => !allowed.includes(k)))
         throw new Error('Unsupported search field');
     for (const key of ['bedrooms', 'budget_max', 'area_min', 'floor_min', 'floor_max']) {
@@ -14,7 +15,7 @@ export function validateCriteria(input: Record<string, unknown>): SearchCriteria
         if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100000000))
             throw new Error('Invalid numeric condition');
     }
-    for (const key of ['project_id', 'city', 'district', 'readiness', 'unit_type', 'floor', 'profile_id']) {
+    for (const key of ['project_id', 'city', 'district', 'readiness', 'unit_type', 'floor', 'profile_id', 'unit_code']) {
         if (input[key] !== undefined && (typeof input[key] !== 'string' || (input[key] as string).length > 160))
             throw new Error('Invalid search text');
     }
@@ -59,6 +60,7 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
         const project = ctx.projects.find(p => p.id === u.project_id)!;
         if ((criteria.city && fold(project.city ?? '') !== fold(criteria.city)) || (criteria.district && fold(project.district ?? '') !== fold(criteria.district)) || (criteria.readiness && fold(project.readiness ?? '') !== fold(criteria.readiness)))
             return false;
+        if(criteria.unit_code && fold(u.code??'').replace(/^u-0+(\d+)/,'u-$1')!==fold(criteria.unit_code).replace(/^u-0+(\d+)/,'u-$1')) return false;
         if (criteria.unit_type && type(u.type ?? '') !== type(criteria.unit_type))
             return false;
         if (criteria.bedrooms !== undefined && u.bedrooms !== criteria.bedrooms)
@@ -74,7 +76,7 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
             return false;
         if (criteria.floor_max !== undefined && (floor === null || floor > criteria.floor_max))
             return false;
-        const have = componentsOf(u.components);
+        const have = componentsOf([...u.components,...validComponentCounts(u.component_counts).map(row=>row.component)]);
         return features.known.every(f => have.includes(f));
     }).sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity) || a.id.localeCompare(b.id));
     // Unknown features must never appear to have matched.
@@ -83,7 +85,7 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
 export function searchCatalog(ctx: AgentContext, criteria: SearchCriteria) {
     criteria = profileCriteria(ctx, criteria);
     const { matched, unknown_features } = fittingUnits(ctx, criteria);
-    const unitFiltered = ['unit_type', 'bedrooms', 'budget_max', 'area_min', 'floor', 'floor_min', 'floor_max', 'features'].some(k => criteria[k as keyof SearchCriteria] !== undefined);
+    const unitFiltered = ['unit_code','unit_type', 'bedrooms', 'budget_max', 'area_min', 'floor', 'floor_min', 'floor_max', 'features'].some(k => criteria[k as keyof SearchCriteria] !== undefined);
     const projects = ctx.projects.filter(p => (!criteria.project_id || p.id === criteria.project_id)
         && (!criteria.city || fold(p.city ?? '') === fold(criteria.city))
         && (!criteria.district || fold(p.district ?? '') === fold(criteria.district))

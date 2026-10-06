@@ -3,7 +3,7 @@ import { fittingUnits, fold, searchCatalog, validateCriteria, profileCriteria } 
 const searchProperties = {
     project_id: { type: 'string' }, city: { type: 'string' }, district: { type: 'string' }, readiness: { type: 'string' },
     unit_type: { type: 'string' }, bedrooms: { type: 'number' }, budget_max: { type: 'number' }, area_min: { type: 'number' },
-    floor: { type: 'string' }, floor_min: { type: 'number' }, floor_max: { type: 'number' }, features: { type: 'array', items: { type: 'string' } }, profile_id: { type: 'string' },
+    floor: { type: 'string' }, floor_min: { type: 'number' }, floor_max: { type: 'number' }, features: { type: 'array', items: { type: 'string' } }, profile_id: { type: 'string' }, unit_code:{type:'string'},
 };
 const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({ name, description, input_schema: { type: 'object' as const, properties, required, additionalProperties: false } });
 export const AGENT_TOOLS = [
@@ -18,7 +18,7 @@ export const AGENT_TOOLS = [
     tool('relay_rep_answer', 'Mark a supplied colleague answer as used in the final reply. It is consumed only after actual delivery.', { answer_id: { type: 'string' } }, ['answer_id']),
     tool('book_visit', 'Request confirmation of an agreed exact date/time, NOT a confirmed booking.', { project_id: { type: 'string' }, at: { type: 'string' }, customer_evidence: { type: 'string' } }, ['project_id', 'at', 'customer_evidence']),
     tool('record_visit', 'Review item for a customer-reported visit; no stage changes.', { project_id: { type: 'string' }, at: { type: 'string' }, customer_evidence: { type: 'string' } }, ['project_id', 'at', 'customer_evidence']),
-    tool('propose_preferences', 'Evidence-backed changes for ONE known profile, for rep review.', { profile_id: { type: 'string' }, changes: { type: 'object' }, customer_evidence: { type: 'string' } }, ['profile_id', 'changes', 'customer_evidence']),
+    tool('propose_preferences', 'Evidence-backed changes for ONE known profile, for rep review.', { profile_id: { type: 'string' }, unit_code:{type:'string'}, changes: { type: 'object' }, customer_evidence: { type: 'string' } }, ['profile_id', 'changes', 'customer_evidence']),
     tool('handoff_to_rep', 'Human request, complaint, negotiation or commercial action. Stops autonomous replies.', { reason: { type: 'string' }, note: { type: 'string' } }, ['reason', 'note']),
     tool('end_conversation', 'Stop requested by customer; preserve CRM history and deals.', { reason: { type: 'string' } }, ['reason']),
 ];
@@ -65,8 +65,9 @@ export class TurnTools {
             const ids = name === 'search_projects' ? searchCatalog(this.ctx, c).projects.map(p => p.id) : [c.project_id!];
             for (const id of ids)
                 this.searches.set(id, { ...c, project_id: id });
-            this.facts.push(result);
-            return result;
+            const visible=name==='search_projects'?{...result,projects:(result as ReturnType<typeof searchCatalog>).projects.slice(0,6).map(p=>({id:p.id,name:p.name,city:p.city,district:p.district,readiness:p.readiness,handover:p.handover,revision:p.revision,fit:p.fit}))}:{...result,total:(result as ReturnType<typeof fittingUnits>).matched.length,matched:(result as ReturnType<typeof fittingUnits>).matched.slice(0,30)};
+            this.facts.push(visible);
+            return visible;
         }
         if (name === 'find_project') {
             const q = fold(text(input, 'name', 160));
@@ -77,7 +78,7 @@ export class TurnTools {
         }
         if (name === 'get_project_facts' || name === 'check_unit_plans') {
             const p = this.project(text(input, 'project_id', 80));
-            const result = name === 'check_unit_plans' ? { project_id: p.id, verified_plan_notes: p.knowledge.verified_plan_notes ?? null, status: p.knowledge.verified_plan_notes ? 'reviewed_notes_only' : 'unknown' } : { project: p, units: fittingUnits(this.ctx, { project_id: p.id }).matched };
+            const result = name === 'check_unit_plans' ? { project_id: p.id, verified_plan_notes: p.knowledge.verified_plan_notes ?? null, status: p.knowledge.verified_plan_notes ? 'reviewed_notes_only' : 'unknown' } : { project: p, available_units:fittingUnits(this.ctx,{project_id:p.id}).matched.length,units: fittingUnits(this.ctx, { project_id: p.id }).matched.slice(0,30) };
             this.facts.push(result);
             return result;
         }
@@ -100,7 +101,7 @@ export class TurnTools {
                 throw new Error('No unit satisfies this search; clarify or ask the rep');
             let ids: string[] = [];
             if (name === 'send_units') {
-                if (!Array.isArray(input.unit_ids) || !input.unit_ids.length || input.unit_ids.length > 30 || input.unit_ids.some(id => typeof id !== 'string' || !fit.matched.some(u => u.id === id)))
+                if (!Array.isArray(input.unit_ids) || !input.unit_ids.length || input.unit_ids.length > 30 || input.unit_ids.some(id => typeof id !== 'string' || !fit.matched.slice(0,30).some(u => u.id === id)))
                     throw new Error('Units must match the approved project and current search');
                 ids = [...new Set(input.unit_ids as string[])];
             }

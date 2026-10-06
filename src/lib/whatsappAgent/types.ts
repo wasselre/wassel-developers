@@ -31,6 +31,7 @@ export interface AvailableUnit {
     price: number | null;
     floor: string | null;
     components: string[];
+    component_counts?: Array<{component:string;quantity:number}>;
     revision: string;
 }
 export interface SearchCriteria {
@@ -47,6 +48,7 @@ export interface SearchCriteria {
     floor_max?: number;
     features?: string[];
     profile_id?: string;
+    unit_code?:string;
 }
 export interface AgentContext {
     session: string;

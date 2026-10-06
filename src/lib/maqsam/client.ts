@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import binding from '../../../config/maqsam.json' with { type: 'json' };
+import { maqsam as binding } from '../../../config/runtimeBindings.js';
 
 export interface MaqsamSettingsData {
   context: { user_id: string; is_manager: boolean; email: string | null };

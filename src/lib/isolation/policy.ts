@@ -1,5 +1,4 @@
-import isolation from '../../../config/isolation.json' with { type: 'json' };
-import maqsam from '../../../config/maqsam.json' with { type: 'json' };
+import { isolation, maqsam } from '../../../config/runtimeBindings.js';
 
 export const PROJECT_REF = isolation.supabaseProjectRef as string | null;
 export const CACHE_NAMESPACE = `alkhoyool-os:${PROJECT_REF ?? 'unconfigured'}:`;

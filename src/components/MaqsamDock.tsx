@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Phone, Minus, X, Maximize2, RefreshCw, ExternalLink, Volume2, Copy } from 'lucide-react';
-import binding from '../../config/maqsam.json' with { type: 'json' };
+import { maqsam as binding } from '../../config/runtimeBindings.js';
 import { useAppStore } from '@/stores/appStore';
 import { useMaqsamDialer } from '@/lib/maqsam/store';
 import { maqsamApi, maqsamEnabled, syncAgentCalls, syncCalls, type AgentStatus } from '@/lib/maqsam/client';

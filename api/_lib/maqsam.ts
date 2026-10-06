@@ -1,5 +1,5 @@
 /** Alkhoyool-only server adapter, verified against Maqsam's public v3 docs. */
-import binding from '../../config/maqsam.json' with { type: 'json' };
+import { maqsam as binding } from '../../config/runtimeBindings.js';
 
 export class MaqsamError extends Error {
   constructor(public status: number, message: string) { super(message); }

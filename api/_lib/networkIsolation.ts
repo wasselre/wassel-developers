@@ -1,5 +1,5 @@
 import { guardedFetch } from '../../src/lib/isolation/network.js';
-import maqsam from '../../config/maqsam.json' with { type: 'json' };
+import { maqsam } from '../../config/runtimeBindings.js';
 
 export function permitsMaqsam(url: URL, method: string): boolean {
   if (!maqsam.enabled || process.env.MAQSAM_ENABLED !== 'true' || url.origin !== maqsam.apiOrigin || url.username || url.password) return false;

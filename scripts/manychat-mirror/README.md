@@ -105,7 +105,7 @@ npx vitest run src/lib/manychatMirror/client.test.ts
 powershell -NoProfile -File scripts/verify-session.ps1
 ```
 
-Twenty-six collector/archive/publisher checks, seven synthetic database checks and five
+Twenty-seven collector/archive/publisher checks, seven synthetic database checks and five
 UI-data checks cover scope, repeated messages, pagination, crash recovery, restart
 deduplication, foreign-project rejection and read/write permissions. The synthetic
 preview is `/manychat-mirror-preview.html` in the reserved development server,

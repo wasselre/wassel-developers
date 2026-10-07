@@ -114,13 +114,13 @@ export function normalizeEvents(events, channel) {
       timestampSourceSeconds: event.timestamp, timestampUtc: new Date(event.timestamp * 1000).toISOString(),
       timestampPrecision: 'source_epoch_seconds', modelSource: event.source, sourceDb: event.source_db };
     if (event.model?.sender) base.senderSource = event.model.sender;
-    if (!direction) { system.push({ ...base, key: JSON.stringify([ACCOUNT_ID, event.user_id, channel, event.message_id]), model: event.model }); continue; }
+    if (!direction) { system.push({ ...base, key: JSON.stringify([ACCOUNT_ID, base.conversationId, channel, base.sourceEventId]), model: event.model }); continue; }
     const parts = direction === 'in' ? [event.model] : event.model?.messages;
     if (!Array.isArray(parts)) throw new Error('ManyChat message model changed.');
     parts.forEach((part, index) => {
-      const sourceId = part?._mid || null;
+      const sourceId = (typeof part?._mid === 'string' && part._mid) || (Number.isSafeInteger(part?._mid) ? String(part._mid) : null);
       messages.push({ ...base, direction, sourceId, partIndex: index, identityBasis: sourceId ? 'channel_message_id' : 'source_event_part_index',
-        key: JSON.stringify([ACCOUNT_ID, event.user_id, channel, sourceId || `event:${event.message_id}:${index}`]),
+        key: JSON.stringify([ACCOUNT_ID, base.conversationId, channel, sourceId || `event:${base.sourceEventId}:${index}`]),
         kind: part?.type || 'unknown', text: [part?.text, part?.content?.text, part?.content?.body, part?.caption].find(value => typeof value === 'string' && value.length) || '',
         bot: event.type.startsWith('msgout_lc_') ? false : null, authorLabel: event.model?.sender?.user_name || null, model: part, mediaBytesArchived: false });
     });

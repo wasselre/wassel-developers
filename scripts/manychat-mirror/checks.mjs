@@ -68,6 +68,12 @@ test('event parts retain repeated texts, missing channel IDs and system activity
   assert.equal(result.messages[2].identityBasis, 'source_event_part_index');
   assert.equal(result.messages[2].bot, null);
 });
+test('source identities remain stable when numeric JSON IDs change representation', () => {
+  const string = transportEvent('1', { model: { type: 'text', text: 'same', _mid: '17' } });
+  const numeric = { ...string, user_id: 123, message_id: 1, model: { ...string.model, _mid: 17 } };
+  assert.equal(normalizeEvents([string], 'sms').messages[0].key, normalizeEvents([numeric], 'sms').messages[0].key);
+  assert.equal(normalizeEvents([{ ...string, type: 'tag_added' }], 'sms').system[0].key, normalizeEvents([{ ...numeric, type: 'tag_added' }], 'sms').system[0].key);
+});
 test('transport archive survives restart, deduplicates overlaps and retains terminal history after watch', () => temporary(dir => {
   const first = new TransportArchive(dir);
   first.save('messages', transportPage([transportEvent('1'), transportEvent('2')]), { contactId: '123', channel: 'whatsapp' });

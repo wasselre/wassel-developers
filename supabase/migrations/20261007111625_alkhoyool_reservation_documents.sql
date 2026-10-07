@@ -312,9 +312,12 @@ BEGIN
  status:=CASE WHEN NEW.data->>'reservation_status'='confirmed' THEN 'تم تأكيد الحجز' ELSE 'تم إنشاء طلب حجز' END;
  IF alkhoyool_private.sales_stage_order(c->>'client_stage')<6 THEN next_type:='reservation_payment_follow_up'; days:=1; END IF;
  PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation","follow_up_call_after_visit","offer_follow_up","reservation_payment_follow_up"]','reservation_created');
- ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('cancelled','expired') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') AND NOT EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status' IN ('draft','confirmed') AND (other.data->>'expires_at')::timestamptz>now()) THEN
- status:=CASE WHEN NEW.data->>'reservation_status'='cancelled' THEN 'تم إلغاء الحجز' ELSE 'انتهت مدة الحجز' END;
- PERFORM alkhoyool_private.sales_cancel(cid,'["reservation_payment_follow_up"]','reservation_closed');
+ ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('cancelled','expired') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') THEN
+ status:=CASE
+ WHEN EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status'='confirmed' AND (other.data->>'expires_at')::timestamptz>now()) THEN 'تم تأكيد الحجز'
+ WHEN EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status'='draft' AND (other.data->>'expires_at')::timestamptz>now()) THEN 'تم إنشاء طلب حجز'
+ WHEN NEW.data->>'reservation_status'='cancelled' THEN 'تم إلغاء الحجز' ELSE 'انتهت مدة الحجز' END;
+ IF status IN ('تم إلغاء الحجز','انتهت مدة الحجز') THEN PERFORM alkhoyool_private.sales_cancel(cid,'["reservation_payment_follow_up"]','reservation_closed'); END IF;
  ELSIF n='financing' AND (TG_OP='INSERT' OR NEW.data->>'financing_status' IS DISTINCT FROM OLD.data->>'financing_status') THEN
  IF NEW.data->>'financing_status'='completed' THEN stage:='الإفراغ'; next_type:='ownership_transfer_follow_up';
  PERFORM alkhoyool_private.sales_cancel(cid,'["financing_follow_up","reservation_payment_follow_up","offer_follow_up"]','financing_completed');

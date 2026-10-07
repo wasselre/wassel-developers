@@ -19,8 +19,11 @@ const salesBaseline=readFileSync('supabase/migrations/20261007101311_alkhoyool_s
 let sales=salesBaseline.match(/CREATE OR REPLACE FUNCTION alkhoyool_private\.sales_effects\(\)[\s\S]*?END \$\$;/)[0];
 assert.ok(sales.includes("THEN 'تم الحجز' ELSE 'تم إنشاء طلب حجز'"));
 sales=sales.replace("THEN 'تم الحجز' ELSE 'تم إنشاء طلب حجز'","THEN 'تم تأكيد الحجز' ELSE 'تم إنشاء طلب حجز'");
-sales=sales.replace(" ELSIF n='financing'",` ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('cancelled','expired') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') AND NOT EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status' IN ('draft','confirmed') AND (other.data->>'expires_at')::timestamptz>now()) THEN
- status:=CASE WHEN NEW.data->>'reservation_status'='cancelled' THEN 'تم إلغاء الحجز' ELSE 'انتهت مدة الحجز' END;
- PERFORM alkhoyool_private.sales_cancel(cid,'["reservation_payment_follow_up"]','reservation_closed');
+sales=sales.replace(" ELSIF n='financing'",` ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('cancelled','expired') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') THEN
+ status:=CASE
+ WHEN EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status'='confirmed' AND (other.data->>'expires_at')::timestamptz>now()) THEN 'تم تأكيد الحجز'
+ WHEN EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status'='draft' AND (other.data->>'expires_at')::timestamptz>now()) THEN 'تم إنشاء طلب حجز'
+ WHEN NEW.data->>'reservation_status'='cancelled' THEN 'تم إلغاء الحجز' ELSE 'انتهت مدة الحجز' END;
+ IF status IN ('تم إلغاء الحجز','انتهت مدة الحجز') THEN PERFORM alkhoyool_private.sales_cancel(cid,'["reservation_payment_follow_up"]','reservation_closed'); END IF;
  ELSIF n='financing'`);
 writeFileSync(path,`-- Forward migration: generate requested reservations and frozen documents before manual confirmation.\n-- Client and unit stages/statuses update atomically through existing guarded actions.\n-- No live application here. Existing grants, locks and historical PDFs are preserved.\nBEGIN;\n${action}\n\n${guard}\n\n${totals}\n\n${sales}\n\n${readFileSync('scripts/reservation-qa/states.sql','utf8')}\n\n${readFileSync('scripts/reservation-qa/functions.sql','utf8')}\nCOMMIT;\n`);

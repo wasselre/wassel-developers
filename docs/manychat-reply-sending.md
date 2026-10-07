@@ -36,7 +36,28 @@ message ID. The newly implemented outbox/worker has **not** sent a live message.
 Source acceptance is separate from handset delivery or read status; those
 statuses are not claimed by this feature.
 
-## State and recovery
+## Composer experience
+
+The composer follows the inspected Wassel `src/pages/Chats/components/Composer.tsx`
+patterns: an expanding text area, a visible send control, busy feedback and
+focus returned after completion. It uses Alkhoyool's existing `copper` brand
+token; the undefined `primary` color token previously made its white icon
+invisible. The Send button now includes text, stays visible when disabled and
+has a 44-pixel minimum touch target.
+
+Sending requires clicking Send or pressing Ctrl/Cmd+Enter in the text area.
+Enter inserts a line break. Typing, blur, contact selection, status polling and
+history updates cannot enqueue a reply. All controls have explicit button
+types; a synchronous guard also rejects repeated clicks before React renders.
+
+After queue acknowledgement, the exact text immediately appears in a Queued
+receipt and the text box clears. Source confirmation alone promotes it to Sent.
+A blocked reply restores the draft; a lost acknowledgement retains the same
+locked draft and immutable request identity for explicit recovery. Both states
+avoid silently sending a second request. The preview's request counter and
+slow/blocked scenarios expose these transitions using synthetic data only.
+
+## Queue state and recovery
 
 The normal path is `queued → preparing → attempting → confirmed`. A pre-send
 failure becomes `blocked`; a submitted attempt without conclusive source history
@@ -173,3 +194,13 @@ also passed. Browser checks covered Arabic/English, queued-to-confirmed sample
 replies, lost enqueue recovery, contact-switch draft isolation, closed/offline/
 inactive/uncertain guards and a 390-pixel viewport with no horizontal overflow.
 The development preview cleans up its React root during hot reloads.
+
+Composer follow-up QA: typing, Enter and clicking the conversation header left
+the visible synthetic request counter at zero across status polls. Clicking the
+labeled Send button immediately showed one queued receipt. A double-click with
+a slow acknowledgement still created one request; Ctrl+Enter explicitly queued
+one reply; a blocked queued request restored the original draft; and lost
+acknowledgement recovered to confirmed with the counter still at one. English
+390-by-844 layout kept the 44-pixel Send button on screen with no horizontal
+overflow. The source/history owner still needs to integrate this composer into
+the unified-number view before the separate scoped production release.

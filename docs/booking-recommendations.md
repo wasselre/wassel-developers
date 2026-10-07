@@ -26,3 +26,12 @@ Each card opens the existing project/unit browser with the suggested unit
 selected. The agent can inspect its plan/details and save it to client options.
 The development preview exercises this same matching code, with synthetic
 district coordinates; it no longer fabricates API responses or match scores.
+
+Production QA also found that the invoker `unified_records` view could not call
+its immutable `try_jsonb(text)` parser. The small record-read migration restores
+only authenticated EXECUTE on that existing pure function. It remains SECURITY
+INVOKER; anonymous execution, table RLS and disabled application capabilities
+are unchanged. `scripts/verify-booking-record-read.sql` verifies successful
+parsing and approved record reads, malformed input handling, anonymous parser
+denial, and denial of record reads for an unapproved identity in a rolled-back
+transaction.

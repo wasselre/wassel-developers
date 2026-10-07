@@ -52,13 +52,14 @@ const literal=value=>"'"+value.replaceAll("'","''")+"'";
 if(mode==='--dry-run'||mode==='--apply') {
   const install=migrations.map(migration=>migration.sql+`\nINSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES(${literal(migration.version)},${literal(migration.name)},ARRAY[${literal(migration.sql)}]);`).join('\n');
   await query(`BEGIN; SET LOCAL statement_timeout='45s'; SET LOCAL lock_timeout='10s';
-    CREATE TEMP TABLE before_clients ON COMMIT DROP AS SELECT r.id,r.data FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients';
-    CREATE TEMP TABLE before_contacts ON COMMIT DROP AS SELECT * FROM public.alkhoyool_manychat_contacts;
+    LOCK TABLE public.records,public.alkhoyool_manychat_contacts,public.alkhoyool_manychat_items IN SHARE ROW EXCLUSIVE MODE;
+    CREATE TEMP TABLE before_clients ON COMMIT DROP AS SELECT r.id,md5(r.data::text) digest FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients';
+    CREATE TEMP TABLE before_contacts ON COMMIT DROP AS SELECT c.account_id,c.contact_id,md5(to_jsonb(c)::text) digest FROM public.alkhoyool_manychat_contacts c;
     CREATE TEMP TABLE before_history ON COMMIT DROP AS SELECT count(*) n FROM public.alkhoyool_manychat_items;
     ${install} ${checks}
     DO $preserve$ BEGIN
-      IF EXISTS ((SELECT id,data FROM before_clients EXCEPT SELECT r.id,r.data FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients') UNION ALL (SELECT r.id,r.data FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients' EXCEPT SELECT id,data FROM before_clients)) THEN RAISE EXCEPTION 'Client data changed'; END IF;
-      IF EXISTS ((SELECT * FROM before_contacts EXCEPT SELECT * FROM public.alkhoyool_manychat_contacts) UNION ALL (SELECT * FROM public.alkhoyool_manychat_contacts EXCEPT SELECT * FROM before_contacts)) THEN RAISE EXCEPTION 'Source contacts changed'; END IF;
+      IF EXISTS ((SELECT id,digest FROM before_clients EXCEPT SELECT r.id,md5(r.data::text) FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients') UNION ALL (SELECT r.id,md5(r.data::text) FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients' EXCEPT SELECT id,digest FROM before_clients)) THEN RAISE EXCEPTION 'Client data changed'; END IF;
+      IF EXISTS ((SELECT * FROM before_contacts EXCEPT SELECT c.account_id,c.contact_id,md5(to_jsonb(c)::text) FROM public.alkhoyool_manychat_contacts c) UNION ALL (SELECT c.account_id,c.contact_id,md5(to_jsonb(c)::text) FROM public.alkhoyool_manychat_contacts c EXCEPT SELECT * FROM before_contacts)) THEN RAISE EXCEPTION 'Source contacts changed'; END IF;
       IF (SELECT count(*) FROM public.alkhoyool_manychat_items)<>(SELECT n FROM before_history) THEN RAISE EXCEPTION 'History inventory changed'; END IF;
     END $preserve$;
     ${mode==='--apply'?"NOTIFY pgrst,'reload schema'; COMMIT;":'ROLLBACK;'} SELECT ${literal(mode)} verification;`);

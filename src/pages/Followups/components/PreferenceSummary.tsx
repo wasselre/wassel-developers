@@ -10,6 +10,7 @@ import type { ExtractionInput, FieldMeta } from '@/lib/salesProcess/qualificatio
 import type { ModelField } from '@/types';
 import { RIYADH_ZONES, readRiyadhZone, setRiyadhZone, type RiyadhZone } from '@/lib/clientPrefs/riyadhZones';
 import { zoneLabel } from '@/lib/market/zones';
+import { bookingSingleOptions, bookingSinglePreference, bookingSingleValue } from '@/lib/clientPrefs/bookingSimpleFields';
 
 interface PreferenceSummaryProps {
   /** Booking calls use four Riyadh areas; the full location editor stays in Advanced. */
@@ -122,6 +123,17 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
   const setField = (slug: string, value: unknown) =>
     controlled ? onFieldChange!(slug, value) : setInternalDraft((d) => ({ ...d, [slug]: value }));
 
+  useEffect(() => {
+    if (!simpleRiyadh || readOnly || !clientRec) return;
+    // Remove the bounds no longer represented by the booking-call controls, so
+    // autosave and matching agree with the visible one-value preferences.
+    for (const slug of ['preferred_bedrooms', 'budget'] as const) {
+      const current = draft[slug];
+      const next = bookingSinglePreference(slug, current);
+      if (next && JSON.stringify(current) !== JSON.stringify(next)) setField(slug, next);
+    }
+  }, [simpleRiyadh, readOnly, clientId, draft.preferred_bedrooms, draft.budget]);
+
 
   // ── Autosave: the page's saver when it has one, else our own ───────────────
   const own = usePreferencesAutosave(clientId, draft, saveStateProp === undefined);
@@ -180,6 +192,18 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
   if (!clientsModel || !clientId || !clientRec) return null;
 
   const renderField = (field: ModelField) => {
+    if (simpleRiyadh && (field.name === 'preferred_bedrooms' || field.name === 'budget')) {
+      const slug = field.name;
+      const current = bookingSingleValue(slug, draft[slug]);
+      const title = slug === 'budget' ? L('الحد الأقصى للميزانية', 'Maximum budget') : L('عدد غرف النوم المطلوب', 'Desired bedrooms');
+      return <label key={field.id} className="block text-xs font-semibold text-charcoal/60">
+        <span className="mb-1.5 block">{title}</span>
+        <select className="form-input" value={current ?? ''} onChange={e => setField(slug, bookingSinglePreference(slug, e.target.value))}>
+          <option value="">{L('— اختر —', '— Select —')}</option>
+          {bookingSingleOptions(field, current).map(n => <option key={n} value={n}>{n.toLocaleString(isAr ? 'ar-SA' : 'en-US')}{slug === 'budget' ? ` ${L('ر.س', 'SAR')}` : ''}</option>)}
+        </select>
+      </label>;
+    }
     const fullWidth = field.type === 'location' || field.type === 'textarea' || field.name === 'preference_notes';
     const m = meta?.[metaKeyOf(field.name)];
     const ai = isAiMeta(m);

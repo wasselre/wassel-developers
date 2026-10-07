@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
+  <rect width="900" height="620" fill="#faf7f2"/>
+  <g fill="#fff" stroke="#4c3c70" stroke-width="8">
+    <rect x="90" y="85" width="720" height="450"/>
+    <path d="M330 85v450M570 85v250M330 335h480M90 335h240M570 435h240" fill="none"/>
+  </g>
+  <g fill="#4c3c70" font-family="Arial, sans-serif" font-size="22" text-anchor="middle">
+    <text x="210" y="205">Bedroom 1</text><text x="450" y="205">Bedroom 2</text>
+    <text x="690" y="205">Bedroom 3</text><text x="210" y="445">Living room</text>
+    <text x="450" y="445">Kitchen</text><text x="690" y="390">Bathroom</text>
+    <text x="690" y="490">Entrance</text>
+    <text x="450" y="45" font-size="18">SYNTHETIC UNIT PLAN · LOCAL PREVIEW ONLY</text>
+    <text x="450" y="585" font-size="16">Illustrative layout — no real project data</text>
+  </g>
+</svg>

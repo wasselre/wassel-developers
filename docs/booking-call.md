@@ -10,7 +10,11 @@ panel, and call-script button. Geographic preferences offer only North, East,
 South and West Riyadh. The choice is preserved inside the existing `location`
 preference; city/district/map controls remain under Advanced. Existing detailed
 district rules are retained and take precedence in the existing matcher. Other
-preference fields are unchanged. All call outcomes use equal-size branded
+location is unchanged. Bedrooms now use one dropdown; budget uses one maximum
+amount. Existing bedroom ranges normalize to their lower (desired minimum)
+value, and budgets normalize to their upper limit. Hidden bounds are removed
+from the editable draft and autosaved through the existing saver. The matcher
+continues to treat bedrooms as a minimum and budget as a ceiling. All call outcomes use equal-size branded
 buttons with a single selected-state treatment.
 
 Project preferences follows client preferences. It automatically requests the
@@ -18,11 +22,24 @@ existing deterministic project finder after a 350ms pause in edits, aborts stale
 requests, resolves portfolio cards to master projects, and intersects results
 with permission-scoped records. It prioritizes projects with available units
 matching the existing unit matcher (type, budget, minimum bedrooms and area).
-The agent can select a project, then a unit, open either source record, and save
-the choice through the existing client-options engine. Suggestions do not write
-choices automatically. Unit selection clears when the project changes; sold or
-reserved units are not offered. Save failures/queues and previously eliminated
-options are surfaced. Completed tasks have read-only selection controls.
+The agent opens the existing Projects & Units browser, filters projects by
+search, city, district, type, availability and price, opens a project, then
+filters its inventory by status, type, floor, bedrooms, price and area. Unit
+rows open the existing detail drawer, including available floor plans. The
+browser also retains comparison and PDF features. Confirming a project and
+one or more units returns to the same call page; cancelling preserves the
+previous choice. Selected cards reopen unit details/plans and the full embedded
+project detail page. Saving uses the existing client-options engine, with unit
+saves serialized to avoid concurrent parent-project version writes.
+Suggestions open the same browser with the recommended unit preselected;
+they never save choices automatically. Changing project clears its unit selection.
+Sold/reserved inventory remains inspectable, but unavailable selections cannot
+be saved. Failures/queues and previously eliminated options are surfaced.
+Completed tasks allow inspection but disable selection/save controls.
+
+The implementation reuses Alkhoyool's existing browser, inventory, project
+detail and unit drawer after comparing Wassel's source at local origin/main
+`caf0d356`. That was read-only code inspection, not a live Wassel UI/data check.
 
 Live suggestions depend on the existing authenticated `/api/project-finder`
 service and its capability settings. This change does not activate that service
@@ -57,7 +74,11 @@ Revision checks also cover four-area options, detailed location under Advanced,
 equal outcome styling, draft-driven North/East suggestions, rapid area changes,
 no fully matching unit, manual selection, project-change unit reset, sold-unit
 exclusion, saving both client options, save failure, reopening saved selections,
-completed-task selection protection, and source links. Mapping tests cover zone
+completed-task selection protection, and source links. The latest revision also
+checks single bedrooms/budget, project district filtering, unit floor/search
+filtering, rendered synthetic floor plan, multi-unit selection/save, selected
+detail reopening, unavailable-unit save protection, and mobile browsing.
+Mapping tests cover zone
 preservation/clearing, advanced districts, master-project resolution, deduplication
 and permission-scoped result intersections.
 

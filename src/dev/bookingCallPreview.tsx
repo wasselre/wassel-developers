@@ -8,12 +8,19 @@ import { clientSummaryCache } from '@/lib/clientSummary/client';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
 import { BookingFinderContext } from '@/pages/Followups/components/BookingProjectPreferences';
 import type { fetchProjectFinder, FinderMatch, FinderResponse } from '@/lib/matching/projectFinder';
-import type { AppRecord, Profile, User } from '@/types';
+import type { AppModel, AppRecord, Profile, User } from '@/types';
 import '@/index.css';
 import '@/lib/i18n';
 
 if (!import.meta.env.DEV) throw new Error('Booking call preview is development-only.');
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const previewModels: AppModel[] = structuredClone(SEED_MODELS);
+const unitSection = previewModels.find(m => m.name === 'units')!.schema.sections[0]!;
+unitSection.fields.push({ id: id(710), name: 'floor', label_ar: 'الطابق', label_en: 'Floor', type: 'dropdown', required: false, order: 20, section_id: unitSection.id, width: 'half', show_in_table: true, options: [{ id: id(711), value: 'first', label_ar: 'الأول', label_en: 'First' }, { id: id(712), value: 'second', label_ar: 'الثاني', label_en: 'Second' }] });
+const projectSection = previewModels.find(m => m.name === 'all_projects')!.schema.sections[0]!;
+projectSection.fields.push({ ...unitSection.fields.find(f => f.name === 'unit_type')!, id: id(713), name: 'unit_types', section_id: projectSection.id });
+projectSection.fields.push({ id: id(714), name: 'available_price_range', label_ar: 'سعر المتاح', label_en: 'Available price', type: 'range', required: false, order: 21, section_id: projectSection.id, width: 'half', show_in_table: false, rollup_kind: 'available_price_range' });
+for (const [name, n] of [['cities', 720], ['districts', 721]] as const) previewModels.push({ ...SEED_MODELS[0]!, id: id(n), name, schema: { sections: [], section_selector_field_id: null } });
 const stamp = new Date().toISOString();
 const cacheBriefing = (revision: string) => {
   for (const n of [301, 302, 303]) {
@@ -21,8 +28,8 @@ const cacheBriefing = (revision: string) => {
     clientSummaryCache.set(`${id(201)}:${revision}:${id(n)}:en`, '**Synthetic briefing**\nThe client wants a three to four bedroom apartment with a budget of SAR 1–1.5 million. Ask about a suitable time to visit the project.');
   }
 };
-const model = (name: string) => SEED_MODELS.find(m => m.name === name)!;
-const records: Record<string, AppRecord[]> = Object.fromEntries(SEED_MODELS.map(m => [m.id, []]));
+const model = (name: string) => previewModels.find(m => m.name === name)!;
+const records: Record<string, AppRecord[]> = Object.fromEntries(previewModels.map(m => [m.id, []]));
 const row = (name: string, n: number, data: Record<string, unknown>) => {
   const record = { id: id(n), model_id: model(name).id, data, version: 1, created_at: stamp, updated_at: stamp } as AppRecord;
   records[record.model_id]!.push(record);
@@ -34,12 +41,21 @@ row('followups', 302, { client_id: id(201), client_phone: '+966500000000', sales
 row('followups', 303, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: stamp, scheduled_datetime: stamp, followup_number: 1 });
 // Independent synthetic catalogue. The fixture transport below models changing
 // responses for UI QA; it is not a replacement for the authenticated matcher.
-row('all_projects', 401, { project_name: 'مشروع الشمال · نموذج', preview_zone: 'north' });
-row('all_projects', 402, { project_name: 'مشروع الشرق · نموذج', preview_zone: 'east' });
-row('units', 501, { project_id: id(401), unit_code: 'N-101', unit_type: 'apartment', unit_status: 'available', bedrooms: 3, unit_area: 160, total_price: 1200000 });
-row('units', 502, { project_id: id(401), unit_code: 'N-102', unit_type: 'apartment', unit_status: 'available', bedrooms: 4, unit_area: 190, total_price: 1400000 });
-row('units', 503, { project_id: id(402), unit_code: 'E-201', unit_type: 'apartment', unit_status: 'available', bedrooms: 3, unit_area: 150, total_price: 1100000 });
-row('units', 504, { project_id: id(402), unit_code: 'E-202', unit_type: 'apartment', unit_status: 'sold', bedrooms: 3, unit_area: 155, total_price: 1050000 });
+row('cities', 601, { name_ar: 'الرياض', name_en: 'Riyadh', display_name: 'الرياض' });
+row('districts', 602, { name_ar: 'حي الشمال · نموذج', name_en: 'North district · Sample', city_id: id(601) });
+row('districts', 603, { name_ar: 'حي الشرق · نموذج', name_en: 'East district · Sample', city_id: id(601) });
+row('all_projects', 401, { project_name: 'مشروع الشمال · نموذج', preview_zone: 'north', location: { city: id(601), district: id(602) }, unit_types: ['شقة'], construction_status: 'ready', inventory_counts: { total: 2, open: 2, sold: 0, reserved: 0, price_range: { min: 1200000, max: 1400000 }, area_range: { min: 160, max: 190 } } });
+row('all_projects', 402, { project_name: 'مشروع الشرق · نموذج', preview_zone: 'east', location: { city: id(601), district: id(603) }, unit_types: ['شقة'], inventory_counts: { total: 2, open: 1, sold: 1, reserved: 0, price_range: { min: 1050000, max: 1100000 }, area_range: { min: 150, max: 155 } } });
+row('our_projects', 411, { project: id(401) });
+row('our_projects', 412, { project: id(402) });
+// The real drawer accepts HTTP URLs or private file IDs, not inline data URLs.
+// Serve this fixture through Vite's development source route only.
+const planUrl = new URL('/src/dev/booking-unit-plan.svg', window.location.origin).href;
+for (const project of records[model('all_projects').id]!) project.data.available_price_range = project.id === id(401) ? { min: 1200000, max: 1400000 } : { min: 1100000, max: 1100000 };
+row('units', 501, { project_id: id(401), unit_code: 'N-101', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 3, floor: 'first', unit_area: 160, total_price: 1200000, unit_plan: planUrl });
+row('units', 502, { project_id: id(401), unit_code: 'N-102', unit_type: 'شقة', unit_status: 'available', bedrooms: 4, bathrooms: 4, floor: 'second', unit_area: 190, total_price: 1400000, unit_plan: planUrl });
+row('units', 503, { project_id: id(402), unit_code: 'E-201', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 3, floor: 'first', unit_area: 150, total_price: 1100000, unit_plan: planUrl });
+row('units', 504, { project_id: id(402), unit_code: 'E-202', unit_type: 'شقة', unit_status: 'sold', bedrooms: 3, bathrooms: 3, floor: 'second', unit_area: 155, total_price: 1050000, unit_plan: planUrl });
 const users = [{ id: id(1), email: 'preview@example.invalid', name_ar: 'معاينة', name_en: 'Preview', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp, updated_at: stamp }] as User[];
 const profiles = [{ id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp, updated_at: stamp }] as Profile[];
 let lastSave = '';
@@ -54,7 +70,7 @@ const previewFinder: typeof fetchProjectFinder = async (args, signal) => {
   const matches = projects.map((project, index): FinderMatch => ({ project_id: project.id, project_name: String(project.data.project_name), source: 'all_projects', score: 95 - index * 5, match_band: 'strong', match_type: 'exact', group: 'exact_district_matches', distance_km: null, geo_confidence: 'fixture', geo_status: 'verified_match', data_gaps: [], mismatch_warnings: [], facts: {}, score_breakdown: {}, explanation: 'Synthetic fixture match' }));
   return { requirements: args.requirements, groups: { exact_district_matches: matches, nearby_district_matches: [], same_city_matches: [], broader_fallback: [] }, metadata: { total_candidates: projects.length, missing_required_preferences: [], generated_at: stamp } } as FinderResponse;
 };
-useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, records, users, profiles,
+useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: previewModels, records, users, profiles,
   saveRecord: async (record, opts) => {
     const st = useAppStore.getState();
     const fresh = (st.records[record.model_id] ?? []).find(r => r.id === record.id);

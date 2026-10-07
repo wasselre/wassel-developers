@@ -18,7 +18,7 @@ export function reservationDisplayValues(snapshot: Record<string,unknown>): Reco
 export function photoReservationHtml(template: JSONContent, snapshot: Record<string,unknown>, draft = false): string {
   const content = renderDocumentHtml(fillReservationTemplate(template,reservationDisplayValues(snapshot)))
     .split('[[غير واضح]]').join('<span style="color:#dc2626;font-weight:700">[غير واضح]</span>');
-  return `<article dir="rtl" class="reservation-paper" style="width:794px;min-height:1120px;box-sizing:border-box;padding:36px 42px 28px;background:white;color:#302936;font-family:'Alkhoyool Arabic',Arial,sans-serif">
+  return `<article dir="rtl" class="reservation-paper" style="width:794px;min-height:1120px;box-sizing:border-box;padding:28px 42px 24px;background:white;color:#302936;font-family:'Alkhoyool Arabic',Arial,sans-serif">
     <style>
       .reservation-paper *{box-sizing:border-box}
       .reservation-paper header{text-align:center;margin:0 0 14px;padding:0 0 12px;border-bottom:2px solid #c2a285}
@@ -26,7 +26,7 @@ export function photoReservationHtml(template: JSONContent, snapshot: Record<str
       .reservation-paper h1{text-align:center;font-size:24px;font-weight:700;color:#4c3c70;margin:0 0 8px}
       .reservation-paper h1+p{text-align:center;color:#786b80;font-size:10px;margin-bottom:17px}
       .reservation-paper h2{text-align:right;text-decoration:none;font-size:13px;font-weight:700;color:#4c3c70;margin:17px 0 9px;padding:0 10px 0 0;border-right:3px solid #c2a285}
-      .reservation-paper p{font-size:10.5px;line-height:1.85;margin:6px 0;overflow-wrap:anywhere}
+      .reservation-paper p{font-size:10.5px;line-height:1.8;margin:5px 0;overflow-wrap:anywhere}
       .reservation-paper table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;margin:10px 0 14px;border:1px solid #dcd4e2;border-radius:7px;overflow:hidden}
       .reservation-paper td,.reservation-paper th{border:0;border-left:1px solid #e7e0eb;border-bottom:1px solid #e7e0eb;text-align:center;padding:7px 6px;vertical-align:middle;overflow-wrap:anywhere}
       .reservation-paper tr:last-child td{border-bottom:0}

@@ -179,6 +179,13 @@ export function unansweredBreakdown(calls: Call[]) {
     }),
   };
 }
+/** Known zero/null handling after positive ringing, over the same raw inbound
+ * staffed-hours cohort as the ringing-stage answer rate. Missing/invalid
+ * handling is not silently treated as unanswered. */
+export function agentUnansweredRate(calls: Call[]): MetricResult {
+  const rows = calls.filter(agentEligible);
+  return rate(rows, rows.filter(c => unanswered(c) && c.ringing !== null && c.ringing > 0));
+}
 export function evaluate(id: MetricId, calls: Call[], universe: Call[] = calls): MetricResult {
   const incoming = calls.filter(inbound), outgoing = calls.filter(outbound);
   switch (id) {

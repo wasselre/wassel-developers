@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { answeredBreakdown, duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
+import { agentUnansweredRate, answeredBreakdown, duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
 
 let sequence=0;
 const call=(data:Record<string,unknown>={})=>{
@@ -8,6 +8,28 @@ const call=(data:Record<string,unknown>={})=>{
   return readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',maqsam_handling_seconds:connected?90:['ringing','unknown','new_provider_state'].includes(String(state))?undefined:null,maqsam_ringing_seconds:connected||state==='abandoned'?4:0,...data}}as AppRecord);
 };
 describe('Calls dashboard evidence and calculations',()=>{
+  it('counts known unanswered after positive ringing within actual work hours, independent of provider labels',()=>{
+    const rows=[
+      call(),
+      call({maqsam_state:'out_of_hours',maqsam_handling_seconds:null,maqsam_ringing_seconds:5}),
+      call({maqsam_state:'serviced',maqsam_handling_seconds:0,maqsam_ringing_seconds:6}),
+      call({maqsam_state:'abandoned',maqsam_ringing_seconds:0,maqsam_waiting_seconds:60}),
+      call({maqsam_state:'abandoned',maqsam_ringing_seconds:3,call_time:'2026-10-07T05:00:00Z'}),
+      call({maqsam_state:'abandoned',maqsam_ringing_seconds:3,call_time:'2026-10-07T13:00:00Z'}),
+      call({direction:'outbound',maqsam_handling_seconds:0,maqsam_ringing_seconds:4}),
+      call({direction:'campaign',maqsam_handling_seconds:0,maqsam_ringing_seconds:4}),
+      call({maqsam_handling_seconds:undefined,maqsam_ringing_seconds:4}),
+    ];
+    const result=agentUnansweredRate(rows), denominator=[rows[0],rows[1],rows[2],rows[4],rows[8]];
+    expect(result).toMatchObject({value:60,calls:denominator,denominator,matched:[rows[1],rows[2],rows[4]]});
+    expect(result.denominator).toEqual(evaluate('agentAnswerRate',rows).denominator);
+    expect(result.value!+evaluate('agentAnswerRate',rows).value!).toBe(80); // Unknown handling is not fabricated as missed.
+    const relabelled=rows.map(c=>readCall({...c.record,data:{...c.record.data,maqsam_state:'new_provider_state'}}));
+    expect(agentUnansweredRate(relabelled).matched?.map(c=>c.record.id)).toEqual(result.matched?.map(c=>c.record.id));
+    expect(agentUnansweredRate([]).value).toBeNull();
+    const hidden=readCall(visibleCallRecord(rows[1]!.record,new Set(['direction','call_time','maqsam_state','maqsam_ringing_seconds'])));
+    expect(agentUnansweredRate([hidden])).toMatchObject({value:0,matched:[]});
+  });
   it('groups raw answered evidence by actual clock and keeps both outcome header shares over inbound calls only',()=>{
     const rows=[
       call({maqsam_state:'out_of_hours',maqsam_handling_seconds:20,call_time:'2026-10-07T05:00:00Z'}),
@@ -140,6 +162,9 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(evaluate('answeredInbound',rows).value).toBe(302);
     expect(evaluate('answerRate',rows).value).toBeCloseTo(283/727*100);
     expect(evaluate('agentAnswerRate',rows).value).toBeCloseTo(283/522*100);
+    expect(agentUnansweredRate(rows)).toMatchObject({value:239/522*100});
+    expect(agentUnansweredRate(rows).matched).toHaveLength(239);
+    expect(agentUnansweredRate(rows).denominator).toHaveLength(522);
     expect(evaluate('outOfHours',rows)).toMatchObject({value:414});
     expect(evaluate('hoursMismatch',rows)).toMatchObject({value:271});
     expect(evaluate('inHoursAbandoned',rows)).toMatchObject({value:261});

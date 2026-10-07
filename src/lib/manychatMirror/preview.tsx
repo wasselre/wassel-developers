@@ -16,9 +16,9 @@ const messages: MirrorItem[] = Array.from({ length: 63 }, (_, i) => ({
   text_content: i % 2 ? 'يسعدنا مساعدتك. هذه رسالة تجريبية في السجل.' : 'أرغب بمعرفة تفاصيل المشروع وحجز موعد زيارة.',
   payload: { kind: 'text', sourceEventType: i === 5 ? 'tag_added' : 'msgin_whatsapp' },
 }));
-messages[61] = { ...messages[61], text_content: 'كتيّب المشروع · نموذج', payload: { kind: 'attachment', authorLabel: 'فريق المبيعات · نموذج',
+messages[61] = { ...messages[61]!, text_content: 'كتيّب المشروع · نموذج', payload: { kind: 'attachment', authorLabel: 'فريق المبيعات · نموذج',
   model: { content: { data: { file: 'https://manybot-files.manychat.io/synthetic-preview.pdf', mime: 'application/pdf', title: 'كتيّب تجريبي.pdf' } } } } };
-messages[62] = { ...messages[62], text_content: 'اختر ما تحتاجه · نموذج', payload: { kind: 'wa_list_message', model: { sections: [{ options: [{ caption: 'تفاصيل المشروع' }, { caption: 'حجز زيارة' }] }] } } };
+messages[62] = { ...messages[62]!, text_content: 'اختر ما تحتاجه · نموذج', payload: { kind: 'wa_list_message', model: { sections: [{ options: [{ caption: 'تفاصيل المشروع' }, { caption: 'حجز زيارة' }] }] } } };
 const api = {
   listMirrorContacts: async (_offset = 0, search = '') => contacts.filter(c => `${c.display_name} ${c.whatsapp_id}`.toLowerCase().includes(search.toLowerCase())),
   readMirrorSync: async () => ({ state: 'ready' as const, last_successful_at: '2026-10-07T12:00:00Z', conversations_discovered: 3, conversations_completed: 3, unique_messages: messages.length }),

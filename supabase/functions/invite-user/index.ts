@@ -31,9 +31,14 @@ Deno.serve(createInvitationHandler({
       const { data, error } = await client.auth.admin.getUserById(target.auth_uid);
       if (error || data.user?.email?.toLowerCase() !== email) throw new Error('Identity mismatch');
     }
-    const { data, error } = await client.auth.admin.generateLink({
+    let { data, error } = await client.auth.admin.generateLink({
       type: target.auth_uid ? 'recovery' : 'invite', email, options: { redirectTo },
     });
+    // A previously removed roster entry may still have a confirmed Auth account.
+    // Recover only this exact provisioned email; never replace a bound identity.
+    if (!target.auth_uid && error?.code === 'email_exists') {
+      ({ data, error } = await client.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo } }));
+    }
     if (error || !data.properties?.action_link || !data.user?.id) throw new Error('Link creation failed');
     return { url: data.properties.action_link, authId: data.user.id };
   },

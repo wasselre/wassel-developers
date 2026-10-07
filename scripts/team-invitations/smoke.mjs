@@ -52,6 +52,8 @@ try {
   assert.equal((await request(memberToken)).status,403,'Member invite must fail');
   const escalation=await member.from('users').update({profile_id:config.administratorProfileId}).eq('id',id).select('id'); assert.ok(escalation.error || escalation.data.length===0,'Member profile escalation succeeded');
   const recovery=await request(adminToken); assert.equal(recovery.status,200,'Existing-account link regeneration failed'); assert.equal(new URL(recovery.body.invitation_url).searchParams.get('type'),'recovery');
+  await service.from('users').update({auth_uid:null}).eq('id',id);
+  const repaired=await request(adminToken); assert.equal(repaired.status,200,'Existing unbound login invitation failed'); assert.equal(repaired.body.auth_uid,authId);
   const replay=await member.auth.verifyOtp({token_hash:link.searchParams.get('token'),type:'invite'}); assert.ok(replay.error,'Invitation link replay succeeded');
   await service.from('users').update({is_active:false}).eq('id',id);
   assert.equal((await request(adminToken)).status,409,'Inactive target invite must fail');

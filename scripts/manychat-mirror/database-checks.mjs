@@ -11,7 +11,7 @@ GRANT USAGE ON SCHEMA public,auth,alkhoyool_private TO authenticated,service_rol
 // Model broad platform default privileges, so the migration must narrow them
 // rather than accidentally retaining DELETE/TRUNCATE from table creation.
 await db.exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role');
-await db.exec(readFileSync('supabase/migrations/20261007120512_alkhoyool_manychat_read_mirror.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261007145622_alkhoyool_manychat_read_mirror.sql', 'utf8'));
 let checks = 0;
 const verify = async (name, action) => { await action(); checks++; console.log('PASS ' + name); };
 try {

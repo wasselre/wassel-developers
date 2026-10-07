@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, realpathSync, existsSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Archive, mergeSnapshots, assertOutsideCheckout } from './archive.mjs';
@@ -157,6 +157,48 @@ test('manual cookie imports normalize expiry and reject mixed-site exports', () 
   assert.ok(!('storeId' in cookie));
   assert.throws(() => parseManyChatCookieExport(JSON.stringify([fixture, { ...fixture, domain: '.facebook.com' }])), /another site/);
   assert.throws(() => parseManyChatCookieExport('{}'), /JSON cookie array/);
+});
+
+test('streamed publication drains concurrent failures and replays source identities before advancing the watermark', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'manychat-check-')), originalFetch = globalThis.fetch;
+  let fail = true, active = 0, peak = 0, syncWrites = 0;
+  const written = new Map();
+  try {
+    const archive = new TransportArchive(dir);
+    archive.save('details', { state: true, user: { user_id: '123', name: 'Synthetic' } }, { contactId: '123' });
+    archive.save('messages', transportPage(Array.from({ length: 2200 }, (_, i) => transportEvent(String(i + 1)))), { contactId: '123', channel: 'whatsapp' });
+    archive.export(); archive.close();
+    const configPath = join(dir, 'fixture.env');
+    writeFileSync(configPath, 'SUPABASE_URL=https://bcarvwvdwybriatohjoz.supabase.co\nSUPABASE_SERVICE_ROLE_KEY=synthetic\nMANYCHAT_MIRROR_WRITE_ENABLED=true\n');
+    globalThis.fetch = async (url, options) => {
+      assert.ok(url.startsWith('https://bcarvwvdwybriatohjoz.supabase.co/rest/v1/alkhoyool_manychat_'));
+      const rows = JSON.parse(options.body); assert.ok(rows.length <= 500);
+      active++; peak = Math.max(peak, active);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 2));
+        if (url.endsWith('_items')) {
+          if (fail && rows.some(row => row.sort_id === 1001)) return { ok: false, status: 400 };
+          for (const row of rows) written.set(row.source_key, row);
+        }
+        if (url.endsWith('_sync')) syncWrites++;
+        return { ok: true, status: 201 };
+      } finally { active--; }
+    };
+    await assert.rejects(publishArchive(dir, configPath, { dryRun: false }), /HTTP 400/);
+    assert.equal(active, 0); assert.equal(peak, 4); assert.equal(syncWrites, 0);
+    assert.equal(existsSync(join(dir, 'publish-checkpoint.json')), false);
+    assert.equal(existsSync(join(dir, '.transport.lock')), false);
+    fail = false;
+    assert.deepEqual(await publishArchive(dir, configPath, { dryRun: false }), { dryRun: false, contacts: 1, items: 2200 });
+    assert.equal(written.size, 2200); assert.equal(syncWrites, 1);
+    assert.ok(JSON.parse(readFileSync(join(dir, 'publish-checkpoint.json'), 'utf8')).observedThrough);
+    assert.deepEqual(await publishArchive(dir, configPath, { dryRun: false }), { dryRun: false, contacts: 0, items: 0 });
+  } finally {
+    globalThis.fetch = originalFetch;
+    assert.equal(dirname(realpathSync(dir)), realpathSync(tmpdir()));
+    assert.ok(basename(dir).startsWith('manychat-check-'));
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('saved-context configuration selects only Browserbase settings and rejects another account', () => temporary(dir => {

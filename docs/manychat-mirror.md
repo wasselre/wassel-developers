@@ -96,7 +96,7 @@ These source URLs may expire; the local archive is the separate retained copy.
 
 ## Prepared application path
 
-The pending migration creates only `alkhoyool_manychat_contacts`,
+The migration creates only `alkhoyool_manychat_contacts`,
 `alkhoyool_manychat_items`, and `alkhoyool_manychat_sync`. It hard-binds account
 1569714, permits approved-foundation-administrator reads, and gives only the server
 role insert/update rights. There are no operational triggers, cron jobs or writes
@@ -107,26 +107,54 @@ The publisher validates the independent target URL and a dedicated
 batches and advances its publication watermark only after all writes succeed.
 The continuing runtime additionally requires `MANYCHAT_MIRROR_COLLECTOR_ENABLED=true`.
 An independently bound server configuration is saved privately outside the
-checkout with both settings `false`. Publishing and the runtime remain inactive.
+checkout with both settings `false`. A separate finite-import configuration was
+authorized for the one-time archive upload; its write switch was disabled again
+after verification. The continuing runtime remains inactive.
 No general worker or external-action flag changes.
 
-The prepared Chats tab reads only these mirror tables. It shows contact names,
+The Chats screen now has **Current number** and **Unified number** tabs (Arabic:
+**الرقم الحالي**, **الرقم الموحد**). `?source=unified` opens the unified archive;
+the previous `?source=manychat` URL remains compatible. Switching providers
+clears the native record/line URL so an identifier cannot carry into another
+number's conversation. The current number's native composer and ingest remain
+separate. The unified tab is administrator-only and reads these mirror tables.
+It shows contact names,
 phone identifiers, tags/fields, incoming/outgoing history, file links, previews,
 native choice captions, team sender labels, system activity, progress
 and last sync. Name/phone search queries the entire imported contact inventory.
-History pagination preserves multiple parts at the same event ID;
-polling merges source identities without text-based deduplication. The pane is
+History pagination preserves multiple parts at the same event ID. Contacts and
+history stay at 60 rows per page with previous/next and older/newer/latest
+navigation. Current-page polling is coalesced; an older history page stays fixed
+while the operator reads it. Source identities preserve repeated identical text.
+The pane is
 read-only and separate from the existing WhatsApp composer. No names are used to
 automatically link or merge customer records across providers.
 
 Arabic/English synthetic browser preview, older-page loading, tag/field rendering
 and 390-pixel mobile navigation were verified. Anonymous and another authenticated
 user were denied reads in seven synthetic database checks; the approved administrator
-could read but not mutate. The migration has not been applied live. Runtime
-publishing, production visibility and real new-message latency are not yet verified.
-Read-only inspection of the bound live project confirmed the administrator guard
-exists and all three proposed mirror tables are absent. Its migration history
-does not contain the pending mirror migration; recheck under the release lock.
+could read but not mutate. The migration was applied under the Alkhoyool release
+lock as version **20261007145622** to **bcarvwvdwybriatohjoz**. Live counts match
+the archive: **11,629 contacts**, **198,715 messages**, **184,419 system events**,
+with all **11,629** histories marked complete for the retained Inbox inventory.
+An aggregate fingerprint over every imported source key matches the local
+archive. RLS/grants were verified, no mirror-table operational triggers exist,
+and `chat_messages` remains at zero rows. The source archive watermark is
+7 October 2026 at 13:36:15 UTC; this is a historical upload, not continuous sync.
+App publication and real new-message latency remain unverified.
+
+The source-only Wassel comparison used its `ChatList.tsx`, `ChatsSplitPage.tsx`
+and `WhatsAppNumbersPage.tsx`. Wassel binds chat records to `device_id` and gives
+devices local friendly labels/default/active settings. Alkhoyool's newer native
+pane also carries a `line` in its route. The unified adapter follows this source
+separation while retaining ManyChat contact/channel/source identities; it does
+not copy provider credentials, company data or a Haberchat sender into Alkhoyool.
+
+The full session verification passed **429 app tests**, build/API/worker
+typechecks, isolation/service-client audits, **13** synthetic Instagram database
+checks, **9** session checks and both dependency audits with zero findings.
+Separately, **37** collector/reply/publisher checks pass, including concurrent
+write failure, drained in-flight batches, unchanged watermark and safe replay.
 
 ## Release boundary
 
@@ -137,8 +165,9 @@ ZIP `ManyChat-1569714-history-2026-10-07.zip` is **1,408,924,576 bytes** and con
 content hashes** matched. A SHA-256 sidecar accompanies the ZIP. The export
 excludes cookie files, browser state, connection URLs, provider configuration and
 target credentials; its receipt and integrity audit explain coverage.
-Before applying the migration, inspect fresh Alkhoyool migration history and reserve
-the release lock. App publication and continuing activation require the owner's
+The one-time migration/import is complete and verified; the app tab change is
+local and pending publication. Further schema changes require fresh Alkhoyool
+migration history and the release lock. App publication and continuing activation require the owner's
 explicit release request under `AGENTS.md`. Keep the private source archive out of
 the bundle and repository. Verify the bound production SHA, UI, permissions,
 deduplication and freshness before reporting the feed active.
@@ -149,6 +178,7 @@ Useful references: [Browserbase Contexts](https://docs.browserbase.com/platform/
 [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security).
 
 Normal one-to-one replies were separately investigated through the native Inbox.
-The blocked-network prototype generated and validated the source reply request;
-it delivered no customer messages. See [reply evidence and implementation plan](manychat-replies.md).
+The blocked-network prototype generated and validated the source reply request.
+A later, separately authorized finite test recorded one normal WhatsApp reply in
+ManyChat. See [reply evidence and implementation plan](manychat-replies.md).
 The read collector and app mirror remain read-only; a live outbox/sender is pending.

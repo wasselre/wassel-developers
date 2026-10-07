@@ -25,15 +25,14 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
   const [contacts, setContacts] = useState<MirrorContact[]>([]);
   const [sync, setSync] = useState<MirrorSync | null>(null);
   const [selected, setSelected] = useState<MirrorContact | null>(null);
-  const activeContact = useRef<string | null>(null);
-  activeContact.current = selected?.contact_id || null;
   const historyViewport = useRef<HTMLDivElement | null>(null);
   const [items, setItems] = useState<MirrorItem[]>([]);
   const [cursor, setCursor] = useState<MirrorCursor>();
+  const [historyPages, setHistoryPages] = useState<(MirrorCursor | undefined)[]>([undefined]);
+  const [historyPage, setHistoryPage] = useState(0);
+  const pageCursor = historyPages[historyPage];
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const activeSearch = useRef('');
-  activeSearch.current = search;
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [events, setEvents] = useState(false);
   const [error, setError] = useState(false);
@@ -43,74 +42,57 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
   const [offset, setOffset] = useState(0);
   const [details, setDetails] = useState(false);
   useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(query), 300);
+    const timer = window.setTimeout(() => { setSearch(query); setOffset(0); }, 300);
     return () => window.clearTimeout(timer);
   }, [query]);
   useEffect(() => {
-    let active = true, first = true;
-    setContacts([]); setOffset(0); setMoreContacts(false);
+    let active = true, busy = false;
+    setContacts([]); setMoreContacts(false); setLoadingContacts(true);
     const refresh = async () => {
+      if (busy) return; busy = true;
       try {
-        const [rows, state] = await Promise.all([api.listMirrorContacts(0, search), api.readMirrorSync()]);
+        const [rows, state] = await Promise.all([api.listMirrorContacts(offset, search), api.readMirrorSync()]);
         if (!active) return;
-        setContacts(previous => [...new Map([...previous, ...rows].map(c => [c.contact_id, c])).values()]
-          .sort((a, b) => (b.last_activity_at || '').localeCompare(a.last_activity_at || '')));
+        setContacts(rows);
         setSync(state); setError(false);
-        if (first) { setOffset(rows.length); setMoreContacts(rows.length === 60); first = false; }
+        setMoreContacts(rows.length === 60);
         setSelected(current => current ? rows.find(row => row.contact_id === current.contact_id) || current : current);
       } catch { if (active) setError(true); }
+      finally { busy = false; if (active) setLoadingContacts(false); }
     };
     void refresh(); const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [api, search]);
+  }, [api, search, offset]);
+  useEffect(() => { setHistoryPages([undefined]); setHistoryPage(0); setDetails(false); }, [selected?.contact_id]);
   useEffect(() => {
-    setItems([]); setCursor(undefined); setHistoryError(false); setDetails(false);
+    setItems([]); setCursor(undefined); setHistoryError(false); setLoading(Boolean(selected));
     if (!selected) return;
-    let active = true, first = true;
+    let active = true, first = true, busy = false;
     const refresh = async () => {
+      if (busy) return; busy = true;
       try {
-        const result = await api.readMirrorItems(selected.contact_id);
+        const result = await api.readMirrorItems(selected.contact_id, pageCursor);
         if (!active) return;
         const viewport = historyViewport.current;
         const followLatest = first || (viewport && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 80);
-        setItems(previous => mergeMirrorItems(previous, result.items));
-        if (first) { setCursor(result.next); first = false; }
+        setItems(mergeMirrorItems([], result.items)); setCursor(result.next); first = false;
         if (followLatest) requestAnimationFrame(() => { if (active && historyViewport.current) historyViewport.current.scrollTop = historyViewport.current.scrollHeight; });
         setHistoryError(false);
       } catch { if (active) setHistoryError(true); }
+      finally { busy = false; if (active) setLoading(false); }
     };
-    void refresh(); const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
+    void refresh(); const timer = window.setInterval(() => { if (!document.hidden && historyPage === 0) void refresh(); }, 15000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [selected?.contact_id, api]);
-  const loadContacts = async () => {
-    if (loadingContacts) return;
-    const term = search; setLoadingContacts(true);
-    try {
-      const rows = await api.listMirrorContacts(offset, term);
-      if (activeSearch.current !== term) return;
-      setContacts(previous => [...new Map([...previous, ...rows].map(c => [c.contact_id, c])).values()]);
-      setOffset(offset + rows.length); setMoreContacts(rows.length === 60);
-    } catch { if (activeSearch.current === term) setError(true); }
-    finally { setLoadingContacts(false); }
-  };
-  const older = async () => {
+  }, [selected?.contact_id, api, pageCursor, historyPage]);
+  const older = () => {
     if (!selected || !cursor || loading) return;
-    const id = selected.contact_id; setLoading(true);
-    const previousHeight = historyViewport.current?.scrollHeight || 0;
-    const previousTop = historyViewport.current?.scrollTop || 0;
-    try {
-      const result = await api.readMirrorItems(id, cursor);
-      // Selection changes remount the detail via the parent effect; discard a
-      // stale older-page response instead of mixing customer conversations.
-      if (activeContact.current !== id) return;
-      setItems(previous => mergeMirrorItems(previous, result.items)); setCursor(result.next);
-      requestAnimationFrame(() => { if (activeContact.current === id && historyViewport.current) historyViewport.current.scrollTop = historyViewport.current.scrollHeight - previousHeight + previousTop; });
-    } catch { if (activeContact.current === id) setHistoryError(true); } finally { setLoading(false); }
+    setHistoryPages(previous => [...previous.slice(0, historyPage + 1), cursor]);
+    setHistoryPage(previous => previous + 1);
   };
   const visible = contacts;
   return <div className="flex flex-1 min-h-0 flex-col" dir={isAr ? 'rtl' : 'ltr'}>
     <div className="border-b border-sand/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-      <div><strong>ManyChat</strong><span className="mx-2 text-gray-500">{isAr ? 'سجل المحادثات' : 'Conversation history'}</span></div>
+      <div><strong>{isAr ? 'واتساب الرقم الموحد' : 'Unified number WhatsApp'}</strong><span className="mx-2 text-gray-500">{sync ? `${sync.conversations_discovered.toLocaleString()} ${isAr ? 'محادثة' : 'conversations'}` : isAr ? 'سجل المحادثات' : 'Conversation history'}</span></div>
       <span className="text-xs text-gray-500">{sync?.last_successful_at ? `${isAr ? 'آخر مزامنة' : 'Last sync'}: ${formatTime(sync.last_successful_at, isAr)}` : isAr ? 'لم تُفعّل المزامنة بعد' : 'Sync has not been activated'}</span>
     </div>
     {error && <div role="alert" className="px-4 py-3 bg-amber-50 text-amber-900 text-sm">{isAr ? 'تعذر تحميل سجل ManyChat. قد لا تكون المزامنة مفعلة بعد.' : 'ManyChat history is unavailable. Sync may not be activated yet.'}</div>}
@@ -124,8 +106,13 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
             <div className="text-xs text-gray-500 mt-1">{c.phone || c.whatsapp_id}</div>
             <div className="text-[11px] text-gray-400 mt-1">{formatTime(c.last_activity_at, isAr)}</div>
           </button>)}
-          {moreContacts && <button disabled={loadingContacts} onClick={() => void loadContacts()} className="w-full p-3 text-sm text-primary">{isAr ? 'تحميل المزيد من المحادثات' : 'Load more conversations'}</button>}
-          {!visible.length && !error && <p className="p-5 text-sm text-gray-500">{isAr ? 'لا توجد محادثات محفوظة هنا بعد' : 'No conversations have been archived here yet'}</p>}
+          {loadingContacts && <p role="status" className="p-5 text-sm text-gray-500">{isAr ? 'جارٍ تحميل المحادثات' : 'Loading conversations'}</p>}
+          {!visible.length && !error && !loadingContacts && <p className="p-5 text-sm text-gray-500">{search ? isAr ? 'لا توجد نتائج' : 'No matches' : isAr ? 'لا توجد محادثات محفوظة هنا بعد' : 'No conversations have been archived here yet'}</p>}
+        </div>
+        <div className="flex items-center justify-between gap-2 p-3 border-t border-sand/20 text-xs shrink-0">
+          <button disabled={loadingContacts || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - 60))} className="text-primary disabled:opacity-30">{isAr ? 'السابق' : 'Previous'}</button>
+          <span>{isAr ? 'صفحة' : 'Page'} {Math.floor(offset / 60) + 1}</span>
+          <button disabled={loadingContacts || !moreContacts} onClick={() => setOffset(previous => previous + 60)} className="text-primary disabled:opacity-30">{isAr ? 'التالي' : 'Next'}</button>
         </div>
       </aside>
       <main data-manychat-contact={selected?.contact_id} className={`flex-1 min-w-0 flex-col ${selected ? 'flex' : 'hidden md:flex'}`}>
@@ -141,7 +128,12 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
           </div>}
           <div ref={historyViewport} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
             <label className="block text-xs text-gray-500"><input type="checkbox" checked={events} onChange={e => setEvents(e.target.checked)} className="me-2" />{isAr ? 'إظهار أحداث النظام' : 'Show system activity'}</label>
-            {cursor && <button disabled={loading} onClick={() => void older()} className="block mx-auto text-sm text-primary">{isAr ? 'تحميل الرسائل الأقدم' : 'Load older messages'}</button>}
+            <div className="flex flex-wrap justify-center gap-4 text-xs">
+              {cursor && <button disabled={loading} onClick={older} className="text-primary">{isAr ? 'الرسائل الأقدم' : 'Older messages'}</button>}
+              {historyPage > 0 && <><button disabled={loading} onClick={() => setHistoryPage(previous => previous - 1)} className="text-primary">{isAr ? 'الرسائل الأحدث' : 'Newer messages'}</button><button disabled={loading} onClick={() => { setHistoryPages([undefined]); setHistoryPage(0); }} className="text-primary">{isAr ? 'آخر الرسائل' : 'Latest messages'}</button></>}
+              <span className="text-gray-400">{isAr ? 'صفحة' : 'Page'} {historyPage + 1}</span>
+            </div>
+            {loading && <p role="status" className="text-sm text-gray-500">{isAr ? 'جارٍ تحميل الرسائل' : 'Loading messages'}</p>}
             {historyError && <p role="alert" className="text-sm text-red-700">{isAr ? 'تعذر تحميل الرسائل. ستتم إعادة المحاولة.' : 'Messages could not be loaded. Retrying shortly.'}</p>}
             {items.filter(item => events || item.item_kind === 'message').map(item => item.item_kind === 'system' ? <div key={item.source_key} className="text-center text-[11px] text-gray-400">{item.payload.sourceEventType} · {formatTime(item.occurred_at, isAr)}</div> :
               <div key={item.source_key} className={`flex ${item.direction === 'out' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] md:max-w-[75%] rounded-2xl px-4 py-3 ${item.direction === 'out' ? 'bg-sand/20' : 'bg-gray-50 border border-gray-100'}`}>

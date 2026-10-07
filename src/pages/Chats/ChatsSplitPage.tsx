@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import ChatList from './components/ChatList';
 import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
 import WhatsAppReadiness from './components/WhatsAppReadiness';
 import { useIsAdmin } from '@/hooks/usePermission';
 import ManyChatMirror from './components/ManyChatMirror';
+import WhatsAppSourceTabs from './components/WhatsAppSourceTabs';
 
 /**
  * Two-pane chats layout. Replaces both the standalone ChatListPage and
@@ -24,11 +25,13 @@ export default function ChatsSplitPage() {
   const { recordId } = useParams();
   // `?line=<number>`: which of the contact's per-number chats is open (a
   // contact who talked to two of our numbers is two chats).
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const line = searchParams.get('line');
   const isAr = useAppStore((s) => s.language === 'ar');
   const canManage = useIsAdmin();
-  const manychat = canManage && searchParams.get('source') === 'manychat';
+  const manychat = canManage && ['unified', 'manychat'].includes(searchParams.get('source') || '');
+  const nativeRecordId = manychat ? undefined : recordId;
   const subscribeToAllChats = useAppStore((s) => s.subscribeToAllChats);
   const unsubscribeFromAllChats = useAppStore((s) => s.unsubscribeFromAllChats);
 
@@ -49,11 +52,8 @@ export default function ChatsSplitPage() {
     // (68px). Desktop (md+) unchanged: the framed, inset two-pane card.
     // With a conversation open the app bar is hidden on phones (AppLayout), so
     // the split takes the full visual viewport.
-    <div className={`chats-split -mx-4 -mt-6 ${recordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] flex flex-col overflow-hidden bg-white md:rounded-2xl md:border md:border-sand/20`}>
-      {canManage && <div className="px-4 py-2 flex gap-2 border-b border-sand/20 text-sm">
-        <button className={`px-3 py-1 rounded-lg ${!manychat ? 'bg-sand/20 font-medium' : 'text-gray-500'}`} onClick={() => { const next = new URLSearchParams(searchParams); next.delete('source'); setSearchParams(next); }}>{isAr ? 'واتساب' : 'WhatsApp'}</button>
-        <button className={`px-3 py-1 rounded-lg ${manychat ? 'bg-sand/20 font-medium' : 'text-gray-500'}`} onClick={() => { const next = new URLSearchParams(searchParams); next.set('source', 'manychat'); setSearchParams(next); }}>ManyChat</button>
-      </div>}
+    <div className={`chats-split -mx-4 -mt-6 ${nativeRecordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] flex flex-col overflow-hidden bg-white md:rounded-2xl md:border md:border-sand/20`}>
+      {canManage && <WhatsAppSourceTabs unified={manychat} isAr={isAr} onChange={unified => navigate(unified ? '/model/chats?source=unified' : '/model/chats')} />}
       {manychat ? <ManyChatMirror isAr={isAr} /> : <>
       <WhatsAppReadiness isAr={isAr} canManage={canManage} />
       <div className="flex flex-1 min-h-0 overflow-hidden">

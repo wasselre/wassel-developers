@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, visibleCallRecord } from './callMetrics';
+import { duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
 
 let sequence=0;
 const call=(data:Record<string,unknown>={})=>readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',...data}}as AppRecord);
 describe('Calls dashboard evidence and calculations',()=>{
+  it('partitions all unanswered inbound calls by recorded reason, with exact percentage evidence',()=>{
+    const rows=[call({maqsam_state:'abandoned'}),call({maqsam_state:'abandoned',call_time:'2026-10-07T14:00:00Z'}),call({maqsam_state:'dropped'}),call({maqsam_state:'out_of_hours'}),call({maqsam_state:'failed'}),call(),call({call_time:'2026-10-07T14:00:00Z'}),call({direction:'outbound',maqsam_state:'abandoned'}),call({maqsam_state:'ringing'}),call({maqsam_state:'unknown'})];
+    const breakdown=unansweredBreakdown(rows);
+    expect(breakdown.total).toMatchObject({value:5,calls:rows.slice(0,5)});
+    expect(breakdown.total).toEqual(evaluate('unansweredInbound',rows));
+    expect(breakdown.reasons.map(r=>[r.reason,r.count.value,r.share.value])).toEqual([['abandoned',2,40],['dropped',1,20],['out_of_hours',1,20],['other',1,20]]);
+    expect(breakdown.reasons.flatMap(r=>r.count.calls)).toEqual(rows.slice(0,5));
+    for(const reason of breakdown.reasons) expect(reason.share).toMatchObject({calls:breakdown.total.calls,denominator:breakdown.total.calls,matched:reason.count.calls});
+  });
+  it('keeps empty unanswered counts zero and shares unavailable without inventing a denominator',()=>{
+    const breakdown=unansweredBreakdown([call(),call({maqsam_state:'ringing'})]);
+    expect(breakdown.total.value).toBe(0);
+    expect(breakdown.reasons.map(r=>[r.reason,r.count.value,r.share.value])).toEqual([['abandoned',0,null],['dropped',0,null],['out_of_hours',0,null]]);
+  });
   it('removes hidden timing, phone, intelligence and payload fields before analytics or evidence display',()=>{
     const source=call({maqsam_waiting_seconds:99,ai_summary:'private summary',maqsam_payload:{caller:'private phone'},client_link:'private lead'}).record;
     const projected=visibleCallRecord(source,new Set(['call_time','direction','maqsam_state']));
@@ -80,6 +94,10 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(evaluate('outOfHours',rows)).toMatchObject({value:481});
     expect(evaluate('hoursMismatch',rows)).toMatchObject({value:271});
     expect(evaluate('inHoursAbandoned',rows)).toMatchObject({value:261});
+    const breakdown=unansweredBreakdown(rows);
+    expect(breakdown.total.value).toBe(838);
+    expect(breakdown.reasons.map(r=>r.count.value)).toEqual([439,189,210]);
+    expect(breakdown.reasons.reduce((sum,r)=>sum+r.share.value!,0)).toBeCloseTo(100);
   });
   it('keeps missing timing separate from recorded zero and calculates nearest-rank P95',()=>{
     const rows=[0,'10',null,undefined,'',-1,'invalid',20].map(maqsam_waiting_seconds=>call({maqsam_waiting_seconds}));

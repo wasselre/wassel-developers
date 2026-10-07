@@ -144,6 +144,20 @@ export const metricDef = (id: MetricId) => METRICS.find(m => m.id === id)!;
 export type MetricResult = { value: number | null; calls: Call[]; matched?: Call[]; denominator?: Call[]; distinct?: boolean };
 const count = (calls: Call[], distinct = false): MetricResult => ({ value: distinct ? new Set(calls.map(c => c.phone)).size : calls.length, calls, distinct });
 const rate = (calls: Call[], matched: Call[]): MetricResult => ({ value: calls.length ? matched.length / calls.length * 100 : null, calls, matched, denominator: calls });
+/** Recorded outcomes partition the unanswered total. The staffed-hours window
+ * must not relabel abandoned/IVR calls or include answered outside-hours calls. */
+export function unansweredBreakdown(calls: Call[]) {
+  const rows = calls.filter(c => inbound(c) && unanswered(c));
+  const states = ['abandoned', 'dropped', 'out_of_hours'] as const;
+  const reasons = [...states, ...(rows.some(c => !states.some(state => state === c.state)) ? ['other'] as const : [])];
+  return {
+    total: count(rows),
+    reasons: reasons.map(reason => {
+      const matched = rows.filter(c => reason === 'other' ? !states.some(state => state === c.state) : c.state === reason);
+      return { reason, count: count(matched), share: rate(rows, matched) };
+    }),
+  };
+}
 export function evaluate(id: MetricId, calls: Call[], universe: Call[] = calls): MetricResult {
   const incoming = calls.filter(inbound), outgoing = calls.filter(outbound);
   switch (id) {

@@ -399,7 +399,7 @@ BEGIN
     fields:=fields||jsonb_build_array(f);
     IF m.name='units' AND f->>'name'='unit_status' AND NOT has_stage THEN
      fields:=fields||jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'name','unit_stage','label_ar','مرحلة الوحدة','label_en','Unit stage','type','dropdown','required',false,'order',coalesce((f->>'order')::integer,0)+1,'section_id',s->>'id','width','half','show_in_table',true,'options',
-       '[{"value":"طلب حجز","label_ar":"طلب حجز","label_en":"Requested reservation","color":"#F59E0B"},{"value":"حجز","label_ar":"حجز مؤكد","label_en":"Confirmed reservation","color":"#3B82F6"}]'::jsonb));
+       (SELECT jsonb_agg(o||jsonb_build_object('id',gen_random_uuid()) ORDER BY ord) FROM jsonb_array_elements('[{"value":"طلب حجز","label_ar":"طلب حجز","label_en":"Requested reservation","color":"#F59E0B"},{"value":"حجز","label_ar":"حجز مؤكد","label_en":"Confirmed reservation","color":"#3B82F6"}]'::jsonb) WITH ORDINALITY a(o,ord))));
      has_stage:=true;
     END IF;
    END LOOP;

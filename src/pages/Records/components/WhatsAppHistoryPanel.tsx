@@ -4,6 +4,9 @@ import { useAppStore } from '@/stores/appStore';
 import MessageBubble from '@/pages/Chats/components/MessageBubble';
 import { selectClientChatMessages, type ClientChatRecord } from '@/lib/haberchat/clientHistory';
 import type { ChatMessage } from '@/types';
+import { useIsAdmin } from '@/hooks/usePermission';
+import WhatsAppSourceTabs from '@/pages/Chats/components/WhatsAppSourceTabs';
+import ClientUnifiedHistory from '@/pages/Clients/components/ClientUnifiedHistory';
 
 interface WhatsAppHistoryPanelProps {
   clientId: string;
@@ -16,20 +19,27 @@ interface WhatsAppHistoryPanelProps {
 }
 
 /**
- * Unified WhatsApp history for a single client across every Haberchat device
- * (i.e. every one of OUR phone numbers). Each bubble is annotated with the
- * friendly name of the device that handled it so the user can tell which of
- * our numbers a message came through.
- *
- * Mounts the global `subscribeToAllChats()` channel on mount (idempotent —
- * the store handles dedup), then reads from the `chatMessages` slice. New
- * messages stream in live without a manual refresh.
- *
- * Older messages are fetched lazily per-conversation via `loadMessagesForChat`
- * — initial mount triggers one load per chat record so we have something to
- * show even if the user hasn't opened those conversations in the chats UI yet.
+ * Client WhatsApp history, separated by source number. Administrators can
+ * view linked ManyChat contacts; the current-number view retains Haberchat's
+ * existing realtime subscriptions and lazy message loading.
  */
 export default function WhatsAppHistoryPanel({ clientId, chrome = 'card' }: WhatsAppHistoryPanelProps) {
+  return <ClientNumberHistory key={clientId} clientId={clientId} chrome={chrome} />;
+}
+
+function ClientNumberHistory({ clientId, chrome }: Required<WhatsAppHistoryPanelProps>) {
+  const isAr = useAppStore((s) => s.language === 'ar');
+  const canManage = useIsAdmin();
+  const [unified, setUnified] = useState(true);
+  return <div className="space-y-3">
+    {canManage && <WhatsAppSourceTabs unified={unified} isAr={isAr} onChange={setUnified} />}
+    {canManage && unified ? <Wrapper chrome={chrome} isAr={isAr}>
+      <ClientUnifiedHistory clientId={clientId} isAr={isAr} />
+    </Wrapper> : <NativeWhatsAppHistoryPanel clientId={clientId} chrome={chrome} />}
+  </div>;
+}
+
+function NativeWhatsAppHistoryPanel({ clientId, chrome = 'card' }: WhatsAppHistoryPanelProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);

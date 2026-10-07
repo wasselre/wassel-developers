@@ -78,7 +78,8 @@ MANYCHAT_MIRROR_COLLECTOR_ENABLED=true
 ```
 
 These dedicated flags do not enable the app's general worker or external actions.
-No target configuration has been saved or activated by this task. After the
+An independently bound target configuration is saved privately outside the
+checkout with both capability flags `false`; it has not been activated. After the
 explicitly approved locked release and live verification:
 
 ```powershell

@@ -83,7 +83,9 @@ The publisher validates the independent target URL and a dedicated
 `MANYCHAT_MIRROR_WRITE_ENABLED=true` setting. It upserts source identities in
 batches and advances its publication watermark only after all writes succeed.
 The continuing runtime additionally requires `MANYCHAT_MIRROR_COLLECTOR_ENABLED=true`.
-Both remain unconfigured/inactive. No general worker or external-action flag changes.
+An independently bound server configuration is saved privately outside the
+checkout with both settings `false`. Publishing and the runtime remain inactive.
+No general worker or external-action flag changes.
 
 The prepared Chats tab reads only these mirror tables. It shows contact names,
 phone identifiers, tags/fields, incoming/outgoing history, system activity, progress
@@ -98,6 +100,9 @@ and 390-pixel mobile navigation were verified. Anonymous and another authenticat
 user were denied reads in seven synthetic database checks; the approved administrator
 could read but not mutate. The migration has not been applied live. Runtime
 publishing, production visibility and real new-message latency are not yet verified.
+Read-only inspection of the bound live project confirmed the administrator guard
+exists and all three proposed mirror tables are absent. Its migration history
+does not contain the pending mirror migration; recheck under the release lock.
 
 ## Release boundary
 

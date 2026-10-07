@@ -2,8 +2,10 @@
 
 Target: Alkhoyool OS only, Supabase `bcarvwvdwybriatohjoz`, Vercel
 `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`, ManyChat account `1569714`.
-Local implementation. Both migrations below remain **unapplied**. No live
-schema/data writes, deployment, provider/model activation, messages or release lock.
+Reports read the imported history without changing clients or messages.
+Installation and production verification are recorded on the shared session board.
+The release helper verifies the bound project, exact migration history and access.
+Deploying reports does not activate providers, models, workers or message sending.
 
 ## Current scope
 
@@ -97,7 +99,7 @@ helpers, legacy activity RPCs and a partial account/time index. Message parts
 share a stable contact/message identity; their text is concatenated in source
 part order for classification. `20261007164428_alkhoyool_whatsapp_client_insights.sql`
 adds the classification/cohort helpers and the two client-insight RPCs used by
-the current UI. Neither migration has been applied by this session; neither
+the current UI. Neither
 introduces writable tables, triggers, providers, outboxes, schedules or workers.
 
 All functions use SECURITY INVOKER and empty search paths. Existing mirror RLS
@@ -121,8 +123,18 @@ PGlite. Synthetic tests do not establish live installation or live performance.
 
 The DEV-only preview `whatsapp-reports-preview.html` on reserved port 5227 uses
 synthetic data and no database/provider calls.
-For any later explicitly authorized release, follow AGENTS.md: fresh-main rebase,
+For any explicitly authorized release, follow AGENTS.md: fresh-main rebase,
 release lock, full verification, live migration-history reconciliation,
 one-time reviewed pending migrations, live authorization/count/performance checks,
 and exact production SHA/deployment/UI checks. Do not reapply mirror/reply/client
 link migrations owned by other sessions.
+
+Release transport: `node scripts/whatsapp-reports/release.mjs --inspect` is
+read-only and reconciles the bound project's live history. Under this session's
+release lock, `--dry-run` rolls back the reviewed DDL, `--apply` installs both
+exact CLI-generated versions in one transaction, and `--verify` checks invoker
+permissions, existing-admin reads, unapproved/anonymous denial and all displayed
+October client/topic/project/request evidence totals. Only the reviewed historical
+client-call permission digest and intentionally deferred Maqsam migration are
+exceptions to ordinary file/history matching. Application/deployment/CI evidence
+must be verified before normal unlock; database installation alone is insufficient.

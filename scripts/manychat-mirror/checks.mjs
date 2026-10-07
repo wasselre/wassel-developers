@@ -4,9 +4,98 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, realpath
 import { join, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Archive, mergeSnapshots, assertOutsideCheckout } from './archive.mjs';
-import { BrowserbaseConnection, configuration } from './browserbase.mjs';
+import { BrowserbaseConnection, configuration, configurationFromFiles } from './browserbase.mjs';
 import { capture, assertSourceUrl, ACCOUNT_ID } from './collector.mjs';
 import { scopedManyChatCookies, parseManyChatCookieExport } from './cookie-scope.mjs';
+import { readSpec, validatePage, advanceCursor, normalizeEvents } from './transport.mjs';
+import { TransportArchive } from './transport-archive.mjs';
+import { itemRow, targetConfiguration, publishArchive } from './publish.mjs';
+
+test('mirror publisher cannot target another project or publish while disabled', () => {
+  const binding = { supabaseProjectRef: 'bcarvwvdwybriatohjoz' };
+  const env = { SUPABASE_URL: 'https://bcarvwvdwybriatohjoz.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'synthetic', MANYCHAT_MIRROR_WRITE_ENABLED: 'true' };
+  assert.equal(targetConfiguration(env, binding).origin, env.SUPABASE_URL);
+  assert.throws(() => targetConfiguration({ ...env, SUPABASE_URL: 'https://another-project.supabase.co' }, binding), /independent/);
+  assert.throws(() => targetConfiguration({ ...env, SUPABASE_URL: env.SUPABASE_URL + '.evil.test' }, binding), /independent/);
+  assert.throws(() => targetConfiguration({ ...env, MANYCHAT_MIRROR_WRITE_ENABLED: 'false' }, binding), /disabled/);
+});
+test('publisher uses stable source keys and rejects foreign archive items', () => {
+  const fixture = { accountId: ACCOUNT_ID, conversationId: '123', channel: 'whatsapp', key: 'fixture-source-identity',
+    sortId: 1, sourceEventId: '1', sourceId: 'wamid.fixture', timestampUtc: '2026-10-07T00:00:00Z' };
+  const row = itemRow(fixture, 'message');
+  assert.equal(row.source_key.length, 64); assert.equal(itemRow(fixture, 'message').source_key, row.source_key);
+  assert.throws(() => itemRow({ ...fixture, accountId: '999' }, 'message'), /Invalid/);
+});
+
+test('internal Inbox reads reject arbitrary paths, actions, contacts and channels', () => {
+  assert.throws(() => readSpec('send', {}), /Unapproved/);
+  assert.throws(() => readSpec('messages', { user_id: '123', type: 'whatsapp', limit: '50', send: true }), /Unapproved/);
+  assert.throws(() => readSpec('messages', { user_id: '../999', type: 'whatsapp', limit: '50' }), /contact/);
+  assert.throws(() => readSpec('messages', { user_id: '123', type: 'unknown', limit: '50' }), /parameters/);
+  assert.equal(readSpec('details', { user_id: '123' }).method, 'GET');
+});
+const transportEvent = (id, extra = {}) => ({ page_id: ACCOUNT_ID, user_id: '123', message_id: id,
+  sort_id: Number(id), timestamp: 1791298800, type: 'msgin_whatsapp', model: { type: 'text', text: 'same', _mid: `wamid.${id}` }, ...extra });
+const transportPage = (messages, limiter = null) => ({ state: true, messages, limiter });
+test('structured responses fail closed on account, contact and cursor drift', () => {
+  assert.throws(() => validatePage('messages', transportPage([transportEvent('1', { page_id: '999' })]), '123'), /mismatch/);
+  assert.throws(() => validatePage('messages', transportPage([transportEvent('1')]), '456'), /mismatch/);
+  assert.throws(() => validatePage('messages', { state: true, messages: [] }), /schema/);
+  assert.throws(() => validatePage('details', { state: true, user: { user_id: '999' } }, '123'), /mismatch/);
+  assert.throws(() => advanceCursor(100, 100), /backwards/);
+  assert.deepEqual(advanceCursor(100, null), { complete: true, cursor: null });
+});
+test('event parts retain repeated texts, missing channel IDs and system activity separately', () => {
+  const result = normalizeEvents([transportEvent('1'), transportEvent('2'), transportEvent('3', { type: 'tag_added', model: { tag_id: 1 } }),
+    transportEvent('4', { type: 'msgout_whatsapp', model: { messages: [{ type: 'text', content: { text: 'same' } }, { type: 'text', content: { text: 'same' } }] } })], 'whatsapp');
+  assert.equal(result.messages.length, 4); assert.equal(result.system.length, 1);
+  assert.equal(new Set(result.messages.map(m => m.key)).size, 4);
+  assert.equal(result.messages[2].identityBasis, 'source_event_part_index');
+  assert.equal(result.messages[2].bot, null);
+});
+test('transport archive survives restart, deduplicates overlaps and retains terminal history after watch', () => temporary(dir => {
+  const first = new TransportArchive(dir);
+  first.save('messages', transportPage([transportEvent('1'), transportEvent('2')]), { contactId: '123', channel: 'whatsapp' });
+  const historicalCheckpoint = first.manifest.conversations['123'].channels.whatsapp;
+  first.save('messages', transportPage([transportEvent('2'), transportEvent('3')], 2), { contactId: '123', channel: 'whatsapp', historicalCheckpoint });
+  first.close();
+  const second = new TransportArchive(dir);
+  try {
+    assert.equal(second.export().uniqueMessages, 3);
+    assert.equal(second.manifest.conversations['123'].channels.whatsapp.retainedHistoryComplete, true);
+    assert.deepEqual(second.knownEvents('123', 'whatsapp'), new Set(['1', '2', '3']));
+  } finally { second.close(); }
+}));
+
+test('completion requires every enabled source channel, including a channel not yet started', () => temporary(dir => {
+  const archive = new TransportArchive(dir);
+  try {
+    archive.save('threads', { state: true, limiter: null, threads: [{ page_id: ACCOUNT_ID, user_id: '123',
+      channels: [{ type: 'whatsapp', enabled: true }, { type: 'instagram', enabled: true }], timestamp: 1791298800, sort_id: 2 }] });
+    archive.save('details', { state: true, user: { user_id: '123' } }, { contactId: '123' });
+    archive.save('messages', transportPage([transportEvent('1')]), { contactId: '123', channel: 'whatsapp' });
+    assert.equal(archive.export().conversationsCompleted, 0);
+    archive.save('messages', transportPage([]), { contactId: '123', channel: 'instagram' });
+    assert.equal(archive.export().retainedHistoryCompleteForInboxInventory, true);
+  } finally { archive.close(); }
+}));
+
+test('publisher and collector exclude each other and release the lease after a failed or dry publication', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'manychat-check-'));
+  try {
+    const archive = new TransportArchive(dir);
+    await assert.rejects(publishArchive(dir, null), /still being collected/);
+    archive.export(); archive.close();
+    const dry = await publishArchive(dir, null);
+    assert.equal(dry.dryRun, true);
+    await assert.rejects(publishArchive(dir, null, { dryRun: false }));
+    const resumed = new TransportArchive(dir); resumed.close();
+  } finally {
+    assert.equal(dirname(realpathSync(dir)), realpathSync(tmpdir()));
+    assert.ok(basename(dir).startsWith('manychat-check-'));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('manual cookie imports normalize expiry and reject mixed-site exports', () => {
   const fixture = { name: 'fixture', value: 'synthetic', domain: '.manychat.com', path: '/', expirationDate: 12345,
@@ -17,6 +106,14 @@ test('manual cookie imports normalize expiry and reject mixed-site exports', () 
   assert.throws(() => parseManyChatCookieExport(JSON.stringify([fixture, { ...fixture, domain: '.facebook.com' }])), /another site/);
   assert.throws(() => parseManyChatCookieExport('{}'), /JSON cookie array/);
 });
+
+test('saved-context configuration selects only Browserbase settings and rejects another account', () => temporary(dir => {
+  const configPath = join(dir, 'fixture.env'), statePath = join(dir, 'state.json');
+  writeFileSync(configPath, 'BROWSERBASE_API_KEY=fixture\nBROWSERBASE_PROJECT_ID=ours\nUNRELATED_PRIVATE_SETTING=excluded\n');
+  writeFileSync(statePath, JSON.stringify({ accountId: ACCOUNT_ID, projectId: 'ours', contextId: 'fixture-context' }));
+  assert.deepEqual(configurationFromFiles(configPath, statePath, ACCOUNT_ID), { apiKey: 'fixture', projectId: 'ours', contextId: 'fixture-context' });
+  assert.throws(() => configurationFromFiles(configPath, statePath, 'other-account'), /mismatch/);
+}));
 
 test('session transfer excludes other sites and deceptive ManyChat suffixes', () => {
   const cookies = ['.manychat.com', 'app.manychat.com', '.facebook.com', '.google.com', 'notmanychat.com', 'manychat.com.evil.test']
@@ -101,7 +198,7 @@ test('collector and manual-login sessions use distinct persistence settings and 
     const connection = new BrowserbaseConnection({ apiKey: 'fixture', projectId: 'ours', contextId: `fixture-${persist}` }, async (url, options) => {
       calls.push({ url, body: options.body ? JSON.parse(options.body) : null });
       return { ok: true, json: async () => url.includes('/contexts/') ? { projectId: 'ours' } :
-        { id: 'fixture-session', projectId: 'ours', connectUrl: 'wss://example.test/fixture' } };
+        { id: 'fixture-session', projectId: 'ours', status: 'COMPLETED', connectUrl: 'wss://example.test/fixture' } };
     }, async () => ({ close: async () => {} }));
     try {
       await connection.connect({ persist, keepAlive: persist });

@@ -1,7 +1,7 @@
 // Run only after explicit approval for ManyChat cookies -> existing Browserbase
 // Context and the owner's manual approval of Chrome remote debugging.
 import { chromium } from 'playwright-core';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,8 +33,8 @@ async function main() {
   let cookies;
   if (options['--cookie-file']) {
     stage = 'manychat_cookie_file_validation';
-    const cookiePath = resolve(options['--cookie-file']);
-    assertOutsideCheckout(cookiePath, checkout);
+    const cookiePath = realpathSync(resolve(options['--cookie-file']));
+    assertOutsideCheckout(dirname(cookiePath), checkout);
     cookies = parseManyChatCookieExport(readFileSync(cookiePath, 'utf8'));
   } else {
   // Read the endpoint Chrome actually published. The installed Playwright's

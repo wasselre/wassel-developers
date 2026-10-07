@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
-import { openSync, writeFileSync, closeSync, unlinkSync } from 'node:fs';
+import { openSync, writeFileSync, closeSync, unlinkSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -11,6 +12,14 @@ export function configuration(env = process.env) {
   const missing = names.filter(name => !env[name]);
   if (missing.length) throw new Error(`Missing Browserbase configuration: ${missing.join(', ')}. Use the existing authorized project and a ManyChat login Context.`);
   return { apiKey: env[names[0]], projectId: env[names[1]], contextId: env[names[2]] };
+}
+
+export function configurationFromFiles(configPath, statePath, accountId) {
+  const source = parseEnv(readFileSync(configPath, 'utf8'));
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  if (state.accountId !== accountId || state.projectId !== source.BROWSERBASE_PROJECT_ID) throw new Error('Browserbase saved account/project mismatch.');
+  return configuration({ BROWSERBASE_API_KEY: source.BROWSERBASE_API_KEY,
+    BROWSERBASE_PROJECT_ID: source.BROWSERBASE_PROJECT_ID, MANYCHAT_BROWSERBASE_CONTEXT_ID: state.contextId });
 }
 
 export class BrowserbaseConnection {
@@ -45,6 +54,7 @@ export class BrowserbaseConnection {
       userMetadata: { application: 'alkhoyool-os', purpose: persist ? 'manychat-manual-login' : 'manychat-history-pilot' },
     });
     if (this.session.projectId !== this.config.projectId) throw new Error('Browserbase session project mismatch.');
+    writeFileSync(this.lockPath, JSON.stringify({ pid: process.pid, sessionId: this.session.id, startedAt: new Date().toISOString() }));
     try { this.browser = await this.connectBrowser(this.session.connectUrl, { timeout: 30000 }); }
     catch { throw new Error('Cannot connect to Browserbase browser; connection URL was withheld.'); }
     return this.browser;
@@ -56,7 +66,20 @@ export class BrowserbaseConnection {
       catch { releaseFailed = true; }
     }
     if (this.browser) { try { await this.browser.close(); } catch { /* bounded server timeout remains */ } }
-    if (this.lockFd !== undefined) { closeSync(this.lockFd); this.lockFd = undefined; unlinkSync(this.lockPath); }
+    if (this.session?.id) {
+      releaseFailed = true;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const status = await this.api(`sessions/${encodeURIComponent(this.session.id)}`);
+          if (['COMPLETED', 'TIMED_OUT', 'ERROR'].includes(status.status)) { releaseFailed = false; break; }
+        } catch { /* keep the Context lock if session state is uncertain */ }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+    if (this.lockFd !== undefined) {
+      closeSync(this.lockFd); this.lockFd = undefined;
+      if (!releaseFailed) unlinkSync(this.lockPath);
+    }
     if (releaseFailed) throw new Error('Browserbase session release unconfirmed; inspect dashboard. Server timeout is 20 minutes.');
   }
 }

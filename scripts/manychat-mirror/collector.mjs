@@ -26,18 +26,19 @@ export async function selectAllChats(page) {
   assertSourceUrl(page.url());
   const status = page.getByRole('combobox', { name: 'Status', exact: true });
   const button = status.getByRole('button');
-  if ((await button.innerText()).trim() !== 'All chats') {
+  if ((await button.innerText()).trim().toLowerCase() !== 'all chats') {
     await button.click();
     await page.getByRole('menuitem', { name: 'All chats', exact: true }).click();
+    await page.waitForTimeout(1500);
   }
-  if ((await button.innerText()).trim() !== 'All chats') throw new Error('All chats filter was not selected.');
+  if ((await button.innerText()).trim().toLowerCase() !== 'all chats') throw new Error('All chats filter was not selected.');
   const sorting = page.getByRole('combobox', { name: 'Sorting', exact: true });
   if (!(await sorting.innerText()).includes('Newest')) throw new Error('Select Sort: Newest before activity collection.');
   const channelFilter = page.getByRole('combobox', { name: 'All channels', exact: true });
   if (await channelFilter.count() !== 1) throw new Error('Inbox channel filter must be All channels.');
 }
 
-export async function discover(page, { limit = 10, maxPages = 20 } = {}) {
+export async function discover(page, { limit = 10, maxPages = 20, onProgress = () => {} } = {}) {
   await page.goto(`https://app.manychat.com/fb${ACCOUNT_ID}/chat`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('combobox', { name: 'Status', exact: true }).waitFor({ timeout: 20000 });
   await selectAllChats(page);
@@ -48,6 +49,7 @@ export async function discover(page, { limit = 10, maxPages = 20 } = {}) {
     const rows = await page.evaluate(readConversationLinks, { accountId: ACCOUNT_ID });
     const before = found.size;
     for (const row of rows) found.set(row.id, row);
+    if (found.size !== before) await onProgress({ rows: [...found.values()], pages: n + 1, complete: false });
     if (found.size >= limit) return { rows: [...found.values()].slice(0, limit), boundary: 'limit', complete: false };
     stable = found.size === before ? stable + 1 : 0;
     const scroll = await page.evaluate(scrollList, { accountId: ACCOUNT_ID });
@@ -122,9 +124,10 @@ export async function runPilot(page, archive, { ids, onResult = () => {} } = {})
 
 // Bounded watcher probe. Scrolls until a previously archived source ID overlaps.
 // Production list coverage, virtualized page continuity and latency need live evidence.
-export async function runWatch(page, archive, { cycles = 3, intervalMs = 30000, onResult = () => {} } = {}) {
+export async function runWatch(page, archive, { cycles = 3, intervalMs = 30000, ids, onResult = () => {} } = {}) {
+  if (ids && (ids.length > 10 || !ids.every(id => /^\d+$/.test(id)))) throw new Error('Invalid watcher conversation sample.');
   for (let cycle = 0; cycle < cycles; cycle++) {
-    const inventory = await discover(page);
+    const inventory = ids ? { rows: ids.map(id => ({ id })) } : await discover(page);
     for (const row of inventory.rows) {
       await capture(page, archive, row.id, { stopOnOverlap: true });
       onResult({ cycle: cycle + 1, id: row.id, status: 'reconciled' });

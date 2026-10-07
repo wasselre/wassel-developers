@@ -1,0 +1,124 @@
+import { ACCOUNT_ID, assertSourceUrl, selectAllChats } from './collector.mjs';
+
+// These three reads were observed in this account's Inbox on 7 Oct 2026.
+// This is an internal UI transport, not a supported ManyChat public API.
+const ROOT = `/fb${ACCOUNT_ID}/`;
+const READS = {
+  messages: { path: `${ROOT}im/loadMessages`, method: 'GET', keys: ['user_id', 'limit', 'type', 'limiter', 'limiter_type'] },
+  threads: { path: `${ROOT}im/loadThreads`, method: 'POST', keys: ['limiter', 'limiter_type'] },
+  details: { path: `${ROOT}subscribers/details`, method: 'GET', keys: ['user_id'] },
+};
+const CHANNELS = ['facebook', 'whatsapp', 'sms', 'instagram', 'telegram', 'tiktok'];
+export const ALL_THREADS = { limit: 100, sorting: 'newest', filter: { operator: 'AND', groups: [
+  { operator: 'OR', items: [{ type: 'thread:status', field: 'thread:status', operator: 'IS', value: 'all' }] },
+] } };
+
+export function readSpec(kind, params = {}) {
+  const spec = READS[kind];
+  if (!spec || Object.keys(params).some(k => !spec.keys.includes(k))) throw new Error('Unapproved ManyChat read.');
+  if (kind !== 'threads' && !/^\d+$/.test(String(params.user_id))) throw new Error('Invalid ManyChat contact.');
+  if (kind === 'messages' && (!CHANNELS.includes(params.type) || Number(params.limit) !== 50)) throw new Error('Invalid ManyChat history parameters.');
+  if (params.limiter != null && (!/^\d+$/.test(String(params.limiter)) || params.limiter_type !== 'early')) throw new Error('Invalid ManyChat cursor.');
+  return spec;
+}
+
+export function validatePage(kind, data, contactId) {
+  if (data?.state !== true) throw new Error('ManyChat read rejected or login expired.');
+  if (kind === 'details') {
+    if (String(data.user?.user_id) !== String(contactId)) throw new Error('ManyChat contact response mismatch.');
+    return;
+  }
+  const rows = data[kind === 'threads' ? 'threads' : 'messages'];
+  if (!Array.isArray(rows) || !Object.hasOwn(data, 'limiter')) throw new Error('ManyChat read schema changed.');
+  for (const row of rows) {
+    if (String(row.page_id) !== ACCOUNT_ID || !/^\d+$/.test(String(row.user_id)) ||
+      (contactId != null && String(row.user_id) !== String(contactId))) throw new Error('ManyChat account/contact response mismatch.');
+    if (kind === 'messages' && (!row.message_id || !Number.isFinite(row.timestamp) || !Number.isSafeInteger(row.sort_id) || row.sort_id < 0 || typeof row.type !== 'string')) throw new Error('ManyChat event identity/timestamp missing.');
+  }
+  if (data.limiter !== null && (!Number.isSafeInteger(data.limiter) || data.limiter <= 0)) throw new Error('ManyChat pagination cursor changed.');
+}
+
+export function advanceCursor(previous, next) {
+  if (next === null) return { complete: true, cursor: null };
+  if (!Number.isSafeInteger(next) || next <= 0 || (previous != null && next >= previous)) throw new Error('ManyChat cursor did not move backwards.');
+  return { complete: false, cursor: next };
+}
+
+export class InboxTransport {
+  constructor(page, { intervalMs = 200 } = {}) { this.page = page; this.intervalMs = intervalMs; this.nextRequestAt = 0; }
+  async initialize() {
+    const native = this.page.waitForRequest(r => {
+      const u = new URL(r.url());
+      return u.origin === 'https://app.manychat.com' && u.pathname === READS.messages.path && u.searchParams.get('user_id') === '395533224';
+    }, { timeout: 20000 });
+    await this.page.goto(`https://app.manychat.com/fb${ACCOUNT_ID}/chat/395533224`, { waitUntil: 'domcontentloaded' });
+    const request = await native;
+    assertSourceUrl(this.page.url(), '395533224');
+    const original = await request.allHeaders();
+    // Opaque session-bound CSRF/client headers remain in memory only. Browser
+    // cookies are attached by same-origin fetch; no Cookie header is exported.
+    this.headers = Object.fromEntries(['x-csrf-token', 'x-frontend-bundle', 'x-requested-with', 'use-new-error-format']
+      .filter(k => original[k]).map(k => [k, original[k]]));
+    if (!this.headers['x-csrf-token']) throw new Error('ManyChat native authentication header missing.');
+    await this.page.getByRole('combobox', { name: 'Status', exact: true }).waitFor({ timeout: 20000 });
+    await selectAllChats(this.page);
+  }
+  async read(kind, params = {}) {
+    const spec = readSpec(kind, params);
+    assertSourceUrl(this.page.url(), '395533224');
+    for (let attempt = 0; attempt < 4; attempt++) {
+      // Reserve slots synchronously before awaiting, including concurrent callers.
+      const slot = Math.max(Date.now(), this.nextRequestAt);
+      this.nextRequestAt = slot + this.intervalMs;
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, slot - Date.now())));
+      let result;
+      try {
+        result = await this.page.evaluate(async ({ spec, params, body, headers }) => {
+          if (location.origin !== 'https://app.manychat.com' || !location.pathname.startsWith('/fb1569714/chat/')) throw new Error('Source changed');
+          const response = await fetch(spec.path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : ''), {
+            method: spec.method, credentials: 'same-origin', redirect: 'error',
+            headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+            body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+          });
+          return { status: response.status, data: response.ok ? await response.json() : null };
+        }, { spec, params, headers: this.headers, body: kind === 'threads' ? ALL_THREADS : undefined });
+      } catch (error) {
+        const reason = /closed|disconnected/i.test(error.message) ? 'browser disconnected' : /context.*destroyed/i.test(error.message) ? 'source page reloaded' :
+          /abort|timeout/i.test(error.message) ? 'read timed out' : /json|unexpected token/i.test(error.message) ? 'response was not JSON' : 'browser evaluation failed';
+        if (attempt === 3) throw new Error(`ManyChat transport failed (${reason}); checkpoint retained.`);
+        await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1))); continue;
+      }
+      if (result.status === 429 || result.status >= 500) {
+        if (attempt === 3) throw new Error(`ManyChat temporary read failure (HTTP ${result.status}).`);
+        await new Promise(resolve => setTimeout(resolve, 3000 * (attempt + 1))); continue;
+      }
+      if (result.status !== 200) throw new Error(`ManyChat read failure (HTTP ${result.status}); refresh authentication.`);
+      validatePage(kind, result.data, params.user_id);
+      return result.data;
+    }
+  }
+}
+
+export function normalizeEvents(events, channel) {
+  const messages = [], system = [];
+  for (const event of events) {
+    if (String(event.page_id) !== ACCOUNT_ID || !/^\d+$/.test(String(event.user_id)) || !event.message_id) throw new Error('ManyChat event scope/identity missing.');
+    const direction = event.type.startsWith('msgin_') ? 'in' : event.type.startsWith('msgout_') ? 'out' : null;
+    const base = { accountId: ACCOUNT_ID, conversationId: String(event.user_id), channel,
+      sourceEventId: String(event.message_id), sourceEventType: event.type, sortId: event.sort_id,
+      timestampSourceSeconds: event.timestamp, timestampUtc: new Date(event.timestamp * 1000).toISOString(),
+      timestampPrecision: 'source_epoch_seconds', modelSource: event.source, sourceDb: event.source_db };
+    if (event.model?.sender) base.senderSource = event.model.sender;
+    if (!direction) { system.push({ ...base, key: JSON.stringify([ACCOUNT_ID, event.user_id, channel, event.message_id]), model: event.model }); continue; }
+    const parts = direction === 'in' ? [event.model] : event.model?.messages;
+    if (!Array.isArray(parts)) throw new Error('ManyChat message model changed.');
+    parts.forEach((part, index) => {
+      const sourceId = part?._mid || null;
+      messages.push({ ...base, direction, sourceId, partIndex: index, identityBasis: sourceId ? 'channel_message_id' : 'source_event_part_index',
+        key: JSON.stringify([ACCOUNT_ID, event.user_id, channel, sourceId || `event:${event.message_id}:${index}`]),
+        kind: part?.type || 'unknown', text: part?.text ?? part?.content?.text ?? '',
+        bot: event.type.startsWith('msgout_lc_') ? false : null, authorLabel: event.model?.sender?.user_name || null, model: part, mediaBytesArchived: false });
+    });
+  }
+  return { messages, system };
+}

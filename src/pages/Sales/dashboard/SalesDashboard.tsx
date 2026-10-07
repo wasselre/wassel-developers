@@ -81,7 +81,7 @@ export function CallsSection({calls,loadedAt,isAr,userId,visibleFields}:{calls:C
   const metricAvailable = (id:MetricId) => {
     if (['answeredInbound','unansweredInbound','answerRate','answerRateAll','avgAnsweredWait'].includes(id)) return visibleFields.has('maqsam_handling_seconds') && (id!=='avgAnsweredWait'||visibleFields.has('maqsam_waiting_seconds'));
     if (id==='agentAnswerRate') return visibleFields.has('maqsam_handling_seconds') && visibleFields.has('maqsam_ringing_seconds');
-    if (['providerAnswerRate','abandonRate','outOfHours','providerOutOfHours','hoursMismatch','abandoned','inHoursAbandoned','dropped'].includes(id)) return visibleFields.has('maqsam_state');
+    if (['providerAnswerRate','abandonRate','providerOutOfHours','hoursMismatch','abandoned','inHoursAbandoned','dropped'].includes(id)) return visibleFields.has('maqsam_state');
     if (id==='longAbandoned') return visibleFields.has('maqsam_state') && visibleFields.has('maqsam_waiting_seconds');
     if (id==='missingAgents') return visibleFields.has('maqsam_agents') || visibleFields.has('agent_name');
     if (id==='callbacks') return visibleFields.has('maqsam_handling_seconds') && (visibleFields.has('customer_phone') || (visibleFields.has('maqsam_caller') && visibleFields.has('maqsam_callee')));

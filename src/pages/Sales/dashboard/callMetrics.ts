@@ -98,7 +98,7 @@ export function duringServiceHours(c: Call): boolean {
 const providerEligible = (c: Call) => inbound(c) && (providerAnswered(c) || providerUnanswered(c)) && c.state !== 'out_of_hours';
 const eligible = (c: Call) => inbound(c) && duringServiceHours(c);
 const agentEligible = (c: Call) => eligible(c) && (answered(c) || (c.ringing !== null && c.ringing > 0));
-const outsideService = (c: Call) => inbound(c) && (c.state === 'out_of_hours' || (c.at !== null && !duringServiceHours(c)));
+const outsideService = (c: Call) => inbound(c) && c.at !== null && !duringServiceHours(c);
 export type Filters = { direction: string; agent: string; state: string; tag: string; sentiment: string };
 export const EMPTY_FILTERS: Filters = { direction: '', agent: '', state: '', tag: '', sentiment: '' };
 export function filterCalls(calls: Call[], filters: Filters): Call[] {
@@ -131,7 +131,7 @@ export const METRICS: MetricDef[] = [
   def('avgHold','متوسط التعليق','Average hold time','time','seconds','متوسط التعليق للمكالمات المتصلة ذات وقت تعليق مسجل.','Mean hold time for connected calls with a recorded hold value.'),
   def('avgRing','متوسط الرنين','Average ringing time','time','seconds','متوسط أوقات الرنين المسجلة.','Mean of available provider ringing times.'),
   def('repeatCallers','المتصلون المتكررون','Repeat callers','volume','count','أرقام اتصلت واردًا مرتين أو أكثر في النطاق المحدد.','Incoming phone numbers appearing at least twice within the selected range.'),
-  def('outOfHours','الاتصالات خارج ساعات الخدمة','Outside-hours demand','volume','count','الواردة التي بدأت خارج ٨ صباحًا–٤ عصرًا بتوقيت الرياض، أو صنّفها مقسم خارج الدوام. تُعد كل مكالمة مرة واحدة.','Incoming calls starting outside 8 AM–4 PM Riyadh time or labelled closed by the provider. Each call is counted once.'),
+  def('outOfHours','الاتصالات خارج ساعات العمل','Outside working hours','volume','count','الواردة التي بدأت قبل ٨ صباحًا أو من ٤ عصرًا بتوقيت الرياض، حسب وقت بدء المكالمة الفعلي فقط.','Inbound calls starting before 8 AM or at/after 4 PM Riyadh time, using actual call-start timestamps only.'),
   def('providerOutOfHours','خارج الدوام حسب مقسم','Provider-labelled outside hours','volume','count','الواردة التي صنّفها مقسم out_of_hours، بغض النظر عن وقت بدايتها.','Incoming calls labelled out_of_hours by the provider, regardless of start time.'),
   def('hoursMismatch','خارج نافذة الدوام دون تصنيف مغلق','Outside window without closed label','volume','count','الواردة المنتهية التي بدأت خارج ٨ صباحًا–٤ عصرًا ولم يصنّفها مقسم خارج الدوام. لا يثبت ذلك إعدادات التوجيه التاريخية.','Finished inbound calls starting outside 8 AM–4 PM without a provider closed label. Historical routing settings are not verified.'),
   def('missingAgents','مكالمات بلا بيانات موظف','Calls without agent metadata','volume','count','المكالمات التي لا تتضمن بيانات موظف متاحة؛ لا يعني ذلك أنها لم تصل إلى موظف.','Calls with no available agent metadata; this does not mean they did not reach an agent.'),
@@ -151,17 +151,17 @@ export const metricDef = (id: MetricId) => METRICS.find(m => m.id === id)!;
 export type MetricResult = { value: number | null; calls: Call[]; matched?: Call[]; denominator?: Call[]; distinct?: boolean };
 const count = (calls: Call[], distinct = false): MetricResult => ({ value: distinct ? new Set(calls.map(c => c.phone)).size : calls.length, calls, distinct });
 const rate = (calls: Call[], matched: Call[]): MetricResult => ({ value: calls.length ? matched.length / calls.length * 100 : null, calls, matched, denominator: calls });
-/** Recorded reasons partition inbound calls without raw handling evidence.
- * The clock does not relabel stored reasons. Each share retains its own exact
+/** Actual outside-hours timing takes precedence over stored wait/menu reasons,
+ * so every unanswered call appears once. Each share retains its own exact
  * denominator: unanswered inbound or every filtered call, including outbound. */
 export function unansweredBreakdown(calls: Call[]) {
   const rows = calls.filter(c => inbound(c) && unanswered(c));
-  const states = ['abandoned', 'dropped', 'out_of_hours'] as const;
-  const reasons = [...states, ...(rows.some(c => !states.some(state => state === c.state)) ? ['other'] as const : [])];
+  const reasonFor = (c: Call) => outsideService(c) ? 'out_of_hours' : c.state === 'abandoned' ? 'abandoned' : c.state === 'dropped' ? 'dropped' : 'other';
+  const reasons = ['abandoned', 'dropped', 'out_of_hours', ...(rows.some(c => reasonFor(c) === 'other') ? ['other'] as const : [])] as const;
   return {
     total: count(rows),
     reasons: reasons.map(reason => {
-      const matched = rows.filter(c => reason === 'other' ? !states.some(state => state === c.state) : c.state === reason);
+      const matched = rows.filter(c => reasonFor(c) === reason);
       return { reason, count: count(matched), share: rate(rows, matched), allShare: rate(calls, matched) };
     }),
   };

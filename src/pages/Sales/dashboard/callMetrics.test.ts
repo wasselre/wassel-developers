@@ -8,7 +8,7 @@ const call=(data:Record<string,unknown>={})=>{
   return readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',maqsam_handling_seconds:connected?90:['ringing','unknown','new_provider_state'].includes(String(state))?undefined:null,maqsam_ringing_seconds:connected||state==='abandoned'?4:0,...data}}as AppRecord);
 };
 describe('Calls dashboard evidence and calculations',()=>{
-  it('groups raw answered evidence by actual clock and keeps both outcome header shares over all calls',()=>{
+  it('groups raw answered evidence by actual clock and keeps both outcome header shares over inbound calls only',()=>{
     const rows=[
       call({maqsam_state:'out_of_hours',maqsam_handling_seconds:20,call_time:'2026-10-07T05:00:00Z'}),
       call({maqsam_state:'abandoned',maqsam_handling_seconds:30,call_time:'2026-10-07T12:59:59Z'}),
@@ -20,11 +20,12 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(answered.total).toEqual(evaluate('answeredInbound',rows));
     expect(answered.periods.map(p=>[p.period,p.count.value])).toEqual([['working_hours',2],['outside_hours',1],['unknown',1]]);
     expect(answered.periods.flatMap(p=>p.count.calls)).toEqual(rows.slice(0,4));
-    expect(answered.totalShare).toMatchObject({value:50,calls:rows,denominator:rows,matched:rows.slice(0,4)});
-    expect(unanswered.totalShare).toMatchObject({value:25,calls:rows,denominator:rows,matched:rows.slice(4,6)});
+    const incoming=rows.filter(c=>c.direction==='inbound');
+    expect(answered.totalShare).toMatchObject({value:4/7*100,calls:incoming,denominator:incoming,matched:rows.slice(0,4)});
+    expect(unanswered.totalShare).toMatchObject({value:2/7*100,calls:incoming,denominator:incoming,matched:rows.slice(4,6)});
     for(const period of answered.periods) {
       expect(period.share).toMatchObject({value:period.count.calls.length/4*100,denominator:answered.total.calls,matched:period.count.calls});
-      expect(period.allShare).toMatchObject({value:period.count.calls.length/8*100,denominator:rows,matched:period.count.calls});
+      expect(period.allShare).toMatchObject({value:period.count.calls.length/7*100,denominator:incoming,matched:period.count.calls});
     }
   });
   it('leaves outcome header shares unavailable for empty ranges and does not recover hidden raw timing',()=>{
@@ -36,6 +37,16 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(answeredBreakdown([hidden]).total.value).toBe(0);
     expect(unansweredBreakdown([hidden]).total.value).toBe(0);
   });
+  it('keeps every outcome-card percentage and its evidence unchanged when outbound or campaign calls are added',()=>{
+    const incoming=[call(),call({maqsam_state:'abandoned'}),call({maqsam_state:'dropped'}),call({call_time:'2026-10-07T13:00:00Z'})];
+    const outgoing=['outbound','campaign','unknown'].flatMap(direction=>Array.from({length:5},()=>call({direction})));
+    for(const outcome of [answeredBreakdown,unansweredBreakdown]) {
+      expect(outcome([...incoming,...outgoing])).toEqual(outcome(incoming));
+      expect(outcome(outgoing).totalShare).toMatchObject({value:null,denominator:[],matched:[]});
+    }
+    expect(answeredBreakdown(incoming).totalShare.value!+unansweredBreakdown(incoming).totalShare.value!).toBe(100);
+    expect(evaluate('outbound',[...incoming,...outgoing]).value).toBe(10);
+  });
   it('partitions unanswered inbound calls once, with actual outside-hours timing first and exact shares',()=>{
     const rows=[call({maqsam_state:'abandoned'}),call({maqsam_state:'abandoned',call_time:'2026-10-07T14:00:00Z'}),call({maqsam_state:'dropped'}),call({maqsam_state:'out_of_hours'}),call({maqsam_state:'failed'}),call(),call({call_time:'2026-10-07T14:00:00Z'}),call({direction:'outbound',maqsam_state:'abandoned'}),call({maqsam_state:'ringing'}),call({maqsam_state:'unknown'})];
     const breakdown=unansweredBreakdown(rows);
@@ -46,7 +57,8 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(breakdown.reasons.reduce((sum,r)=>sum+r.count.calls.length,0)).toBe(5);
     for(const reason of breakdown.reasons) {
       expect(reason.share).toMatchObject({calls:breakdown.total.calls,denominator:breakdown.total.calls,matched:reason.count.calls});
-      expect(reason.allShare).toMatchObject({calls:rows,denominator:rows,matched:reason.count.calls,value:reason.count.calls.length/rows.length*100});
+      const incoming=rows.filter(c=>c.direction==='inbound');
+      expect(reason.allShare).toMatchObject({calls:incoming,denominator:incoming,matched:reason.count.calls,value:reason.count.calls.length/incoming.length*100});
     }
   });
   it('keeps empty unanswered counts zero and shares unavailable without inventing a denominator',()=>{

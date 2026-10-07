@@ -25,6 +25,7 @@
 
 import { metaAds } from '../../../config/runtimeBindings.js';
 import { pausedCampaignPayload, isPausedCampaignPayload, type DraftSnapshot } from '../../../src/lib/metaConnection/drafts.js';
+import { validWorkflowPayload, type WorkflowEdge } from '../../../src/lib/metaConnection/workflowPolicy.js';
 
 const DEFAULT_GRAPH_VERSION = metaAds.graphVersion;
 
@@ -73,6 +74,7 @@ export function loadMetaConfig(env: NodeJS.ProcessEnv = process.env): MetaConfig
 
 /** A Graph API error, carrying Meta's structured error payload for logging. */
 export class MetaApiError extends Error {
+  retryAfterSeconds?:number;
   constructor(
     message: string,
     readonly code: number | null,
@@ -130,8 +132,10 @@ export class MetaMarketingClient {
     pausedDraft = false,
   ): Promise<T> {
     // This cannot be activated by supplying credentials or a runtime env flag.
-    if (method === 'POST' && (!pausedDraft || !metaAds.pausedCampaignCreationEnabled || process.env.ALKHOYOOL_META_DRAFTS_ENABLED !== 'true'
-      || path !== `${this.act}/campaigns` || !isPausedCampaignPayload(params))) throw new Error('Meta advertising changes are not activated.');
+    const campaignAllowed=metaAds.pausedCampaignCreationEnabled&&process.env.ALKHOYOOL_META_DRAFTS_ENABLED==='true'&&path===`${this.act}/campaigns`&&isPausedCampaignPayload(params);
+    const edge=path.startsWith(`${this.act}/`)?path.slice(this.act.length+1):'';
+    const workflowAllowed=metaAds.pausedWorkflowEnabled&&process.env.ALKHOYOOL_META_WORKFLOW_ENABLED==='true'&&validWorkflowPayload(edge,params);
+    if (method === 'POST' && (!pausedDraft||(!campaignAllowed&&!workflowAllowed))) throw new Error('Meta advertising changes are not activated.');
     const url = `${this.base}/${path.replace(/^\//, '')}`;
     const auth = await this.authParams();
     let res: Response;
@@ -152,7 +156,7 @@ export class MetaMarketingClient {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${this.cfg.token}` },
         body,
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(45000),
         redirect: 'manual',
       });
     }
@@ -166,7 +170,7 @@ export class MetaMarketingClient {
     }
     if (!res.ok || (json as { error?: unknown }).error) {
       const e = (json as { error?: Record<string, unknown> }).error ?? {};
-      throw new MetaApiError(
+      const failure=new MetaApiError(
         String(e.message ?? `Graph ${method} ${path} failed (${res.status})`),
         typeof e.code === 'number' ? e.code : null,
         typeof e.error_subcode === 'number' ? e.error_subcode : null,
@@ -175,6 +179,10 @@ export class MetaMarketingClient {
         res.status,
         json,
       );
+      if([4,17,32,613].includes(failure.code??-1)){
+        try{const usage=JSON.parse(res.headers.get('x-ad-account-usage')??'{}') as {reset_time_duration?:number};failure.retryAfterSeconds=Math.min(86400,Math.max(60,Math.ceil(Number(usage.reset_time_duration)||60)));}catch{failure.retryAfterSeconds=60;}
+      }
+      throw failure;
     }
     return json as T;
   }
@@ -299,6 +307,22 @@ export class MetaMarketingClient {
   }
 
   // ----- WRITE (ads_management) --------------------------------------------
+  async createReviewed(edge:WorkflowEdge,payload:Record<string,unknown>,validateOnly=false):Promise<Record<string,unknown>> {
+    return this.request('POST',`${this.act}/${edge}`,this.withValidate(payload,validateOnly),this.cfg.token,true);
+  }
+  async workflowLookup(edge:WorkflowEdge,name:string,diagnosticId?:string):Promise<Record<string,unknown>[]> {
+    const fields=edge==='adsets'?'id,name,account_id,campaign_id,status,daily_budget,targeting,destination_type,optimization_goal'
+      :edge==='ads'?'id,name,account_id,adset_id,status,creative{id}'
+      :edge==='adcreatives'?'id,name,account_id,object_story_spec'
+      :edge==='advideos'?'id,title,status,thumbnails{uri,is_preferred}' : 'hash,name,width,height';
+    return (await this.getAll<Record<string,unknown>>(`${this.act}/${edge}`,{fields},5)).filter(x=>diagnosticId==='*'||(diagnosticId?String(edge==='adimages'?x.hash:x.id)===diagnosticId:
+      (x.name??x.title)===name||edge==='adcreatives'&&typeof x.name==='string'&&x.name.startsWith(name+' ')&&/^\d{4}-\d{2}-\d{2}-[0-9a-f]{32}$/.test(x.name.slice(name.length+1))));
+  }
+  async workflowOptions(cityQuery?:string):Promise<{forms:Record<string,unknown>[];cities:Record<string,unknown>[];formsError?:string}> {
+    if(cityQuery) {const result=await this.request<{data:Record<string,unknown>[]} >('GET','search',{type:'adgeolocation',q:cityQuery.slice(0,80),country_code:'SA',location_types:['city'],limit:20});return {forms:[],cities:result.data??[]};}
+    try{return {forms:await this.getAll<Record<string,unknown>>(`${this.cfg.pageId}/leadgen_forms`,{fields:'id,name,status,page_id'},3),cities:[]};}
+    catch(e){return {forms:[],cities:[],formsError:`Page lead forms cannot be read${e instanceof MetaApiError?` (Meta ${e.code}/${e.subcode??0})`:''}. Connect Page lead-form permissions before choosing an instant-form destination.`};}
+  }
   // Every write accepts validateOnly → Meta's execution_options:["validate_only"]
   // so a "check" button can dry-run without creating anything or spending.
 

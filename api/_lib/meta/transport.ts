@@ -1,5 +1,6 @@
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
+import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
 
 /** Defense at the global server transport, including raw fetch and legacy callers. */
 export function guardMetaMutations(original: typeof fetch): typeof fetch {
@@ -7,16 +8,18 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
     const url = new URL(input instanceof Request ? input.url : String(input), process.env.APP_URL);
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     if (url.origin === 'https://graph.facebook.com' && method !== 'GET') {
-      if (!permitsMetaPausedCreation(url, method) || process.env.ALKHOYOOL_META_DRAFTS_ENABLED !== 'true'
-        || !(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
+      const edge=workflowEdge(url,method);
+      const campaign=permitsMetaPausedCreation(url,method)&&process.env.ALKHOYOOL_META_DRAFTS_ENABLED==='true';
+      const workflow=edge&&process.env.ALKHOYOOL_META_WORKFLOW_ENABLED==='true';
+      if ((!campaign&&!workflow)||!(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
       const body: Record<string, unknown> = {};
       for (const [key, value] of init.body) {
         if (key in body) throw new Error('Duplicate Meta campaign fields are not permitted.');
-        if (['special_ad_categories', 'execution_options', 'is_adset_budget_sharing_enabled'].includes(key)) {
+        if (['special_ad_categories', 'execution_options', 'is_adset_budget_sharing_enabled','targeting','promoted_object','creative','object_story_spec','degrees_of_freedom_spec','contextual_multi_ads'].includes(key)) {
           try { body[key] = JSON.parse(value); } catch { throw new Error('Invalid paused campaign fields.'); }
-        } else body[key] = value;
+        } else body[key] = key==='daily_budget'?Number(value):value;
       }
-      if (!isPausedCampaignPayload(body)) throw new Error('Only a paused housing campaign without spending settings may be created.');
+      if (campaign?!isPausedCampaignPayload(body):!validWorkflowPayload(edge!,body)) throw new Error('Only a paused housing campaign without spending settings or a reviewed paused advertising workflow may be created.');
     }
     return original(input, init);
   };

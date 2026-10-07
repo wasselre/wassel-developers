@@ -53,6 +53,7 @@ export const metaAds = {
   "graphVersion": "v26.0",
   "connectionChecksEnabled": true,
   "pausedCampaignCreationEnabled": true,
+  "pausedWorkflowEnabled": true,
   "writesEnabled": false,
   "apiPaths": [
     "/api/meta"

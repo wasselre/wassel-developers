@@ -2,6 +2,7 @@ import { useState } from "react";
 import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
 import { StudioMetaCampaign } from './StudioMetaCampaign';
+import { StudioMetaWorkflow } from './StudioMetaWorkflow';
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -222,8 +223,8 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
   const [error, setError] = useState("");
   const labels: Record<string, [string, string]> = {
     meta_structure: [
-      "هيكل الحملة ومجموعات الإعلانات",
-      "Campaign structure & ad sets",
+      "إنشاء الحملة في Meta",
+      "Meta campaign creation",
     ],
     meta_ad: ["إنشاء الإعلان المعتمد", "Approved ad creation"],
     organic: ["النشر العضوي", "Organic publication"],
@@ -260,7 +261,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
           {execution.status === "blocked"
             ? s.text("يحتاج إجراء", "Needs attention")
             : execution.status === "succeeded"
-              ? s.text("تم الإنشاء", "Created")
+              ? execution.kind==='meta_ad'||execution.kind==='meta_structure'?s.text("أُنشئ · متوقف", "Created · paused"):s.text("تم الإنشاء", "Created")
               : execution.status === "cancelled"
                 ? s.text("ملغى", "Cancelled")
                 : execution.status}
@@ -477,6 +478,7 @@ export function CampaignDetail() {
           </div>
           <div className="alk-stack">
             <StudioMetaCampaign campaignId={c.id} />
+            <StudioMetaWorkflow campaignId={c.id} />
             <div className="alk-notice">
               {s.text(
                 "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",

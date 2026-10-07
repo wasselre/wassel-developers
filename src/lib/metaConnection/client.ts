@@ -1,6 +1,22 @@
 import { supabase } from '../supabase';
 import type { MetaConnectionStatus } from './types';
 import type { MetaCampaignDraft } from './drafts';
+import type { WorkflowSettings, WorkflowView } from './workflow';
+import {privateFileUrl} from '../files/privateUrls';
+
+async function workflowRequest(campaignId:string,body?:Record<string,unknown>,view='workflow',q?:string):Promise<unknown> {
+  const session=await supabase?.auth.getSession();if(!session?.data.session)throw Error('Sign in to manage Meta drafts.');
+  const query=new URLSearchParams({campaign_id:campaignId,view});if(q)query.set('q',q);
+  const r=await fetch(body?'/api/meta':`/api/meta?${query}`,{method:body?'POST':'GET',signal:AbortSignal.timeout(65000),
+    headers:{Authorization:`Bearer ${session.data.session.access_token}`,...(body?{'Content-Type':'application/json'}:{})},
+    ...(body?{body:JSON.stringify({campaign_id:campaignId,...body})}:{})});
+  const result=await r.json().catch(()=>({error:'Workflow response unavailable.'}));if(!r.ok)throw Error(result.error??'Workflow could not be confirmed.');return result;
+}
+export const loadMetaWorkflow=(id:string)=>workflowRequest(id) as Promise<WorkflowView>;
+export const prepareMetaWorkflow=(id:string,settings:WorkflowSettings,contentIds:string[],cityName?:string)=>workflowRequest(id,{action:'workflow_prepare',settings,content_ids:contentIds,...(cityName?{city_name:cityName}:{})}) as Promise<WorkflowView>;
+export const runMetaWorkflowStep=(id:string,key:string,retry=false)=>workflowRequest(id,{action:'workflow_step',key,retry}) as Promise<WorkflowView>;
+export const metaWorkflowOptions=(id:string,q?:string)=>workflowRequest(id,undefined,'options',q) as Promise<{forms:{id:string;name:string;status:string}[];cities:{key:string;name:string;country_code:string;type:string}[];formsError?:string}>;
+export async function previewMetaApprovedFile(fileId:string):Promise<string> {if(!supabase)throw Error('Sign in to review the approved export.');return (await privateFileUrl(supabase,fileId)).url;}
 
 export async function loadMetaConnection(): Promise<MetaConnectionStatus> {
   const session = await supabase?.auth.getSession();

@@ -24,7 +24,7 @@ export function StudioMetaCampaign({ campaignId }: { campaignId: string }) {
     <div className="alk-card-top"><strong>{s.text('الحملة في Meta', 'Campaign in Meta')}</strong>
       <Status tone={created ? 'success' : 'attention'}>{busy ? s.text('جارٍ الفحص', 'Checking') : created ? s.text('أُنشئت · متوقفة', 'Created · paused') : unknown ? s.text('تحتاج تأكيد النتيجة', 'Confirmation needed') : s.text('لم تُنشأ بعد', 'Not created')}</Status>
     </div>
-    <p className="alk-sidebar-note">{s.text('ينشئ هذا الإجراء حملة عقارية متوقفة فقط. الإعلانات ومجموعات الإعلانات والميزانية والتشغيل تتطلب خطوات لاحقة.', 'This creates a paused housing campaign only. Ads, ad sets, budgets and activation require later steps.')}</p>
+    <p className="alk-sidebar-note">{s.text('أنشئ الحملة العقارية متوقفة، ثم جهّز مجموعاتها وتصاميمها وإعلاناتها في القسم التالي. يبقى الإنفاق غير مفعّل.', 'Create the paused housing campaign, then prepare its ad sets, creatives and ads below. Spending remains disabled.')}</p>
     {created && <><p>Meta ID: <bdi>{draft.metaId}</bdi></p><a className="alk-btn" href={draft.metaUrl} target="_blank" rel="noreferrer">{s.text('فتح في مدير الإعلانات', 'Open in Ads Manager')}</a></>}
     {unknown && <p role="status">{s.text('قد يكون الطلب وصل إلى Meta. أعد التحقق من النتيجة؛ لن يُرسل طلب إنشاء آخر.', 'Meta may have received the request. Recheck its result; another create request will not be sent.')}</p>}
     {draft?.state === 'rejected' && <p role="alert">{s.text('رفضت Meta الإنشاء. راجع صلاحيات الحساب وإعداداته قبل إعادة المحاولة.', 'Meta rejected creation. Review account permissions and settings before retrying.')} {draft.reason}</p>}

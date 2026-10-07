@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const db=new PGlite();
+await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role BYPASSRLS;
+ CREATE SCHEMA alkhoyool_private;GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
+ CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$SELECT current_setting('test.admin',true)='true'$$;
+ CREATE TABLE mos_campaigns(id uuid PRIMARY KEY,archived_at timestamptz);
+ CREATE TABLE mos_content(id uuid PRIMARY KEY,campaign_id uuid,data jsonb,archived_at timestamptz,row_id uuid);
+ CREATE TABLE workflow_role_tasks(subject_table text,subject_id uuid,status text);
+ CREATE TABLE mos_campaign_executions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),campaign_id uuid,platform text,label text,status text,source text,platform_campaign_id text UNIQUE,platform_settings jsonb,archived_at timestamptz);
+ CREATE TABLE mos_ad_sets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),execution_id uuid REFERENCES mos_campaign_executions(id),name text,platform_adset_id text,status text,placement_variant text,pair_id uuid,archived_at timestamptz,updated_at timestamptz);
+ CREATE UNIQUE INDEX qa_adset_id ON mos_ad_sets(platform_adset_id) WHERE platform_adset_id IS NOT NULL AND archived_at IS NULL;
+ CREATE TABLE mos_execution_ads(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),execution_id uuid REFERENCES mos_campaign_executions(id),content_id uuid,label text,status text,creative jsonb,platform_ad_id text,ad_set_id uuid REFERENCES mos_ad_sets(id),placement_variant text,pair_id uuid,activated_at timestamptz,archived_at timestamptz,updated_at timestamptz);
+ CREATE UNIQUE INDEX qa_ad_id ON mos_execution_ads(platform_ad_id) WHERE platform_ad_id IS NOT NULL AND archived_at IS NULL;
+ CREATE TABLE alkhoyool_meta_campaign_drafts(campaign_id uuid,status text,provider_id text);
+ CREATE TABLE alkhoyool_marketing_execution(campaign_id uuid,content_id uuid,kind text,revision integer,status text,reason text,external_id text,external_url text,published_at timestamptz,updated_at timestamptz);
+ GRANT ALL ON mos_campaigns,mos_content,workflow_role_tasks,mos_campaign_executions,mos_ad_sets,mos_execution_ads,alkhoyool_meta_campaign_drafts,alkhoyool_marketing_execution TO service_role;`);
+await db.exec(readFileSync('supabase/migrations/20261007105121_alkhoyool_meta_full_workflow.sql','utf8'));
+const cid='00000000-0000-0000-0000-000000000001',content='00000000-0000-0000-0000-000000000002';
+const approval={round:1,caption:'Approved caption',files:[{file_id:'synthetic'}]};
+const plan={campaignId:cid,metaCampaignId:'123',settings:{dailyBudget:100},content:[{id:content,caption:approval.caption,revision:1,approval}]};
+const set={key:'set:feed',kind:'adset',name:'AKW-synthetic',variant:'feed',depends:[]},ad={key:'ad:feed',kind:'ad',variant:'feed',contentId:content,depends:['set:feed']},ad2={key:'ad:vertical',kind:'ad',variant:'vertical',contentId:content,depends:['set:feed']};
+const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
+const rpc=async(action,payload)=>(await q('SELECT alkhoyool_meta_workflow_service($1,$2) AS result',[action,{campaign_id:cid,...payload}]))[0].result;
+let passed=0;const test=async(name,fn)=>{await fn();passed++;console.log('PASS '+name);};
+try {
+ await q('INSERT INTO mos_campaigns VALUES($1,null)',[cid]);await q('INSERT INTO mos_content VALUES($1,$2,$3,null,null)',[content,cid,{caption:approval.caption,caption_confirmed_text:approval.caption,alk_approval:approval}]);
+ await q("INSERT INTO alkhoyool_marketing_execution(campaign_id,content_id,kind,revision,status) VALUES($1,$2,'meta_ad',1,'blocked')",[cid,content]);await db.exec('SET ROLE service_role');
+ await test('prepare requires independently verified parent campaign',async()=>{await assert.rejects(rpc('prepare',{plan,steps:[set,ad,ad2]}),/CAMPAIGN_NOT_VERIFIED/);await q("INSERT INTO alkhoyool_meta_campaign_drafts VALUES($1,'created','123')",[cid]);await rpc('prepare',{plan,steps:[set,ad,ad2]});});
+ await test('dependencies block ads before the ad set',async()=>{await assert.rejects(rpc('claim',{key:ad.key}),/DEPENDENCY_PENDING/);});
+ let receipt=await rpc('claim',{key:set.key});
+ await test('claim is durable and concurrent creates cannot obtain another claim',async()=>{assert.equal(receipt.claimed,true);assert.equal((await rpc('claim',{key:set.key})).claimed,false);});
+ await test('an attempted workflow freezes settings and approved media',async()=>{await assert.rejects(rpc('prepare',{plan:{...plan,settings:{dailyBudget:200}},steps:[set,ad,ad2]}),/PLAN_FROZEN/);await assert.rejects(rpc('prepare',{plan:{...plan,content:[{...plan.content[0],caption:'changed'}]},steps:[set,ad,ad2]}),/PLAN_FROZEN/);});
+ await test('uncertain outcomes cannot be blindly retried',async()=>{await rpc('finish',{key:set.key,token:receipt.attempt_token,state:'uncertain',reason:'timeout'});assert.equal((await rpc('claim',{key:set.key,retry:true})).claimed,false);});
+ await test('provider rate limits retain the receipt and enforce a recheck cooldown',async()=>{await rpc('finish',{key:set.key,token:receipt.attempt_token,state:'uncertain',reason:'meta_rate_limit_60'});await assert.rejects(rpc('claim',{key:set.key}),/RATE_LIMIT/);await q("UPDATE alkhoyool_meta_workflow_steps SET checked_at=now()-interval '61 seconds' WHERE step_key=$1",[set.key]);assert.equal((await rpc('claim',{key:set.key})).claimed,false);});
+ await test('completion requires explicit PAUSED evidence, including when status is omitted',async()=>{for(const evidence of [undefined,{}, {status:'ACTIVE'}])await assert.rejects(rpc('finish',{key:set.key,token:receipt.attempt_token,state:'created',provider_id:'456',evidence}),/EVIDENCE_REQUIRED|PAUSED_REQUIRED/);});
+ await rpc('finish',{key:set.key,token:receipt.attempt_token,state:'created',provider_id:'456',evidence:{status:'PAUSED'}});
+ await test('provider IDs cannot be replaced after recording',async()=>{await assert.rejects(rpc('finish',{key:set.key,token:receipt.attempt_token,state:'created',provider_id:'999',evidence:{status:'PAUSED'}}),/PROVIDER_CONFLICT/);});
+ await test('caption or approval revision invalidates remaining steps',async()=>{await q('UPDATE mos_content SET data=$1 WHERE id=$2',[{caption:'Changed',alk_approval:approval},content]);await assert.rejects(rpc('claim',{key:ad.key}),/APPROVAL_CHANGED/);await q('UPDATE mos_content SET data=$1 WHERE id=$2',[{caption:approval.caption,caption_confirmed_text:approval.caption,alk_approval:approval},content]);});
+ await test('open content revisions block execution even when an old approval remains',async()=>{await q("INSERT INTO workflow_role_tasks VALUES('mos_content',$1,'open')",[content]);await assert.rejects(rpc('claim',{key:ad.key}),/APPROVAL_CHANGED/);await q("UPDATE workflow_role_tasks SET status='complete'");});
+ let adReceipt=await rpc('claim',{key:ad.key});const old=adReceipt.attempt_token;
+ await test('only a definite rejection permits explicit retry; stale replies are refused',async()=>{
+  await assert.rejects(rpc('finish',{key:ad.key,token:old,state:'rejected',reason:'timeout'}),/UNCONFIRMED_REJECTION/);
+  await rpc('finish',{key:ad.key,token:old,state:'rejected',reason:'meta_error_100_0'});assert.equal((await rpc('claim',{key:ad.key})).claimed,false);
+  adReceipt=await rpc('claim',{key:ad.key,retry:true});assert.equal(adReceipt.claimed,true);assert.notEqual(adReceipt.attempt_token,old);
+  await assert.rejects(rpc('finish',{key:ad.key,token:old,state:'created',provider_id:'888',evidence:{status:'PAUSED'}}),/STALE_ATTEMPT/);
+ });
+ await rpc('finish',{key:ad.key,token:adReceipt.attempt_token,state:'created',provider_id:'888',evidence:{status:'PAUSED'}});
+ await test('one placement does not prematurely complete a two-placement creative',async()=>{assert.equal((await q('SELECT status FROM alkhoyool_marketing_execution'))[0].status,'blocked');});
+ const second=await rpc('claim',{key:ad2.key});await rpc('finish',{key:ad2.key,token:second.attempt_token,state:'created',provider_id:'889',evidence:{status:'PAUSED'}});
+ await test('verified ads complete execution without any publication or active state',async()=>{const e=(await q('SELECT * FROM alkhoyool_marketing_execution'))[0];assert.equal(e.status,'succeeded');assert.equal(e.published_at,null);assert.equal(e.external_id,'889');});
+ await test('campaign/ad-set/ad mirrors retain their parents and paused state without activation timestamps',async()=>{assert.equal((await q('SELECT * FROM mos_campaign_executions'))[0].status,'paused');assert.equal((await q('SELECT * FROM mos_ad_sets'))[0].status,'paused');const ads=await q('SELECT * FROM mos_execution_ads');assert.equal(ads.length,2);assert.ok(ads.every(x=>x.status==='paused'&&x.activated_at===null&&x.ad_set_id));assert.equal(ads[0].creative.caption,approval.caption);});
+ await test('appending new approved content preserves all prior IDs and completed receipts',async()=>{
+  const next='00000000-0000-0000-0000-000000000003',added={id:next,caption:approval.caption,revision:1,approval};await q('INSERT INTO mos_content VALUES($1,$2,$3,null,null)',[next,cid,{caption:approval.caption,caption_confirmed_text:approval.caption,alk_approval:approval}]);
+  await rpc('prepare',{plan:{...plan,content:[...plan.content,added]},steps:[set,ad,ad2,{key:'ad:new',kind:'ad',contentId:next,depends:[set.key]}]});
+  const prior=(await q('SELECT * FROM alkhoyool_meta_workflow_steps WHERE step_key=$1',[ad.key]))[0];assert.equal(prior.state,'created');assert.equal(prior.provider_id,'888');assert.equal((await rpc('claim',{key:'ad:new'})).claimed,true);
+ });
+ await test('browser reads require administrator status; writes/RPC and anonymous reads denied',async()=>{
+  await db.exec('RESET ROLE;SET ROLE authenticated');assert.equal((await q('SELECT * FROM alkhoyool_meta_workflows')).length,0);
+  await assert.rejects(rpc('claim',{key:set.key}),/permission denied/);await assert.rejects(q("UPDATE alkhoyool_meta_workflow_steps SET state='created'"),/permission denied/);
+  await db.exec("SELECT set_config('test.admin','true',false)");assert.equal((await q('SELECT * FROM alkhoyool_meta_workflows')).length,1);
+  await db.exec('RESET ROLE;SET ROLE anon');await assert.rejects(q('SELECT * FROM alkhoyool_meta_workflow_steps'),/permission denied/);
+ });
+ console.log(`${passed} full Meta workflow database checks passed; synthetic local data only.`);
+} finally {await db.close();}

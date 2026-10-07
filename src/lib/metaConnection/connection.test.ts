@@ -63,7 +63,7 @@ describe('reviewed Alkhoyool Meta connection', () => {
     expect(JSON.stringify(await checkMetaConnection(env))).not.toMatch(/fixture-token|fixture-secret/);
     expect((await checkMetaConnection({})).reason).toBe('not_configured');
   });
-  it.each([['POST', accountUrl], ['GET', accountUrl + '/ads'], ['GET', accountUrl.replace(metaAds.adAccountId, '123')],
+  it.each([['POST', accountUrl], ['GET', accountUrl + '/insights'], ['GET', accountUrl.replace(metaAds.adAccountId, '123')],
     ['GET', accountUrl.replace('facebook.com', 'facebook.com.evil.example')], ['GET', accountUrl + '?batch=x'],
     ['GET', accountUrl.replace(metaAds.graphVersion, 'v21.0')], ['GET', accountUrl + '#fragment']])('rejects unreviewed %s %s', (method, url) => {
     expect(permitsMetaRead(new URL(url), method)).toBe(false);

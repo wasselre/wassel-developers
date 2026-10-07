@@ -3,6 +3,7 @@ import { maqsam } from '../../config/runtimeBindings.js';
 import { permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
 import { permitsMetaRead, permitsMetaPausedCreation } from '../../src/lib/metaConnection/policy.js';
 import { guardMetaMutations } from './meta/transport.js';
+import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 
 export function permitsMaqsam(url: URL, method: string): boolean {
   if (!maqsam.enabled || process.env.MAQSAM_ENABLED !== 'true' || url.origin !== maqsam.apiOrigin || url.username || url.password) return false;
@@ -14,6 +15,7 @@ const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
   globalThis.fetch = guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), process.env.APP_URL,
     (url, method) => permitsMaqsam(url, method) || permitsWhatsAppPairing(url, method) || permitsMetaRead(url, method)
-      || (process.env.ALKHOYOOL_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))));
+      || (process.env.ALKHOYOOL_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
+      || (process.env.ALKHOYOOL_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url,method))));
   state[marker] = true;
 }

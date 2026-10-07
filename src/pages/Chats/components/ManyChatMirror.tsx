@@ -98,7 +98,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
       <span className="text-xs text-gray-500">{sync?.last_successful_at ? `${isAr ? 'آخر مزامنة' : 'Last sync'}: ${formatTime(sync.last_successful_at, isAr)}` : isAr ? 'لم تُفعّل المزامنة بعد' : 'Sync has not been activated'}</span>
     </div>
     {error && <div role="alert" className="px-4 py-3 bg-amber-50 text-amber-900 text-sm">{isAr ? 'تعذر تحميل سجل ManyChat. قد لا تكون المزامنة مفعلة بعد.' : 'ManyChat history is unavailable. Sync may not be activated yet.'}</div>}
-    {sync && sync.state !== 'ready' && <div className="px-4 py-2 bg-sand/10 text-xs">{isAr ? 'المحادثات المحفوظة' : 'Archived conversations'}: {sync.conversations_completed.toLocaleString()} / {sync.conversations_discovered.toLocaleString()}</div>}
+    {sync && sync.state !== 'ready' && <div className="px-4 py-2 bg-sand/10 text-xs">{sync.state === 'syncing' ? isAr ? 'جارٍ حفظ آخر تحديثات المحادثات' : 'Saving the latest conversation updates' : `${isAr ? 'المحادثات المحفوظة' : 'Archived conversations'}: ${sync.conversations_completed.toLocaleString()} / ${sync.conversations_discovered.toLocaleString()}`}</div>}
     <div className="flex flex-1 min-h-0">
       <aside className={`w-full md:w-80 shrink-0 border-e border-sand/20 flex-col ${selected ? 'hidden md:flex' : 'flex'}`}>
         <input aria-label={isAr ? 'بحث في جميع المحادثات' : 'Search all conversations'} placeholder={isAr ? 'ابحث بالاسم أو الرقم' : 'Search name or phone'} value={query} onChange={e => setQuery(e.target.value)} className="m-3 p-2 border border-sand/30 rounded-lg text-sm" />

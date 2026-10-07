@@ -76,7 +76,7 @@ async function publishCheckpoint(output, configPath, dryRun) {
   };
   await write('contacts', contacts);
   await write('items', items);
-  await write('sync', [{ account_id: ACCOUNT_ID, state: receipt.retainedHistoryCompleteForInboxInventory ? 'ready' : 'incomplete',
+  await write('sync', [{ account_id: ACCOUNT_ID, state: receipt.pendingReconciliations ? 'syncing' : receipt.retainedHistoryCompleteForInboxInventory ? 'ready' : 'incomplete',
     last_successful_at: new Date().toISOString(), conversations_discovered: receipt.conversationsDiscovered,
     conversations_completed: receipt.conversationsCompleted, unique_messages: receipt.uniqueMessages,
     source_inventory_terminal: receipt.sourceInventoryTerminal, retained_history_complete: receipt.retainedHistoryCompleteForInboxInventory,

@@ -7,7 +7,7 @@ import { Archive, mergeSnapshots, assertOutsideCheckout } from './archive.mjs';
 import { BrowserbaseConnection, configuration, configurationFromFiles } from './browserbase.mjs';
 import { capture, assertSourceUrl, ACCOUNT_ID } from './collector.mjs';
 import { scopedManyChatCookies, parseManyChatCookieExport } from './cookie-scope.mjs';
-import { readSpec, validatePage, advanceCursor, normalizeEvents } from './transport.mjs';
+import { readSpec, validatePage, advanceCursor, normalizeEvents, threadChanged } from './transport.mjs';
 import { TransportArchive } from './transport-archive.mjs';
 import { itemRow, targetConfiguration, publishArchive } from './publish.mjs';
 import { originalMedia } from './media-source.mjs';
@@ -93,6 +93,23 @@ test('completion requires every enabled source channel, including a channel not 
     archive.save('messages', transportPage([]), { contactId: '123', channel: 'instagram' });
     assert.equal(archive.export().retainedHistoryCompleteForInboxInventory, true);
   } finally { archive.close(); }
+}));
+
+test('discovered watcher activity stays pending across restarts until its history is reconciled', () => temporary(dir => {
+  const thread = { page_id: ACCOUNT_ID, user_id: '123', channels: [{ type: 'whatsapp', enabled: true }], timestamp: 1791298800, sort_id: 1, last_lc_event: { message_id: '1' } };
+  const first = new TransportArchive(dir);
+  first.save('threads', { state: true, limiter: null, threads: [thread] });
+  const changed = { ...thread, timestamp: thread.timestamp + 1, last_lc_event: { message_id: '2' } };
+  first.save('threads', { state: true, limiter: 1, threads: [changed] }, { inventoryCheckpoint: first.manifest.inventory });
+  first.close();
+  const resumed = new TransportArchive(dir);
+  assert.equal(resumed.manifest.conversations['123'].reconciliationPending, true);
+  assert.equal(threadChanged(resumed.manifest.threads['123'], changed), false);
+  resumed.markReconciled('123'); resumed.close();
+  const reconciled = new TransportArchive(dir);
+  try { assert.equal(reconciled.manifest.conversations['123'].reconciliationPending, false); }
+  finally { reconciled.close(); }
+  assert.equal(threadChanged(undefined, { ...thread, last_lc_event: {} }), true);
 }));
 
 test('publisher and collector exclude each other and release the lease after a failed or dry publication', async () => {

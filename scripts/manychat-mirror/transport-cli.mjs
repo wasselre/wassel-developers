@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { assertOutsideCheckout } from './archive.mjs';
 import { BrowserbaseConnection, configurationFromFiles } from './browserbase.mjs';
 import { ACCOUNT_ID } from './collector.mjs';
-import { InboxTransport, advanceCursor } from './transport.mjs';
+import { InboxTransport, advanceCursor, threadChanged } from './transport.mjs';
 import { TransportArchive, historyCompleteForThread } from './transport-archive.mjs';
 
 const [command, ...args] = process.argv.slice(2);
@@ -64,18 +64,18 @@ try {
       for (let n = 0; n < 100 && !bounded(); n++) {
         const response = await transport.read('threads', cursor ? { limiter: String(cursor), limiter_type: 'early' } : {});
         const next = advanceCursor(cursor, response.limiter);
-        let overlap = false;
-        for (const thread of response.threads) {
-          const prior = archive.manifest.threads[thread.user_id];
-          if (prior?.last_lc_event?.message_id === thread.last_lc_event?.message_id) overlap = true;
-          else rows.push(thread);
-        }
+        const changed = response.threads.filter(thread => threadChanged(archive.manifest.threads[thread.user_id], thread));
+        rows.push(...changed);
         archive.save('threads', response, { previousCursor: cursor, inventoryCheckpoint: { ...archive.manifest.inventory } });
         cursor = next.cursor;
         // A whole unchanged page provides a stronger overlap than one unchanged
         // item among many changed items. Preserve every changed item on this page.
-        if (next.complete || (overlap && response.threads.every(t => !rows.some(r => r.user_id === t.user_id)))) break;
+        if (next.complete || changed.length === 0) break;
       }
+      // Earlier interrupted runs may have discovered activity farther down the
+      // list. Reconcile that queue even if today's newest page is unchanged.
+      rows.push(...Object.entries(archive.manifest.conversations).filter(([, c]) => c.reconciliationPending).map(([id]) => archive.manifest.threads[id]).filter(Boolean));
+      rows = [...new Map(rows.map(thread => [String(thread.user_id), thread])).values()];
     }
     phase = 'history';
     let index = 0, finished = 0;
@@ -87,12 +87,14 @@ try {
         if (!channels.length) { archive.manifest.conversations[id] = { ...checkpoint, failure: 'No enabled Inbox channel' }; archive.flush(); continue; }
         if (command !== 'watch' && historyCompleteForThread(thread, checkpoint)) { finished++; continue; }
         try {
+          let windowsComplete = true;
           if (!checkpoint.profileSaved || command === 'watch') archive.save('details', await transport.read('details', { user_id: id }), { contactId: id });
           for (const channel of channels) {
             const old = archive.manifest.conversations[id]?.channels?.[channel];
             if (command !== 'watch' && old?.retainedHistoryComplete) continue;
             const known = command === 'watch' ? archive.knownEvents(id, channel) : null;
             let cursor = command === 'watch' ? null : old?.cursor || null;
+            let windowComplete = false;
             for (let n = 0; n < 10000 && !bounded(); n++) {
               const response = await transport.read('messages', { user_id: id, limit: '50', type: channel,
                 ...(cursor ? { limiter: String(cursor), limiter_type: 'early' } : {}) });
@@ -102,9 +104,11 @@ try {
               const retained = command === 'watch' ? { ...archive.manifest.conversations[id].channels?.[channel] } : null;
               archive.save('messages', response, { contactId: id, channel, previousCursor: cursor, historicalCheckpoint: retained });
               cursor = next.cursor;
-              if (next.complete || (known && response.messages.some(e => known.has(String(e.message_id))))) break;
+              if (next.complete || (known && response.messages.some(e => known.has(String(e.message_id))))) { windowComplete = true; break; }
             }
+            windowsComplete &&= windowComplete;
           }
+          if (command === 'watch' && windowsComplete) archive.markReconciled(id);
           finished++; delete archive.manifest.conversations[id].failure; archive.flush();
           if (finished % 50 === 0 || command === 'pilot' || command === 'watch') progress({ stage: 'history', completedThisRun: finished, queued: rows.length });
         } catch (error) {

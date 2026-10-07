@@ -87,7 +87,9 @@ node scripts/manychat-mirror/publish.mjs <private-archive> <independent-target-c
 node scripts/manychat-mirror/runtime.mjs <private-archive> <authorized-browserbase-config> <saved-ManyChat-state> <independent-target-config>
 ```
 
-The runtime reconciles activity, publishes idempotent changes only to the three
+The runtime retains discovered activity in a durable pending queue until its
+history windows are saved, including across failures/restarts. It reconciles
+activity, publishes idempotent changes only to the three
 new mirror tables, and stops on failures. Its publisher watermark advances after
 all upserts succeed. Do not import historical data through operational
 `chat_messages`; existing sales triggers can replay business effects. The read
@@ -103,7 +105,7 @@ npx vitest run src/lib/manychatMirror/client.test.ts
 powershell -NoProfile -File scripts/verify-session.ps1
 ```
 
-Twenty-four collector/archive/publisher checks, seven synthetic database checks and four
+Twenty-five collector/archive/publisher checks, seven synthetic database checks and four
 UI-data checks cover scope, repeated messages, pagination, crash recovery, restart
 deduplication, foreign-project rejection and read/write permissions. The synthetic
 preview is `/manychat-mirror-preview.html` in the reserved development server,

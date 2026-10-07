@@ -44,6 +44,11 @@ export function advanceCursor(previous, next) {
   return { complete: false, cursor: next };
 }
 
+export function threadChanged(previous, current) {
+  const channels = thread => thread?.channels?.filter(c => c.enabled).map(c => c.type).sort().join(',') || '';
+  return !previous || previous.last_lc_event?.message_id !== current.last_lc_event?.message_id || previous.timestamp !== current.timestamp || channels(previous) !== channels(current);
+}
+
 export class InboxTransport {
   constructor(page, { intervalMs = 200 } = {}) { this.page = page; this.intervalMs = intervalMs; this.nextRequestAt = 0; }
   async initialize() {

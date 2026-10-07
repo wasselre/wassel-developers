@@ -61,7 +61,10 @@ release is confirmed; an uncertain release retains the Context lock for inspecti
 The bounded transport watcher scans newest All-chats pages through an unchanged
 page, compares source activity IDs and reconciles changed/new threads through
 known event-ID overlap. It preserves historical terminal checkpoints and raw
-versions. This does not prove universal event coverage, old edit/deletion detection
+versions. Discovered activity stays in a durable pending queue until every required
+message window has been saved; restart replays both discovery and reconciliation
+markers. An unchanged newest page cannot hide unfinished work from an earlier run.
+This does not prove universal event coverage, old edit/deletion detection
 or a latency guarantee. Periodic broader reconciliation remains necessary. Do not
 replace the existing ManyChat forwarding rules or send messages to create fixtures.
 

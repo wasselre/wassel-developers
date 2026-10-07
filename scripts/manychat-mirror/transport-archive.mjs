@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { atomicWrite } from './archive.mjs';
 import { ACCOUNT_ID } from './collector.mjs';
-import { normalizeEvents, validatePage } from './transport.mjs';
+import { normalizeEvents, validatePage, threadChanged } from './transport.mjs';
 
 export function historyCompleteForThread(thread, checkpoint) {
   const channels = thread?.channels?.filter(channel => channel.enabled).map(channel => channel.type) || [];
@@ -39,14 +39,30 @@ export class TransportArchive {
     atomicWrite(join(this.output, 'raw-transport', file), JSON.stringify(snapshot) + '\n');
     this.apply(snapshot); this.flush();
   }
+  markReconciled(contactId) {
+    if (!/^\d+$/.test(contactId) || !this.manifest.threads[contactId]) throw new Error('Transport reconciliation identity missing.');
+    const snapshot = { accountId: ACCOUNT_ID, kind: 'reconciled', contactId, observedAt: new Date().toISOString() };
+    atomicWrite(join(this.output, 'raw-transport', `reconciled-${contactId}-${randomUUID()}.json`), JSON.stringify(snapshot) + '\n');
+    this.apply(snapshot); this.flush();
+  }
   apply(snapshot) {
     if (snapshot.accountId !== ACCOUNT_ID) throw new Error('Foreign account in transport archive.');
     const { kind, response, contactId, channel, observedAt } = snapshot;
+    if (kind === 'reconciled') {
+      if (!/^\d+$/.test(contactId) || !this.manifest.threads[contactId]) throw new Error('Transport reconciliation identity missing.');
+      const entry = this.manifest.conversations[contactId] ||= {};
+      entry.reconciliationPending = false; entry.reconciledAt = observedAt; return;
+    }
     validatePage(kind, response, contactId);
     if (kind === 'threads') {
-      for (const thread of response.threads) this.manifest.threads[thread.user_id] = { page_id: thread.page_id, user_id: thread.user_id,
+      for (const thread of response.threads) {
+        // Discovery must not acknowledge unseen activity. Keep a durable queue
+        // until all required message windows have actually been saved.
+        if (snapshot.inventoryCheckpoint && threadChanged(this.manifest.threads[thread.user_id], thread)) (this.manifest.conversations[thread.user_id] ||= {}).reconciliationPending = true;
+        this.manifest.threads[thread.user_id] = { page_id: thread.page_id, user_id: thread.user_id,
         channels: thread.channels.filter(channel => channel.enabled), sort_id: thread.sort_id, timestamp: thread.timestamp,
         last_lc_event: { message_id: thread.last_lc_event?.message_id } };
+      }
       this.manifest.inventory = { complete: response.limiter === null, cursor: response.limiter, observedAt,
         boundary: response.limiter === null ? 'source_terminal_cursor' : 'in_progress', contactInventoryReconciled: false };
       if (snapshot.inventoryCheckpoint) this.manifest.inventory = snapshot.inventoryCheckpoint;
@@ -99,6 +115,7 @@ export class TransportArchive {
     const completed = Object.entries(this.manifest.threads).filter(([id, thread]) => historyCompleteForThread(thread, this.manifest.conversations[id])).length;
     const receipt = { accountId: ACCOUNT_ID, generatedAt: new Date().toISOString(), conversationsDiscovered: Object.keys(this.manifest.threads).length,
       conversationsCompleted: completed, uniqueMessages: messages.size, systemEvents: events.size, profiles: profiles.length,
+      pendingReconciliations: Object.values(this.manifest.conversations).filter(c => c.reconciliationPending).length,
       sourceInventoryTerminal: this.manifest.inventory.complete, retainedHistoryCompleteForInboxInventory: this.manifest.inventory.complete && completed === Object.keys(this.manifest.threads).length,
       fullAccountHistoryVerified: false, contactInventoryReconciled: false, mediaOriginalsArchived: false, appFeedActive: false,
       limitations: ['Internal UI transport may change; not a public ManyChat API.', 'Only history retained/exposed by connected Inbox channels.',

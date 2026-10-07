@@ -213,19 +213,27 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             railCollapsed ? 'px-3 flex-col' : 'px-6 justify-between'
           }`}
         >
-          <div className={`flex items-center gap-3 ${railCollapsed ? 'justify-center' : ''}`}>
-            <img
-              src="/assets/alkhoyool-mark.png"
-              alt="Alkhoyool"
-              className={`${railCollapsed ? 'w-10 h-10' : 'w-12 h-12'} object-contain`}
-            />
-            {!railCollapsed && (
-              <div>
-                <div className="text-base font-bold text-chocolate">
-                  {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
+          <div className={`flex min-w-0 flex-col gap-2 ${railCollapsed ? 'items-center' : 'items-start'}`}>
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/alkhoyool-mark.png"
+                alt="Alkhoyool"
+                className={`${railCollapsed ? 'w-10 h-10' : 'w-12 h-12'} shrink-0 object-contain`}
+              />
+              {!railCollapsed && (
+                <div>
+                  <div className="text-base font-bold text-chocolate">
+                    {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+            <BrandCredit
+              isAr={isAr}
+              withLogo
+              compact={railCollapsed}
+              className={railCollapsed ? '' : 'ps-[60px]'}
+            />
           </div>
           <div className="flex items-center gap-1">
             {onMobileClose && !railCollapsed && (
@@ -483,7 +491,6 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               <div className="text-xs text-charcoal/40 truncate">{currentUser?.email ?? ''}</div>
             )}
           </div>
-          <BrandCredit isAr={isAr} compact={railCollapsed} className="mt-4" />
         </div>
       </div>
     </aside>

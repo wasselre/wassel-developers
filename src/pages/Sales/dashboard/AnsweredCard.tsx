@@ -21,7 +21,7 @@ export default function AnsweredCard({ calls, previous, previousContext, context
   const allShareHelp = isAr ? INBOUND_SHARE_HELP.ar : INBOUND_SHARE_HELP.en;
   const rates = [
     { key: 'answerRate', metric: metricDef('answerRate'), result: evaluate('answerRate', calls), enabled: true },
-    { key: 'agentAnswerRate', metric: metricDef('agentAnswerRate'), result: evaluate('agentAnswerRate', calls), enabled: ringingAvailable },
+    { key: 'agentAnswerRate', metric: { ...metricDef('agentAnswerRate'), ar: 'المجابة بعد رنين الموظف', en: 'Answered after agent ringing' }, result: evaluate('agentAnswerRate', calls), enabled: ringingAvailable },
   ];
   return <article data-testid="answered-card" className="card p-5 space-y-4 min-w-0">
     <OutcomeCardHeader title={title} id="answeredInbound" total={total} totalShare={totalShare} context={context} explanation={explanation} isAr={isAr} available={available} onDrill={onDrill}/>
@@ -41,10 +41,10 @@ export default function AnsweredCard({ calls, previous, previousContext, context
           </div>;
         })}
       </div>
-      <div data-testid="answer-rate-columns" className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-sand/40">
+      <div data-testid="answer-rate-columns" className="space-y-4">
         {rates.map(({ key, metric, result, enabled }) => {
           const label = isAr ? metric.ar : metric.en;
-          return <div key={key} className="space-y-2"><h4 className="text-xs text-charcoal/65">{label}</h4>{enabled ? <button data-testid={`metric-${key}`} aria-label={`${label}: ${numberText(result.value, 'percent', isAr)}`} onClick={() => onDrill({ title: label, context, metric, result })} className="text-xl font-bold text-copper underline decoration-dotted underline-offset-4">{numberText(result.value, 'percent', isAr)}</button> : <span className="text-xl text-charcoal/40">—</span>}<p className="text-xs text-charcoal/45 leading-relaxed">{enabled ? (isAr ? metric.arHelp : metric.enHelp) : (isAr ? 'وقت الرنين غير متاح لصلاحياتك.' : 'Ringing-time fields are unavailable under your permissions.')}</p></div>;
+          return <div key={key} className="space-y-2 pt-3 border-t border-sand/40"><h4 className="text-xs text-charcoal/65">{label}</h4>{enabled ? <button data-testid={`metric-${key}`} aria-label={`${label}: ${numberText(result.value, 'percent', isAr)}`} onClick={() => onDrill({ title: label, context, metric, result })} className="text-xl font-bold text-copper underline decoration-dotted underline-offset-4">{numberText(result.value, 'percent', isAr)}</button> : <span className="text-xl text-charcoal/40">—</span>}<p className="text-xs text-charcoal/45 leading-relaxed">{enabled ? (isAr ? metric.arHelp : metric.enHelp) : (isAr ? 'وقت الرنين غير متاح لصلاحياتك.' : 'Ringing-time fields are unavailable under your permissions.')}</p></div>;
         })}
       </div>
       <p className="text-xs text-charcoal/45 leading-relaxed">{hoursHelp}</p>

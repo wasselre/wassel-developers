@@ -27,8 +27,18 @@ The reusable prototype in `scripts/manychat-mirror/normal-reply.mjs` successfull
 rehearsed this flow in a fresh real Browserbase session. Its private receipt states
 `rehearsed_unsent`, fresh window validation and zero customer messages sent. A fresh
 history read also found zero earlier probe messages. No source send request was
-allowed to reach the server. Sender acceptance, provider delivery, real response
-schema and failure/reconciliation behavior therefore remain unverified.
+allowed to reach the server during that rehearsal.
+
+At 14:49 UTC, the owner supplied a test phone and authorized arbitrary test text.
+A separate, finite browser test verified the exact phone against fresh source
+details and an open reply window, then allowed exactly one validated native send
+request. ManyChat returned HTTP 200 with `state: true` and top-level `messages`.
+A fresh history read found exactly one new outgoing event with the test text,
+type `msgout_lc_whatsapp`, and a WhatsApp `wamid` identity. The private test receipt
+records `recorded_in_manychat` and one send attempt. No retry was performed.
+This verifies source acceptance and conversation recording; handset delivery,
+read status, error schemas and uncertain-send recovery remain unverified. Test
+recipient, content and message IDs are retained outside the repository.
 
 The module validates one immutable app request ID/contact/text intent, the exact
 source account and conversation URL, a fresh source profile and open reply window,
@@ -84,10 +94,12 @@ TypeScript checks and production build pass after rebasing onto fresh origin/mai
 node --test scripts/manychat-mirror/normal-reply-checks.mjs scripts/manychat-mirror/checks.mjs
 ```
 
-The owner was asked for a test contact they control and the exact text to send.
-That controlled test is needed to learn acknowledgement/error schemas and verify
-delivery before implementing/enabling the live send capability. Customer sending
-and release still need the explicit reviewed scope under `AGENTS.md`.
+The single owner-authorized test proves that cookie-authenticated Browserbase can
+perform a normal reply. The reusable checked-in module remains offline-only;
+the finite test helper and receipt are private local artifacts. The application
+outbox, composer, distributed lease and cloud integration are still pending.
+Further customer sends and production release need their own explicit scope;
+this one test does not activate a continuing sender under `AGENTS.md`.
 
 Sources: [ManyChat Inbox](https://help.manychat.com/hc/en-us/articles/14281070478748-Manychat-Inbox),
 [messaging windows](https://help.manychat.com/hc/en-us/articles/23358636027932-Understanding-messaging-windows),

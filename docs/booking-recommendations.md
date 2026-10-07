@@ -1,0 +1,28 @@
+# Booking call recommendations
+
+The task's suggestions run in pure code over the view-scoped, RLS-loaded project
+and unit inventory. They do not call `/api/project-finder`, parse free text, use
+an LLM, or activate an integration. Changes to the preference draft and inventory
+recompute immediately, independently of client autosave.
+
+An offered unit must be available and fully satisfy the shared unit matcher:
+budget bounds (including the maximum ceiling), minimum bedrooms, unit type and
+area. Requested unknown facts fail closed. Sold, reserved, blocked and held units
+are excluded. Requested maximum age and mandatory amenities also fail closed;
+general project amenities are not treated as proof of an individual unit's features.
+Optional amenities affect ordering and missing ones are disclosed.
+
+Geography uses saved city/district identities. Detailed include districts/shapes
+combine with OR and take precedence over the simple cardinal Riyadh area;
+exclusions subtract. Drawn areas require a project coordinate, never a district
+centroid standing in for the project pin. Named areas honor the independent
+database's curated `geo_zone_overrides`, read under the caller's existing RLS,
+then the existing `inZone` geometric fallback over the city's district centroids.
+Unknown location/anchor geometry is explicitly marked for confirmation and
+ranked after confirmed matches. Known mismatches are excluded. No public/source
+company geography or records are copied.
+
+Each card opens the existing project/unit browser with the suggested unit
+selected. The agent can inspect its plan/details and save it to client options.
+The development preview exercises this same matching code, with synthetic
+district coordinates; it no longer fabricates API responses or match scores.

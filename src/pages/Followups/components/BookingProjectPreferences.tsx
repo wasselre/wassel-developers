@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Building2, ExternalLink, Loader2, Search, Sparkles } from 'lucide-react';
+import { Building2, ExternalLink, Search, ListFilter } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope, usePermission } from '@/hooks/usePermission';
 import type { AppRecord } from '@/types';
 import { draftToMatchRequirements } from '@/lib/matching/requirements';
-import { fetchProjectFinder, type FinderResponse } from '@/lib/matching/projectFinder';
-import { bookingProjectMatches } from '@/lib/matching/bookingProjects';
-import { matchingUnits } from '@/lib/matching/unitScore';
+import { hasBookingCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
+import type { ZoneOverride } from '@/lib/matching/bookingGeography';
+import { supabase } from '@/lib/supabase';
 import { resolveUnitView } from '@/lib/projects/unitView';
 import { saveProjectToClient, saveUnitToClient } from '@/lib/matching/saveUnitOption';
 import type { SaveOptionResult } from '@/lib/matching/clientOptions';
@@ -16,28 +16,29 @@ import UnitDrawer from '@/pages/Projects/components/UnitDrawer';
 import { resolveProjectView } from '@/lib/projects/projectView';
 import Modal from '@/components/ui/Modal';
 
-// The development fixture supplies a synthetic transport; production uses the
-// existing authenticated finder unchanged.
-export const BookingFinderContext = createContext(fetchProjectFinder);
 const EMPTY: AppRecord[] = [];
+// The offline preview supplies synthetic configuration, never synthetic matches.
+export const BookingZoneOverridesContext = createContext<ZoneOverride[] | null | undefined>(undefined);
 const link = (value: unknown) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '');
 export interface BookingProjectSelection { projectId: string | null; unitIds: string[] }
 
-export default function BookingProjectPreferences({ client, draft, followupId, readOnly, dismissOverlays = false, onSelectionChange }: {
+export default function BookingProjectPreferences({ client, draft, readOnly, dismissOverlays = false, onSelectionChange }: {
   client: AppRecord; draft: Record<string, unknown>; followupId: string; readOnly: boolean; dismissOverlays?: boolean;
   onSelectionChange?: (selection: BookingProjectSelection) => void;
 }) {
-  const { models, records, language } = useAppStore();
+  const { models, records, language, currentUserId } = useAppStore();
   const isAr = language === 'ar';
   const L = (ar: string, en: string) => isAr ? ar : en;
   const pm = models.find(m => m.name === 'all_projects');
   const um = models.find(m => m.name === 'units');
-  const om = models.find(m => m.name === 'our_projects');
   const cm = models.find(m => m.name === 'clients') ?? null;
   const optionsModel = models.find(m => m.name === 'client_property_options');
   const projects = useApplyViewScope(pm, pm ? records[pm.id] ?? EMPTY : EMPTY);
   const units = useApplyViewScope(um, um ? records[um.id] ?? EMPTY : EMPTY);
-  const portfolio = useApplyViewScope(om, om ? records[om.id] ?? EMPTY : EMPTY);
+  const cityModel = models.find(m => m.name === 'cities');
+  const districtModel = models.find(m => m.name === 'districts');
+  const cities = useApplyViewScope(cityModel, cityModel ? records[cityModel.id] ?? EMPTY : EMPTY);
+  const districts = useApplyViewScope(districtModel, districtModel ? records[districtModel.id] ?? EMPTY : EMPTY);
   const options = useApplyViewScope(optionsModel, optionsModel ? records[optionsModel.id] ?? EMPTY : EMPTY);
   const canSave = usePermission(optionsModel?.id ?? '', 'create');
   const saved = options.filter(option => option.data.client_id === client.id && !['eliminated', 'not_interested', 'closed'].includes(String(option.data.status))).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -56,13 +57,10 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   useEffect(() => {
     if (dismissOverlays) { setBrowserSeed(null); setOpenUnitId(null); setShowProject(false); }
   }, [dismissOverlays]);
-  const [response, setResponse] = useState<FinderResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
-  const findProjects = useContext(BookingFinderContext);
+  const [zoneData, setZoneData] = useState<{ zone: string; userId: string | null; rows: ZoneOverride[] } | null>(null);
+  const providedOverrides = useContext(BookingZoneOverridesContext);
   // Qualification owns a fully seeded draft. Passing no fallback means clearing
   // a field refreshes suggestions immediately, before autosave finishes.
   const requirementsKey = JSON.stringify(draftToMatchRequirements({ clientsModel: cm, prefDraft: draft, savedClientData: null,
@@ -74,21 +72,26 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   }));
   const requirements = useMemo(() => JSON.parse(requirementsKey), [requirementsKey]);
   const itemsKey = JSON.stringify(draft.location_items ?? []);
-  const hasCriteria = Object.keys(requirements).some(key => key !== 'constraints') || itemsKey !== '[]';
+  const locationKey = JSON.stringify(draft.location ?? {});
+  const locationItems = useMemo(() => JSON.parse(itemsKey), [itemsKey]);
+  const location = useMemo(() => JSON.parse(locationKey), [locationKey]);
+  const hasCriteria = hasBookingCriteria(requirements, location, locationItems);
   useEffect(() => {
-    setResponse(null);
-    setError('');
-    setLoading(hasCriteria);
-    if (!hasCriteria || readOnly) { setLoading(false); return; }
+    if (providedOverrides !== undefined || !requirements.zone || readOnly || !supabase) return;
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      findProjects({ requirements, locationItems: JSON.parse(itemsKey), clientId: client.id, followupId, sources: ['our_projects', 'all_projects'], perGroup: 6, minScore: 70, locale: isAr ? 'ar' : 'en' }, controller.signal)
-        .then(result => { if (!controller.signal.aborted) setResponse(result); })
-        .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err)); })
-        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    }, 350);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [requirements, itemsKey, hasCriteria, readOnly, client.id, followupId, isAr, findProjects, retry]);
+    setZoneData(null);
+    // Read only independently configured zone membership with the current
+    // caller's RLS. No inherited privileged geography RPC or API activation.
+    void (async () => {
+      try {
+        const { data, error } = await supabase!.from('geo_zone_overrides')
+          .select('city_id,zone,district_id').eq('zone', requirements.zone).abortSignal(controller.signal);
+        if (!controller.signal.aborted) setZoneData(error ? null : { zone: requirements.zone, userId: currentUserId, rows: (data ?? []) as ZoneOverride[] });
+      } catch { /* unknown zones stay visibly unverified; basic matching works */ }
+    })();
+    return () => controller.abort();
+  }, [requirements.zone, readOnly, currentUserId, providedOverrides]);
+  const overrides = providedOverrides !== undefined ? providedOverrides : zoneData?.zone === requirements.zone && zoneData?.userId === currentUserId ? zoneData.rows : null;
 
   const views = useMemo(() => units.map(unit => resolveUnitView({ models, records }, unit, { isAr })), [units, models, records, isAr]);
   const project = projects.find(p => p.id === projectId);
@@ -102,10 +105,8 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   const openUnitProject = projects.find(p => p.id === openUnit?.projectId);
   const openUnitProjectView = openUnitProject ? resolveProjectView({ models, records }, openUnitProject, { isAr }) : null;
   const openUnitOption = options.filter(option => option.data.client_id === client.id && option.data.source_type === 'unit' && option.data.source_id === openUnitId).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-  const matches = bookingProjectMatches(response, projects, portfolio);
-  const suggestions = matches.map(item => ({ ...item, bestUnit: matchingUnits(views.filter(u => u.projectId === item.project.id), requirements)[0] }));
-  // A project with an offerable matching unit takes priority over a rollup-only match.
-  suggestions.sort((a, b) => Number(!!b.bestUnit) - Number(!!a.bestUnit) || b.match.score - a.match.score);
+  const suggestions = useMemo(() => recommendBookingProjects({ projects, units: views, requirements, location, locationItems,
+    geography: { cities, districts, overrides } }), [projects, views, requirements, location, locationItems, cities, districts, overrides]);
   const name = (p: AppRecord) => String(p.data.project_name ?? p.id);
   const pickProject = (id: string, selectedUnitIds: string[]) => { setProjectId(id); setUnitIds(selectedUnitIds); setSaveMessage(''); };
   const save = async () => {
@@ -148,17 +149,18 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   return <section className="card space-y-4 p-5" aria-label={L('تفضيلات المشاريع', 'Project preferences')}>
     <h2 className="flex items-center gap-2 text-sm font-bold text-chocolate"><Building2 size={16} className="text-copper"/>{L('تفضيلات المشاريع', 'Project preferences')}</h2>
     {!readOnly && <div className="rounded-xl border border-sand bg-cream/50 p-3" aria-live="polite">
-      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-chocolate"><Sparkles size={14}/>{L('أفضل الخيارات حسب تفضيلات العميل', 'Best options for the client’s preferences')}</p>
-      {loading ? <p className="flex items-center gap-2 text-xs text-charcoal/60"><Loader2 size={13} className="animate-spin"/>{L('جارٍ تحديث الاقتراحات…', 'Updating suggestions…')}</p>
-        : error ? <p className="text-xs text-charcoal/70">{L('تعذّر تحديث الاقتراحات. يمكنك الاختيار يدوياً.', 'Could not update suggestions. You can select manually.')} <button type="button" onClick={() => setRetry(n => n + 1)} className="font-semibold text-copper underline">{L('إعادة المحاولة', 'Retry')}</button></p>
-          : !hasCriteria ? <p className="text-xs text-charcoal/60">{L('أدخل تفضيلات العميل لعرض الاقتراحات.', 'Fill in the client’s preferences to see suggestions.')}</p>
-            : suggestions.length === 0 ? <p className="text-xs text-charcoal/60">{L('لم نجد مشروعاً مطابقاً في النتائج الحالية.', 'No matching project in the current results.')}</p>
-              : <div className="grid gap-2 sm:grid-cols-3">{suggestions.slice(0, 3).map(({ project: p, match, bestUnit }) => <button type="button" key={p.id} disabled={saving} onClick={() => setBrowserSeed({ projectId: p.id, unitIds: bestUnit ? [bestUnit.id] : [] })} className="rounded-lg border border-sand bg-white p-3 text-start transition hover:border-copper">
-                <span className="block text-xs font-bold text-chocolate">{name(p)}</span>
-                <span className="mt-1 block text-[11px] text-charcoal/65">{match.score}% · {bestUnit ? `${L('الوحدة المقترحة', 'Suggested unit')}: ${bestUnit.code ?? bestUnit.unitNumber ?? bestUnit.id}` : L('لا توجد وحدة متاحة تطابق الطلب بالكامل', 'No available unit fully matches the request')}</span>
-                {bestUnit?.totalPrice != null && <span className="mt-1 block text-[11px] text-copper">{bestUnit.totalPrice.toLocaleString(isAr ? 'ar-SA' : 'en-US')} {L('ر.س', 'SAR')}</span>}
-                <span className="mt-2 block text-[11px] font-semibold text-copper">{L('تصفح المشروع والوحدات', 'Browse project & units')}</span>
-              </button>)}</div>}
+      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-chocolate"><ListFilter size={14}/>{L('أفضل الخيارات حسب تفضيلات العميل', 'Best options for the client’s preferences')}</p>
+      {!hasCriteria ? <p className="text-xs text-charcoal/60">{L('أدخل تفضيلات العميل لعرض الاقتراحات.', 'Fill in the client’s preferences to see suggestions.')}</p>
+        : suggestions.length === 0 ? <p className="text-xs text-charcoal/60">{L('لا توجد وحدة متاحة تطابق هذه التفضيلات. عدّل التفضيلات أو تصفح المخزون.', 'No available unit meets these preferences. Adjust the preferences or browse inventory.')}</p>
+          : <div className="grid gap-2 sm:grid-cols-3">{suggestions.slice(0, 3).map(({ project: p, bestUnit, matchingUnitCount, locationFit, amenitiesToConfirm }) => <button type="button" key={p.id} disabled={saving} onClick={() => setBrowserSeed({ projectId: p.id, unitIds: [bestUnit.id] })} className="rounded-lg border border-sand bg-white p-3 text-start transition hover:border-copper">
+            <span className="block text-xs font-bold text-chocolate">{name(p)}</span>
+            <span className="mt-1 block text-[11px] text-charcoal/65">{L('الوحدة المقترحة', 'Suggested unit')}: {bestUnit.code ?? bestUnit.unitNumber ?? bestUnit.id}</span>
+            <span className="mt-1 block text-[11px] text-charcoal/65">{bestUnit.bedrooms ?? '—'} {L('غرف', 'bedrooms')} · {bestUnit.area ?? '—'} {L('م²', 'm²')} · {matchingUnitCount} {L('وحدة مناسبة', 'suitable units')}</span>
+            {bestUnit.totalPrice != null && <span className="mt-1 block text-[11px] text-copper">{bestUnit.totalPrice.toLocaleString(isAr ? 'ar-SA' : 'en-US')} {L('ر.س', 'SAR')}</span>}
+            {locationFit === 'unverified' && <span className="mt-1 block text-[11px] text-charcoal/65">{L('الموقع يحتاج تأكيداً قبل عرضه على العميل', 'Confirm location before offering to the client')}</span>}
+            {amenitiesToConfirm.length > 0 && <span className="mt-1 block text-[11px] text-charcoal/65">{L('مميزات تحتاج تأكيداً: ', 'Amenities to confirm: ')}{amenitiesToConfirm.join(isAr ? '، ' : ', ')}</span>}
+            <span className="mt-2 block text-[11px] font-semibold text-copper">{L('تصفح المشروع والوحدات', 'Browse project & units')}</span>
+          </button>)}</div>}
     </div>}
     <button type="button" disabled={saving} onClick={() => setBrowserSeed({ projectId: null, unitIds: [] })} className="inline-flex items-center gap-2 rounded-xl border border-copper/30 bg-copper/5 px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/10 disabled:opacity-50"><Search size={16}/>{L('تصفح المشاريع والوحدات', 'Browse projects & units')}</button>
     {project ? <div className="rounded-xl border border-sand bg-white p-3">

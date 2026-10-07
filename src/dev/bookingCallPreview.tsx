@@ -6,8 +6,7 @@ import { SEED_MODELS } from '@/data/seedModels';
 import { installSalesPreviewRpc } from '@/lib/alkhoyoolSales/client';
 import { clientSummaryCache } from '@/lib/clientSummary/client';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
-import { BookingFinderContext } from '@/pages/Followups/components/BookingProjectPreferences';
-import type { fetchProjectFinder, FinderMatch, FinderResponse } from '@/lib/matching/projectFinder';
+import { BookingZoneOverridesContext } from '@/pages/Followups/components/BookingProjectPreferences';
 import type { AppModel, AppRecord, Profile, User } from '@/types';
 import '@/index.css';
 import '@/lib/i18n';
@@ -41,13 +40,12 @@ row('clients', 201, { client_name: 'عبدالله · نموذج', phone_number:
 row('followups', 301, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: stamp, followup_number: 1 });
 row('followups', 302, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['same_day_appointment_confirmation'], followup_status: 'open', scheduled_datetime: stamp, followup_number: 1 });
 row('followups', 303, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: stamp, scheduled_datetime: stamp, followup_number: 1 });
-// Independent synthetic catalogue. The fixture transport below models changing
-// responses for UI QA; it is not a replacement for the authenticated matcher.
+// Synthetic inventory exercises the production deterministic matcher itself.
 row('cities', 601, { name_ar: 'الرياض', name_en: 'Riyadh', display_name: 'الرياض' });
-row('districts', 602, { name_ar: 'حي الشمال · نموذج', name_en: 'North district · Sample', city_id: id(601) });
-row('districts', 603, { name_ar: 'حي الشرق · نموذج', name_en: 'East district · Sample', city_id: id(601) });
-row('all_projects', 401, { project_name: 'مشروع الشمال · نموذج', preview_zone: 'north', location: { city: id(601), district: id(602) }, unit_types: ['شقة'], construction_status: 'ready', inventory_counts: { total: 2, open: 2, sold: 0, reserved: 0, price_range: { min: 1200000, max: 1400000 }, area_range: { min: 160, max: 190 } } });
-row('all_projects', 402, { project_name: 'مشروع الشرق · نموذج', preview_zone: 'east', location: { city: id(601), district: id(603) }, unit_types: ['شقة'], inventory_counts: { total: 2, open: 1, sold: 1, reserved: 0, price_range: { min: 1050000, max: 1100000 }, area_range: { min: 150, max: 155 } } });
+row('districts', 602, { name_ar: 'حي الشمال · نموذج', name_en: 'North district · Sample', city_id: '3', city_lookup: id(601), centroid_lat: 25, centroid_lng: 46.5 });
+row('districts', 603, { name_ar: 'حي الشرق · نموذج', name_en: 'East district · Sample', city_id: '3', city_lookup: id(601), centroid_lat: 24, centroid_lng: 47.5 });
+row('all_projects', 401, { project_name: 'مشروع الشمال · نموذج', location: { city: id(601), district: id(602) }, unit_types: ['شقة'], construction_status: 'ready', inventory_counts: { total: 2, open: 2, sold: 0, reserved: 0, price_range: { min: 1200000, max: 1400000 }, area_range: { min: 160, max: 190 } } });
+row('all_projects', 402, { project_name: 'مشروع الشرق · نموذج', location: { city: id(601), district: id(603) }, unit_types: ['شقة'], inventory_counts: { total: 2, open: 1, sold: 1, reserved: 0, price_range: { min: 1050000, max: 1100000 }, area_range: { min: 150, max: 155 } } });
 row('our_projects', 411, { project: id(401) });
 row('our_projects', 412, { project: id(402) });
 // The real drawer accepts HTTP URLs or private file IDs, not inline data URLs.
@@ -62,16 +60,7 @@ const users = [{ id: id(1), email: 'preview@example.invalid', name_ar: 'معاي
 const profiles = [{ id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp, updated_at: stamp }] as Profile[];
 let lastSave = '';
 let failPreferenceSave = false;
-let failSuggestions = false;
 let failOptionSave = false;
-const previewFinder: typeof fetchProjectFinder = async (args, signal) => {
-  await new Promise(resolve => setTimeout(resolve, 200));
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  if (failSuggestions) throw new Error('Synthetic suggestion failure');
-  const projects = (records[model('all_projects').id] ?? []).filter(project => !args.requirements.zone || project.data.preview_zone === args.requirements.zone);
-  const matches = projects.map((project, index): FinderMatch => ({ project_id: project.id, project_name: String(project.data.project_name), source: 'all_projects', score: 95 - index * 5, match_band: 'strong', match_type: 'exact', group: 'exact_district_matches', distance_km: null, geo_confidence: 'fixture', geo_status: 'verified_match', data_gaps: [], mismatch_warnings: [], facts: {}, score_breakdown: {}, explanation: 'Synthetic fixture match' }));
-  return { requirements: args.requirements, groups: { exact_district_matches: matches, nearby_district_matches: [], same_city_matches: [], broader_fallback: [] }, metadata: { total_candidates: projects.length, missing_required_preferences: [], generated_at: stamp } } as FinderResponse;
-};
 useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: previewModels, records, users, profiles,
   saveRecord: async (record, opts) => {
     const st = useAppStore.getState();
@@ -103,7 +92,6 @@ function Preview() {
   const language = useAppStore(s => s.language);
   const records = useAppStore(s => s.records);
   const [fail, setFail] = React.useState(false);
-  const [failFinder, setFailFinder] = React.useState(false);
   const [failOptions, setFailOptions] = React.useState(false);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
   return <HashRouter><div className="flex flex-wrap items-center gap-4 bg-chocolate p-3 text-xs text-white">
@@ -113,9 +101,8 @@ function Preview() {
     <Link to={`/model/followups/${id(302)}`}>Confirmation call</Link>
     <Link to={`/model/followups/${id(303)}`}>Completed call</Link>
     <label><input type="checkbox" checked={fail} onChange={e => { failPreferenceSave = e.target.checked; setFail(e.target.checked); }}/> Fail preference save</label>
-    <label><input type="checkbox" checked={failFinder} onChange={e => { failSuggestions = e.target.checked; setFailFinder(e.target.checked); }}/> Fail suggestions</label>
     <label><input type="checkbox" checked={failOptions} onChange={e => { failOptionSave = e.target.checked; setFailOptions(e.target.checked); }}/> Fail option save</label>
-  </div><BookingFinderContext.Provider value={previewFinder}><Routes><Route path="/model/followups/:recordId" element={<Workspace/>}/><Route path="*" element={<div className="p-6">{lastSave || 'Choose Booking call above.'}</div>}/></Routes></BookingFinderContext.Provider>
+  </div><BookingZoneOverridesContext.Provider value={[]}><Routes><Route path="/model/followups/:recordId" element={<Workspace/>}/><Route path="*" element={<div className="p-6">{lastSave || 'Choose Booking call above.'}</div>}/></Routes></BookingZoneOverridesContext.Provider>
     <p className="p-4 text-xs text-charcoal/60" aria-live="polite">{lastSave} · Client version: {records[model('clients').id]?.[0]?.version}</p>
     <p className="px-4 pb-4 text-xs text-charcoal/60">Saved options: {(records[model('client_property_options').id] ?? []).map(option => `${option.data.source_type}: ${option.data.source_name}`).join(' · ') || 'none'}</p>
     <p className="px-4 pb-4 text-xs text-charcoal/60">Saved appointments: {(records[model('appointments').id] ?? []).map(appointment => `Project: ${String(appointment.data.project_id ?? 'none')} · Units: ${JSON.stringify(appointment.data.units ?? [])} · Follow-up: ${String(appointment.data.source_followup_id ?? 'none')}`).join(' | ') || 'none'}</p>

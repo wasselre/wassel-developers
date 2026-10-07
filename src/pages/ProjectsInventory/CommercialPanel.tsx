@@ -13,6 +13,7 @@ import {
   activeOffer,
   commercialStatus,
   linkedId,
+  isOpenForSale,
 } from "@/lib/inventory/commercial";
 import {
   inventoryAction,
@@ -103,7 +104,7 @@ export default function CommercialPanel({
       sf,
       store.previewProfileId,
     ) === "editable";
-  const open = status === "available" || status === "under_offer";
+  const open = isOpenForSale(unit);
   const admin =
     !!store.currentUserId &&
     isAdmin(
@@ -132,7 +133,8 @@ export default function CommercialPanel({
     const labels: Record<string, [string, string]> = {
       available: ["متاحة", "Available"],
       under_offer: ["تحت العرض", "Under Offer"],
-      reserved: ["محجوزة", "Reserved"],
+      requested_reservation: ["طلب حجز", "Requested reservation"],
+      reserved: ["حجز مؤكد", "Confirmed reservation"],
       sold: ["مباعة", "Sold"],
       blocked: ["موقوفة", "Blocked"],
       draft: ["مسودة", "Draft"],
@@ -297,6 +299,10 @@ export default function CommercialPanel({
       <h3 className="font-bold text-copper">
         {txt("العروض والحجوزات", "Offers & Reservations")}
       </h3>
+      {!!unit.data.unit_stage && <p className="text-xs text-charcoal/75">
+        {txt("مرحلة الوحدة: ", "Unit stage: ")}
+        {unit.data.unit_stage === "حجز" ? txt("حجز مؤكد", "Confirmed reservation") : unit.data.unit_stage === "طلب حجز" ? txt("طلب حجز", "Requested reservation") : String(unit.data.unit_stage)}
+      </p>}
       {!inventory.ready && (
         <p className="text-xs text-amber-800">
           {txt(

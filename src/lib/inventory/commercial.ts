@@ -4,6 +4,7 @@ import type { OptionView } from "@/lib/projects/projectView";
 export const COMMERCIAL_STATUSES = [
   "available",
   "under_offer",
+  "requested_reservation",
   "reserved",
   "sold",
   "blocked",
@@ -23,9 +24,15 @@ export const STATUS_OPTIONS: OptionView[] = [
     color: "#F59E0B",
   },
   {
+    value: "requested_reservation",
+    label_ar: "طلب حجز",
+    label_en: "Requested reservation",
+    color: "#F59E0B",
+  },
+  {
     value: "reserved",
-    label_ar: "محجوزة",
-    label_en: "Reserved",
+    label_ar: "حجز مؤكد",
+    label_en: "Confirmed reservation",
     color: "#3B82F6",
   },
   { value: "sold", label_ar: "مباعة", label_en: "Sold", color: "#8B5CF6" },
@@ -52,12 +59,13 @@ export function commercialStatus(unit: AppRecord): CommercialStatus | null {
     : null;
 }
 export function isOpenForSale(unit: AppRecord): boolean {
-  return ["available", "under_offer"].includes(commercialStatus(unit) ?? "");
+  return ["available", "under_offer", "requested_reservation"].includes(commercialStatus(unit) ?? "");
 }
 export function inventoryTotals(units: AppRecord[]) {
   const counts = {
     available: 0,
     under_offer: 0,
+    requested_reservation: 0,
     reserved: 0,
     sold: 0,
     blocked: 0,
@@ -78,7 +86,7 @@ export function inventoryTotals(units: AppRecord[]) {
   return {
     ...counts,
     total: units.length,
-    open: counts.available + counts.under_offer,
+    open: counts.available + counts.under_offer + counts.requested_reservation,
     sellableValue: value,
     missingPrices,
   };

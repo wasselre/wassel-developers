@@ -117,7 +117,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     <div className="reservation-tool" dir={isAr?'rtl':'ltr'}>
       <div className="reservation-tool-fields">
         {error && <p role="alert" className="reservation-error">{error}</p>}
-        {created && <div role="status" className="reservation-success"><CheckCircle2 size={18}/>{t('تم إنشاء طلب الحجز. التأكيد خطوة مستقلة.','Reservation requested. Confirmation is a separate action.')}</div>}
+        {created && <div role="status" className="reservation-success"><CheckCircle2 size={18}/>{t('تم تسجيل طلب حجز للعميل والوحدة. التأكيد خطوة مستقلة.','Client and unit updated to Requested reservation. Confirmation is a separate action.')}</div>}
         {!canCreate && <p role="alert">{t('لا تملك صلاحية إنشاء الحجز','You do not have permission to create a reservation.')}</p>}
         <form onSubmit={e=>{e.preventDefault();void create();}}>
           <fieldset disabled={busy||locked||!canCreate}>
@@ -132,7 +132,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
             {!templateId && <details><summary>{t('نص النموذج','Form text')}</summary><p>{t('الأجزاء غير الواضحة محفوظة باللون الأحمر كما في النص المعتمد.','The unclear parts are retained in red as requested.')}</p><label>{t('البند 4','Clause 4')}<textarea required value={clause4} onChange={e=>setClause4(e.target.value)}/></label><label>{t('البند 5','Clause 5')}<textarea required value={clause5} onChange={e=>setClause5(e.target.value)}/></label></details>}
             <details open><summary>{t('بيانات البنك في النموذج','Bank details in the form')}</summary>{input('bank_name','اسم البنك','Bank name',!templateId)}{input('bank_account_name','اسم الحساب','Account name',!templateId)}{input('bank_iban','الآيبان','IBAN',!templateId)}</details>
           </fieldset>
-          <p className="reservation-note">{t('إنشاء المستند يسجل طلب حجز. تأكيد الحجز يتم يدوياً من إجراءات الوحدة.','Creating the document records a requested reservation. Confirm it manually from the unit actions.')}</p>
+          <p className="reservation-note">{t('إنشاء المستند يحدّث مرحلة وحالة العميل والوحدة إلى طلب حجز. تأكيد الحجز يتم يدوياً من إجراءات الوحدة.','Creating the document updates the client and unit stages and statuses to Requested reservation. Confirm it manually from the unit actions.')}</p>
           <div className="reservation-actions">
             {!created && <Button type="button" variant="secondary" disabled={busy||templateLoading} onClick={()=>void previewPdf()}><Download size={15}/>{t('تحميل المعاينة','Download preview')}</Button>}
             {!created && <Button type="submit" disabled={busy || (!canSubmit && !pendingRequest.current)}>{busy?t('جارٍ الإنشاء…','Creating…'):pendingRequest.current?t('إعادة محاولة الطلب نفسه','Retry the same request'):t('إنشاء طلب الحجز وPDF','Create reservation & PDF')}</Button>}

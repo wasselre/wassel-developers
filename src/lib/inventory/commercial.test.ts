@@ -36,6 +36,9 @@ describe("commercial inventory", () => {
       missingPrices: 1,
     });
   });
+  it("shows requested reservations separately and keeps them open until confirmation", () => {
+    expect(inventoryTotals([record({unit_status:"requested_reservation",total_price:100}),record({unit_status:"reserved",total_price:200})])).toMatchObject({requested_reservation:1,reserved:1,open:1,sellableValue:100,unknown:0});
+  });
   it("ignores drafts and expired offers/reservations", () => {
     const now = Date.parse("2026-10-06T00:00:00Z");
     expect(

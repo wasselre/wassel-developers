@@ -18,7 +18,7 @@ import UnitCompareModal from './UnitCompareModal';
 import UnitFilterPrefsPrompt from './UnitFilterPrefsPrompt';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { buildInventoryTablePdf } from '@/lib/inventory/inventoryPdf';
-import { linkedId, STATUS_OPTIONS } from '@/lib/inventory/commercial';
+import { isOpenForSale, linkedId, STATUS_OPTIONS } from '@/lib/inventory/commercial';
 
 interface UnitsInventoryProps {
   projectId?: string;
@@ -204,7 +204,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
         const { hay, compact } = searchHaystack(u);
         if (!searchTokens.every((t) => hay.includes(t) || compact.includes(stripSeparators(t)))) return false;
       }
-      if (status === 'open' ? !['available', 'under_offer'].includes(u.status?.value ?? '') : status && u.status?.value !== status) return false;
+      if (status === 'open' ? !isOpenForSale(u.raw) : status && u.status?.value !== status) return false;
       if (type && u.type?.value !== type) return false;
       if (floor && !unitOccupiesLevel(u, floor)) return false;
       if (bMin !== null && (u.bedrooms ?? Infinity) < bMin) return false;

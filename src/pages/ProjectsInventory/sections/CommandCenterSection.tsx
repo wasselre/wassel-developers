@@ -142,7 +142,7 @@ export default function CommandCenterSection({ isAr }: { isAr: boolean }) {
     const byType = new Map<string, number>(), byBed = new Map<string, number>(), byPrice = new Map<string, number>();
     for (const u of unitRecords) {
       const d = (u.data ?? {}) as Record<string, unknown>;
-      if (d.unit_status !== 'available') continue;
+      if (!['available', 'requested_reservation'].includes(String(d.unit_status))) continue;
       const pid = idArr(d.project_id)[0];
       if (!pid || !portfolioMasterIds.has(pid)) continue;
       const t = (d.unit_type as string) || (isAr ? 'غير محدد' : 'Unknown'); byType.set(t, (byType.get(t) ?? 0) + 1);

@@ -1,6 +1,6 @@
--- Forward migration: generate a reservation document BEFORE manual confirmation.
--- No live application here. Existing grants, unit locks, discount/confirmation
--- checks and immutable historical PDFs are preserved.
+-- Forward migration: generate requested reservations and frozen documents before manual confirmation.
+-- Client and unit stages/statuses update atomically through existing guarded actions.
+-- No live application here. Existing grants, locks and historical PDFs are preserved.
 BEGIN;
 CREATE OR REPLACE FUNCTION alkhoyool_private.inventory_action(p_action text,p_unit uuid DEFAULT NULL,p_transaction uuid DEFAULT NULL,p_payload jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,alkhoyool_private AS $f$
@@ -39,7 +39,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.records WHERE id=project AND model_id=pm) THEN RAISE EXCEPTION 'Unit must link to a project master'; END IF;
  FOR r IN SELECT * FROM public.records WHERE model_id IN (om,rm) AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit
    AND ((model_id=om AND data->>'offer_status' IN ('sent','accepted','signed') AND (data->>'valid_until')::timestamptz<=now())
-     OR (model_id=rm AND data->>'reservation_status'='confirmed' AND (data->>'expires_at')::timestamptz<=now())) ORDER BY id FOR UPDATE
+     OR (model_id=rm AND data->>'reservation_status' IN ('draft','confirmed') AND (data->>'expires_at')::timestamptz<=now())) ORDER BY id FOR UPDATE
  LOOP
    UPDATE public.records SET data=data||jsonb_build_object(CASE WHEN r.model_id=om THEN 'offer_status' ELSE 'reservation_status' END,'expired'),updated_at=now(),version=version+1 WHERE records.id=r.id;
    INSERT INTO public.alkhoyool_inventory_events(unit_id,transaction_id,action,actor_id,before_status,after_status) VALUES(p_unit,r.id,'expired',actor,before_status,alkhoyool_private.inventory_reconcile(p_unit));
@@ -52,7 +52,7 @@ BEGIN
    IF alkhoyool_private.inventory_id(tx.data->'unit_id') IS DISTINCT FROM p_unit THEN RAISE EXCEPTION 'Transaction belongs to another unit'; END IF;
  END IF;
  IF p_action IN ('draft_offer','draft_reservation') THEN
-   IF status NOT IN ('available','under_offer') THEN RAISE EXCEPTION 'Unit is not open for sale'; END IF;
+   IF status NOT IN ('available','under_offer','requested_reservation') THEN RAISE EXCEPTION 'Unit is not open for sale'; END IF;
    mid:=CASE WHEN p_action='draft_offer' THEN om ELSE rm END;
    IF p_transaction IS NOT NULL AND (tx.model_id<>mid OR COALESCE(tx.data->>'offer_status',tx.data->>'reservation_status')<>'draft') THEN RAISE EXCEPTION 'Only drafts can be edited'; END IF;
    IF p_transaction IS NOT NULL AND (p_payload->>'expected_version')::integer IS DISTINCT FROM tx.version THEN RAISE EXCEPTION 'Draft changed; refresh and reopen it before editing' USING ERRCODE='40001'; END IF;
@@ -82,7 +82,7 @@ BEGIN
  ELSIF p_action IN ('issue_offer','approve_offer','accept_offer','reject_offer') THEN
    IF tx.id IS NULL OR tx.model_id<>om THEN RAISE EXCEPTION 'Choose a price offer'; END IF;
    IF p_action IN ('issue_offer','approve_offer') THEN
-     IF status NOT IN ('available','under_offer') THEN RAISE EXCEPTION 'Unit is not open for sale'; END IF;
+     IF status NOT IN ('available','under_offer','requested_reservation') THEN RAISE EXCEPTION 'Unit is not open for sale'; END IF;
      IF (tx.data->>'valid_until')::timestamptz<=now() THEN RAISE EXCEPTION 'Offer has expired'; END IF;
      IF tx.data->>'offer_status' NOT IN ('draft','pending_approval') THEN RAISE EXCEPTION 'Offer is already issued or closed'; END IF;
      IF p_action='approve_offer' AND tx.data->>'offer_status'<>'pending_approval' THEN RAISE EXCEPTION 'Offer is not awaiting approval'; END IF;
@@ -103,7 +103,7 @@ BEGIN
    IF tx.id IS NULL OR tx.model_id<>rm THEN RAISE EXCEPTION 'Choose a reservation'; END IF;
    IF p_action='confirm_reservation' THEN
      IF tx.data->>'reservation_status'<>'draft' THEN RAISE EXCEPTION 'Only a draft can be confirmed'; END IF;
-     IF status NOT IN ('available','under_offer') THEN RAISE EXCEPTION 'Unit is not open for sale'; END IF;
+     IF status NOT IN ('available','under_offer','requested_reservation') THEN RAISE EXCEPTION 'Unit is not open for sale'; END IF;
      IF (tx.data->>'expires_at')::timestamptz<=now() THEN RAISE EXCEPTION 'Reservation has expired'; END IF;
      IF tx.data->>'offer_id' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.records offer WHERE offer.id=alkhoyool_private.inventory_id(tx.data->'offer_id') AND offer.model_id=om AND alkhoyool_private.inventory_id(offer.data->'unit_id')=p_unit AND alkhoyool_private.inventory_id(offer.data->'client_id')=alkhoyool_private.inventory_id(tx.data->'client_id') AND offer.data->>'offer_status' IN ('sent','accepted','signed') AND (offer.data->>'valid_until')::timestamptz>now()) THEN RAISE EXCEPTION 'Linked offer is no longer active'; END IF;
      price:=(u.data->>'total_price')::numeric;
@@ -121,7 +121,7 @@ BEGIN
    new_tx_id:=tx.id; UPDATE public.records SET data=data||jsonb_build_object('reservation_status','sold','sold_at',now()),updated_at=now(),version=version+1 WHERE records.id=new_tx_id;
    UPDATE public.records SET data=data||'{"unit_status":"sold"}',updated_at=now(),version=version+1 WHERE records.id=p_unit;
  ELSIF p_action IN ('block','unblock') THEN
-   IF (p_action='block' AND status NOT IN ('available','under_offer')) OR (p_action='unblock' AND status<>'blocked') THEN RAISE EXCEPTION 'Invalid management hold transition'; END IF;
+   IF (p_action='block' AND status NOT IN ('available','under_offer','requested_reservation')) OR (p_action='unblock' AND status<>'blocked') THEN RAISE EXCEPTION 'Invalid management hold transition'; END IF;
    IF NULLIF(btrim(p_payload->>'notes'),'') IS NULL THEN RAISE EXCEPTION 'A management reason is required'; END IF;
    UPDATE public.records SET data=data||jsonb_build_object('management_hold',p_action='block','unit_status','available'),updated_at=now(),version=version+1 WHERE records.id=p_unit;
  ELSE RAISE EXCEPTION 'Unknown inventory action';
@@ -151,6 +151,276 @@ BEGIN
  PERFORM set_config('alkhoyool.inventory_action','off',true);
  RETURN jsonb_build_object('transaction_id',new_tx_id,'status',status);
 END $f$;
+
+CREATE OR REPLACE FUNCTION alkhoyool_private.inventory_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $f$
+DECLARE n text; d jsonb;
+BEGIN
+ IF TG_OP='UPDATE' AND NEW.model_id IS DISTINCT FROM OLD.model_id THEN RAISE EXCEPTION 'Records cannot change model' USING ERRCODE='42501'; END IF;
+ SELECT name INTO n FROM public.models WHERE id=CASE WHEN TG_OP='DELETE' THEN OLD.model_id ELSE NEW.model_id END;
+ IF current_setting('alkhoyool.inventory_action',true)='on' THEN
+   IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+ END IF;
+ IF n IN ('offer_prices','reservations') THEN
+   RAISE EXCEPTION 'Use the inventory transaction workflow' USING ERRCODE='42501';
+ END IF;
+ IF n='units' THEN
+   IF TG_OP='DELETE' AND EXISTS(SELECT 1 FROM public.alkhoyool_inventory_events WHERE unit_id=OLD.id) THEN
+     RAISE EXCEPTION 'Units with commercial history cannot be deleted';
+   END IF;
+   IF TG_OP='UPDATE' AND (NEW.data->'unit_status' IS DISTINCT FROM OLD.data->'unit_status' OR NEW.data->'management_hold' IS DISTINCT FROM OLD.data->'management_hold' OR NEW.data->'unit_stage' IS DISTINCT FROM OLD.data->'unit_stage') THEN
+     RAISE EXCEPTION 'Use the inventory commercial actions' USING ERRCODE='42501';
+   END IF;
+   IF TG_OP='INSERT' THEN
+     IF COALESCE(NEW.data->>'unit_status','available') NOT IN ('available','under_construction') THEN
+       RAISE EXCEPTION 'New units must be available; use commercial actions afterwards';
+     END IF;
+     IF NEW.data->>'unit_status'='under_construction' THEN NEW.data:=NEW.data||'{"construction_status":"under_construction"}'; END IF;
+     NEW.data:=(NEW.data-'unit_stage')||'{"unit_status":"available"}';
+   END IF;
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END $f$;
+
+CREATE OR REPLACE FUNCTION alkhoyool_private.inventory_project_totals(p_project uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,alkhoyool_private AS $f$
+DECLARE totals jsonb;
+BEGIN
+ IF p_project IS NULL THEN RETURN; END IF;
+ PERFORM id FROM public.records WHERE id=p_project FOR UPDATE;
+ SELECT jsonb_build_object('total',count(*),'available',count(*) FILTER(WHERE data->>'unit_status'='available'),
+   'requested_reservation',count(*) FILTER(WHERE data->>'unit_status'='requested_reservation'),'under_offer',count(*) FILTER(WHERE data->>'unit_status'='under_offer'),'open',count(*) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation')),
+   'reserved',count(*) FILTER(WHERE data->>'unit_status'='reserved'),'sold',count(*) FILTER(WHERE data->>'unit_status'='sold'),'blocked',count(*) FILTER(WHERE data->>'unit_status'='blocked'),
+   'price_range',CASE WHEN count(*) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation') AND NULLIF(data->>'total_price','') IS NOT NULL)>0 THEN
+     jsonb_build_object('min',min(NULLIF(data->>'total_price','')::numeric) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation')),'max',max(NULLIF(data->>'total_price','')::numeric) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation'))) END,
+   'area_range',CASE WHEN count(*) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation') AND NULLIF(data->>'unit_area','') IS NOT NULL)>0 THEN
+     jsonb_build_object('min',min(NULLIF(data->>'unit_area','')::numeric) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation')),'max',max(NULLIF(data->>'unit_area','')::numeric) FILTER(WHERE data->>'unit_status' IN ('available','under_offer','requested_reservation'))) END)
+ INTO totals FROM public.records WHERE model_id=(SELECT id FROM public.models WHERE name='units') AND inventory_id(data->'project_id')=p_project;
+ UPDATE public.records SET data=jsonb_set(data,'{inventory_counts}',totals),updated_at=now(),version=version+1 WHERE id=p_project AND model_id=(SELECT id FROM public.models WHERE name='all_projects') AND data->'inventory_counts' IS DISTINCT FROM totals;
+END $f$;
+
+CREATE OR REPLACE FUNCTION alkhoyool_private.sales_effects() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,public,alkhoyool_private,pg_temp AS $$
+DECLARE n text; cid uuid; typ text; result text; recipe jsonb; next_type text; next_day timestamptz; task uuid; appt uuid;
+ stage text; status text; event text; days integer; extra jsonb; c jsonb; config jsonb; routing jsonb; at timestamptz;
+BEGIN
+ SELECT name INTO n FROM models WHERE id=NEW.model_id;
+ IF n NOT IN ('clients','followups','appointments','visits','offer_prices','reservations','financing','ownership_transfer','phone_calls','chats') THEN RETURN NULL; END IF;
+ SELECT p.config INTO config FROM alk_sales_policy p;
+ cid:=CASE WHEN n='clients' THEN NEW.id ELSE nullif(alkhoyool_private.sales_id(CASE WHEN n IN ('phone_calls','chats') THEN NEW.data->'client_link' ELSE NEW.data->'client_id' END),'')::uuid END;
+ IF n='followups' AND TG_OP='INSERT' THEN
+ routing:=alkhoyool_private.sales_allocate(NEW.id,cid,coalesce(nullif(NEW.data->>'scheduled_datetime','')::timestamptz,now()));
+ -- Allocation metadata is stamped through an internal update. Its mutation is
+ -- allowed only while nested in this trigger, never by a client request.
+ UPDATE records SET data=data||routing WHERE id=NEW.id;
+ END IF;
+ IF cid IS NULL THEN RETURN NULL; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('alk-sales-client:'||cid::text,0));
+ SELECT data INTO c FROM records WHERE id=cid;
+ extra:='{}';
+ IF n='clients' THEN
+ IF TG_OP='INSERT' AND coalesce(NEW.data->>'initial_action','call')<>'none' THEN
+ IF NEW.data->>'initial_action'='inbound_answered' THEN RETURN NULL; END IF;
+ task:=alkhoyool_private.sales_task(cid,CASE WHEN NEW.data->>'initial_action'='whatsapp' THEN 'whatsapp_follow_up' ELSE 'appointment_booking_call' END,
+ coalesce(nullif(NEW.data->>'initial_action_at','')::timestamptz,now()),'initial:'||cid::text,
+ CASE WHEN NEW.data->>'initial_action'='whatsapp' THEN '{"whatsapp_state":"replied"}'::jsonb ELSE '{}'::jsonb END);
+ END IF;
+ RETURN NULL;
+ ELSIF n='followups' THEN
+ IF NEW.data->>'followup_status'<>'completed' OR (TG_OP='UPDATE' AND OLD.data->>'followup_status'='completed') THEN RETURN NULL; END IF;
+ event:='complete:'||NEW.id::text;
+ INSERT INTO alk_sales_events(event_key,client_id) VALUES(event,cid) ON CONFLICT DO NOTHING; IF NOT FOUND THEN RETURN NULL; END IF;
+ typ:=alkhoyool_private.sales_id(NEW.data->'followup_type'); result:=NEW.data->>'call_result';
+ SELECT o INTO recipe FROM alk_sales_policy p,jsonb_array_elements(p.catalog->'followup_types') t,jsonb_array_elements(t->'allowed_outcomes') o WHERE t->>'type'=typ AND o->>'value'=result;
+ stage:=recipe->'client_update_preview'->>'stage'; status:=recipe->'client_update_preview'->>'status';
+ next_type:=recipe->'next_action_preview'->>'create_followup_type'; days:=coalesce((recipe->'next_action_preview'->>'delay_days')::integer,0);
+ next_day:=((now() AT TIME ZONE 'Asia/Riyadh')::date+days+time '10:00') AT TIME ZONE 'Asia/Riyadh';
+ IF days=0 THEN next_day:=now(); END IF;
+ IF result IN ('recontact_later','no_message_sent') THEN next_day:=(NEW.data->>'reschedule_contact_date')::timestamptz; END IF;
+ IF result='no_answer' AND typ='appointment_booking_call' AND nullif(NEW.data->>'campaign_day','') IS NOT NULL THEN next_type:='whatsapp_follow_up'; END IF;
+ IF result='no_answer' AND NEW.data->>'escalation_reason'='whatsapp_no_response_5d' THEN next_type:='whatsapp_follow_up'; END IF;
+ IF result='no_answer' AND typ='follow_up_call_after_visit' AND coalesce((NEW.data->>'followup_number')::int,1)>=(config->>'after_visit_attempt_cap')::int THEN
+ next_type:=NULL; status:='تعذّر التواصل بعد الزيارة';
+ END IF;
+ IF result='no_response' THEN
+ next_type:=CASE WHEN coalesce((NEW.data->>'whatsapp_attempt_number')::int,1)>=2 THEN 'appointment_booking_call' ELSE 'whatsapp_follow_up' END; next_day:=now();
+ extra:=CASE WHEN next_type='appointment_booking_call' THEN jsonb_build_object('escalation_reason','whatsapp_no_response_5d') ELSE jsonb_build_object('whatsapp_attempt_number',2,'first_whatsapp_sent_at',NEW.data->>'first_whatsapp_sent_at') END;
+ END IF;
+ IF result IN ('attendance_confirmed','rescheduled','appointment_cancelled_rebook','appointment_cancelled_lost') THEN
+ appt:=nullif(alkhoyool_private.sales_id(NEW.data->'appointment_id'),'')::uuid;
+ IF appt IS NOT NULL THEN
+ UPDATE records SET data=data||jsonb_build_object('sales_outcome_followup_id',NEW.id,'appointment_status',CASE result WHEN 'attendance_confirmed' THEN 'confirmed' WHEN 'appointment_cancelled_rebook' THEN 'cancelled' WHEN 'appointment_cancelled_lost' THEN 'cancelled' ELSE 'rescheduled' END)||
+ CASE WHEN result='rescheduled' THEN jsonb_build_object('appointment_date',NEW.data->>'new_appointment_datetime') ELSE '{}'::jsonb END WHERE id=appt;
+ ELSIF result='rescheduled' THEN
+ INSERT INTO records(model_id,data) SELECT id,jsonb_build_object('client_id',cid,'appointment_date',NEW.data->>'new_appointment_datetime','appointment_status','rescheduled','source_followup_id',NEW.id) FROM models WHERE name='appointments';
+ END IF;
+ END IF;
+ -- Later contact outcomes never erase a reached milestone. A deliberate
+ -- terminal outcome (lost/won) still applies, as does a human reopening a lead.
+ IF alkhoyool_private.sales_stage_order(stage)>=0
+ AND alkhoyool_private.sales_stage_order(c->>'client_stage')>alkhoyool_private.sales_stage_order(stage) THEN stage:=NULL; END IF;
+ IF stage IS NOT NULL OR status IS NOT NULL THEN UPDATE records SET data=data||jsonb_strip_nulls(jsonb_build_object('client_stage',stage,'client_status',status))
+ ||CASE WHEN stage IS NOT NULL AND alkhoyool_private.sales_stage_order(stage)>=0 THEN jsonb_build_object('sales_milestones',coalesce(data->'sales_milestones','{}'::jsonb)||
+ CASE WHEN coalesce(data->'sales_milestones','{}'::jsonb) ? stage THEN '{}'::jsonb ELSE jsonb_build_object(stage,now()) END) ELSE '{}'::jsonb END WHERE id=cid; END IF;
+ IF (recipe->>'is_terminal')::boolean IS TRUE THEN PERFORM alkhoyool_private.sales_cancel(cid,NULL,'terminal_outcome',NEW.id); END IF;
+ IF nullif(NEW.data->>'completed_by_call_id','') IS NOT NULL THEN UPDATE records SET data=data||jsonb_build_object('linked_followup_id',NEW.id) WHERE id=(NEW.data->>'completed_by_call_id')::uuid; END IF;
+ IF next_type IS NOT NULL THEN
+ task:=alkhoyool_private.sales_task(cid,next_type,next_day,event,extra||jsonb_build_object('previous_followup_id',NEW.id,'followup_number',CASE WHEN next_type=typ AND result='no_answer' THEN coalesce((NEW.data->>'followup_number')::int,1)+1 ELSE 1 END));
+ END IF;
+ RETURN NULL;
+ END IF;
+ -- Record activity cannot silently reopen a closed deal. A new human outcome
+ -- is required, consistent with returning-customer intake.
+ IF c->>'client_stage' IN ('خاسر','غير مؤهل','مغلق ناجح','يريد إيجار') THEN RETURN NULL; END IF;
+ IF n='appointments' THEN
+ appt:=NEW.id;
+ IF TG_OP='INSERT' OR (NEW.data->>'appointment_date') IS DISTINCT FROM (OLD.data->>'appointment_date') THEN
+ stage:='موعد زيارة'; status:=CASE WHEN NEW.data->>'appointment_status'='rescheduled' THEN 'تمت إعادة الجدولة' ELSE 'تم حجز موعد' END;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation"]','appointment_booked');
+ at:=(NEW.data->>'appointment_date')::timestamptz;
+ IF at>now() THEN
+ task:=alkhoyool_private.sales_task(cid,'appointment_confirmation_call',greatest(now(),((at AT TIME ZONE 'Asia/Riyadh')::date-1+time '10:00') AT TIME ZONE 'Asia/Riyadh'),
+ 'appointment:'||appt::text||':'||at::text||':before',jsonb_build_object('appointment_id',appt));
+ task:=alkhoyool_private.sales_task(cid,'same_day_appointment_confirmation',greatest(now(),((at AT TIME ZONE 'Asia/Riyadh')::date+time '10:00') AT TIME ZONE 'Asia/Riyadh'),
+ 'appointment:'||appt::text||':'||at::text||':same',jsonb_build_object('appointment_id',appt));
+ END IF;
+ ELSIF NEW.data->>'appointment_status'='confirmed' AND (OLD.data->>'appointment_status') IS DISTINCT FROM 'confirmed' THEN
+ status:='تم تأكيد الحضور';
+ ELSIF NEW.data->>'appointment_status'='no_show' AND (OLD.data->>'appointment_status') IS DISTINCT FROM 'no_show' THEN
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_confirmation_call","same_day_appointment_confirmation"]','appointment_no_show');
+ status:='لم يحضر الموعد'; next_type:='no_show_recovery_call'; extra:=jsonb_build_object('appointment_id',appt);
+ ELSIF NEW.data->>'appointment_status'='cancelled' AND (OLD.data->>'appointment_status') IS DISTINCT FROM 'cancelled' THEN
+ status:='تم إلغاء الموعد';
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_confirmation_call","same_day_appointment_confirmation","no_show_recovery_call"]','appointment_cancelled');
+ IF NEW.data->>'sales_outcome_followup_id' IS NULL THEN next_type:='appointment_booking_call'; END IF;
+ END IF;
+ ELSIF n='visits' AND TG_OP='INSERT' THEN
+ stage:='زيارة'; status:='زار المشروع';
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')<4 THEN next_type:='follow_up_call_after_visit'; days:=1; END IF;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation"]','visit_recorded');
+ UPDATE records SET data=data||jsonb_build_object('appointment_status','completed','completed_by_visit_id',NEW.id)
+ WHERE id=coalesce(nullif(NEW.data->>'appointment_id','')::uuid,(SELECT a.id FROM records a JOIN models m ON m.id=a.model_id WHERE m.name='appointments' AND alkhoyool_private.sales_id(a.data->'client_id')=cid::text
+ AND coalesce(a.data->>'appointment_status','scheduled') IN ('scheduled','confirmed','rescheduled') AND abs(extract(epoch FROM ((a.data->>'appointment_date')::timestamptz-coalesce(nullif(NEW.data->>'scheduled_datetime','')::timestamptz,now()))))<259200 ORDER BY abs(extract(epoch FROM ((a.data->>'appointment_date')::timestamptz-now()))) LIMIT 1));
+ extra:=jsonb_build_object('visit',NEW.id);
+ ELSIF n='offer_prices' AND NEW.data->>'offer_status' IN ('sent','accepted','signed') AND (TG_OP='INSERT' OR coalesce(OLD.data->>'offer_status','') NOT IN ('sent','accepted','signed')) THEN
+ status:=CASE WHEN NEW.data->>'offer_status'='accepted' THEN 'تم قبول العرض' WHEN NEW.data->>'offer_status'='signed' THEN 'تم توقيع عرض السعر' ELSE 'تم إرسال عرض السعر' END;
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')<4 THEN next_type:='offer_follow_up'; days:=1; END IF;
+ -- A quotation is parallel activity; it must not retire visit confirmations.
+ PERFORM alkhoyool_private.sales_cancel(cid,'["offer_follow_up"]','offer_created');
+ ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('draft','confirmed') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') THEN
+ stage:=CASE WHEN NEW.data->>'reservation_status'='confirmed' THEN 'حجز' ELSE 'طلب حجز' END;
+ status:=CASE WHEN NEW.data->>'reservation_status'='confirmed' THEN 'تم تأكيد الحجز' ELSE 'تم إنشاء طلب حجز' END;
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')<6 THEN next_type:='reservation_payment_follow_up'; days:=1; END IF;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation","follow_up_call_after_visit","offer_follow_up","reservation_payment_follow_up"]','reservation_created');
+ ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('cancelled','expired') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') AND NOT EXISTS(SELECT 1 FROM records other WHERE other.model_id=NEW.model_id AND other.id<>NEW.id AND alkhoyool_private.sales_id(other.data->'client_id')=cid::text AND other.data->>'reservation_status' IN ('draft','confirmed') AND (other.data->>'expires_at')::timestamptz>now()) THEN
+ status:=CASE WHEN NEW.data->>'reservation_status'='cancelled' THEN 'تم إلغاء الحجز' ELSE 'انتهت مدة الحجز' END;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["reservation_payment_follow_up"]','reservation_closed');
+ ELSIF n='financing' AND (TG_OP='INSERT' OR NEW.data->>'financing_status' IS DISTINCT FROM OLD.data->>'financing_status') THEN
+ IF NEW.data->>'financing_status'='completed' THEN stage:='الإفراغ'; next_type:='ownership_transfer_follow_up';
+ PERFORM alkhoyool_private.sales_cancel(cid,'["financing_follow_up","reservation_payment_follow_up","offer_follow_up"]','financing_completed');
+ ELSE stage:='تمويل'; status:=CASE WHEN NEW.data->>'financing_status'='bank_submitted' THEN 'البنك' WHEN NEW.data->>'financing_status'='valuation' THEN 'التقييم' ELSE 'تم بدء التمويل' END;
+ IF TG_OP='INSERT' AND alkhoyool_private.sales_stage_order(c->>'client_stage')<7 THEN next_type:='financing_follow_up'; days:=1; END IF;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","follow_up_call_after_visit","offer_follow_up","reservation_payment_follow_up"]','financing_started'); END IF;
+ ELSIF n='ownership_transfer' AND (TG_OP='INSERT' OR NEW.data->>'transfer_status' IS DISTINCT FROM OLD.data->>'transfer_status') THEN
+ IF NEW.data->>'transfer_status'='completed' THEN
+ stage:='مغلق ناجح'; status:='تم الإفراغ'; PERFORM alkhoyool_private.sales_cancel(cid,NULL,'transfer_completed');
+ ELSE stage:='الإفراغ';
+ IF NEW.data->>'transfer_status'='form_issued' THEN status:='تم إصدار نموذج الإفراغ'; END IF;
+ IF TG_OP='INSERT' THEN next_type:='ownership_transfer_follow_up'; days:=1; END IF;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["financing_follow_up","reservation_payment_follow_up","offer_follow_up"]','transfer_started'); END IF;
+ END IF;
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')>alkhoyool_private.sales_stage_order(stage) THEN stage:=NULL; END IF;
+ IF stage IS NOT NULL OR status IS NOT NULL THEN UPDATE records SET data=data||jsonb_strip_nulls(jsonb_build_object('client_stage',stage,'client_status',status))
+ ||CASE WHEN stage IS NOT NULL THEN jsonb_build_object('sales_milestones',coalesce(data->'sales_milestones','{}'::jsonb)||
+ CASE WHEN coalesce(data->'sales_milestones','{}'::jsonb) ? stage THEN '{}'::jsonb ELSE jsonb_build_object(stage,now()) END) ELSE '{}'::jsonb END WHERE id=cid; END IF;
+ IF next_type IS NOT NULL THEN task:=alkhoyool_private.sales_task(cid,next_type,CASE WHEN coalesce(days,0)=0 THEN now() ELSE ((now() AT TIME ZONE 'Asia/Riyadh')::date+days+time '10:00') AT TIME ZONE 'Asia/Riyadh' END,
+ n||':'||NEW.id::text||':'||coalesce(NEW.data->>'appointment_status',NEW.data->>'financing_status','created'),extra); END IF;
+ RETURN NULL;
+END $$;
+
+-- Requested reservations remain in existing available-only project rollups.
+-- Preserve the prior English/Arabic matching and existing grants.
+CREATE OR REPLACE FUNCTION public._rollup_status_is(v text, kind text)
+RETURNS boolean LANGUAGE sql IMMUTABLE
+SET search_path TO pg_catalog, public, extensions, pg_temp
+AS $function$
+ WITH s AS (SELECT lower(btrim(coalesce(v, ''))) AS x),
+ n AS (SELECT unnest(CASE kind
+  WHEN 'available' THEN ARRAY['available','requested_reservation','متاح','متاحة']
+  WHEN 'reserved' THEN ARRAY['reserved','محجوز','محجوزة']
+  WHEN 'sold' THEN ARRAY['sold','مباع','مباعة','مبيع']
+  ELSE ARRAY[]::text[] END) AS ndl)
+ SELECT EXISTS(SELECT 1 FROM s,n WHERE s.x<>'' AND (s.x=n.ndl OR position(n.ndl IN s.x)>0));
+$function$;
+
+CREATE OR REPLACE FUNCTION alkhoyool_private.inventory_reconcile(p_unit uuid) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,alkhoyool_private AS $f$
+DECLARE d jsonb; s text; stage text; offers uuid; reservations uuid;
+BEGIN
+ SELECT data INTO d FROM public.records WHERE id=p_unit FOR UPDATE;
+ SELECT id INTO offers FROM public.models WHERE name='offer_prices';
+ SELECT id INTO reservations FROM public.models WHERE name='reservations';
+ s:=CASE
+  WHEN d->>'unit_status'='sold' THEN 'sold'
+  WHEN d->>'management_hold'='true' OR d->>'unit_status'='blocked' THEN 'blocked'
+  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data->>'reservation_status'='confirmed' AND (data->>'expires_at')::timestamptz>now()) THEN 'reserved'
+  WHEN d->>'unit_status'='reserved' AND NOT EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data ? 'reservation_status') THEN 'reserved'
+  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data->>'reservation_status'='draft' AND (data->>'expires_at')::timestamptz>now()) THEN 'requested_reservation'
+  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=offers AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data->>'offer_status' IN ('sent','accepted','signed') AND (data->>'valid_until')::timestamptz>now()) THEN 'under_offer'
+  ELSE 'available' END;
+ -- Cancellation/expiry changes current status while retaining the reached stage.
+ stage:=CASE WHEN s='reserved' THEN 'حجز' WHEN s='requested_reservation' THEN 'طلب حجز' ELSE d->>'unit_stage' END;
+ UPDATE public.records SET data=data||jsonb_strip_nulls(jsonb_build_object('unit_status',s,'unit_stage',stage)),updated_at=now(),version=version+1
+ WHERE id=p_unit AND (data->>'unit_status' IS DISTINCT FROM s OR data->>'unit_stage' IS DISTINCT FROM stage);
+ RETURN s;
+END $f$;
+
+-- Keep the existing options/IDs and section ordering. Add the unit stage field
+-- and explicit requested/confirmed labels used by the existing model renderer.
+DO $schema$
+DECLARE m record; s jsonb; f jsonb; sections jsonb; fields jsonb; options jsonb; item jsonb; has_stage boolean;
+BEGIN
+ FOR m IN SELECT id,name,schema FROM public.models WHERE name IN ('units','clients') LOOP
+  sections:='[]'; has_stage:=EXISTS(SELECT 1 FROM jsonb_array_elements(m.schema->'sections') ss CROSS JOIN LATERAL jsonb_array_elements(ss->'fields') ff WHERE ff->>'name'='unit_stage');
+  FOR s IN SELECT value FROM jsonb_array_elements(m.schema->'sections') LOOP
+   fields:='[]';
+   FOR f IN SELECT value FROM jsonb_array_elements(s->'fields') LOOP
+    IF (m.name='units' AND f->>'name'='unit_status') OR (m.name='clients' AND f->>'name'='client_status') THEN
+     options:=coalesce(f->'options','[]');
+     FOR item IN SELECT value FROM jsonb_array_elements(CASE WHEN m.name='units' THEN
+      '[{"value":"requested_reservation","label_ar":"طلب حجز","label_en":"Requested reservation","color":"#F59E0B"},{"value":"reserved","label_ar":"حجز مؤكد","label_en":"Confirmed reservation","color":"#3B82F6"}]'::jsonb ELSE
+      '[{"value":"تم إنشاء طلب حجز","label_ar":"تم إنشاء طلب حجز","label_en":"Requested reservation"},{"value":"تم تأكيد الحجز","label_ar":"تم تأكيد الحجز","label_en":"Confirmed reservation"},{"value":"تم إلغاء الحجز","label_ar":"تم إلغاء الحجز","label_en":"Reservation cancelled"},{"value":"انتهت مدة الحجز","label_ar":"انتهت مدة الحجز","label_en":"Reservation expired"}]'::jsonb END) LOOP
+      IF EXISTS(SELECT 1 FROM jsonb_array_elements(options) o WHERE o->>'value'=item->>'value') THEN
+       SELECT jsonb_agg(CASE WHEN o->>'value'=item->>'value' THEN o||item ELSE o END ORDER BY ord) INTO options FROM jsonb_array_elements(options) WITH ORDINALITY a(o,ord);
+      ELSE options:=options||jsonb_build_array(item||jsonb_build_object('id',gen_random_uuid())); END IF;
+     END LOOP;
+     f:=jsonb_set(f,'{options}',options);
+    END IF;
+    fields:=fields||jsonb_build_array(f);
+    IF m.name='units' AND f->>'name'='unit_status' AND NOT has_stage THEN
+     fields:=fields||jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'name','unit_stage','label_ar','مرحلة الوحدة','label_en','Unit stage','type','dropdown','required',false,'order',coalesce((f->>'order')::integer,0)+1,'section_id',s->>'id','width','half','show_in_table',true,'options',
+       '[{"value":"طلب حجز","label_ar":"طلب حجز","label_en":"Requested reservation","color":"#F59E0B"},{"value":"حجز","label_ar":"حجز مؤكد","label_en":"Confirmed reservation","color":"#3B82F6"}]'::jsonb));
+     has_stage:=true;
+    END IF;
+   END LOOP;
+   sections:=sections||jsonb_build_array(jsonb_set(s,'{fields}',fields));
+  END LOOP;
+  UPDATE public.models SET schema=jsonb_set(m.schema,'{sections}',sections) WHERE id=m.id;
+ END LOOP;
+END $schema$;
+
+-- Reconcile pre-existing active reservations in stable unit lock order. The
+-- Guarded refresh also expires stale drafts and confirmed holds afterward.
+DO $backfill$
+DECLARE u record;
+BEGIN
+ PERFORM set_config('alkhoyool.inventory_action','on',true);
+ FOR u IN SELECT r.id FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='units' ORDER BY r.id FOR UPDATE OF r LOOP
+  PERFORM alkhoyool_private.inventory_reconcile(u.id);
+ END LOOP;
+ PERFORM set_config('alkhoyool.inventory_action','off',true);
+END $backfill$;
+
 
 CREATE UNIQUE INDEX alkhoyool_reservation_request_once
  ON public.alkhoyool_inventory_documents ((snapshot->>'generation_request_id'))

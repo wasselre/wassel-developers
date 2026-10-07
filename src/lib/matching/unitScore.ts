@@ -49,6 +49,7 @@ export interface UnitScore {
 function availabilityValue(statusValue: string | null): number {
   switch (statusValue) {
     case 'available':
+    case 'requested_reservation':
       return 1;
     case 'reserved':
       return 0.6;
@@ -192,7 +193,7 @@ export function scoreUnit(unit: UnitView, req: MatchRequirementsInput): UnitScor
  * (cheapest price/m²), then cheapest price, then largest area — deterministic.
  */
 /**
- * The units that FULLY match the request: status AVAILABLE (sold and reserved
+ * The units that FULLY match the request: available or requested reservation (sold and reserved
  * never count) and every requested dimension satisfied — i.e. a 100 score, since
  * availability always weighs in and an unconfirmable (missing-data) requirement
  * scores 0. Cheapest first, unknown price last. What a finder card offers the
@@ -201,14 +202,14 @@ export function scoreUnit(unit: UnitView, req: MatchRequirementsInput): UnitScor
 export function matchingUnits(units: UnitView[], req: MatchRequirementsInput): UnitView[] {
   const nn = (v: number | null, fb: number) => (v == null ? fb : v);
   return units
-    .filter((u) => u.status?.value === 'available')
+    .filter((u) => ['available', 'requested_reservation'].includes(u.status?.value ?? ''))
     .filter((u) => scoreUnit(u, req).score === 100)
     .sort((a, b) => nn(a.totalPrice, Infinity) - nn(b.totalPrice, Infinity));
 }
 
 export function rankUnits(units: UnitView[], req: MatchRequirementsInput, limit = 3): UnitScore[] {
   const availRank = (s: string | null) =>
-    s === 'available' ? 0 : s === 'reserved' ? 1 : s === 'under_construction' ? 2 : 3;
+    s === 'available' || s === 'requested_reservation' ? 0 : s === 'reserved' ? 1 : s === 'under_construction' ? 2 : 3;
   const nn = (v: number | null, fb: number) => (v == null ? fb : v);
   const scored = units
     .filter((u) => u.status?.value !== 'sold')

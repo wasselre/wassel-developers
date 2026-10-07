@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Save, Loader2, Lock, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { dateTimeShort } from '@/pages/Marketing/lib/format';
 import { useAiFieldMarks, type AiFieldMark } from '../../lib/useAiFieldMarks';
 import { useAppStore } from '@/stores/appStore';
-import { useFieldPermissionResolver } from '@/hooks/usePermission';
 import { useRecordDraft } from '@/hooks/useRecordDraft';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import DynamicCell from '@/pages/Records/components/DynamicCell';
@@ -53,12 +52,10 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
   const saveRecord = useAppStore((s) => s.saveRecord);
   const addToast = useAppStore((s) => s.addToast);
   const records = useAppStore((s) => s.records);
-  const permission = useFieldPermissionResolver(clientsModel.id);
   const aiMarks = useAiFieldMarks(client.id, client.data, client.version);
 
   const { draft, patchDraft, setDraft } = useRecordDraft(client);
   const [saving, setSaving] = useState(false);
-  const [expanded, setExpanded] = useState(false);
 
   // Version snapshot for optimistic concurrency (mirrors RecordFormPage / PreferenceSummary).
   const versionRef = useRef<{ id: string; version: number | null } | null>(null);
@@ -69,7 +66,7 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
   const fields: ModelField[] = PREFERENCE_EDIT_SLUGS
     .filter((slug) => !isDerivedReadOnly(slug)) // defensive: never edit a derived field
     .map((slug) => allFields(clientsModel).find((f) => f.name === slug))
-    .filter((f): f is ModelField => !!f && permission(f) !== 'hidden');
+    .filter((f): f is ModelField => !!f);
 
   // The detailed location preferences (clients.data.location_items) and the
   // per-field strictness bands (preference_constraints) live INSIDE other fields
@@ -78,21 +75,13 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
   // alongside the field patch on the same versioned save.
   const slugs = fields.map((f) => f.name);
   const dirty = preferencesDirty(client.data, draft, slugs);
-  useEffect(() => {
-    if (!dirty) versionRef.current = { id: client.id, version: client.version ?? null };
-  }, [client.id, client.version, dirty]);
-  const core = ['budget', 'location', 'preferred_unit_type'];
-  const visibleFields = [
-    ...core.map(slug => fields.find(f => f.name === slug)).filter((f): f is ModelField => !!f),
-    ...(expanded ? fields.filter(f => !core.includes(f.name)) : []),
-  ];
 
   const save = async () => {
     setSaving(true);
     const res = await saveClientPreferences({
       client,
       draft,
-      slugs: fields.filter(f => permission(f) === 'editable').map(f => f.name),
+      slugs,
       saveRecord,
       expectedVersion: versionRef.current?.version ?? null,
       isAr,
@@ -125,7 +114,7 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
         )}
       </div>
 
-      {expanded && <PreferenceProfileBar
+      <PreferenceProfileBar
         client={client}
         draft={draft}
         clientsModel={clientsModel}
@@ -133,20 +122,17 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
         isAr={isAr}
         disabled={!canEdit}
         onApplied={onProfileApplied}
-      />}
-
-      <p className="mb-4 text-xs text-charcoal/50">{isAr ? 'أضف ما تعرفه عن احتياج العميل، واترك المعلومات غير المعروفة فارغة.' : 'Add what you know about the client’s needs; leave unknown information empty.'}</p>
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {visibleFields.map((field) => (
+        {fields.map((field) => (
           <div key={field.id} className={FULL_WIDTH_TYPES.has(field.type) ? 'sm:col-span-2' : ''}>
             <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-charcoal/60">
               {isAr ? field.label_ar : field.label_en}
               <AiFieldBadge mark={aiMarks[field.name]} isAr={isAr} />
             </label>
-            {canEdit && permission(field) === 'editable' ? (
+            {canEdit ? (
               <DynamicField
-                compact
                 hideMatchingConstraints
                 field={field}
                 value={draft[field.name]}
@@ -164,8 +150,6 @@ export default function PreferencesTab({ client, clientsModel, isAr, canEdit }: 
           </div>
         ))}
       </div>
-
-      {fields.some(f => !core.includes(f.name)) && <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className="mt-4 text-sm font-semibold text-copper">{expanded ? (isAr ? 'إخفاء التفضيلات الإضافية' : 'Hide additional preferences') : (isAr ? 'تفضيلات إضافية: الغرف، المساحة والمتطلبات' : 'Additional preferences: bedrooms, area and requirements')}</button>}
 
       {canEdit && dirty && (
         <div className="mt-4 flex justify-end">

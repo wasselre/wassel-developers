@@ -75,7 +75,7 @@ function Preview() {
     <Link className="text-copper" to={`/model/clients/${id(202)}`}>{language === 'ar' ? 'عميل جديد' : 'New client'}</Link>
     <button className="ms-auto text-copper underline" onClick={() => useAppStore.setState({ language: language === 'ar' ? 'en' : 'ar' })}>العربية / English</button>
   </header><Routes>
-    <Route path="/model/clients/:recordId" element={<ClientDetailPage />} />
+    <Route path="/model/:modelName/:recordId" element={<ClientDetailPage />} />
     <Route path="*" element={<Navigate to={`/model/clients/${id(201)}`} replace />} />
   </Routes><ToastContainer /></HashRouter>;
 }

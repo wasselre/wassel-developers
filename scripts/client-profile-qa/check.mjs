@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
 const origin = 'http://localhost:5203/client-profile-preview.html';
@@ -11,121 +12,87 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text()); });
 const open = async (query = '', tab = '') => {
-  await page.goto(`${origin}?lang=en&recordfiles=0${query}#/model/clients/${clientId}${tab ? `?tab=${tab}` : ''}`);
+  await page.goto(`${origin}?lang=en&recordfiles=0&fixture=${Date.now()}${query}#/model/clients/${clientId}${tab ? `?tab=${tab}` : ''}`);
   if (query.includes('denied=1')) await page.getByText('You do not have permission to view this client', { exact: true }).waitFor();
   else await page.getByRole('navigation', { name: 'Client profile sections' }).waitFor();
 };
 const state = () => page.evaluate(() => ({ saves: window.clientProfilePreview.saves, client: window.clientProfilePreview.getClient() }));
 try {
+  const unchanged = execFileSync('git', ['diff', '2dfdf2a^', '--', 'src/data/seedModels.ts', 'src/lib/schemaMigrations.ts', 'supabase', 'src/pages/Records/RecordFormPage.tsx', 'src/pages/Clients/components/tabs/PreferencesTab.tsx'], { encoding: 'utf8' });
+  ok(unchanged === '', 'Field definitions, migrations, full form and original preference editor are unchanged');
   await open();
-  console.log('Checking profile and saves…');
+  console.log('Checking simplified 360 summaries and original editors…');
   const nav = page.getByRole('navigation', { name: 'Client profile sections' });
   ok(await nav.getByRole('button').count() === 3, 'Exactly three primary tabs');
-  ok(!await page.getByText('Preferred Bedrooms', { exact: true }).isVisible(), 'Extra preferences start collapsed');
-  ok(await page.getByText('Appointment Booking Call', { exact: true }).count() > 0, 'Next action uses a readable sales-process label');
+  const before = (await state()).client;
+  const summary = page.getByRole('region', { name: 'Client summary' });
+  ok(await summary.locator('input,select,textarea').count() === 0, '360 uses a summary rather than a replacement client form');
+  ok(await page.locator('#profile-preferences input,#profile-preferences select').count() === 0, 'Preferences are summarised by default');
+  ok(await page.locator('#profile-options select').count() === 0, 'Shortlist uses status badges rather than replacement fields');
+  ok(await page.getByText('Appointment Booking Call', { exact: true }).count() > 0, 'Next action is readable');
+  ok(await page.getByText('يشتري لوالديه؛ يحتاج مناقشة الخيارات مع أخيه.', { exact: true }).isVisible(), 'Sales context stays visible');
+  ok(await page.locator('#profile-options').getByText('Presented', { exact: true }).isVisible(), 'Presented stays distinct from Interested');
+  ok(await page.locator('#profile-options').getByText('Interested', { exact: true }).isVisible(), 'Existing shortlist statuses stay visible');
 
-  const basics = page.getByRole('region', { name: 'Client details' });
-  await basics.locator('input').first().fill('Client details test');
-  await basics.locator('input').first().press('Tab');
-  await basics.getByRole('button', { name: 'Save client details', exact: true }).click();
-  await page.getByText('Client details saved.', { exact: true }).waitFor();
-  let snapshot = await state();
-  ok(snapshot.saves.at(-1).expectedVersion === 1, 'Basics save uses loaded version');
-  ok(snapshot.client.data.untouched_marker === 'preserve-me', 'Basics preserve unrelated data');
-  ok(snapshot.client.data.notes.length === 1, 'Basics preserve existing note history');
-
-  await page.locator('#profile-preferences select').first().selectOption('1100000');
-  await page.getByRole('button', { name: 'Save preferences', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit preferences', exact: true }).click();
+  const editor = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Client preferences', exact: true }) });
+  await editor.waitFor();
+  for (const label of ['Preferred Bedrooms', 'Preferred Area', 'Preferred Amenities', 'Preferred Language', 'Preference Notes']) {
+    ok(await editor.getByText(label, { exact: true }).count() > 0, `Original ${label} field is available`);
+  }
+  await editor.locator('select:has(option[value="1000000"])').first().selectOption('1100000');
+  await editor.getByRole('button', { name: 'Save preferences', exact: true }).click();
   await page.getByText('Preferences saved', { exact: true }).waitFor();
-  snapshot = await state();
-  ok(snapshot.saves.at(-1).expectedVersion === 2, 'Preferences adopt preceding basics save version');
-  ok(snapshot.client.data.budget.min === 1100000, 'Budget save reaches existing field');
-  ok(snapshot.client.data.preference_constraints.budget.strictness === 'soft', 'Preference sidecars preserved');
+  const saved = await state();
+  ok(saved.saves.at(-1).expectedVersion === 1, 'Original preference save uses loaded version');
+  ok(saved.client.data.budget.min === 1100000, 'Original editor saves the same budget field');
+  ok(saved.client.data.preference_constraints.budget.strictness === 'soft', 'Constraint sidecar is preserved');
+  ok(saved.client.data.notes.length === before.data.notes.length && saved.client.data.untouched_marker === 'preserve-me', 'Notes and unrelated data are preserved');
+  await page.getByRole('button', { name: 'Hide full fields', exact: true }).click();
+  ok(await page.getByRole('heading', { name: 'Client preferences', exact: true }).count() === 0, 'Editor collapses back to summary');
 
-  await basics.locator('input').first().fill('Second details save');
-  await basics.locator('input').first().press('Tab');
-  await basics.getByRole('button', { name: 'Save client details', exact: true }).click();
-  await page.waitForFunction(() => window.clientProfilePreview.getClient().data.client_name === 'Second details save');
-  snapshot = await state();
-  ok(snapshot.saves.at(-1).expectedVersion === 3, 'Basics adopt preceding preference save version');
-  ok(snapshot.client.data.budget.min === 1100000, 'Basics do not overwrite saved preference changes');
-
-  await basics.locator('textarea').fill('New sales context');
-  await basics.locator('textarea').locator('..').getByRole('button').click();
-  await basics.getByRole('button', { name: 'Save client details', exact: true }).click();
-  await page.waitForFunction(() => window.clientProfilePreview.getClient().data.notes.length === 2);
-  snapshot = await state();
-  ok(snapshot.client.data.notes[0].text.includes('والديه'), 'Appending a note preserves the original note');
-  ok(snapshot.client.data.notes[1].text === 'New sales context', 'Sales note saved using existing note structure');
-
-  await page.getByRole('combobox', { name: 'Client interest: مساكن الروضة · نموذج' }).selectOption('interested');
-  await page.getByText('Interest updated.', { exact: true }).waitFor();
-  snapshot = await state();
-  ok(snapshot.saves.at(-1).id.endsWith('502') && snapshot.saves.at(-1).data.status === 'interested', 'Presented and interested are independently saved statuses');
-
+  await page.getByRole('button', { name: 'Edit client details', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to client workspace', exact: true }).waitFor();
+  await page.locator('input').first().waitFor();
+  ok(page.url().includes('generic=1'), 'Client editing opens original full record form');
+  ok(await page.getByText('Preferred Amenities', { exact: true }).count() > 0, 'Additional original fields remain in the full form');
+  await page.getByRole('button', { name: 'Back to client workspace', exact: true }).click();
+  await page.getByRole('heading', { name: 'Client summary', exact: true }).waitFor();
   await nav.getByRole('button', { name: 'Activity', exact: true }).click();
   await page.getByRole('button', { name: 'Calls', exact: true }).click();
   await page.getByRole('button', { name: 'WhatsApp', exact: true }).last().click();
-  ok(await nav.getByRole('button', { name: 'Activity', exact: true }).getAttribute('aria-current') === 'page', 'Communication history stays within Activity');
+  ok(await nav.getByRole('button', { name: 'Activity', exact: true }).getAttribute('aria-current') === 'page', 'Communication stays within Activity');
   await nav.getByRole('button', { name: 'Linked records', exact: true }).click();
-  ok(await page.getByRole('heading', { name: 'Linked records', exact: true }).isVisible(), 'Related records remain accessible');
-
+  ok(await page.getByRole('heading', { name: 'Linked records', exact: true }).isVisible(), 'Linked records stay accessible');
   for (const [legacy, primary] of [['calls', 'Activity'], ['whatsapp', 'Activity'], ['preferences', 'Profile'], ['related', 'Linked records']]) {
     await open('', legacy);
     ok(await page.getByRole('navigation').getByRole('button', { name: primary, exact: true }).getAttribute('aria-current') === 'page', `Legacy ${legacy} link resolves`);
   }
-  console.log('Checking blank preferences, permissions and save outcomes…');
-
   await open();
   await page.getByRole('link', { name: 'New client', exact: true }).click();
-  await page.getByRole('heading', { name: 'Client details', exact: true }).waitFor();
-  ok(await page.locator('#profile-preferences select').first().inputValue() === '', 'Unknown budget has no assumed minimum');
-  ok(await page.locator('#profile-preferences select').nth(1).inputValue() === '', 'Unknown budget has no assumed maximum');
-
+  await page.getByRole('heading', { name: 'Client summary', exact: true }).waitFor();
+  ok(await page.locator('#profile-preferences').getByText('Not specified', { exact: true }).count() >= 2, 'Unknown preferences stay visibly unknown');
+  ok((await state()).saves.length === 0, 'Opening the simplified view writes no data');
   await open('&readonly=1');
-  ok(await page.getByText('Read-only', { exact: true }).count() >= 1, 'Read-only profile is labelled');
-  ok(await page.getByRole('combobox', { name: 'Assigned salesperson' }).isDisabled(), 'Read-only salesperson cannot be edited');
-  ok(await page.getByRole('button', { name: 'Add project or unit', exact: true }).count() === 0, 'Read-only profile cannot add shortlist options');
-  ok(await page.getByRole('button', { name: 'Save client details', exact: true }).count() === 0, 'Read-only profile cannot save basics');
-
+  ok(await page.getByRole('button', { name: 'View all fields', exact: true }).isVisible(), 'Read-only users can access all original fields');
+  ok(await page.getByRole('button', { name: 'Add project or unit', exact: true }).count() === 0, 'Read-only users cannot add options');
+  await page.getByRole('button', { name: 'View all preferences', exact: true }).click();
+  ok(await page.getByText('Read-only', { exact: true }).count() >= 1, 'Original editor preserves read-only behavior');
+  ok(await page.getByRole('button', { name: 'Save preferences', exact: true }).count() === 0, 'Read-only preferences cannot save');
   await open('&denied=1');
-  await page.getByText('You do not have permission to view this client', { exact: true }).waitFor();
-  ok(await page.getByRole('heading', { name: 'Client details', exact: true }).count() === 0, 'View denial does not render profile details');
-
-  await open('&conflict=1');
-  await page.getByRole('region', { name: 'Client details' }).locator('input').first().fill('Conflict draft');
-  await page.getByRole('region', { name: 'Client details' }).locator('input').first().press('Tab');
-  await page.getByRole('button', { name: 'Save client details', exact: true }).click();
-  await page.getByText('Client was edited elsewhere — reload the profile before saving.', { exact: true }).waitFor();
-  ok((await state()).client.data.client_name !== 'Conflict draft', 'Conflict does not pretend the change saved');
-
-  await open();
-  await page.getByRole('region', { name: 'Client details' }).locator('input').first().fill('Pending edit');
-  await page.getByRole('region', { name: 'Client details' }).locator('input').first().press('Tab');
-  await page.evaluate(() => window.clientProfilePreview.externalEdit());
-  await page.getByRole('button', { name: 'Save client details', exact: true }).click();
-  await page.getByText('Client was edited elsewhere — reload the profile before saving.', { exact: true }).waitFor();
-  ok((await state()).saves.at(-1).expectedVersion === 1, 'An in-progress edit retains its loaded version across an external update');
-  ok((await state()).client.data.untouched_marker === 'external-edit', 'A genuine concurrent edit is not overwritten');
-
-  await open('&queued=1');
-  await page.getByRole('region', { name: 'Client details' }).locator('input').first().fill('Offline draft');
-  await page.getByRole('region', { name: 'Client details' }).locator('input').first().press('Tab');
-  await page.getByRole('button', { name: 'Save client details', exact: true }).click();
-  await page.getByText('Saved locally — awaiting sync.', { exact: true }).waitFor();
-  ok((await state()).client.version === 1, 'Queued save does not claim a new database version');
+  ok(await page.getByRole('heading', { name: 'Client summary', exact: true }).count() === 0, 'View denial hides the client summary');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await open();
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'English mobile profile fits the viewport');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'English mobile summary fits');
   await page.screenshot({ path: 'scripts/client-profile-qa/mobile-en.png', fullPage: true });
   await page.getByRole('button', { name: 'العربية / English', exact: true }).click();
-  await page.getByRole('heading', { name: 'بيانات العميل', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'ملخص العميل', exact: true }).waitFor();
   ok(await page.evaluate(() => document.documentElement.dir === 'rtl'), 'Arabic uses RTL');
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Arabic mobile profile fits the viewport');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Arabic mobile summary fits');
   await page.screenshot({ path: 'scripts/client-profile-qa/mobile-ar.png', fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: 'scripts/client-profile-qa/desktop-ar.png', fullPage: true });
   ok(errors.length === 0, `Browser errors: ${errors.join('; ')}`);
-  console.log(`PASS ${checks} client profile browser checks; Arabic/English, mobile, old links, edits, conflicts, offline and permissions.`);
+  console.log(`PASS ${checks} Client 360 checks; original fields/forms preserved, summaries, Arabic/English and mobile.`);
 } finally { await browser.close(); }

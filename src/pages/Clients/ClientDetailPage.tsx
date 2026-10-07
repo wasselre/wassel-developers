@@ -131,6 +131,16 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const appointmentsModelId = models.find((m) => m.name === 'appointments')?.id;
   const fuClientSlug = clientLookupSlug(followupsModelId, models, clientsModel.id);
   const apptClientSlug = clientLookupSlug(appointmentsModelId, models, clientsModel.id);
+  const openFullForm = () => {
+    if (embedded) {
+      onClose?.();
+      navigate(`/model/clients/${client.id}?generic=1`);
+      return;
+    }
+    const sp = new URLSearchParams(location.search);
+    sp.set('generic', '1');
+    navigate({ pathname: location.pathname, search: sp.toString() });
+  };
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-4 sm:p-6">
@@ -161,18 +171,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           await retireClient(client.id);
           addToast(isAr ? 'تم تقاعد العميل' : 'Client retired', 'success');
         }}
-        onAdvancedView={() => {
-          // Embedded (chat overlay): the advanced raw-record view is a
-          // full-page concern — close the overlay and hand off to the route.
-          if (embedded) {
-            onClose?.();
-            navigate(`/model/clients/${client.id}?generic=1`);
-            return;
-          }
-          const sp = new URLSearchParams(location.search);
-          sp.set('generic', '1');
-          navigate({ pathname: location.pathname, search: sp.toString() });
-        }}
+        onAdvancedView={openFullForm}
       />
 
       {/* Tab nav */}
@@ -197,7 +196,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       </nav>
 
       <div>
-        {activeTab === 'profile' && <ProfileTab client={client} model={clientsModel} isAr={isAr} canEdit={canEdit} section={section} />}
+        {activeTab === 'profile' && <ProfileTab client={client} model={clientsModel} view={view} ctx={ctx} isAr={isAr} canEdit={canEdit} section={section} onOpenFullForm={openFullForm} />}
         {activeTab === 'activity' && <ActivityTab key={`${client.id}-${section ?? 'timeline'}`} view={view} ctx={ctx} modelId={clientsModel.id} phones={phones} isAr={isAr} initialSection={section} />}
         {activeTab === 'linked' && <LinkedRecordsTab key={`${client.id}-${section ?? 'records'}`} client={client} isAr={isAr} canEdit={canEdit} section={section} />}
       </div>

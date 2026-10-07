@@ -1,0 +1,156 @@
+# ManyChat history and ongoing message mirror
+
+Assessment date: 7 October 2026. Source account: ManyChat 1569714, الخيول العربية.
+Target application: independent Alkhoyool OS, Supabase `bcarvwvdwybriatohjoz`,
+Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
+
+This is a feasibility assessment and implementation plan. No Browserbase job,
+ManyChat automation change, production import, migration, deployment or ongoing
+sync was executed. The earlier contact-export task is not part of this fork.
+
+## Decision
+
+Use a dedicated authenticated browser collector for history and reconciliation.
+Browserbase is a suitable host, with one ManyChat-specific persistent Context and
+an independently issued Alkhoyool project/key. Use deterministic browser selectors
+and DOM extraction, rather than an LLM interpreting every conversation. Authenticate
+once through Browserbase Live View; do not copy another project's cookies or secrets.
+
+For continuing sync, monitor the latest activity across all chat states/channels,
+then fetch the conversations that changed. ManyChat External Request hooks can
+wake the collector sooner where their coverage has been verified. They are a
+supplement, not a proven universal inbound/outbound event feed.
+
+## Evidence collected
+
+- The source Contacts page showed 11,629 contacts during this assessment. This is
+  a contact count, not a verified conversation or message count.
+- Inbox offers Open, Closed and All chats filters, newest/oldest ordering and
+  channel selection. Closed conversations are accessible separately from the two
+  currently open conversations.
+- One existing closed WhatsApp conversation rendered 14 message blocks carrying
+  `data-mid` attributes with actual `wamid.*` message IDs. Incoming/outgoing
+  direction appears in the surrounding message wrapper; bot output has a separate
+  wrapper marker. System events also appear, but some have no message ID.
+- Message wrappers expose a date tooltip such as `06 Oct 2026, 18:00`. The observed
+  DOM timestamp has minute precision. Preserve its original text and precision;
+  do not claim seconds or infer timezone solely from the developer machine.
+- The history list is a scrolling container with more content than the viewport.
+  Loading every older page, establishing a terminal history boundary and capturing
+  media were not verified. Shared browser-extension pointer actions were unreliable
+  during those checks; a dedicated browser pilot remains necessary.
+- Existing history includes rules named `Sheet Sync - Incoming Messages` and
+  `Sheet Sync - Team Reply`. The incoming rule is active and fires when the custom
+  field `User_Message_Date (AA)` changes, forwarding to an existing Apps Script
+  endpoint. No action was tested or changed. The team-reply rule name was observed,
+  but its actual trigger and body were not verified.
+- A custom field change is not inherently an event for every message. Coverage
+  depends on what updates that field, how rapid messages are handled, automation
+  pauses and whether repeated values generate a change. Do not replace the
+  existing forwarding configuration until the new path is validated.
+
+## Backfill procedure
+
+1. Start activity monitoring and record a backfill start watermark before crawling
+   older messages. Buffer new activity while backfill runs.
+2. Enumerate conversation links from All chats across connected channels and both
+   open/closed states. Reconcile them with an authoritative contact inventory if
+   available: automation-only contacts and conversations without recent messages
+   must not disappear from the inventory. Record contacts with no retained history
+   separately. A single recent Inbox page is not an inventory.
+3. Process a bounded queue of conversations in one browser session. Test a small
+   number of tabs before increasing concurrency; Browserbase advises avoiding
+   simultaneous sessions on the same Context. Save progress after each history page.
+4. Capture every message page while navigating backwards to a verified earliest
+   boundary. Store source ID, channel, contact ID, direction, text, original date,
+   timestamp precision, author/bot markers, visible buttons/templates, quotes,
+   attachment references and source order wherever exposed. Preserve system events
+   separately from customer messages.
+5. Deduplicate by account, channel and source message ID. Repeated identical texts
+   in the same minute remain separate messages. Missing-ID items need an explicit
+   fallback identity and confidence marker; do not silently merge them by text/date.
+6. Preserve a private raw archive plus normalized records. Download attachments
+   that are actually available through the authenticated browser into private
+   Alkhoyool storage; record expired/unavailable bytes instead of implying a media
+   URL is a durable backup. Attachment retrieval has not yet been proven.
+7. Report discovered/completed/failed conversations, messages, earliest boundaries,
+   attachment outcomes and remaining gaps. Estimate total time after a measured
+   pilot. Browserbase does not provide an instant bulk download or recover messages
+   ManyChat has already removed or no longer exposes.
+
+## Continuing sync
+
+Keep an activity watcher on the All chats list. Scan a recent overlapping window
+on a configurable interval, initially targeting 30–60 seconds, and enqueue any
+conversation with changed activity. This is a target to measure, not a verified
+latency guarantee. Include outgoing team/bot messages and closed conversations;
+watching only Unread or Open chats loses coverage.
+
+Fetch changed conversations and append missing IDs. Preserve observed edits and
+revocations as changes to the same source message, with provenance. Absence from
+one partially loaded page is not evidence of deletion. Reconcile an overlapping
+window after each restart and periodically revisit older activity to detect gaps.
+
+Verified ManyChat External Requests may serve as wake-up signals containing the
+contact ID; the worker can then fetch the authoritative thread. Default Reply and
+mutable last-input fields alone do not demonstrate complete history, media or
+outgoing-message coverage. Add hooks without replacing the user's customer flows.
+
+On login expiry or account mismatch, stop collection and show a stale-sync state.
+Renew the browser session through a user login; do not silently switch accounts.
+Measure browser time and transfer volume before enabling continuous operation.
+
+## Alkhoyool integration
+
+The app already loads paginated message rows and subscribes to live changes in
+`src/stores/appStore.ts`; `src/pages/Chats/ChatsSplitPage.tsx` activates the chat
+subscription. `src/lib/haberchat/clientHistory.ts` aggregates conversations linked
+to a client. The existing adapters are currently designed around WAHA identities.
+
+Introduce a separately identified ManyChat source with account/channel/contact
+mapping, preserving the existing `CHATS_NAMESPACE` and gateway IDs. Link a client
+only by a verified phone/channel identity or explicit user selection. Keep unmatched
+contacts visible as unmatched, rather than guessing from names. Resolve physical
+message duplicates across providers only when a verified cross-source identity exists.
+
+Stage raw and normalized ManyChat data in isolated mirror tables, then add a read
+adapter to the current Chats and client-history components. Apply the existing
+Alkhoyool account and conversation visibility rules to reads, media and Realtime.
+Browser/API/service secrets stay server-side. Display import progress, last sync,
+coverage gaps and the ManyChat source; keep composition separate from this read mirror.
+
+Do not bulk insert old messages through the current operational ingest path. The
+tracked foundation has message triggers for unretiring clients, campaign replies,
+outcome queues, push notifications, outreach and project updates. Actual live trigger
+state has not been audited here. History needs a path that cannot replay those sales
+effects. New-message mirroring also does not authorize sending or AI replies.
+
+Current `config/isolation.json` keeps external actions and workers disabled, and
+`config/whatsapp.json` keeps inbound/send/media-worker capabilities off. Enabling a
+new collector, receiver, database path and UI integration requires a scoped capability
+change and the repository's normal release verification; broad flags must not be
+enabled to make a prototype work.
+
+## First implementation milestone
+
+Run a ten-conversation read-only pilot in a dedicated Browserbase session, spanning
+long/old threads, incoming text, bot/team replies, rapid repeated messages, attachments
+and multiple channels where available. Verify earliest history boundaries, stable IDs,
+direction, timezone/precision, unread/assignment effects, media bytes and restart
+deduplication. Do not send customer messages to generate fixtures.
+
+The pilot should produce a private JSONL archive and a counts/coverage receipt.
+Then test the app adapter with synthetic data and prove anonymous/cross-user denial.
+Only after these checks should the full backfill and continuing collector be activated.
+Browserbase credentials and a ManyChat login dedicated to this integration remain
+setup prerequisites; they were not copied or configured during this assessment.
+
+## Primary references
+
+- [ManyChat Inbox and history](https://help.manychat.com/hc/en-us/articles/14281070478748-Manychat-Inbox)
+- [ManyChat External Requests](https://help.manychat.com/hc/en-us/articles/14281285374364-Dev-Tools-External-request)
+- [ManyChat custom rules and field-change triggers](https://help.manychat.com/hc/en-us/articles/14281170185628-How-to-set-custom-rules-with-Triggers-Conditions-and-Actions)
+- [ManyChat Default Reply and last text input](https://help.manychat.com/hc/en-us/articles/14281159586588-Default-Reply-in-Manychat)
+- [Browserbase persistent Contexts](https://docs.browserbase.com/platform/browser/core-features/contexts)
+- [Browserbase authentication and Live View](https://docs.browserbase.com/platform/identity/authentication)
+- [Supabase Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes)

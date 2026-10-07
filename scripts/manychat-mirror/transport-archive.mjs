@@ -23,6 +23,9 @@ export class TransportArchive {
       this.manifest = existsSync(join(output, 'manifest.json')) ? JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8')) :
         { version: 2, accountId: ACCOUNT_ID, transport: 'authenticated_internal_inbox_reads', inventory: { complete: false, cursor: null }, threads: {}, conversations: {}, runs: [] };
       if (this.manifest.accountId !== ACCOUNT_ID || this.manifest.version !== 2) throw new Error('Transport archive account/format mismatch.');
+      this.appliedFiles = new Set(this.manifest.appliedRawFiles || []);
+      this.messageFiles = new Map();
+      this.loadedEventIds = new Set();
       this.recover();
     } catch (error) { this.close(); throw error; }
   }
@@ -30,6 +33,7 @@ export class TransportArchive {
     // Each raw page is already fsynced before its checkpoint changes. Avoid
     // rewriting the account-wide index (thousands of contacts) on every page.
     if (!force && this.lastFlushAt && Date.now() - this.lastFlushAt < 5000) return;
+    this.manifest.appliedRawFiles = [...this.appliedFiles];
     atomicWrite(join(this.output, 'manifest.json'), JSON.stringify(this.manifest) + '\n'); this.lastFlushAt = Date.now();
   }
   save(kind, response, { contactId, channel, previousCursor = null, historicalCheckpoint, inventoryCheckpoint } = {}) {
@@ -37,13 +41,16 @@ export class TransportArchive {
     const snapshot = { accountId: ACCOUNT_ID, kind, contactId, channel, previousCursor, historicalCheckpoint, inventoryCheckpoint, observedAt: new Date().toISOString(), response };
     const file = `${kind}-${contactId || 'inventory'}-${randomUUID()}.json`;
     atomicWrite(join(this.output, 'raw-transport', file), JSON.stringify(snapshot) + '\n');
-    this.apply(snapshot); this.flush();
+    this.apply(snapshot); this.appliedFiles.add(file);
+    if (kind === 'messages') this.indexMessageFile(file);
+    this.flush();
   }
   markReconciled(contactId) {
     if (!/^\d+$/.test(contactId) || !this.manifest.threads[contactId]) throw new Error('Transport reconciliation identity missing.');
     const snapshot = { accountId: ACCOUNT_ID, kind: 'reconciled', contactId, observedAt: new Date().toISOString() };
-    atomicWrite(join(this.output, 'raw-transport', `reconciled-${contactId}-${randomUUID()}.json`), JSON.stringify(snapshot) + '\n');
-    this.apply(snapshot); this.flush();
+    const file = `reconciled-${contactId}-${randomUUID()}.json`;
+    atomicWrite(join(this.output, 'raw-transport', file), JSON.stringify(snapshot) + '\n');
+    this.apply(snapshot); this.appliedFiles.add(file); this.flush();
   }
   apply(snapshot) {
     if (snapshot.accountId !== ACCOUNT_ID) throw new Error('Foreign account in transport archive.');
@@ -85,16 +92,35 @@ export class TransportArchive {
   recover() {
     // If raw bytes survived a crash before checkpoint, apply them in observation
     // order. Restart identity is source event/message ID, never text/date hashes.
-    const snapshots = this.snapshots().sort((a, b) => a.observedAt.localeCompare(b.observedAt));
-    for (const snapshot of snapshots) this.apply(snapshot);
+    const files = readdirSync(join(this.output, 'raw-transport')).filter(f => f.endsWith('.json'));
+    for (const file of files) this.indexMessageFile(file);
+    const pending = files.filter(file => !this.appliedFiles.has(file)).map(file => ({ file, snapshot: JSON.parse(readFileSync(join(this.output, 'raw-transport', file), 'utf8')) }))
+      .sort((a, b) => a.snapshot.observedAt.localeCompare(b.snapshot.observedAt) || (a.snapshot.kind === 'reconciled' ? 1 : 0) - (b.snapshot.kind === 'reconciled' ? 1 : 0));
+    for (const { file, snapshot } of pending) { this.apply(snapshot); this.appliedFiles.add(file); }
     this.flush(true);
+  }
+  indexMessageFile(file) {
+    const id = /^messages-(\d+)-/.exec(file)?.[1];
+    if (id) { const files = this.messageFiles.get(id) || []; files.push(file); this.messageFiles.set(id, files); }
   }
   snapshots() {
     return readdirSync(join(this.output, 'raw-transport')).filter(f => f.endsWith('.json'))
       .map(f => JSON.parse(readFileSync(join(this.output, 'raw-transport', f), 'utf8')));
   }
   knownEvents(contactId, channel) {
-    return new Set(this.eventIds.get(JSON.stringify([contactId, channel])) || []);
+    const identity = JSON.stringify([contactId, channel]);
+    if (!this.loadedEventIds.has(identity)) {
+      const ids = this.eventIds.get(identity) || new Set();
+      for (const file of this.messageFiles.get(contactId) || []) {
+        const snapshot = JSON.parse(readFileSync(join(this.output, 'raw-transport', file), 'utf8'));
+        if (snapshot.accountId !== ACCOUNT_ID || snapshot.contactId !== contactId) throw new Error('Transport event cache scope mismatch.');
+        if (snapshot.channel !== channel) continue;
+        validatePage('messages', snapshot.response, contactId);
+        for (const event of snapshot.response.messages) ids.add(String(event.message_id));
+      }
+      this.eventIds.set(identity, ids); this.loadedEventIds.add(identity);
+    }
+    return new Set(this.eventIds.get(identity) || []);
   }
   export() {
     const messages = new Map(), events = new Map();

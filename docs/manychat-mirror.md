@@ -46,8 +46,9 @@ Implementation: `scripts/manychat-mirror/`. The transport collector follows
 server cursors rather than scrolling thousands of chat pages. Every response is
 validated for source account/contact identity before saving. Raw pages are
 immutable and fsynced before checkpoint advancement. The manifest is periodically
-saved; restart replays durable raw pages to recover any checkpoint lag. Source
-message/event IDs retain repeated identical texts and event parts. System events
+saved; restart replays only durable pages absent from its committed file index to
+recover checkpoint lag. Existing event IDs are loaded per selected contact/channel.
+Source message/event IDs retain repeated identical texts and event parts. System events
 remain separate from messages. Native source epoch timestamps, sender metadata,
 full message models, buttons/templates/quotes and attachment references are kept.
 

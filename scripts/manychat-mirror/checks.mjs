@@ -112,6 +112,20 @@ test('discovered watcher activity stays pending across restarts until its histor
   assert.equal(threadChanged(undefined, { ...thread, last_lc_event: {} }), true);
 }));
 
+test('indexed recovery replays a page saved before a crash and still recognizes older checkpointed event IDs', () => temporary(dir => {
+  const first = new TransportArchive(dir);
+  first.save('messages', transportPage([transportEvent('1')], 100), { contactId: '123', channel: 'whatsapp' });
+  first.flush(true); first.close();
+  writeFileSync(join(dir, 'raw-transport', 'messages-123-crash.json'), JSON.stringify({ accountId: ACCOUNT_ID, kind: 'messages',
+    contactId: '123', channel: 'whatsapp', previousCursor: 100, observedAt: new Date(Date.now() + 1000).toISOString(), response: transportPage([transportEvent('2')], 50) }));
+  const resumed = new TransportArchive(dir);
+  try {
+    assert.equal(resumed.manifest.conversations['123'].channels.whatsapp.cursor, 50);
+    assert.deepEqual(resumed.knownEvents('123', 'whatsapp'), new Set(['1', '2']));
+    assert.equal(resumed.export().uniqueMessages, 2);
+  } finally { resumed.close(); }
+}));
+
 test('publisher and collector exclude each other and release the lease after a failed or dry publication', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'manychat-check-'));
   try {

@@ -8,6 +8,33 @@ const call=(data:Record<string,unknown>={})=>{
   return readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',maqsam_handling_seconds:connected?90:['ringing','unknown','new_provider_state'].includes(String(state))?undefined:null,maqsam_ringing_seconds:connected||state==='abandoned'?4:0,...data}}as AppRecord);
 };
 describe('Calls dashboard evidence and calculations',()=>{
+  it('matches the after-ringing reason to raw in-hours missed ringing evidence and puts all outside stages in one row',()=>{
+    const rows=[
+      call({maqsam_state:'out_of_hours',maqsam_handling_seconds:0,maqsam_ringing_seconds:5,call_time:'2026-10-07T05:00:00Z'}),
+      call({maqsam_state:'dropped',maqsam_handling_seconds:0,maqsam_ringing_seconds:3,call_time:'2026-10-07T12:59:59Z'}),
+      call({maqsam_state:'abandoned',maqsam_ringing_seconds:0}),
+      call({maqsam_state:'abandoned',maqsam_ringing_seconds:null}),
+      call({maqsam_state:'abandoned',call_time:'invalid'}),
+      call({maqsam_state:'abandoned',call_time:'2026-10-07T13:00:00Z'}),
+      call({maqsam_state:'dropped',call_time:'2026-10-07T04:59:59Z'}),
+      call({maqsam_state:'failed',call_time:'2026-10-07T14:00:00Z'}),
+      call({maqsam_state:'dropped'}),
+      call({direction:'outbound',maqsam_handling_seconds:0,maqsam_ringing_seconds:5}),
+      call({direction:'campaign',maqsam_handling_seconds:0,maqsam_ringing_seconds:5}),
+      call(),
+    ];
+    const breakdown=unansweredBreakdown(rows);
+    const ringing=breakdown.reasons.find(r=>r.reason==='after_ringing')!;
+    expect(ringing.count.calls).toEqual([rows[0],rows[1]]);
+    expect(ringing.count.calls).toEqual(agentUnansweredRate(rows).matched);
+    expect(ringing.share).toMatchObject({value:2/9*100,denominator:rows.slice(0,9),matched:rows.slice(0,2)});
+    expect(ringing.allShare.value).toBe(20);
+    expect(breakdown.reasons.find(r=>r.reason==='out_of_hours')?.count.calls).toEqual(rows.slice(5,8));
+    expect(breakdown.reasons.find(r=>r.reason==='other')?.count.calls).toEqual(rows.slice(2,5));
+    expect(breakdown.reasons.find(r=>r.reason==='dropped')?.count.calls).toEqual([rows[8]]);
+    expect(new Set(breakdown.reasons.flatMap(r=>r.count.calls)).size).toBe(9);
+    expect(breakdown.reasons.reduce((sum,r)=>sum+r.count.calls.length,0)).toBe(9);
+  });
   it('counts known unanswered after positive ringing within actual work hours, independent of provider labels',()=>{
     const rows=[
       call(),
@@ -74,7 +101,7 @@ describe('Calls dashboard evidence and calculations',()=>{
     const breakdown=unansweredBreakdown(rows);
     expect(breakdown.total).toMatchObject({value:5,calls:rows.slice(0,5)});
     expect(breakdown.total).toEqual(evaluate('unansweredInbound',rows));
-    expect(breakdown.reasons.map(r=>[r.reason,r.count.value,r.share.value])).toEqual([['abandoned',1,20],['dropped',1,20],['out_of_hours',1,20],['other',2,40]]);
+    expect(breakdown.reasons.map(r=>[r.reason,r.count.value,r.share.value])).toEqual([['after_ringing',1,20],['dropped',1,20],['out_of_hours',1,20],['other',2,40]]);
     expect(new Set(breakdown.reasons.flatMap(r=>r.count.calls))).toEqual(new Set(rows.slice(0,5)));
     expect(breakdown.reasons.reduce((sum,r)=>sum+r.count.calls.length,0)).toBe(5);
     for(const reason of breakdown.reasons) {
@@ -86,7 +113,7 @@ describe('Calls dashboard evidence and calculations',()=>{
   it('keeps empty unanswered counts zero and shares unavailable without inventing a denominator',()=>{
     const breakdown=unansweredBreakdown([call(),call({maqsam_state:'ringing'})]);
     expect(breakdown.total.value).toBe(0);
-    expect(breakdown.reasons.map(r=>[r.reason,r.count.value,r.share.value])).toEqual([['abandoned',0,null],['dropped',0,null],['out_of_hours',0,null]]);
+    expect(breakdown.reasons.map(r=>[r.reason,r.count.value,r.share.value])).toEqual([['after_ringing',0,null],['dropped',0,null],['out_of_hours',0,null]]);
   });
   it('removes hidden timing, phone, intelligence and payload fields before analytics or evidence display',()=>{
     const source=call({maqsam_waiting_seconds:99,ai_summary:'private summary',maqsam_payload:{caller:'private phone'},client_link:'private lead'}).record;
@@ -170,7 +197,8 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(evaluate('inHoursAbandoned',rows)).toMatchObject({value:261});
     const breakdown=unansweredBreakdown(rows);
     expect(breakdown.total.value).toBe(839);
-    expect(breakdown.reasons.map(r=>r.count.value)).toEqual([261,115,395,68]);
+    expect(breakdown.reasons.map(r=>r.count.value)).toEqual([239,115,395,90]);
+    expect(breakdown.reasons.find(r=>r.reason==='after_ringing')?.count.calls).toEqual(agentUnansweredRate(rows).matched);
     expect(breakdown.reasons.reduce((sum,r)=>sum+r.share.value!,0)).toBeCloseTo(100);
   });
   it('uses 8 AM inclusive and 4 PM exclusive for unanswered reasons regardless of labels, without overlap',()=>{
@@ -186,7 +214,7 @@ describe('Calls dashboard evidence and calculations',()=>{
     const breakdown=unansweredBreakdown(rows);
     expect(breakdown.total.value).toBe(6);
     expect(breakdown.reasons.find(r=>r.reason==='out_of_hours')?.count.calls).toEqual([rows[0],rows[3],rows[4]]);
-    expect(breakdown.reasons.find(r=>r.reason==='abandoned')?.count.calls).toEqual([]);
+    expect(breakdown.reasons.find(r=>r.reason==='after_ringing')?.count.calls).toEqual([]);
     expect(breakdown.reasons.find(r=>r.reason==='dropped')?.count.calls).toEqual([rows[2]]);
     expect(breakdown.reasons.find(r=>r.reason==='other')?.count.calls).toEqual([rows[1],rows[5]]);
     expect(breakdown.reasons.flatMap(r=>r.count.calls)).toHaveLength(6);
@@ -200,7 +228,8 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(evaluate('agentAnswerRate',rows)).toMatchObject({value:2/3*100,calls:[rows[0],rows[1],rows[3]]});
     const breakdown=unansweredBreakdown(rows);
     expect(breakdown.total).toMatchObject({value:2,calls:[rows[1],rows[2]]});
-    expect(breakdown.reasons.find(r=>r.reason==='other')?.count.calls).toEqual([rows[1],rows[2]]);
+    expect(breakdown.reasons.find(r=>r.reason==='after_ringing')?.count.calls).toEqual([rows[1]]);
+    expect(breakdown.reasons.find(r=>r.reason==='other')?.count.calls).toEqual([rows[2]]);
     const relabelled=rows.map(c=>readCall({...c.record,data:{...c.record.data,maqsam_state:'completely_different'}}));
     for(const metric of ['answeredInbound','answerRate','agentAnswerRate','answerRateAll','unansweredInbound']as const) expect(evaluate(metric,relabelled).value).toBe(evaluate(metric,rows).value);
   });
@@ -208,7 +237,7 @@ describe('Calls dashboard evidence and calculations',()=>{
     const hidden=readCall(visibleCallRecord(call().record,new Set(['direction','call_time','maqsam_state'])));
     for(const maqsam_handling_seconds of [undefined,'invalid',-1]) expect(evaluate('unansweredInbound',[call({maqsam_handling_seconds})]).value).toBe(0);
     expect(evaluate('unansweredInbound',[hidden]).value).toBe(0);
-    const zero=call({maqsam_handling_seconds:0});
+    const zero=call({maqsam_handling_seconds:0,maqsam_ringing_seconds:0});
     expect(unansweredBreakdown([zero]).reasons.find(r=>r.reason==='other')?.allShare.value).toBe(100);
     expect(unansweredBreakdown([]).reasons.every(r=>r.allShare.value===null)).toBe(true);
   });

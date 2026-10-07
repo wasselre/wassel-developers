@@ -4,10 +4,10 @@ import type { Drilldown } from './CallDrilldown';
 import OutcomeCardHeader from './OutcomeCardHeader';
 
 const LABELS = {
-  abandoned: ['متروكة في الانتظار / بعد التوجيه', 'Left waiting / after routing', 'انقطاع المتصل بعد التوجيه أو انتهاء مهلة الرد. المكالمات خارج ساعات العمل تُعد في صف خارج الدوام فقط.', 'Caller hangup after routing or answer timeout. Calls outside working hours appear only in the outside-hours row.'],
+  after_ringing: ['بعد الرنين أثناء ساعات العمل', 'After ringing during working hours', 'الواردة غير المجابة ذات وقت رنين مسجل أكبر من صفر، التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض. لا يميّز التوقيت بين انقطاع المتصل وانتهاء مهلة الرد.', 'Unanswered inbound calls with positive recorded ringing, starting from 8 AM to before 4 PM Riyadh. Timing does not distinguish caller hangup from answer timeout.'],
   dropped: ['انقطاع داخل القائمة الآلية', 'Disconnected in automated menu', 'انقطع الاتصال داخل القائمة الآلية قبل التوجيه لموظف. المكالمات خارج ساعات العمل تُعد في صف خارج الدوام فقط.', 'Disconnected inside the automated menu before agent routing. Calls outside working hours appear only in the outside-hours row.'],
-  out_of_hours: ['خارج ساعات العمل', 'Outside working hours', 'غير المجابة التي بدأت قبل ٨ صباحًا أو من ٤ عصرًا بتوقيت الرياض، حسب الوقت الفعلي؛ لا يعتمد على تصنيف مقسم.', 'Unanswered calls starting before 8 AM or at/after 4 PM Riyadh time, using actual timestamps independently of Maqsam labels.'],
-  other: ['سبب غير محدد / بلا معالجة', 'Unspecified reason / no handling', 'لا يوجد سبب انتظار أو قائمة آلية مثبت. يشمل المكالمات أثناء ٨ صباحًا–٤ عصرًا حتى لو صنّفها مقسم خارج الدوام. وقت غير متاح لا يُعتبر خارج الدوام.', 'No supported waiting/menu reason. Includes calls during 8 AM–4 PM even if Maqsam labels them outside hours. Missing timestamps do not establish outside hours.'],
+  out_of_hours: ['خارج ساعات العمل', 'Outside working hours', 'كل الواردة غير المجابة التي بدأت قبل ٨ صباحًا أو من ٤ عصرًا بتوقيت الرياض، بما فيها المكالمات التي رنّت والمنقطعة داخل القائمة الآلية. حسب الوقت الفعلي دون تصنيف مقسم، ولا تتكرر في الصفوف الأخرى.', 'All unanswered inbound calls starting before 8 AM or at/after 4 PM Riyadh, including calls that rang and automated-menu disconnections. Uses actual timestamps independently of Maqsam labels; counted only in this row.'],
+  other: ['سبب غير محدد / بلا معالجة', 'Unspecified reason / no handling', 'غير المجابة التي لا يثبت توقيتها رنينًا أثناء ساعات العمل أو اتصالًا خارج ساعات العمل، ولا تحمل سبب انقطاع داخل القائمة الآلية. يشمل الانتظار دون رنين مثبت والوقت غير المتاح.', 'Unanswered calls without confirmed ringing during working hours, confirmed outside-hours timing, or a recorded automated-menu disconnection. Includes waiting without confirmed ringing and unavailable start times.'],
 } as const;
 
 export default function UnansweredCard({ calls, previous, previousContext, context, isAr, available, detailsAvailable, ringingAvailable, onDrill }: {
@@ -22,7 +22,7 @@ export default function UnansweredCard({ calls, previous, previousContext, conte
   const totalDrill = (rows: Call[], label: string) => onDrill({ title, context: label, result: unansweredBreakdown(rows).total, explanation });
   const ringingMetric = {
     ...metricDef('agentAnswerRate'),
-    ar: 'غير المجابة بعد رنين الموظف', en: 'Unanswered after agent ringing',
+    ar: 'معدل عدم الإجابة بعد الرنين أثناء ساعات العمل', en: 'Unanswered rate after ringing during working hours',
     arHelp: 'الواردة ذات رنين أكبر من صفر ومعالجة مسجلة صفرًا أو خالية ÷ الواردة التي رنّت أو تمت معالجتها، أثناء ٨ صباحًا–٤ عصرًا بتوقيت الرياض. حسب التوقيت الخام دون تصنيف مقسم. لا يميّز انقطاع المتصل عن انتهاء مهلة الرد.',
     enHelp: 'Inbound calls with positive ringing and zero/null recorded handling ÷ inbound calls with positive ringing or handling, during 8 AM–4 PM Riyadh. Uses raw timing independently of provider labels; caller hangup and answer timeout cannot be distinguished.',
   };

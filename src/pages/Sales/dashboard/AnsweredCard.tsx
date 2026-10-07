@@ -21,7 +21,7 @@ export default function AnsweredCard({ calls, previous, previousContext, context
   const allShareHelp = isAr ? INBOUND_SHARE_HELP.ar : INBOUND_SHARE_HELP.en;
   const rates = [
     { key: 'answerRate', metric: metricDef('answerRate'), result: evaluate('answerRate', calls), enabled: true },
-    { key: 'agentAnswerRate', metric: { ...metricDef('agentAnswerRate'), ar: 'المجابة بعد رنين الموظف', en: 'Answered after agent ringing' }, result: evaluate('agentAnswerRate', calls), enabled: ringingAvailable },
+    { key: 'agentAnswerRate', metric: metricDef('agentAnswerRate'), result: evaluate('agentAnswerRate', calls), enabled: ringingAvailable },
   ];
   return <article data-testid="answered-card" className="card p-5 space-y-4 min-w-0">
     <OutcomeCardHeader title={title} id="answeredInbound" total={total} totalShare={totalShare} context={context} explanation={explanation} isAr={isAr} available={available} onDrill={onDrill}/>

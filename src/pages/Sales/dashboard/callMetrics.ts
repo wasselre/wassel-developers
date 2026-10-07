@@ -118,8 +118,8 @@ export const METRICS: MetricDef[] = [
   def('uniqueCallers','المتصلون الفريدون','Unique callers','volume','count','أرقام هاتف مختلفة في المكالمات الواردة؛ لا تعتمد على ربط العملاء.','Distinct incoming phone numbers; no lead association is required.'),
   def('answeredInbound','الواردة المجابة','Answered inbound','volume','count','الواردة ذات وقت معالجة مسجل أكبر من صفر، دون الاعتماد على تصنيف الحالة.','Inbound calls with recorded handling time greater than zero, independent of outcome labels.'),
   def('unansweredInbound','الواردة غير المجابة','Unanswered inbound','volume','count','الواردة ذات وقت معالجة مسجل يساوي صفرًا أو خالٍ في المصدر. حقول التوقيت غير المتاحة لا تُعتبر عدم إجابة.','Inbound calls with handling time recorded as zero or null in the source. Unavailable timing fields do not establish an unanswered call.'),
-  def('answerRate','معدل الرد أثناء الدوام','Staffed-hours answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض. لا تُستبعد أي حالة حسب تصنيف مقسم.','Inbound calls with handling time > 0 ÷ all inbound calls starting 8 AM–4 PM Riyadh time. No exclusions based on Maqsam outcome labels.'),
-  def('agentAnswerRate','معدل الرد بعد الرنين للموظف','Agent ringing-stage answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ الواردة ذات رنين أكبر من صفر أو معالجة أكبر من صفر، أثناء الدوام. يعتمد على التوقيت المسجل فقط.','Inbound calls with handling time > 0 ÷ inbound calls with positive ringing or handling time during staffed hours. Uses recorded timing only.'),
+  def('answerRate','إجمالي معدل الرد أثناء ساعات العمل','Total response rate during working hours','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض. لا تُستبعد أي حالة حسب تصنيف مقسم.','Inbound calls with handling time > 0 ÷ all inbound calls starting 8 AM–4 PM Riyadh time. No exclusions based on Maqsam outcome labels.'),
+  def('agentAnswerRate','إجمالي معدل الإجابة بعد الرنين أثناء ساعات العمل','Total answer rate after ringing during working hours','service','percent','الواردة ذات معالجة أكبر من صفر ÷ الواردة ذات رنين أكبر من صفر أو معالجة أكبر من صفر، أثناء الدوام. يعتمد على التوقيت المسجل فقط.','Inbound calls with handling time > 0 ÷ inbound calls with positive ringing or handling time during staffed hours. Uses recorded timing only.'),
   def('providerAnswerRate','معدل الرد حسب تصنيف مقسم','Provider-labelled answer rate','service','percent','الحساب السابق: الواردة المجابة ÷ الواردة المنتهية باستثناء ما صنّفه مقسم خارج الدوام، دون تطبيق نافذة ٨ صباحًا–٤ عصرًا.','Previous calculation: answered ÷ finished inbound, excluding provider-labelled outside-hours calls, without the 8 AM–4 PM window.'),
   def('answerRateAll','معدل الرد لكل الواردة','All-hours answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة، بما فيها خارج الدوام، دون تصنيف الحالة.','Inbound calls with handling time > 0 ÷ all inbound calls, including outside hours, independent of outcome labels.'),
   def('outboundRate','معدل اتصال الصادرة','Outbound connection rate','service','percent','الصادرة المتصلة ÷ محاولات الصادرة المنتهية.','Connected outbound ÷ finished outbound attempts.'),
@@ -164,13 +164,13 @@ export function answeredBreakdown(calls: Call[]) {
     }),
   };
 }
-/** Actual outside-hours timing takes precedence over stored wait/menu reasons,
+/** Actual outside-hours timing takes precedence over ringing/menu evidence,
  * so every unanswered call appears once. Each share retains its own exact
  * denominator: unanswered inbound or every filtered inbound call. */
 export function unansweredBreakdown(calls: Call[]) {
   const incoming = calls.filter(inbound), rows = incoming.filter(unanswered);
-  const reasonFor = (c: Call) => outsideService(c) ? 'out_of_hours' : c.state === 'abandoned' ? 'abandoned' : c.state === 'dropped' ? 'dropped' : 'other';
-  const reasons = ['abandoned', 'dropped', 'out_of_hours', ...(rows.some(c => reasonFor(c) === 'other') ? ['other'] as const : [])] as const;
+  const reasonFor = (c: Call) => outsideService(c) ? 'out_of_hours' : duringServiceHours(c) && c.ringing !== null && c.ringing > 0 ? 'after_ringing' : c.state === 'dropped' ? 'dropped' : 'other';
+  const reasons = ['after_ringing', 'dropped', 'out_of_hours', ...(rows.some(c => reasonFor(c) === 'other') ? ['other'] as const : [])] as const;
   return {
     total: count(rows), totalShare: rate(incoming, rows),
     reasons: reasons.map(reason => {

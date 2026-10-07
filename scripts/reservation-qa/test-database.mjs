@@ -10,12 +10,12 @@ await db.exec(`CREATE ROLE service_role; CREATE TABLE profiles(id uuid PRIMARY K
  CREATE TABLE workflows(trigger_model_id uuid,is_active boolean);CREATE TABLE workflow_capture_models(model_id uuid,enabled boolean);
  CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT regexp_replace(p,'[^0-9]','','g') $$;
  INSERT INTO models SELECT gen_random_uuid(),n,'{"sections":[]}'::jsonb,false FROM unnest(ARRAY['appointments','visits','financing','ownership_transfer','phone_calls','chats']) n;`);
-for(const suffix of ['_alkhoyool_sales_operating_model.sql','_alkhoyool_sales_process_stages.sql','_alkhoyool_reservation_documents.sql']) {
+for(const suffix of ['_alkhoyool_sales_operating_model.sql','_alkhoyool_sales_process_stages.sql','_alkhoyool_reservation_documents.sql','_alkhoyool_reservation_entry_controls.sql']) {
   await db.exec(readFileSync(`supabase/migrations/${readdirSync('supabase/migrations').find(n=>n.endsWith(suffix))}`,'utf8'));
 }
 await db.query('UPDATE records SET data=data||$1 WHERE id=$2',[{client_name:'Synthetic buyer',client_phone:'0501234567',national_id:'0012345678',email:'buyer@example.invalid'},ids.client]);
-await db.query('UPDATE records SET data=data||$1 WHERE id=$2',[{unit_model:'B'},ids.unit]);
-const payload={client_id:ids.client,sales_rep:ids.user,agreed_price:1000000,reservation_amount:20000,reservation_date:new Date().toISOString().slice(0,10),reservation_days:2,document_fields:{plan_number:'003882',parcel_number:'026',bank_name:'Synthetic bank',bank_account_name:'Synthetic account',bank_iban:'Synthetic bank field'}};
+await db.query('UPDATE records SET data=data||$1 WHERE id=$2',[{unit_model:'B',plan_number:'003882',parcel_number:'026'},ids.unit]);
+const payload={client_id:ids.client,sales_rep:ids.user,agreed_price:1000000,reservation_amount:20000,reservation_date:new Date().toISOString().slice(0,10),reservation_days:2,document_fields:{client_id_number:'0012345678',plan_number:'003882',parcel_number:'026',bank_name:'Synthetic bank',bank_account_name:'Synthetic account',bank_iban:'Synthetic bank field'}};
 const template={type:'doc',attrs:{reservationForm:'alkhoyool-photo-v1'},content:[{type:'paragraph',content:[{type:'text',text:'Synthetic {{client_name}} {{unit_number}}'}]}]};
 const generate=async(request,p=payload,t=template,unit=ids.unit)=>(await db.query('SELECT public.alkhoyool_generate_reservation($1,$2,$3,$4) result',[request,unit,p,t])).rows[0].result;
 const data=async(id)=>(await db.query('SELECT data FROM records WHERE id=$1',[id])).rows[0].data;
@@ -33,6 +33,17 @@ check('project rollups count requested reservations as open',(await data(ids.pro
 check('existing available-only project rollups retain unconfirmed requests',(await data(ids.project)).units_available_count===2);
 const frozen=(await db.query('SELECT * FROM alkhoyool_inventory_documents WHERE id=$1',[result.document_id])).rows[0];
 check('snapshot captures client identity, unit, legal identifiers, date and price',frozen.snapshot.client_id_number==='0012345678' && frozen.snapshot.client_email==='buyer@example.invalid' && frozen.snapshot.unit_number==='101' && frozen.snapshot.unit_model==='B' && frozen.snapshot.plan_number==='003882' && frozen.snapshot.parcel_number==='026' && frozen.snapshot.reservation_days===2 && frozen.snapshot.agreed_price===1000000 && frozen.snapshot.reservation_number.length>12);
+const contacts=await generate(crypto.randomUUID(),{...payload,reservation_date:'1999-01-01',document_fields:{...payload.document_fields,client_id_number:'0098765432',client_email:'edited@example.invalid',client_phone:'0509999999',plan_number:'WRONG',parcel_number:'WRONG'}});
+const contactSnapshot=(await db.query('SELECT snapshot FROM alkhoyool_inventory_documents WHERE id=$1',[contacts.document_id])).rows[0].snapshot;
+check('contact edits and explicitly entered identity are frozen for this reservation only',contactSnapshot.client_phone==='0509999999' && contactSnapshot.client_email==='edited@example.invalid' && contactSnapshot.client_id_number==='0098765432' && (await data(ids.client)).client_phone==='0501234567' && (await data(ids.client)).email==='buyer@example.invalid');
+check('date and legal identifiers are authoritative despite tampered input',contactSnapshot.reservation_date===new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()) && contactSnapshot.plan_number==='003882' && contactSnapshot.parcel_number==='026');
+await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit,contacts.transaction_id,{}]);
+await deny('source identity does not bypass required explicit identity entry',()=>generate(crypto.randomUUID(),{...payload,document_fields:{...payload.document_fields,client_id_number:'  '}}));
+await deny('tampered price cannot create a reservation',()=>generate(crypto.randomUUID(),{...payload,agreed_price:999999}));
+await db.query('UPDATE records SET data=(data - $1)||$2 WHERE id=$3',['client_phone',{phone_number:'0501234567'},ids.client]);
+const alias=await generate(crypto.randomUUID());
+check('live phone_number profile alias auto-fills the document',(await db.query('SELECT snapshot FROM alkhoyool_inventory_documents WHERE id=$1',[alias.document_id])).rows[0].snapshot.client_phone==='0501234567');
+await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit,alias.transaction_id,{}]);
 check('repeated request returns the same document and transaction',JSON.stringify(await generate(request))===JSON.stringify(result));
 await deny('same request cannot be reused with a different price',()=>generate(request,{...payload,agreed_price:999999}));
 const gaps=await generate(crypto.randomUUID(),payload,{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'[[غير واضح]]'}]}]});
@@ -86,6 +97,17 @@ const confirmedExpiry=await generate(crypto.randomUUID(),expiryPayload,template,
 await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['confirm_reservation',ids.unit2,confirmedExpiry.transaction_id,{}]);
 await elapse(confirmedExpiry.transaction_id);
 check('confirmed expiry restores availability and retains confirmed stage',(await data(confirmedExpiry.transaction_id)).reservation_status==='expired' && (await data(ids.unit2)).unit_status==='available' && (await data(ids.unit2)).unit_stage==='حجز' && (await data(ids.client)).client_status==='انتهت مدة الحجز');
+const legalSnapshot=async()=>{
+ const res=await generate(crypto.randomUUID(),expiryPayload,template,ids.unit2);
+ const snapshot=(await db.query('SELECT snapshot FROM alkhoyool_inventory_documents WHERE id=$1',[res.document_id])).rows[0].snapshot;
+ await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit2,res.transaction_id,{}]);return snapshot;
+};
+await db.query('UPDATE records SET data=data||$1 WHERE id=$2',[{project_parcels:[{plan_number:'0007',parcel_number:'0009'}]},ids.project]);
+check('sole project parcel supplies read-only legal identifiers',(await legalSnapshot()).plan_number==='0007');
+await db.query('UPDATE records SET data=data||$1 WHERE id=$2',[{project_parcels:[{plan_number:'0007',parcel_number:'0009'},{parcel_reference:'B',plan_number:'0012',parcel_number:'0014'}]},ids.project]);
+check('multiple unlinked parcels remain blank despite document overrides',(await legalSnapshot()).plan_number===null);
+await db.query('UPDATE records SET data=data||$1 WHERE id=$2',[{parcel_reference:'B'},ids.unit2]);
+check('linked project parcel resolves exact legal identifiers with leading zeros',(await legalSnapshot()).parcel_number==='0014');
 await deny('frozen document content cannot be overwritten',()=>db.query("UPDATE alkhoyool_inventory_documents SET snapshot='{}' WHERE id=$1",[result.document_id]));
 await deny('frozen document cannot be deleted',()=>db.query('DELETE FROM alkhoyool_inventory_documents WHERE id=$1',[result.document_id]));
 await db.query('SELECT set_config($1,$2,false)',['request.jwt.sub','']);

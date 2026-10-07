@@ -297,7 +297,7 @@ export default function CommercialPanel({
       aria-label={txt("الإجراءات التجارية", "Commercial actions")}
     >
       <h3 className="font-bold text-copper">
-        {txt("العروض والحجوزات", "Offers & Reservations")}
+        {txt("الحجوزات", "Reservations")}
       </h3>
       {!!unit.data.unit_stage && <p className="text-xs text-charcoal/75">
         {txt("مرحلة الوحدة: ", "Unit stage: ")}
@@ -317,15 +317,6 @@ export default function CommercialPanel({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {open && can(om, "create") && (
-          <button
-            disabled={!inventory.ready || busy}
-            onClick={() => begin("offer")}
-            className="rounded-lg bg-copper text-white px-3 py-2 font-bold hover:bg-chocolate disabled:opacity-40 text-xs"
-          >
-            {txt("إنشاء عرض سعر", "Create Price Offer")}
-          </button>
-        )}
         {open && can(rm, "create") && (
           <button
             disabled={!inventory.ready || busy}

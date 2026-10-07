@@ -1,9 +1,18 @@
 import { describe,it,expect } from 'vitest';
 import type { AppRecord } from '@/types';
-import { clientDocumentFields,unitDocumentFields,reservationExpiry } from './form';
+import { clientDocumentFields,unitDocumentFields,reservationExpiry,searchReservationClients } from './form';
 import { buildPhotoReservationTemplate,fillReservationTemplate,hasIncompleteTerms } from './template';
 const record=(data:Record<string,unknown>)=>({data}) as AppRecord;
 describe('reservation field resolution',()=>{
+  it('requires search, caps results after filtering and searches beyond the first 50',()=>{
+    const clients=Array.from({length:65},(_,i)=>({id:String(i),data:{client_name:`Buyer ${i}`,phone_number:`050${String(i).padStart(7,'0')}`}}) as AppRecord);
+    expect(searchReservationClients(clients,' ').items).toHaveLength(0);
+    expect(searchReservationClients(clients,'Buyer')).toMatchObject({total:65});
+    expect(searchReservationClients(clients,'Buyer').items).toHaveLength(50);
+    expect(searchReservationClients(clients,'Buyer 64').items.map(c=>c.id)).toEqual(['64']);
+    expect(searchReservationClients(clients,'٠٥٠٠٠٠٠٠٦٤').items.map(c=>c.id)).toEqual(['64']);
+    expect(searchReservationClients(clients,'(050) 000-0064').items.map(c=>c.id)).toEqual(['64']);
+  });
   it('uses source client facts and leaves missing identities empty',()=>{
     expect(clientDocumentFields(record({client_name:'Buyer',client_phone:'0501234567',email:'buyer@example.invalid'}))).toEqual({client_name:'Buyer',client_phone:'0501234567',client_email:'buyer@example.invalid',client_id_number:''});
   });
@@ -14,6 +23,7 @@ describe('reservation field resolution',()=>{
     const project=record({project_name:'Project',project_parcels:[{parcel_reference:'A',plan_number:'123',parcel_number:'1'},{parcel_reference:'B',plan_number:'456',parcel_number:'2'}]});
     expect(unitDocumentFields(record({unit_number:'11'}),project).plan_number).toBe('');
     expect(unitDocumentFields(record({parcel_reference:'B',unit_number:'11'}),project).plan_number).toBe('456');
+    expect(unitDocumentFields(record({}),record({project_parcels:[{plan_number:'123'},{plan_number:'456'}]})).plan_number).toBe('');
   });
   it('retains string identifiers and leading zeros',()=>{
     expect(unitDocumentFields(record({unit_number:'0011'}),record({project_parcels:[{plan_number:'003882',parcel_number:'026'}]}))).toMatchObject({unit_number:'0011',plan_number:'003882',parcel_number:'026'});

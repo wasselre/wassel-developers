@@ -1,6 +1,3 @@
-import { boundedSelection } from '@/lib/records/largeCollections';
-import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
-import CollectionPager from '@/components/ui/CollectionPager';
 import { createContext,useContext,useEffect,useMemo,useRef,useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { useNavigate } from 'react-router-dom';
@@ -17,7 +14,7 @@ import { listTemplatesForModel,type DocumentTemplateBinding } from '@/lib/docume
 import { supabase } from '@/lib/supabase';
 import { buildPhotoReservationTemplate,PHOTO_TERMS,RESERVATION_BANK } from '@/lib/reservations/template';
 import { reservationDocumentHtml,buildPhotoReservationPdf } from '@/lib/reservations/pdf';
-import { clientDocumentFields,unitDocumentFields,projectForUnit,riyadhToday,reservationExpiry } from '@/lib/reservations/form';
+import { clientDocumentFields,unitDocumentFields,projectForUnit,riyadhToday,reservationExpiry,searchReservationClients } from '@/lib/reservations/form';
 import { generateReservation,saveReservationPdf,ReservationRequestRejected,type ReservationRequest } from '@/lib/reservations/client';
 import './reservationTool.css';
 
@@ -47,11 +44,13 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const canCreate=usePermission(rm?.id??'','create');
   const [clientId,setClientId]=useState(initialClientId??'');
   const [unitId,setUnitId]=useState(initialUnitId??'');
+  const [chosenProjectId,setChosenProjectId]=useState<string|null>(null);
   const [clientQuery,setClientQuery]=useState(''); const [unitQuery,setUnitQuery]=useState('');
   const client=clients.find(c=>c.id===clientId),unit=units.find(u=>u.id===unitId);
   const project=projectForUnit(unit,projects);
+  const projectId=chosenProjectId??project?.id??'';
   const [date,setDate]=useState(riyadhToday); const [days,setDays]=useState('2');
-  const [price,setPrice]=useState(''); const [amount,setAmount]=useState('20000');
+  const price=String(unit?.data.total_price??''); const [amount,setAmount]=useState('20000');
   const [fields,setFields]=useState<Record<string,string>>({...RESERVATION_BANK});
   const [clause4,setClause4]=useState(PHOTO_TERMS[3]); const [clause5,setClause5]=useState(PHOTO_TERMS[4]);
   const [templates,setTemplates]=useState<DocumentTemplateBinding[]>([]); const [templateId,setTemplateId]=useState('');
@@ -62,8 +61,15 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const previewFrame=useRef<HTMLIFrameElement>(null);
   useEffect(()=>{const frame=previewFrame.current;if(!frame)return;const observer=new ResizeObserver(()=>fitPreview(frame));observer.observe(frame);return()=>observer.disconnect();},[]);
   useEffect(()=>{if(!actions) void refreshInventory();},[actions]);
-  useEffect(()=>{setFields(f=>({...f,...clientDocumentFields(client)}));},[clientId]);
-  useEffect(()=>{setPrice(String(unit?.data.total_price??''));setFields(f=>({...f,...unitDocumentFields(unit,project)}));},[unitId,project?.id]);
+  const hydratedClient=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!client){hydratedClient.current=null;return;}
+    if(hydratedClient.current===client.id)return;
+    hydratedClient.current=client.id;
+    const source=clientDocumentFields(client);
+    setFields(f=>({...f,client_phone:source.client_phone,client_email:source.client_email,client_id_number:''}));
+  },[client]);
+  useEffect(()=>{const update=()=>setDate(riyadhToday());const timer=window.setInterval(update,30000);window.addEventListener('focus',update);return()=>{clearInterval(timer);window.removeEventListener('focus',update);};},[]);
   useEffect(()=>{
     let alive=true;
     if(rm && !actions) void listTemplatesForModel(rm.id).then(rows=>{if(alive) {setTemplates(rows);setTemplateId(rows.find(r=>r.is_default && r.template_key==='alkhoyool_reservation_photo')?.id??'');}}).catch(e=>{if(alive)setError(String(e));});
@@ -84,25 +90,24 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   let expiry='';try{expiry=reservationExpiry(date,Number(days));}catch{/* validation below */}
   const clientFields=clientDocumentFields(client),unitFields=unitDocumentFields(unit,project);
   const unitTypeLabels=um?.schema.sections.flatMap(s=>s.fields).find(f=>f.name==='unit_type')?.options?.find(o=>o.value===unit?.data.unit_type);
-  const previewValues={...fields,...unit?.data,...clientFields,...unitFields,unit_type_labels:unitTypeLabels,
-    // Missing client/legal facts may be supplied for this document only.
-    ...Object.fromEntries(Object.entries(fields).filter(([k])=> !['client_name','unit_number','unit_area','unit_model','project_name'].includes(k))),
+  const previewValues={...unit?.data,...clientFields,...fields,...unitFields,unit_type_labels:unitTypeLabels,
     agreed_price:price,reservation_amount:amount,reservation_date:date,reservation_days:days,expires_at:expiry,
     sales_rep:store.users.find(u=>u.id===store.currentUserId)?.name_ar??'',reservation_number:t('يُخصص عند الإنشاء','Assigned when created')};
   const sourceHtml=reservationDocumentHtml((created?.template_json as JSONContent|null)??template,created?.snapshot??previewValues,!created);
   const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
   const setField=(key:string,value:string)=>setFields(f=>({...f,[key]:value}));
-  const input=(key:string,ar:string,en:string,required=false)=> <label>{t(ar,en)}<input value={fields[key]??''} readOnly={!!clientFields[key]} onChange={e=>setField(key,e.target.value)} required={required} maxLength={250} /></label>;
-  const canSubmit=canCreate && !!client && !!unit && isOpenForSale(unit) && !!expiry && Number(price)>0 && Number(amount)>=0 && !templateLoading && (!templateId || !!savedTemplate) && !busy && (!!actions || inventory.ready);
+  const input=(key:string,ar:string,en:string,required=false,type='text')=> <label>{t(ar,en)}<input type={type} value={fields[key]??''} onChange={e=>setField(key,e.target.value)} required={required} maxLength={250} /></label>;
+  const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && Number(amount)>=0 && !templateLoading && (!templateId || !!savedTemplate) && !busy && (!!actions || inventory.ready);
   const create=async()=>{
     if(requestInFlight.current)return;
+    if(!created && !pendingRequest.current && !canSubmit)return;
     requestInFlight.current=true;setBusy(true);setError(null);
     try{
       let doc=created;
       if(!doc){
-        const document_fields=Object.fromEntries(['client_id_number','client_email','client_phone','plan_number','parcel_number','bank_name','bank_account_name','bank_iban'].map(k=>[k,fields[k]??'']));
+        const document_fields=Object.fromEntries(['client_id_number','client_email','client_phone','bank_name','bank_account_name','bank_iban'].map(k=>[k,(fields[k]??'').trim()]));
         // Keep the same immutable request after an ambiguous RPC/network failure.
-        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:date,reservation_days:Number(days),document_fields,template_id:templateId||undefined},template};
+        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,template_id:templateId||undefined},template};
         doc=await (actions?.generate??generateReservation)(pendingRequest.current);setCreated(doc);
       }
       const saved=await (actions?.preserve??saveReservationPdf)(doc);setCreated(saved);
@@ -114,14 +119,13 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     try{const pdf=await buildPhotoReservationPdf(template,previewValues,true);const url=URL.createObjectURL(pdf);const a=document.createElement('a');a.href=url;a.download='alkhoyool-reservation-preview.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){setError(String(e));}finally{setBusy(false);}
   };
   const locked=!!created || !!pendingRequest.current;
-  const clientSearch = useMemo(() => new Map(clients.map(c => [c.id, Object.values(clientDocumentFields(c)).join(' ').toLowerCase()])), [clients]);
-  const clientMatches = useMemo(() => clients.filter(c => clientSearch.get(c.id)?.includes(clientQuery.trim().toLowerCase())), [clients, clientSearch, clientQuery]);
-  const clientPage = useCollectionPagination(clientMatches, clientQuery, 50);
-  const filteredClients = boundedSelection(clientPage.items, clients, clientId);
-  const unitSearch = useMemo(() => new Map(units.map(u => [u.id, [u.data.unit_number, u.data.unit_code, projectForUnit(u,projects)?.data.project_name].join(' ').toLowerCase()])), [units, projects]);
-  const unitMatches = useMemo(() => units.filter(u => isOpenForSale(u) && unitSearch.get(u.id)?.includes(unitQuery.trim().toLowerCase())), [units, unitSearch, unitQuery]);
-  const unitPage = useCollectionPagination(unitMatches, unitQuery, 50);
-  const filteredUnits = boundedSelection(unitPage.items, units, unitId);
+  const clientResults=useMemo(()=>searchReservationClients(clients,clientQuery),[clients,clientQuery]);
+  const availableProjects=useMemo(()=>{const ids=new Set(units.filter(isOpenForSale).map(u=>linkedId(u.data.project_id)));return projects.filter(p=>ids.has(p.id));},[units,projects]);
+  const unitMatches=useMemo(()=>units.filter(u=>isOpenForSale(u) && linkedId(u.data.project_id)===projectId && [u.data.unit_number,u.data.unit_code].join(' ').toLowerCase().includes(unitQuery.trim().toLowerCase())),[units,projectId,unitQuery]);
+  const filteredUnits=unitMatches.slice(0,50);
+  if(unit && !filteredUnits.some(u=>u.id===unit.id) && projectId===project?.id){if(filteredUnits.length===50)filteredUnits.pop();filteredUnits.push(unit);}
+  const money=Number(price)>0?new Intl.NumberFormat(isAr?'ar-SA':'en-SA',{style:'currency',currency:'SAR'}).format(Number(price)):'—';
+  const facts:Array<[string,string,string]>=[['المشروع','Project',unitFields.project_name],['رقم الوحدة','Unit number',unitFields.unit_number],['نوع الوحدة','Unit type',String(unit?.data.unit_type??'')],['نموذج الوحدة','Unit model',unitFields.unit_model],['مساحة الوحدة (م²)','Unit area (m²)',unitFields.unit_area],['رقم المخطط','Plan number',unitFields.plan_number],['رقم البلك / القطعة','Block / parcel number',unitFields.parcel_number],['قيمة الوحدة غير شاملة الضريبة','Unit price excluding tax',money]];
   return <Modal open onClose={()=>{if(!busy)onClose();}} title={t('إنشاء حجز وحدة سكنية','Create unit reservation')} maxWidth="max-w-6xl">
     <div className="reservation-tool" dir={isAr?'rtl':'ltr'}>
       <div className="reservation-tool-fields">
@@ -130,13 +134,17 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
         {!canCreate && <p role="alert">{t('لا تملك صلاحية إنشاء الحجز','You do not have permission to create a reservation.')}</p>}
         <form onSubmit={e=>{e.preventDefault();void create();}}>
           <fieldset disabled={busy||locked||!canCreate}>
-            <label>{t('العميل','Client')}<input type="search" aria-label={t('البحث عن العميل','Search clients')} placeholder={t('الاسم أو رقم الجوال','Name or phone')} value={clientQuery} onChange={e=>setClientQuery(e.target.value)}/><select required value={clientId} onChange={e=>setClientId(e.target.value)}><option value="">{t('اختر العميل','Choose client')}</option>{filteredClients.map(c=><option value={c.id} key={c.id}>{clientDocumentFields(c).client_name} · {clientDocumentFields(c).client_phone}</option>)}</select>{clientMatches.length > 50 && <CollectionPager pagination={clientPage} isAr={isAr} compact />}</label>
-            <label>{t('الوحدة','Unit')}<input type="search" aria-label={t('البحث عن الوحدة','Search units')} placeholder={t('المشروع أو رقم الوحدة','Project or unit number')} value={unitQuery} onChange={e=>setUnitQuery(e.target.value)}/><select required value={unitId} onChange={e=>setUnitId(e.target.value)}><option value="">{t('اختر الوحدة','Choose unit')}</option>{filteredUnits.map(u=><option value={u.id} key={u.id}>{String(projectForUnit(u,projects)?.data.project_name??'')} · {String(u.data.unit_number??u.data.unit_code??u.id)}</option>)}</select>{unitMatches.length > 50 && <CollectionPager pagination={unitPage} isAr={isAr} compact />}</label>
-            <div className="reservation-pair">{input('client_id_number','رقم الهوية','ID number')}{input('client_email','الإيميل','Email')}</div>
-            {!clientFields.client_phone && input('client_phone','رقم الجوال','Phone',true)}
-            <div className="reservation-pair"><label>{t('تاريخ الحجز','Reservation date')}<input required type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>{t('مدة الحجز (أيام)','Reservation duration (days)')}<input required type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)}/></label></div>
-            <div className="reservation-pair"><label>{t('قيمة الوحدة غير شاملة الضريبة','Unit price excluding tax')}<input required type="number" min={0.01} step="0.01" value={price} onChange={e=>setPrice(e.target.value)}/></label><label>{t('رسوم الحجز شاملة الضريبة','Reservation fee including tax')}<input required type="number" min={0} step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
-            <div className="reservation-pair">{input('plan_number','رقم المخطط','Plan number')}{input('parcel_number','رقم البلك / القطعة','Block / parcel number')}</div>
+            <label>{t('البحث عن العميل','Search clients')}<input type="search" placeholder={t('اكتب اسم العميل أو رقم جواله','Type the client name or phone')} value={clientQuery} onChange={e=>setClientQuery(e.target.value)}/></label>
+            {client && <div className="reservation-selected"><strong>{clientFields.client_name}</strong><span dir="ltr">{clientFields.client_phone}</span></div>}
+            {!client && !clientQuery.trim() && <p className="reservation-search-note">{t('ابحث بالاسم أو رقم الجوال ثم اختر عميلاً من النتائج.','Search by name or phone, then select an existing client.')}</p>}
+            {!!clientQuery.trim() && <div className="reservation-client-results" role="group" aria-label={t('نتائج البحث عن العميل','Client search results')}>{clientResults.items.map(c=>{const f=clientDocumentFields(c);return <button type="button" key={c.id} aria-pressed={c.id===clientId} onClick={()=>{setClientId(c.id);setClientQuery('');}}><strong>{f.client_name}</strong><span dir="ltr">{f.client_phone||'—'}</span></button>;})}{!clientResults.total && <p className="reservation-search-note">{t('لا يوجد عميل مطابق','No matching client')}</p>}</div>}
+            {clientResults.total>50 && <p className="reservation-search-note" role="status">{t('تظهر أول 50 نتيجة. اكتب اسماً أو رقم جوال أكثر تحديداً.','Showing the first 50 matches. Refine the name or phone number.')}</p>}
+            <label>{t('المشروع','Project')}<select required value={projectId} onChange={e=>{setChosenProjectId(e.target.value);setUnitId('');setUnitQuery('');}}><option value="">{t('اختر المشروع','Choose project')}</option>{availableProjects.map(p=><option key={p.id} value={p.id}>{String(p.data.project_name??'')}</option>)}</select></label>
+            <label>{t('الوحدة','Unit')}<input type="search" aria-label={t('البحث عن الوحدة','Search units')} placeholder={t('رقم الوحدة','Unit number')} disabled={!projectId} value={unitQuery} onChange={e=>setUnitQuery(e.target.value)}/><select aria-label={t('الوحدة','Unit')} required disabled={!projectId} value={unitId} onChange={e=>setUnitId(e.target.value)}><option value="">{t('اختر الوحدة','Choose unit')}</option>{filteredUnits.map(u=><option value={u.id} key={u.id}>{String(u.data.unit_number??u.data.unit_code??u.id)}</option>)}</select>{unitMatches.length>50 && <p className="reservation-search-note">{t('تظهر أول 50 وحدة. حدد رقم الوحدة في البحث.','Showing the first 50 units. Refine the unit number.')}</p>}</label>
+            {input('client_id_number','رقم الهوية (مطلوب)','ID number (required)',true)}
+            <div className="reservation-pair">{input('client_phone','رقم الجوال','Phone',true,'tel')}{input('client_email','الإيميل','Email',false,'email')}</div>
+            {unit && <section className="reservation-unit-facts" aria-label={t('بيانات الوحدة','Unit details')}><h4>{t('بيانات الوحدة','Unit details')}</h4><dl>{facts.map(([ar,en,value])=><div key={en}><dt>{t(ar,en)}</dt><dd>{value||'—'}</dd></div>)}</dl></section>}
+            <div className="reservation-pair"><label>{t('مدة الحجز (أيام)','Reservation duration (days)')}<input required type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)}/></label><label>{t('رسوم الحجز شاملة الضريبة','Reservation fee including tax')}<input required type="number" min={0} step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
             <label>{t('قالب المستند','Document template')}<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{t('النموذج المصور المرفق','Provided photographed form')}</option>{templates.map(v=><option key={v.id} value={v.id}>{isAr?v.label_ar:v.label_en}</option>)}</select></label>
             {!templateId && <details><summary>{t('نص النموذج','Form text')}</summary><p>{t('الأجزاء غير الواضحة محفوظة باللون الأحمر كما في النص المعتمد.','The unclear parts are retained in red as requested.')}</p><label>{t('البند 4','Clause 4')}<textarea required value={clause4} onChange={e=>setClause4(e.target.value)}/></label><label>{t('البند 5','Clause 5')}<textarea required value={clause5} onChange={e=>setClause5(e.target.value)}/></label></details>}
             <details open><summary>{t('بيانات البنك في النموذج','Bank details in the form')}</summary>{input('bank_name','اسم البنك','Bank name',!templateId)}{input('bank_account_name','اسم الحساب','Account name',!templateId)}{input('bank_iban','الآيبان','IBAN',!templateId)}</details>

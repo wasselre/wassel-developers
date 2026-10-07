@@ -18,7 +18,8 @@ const open = async (query = '', tab = '') => {
 };
 const state = () => page.evaluate(() => ({ saves: window.clientProfilePreview.saves, client: window.clientProfilePreview.getClient() }));
 try {
-  const unchanged = execFileSync('git', ['diff', '2dfdf2a^', '--', 'src/data/seedModels.ts', 'src/lib/schemaMigrations.ts', 'supabase', 'src/pages/Records/RecordFormPage.tsx', 'src/pages/Clients/components/tabs/PreferencesTab.tsx'], { encoding: 'utf8' });
+  const baseline = execFileSync('git', ['merge-base', 'origin/main', 'HEAD'], { encoding: 'utf8' }).trim();
+  const unchanged = execFileSync('git', ['diff', baseline, '--', 'src/data/seedModels.ts', 'src/lib/schemaMigrations.ts', 'supabase', 'src/pages/Records/RecordFormPage.tsx', 'src/pages/Clients/components/tabs/PreferencesTab.tsx'], { encoding: 'utf8' });
   ok(unchanged === '', 'Field definitions, migrations, full form and original preference editor are unchanged');
   await open();
   console.log('Checking simplified 360 summaries and original editors…');

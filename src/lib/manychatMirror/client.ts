@@ -9,7 +9,7 @@ export interface MirrorContact {
 export interface MirrorItem {
   contact_id: string; channel: string; source_key: string; item_kind: 'message' | 'system';
   direction: 'in' | 'out' | null; sort_id: number; part_index: number; occurred_at: string;
-  text_content: string; payload: { kind?: string; sourceEventType?: string; authorLabel?: string; model?: Record<string, unknown> };
+  text_content: string; payload: { kind?: string; sourceEventId?: string; sourceEventType?: string; authorLabel?: string; model?: Record<string, unknown> };
 }
 export interface MirrorSync {
   state: 'idle' | 'syncing' | 'ready' | 'incomplete' | 'error'; last_successful_at: string | null;

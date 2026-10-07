@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { listMirrorContacts, readMirrorItems, readMirrorSync, mergeMirrorItems } from '@/lib/manychatMirror/client';
 import type { MirrorContact, MirrorCursor, MirrorItem, MirrorSync } from '@/lib/manychatMirror/client';
 import { mirrorMedia, mirrorChoices } from '@/lib/manychatMirror/content';
+import ManyChatReplyComposer from './ManyChatReplyComposer';
 
 const formatTime = (value: string | null, isAr: boolean) => value ? new Date(value).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh', calendar: 'gregory' }) : '—';
 const valueText = (value: unknown) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -26,6 +27,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
   const [sync, setSync] = useState<MirrorSync | null>(null);
   const [selected, setSelected] = useState<MirrorContact | null>(null);
   const historyViewport = useRef<HTMLDivElement | null>(null);
+  const refreshSelectedHistory = useRef<() => Promise<void>>(async () => {});
   const [items, setItems] = useState<MirrorItem[]>([]);
   const [cursor, setCursor] = useState<MirrorCursor>();
   const [historyPages, setHistoryPages] = useState<(MirrorCursor | undefined)[]>([undefined]);
@@ -66,7 +68,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
   useEffect(() => { setHistoryPages([undefined]); setHistoryPage(0); setDetails(false); }, [selected?.contact_id]);
   useEffect(() => {
     setItems([]); setCursor(undefined); setHistoryError(false); setLoading(Boolean(selected));
-    if (!selected) return;
+    if (!selected) { refreshSelectedHistory.current = async () => {}; return; }
     let active = true, first = true, busy = false;
     const refresh = async () => {
       if (busy) return; busy = true;
@@ -81,8 +83,9 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
       } catch { if (active) setHistoryError(true); }
       finally { busy = false; if (active) setLoading(false); }
     };
+    refreshSelectedHistory.current = refresh;
     void refresh(); const timer = window.setInterval(() => { if (!document.hidden && historyPage === 0) void refresh(); }, 15000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => { active = false; refreshSelectedHistory.current = async () => {}; window.clearInterval(timer); };
   }, [selected?.contact_id, api, pageCursor, historyPage]);
   const older = () => {
     if (!selected || !cursor || loading) return;
@@ -142,7 +145,9 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
                 <div className="text-[10px] mt-2 text-gray-400" dir="ltr">{formatTime(item.occurred_at, isAr)} · {item.channel}</div>
               </div></div>)}
           </div>
-          <div className="p-3 border-t border-sand/20 text-center text-xs text-gray-500">{isAr ? 'هذا السجل للعرض فقط. إرسال الردود متاح في ManyChat.' : 'Read-only history. Send replies in ManyChat.'}</div>
+          <ManyChatReplyComposer accountId={selected.account_id} contactId={selected.contact_id} isAr={isAr}
+            mirroredEventIds={items.flatMap(item => typeof item.payload.sourceEventId === 'string' ? [item.payload.sourceEventId] : [])}
+            onRecorded={() => { void refreshSelectedHistory.current(); }} />
         </> : <div className="m-auto text-gray-400 text-sm">{isAr ? 'اختر محادثة لعرض سجلها' : 'Select a conversation to view its history'}</div>}
       </main>
     </div>

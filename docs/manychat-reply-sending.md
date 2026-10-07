@@ -89,7 +89,7 @@ lease requires inspecting the Browserbase session and durable job first.
 
 ## Hook for the history session
 
-After integrating this branch, replace the read-only footer for the selected
+The production integration replaces the read-only footer for the selected
 unified-number contact with:
 
 ```tsx
@@ -104,8 +104,8 @@ import ManyChatReplyComposer from './ManyChatReplyComposer';
 />
 ```
 
-Adapt the exact mirror payload type to expose its `sourceEventId` and implement
-the owner's bounded refresh callback. `onRecorded` is a refresh signal, not a
+The mirror payload type exposes `sourceEventId`; the bounded refresh callback
+coalesces in-flight reads and respects the selected history page. `onRecorded` is a refresh signal, not a
 request to append another message or replay ingestion. Passing mirrored source
 event IDs removes corresponding confirmation receipts from the composer once
 the archive view catches up. Neither contact names nor phone numbers substitute
@@ -202,5 +202,6 @@ a slow acknowledgement still created one request; Ctrl+Enter explicitly queued
 one reply; a blocked queued request restored the original draft; and lost
 acknowledgement recovered to confirmed with the counter still at one. English
 390-by-844 layout kept the 44-pixel Send button on screen with no horizontal
-overflow. The source/history owner still needs to integrate this composer into
-the unified-number view before the separate scoped production release.
+overflow. The composer is integrated into the unified-number view. The reviewed
+application release installs the disabled outbox; the dedicated cloud sender
+and continuing collector still require their separate coordinated activation.

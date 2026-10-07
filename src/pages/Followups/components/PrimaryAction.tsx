@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Copy, Check, MessageCircle, User, Calendar } from 'lucide-react';
+import { Copy, Check, MessageCircle, User, Calendar, Phone } from 'lucide-react';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { maqsamEnabled } from '@/lib/maqsam/client';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import type { PrimaryChannel } from '@/lib/salesProcess';
+import { telUrl } from '@/lib/phone';
 
 interface PrimaryActionProps {
   channel: PrimaryChannel;
@@ -16,14 +17,17 @@ interface PrimaryActionProps {
   onWhatsApp: () => void;
   /** Open the client preview modal (which carries an "open full page" button). */
   onViewClient: () => void;
+  /** Booking calls offer only WhatsApp and the device's native phone app. */
+  nativeCall?: boolean;
 }
 
-/** Outreach starts in the app's persistent Maqsam dialer or WhatsApp popup. */
-export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient }: PrimaryActionProps) {
+/** Outreach uses the task's dialer mode and the existing WhatsApp popup. */
+export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient, nativeCall = false }: PrimaryActionProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const phone = phones[0] ?? '';
+  const callHref = telUrl(phone);
   const canChat = !!(clientId || phone);
 
   const copyNumber = async () => {
@@ -58,7 +62,13 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
         {phone ? <span dir="ltr" className="text-sm font-semibold text-charcoal/70">{phone}</span> : null}
       </div>
       <div className="flex flex-wrap gap-2">
-        {channel === 'whatsapp' ? (
+        {nativeCall ? (
+          <>
+            {callHref ? <a href={callHref} className={copyBtn}><Phone size={18} />{isAr ? 'اتصال' : 'Call'}</a>
+              : <button type="button" disabled className={copyBtn}><Phone size={18} />{isAr ? 'اتصال' : 'Call'}</button>}
+            {whatsappButton(isAr ? 'واتساب' : 'WhatsApp')}
+          </>
+        ) : channel === 'whatsapp' ? (
           <>
             {whatsappButton(isAr ? 'فتح محادثة واتساب' : 'Open WhatsApp')}
             <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn}/>
@@ -72,7 +82,9 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
           </>
         )}
       </div>
-      {!maqsamEnabled() ? (
+      {nativeCall ? (
+        <p className="mt-2 text-xs text-charcoal/50">{isAr ? 'يفتح زر الاتصال تطبيق الهاتف على جهازك.' : 'Call opens the phone app on your device.'}</p>
+      ) : !maqsamEnabled() ? (
         <p className="mt-2 text-xs text-charcoal/50">
           {isAr ? 'يفتح زر الاتصال مقسم في نافذة جديدة برقم العميل. ابقَ هنا لتعبئة التفضيلات وتسجيل النتيجة.' : 'The call button opens Maqsam in a new tab with the client number. Use this page for preferences and the call result.'}
         </p>
@@ -81,7 +93,7 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
       ) : (
         <p className="mt-2 text-xs text-charcoal/50">Maqsam opens inside the app. Minimize the dialer and record the follow-up outcome while calling.</p>
       )}
-      {(appointmentId || clientId) && (
+      {!nativeCall && (appointmentId || clientId) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {appointmentId && (
             <button type="button" className={ghost} onClick={() => navigate(`/model/appointments/${appointmentId}`)}>

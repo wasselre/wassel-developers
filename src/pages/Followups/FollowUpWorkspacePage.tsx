@@ -298,6 +298,7 @@ export default function FollowUpWorkspacePage() {
           <>
             {record.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
             <PrimaryAction
+              nativeCall={isBookingCall}
               channel={typeConfig?.primary_channel ?? 'call'}
               phones={ctx.phones}
               clientId={ctx.clientId}

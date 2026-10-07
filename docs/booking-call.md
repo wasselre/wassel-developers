@@ -1,7 +1,7 @@
 # Appointment booking call
 
 `appointment_booking_call` now opens as one page: client details and summary,
-Maqsam outreach, inline preferences, then the call outcome. The stepper,
+phone/WhatsApp outreach, inline preferences, then the call outcome. The stepper,
 Next/Back controls, and duplicate floating preference editor are hidden for
 this task type. Other follow-up types keep their existing stages.
 
@@ -71,10 +71,12 @@ service and its capability settings. This change does not activate that service
 or introduce database objects. Failed suggestion requests show Retry and keep
 manual selection available.
 
-The existing Maqsam button is reused. With the current disabled embedded
-capability it opens the bound Alkhoyool Maqsam portal in another tab with the
-client number. The helper text reflects that behavior. This change does not
-activate the embedded dialer, call sync, workers, or AI capabilities.
+Booking-call outreach offers only WhatsApp and Call, with the client number
+shown for reference. Call uses the existing normalized `tel:` helper to open
+the device's phone application. WhatsApp retains the existing conversation
+popup/composer behavior. Maqsam, copy-number and secondary record actions are
+omitted from this card. Other follow-up types retain their existing outreach.
+No embedded dialer, call sync, workers or AI capabilities are activated.
 
 Preference autosave and the completion-time flush are retained. Failed saves
 keep the task open. The existing appointment link requirement, outcome
@@ -86,7 +88,7 @@ Run `npm run dev -- --port 5202 --strictPort` from this session's worktree, then
 open `/booking-call-preview.html#/model/followups/00000000-0000-4000-8000-000000000301`.
 The development-only preview uses synthetic records, a labeled sample summary,
 and saves in browser memory. Reload resets it. No database or credential setup
-is needed. The Maqsam link is real; inspecting its target does not place a call.
+is needed. The phone link is real; inspecting its target does not place a call.
 Project suggestions use an explicitly synthetic fixture transport; only UI
 integration, not live catalogue/matching quality, is verified by this preview.
 The toolbar can simulate suggestion and option-save failures.
@@ -113,6 +115,10 @@ unit files mounted. The task view now omits that panel. No live document library
 was accessed. The compact ranges were checked at desktop and 390px widths,
 including keyboard filtering and contained horizontal scrolling. The simplified
 unit view renders its plan and preserves direct unit/project saving.
+Native outreach checks verify the normalized phone link, exactly two outreach
+actions, WhatsApp composer opening, and a 390px layout without page overflow.
+The phone-app handoff has not been exercised on physical iOS/Android devices;
+no live call or message was sent during preview verification.
 Mapping tests cover zone
 preservation/clearing, advanced districts, master-project resolution, deduplication
 and permission-scoped result intersections.

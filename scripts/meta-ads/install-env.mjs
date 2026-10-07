@@ -22,7 +22,8 @@ const keys=['META_APP_ID','META_APP_SECRET','META_SYSTEM_USER_TOKEN','META_AD_AC
 for(const key of keys) {
   assert.ok(env[key]?.trim(),`Missing ${key}`);
   try {
-    execFileSync(process.execPath,['C:/Users/rayan/AppData/Roaming/npm/node_modules/vercel/dist/vc.js','env','add',key,'production','--yes','--force',...(['META_APP_SECRET','META_SYSTEM_USER_TOKEN'].includes(key)?['--sensitive']:[])],{input:env[key].trim()+'\n',encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000});
+    // Vercel preserves stdin verbatim; a line terminator becomes part of the value.
+    execFileSync(process.execPath,['C:/Users/rayan/AppData/Roaming/npm/node_modules/vercel/dist/vc.js','env','add',key,'production','--yes','--force',...(['META_APP_SECRET','META_SYSTEM_USER_TOKEN'].includes(key)?['--sensitive']:[])],{input:env[key].trim(),encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000});
     console.log(`Installed production setting ${key}; value withheld.`);
   } catch { console.error(`Failed to install ${key}; no secret output printed.`);process.exit(1); }
 }

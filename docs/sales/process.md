@@ -65,8 +65,7 @@ does not manufacture new follow-ups. Only actual linked activity dates are added
 to the milestone history. Milestone metadata cannot be edited through client-save
 RPCs.
 
-This migration is prepared locally. It has not been applied to the shared
-database. Production publication requires an explicit request, fresh main,
+Production publication requires an explicit request, fresh main,
 migration-history reconciliation, and the Alkhoyool release lock. Keep the
 inherited `records_supersede_followups` trigger disabled, as established by the
 sales operating-model migration; `zz_alk_sales_effects` is the active engine.
@@ -97,6 +96,15 @@ and historical backfill. UI fixture saves are local simulations.
 The combined commercial fixture also runs the real draft and manual-confirmation
 actions, checks inventory availability/locking, records a payment, and starts
 financing through the checked agent RPC.
+
+`node scripts/sales-process/release.mjs --dry-run` installs the pending migration
+and runs rollback-only real-database checks under this worktree's release lock.
+`--apply` commits only the reviewed migration and its exact CLI-created history
+version in one transaction, verifying that existing activity records are
+unchanged. `--verify` checks the installed catalog, private helper permissions,
+RLS and the real agent/inventory workflow using fixtures that roll back. The
+helper uses the independently held Supabase management token without printing it.
+Release status and production verification belong in the shared session board.
 
 The booking-call, client-profile and dashboard sessions retain their own UI
 files. Their existing components consume the shared sales catalog; this change

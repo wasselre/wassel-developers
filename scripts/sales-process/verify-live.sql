@@ -2,7 +2,7 @@
 -- message is created. Synthetic users/records/allocations are never committed.
 DO $fixture$
 DECLARE profile uuid:=gen_random_uuid(); agent uuid:=gen_random_uuid(); au uuid:=gen_random_uuid();
- project uuid:=gen_random_uuid(); cid uuid; cm uuid; fm uuid; am uuid; vm uuid; rm uuid; fin uuid; tm uuid;
+ project uuid:=gen_random_uuid(); unit uuid:=gen_random_uuid(); admin_auth uuid; cid uuid; cm uuid; fm uuid; am uuid; vm uuid; rm uuid; fin uuid; tm uuid;
  task uuid; appointment uuid:=gen_random_uuid(); reservation uuid:=gen_random_uuid(); d jsonb; v integer;
  denied boolean; event text:='sales-process-smoke:'||gen_random_uuid();
 BEGIN
@@ -13,6 +13,7 @@ BEGIN
  SELECT id INTO rm FROM models WHERE name='reservations'; SELECT id INTO fin FROM models WHERE name='financing';
  SELECT id INTO tm FROM models WHERE name='ownership_transfer';
  INSERT INTO records(id,model_id,data) SELECT project,id,jsonb_build_object('project_name','Disposable process project') FROM models WHERE name='all_projects';
+ INSERT INTO records(id,model_id,data) SELECT unit,id,jsonb_build_object('project_id',project,'unit_number','process-test','unit_status','available','total_price',1000000,'unit_area',150) FROM models WHERE name='units';
  UPDATE alk_sales_agents SET available=false;
  INSERT INTO alk_sales_agents(user_id,role,available,daily_limit,project_ids) VALUES(agent,'agent',true,100,ARRAY[project]);
  cid:=public.alk_sales_intake(event,'lead_form',jsonb_build_object('phone', '0599999817','main_project_id',project,'client_name','Disposable process client'));
@@ -34,14 +35,27 @@ BEGIN
  PERFORM public.alk_sales_record_save(vm,gen_random_uuid(),jsonb_build_object('client_id',cid,'appointment_id',appointment,'scheduled_datetime',now()),NULL,NULL);
  IF (SELECT data->>'client_stage' FROM records WHERE id=cid) IS DISTINCT FROM 'زيارة' THEN RAISE EXCEPTION 'Visit did not advance'; END IF;
  EXECUTE 'RESET ROLE';
- -- Inventory confirmation remains its separately guarded manual action; the
- -- combined embedded commercial fixture covers the full inventory transaction.
- INSERT INTO records(id,model_id,data) VALUES(reservation,rm,jsonb_build_object('client_id',cid,'reservation_status','draft'));
+ -- Exercise the existing manual commercial actions under the already approved
+ -- administrator identity, then restore the fixture agent. Nothing commits.
+ SELECT auth_uid INTO STRICT admin_auth FROM users WHERE is_active AND profile_id='ed8349bc-e083-46cb-9bcb-34727fb7fb78' LIMIT 1;
+ PERFORM set_config('request.jwt.claim.sub',admin_auth::text,true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_auth,'role','authenticated','aal','aal1')::text,true);
+ reservation:=(public.alkhoyool_inventory_action('draft_reservation',unit,NULL,jsonb_build_object('client_id',cid,'sales_rep',agent,'agreed_price',1000000,'reservation_amount',10000,'expires_at',now()+interval '1 day'))->>'transaction_id')::uuid;
  IF (SELECT data->>'client_stage' FROM records WHERE id=cid) IS DISTINCT FROM 'طلب حجز' THEN RAISE EXCEPTION 'Draft reservation did not request'; END IF;
  SELECT r.id,r.data,r.version INTO STRICT task,d,v FROM records r WHERE r.model_id=fm AND r.data->>'client_id'=cid::text AND r.data->'followup_type'->>0='reservation_payment_follow_up' AND r.data->>'followup_status'='open';
+ PERFORM set_config('request.jwt.claim.sub',au::text,true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',au,'role','authenticated')::text,true);
  EXECUTE 'SET LOCAL ROLE authenticated';
  PERFORM public.alk_sales_record_save(fm,task,d||jsonb_build_object('call_result','payment_received','actual_datetime',now(),'followup_status','completed'),NULL,v);
  IF (SELECT data->>'client_stage' FROM records WHERE id=cid) IS DISTINCT FROM 'طلب حجز' THEN RAISE EXCEPTION 'Payment confirmed reservation'; END IF;
+ EXECUTE 'RESET ROLE';
+ PERFORM set_config('request.jwt.claim.sub',admin_auth::text,true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_auth,'role','authenticated','aal','aal1')::text,true);
+ PERFORM public.alkhoyool_inventory_action('confirm_reservation',unit,reservation,'{"template_json":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Disposable process verification"}]}]}}');
+ IF (SELECT data->>'client_stage' FROM records WHERE id=cid) IS DISTINCT FROM 'حجز' OR (SELECT data->>'unit_status' FROM records WHERE id=unit) IS DISTINCT FROM 'reserved' THEN RAISE EXCEPTION 'Manual confirmation did not reserve inventory'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',au::text,true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',au,'role','authenticated')::text,true);
+ EXECUTE 'SET LOCAL ROLE authenticated';
  PERFORM public.alk_sales_record_save(fin,gen_random_uuid(),jsonb_build_object('client_id',cid,'financing_status','documents_required'),NULL,NULL);
  IF (SELECT data->>'client_stage' FROM records WHERE id=cid) IS DISTINCT FROM 'تمويل' THEN RAISE EXCEPTION 'Explicit financing did not start'; END IF;
  PERFORM public.alk_sales_record_save(tm,gen_random_uuid(),jsonb_build_object('client_id',cid,'transfer_status','pending'),NULL,NULL);

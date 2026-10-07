@@ -87,7 +87,7 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
         <button type="button" disabled={!client} onClick={() => setModal('profile')} aria-label={isAr ? 'عرض ملف العميل' : 'View client profile'} className="w-10 h-10 rounded-full bg-copper/10 text-copper font-bold shrink-0 disabled:cursor-default">{name.trim().charAt(0)}</button>
         <div className="min-w-0 flex-1">
           <button type="button" disabled={!client} onClick={() => setModal('profile')} className="font-bold text-copper text-start break-words disabled:text-charcoal">{name}</button>
-          <p className="text-xs text-charcoal/60 mt-1" dir="ltr">+{contact.whatsapp_id || contact.phone}</p>
+          <p className={`text-xs text-charcoal/60 mt-1 ${isAr ? 'text-right' : 'text-left'}`} dir="ltr">+{contact.whatsapp_id || contact.phone}</p>
           <p className="text-[11px] text-charcoal/60 mt-1">{context ? closed ? isAr ? 'مغلقة' : 'Closed' : isAr ? 'مفتوحة' : 'Open' : isAr ? 'جارٍ تحميل بيانات العميل' : 'Loading client information'}</p>
         </div>
         <button type="button" disabled={!context || busy || error} onClick={event => { if (event.detail > 1) return; if (context) void perform(() => api.setState(contact.contact_id, closed ? 'open' : 'closed', context.revision)); }} className={actionClass + (closed ? '' : ' bg-copper text-white hover:bg-terracotta')}>
@@ -100,10 +100,10 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
         <button type="button" onClick={() => setDetails(v => !v)} aria-expanded={details} className={actionClass}>{details ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}{isAr ? 'بيانات العميل' : 'Client details'}</button>
         {!client && context && <span className="text-xs text-charcoal/60">{isAr ? 'لا يوجد عميل مرتبط' : 'No linked client'}</span>}
       </div>
-      {chips.length > 0 && <div className="flex gap-1 overflow-x-auto md:flex-wrap mt-2">{chips.map(chip => <span key={chip.key} title={chip.title ?? chip.text} className="shrink-0 rounded-lg px-2 py-1 bg-copper/10 text-copper text-[11px] max-w-60 truncate">{chip.text}</span>)}</div>}
+      {chips.length > 0 && <div className="flex gap-1 overflow-x-auto md:flex-wrap mt-2">{chips.map(chip => <span key={chip.key} dir={/^\d/.test(chip.text) ? 'ltr' : 'auto'} title={chip.title ?? chip.text} className="shrink-0 rounded-lg px-2 py-1 bg-copper/10 text-copper text-[11px] max-w-60 truncate">{chip.text}</span>)}</div>}
       {error && <div role="alert" className="mt-2 text-xs text-amber-800">{isAr ? 'تعذر حفظ أو تحميل التغيير. تحقق من الحالة وحاول مجددًا.' : 'The change could not be saved or loaded. Check the current state and retry.'}<button type="button" onClick={() => void load.current()} className="underline ms-2">{isAr ? 'تحديث' : 'Refresh'}</button></div>}
     </header>
-    {details && <div className="border-b border-sand/30 p-3 max-h-56 overflow-auto text-xs space-y-2" aria-label={isAr ? 'تفاصيل العميل والحقول' : 'Client and contact fields'}>
+    {details && <div className="border-b border-sand/30 p-3 max-h-36 shrink-0 overflow-auto text-xs space-y-2" aria-label={isAr ? 'تفاصيل العميل والحقول' : 'Client and contact fields'}>
       {client && <><strong>{isAr ? 'بيانات العميل' : 'Client record'}</strong><dl>{clientModel?.schema.sections.flatMap(section => section.fields).filter(field => client.data[field.name] != null && client.data[field.name] !== '').map(field => <div key={field.id} className="flex flex-wrap gap-2 mt-1"><dt className="text-charcoal/60">{isAr ? field.label_ar || field.name : field.label_en || field.name}</dt><dd className="break-words">{inboxValue(client.data[field.name], isAr, field, records)}</dd></div>)}</dl></>}
       <strong>{isAr ? 'بيانات ManyChat' : 'ManyChat contact'}</strong>
       <div className="flex flex-wrap gap-1">{contact.profile.tags?.map((tag, i) => <span key={i} className="rounded-full bg-cream px-2 py-1 text-copper">{tag.tag_name || tag.title || tag.name}</span>)}</div>

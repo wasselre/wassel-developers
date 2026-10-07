@@ -8,6 +8,7 @@ import type { InboxApi, InboxContext, InboxContact } from '@/lib/manychatInbox/c
 import type { AppRecord } from '@/types';
 import type { MirrorItem } from '@/lib/manychatMirror/client';
 import '@/index.css';
+import '@/lib/i18n';
 if (!import.meta.env.DEV) throw new Error('Synthetic development preview only');
 const model = SEED_MODELS.find(m => m.name === 'clients')!;
 const record = (suffix: string, name: string, phone: string): AppRecord => ({ id:'10000000-0000-4000-8000-00000000000'+suffix, model_id:model.id, data:{client_name:name,phone_number:phone,client_code:'DEMO-'+suffix,preferred_unit_type:['شقة'],budget:{min:700000,max:950000},preferred_bedrooms:{min:3,max:4},preferred_area:{min:150,max:200},notes:'Synthetic client — no real data.'}, created_at:'2026-10-01T08:00:00Z', updated_at:'2026-10-01T08:00:00Z' });

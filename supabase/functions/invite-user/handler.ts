@@ -1,7 +1,7 @@
 export interface InvitationTarget { id: string; email: string; auth_uid: string | null; is_active: boolean }
 export interface InvitationDependencies {
   projectUrl: string;
-  config: { enabled: boolean; supabaseProjectRef: string; appOrigin: string; redirectPath: string };
+  config: { enabled: boolean; supabaseProjectRef: string; appOrigin: string; allowedOrigins: string[]; redirectPath: string };
   authenticate(token: string): Promise<'administrator' | 'member' | null>;
   findTarget(email: string): Promise<InvitationTarget | null>;
   generateLink(email: string, target: InvitationTarget, redirect: string): Promise<{ url: string; authId: string }>;
@@ -11,8 +11,10 @@ export interface InvitationDependencies {
 /** Only this reviewed capability is active; other Edge Functions remain disabled. */
 export function createInvitationHandler(deps: InvitationDependencies) {
   return async (req: Request): Promise<Response> => {
+    const origin = req.headers.get('origin');
+    const approvedOrigin = origin && deps.config.allowedOrigins.includes(origin);
     const cors = {
-      'Access-Control-Allow-Origin': deps.config.appOrigin,
+      'Access-Control-Allow-Origin': approvedOrigin ? origin : deps.config.appOrigin,
       'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Cache-Control': 'no-store', 'Vary': 'Origin',
@@ -21,8 +23,7 @@ export function createInvitationHandler(deps: InvitationDependencies) {
     if (!deps.config.enabled || deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`) {
       return json({ ok: false, error: 'Invitations are unavailable in this environment.' }, 503);
     }
-    const origin = req.headers.get('origin');
-    if (origin && origin !== deps.config.appOrigin) return json({ ok: false, error: 'Unapproved invitation origin.' }, 403);
+    if (origin && !approvedOrigin) return json({ ok: false, error: 'Unapproved invitation origin.' }, 403);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
     const match = /^Bearer (\S+)$/i.exec(req.headers.get('authorization') ?? '');
@@ -40,7 +41,9 @@ export function createInvitationHandler(deps: InvitationDependencies) {
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: 'invalid_email' }, 400);
       if (!('delivery' in body) || body.delivery !== 'copy_link') return json({ ok: false, error: 'Refresh the app to create invitation links.' }, 409);
       const redirect = deps.config.appOrigin + deps.config.redirectPath;
-      if ('redirect_to' in body && body.redirect_to !== redirect) return json({ ok: false, error: 'Unapproved invitation redirect.' }, 400);
+      // Older approved administrator apps may send their own origin. Always
+      // deliver the link to the existing public production domain instead.
+      if ('redirect_to' in body && !deps.config.allowedOrigins.some(allowed => body.redirect_to === allowed + deps.config.redirectPath)) return json({ ok: false, error: 'Unapproved invitation redirect.' }, 400);
       const target = await deps.findTarget(email);
       if (!target?.is_active) return json({ ok: false, error: 'Save and activate the person before creating an invitation.' }, 409);
       const link = await deps.generateLink(email, target, redirect);

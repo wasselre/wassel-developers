@@ -78,4 +78,12 @@ describe('administrator invitation capability', () => {
     const f = fixture(); expect((await f.handle(f.request({email:target.email}))).status).toBe(409);
     expect(f.deps.generateLink).not.toHaveBeenCalled();
   });
+  it('supports the existing administrator alias while delivering to public production', async () => {
+    const f = fixture(); const origin = 'https://alkhoyool-os-wassel1.vercel.app';
+    const response = await f.handle(f.request({ email: target.email, delivery: 'copy_link', redirect_to: origin + config.redirectPath }, { origin }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(f.deps.generateLink).toHaveBeenCalledWith(target.email, target, redirect);
+    expect(new URL((await response.json()).invitation_url).searchParams.get('redirect_to')).toBe('https://alkhoyool-os.vercel.app/auth/reset-password');
+  });
 });

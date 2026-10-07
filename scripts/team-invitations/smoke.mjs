@@ -34,6 +34,12 @@ const request = async(token,payload={email})=> {
   return {status:response.status,body:await response.json(),headers:response.headers};
 };
 try {
+  const publicVersion = await fetch(config.appOrigin + '/api/version', {redirect:'error'});
+  assert.ok(publicVersion.ok && publicVersion.headers.get('content-type')?.includes('application/json'), 'Invitees must reach public production without Vercel authentication');
+  for (const origin of config.allowedOrigins) {
+    const preflight = await fetch(url + '/functions/v1/invite-user', {method:'OPTIONS',headers:{Origin:origin},redirect:'error'});
+    assert.equal(preflight.status,204); assert.equal(preflight.headers.get('access-control-allow-origin'),origin);
+  }
   assert.equal((await request(null)).status,401,'Anonymous invite must fail');
   assert.equal((await request(adminToken,{email:'not-provisioned@example.invalid'})).status,409,'Unprovisioned invite must fail');
   const insert=await service.from('users').insert({id,email,name_ar:'اختبار دعوة مؤقت',name_en:'Disposable invitation QA',profile_id:'b303acd7-eaea-47f2-a9b7-404d3dc79ea8',role_assignments:[],is_active:true});

@@ -37,7 +37,8 @@ if (inventory.length !== actual.length) throw new Error('API isolation inventory
 const teamInvitations=JSON.parse(readFileSync('config/team-invitations.json','utf8'));
 const isolation=JSON.parse(readFileSync('config/isolation.json','utf8'));
 if (teamInvitations.supabaseProjectRef !== isolation.supabaseProjectRef
- || teamInvitations.appOrigin !== 'https://alkhoyool-os-wassel1.vercel.app'
+ || teamInvitations.appOrigin !== 'https://alkhoyool-os.vercel.app'
+ || JSON.stringify(teamInvitations.allowedOrigins) !== JSON.stringify(['https://alkhoyool-os.vercel.app','https://alkhoyool-os-wassel1.vercel.app'])
  || teamInvitations.redirectPath !== '/auth/reset-password'
  || teamInvitations.administratorProfileId !== 'ed8349bc-e083-46cb-9bcb-34727fb7fb78'
  || teamInvitations.delivery !== 'copy_link') throw new Error('Invalid invitation capability binding');

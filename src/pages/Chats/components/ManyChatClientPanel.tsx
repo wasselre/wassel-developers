@@ -1,9 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCheck, RotateCcw, User, Link2, X, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
+import { CheckCheck, RotateCcw, User, X, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { buildDetailedClientPrefChips, buildGeoNameMap } from '../lib/prefChips';
-import ClientPicker, { type PickedClient } from './ClientPicker';
 import type { MirrorContact } from '@/lib/manychatMirror/client';
 import type { InboxApi, InboxContext } from '@/lib/manychatInbox/client';
 import { inboxValue } from '@/lib/manychatInbox/format';
@@ -39,7 +38,7 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
 }) {
   const models = useAppStore(s => s.models), records = useAppStore(s => s.records);
   const [context, setContext] = useState<InboxContext | null>(null), [details, setDetails] = useState(false);
-  const [modal, setModal] = useState<'profile' | 'link' | null>(null), [picked, setPicked] = useState<PickedClient | null>(null);
+  const [modal, setModal] = useState<'profile' | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const alive = useRef(true), mutating = useRef(false), callback = useRef(onUpdated);
@@ -75,7 +74,7 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
   const perform = async (action: () => Promise<InboxContext>) => {
     if (mutating.current) return; mutating.current = true; epoch.current++; setBusy(true); setError(false);
     let saved = false;
-    try { const next = await action(); saved = true; if (alive.current) { setContext(next); setModal(null); setPicked(null); callback.current(); } }
+    try { const next = await action(); saved = true; if (alive.current) { setContext(next); callback.current(); } }
     catch { if (alive.current) { setError(true); } }
     finally { mutating.current = false; if (alive.current) { setBusy(false); await load.current(); if (!saved && alive.current) setError(true); } }
   };
@@ -96,9 +95,8 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-2">
         {client && <button type="button" onClick={() => setModal('profile')} className={actionClass}><User size={14}/>{isAr ? 'ملف العميل' : 'Client profile'}</button>}
-        <button type="button" disabled={!context || busy} onClick={() => { setPicked(null); setModal('link'); }} className={actionClass}><Link2 size={14}/>{client ? isAr ? 'تغيير الربط' : 'Change link' : isAr ? 'ربط بعميل' : 'Link client'}</button>
         <button type="button" onClick={() => setDetails(v => !v)} aria-expanded={details} className={actionClass}>{details ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}{isAr ? 'بيانات العميل' : 'Client details'}</button>
-        {!client && context && <span className="text-xs text-charcoal/60">{isAr ? 'لا يوجد عميل مرتبط' : 'No linked client'}</span>}
+        {!client && context && <span className="text-xs text-charcoal/60">{isAr ? 'لا يوجد عميل مطابق للرقم' : 'No unique client matches this number'}</span>}
       </div>
       {chips.length > 0 && <div className="flex gap-1 overflow-x-auto md:flex-wrap mt-2">{chips.map(chip => <span key={chip.key} dir={/^\d/.test(chip.text) ? 'ltr' : 'auto'} title={chip.title ?? chip.text} className="shrink-0 rounded-lg px-2 py-1 bg-copper/10 text-copper text-[11px] max-w-60 truncate">{chip.text}</span>)}</div>}
       {error && <div role="alert" className="mt-2 text-xs text-amber-800">{isAr ? 'تعذر حفظ أو تحميل التغيير. تحقق من الحالة وحاول مجددًا.' : 'The change could not be saved or loaded. Check the current state and retry.'}<button type="button" onClick={() => void load.current()} className="underline ms-2">{isAr ? 'تحديث' : 'Refresh'}</button></div>}
@@ -110,15 +108,6 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
       <dl>{contact.profile.fields?.map((field, i) => <div key={i} className="flex flex-wrap gap-2 mt-1"><dt className="text-charcoal/60">{field.field?.caption || field.caption || field.title || field.name}</dt><dd className="break-words">{inboxValue(field.value ?? field.field_value, isAr)}</dd></div>)}</dl>
     </div>}
     {modal === 'profile' && client && <Dialog profile title={isAr ? 'ملف العميل' : 'Client profile'} onClose={() => { setModal(null); void load.current(); }}>{profileLoading ? <p role="status">{isAr ? 'جارٍ تحميل الملف' : 'Loading profile'}</p> : <Suspense fallback={<p role="status">{isAr ? 'جارٍ تحميل الملف' : 'Loading profile'}</p>}><ClientProfile clientId={client.id} onClose={() => { setModal(null); void load.current(); }}/></Suspense>}</Dialog>}
-    {modal === 'link' && context && <Dialog title={isAr ? 'ربط المحادثة بعميل' : 'Link conversation to client'} onClose={() => { if (!busy) setModal(null); }}>
-      <p className="text-sm mb-3">{isAr ? 'اختر العميل ثم أكد الربط.' : 'Choose a client, then confirm the link.'}</p>
-      <p className="text-xs mb-3 text-charcoal/60">{isAr ? 'رقم المحادثة: ' : 'Conversation number: '}<span dir="ltr">+{contact.whatsapp_id || contact.phone}</span></p>
-      <ClientPicker onPick={setPicked}/>
-      {picked && <div className="my-3 p-3 rounded-lg bg-cream text-sm"><strong>{picked.name}</strong><p dir="ltr">{picked.phone}</p></div>}
-      {error && <p role="alert" className="text-sm text-amber-800">{isAr ? 'تعذر حفظ الربط. تحقق من الحالة قبل المحاولة.' : 'Link could not be saved. Check the current relationship before retrying.'}</p>}
-      <div className="flex flex-wrap gap-3 mt-4"><button type="button" disabled={!picked || busy} onClick={() => { if (picked) void perform(() => api.link(contact.contact_id, picked.recordId, context.client?.id ?? null)); }} className="min-h-11 px-4 rounded-xl bg-copper text-white disabled:opacity-40">{busy ? isAr ? 'جارٍ الحفظ' : 'Saving' : isAr ? 'تأكيد الربط' : 'Confirm link'}</button>
-        {client && <button type="button" disabled={busy} onClick={() => void perform(() => api.link(contact.contact_id, null, client.id))} className={actionClass}>{isAr ? 'إزالة الربط' : 'Unlink client'}</button>}
-      </div>
-    </Dialog>}
+
   </>;
 }

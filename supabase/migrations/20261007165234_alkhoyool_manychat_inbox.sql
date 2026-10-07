@@ -8,8 +8,8 @@ CREATE TABLE public.alkhoyool_manychat_inbox (
 );
 CREATE TABLE public.alkhoyool_manychat_inbox_actions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id text NOT NULL CHECK(account_id='1569714'),
-  contact_id text NOT NULL, actor_id uuid NOT NULL, action text NOT NULL CHECK(action IN ('open','closed','link','unlink')),
-  previous_client uuid, next_client uuid, created_at timestamptz NOT NULL DEFAULT now(),
+  contact_id text NOT NULL, actor_id uuid NOT NULL, action text NOT NULL CHECK(action IN ('open','closed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY(account_id,contact_id) REFERENCES public.alkhoyool_manychat_contacts(account_id,contact_id) ON DELETE CASCADE
 );
 ALTER TABLE public.alkhoyool_manychat_inbox ENABLE ROW LEVEL SECURITY;
@@ -80,34 +80,3 @@ CREATE FUNCTION public.alkhoyool_manychat_inbox_state(p_contact text,p_state tex
 CREATE FUNCTION public.alkhoyool_manychat_inbox_list(p_offset integer DEFAULT 0,p_search text DEFAULT '',p_state text DEFAULT 'all',p_kind text DEFAULT 'all') RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT alkhoyool_private.manychat_inbox_list(p_offset,p_search,p_state,p_kind) $$;
 REVOKE ALL ON FUNCTION alkhoyool_private.manychat_inbox_context(text),alkhoyool_private.manychat_inbox_state(text,text,bigint),alkhoyool_private.manychat_inbox_list(integer,text,text,text),public.alkhoyool_manychat_inbox_context(text),public.alkhoyool_manychat_inbox_state(text,text,bigint),public.alkhoyool_manychat_inbox_list(integer,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION alkhoyool_private.manychat_inbox_context(text),alkhoyool_private.manychat_inbox_state(text,text,bigint),alkhoyool_private.manychat_inbox_list(integer,text,text,text),public.alkhoyool_manychat_inbox_context(text),public.alkhoyool_manychat_inbox_state(text,text,bigint),public.alkhoyool_manychat_inbox_list(integer,text,text,text) TO authenticated;
-
--- Preserve the exact-phone backfill while distinguishing an operator's choice.
-ALTER TABLE public.alkhoyool_manychat_client_links DROP CONSTRAINT alkhoyool_manychat_client_links_match_method_check;
-ALTER TABLE public.alkhoyool_manychat_client_links ADD CONSTRAINT alkhoyool_manychat_client_links_match_method_check CHECK(match_method IN ('exact_normalized_phone','manual'));
-CREATE FUNCTION alkhoyool_private.manychat_inbox_link(p_contact text,p_client uuid,p_expected uuid) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE previous uuid; source_phone text;
-BEGIN
-  IF auth.uid() IS NULL OR NOT alkhoyool_private.is_foundation_administrator() THEN RAISE EXCEPTION 'not_authorized'; END IF;
-  -- Lock the source identity so simultaneous first links cannot both succeed.
-  SELECT alkhoyool_private.manychat_client_phone(coalesce(c.whatsapp_id,c.phone)) INTO source_phone
-    FROM public.alkhoyool_manychat_contacts c WHERE c.account_id='1569714' AND c.contact_id=p_contact FOR UPDATE;
-  IF NOT FOUND OR source_phone IS NULL THEN RAISE EXCEPTION 'contact_unavailable'; END IF;
-  SELECT client_id INTO previous FROM public.alkhoyool_manychat_client_links WHERE account_id='1569714' AND contact_id=p_contact FOR UPDATE;
-  IF previous IS DISTINCT FROM p_expected THEN RAISE EXCEPTION 'link_conflict'; END IF;
-  IF p_client IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE r.id=p_client AND m.name='clients') THEN RAISE EXCEPTION 'invalid_client'; END IF;
-  IF previous IS NOT DISTINCT FROM p_client THEN RETURN alkhoyool_private.manychat_inbox_context(p_contact); END IF;
-  IF p_client IS NULL THEN
-    DELETE FROM public.alkhoyool_manychat_client_links WHERE account_id='1569714' AND contact_id=p_contact;
-  ELSE
-    INSERT INTO public.alkhoyool_manychat_client_links(account_id,contact_id,client_id,matched_phone,match_method)
-      VALUES('1569714',p_contact,p_client,source_phone,'manual')
-      ON CONFLICT(account_id,contact_id) DO UPDATE SET client_id=excluded.client_id,matched_phone=excluded.matched_phone,match_method='manual',linked_at=now();
-  END IF;
-  INSERT INTO public.alkhoyool_manychat_inbox_actions(account_id,contact_id,actor_id,action,previous_client,next_client)
-    VALUES('1569714',p_contact,auth.uid(),CASE WHEN p_client IS NULL THEN 'unlink' ELSE 'link' END,previous,p_client);
-  RETURN alkhoyool_private.manychat_inbox_context(p_contact);
-END $$;
-CREATE FUNCTION public.alkhoyool_manychat_inbox_link(p_contact text,p_client uuid,p_expected uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT alkhoyool_private.manychat_inbox_link(p_contact,p_client,p_expected) $$;
-REVOKE ALL ON FUNCTION alkhoyool_private.manychat_inbox_link(text,uuid,uuid),public.alkhoyool_manychat_inbox_link(text,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION alkhoyool_private.manychat_inbox_link(text,uuid,uuid),public.alkhoyool_manychat_inbox_link(text,uuid,uuid) TO authenticated;

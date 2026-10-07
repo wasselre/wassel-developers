@@ -9,7 +9,6 @@ export interface InboxApi {
   list: (offset: number, search: string, state: InboxFilter, kind: InboxKind) => Promise<InboxContact[]>;
   context: (contact: string) => Promise<InboxContext>;
   setState: (contact: string, state: InboxState, revision: number) => Promise<InboxContext>;
-  link: (contact: string, client: string | null, expected: string | null) => Promise<InboxContext>;
 }
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('inbox_unavailable');
@@ -21,5 +20,4 @@ export const inboxApi: InboxApi = {
   list: (offset, search, state, kind) => rpc('alkhoyool_manychat_inbox_list', { p_offset: offset, p_search: search, p_state: state, p_kind: kind }),
   context: contact => rpc('alkhoyool_manychat_inbox_context', { p_contact: contact }),
   setState: (contact, state, revision) => rpc('alkhoyool_manychat_inbox_state', { p_contact: contact, p_state: state, p_revision: revision }),
-  link: (contact, client, expected) => rpc('alkhoyool_manychat_inbox_link', { p_contact: contact, p_client: client, p_expected: expected }),
 };

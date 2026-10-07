@@ -22,6 +22,8 @@ INSERT INTO alkhoyool_manychat_contacts VALUES('1569714','1','Demo','96650000000
 INSERT INTO alkhoyool_manychat_items VALUES('1569714','1',10,'message','in'),('1569714','2',5,'message','in');`);
 await db.exec(readFileSync(new URL('../../supabase/migrations/20261007154008_alkhoyool_manychat_client_links.sql',import.meta.url),'utf8'));
 await db.exec(readFileSync(new URL('../../supabase/migrations/20261007165234_alkhoyool_manychat_inbox.sql',import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('../../supabase/migrations/20261007172251_alkhoyool_manychat_automatic_links.sql',import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('./verify-live.sql',import.meta.url),'utf8'));
 try {
  await role('authenticated');
  await verify('unmodified contacts are open and exact client links are reused',async()=>{assert.equal((await call("select public.alkhoyool_manychat_inbox_context('1') v")).client.id,client);assert.equal((await call("select public.alkhoyool_manychat_inbox_context('2') v")).state,'open');});
@@ -33,12 +35,71 @@ try {
  await verify('new incoming customer message reopens chat without altering imported payloads',async()=>{assert.equal((await call("select public.alkhoyool_manychat_inbox_context('1') v")).state,'open');assert.equal((await call("select public.alkhoyool_manychat_inbox_list(0,'Demo Client','open','clients') v")).length,1);});
  await verify('explicit close and reopen retain audit identity',async()=>{await call("select public.alkhoyool_manychat_inbox_state('1','closed',1) v");assert.equal((await call("select public.alkhoyool_manychat_inbox_state('1','open',2) v")).state,'open');assert.equal((await call('select count(*)::integer v from alkhoyool_manychat_inbox_actions')),3);});
  await verify('browser direct writes and invalid state/filter are rejected',async()=>{await assert.rejects(db.exec("update alkhoyool_manychat_inbox set state='closed'"),/permission denied/);await assert.rejects(db.exec("select public.alkhoyool_manychat_inbox_state('1',NULL,3)"),/invalid_inbox_state/);await assert.rejects(db.exec("select public.alkhoyool_manychat_inbox_list(-1,'','all','all')"),/invalid_inbox_filter/);});
- await verify('manual first link drives both inbox context and authoritative client history',async()=>{assert.equal((await call(`select public.alkhoyool_manychat_inbox_link('2','${client2}',NULL) v`)).client.id,client2);assert.equal(await call("select match_method v from alkhoyool_manychat_client_links where contact_id='2'"),'manual');});
- await verify('stale link changes are rejected and non-client records cannot be linked',async()=>{await assert.rejects(db.exec(`select public.alkhoyool_manychat_inbox_link('2','${client}',NULL)`),/link_conflict/);await assert.rejects(db.exec(`select public.alkhoyool_manychat_inbox_link('2','10000000-0000-4000-8000-000000000003','${client2}')`),/invalid_client/);});
- await verify('changing and unlinking a client preserves contact phone and messages',async()=>{assert.equal((await call(`select public.alkhoyool_manychat_inbox_link('2','${client}','${client2}') v`)).client.id,client);assert.equal((await call(`select public.alkhoyool_manychat_inbox_link('2',NULL,'${client}') v`)).client,null);assert.equal((await call("select public.alkhoyool_manychat_inbox_list(0,'Unmatched','all','other') v")).length,1);});
- await role('postgres'); await verify('archive rows remain intact and link audit records exact actor and old/new client',async()=>{assert.equal(await call('select count(*)::integer v from alkhoyool_manychat_items'),5);assert.equal(await call("select whatsapp_id v from alkhoyool_manychat_contacts where contact_id='2'"),'966500000003');const rows=(await db.query("select action,previous_client,next_client,actor_id from alkhoyool_manychat_inbox_actions where action in ('link','unlink') order by created_at,id")).rows;assert.equal(rows.length,3);assert.ok(rows.every(r=>r.actor_id===admin));});await role('authenticated');
+ await verify('manual linking RPC is absent and private matching data is inaccessible',async()=>{
+   await assert.rejects(db.exec("select public.alkhoyool_manychat_inbox_link('2',NULL,NULL)"),/does not exist/);
+   await assert.rejects(db.exec('select * from alkhoyool_private.manychat_client_phones'),/permission denied/);
+   await assert.rejects(db.exec("select alkhoyool_private.manychat_auto_sync('2')"),/permission denied/);
+ });
+ await role('postgres');
+ await verify('filters precede the page limit even when 61 newer unmatched contacts exist',async()=>{
+   await db.exec("insert into alkhoyool_manychat_contacts select '1569714','page-'||i,'Page fixture','1000000'||i,'1000000'||i,'{}',now()+interval '1 day',true from generate_series(1,61) i");
+   await role('authenticated');
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_list(0,'','all','clients') v")).length,1);
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_list(0,'','all','all') v")).length,60);
+ });
+ await role('postgres');
+ await verify('editing a client phone automatically links the matching chat and scoped history',async()=>{
+   await db.exec(`update records set data=jsonb_set(data,'{phone_number}','"٠٥٠٠٠٠٠٠٠٣"') where id='${client2}'`);
+   await role('authenticated'); assert.equal((await call("select public.alkhoyool_manychat_inbox_context('2') v")).client.id,client2);
+   assert.equal(await call("select match_method v from alkhoyool_manychat_client_links where contact_id='2'"),'exact_normalized_phone');
+ });
+ await role('postgres');
+ await verify('phone changes remove stale matches without changing the source recipient',async()=>{
+   await db.exec(`update records set data=jsonb_set(data,'{phone_number}','"966500000002"') where id='${client2}'`);
+   await role('authenticated'); assert.equal((await call("select public.alkhoyool_manychat_inbox_context('2') v")).client,null);
+ });
+ await role('postgres');
+ const matchingClient='10000000-0000-4000-8000-000000000004', duplicateClient='10000000-0000-4000-8000-000000000005';
+ await verify('a new CRM client automatically matches a previously unmatched conversation',async()=>{
+   await db.exec(`insert into records values('${matchingClient}','20000000-0000-4000-8000-000000000001','{"phone_number":"+966 50 000 0003","client_name":"New synthetic client"}')`);
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('2') v")).client.id,matchingClient);
+ });
+ await verify('duplicate client phone numbers stay unmatched instead of choosing a client',async()=>{
+   await db.exec(`insert into records values('${duplicateClient}','20000000-0000-4000-8000-000000000001','{"phone_number":"00966500000003"}')`);
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('2') v")).client,null);
+ });
+ await verify('removing a duplicate restores the unique automatic match',async()=>{
+   await db.exec(`delete from records where id='${duplicateClient}'`);
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('2') v")).client.id,matchingClient);
+ });
+ await verify('new and changed imported contact numbers update their automatic client match',async()=>{
+   await db.exec("insert into alkhoyool_manychat_contacts values('1569714','3','Contact fixture','0500000002','966500000002','{}',now(),true)");
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('3') v")).client.id,client2);
+   await db.exec("update alkhoyool_manychat_contacts set phone='966500000001',whatsapp_id='966500000001' where contact_id='3'");
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('3') v")).client.id,client);
+ });
+ await verify('conflicting phone variants and suffix-only matches cannot link clients',async()=>{
+   await db.exec("update alkhoyool_manychat_contacts set phone='966500000001',whatsapp_id='966500000002' where contact_id='3'");
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('3') v")).client,null);
+   await db.exec("update alkhoyool_manychat_contacts set phone='965500000001',whatsapp_id='965500000001' where contact_id='3'");
+   assert.equal((await call("select public.alkhoyool_manychat_inbox_context('3') v")).client,null);
+ });
+ await verify('authorized service imports trigger matching without direct access to private caches',async()=>{
+   await db.exec('grant insert,update on alkhoyool_manychat_contacts to service_role'); await role('service_role');
+   await db.exec("insert into alkhoyool_manychat_contacts values('1569714','4','Service fixture','966500000001','966500000001','{}',now(),true)");
+   await assert.rejects(db.exec('select * from alkhoyool_private.manychat_contact_phones'),/permission denied/);
+   await assert.rejects(db.exec("update alkhoyool_manychat_client_links set client_id='10000000-0000-4000-8000-000000000002'"),/permission denied/);
+   await assert.rejects(db.exec("select public.alkhoyool_manychat_inbox_context('4')"),/permission denied/);
+   await role('authenticated'); assert.equal((await call("select public.alkhoyool_manychat_inbox_context('4') v")).client.id,client);
+ });
+ await role('postgres');
+ await verify('automatic matching preserves archived messages and source conversation identities',async()=>{
+   assert.equal(await call('select count(*)::integer v from alkhoyool_manychat_items'),5);
+   assert.equal(await call("select whatsapp_id v from alkhoyool_manychat_contacts where contact_id='2'"),'966500000003');
+   assert.equal(await call("select count(*)::integer v from alkhoyool_manychat_client_links where match_method<>'exact_normalized_phone'"),0);
+ });
  await role('authenticated',other);
- await verify('other identities cannot list/read/change client or inbox data',async()=>{for(const sql of ["select public.alkhoyool_manychat_inbox_context('1')","select public.alkhoyool_manychat_inbox_list()","select public.alkhoyool_manychat_inbox_state('1','open',3)","select public.alkhoyool_manychat_inbox_link('2',NULL,NULL)"])await assert.rejects(db.exec(sql),/not_authorized/);assert.equal(await call('select count(*)::integer v from alkhoyool_manychat_inbox'),0);});
+ await verify('other identities cannot list/read/change client or inbox data',async()=>{for(const sql of ["select public.alkhoyool_manychat_inbox_context('1')","select public.alkhoyool_manychat_inbox_list()","select public.alkhoyool_manychat_inbox_state('1','open',3)"])await assert.rejects(db.exec(sql),/not_authorized/);assert.equal(await call('select count(*)::integer v from alkhoyool_manychat_inbox'),0);});
  await role('anon');await verify('anonymous public and private RPC access denied',async()=>{await assert.rejects(db.exec("select public.alkhoyool_manychat_inbox_context('1')"),/permission denied/);await assert.rejects(db.exec("select alkhoyool_private.manychat_inbox_context('1')"),/permission denied/);});
  console.log(`${checks} inbox database checks passed; local synthetic data only.`);
 } finally {await db.close();}

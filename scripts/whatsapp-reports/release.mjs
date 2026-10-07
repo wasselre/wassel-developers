@@ -41,7 +41,8 @@ for(const h of history){
  }else assert.ok(readdirSync(resolve(root,'supabase/migrations')).includes(h.version+'_'+h.name+'.sql'),`Live migration missing from checkout ${h.version}_${h.name}`);
 }
 const installed=files.map(f=>history.find(h=>h.version===f.slice(0,14)||h.name===f.slice(15,-4)));
-if(mode==='--inspect'){console.log(JSON.stringify({project:binding.supabaseProjectRef,installed:history.length,pending:files.filter((_,i)=>!installed[i]),deferred:'alkhoyool_maqsam_telephony'}));process.exit(0);}
+if(mode==='--inspect'){console.log(JSON.stringify({project:binding.supabaseProjectRef,installed:history.length,pending:files.filter((_,i)=>!installed[i]),deferred:'alkhoyool_maqsam_telephony'}));}
+else{
 assert.ok(installed.every(h=>!!h===(mode==='--verify')),'Migrations already/partially installed; reconcile, never reapply');
 const functions=[
  'public.alkhoyool_whatsapp_report(date,date)','public.alkhoyool_whatsapp_evidence(date,date,jsonb,integer)',
@@ -107,4 +108,5 @@ if(mode!=='--verify'){
   SELECT summary,elapsed_ms FROM verification_results; ROLLBACK;`);
  console.log(JSON.stringify(result));
  if(process.argv[3])writeFileSync(resolve(process.argv[3]),JSON.stringify({project:binding.supabaseProjectRef,sha:git('rev-parse','HEAD'),verifiedAt:new Date().toISOString(),result},null,2));
+}
 }

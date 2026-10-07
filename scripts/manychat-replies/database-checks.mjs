@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const db=new PGlite();let checks=0;
 const verify=async(name,run)=>{await run();checks++;console.log('PASS '+name);};
@@ -17,7 +17,10 @@ CREATE TABLE public.alkhoyool_manychat_contacts(account_id text,contact_id text,
 INSERT INTO public.alkhoyool_manychat_contacts VALUES('1569714','123','966500000001',jsonb_build_object('ts_wa_customer_service_window_until',extract(epoch FROM now()+interval '1 day'))),('1569714','456','966500000002','{}');
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated,service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated,service_role;`);
-await db.exec(readFileSync(new URL('../../supabase/migrations/20261007145848_alkhoyool_manychat_replies.sql',import.meta.url),'utf8'));
+const migrationsDirectory=new URL('../../supabase/migrations/',import.meta.url);
+const replyMigrations=readdirSync(migrationsDirectory).filter(name=>/^\d{14}_alkhoyool_manychat_replies\.sql$/.test(name));
+assert.equal(replyMigrations.length,1,'Exactly one reviewed reply migration is required');
+await db.exec(readFileSync(new URL(replyMigrations[0],migrationsDirectory),'utf8'));
 try{
   await role('authenticated');
   await verify('migration starts disabled and cached contact cannot enable a send',async()=>{

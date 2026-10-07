@@ -22,8 +22,9 @@ const data=async(id)=>(await db.query('SELECT data FROM records WHERE id=$1',[id
 let checks=0;
 const check=(label,value)=>{assert.ok(value,label);console.log('PASS '+label);checks++;};
 const deny=async(label,run)=>{await assert.rejects(run);console.log('PASS '+label);checks++;};
-const stageOptions=(await db.query("SELECT f->'options' options FROM models m CROSS JOIN LATERAL jsonb_array_elements(m.schema->'sections') s CROSS JOIN LATERAL jsonb_array_elements(s->'fields') f WHERE m.name='units' AND f->>'name'='unit_stage'")).rows[0].options;
-check('unit stage catalog provides stable requested/confirmed option identifiers',stageOptions.length===2 && stageOptions.every(o=>o.id) && stageOptions[0].value==='طلب حجز' && stageOptions[1].value==='حجز');
+const stageField=(await db.query("SELECT f field FROM models m CROSS JOIN LATERAL jsonb_array_elements(m.schema->'sections') s CROSS JOIN LATERAL jsonb_array_elements(s->'fields') f WHERE m.name='units' AND f->>'name'='unit_stage'")).rows[0].field;
+const stageOptions=stageField.options;
+check('unit stage catalog has read-only requested/confirmed options with stable identifiers',stageField.read_only===true && stageOptions.length===2 && stageOptions.every(o=>o.id) && stageOptions[0].value==='طلب حجز' && stageOptions[1].value==='حجز');
 const request=crypto.randomUUID(),result=await generate(request);
 check('generation creates requested reservation without manual confirmation',(await data(ids.client)).client_stage==='طلب حجز' && (await data(result.transaction_id)).reservation_status==='draft');
 check('creation updates the client status to Requested reservation',(await data(ids.client)).client_status==='تم إنشاء طلب حجز');

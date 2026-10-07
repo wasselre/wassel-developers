@@ -1,0 +1,175 @@
+# Normal ManyChat replies from Alkhoyool
+
+This companion feature belongs to `codex/manychat-replies-5710fd46`, development
+port 5225. The separate history session owns the WhatsApp tabs, ManyChat mirror
+and export. This branch changes none of those files and writes no mirror rows.
+It is bound only to Alkhoyool Supabase `bcarvwvdwybriatohjoz` and source account
+1569714. No source-company database, customer data or credentials are copied.
+
+## What is implemented
+
+`ManyChatReplyComposer` queues one exact operator-authored text for one source
+contact using the caller's Supabase session. The queue derives the actor from
+`auth.uid()` and requires the existing foundation administrator guard. Public
+RPC wrappers run as the caller; their privileged implementations live in the
+private schema with explicit execution grants. Direct browser and service-role
+outbox updates are denied. The script service client has its own identity tag.
+
+The companion migration requires the history owner's contacts table. It creates
+only reply settings, the reply outbox and a shared browser lease. Both request
+and worker capabilities start **disabled**. There are no operational chat writes,
+sales triggers, notifications, cron jobs or general worker activation.
+
+The browser adapter uses the saved ManyChat cookie Context in the existing
+authorized Browserbase project. It verifies the project, exact source account,
+contact and stored WhatsApp recipient. It reads a fresh source reply window and
+history baseline; selects the native WhatsApp Reply composer; refuses an existing
+draft; and forwards exactly one validated native text-reply POST. WebSockets and
+other mutating HTTP actions are blocked, and service workers are bypassed.
+The Inbox action pauses automation according to its settings and clears question
+context, matching the observed native reply. No API key, cookie or CSRF header
+is returned to the browser app or printed in logs.
+
+The previous finite test accepted one normal native reply (HTTP 200, `state:true`)
+and a fresh source history read recorded `msgout_lc_whatsapp` with a WhatsApp
+message ID. The newly implemented outbox/worker has **not** sent a live message.
+Source acceptance is separate from handset delivery or read status; those
+statuses are not claimed by this feature.
+
+## State and recovery
+
+The normal path is `queued → preparing → attempting → confirmed`. A pre-send
+failure becomes `blocked`; a submitted attempt without conclusive source history
+becomes `uncertain`. The worker commits `attempting` before forwarding the POST.
+It never retries a source send, including after a lost database acknowledgement.
+Queue requests expire after five minutes to avoid delayed surprise replies.
+
+One UUID identifies one immutable actor/contact/text request. Losing the enqueue
+response is recoverable by checking that UUID or submitting the exact same
+request; changed content under that UUID is rejected. A second request for a
+contact with an active or uncertain reply is denied. Drafts are isolated by
+contact and remain locked while the request's outcome is unresolved.
+
+Confirmation requires exactly one new source event outside the persisted
+baseline, with the exact text, native outgoing type, timestamp near the attempt
+and a WhatsApp message ID. Native outgoing text is read from `content.text` as
+well as the plain text variant. Identical older messages are never confirmation.
+When the native acknowledgement returns complete source events, their IDs also
+constrain the history match. A rejected acknowledgement never counts as success.
+If acknowledgement identities are unavailable, confirmation uses the exact new
+history event; simultaneous identical replies from other ManyChat operators can
+remain ambiguous and require review.
+
+`reconcile` reads source history without clicking or arming the send control.
+It can change an uncertain request to confirmed only with a new source identity;
+absence of an event does not automatically authorize another send. No reset or
+resend capability is exposed to the app. Recovery after a killed process or lost
+lease requires inspecting the Browserbase session and durable job first.
+
+## Hook for the history session
+
+After integrating this branch, replace the read-only footer for the selected
+unified-number contact with:
+
+```tsx
+import ManyChatReplyComposer from './ManyChatReplyComposer';
+
+<ManyChatReplyComposer
+  accountId="1569714"
+  contactId={selected.contact_id}
+  isAr={isAr}
+  mirroredEventIds={items.map(item => item.payload.sourceEventId).filter(Boolean)}
+  onRecorded={() => refreshSelectedHistory()}
+/>
+```
+
+Adapt the exact mirror payload type to expose its `sourceEventId` and implement
+the owner's bounded refresh callback. `onRecorded` is a refresh signal, not a
+request to append another message or replay ingestion. Passing mirrored source
+event IDs removes corresponding confirmation receipts from the composer once
+the archive view catches up. Neither contact names nor phone numbers substitute
+for source contact identity. The current-number composer remains independent.
+
+Because the mirror is collected separately, the sender's source-confirmed receipt
+appears immediately; the history owner then reconciles that source event through
+the same authoritative history path. This branch does not assume a stale import
+is a running cloud sync.
+The history collector must refresh source contact details when new activity
+opens a reply window. The initial imported profile alone may have an expired
+cached window; the composer uses the database's window decision, not the laptop
+clock, and the sender independently validates fresh ManyChat details.
+
+## Browser lease and cloud deployment
+
+The source Context has a machine-wide local lock compatible with the collector
+and a **shared Postgres lease**. Every cloud collector/manual Context user must
+adopt `alkhoyool_manychat_browser_lease(token,action)` before concurrent activation.
+Take `acquire`, renew while working and release only after Browserbase reports a
+terminal session. Lease ownership never expires automatically. An uncertain
+session creation or release keeps both lease/lock and stops the worker.
+
+The history owner's current machine lock is insufficient across hosts. Do not
+activate this cloud sender alongside an uncoordinated collector. The intended
+controller gives replies priority and lets collection use the same lease between
+jobs. No deployment or recurring activation occurs in this branch.
+
+The dedicated Dockerfile can run this worker on a cloud host without the PC.
+It copies explicit code/configuration paths and no environment or cookie files.
+Before a scoped release, verify current main/migration history under the Alkhoyool
+release lock, integrate the mirror hook and shared lease, apply the companion
+migration, provision independent server settings, then deliberately enable all
+three gates: reviewed `config/manychat-replies.json.senderEnabled`, server
+`MANYCHAT_REPLY_SENDER_ENABLED=true`, and database request/worker settings.
+Keep general workers/external-action flags false. The runtime also requires
+`MANYCHAT_BROWSER_LEASE_PROTOCOL=postgres-v1` as an explicit protocol acknowledgement.
+
+Server-only environment:
+
+```text
+SUPABASE_URL=https://bcarvwvdwybriatohjoz.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<independently issued Alkhoyool credential>
+BROWSERBASE_API_KEY=<existing authorized project credential>
+BROWSERBASE_PROJECT_ID=<existing authorized project>
+MANYCHAT_BROWSERBASE_CONTEXT_ID=<saved ManyChat-only cookie Context>
+MANYCHAT_REPLY_SENDER_ENABLED=false
+MANYCHAT_BROWSER_LEASE_PROTOCOL=postgres-v1
+```
+
+```powershell
+# Disabled until the complete scoped release is authorized and verified.
+node scripts/manychat-replies/worker.mjs once <private-runtime.env>
+node scripts/manychat-replies/worker.mjs watch <private-runtime.env>
+node scripts/manychat-replies/worker.mjs reconcile <private-runtime.env> <request-uuid>
+```
+
+Cookies can expire or be revoked. A source logout blocks the reply; renew the
+ManyChat-only cookies manually when required. Browserbase persistence retains
+valid refreshed cookies after terminal release; it does not guarantee permanent
+authentication or bypass Facebook verification.
+
+## Verification
+
+The local preview uses synthetic contacts and messages only:
+`http://127.0.0.1:5225/manychat-replies-preview.html`. Scenarios cover normal reply,
+lost enqueue response, closed window, worker offline, inactive capability and
+uncertain send. It never uses the source browser or production database.
+
+```powershell
+node --test scripts/manychat-replies/checks.mjs
+node scripts/manychat-replies/database-checks.mjs
+npm test -- --run src/lib/manychatReplies/client.test.ts --maxWorkers=2
+powershell -NoProfile -File scripts/verify-session.ps1
+```
+
+Source protocol/recovery tests and synthetic database permission/state tests
+must pass before release. Real cloud lease cooperation, end-to-end app delivery,
+provider failures, process-kill recovery and handset delivery require a scoped
+live verification after integration. Customer records and credentials remain
+outside the repository and preview.
+
+Local verification on 7 October 2026: 12 sender/protocol checks, 11 synthetic
+database checks and 3 frontend intent checks passed. The full session verification
+also passed. Browser checks covered Arabic/English, queued-to-confirmed sample
+replies, lost enqueue recovery, contact-switch draft isolation, closed/offline/
+inactive/uncertain guards and a 390-pixel viewport with no horizontal overflow.
+The development preview cleans up its React root during hot reloads.

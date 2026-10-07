@@ -1,4 +1,4 @@
-import { metricDef, unansweredBreakdown, type Call } from './callMetrics';
+import { agentUnansweredRate, metricDef, unansweredBreakdown, type Call } from './callMetrics';
 import { numberText } from './labels';
 import type { Drilldown } from './CallDrilldown';
 import OutcomeCardHeader from './OutcomeCardHeader';
@@ -10,9 +10,9 @@ const LABELS = {
   other: ['سبب غير محدد / بلا معالجة', 'Unspecified reason / no handling', 'لا يوجد سبب انتظار أو قائمة آلية مثبت. يشمل المكالمات أثناء ٨ صباحًا–٤ عصرًا حتى لو صنّفها مقسم خارج الدوام. وقت غير متاح لا يُعتبر خارج الدوام.', 'No supported waiting/menu reason. Includes calls during 8 AM–4 PM even if Maqsam labels them outside hours. Missing timestamps do not establish outside hours.'],
 } as const;
 
-export default function UnansweredCard({ calls, previous, previousContext, context, isAr, available, detailsAvailable, onDrill }: {
+export default function UnansweredCard({ calls, previous, previousContext, context, isAr, available, detailsAvailable, ringingAvailable, onDrill }: {
   calls: Call[]; previous?: Call[]; previousContext: string; context: string; isAr: boolean;
-  available: boolean; detailsAvailable: boolean; onDrill: (selection: Drilldown) => void;
+  available: boolean; detailsAvailable: boolean; ringingAvailable: boolean; onDrill: (selection: Drilldown) => void;
 }) {
   const { total, totalShare, reasons } = unansweredBreakdown(calls);
   const title = isAr ? 'غير المجابة' : 'Unanswered';
@@ -20,6 +20,13 @@ export default function UnansweredCard({ calls, previous, previousContext, conte
   const shareHelp = isAr ? 'النسبة من إجمالي المكالمات الواردة غير المجابة في الفترة والفلاتر المختارة.' : 'Percentage of all unanswered inbound calls in the selected period and filters.';
   const allShareHelp = isAr ? 'النسبة من إجمالي المكالمات الواردة في الفترة والفلاتر المختارة.' : 'Percentage of all inbound calls in the selected period and filters.';
   const totalDrill = (rows: Call[], label: string) => onDrill({ title, context: label, result: unansweredBreakdown(rows).total, explanation });
+  const ringingMetric = {
+    ...metricDef('agentAnswerRate'),
+    ar: 'غير المجابة بعد رنين الموظف', en: 'Unanswered after agent ringing',
+    arHelp: 'الواردة ذات رنين أكبر من صفر ومعالجة مسجلة صفرًا أو خالية ÷ الواردة التي رنّت أو تمت معالجتها، أثناء ٨ صباحًا–٤ عصرًا بتوقيت الرياض. حسب التوقيت الخام دون تصنيف مقسم. لا يميّز انقطاع المتصل عن انتهاء مهلة الرد.',
+    enHelp: 'Inbound calls with positive ringing and zero/null recorded handling ÷ inbound calls with positive ringing or handling, during 8 AM–4 PM Riyadh. Uses raw timing independently of provider labels; caller hangup and answer timeout cannot be distinguished.',
+  };
+  const ringingResult = agentUnansweredRate(calls), ringingLabel = isAr ? ringingMetric.ar : ringingMetric.en;
   return <article data-testid="unanswered-card" className="card p-5 space-y-4 min-w-0">
     <OutcomeCardHeader title={title} id="unansweredInbound" total={total} totalShare={totalShare} context={context} explanation={explanation} isAr={isAr} available={available} onDrill={onDrill}/>
     {available && detailsAvailable ? <div className="space-y-3">
@@ -38,6 +45,7 @@ export default function UnansweredCard({ calls, previous, previousContext, conte
       })}
       <p className="text-xs text-charcoal/45 leading-relaxed">{isAr ? 'ساعات العمل: ٨ صباحًا–٤ عصرًا بتوقيت الرياض، حسب بداية المكالمة. تُحسب كل مكالمة في سبب واحد. النسب من غير المجابة ومن كل الواردة المختارة.' : 'Working hours: 8 AM–4 PM Riyadh, based on call start. Each call appears in one reason only. Shares use unanswered calls and all selected inbound calls.'}</p>
     </div> : <p className="text-sm text-charcoal/50">{!available ? (isAr ? 'وقت المعالجة غير متاح لصلاحياتك.' : 'Handling-time fields are unavailable under your permissions.') : (isAr ? 'تفاصيل الأسباب غير متاحة لصلاحياتك.' : 'Detailed reasons are unavailable under your permissions.')}</p>}
+    {available && <div className="space-y-2 pt-3 border-t border-sand/40"><h4 className="text-xs text-charcoal/65">{ringingLabel}</h4>{ringingAvailable ? <button data-testid="metric-agentUnansweredRate" aria-label={`${ringingLabel}: ${numberText(ringingResult.value, 'percent', isAr)}`} onClick={() => onDrill({ title: ringingLabel, context, metric: ringingMetric, result: ringingResult })} className="text-xl font-bold text-copper underline decoration-dotted underline-offset-4">{numberText(ringingResult.value, 'percent', isAr)}</button> : <span className="text-xl text-charcoal/40">—</span>}<p className="text-xs text-charcoal/45 leading-relaxed">{ringingAvailable ? (isAr ? ringingMetric.arHelp : ringingMetric.enHelp) : (isAr ? 'وقت الرنين غير متاح لصلاحياتك.' : 'Ringing-time fields are unavailable under your permissions.')}</p></div>}
     {available && previous && <div className="pt-3 border-t border-sand/40 flex flex-wrap gap-2 items-center text-xs text-charcoal/50"><span>{isAr ? 'الفترة السابقة' : 'Previous period'}</span><button onClick={() => totalDrill(previous, previousContext)} className="font-bold text-copper underline decoration-dotted">{numberText(unansweredBreakdown(previous).total.value, 'count', isAr)}</button></div>}
   </article>;
 }

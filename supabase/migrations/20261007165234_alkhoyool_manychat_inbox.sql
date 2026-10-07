@@ -18,6 +18,7 @@ REVOKE ALL ON public.alkhoyool_manychat_inbox,public.alkhoyool_manychat_inbox_ac
 GRANT SELECT ON public.alkhoyool_manychat_inbox,public.alkhoyool_manychat_inbox_actions TO authenticated;
 CREATE POLICY manychat_inbox_admin_read ON public.alkhoyool_manychat_inbox FOR SELECT TO authenticated USING((SELECT alkhoyool_private.is_foundation_administrator()));
 CREATE POLICY manychat_inbox_actions_admin_read ON public.alkhoyool_manychat_inbox_actions FOR SELECT TO authenticated USING((SELECT alkhoyool_private.is_foundation_administrator()));
+CREATE INDEX manychat_inbox_actions_contact ON public.alkhoyool_manychat_inbox_actions(account_id,contact_id,created_at DESC);
 CREATE INDEX manychat_inbox_inbound ON public.alkhoyool_manychat_items(account_id,contact_id,sort_id DESC) WHERE item_kind='message' AND direction='in';
 
 CREATE FUNCTION alkhoyool_private.manychat_inbox_context(p_contact text) RETURNS jsonb

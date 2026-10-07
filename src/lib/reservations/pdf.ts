@@ -18,8 +18,31 @@ export function reservationDisplayValues(snapshot: Record<string,unknown>): Reco
 export function photoReservationHtml(template: JSONContent, snapshot: Record<string,unknown>, draft = false): string {
   const content = renderDocumentHtml(fillReservationTemplate(template,reservationDisplayValues(snapshot)))
     .split('[[غير واضح]]').join('<span style="color:#dc2626;font-weight:700">[غير واضح]</span>');
-  return `<article dir="rtl" class="reservation-paper" style="width:794px;min-height:1120px;box-sizing:border-box;padding:38px 42px 28px;background:white;color:#171717;font-family:'Alkhoyool Arabic',Arial,sans-serif">
-    <style>.reservation-paper *{box-sizing:border-box}.reservation-paper header{text-align:center;margin:4px 0 34px}.reservation-paper header img{width:240px;height:auto}.reservation-paper h1{text-align:center;font-size:19px;margin:0 0 6px}.reservation-paper h2{text-align:right;text-decoration:underline;font-size:12px;margin:15px 0 5px}.reservation-paper p{font-size:10.2px;line-height:1.75;margin:5px 0;overflow-wrap:anywhere}.reservation-paper table{border-collapse:collapse;table-layout:fixed;width:100%;margin:10px 0 20px}.reservation-paper td,.reservation-paper th{border:1.4px solid #171717;text-align:center;padding:6px 5px;vertical-align:middle;overflow-wrap:anywhere}.reservation-paper td p{font-size:10.5px;line-height:1.5;margin:0;min-height:16px}.reservation-paper table:first-of-type tr:last-child td:last-child p{font-size:9px}.reservation-paper td[rowspan]{font-weight:700;background:#f5f4f1}.reservation-paper table:last-child{margin-top:20px}.reservation-paper footer{font-size:9px;color:#666;text-align:center;margin-top:12px}.reservation-paper .draft{color:#a16207;background:#fff7ed;text-align:center;font-size:11px;padding:5px;margin-bottom:8px}</style>
+  return `<article dir="rtl" class="reservation-paper" style="width:794px;min-height:1120px;box-sizing:border-box;padding:36px 42px 28px;background:white;color:#302936;font-family:'Alkhoyool Arabic',Arial,sans-serif">
+    <style>
+      .reservation-paper *{box-sizing:border-box}
+      .reservation-paper header{text-align:center;margin:0 0 21px;padding:0 0 18px;border-bottom:2px solid #c2a285}
+      .reservation-paper header img{width:240px;height:auto}
+      .reservation-paper h1{text-align:center;font-size:24px;font-weight:700;color:#4c3c70;margin:0 0 8px}
+      .reservation-paper h1+p{text-align:center;color:#786b80;font-size:10px;margin-bottom:17px}
+      .reservation-paper h2{text-align:right;text-decoration:none;font-size:13px;font-weight:700;color:#4c3c70;margin:17px 0 9px;padding:0 10px 0 0;border-right:3px solid #c2a285}
+      .reservation-paper p{font-size:10.5px;line-height:1.85;margin:6px 0;overflow-wrap:anywhere}
+      .reservation-paper table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;margin:10px 0 17px;border:1px solid #dcd4e2;border-radius:7px;overflow:hidden}
+      .reservation-paper td,.reservation-paper th{border:0;border-left:1px solid #e7e0eb;border-bottom:1px solid #e7e0eb;text-align:center;padding:7px 6px;vertical-align:middle;overflow-wrap:anywhere}
+      .reservation-paper tr:last-child td{border-bottom:0}
+      .reservation-paper tr td:last-child{border-left:0}
+      .reservation-paper td p{font-size:10.5px;line-height:1.55;margin:0;min-height:16px}
+      .reservation-paper tr:first-child td:first-child{width:30px;background:#f4eee7;color:#6c4c72;font-weight:700;border-bottom:0}
+      .reservation-paper tr:first-child td:first-child p{font-size:12px}
+      .reservation-paper tr:first-child td:nth-child(2){width:90px;background:#4c3c70;color:white;font-weight:700;border-bottom:0}
+      .reservation-paper table tr:first-child td:nth-child(3),.reservation-paper table tr:first-child td:nth-child(5),.reservation-paper table tr:first-child td:nth-child(7),.reservation-paper table tr:not(:first-child) td:nth-child(odd){background:#faf7f3;color:#62506e;font-weight:700}
+      .reservation-paper table:first-of-type tr:last-child td:last-child p{font-size:9.5px}
+      .reservation-paper table:nth-of-type(3) td:nth-child(4) p,.reservation-paper table:nth-of-type(3) td:nth-child(6) p{font-size:13px;font-weight:700;color:#4c3c70}
+      .reservation-paper table:last-of-type{margin-top:17px}
+      .reservation-paper table:last-of-type tr:not(:first-child) td:nth-child(even){height:35px}
+      .reservation-paper footer{font-size:9px;color:#8a7b8c;text-align:center;margin-top:18px;padding-top:10px;border-top:1px solid #dfd0c0}
+      .reservation-paper .draft{color:#88662f;background:#fbf4e9;text-align:center;font-size:10px;padding:6px;margin-bottom:12px;border-radius:5px}
+    </style>
     <header><img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" /></header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}${content}
     <footer>الخيول العربية · hello@alkhoyool.com</footer></article>`;
 }

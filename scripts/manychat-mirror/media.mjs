@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, mkdirSync, openSync, closeSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, openSync, closeSync, unlinkSync, writeFileSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { atomicWrite } from './archive.mjs';
@@ -16,6 +16,7 @@ const indexPath = join(directory, 'index.json');
 const index = existsSync(indexPath) ? JSON.parse(readFileSync(indexPath, 'utf8')) : { accountId: ACCOUNT_ID, originals: {}, references: {}, failures: {} };
 if (index.accountId !== ACCOUNT_ID) { closeSync(lock); unlinkSync(lockPath); throw new Error('Media account mismatch.'); }
 const candidates = new Map();
+const maximumBytes = 512 * 1024 * 1024;
 for (const row of rows) {
   const source = originalMedia(row);
   if (!source) continue;
@@ -32,14 +33,18 @@ try {
       const [key, source] = pending[offset++];
       if (index.originals[key]?.status === 'archived') continue;
       try {
-        const response = await fetch(source.url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30000) });
-        if (!response.ok) throw new Error('Attachment unavailable');
+        const response = await fetch(source.url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(90000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const mime = response.headers.get('content-type')?.split(';')[0]?.trim();
-        if (mime === 'text/html' || Number(response.headers.get('content-length')) > 50 * 1024 * 1024) throw new Error('Invalid attachment response');
+        const expectedBytes = Number(response.headers.get('content-length'));
+        if (expectedBytes > maximumBytes) throw new Error('Above 512 MiB download limit');
+        if (mime === 'text/html') throw new Error('HTML response instead of media');
+        const disk = statfsSync(directory, { bigint: true });
+        if (disk.bavail * disk.bsize < BigInt(Math.max(expectedBytes, maximumBytes)) + 2n * 1024n ** 3n) throw new Error('Insufficient free disk space');
         const reader = response.body.getReader(), chunks = []; let size = 0;
         for (;;) {
           const { value, done } = await reader.read(); if (done) break;
-          size += value.length; if (size > 50 * 1024 * 1024) { await reader.cancel(); throw new Error('Attachment size limit'); }
+          size += value.length; if (size > maximumBytes) { await reader.cancel(); throw new Error('Above 512 MiB download limit'); }
           chunks.push(value);
         }
         const bytes = Buffer.concat(chunks);
@@ -50,8 +55,10 @@ try {
         if (!existsSync(join(directory, name))) atomicWrite(join(directory, name), bytes);
         index.originals[key] = { status: 'archived', file: name, sha256: hash, bytes: size, mime, archivedAt: new Date().toISOString() };
         delete index.failures[key]; downloaded++;
-      } catch {
-        index.failures[key] = 'Original unavailable, redirected, invalid or above 50 MiB'; failures++;
+      } catch (error) {
+        index.failures[key] = /^(HTTP \d{3}|Above 512 MiB download limit|HTML response instead of media|Insufficient free disk space|Attachment content mismatch)$/.test(error.message) ? error.message :
+          ['TimeoutError', 'AbortError'].includes(error.name) ? 'Download timed out after 90 seconds' : 'Network error or rejected redirect';
+        failures++;
       }
       atomicWrite(indexPath, JSON.stringify(index) + '\n');
     }

@@ -70,10 +70,12 @@ or a latency guarantee. Periodic broader reconciliation remains necessary. Do no
 replace the existing ManyChat forwarding rules or send messages to create fixtures.
 
 Original downloads omit credentials, reject redirects/unreviewed hosts, cap files
-at 50 MiB and store SHA-256 names. Known attachment, incoming media and template
+at 512 MiB with a free-disk reserve and store SHA-256 names. Known attachment, incoming media and template
 header locations on the two observed ManyChat file hosts are included. Expired/
 unavailable objects are recorded. Original
-files remain private locally; no app Storage upload or attachment viewer is active.
+files remain private locally; no app Storage upload is active. The prepared pane
+can display allowed source images/previews and link to known original media URLs.
+These source URLs may expire; the local archive is the separate retained copy.
 
 ## Prepared application path
 
@@ -92,7 +94,8 @@ checkout with both settings `false`. Publishing and the runtime remain inactive.
 No general worker or external-action flag changes.
 
 The prepared Chats tab reads only these mirror tables. It shows contact names,
-phone identifiers, tags/fields, incoming/outgoing history, system activity, progress
+phone identifiers, tags/fields, incoming/outgoing history, file links, previews,
+native choice captions, team sender labels, system activity, progress
 and last sync. Name/phone search queries the entire imported contact inventory.
 History pagination preserves multiple parts at the same event ID;
 polling merges source identities without text-based deduplication. The pane is

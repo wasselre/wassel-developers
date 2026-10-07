@@ -1,10 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { listMirrorContacts, readMirrorItems, readMirrorSync, mergeMirrorItems } from '@/lib/manychatMirror/client';
 import type { MirrorContact, MirrorCursor, MirrorItem, MirrorSync } from '@/lib/manychatMirror/client';
+import { mirrorMedia, mirrorChoices } from '@/lib/manychatMirror/content';
 
 const formatTime = (value: string | null, isAr: boolean) => value ? new Date(value).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh', calendar: 'gregory' }) : '—';
 const valueText = (value: unknown) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 const defaultApi = { listMirrorContacts, readMirrorItems, readMirrorSync };
+function MessageContent({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
+  const media = mirrorMedia(item.payload), choices = mirrorChoices(item.payload);
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [media?.url]);
+  const label = media?.title || (media?.type === 'image' ? isAr ? 'صورة' : 'Image' : media?.type === 'video' ? isAr ? 'فيديو' : 'Video' : media?.type === 'audio' ? isAr ? 'رسالة صوتية' : 'Audio message' : isAr ? 'ملف مرفق' : 'Attached file');
+  return <>
+    {item.text_content && <div className="whitespace-pre-wrap break-words text-sm" dir="auto">{item.text_content}</div>}
+    {media && <a href={media.url} target="_blank" rel="noopener noreferrer" className="block mt-2 text-sm text-primary underline break-words">
+      {media.type === 'image' && !imageFailed && <img src={media.url} referrerPolicy="no-referrer" loading="lazy" alt={label} onError={() => setImageFailed(true)} className="max-h-72 rounded-lg object-contain mb-2" />}
+      {label}{media.thumbnail ? ` · ${isAr ? 'معاينة' : 'Preview'}` : ''}
+    </a>}
+    {choices.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{choices.map((caption, index) => <span key={index} className="px-2 py-1 rounded border border-sand/30 text-xs">{caption}</span>)}</div>}
+    {!item.text_content && !media && <div className="text-sm">{isAr ? 'مرفق أو محتوى تفاعلي' : 'Attachment or interactive content'}{item.payload.kind ? ` · ${item.payload.kind}` : ''}</div>}
+  </>;
+}
 export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boolean; api?: typeof defaultApi }) {
   const [contacts, setContacts] = useState<MirrorContact[]>([]);
   const [sync, setSync] = useState<MirrorSync | null>(null);
@@ -129,7 +145,8 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
             {historyError && <p role="alert" className="text-sm text-red-700">{isAr ? 'تعذر تحميل الرسائل. ستتم إعادة المحاولة.' : 'Messages could not be loaded. Retrying shortly.'}</p>}
             {items.filter(item => events || item.item_kind === 'message').map(item => item.item_kind === 'system' ? <div key={item.source_key} className="text-center text-[11px] text-gray-400">{item.payload.sourceEventType} · {formatTime(item.occurred_at, isAr)}</div> :
               <div key={item.source_key} className={`flex ${item.direction === 'out' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] md:max-w-[75%] rounded-2xl px-4 py-3 ${item.direction === 'out' ? 'bg-sand/20' : 'bg-gray-50 border border-gray-100'}`}>
-                <div className="whitespace-pre-wrap break-words text-sm" dir="auto">{item.text_content || (isAr ? 'رسالة تتضمن مرفقًا أو محتوى تفاعليًا' : 'Attachment or interactive message')}</div>
+                <MessageContent key={`${item.channel}:${item.source_key}`} item={item} isAr={isAr} />
+                {item.payload.authorLabel && <div className="text-[10px] mt-2 text-gray-500">{item.payload.authorLabel}</div>}
                 <div className="text-[10px] mt-2 text-gray-400" dir="ltr">{formatTime(item.occurred_at, isAr)} · {item.channel}</div>
               </div></div>)}
           </div>

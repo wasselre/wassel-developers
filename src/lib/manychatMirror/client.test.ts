@@ -2,9 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
 import { cursorFilter, mergeMirrorItems, contactSearchFilter } from './client';
 import type { MirrorItem } from './client';
+import { mirrorMedia, mirrorChoices } from './content';
 const item = (key: string, sort: number, part = 0): MirrorItem => ({ contact_id: '123', channel: 'whatsapp', source_key: key,
   item_kind: 'message', direction: 'in', sort_id: sort, part_index: part, occurred_at: '2026-10-07T00:00:00Z', text_content: 'same text', payload: {} });
 describe('ManyChat read mirror', () => {
+  it('renders known media and choices without turning arbitrary source links into media', () => {
+    const payload = { kind: 'attachment', model: { content: { data: { file: 'https://manybot-files.manychat.io/fixture.pdf', title: 'Brochure', mime: 'application/pdf' } } } };
+    expect(mirrorMedia(payload)?.type).toBe('file');
+    expect(mirrorMedia({ kind: 'image', model: { url: 'https://manybot-thumbnails.s3.eu-central-1.amazonaws.com/fixture.jpg' } })?.thumbnail).toBe(true);
+    expect(mirrorMedia({ kind: 'image', model: { url: 'https://manybot-files.manychat.io.evil.test/fixture' } })).toBeNull();
+    expect(mirrorMedia({ kind: 'text', model: { url: 'https://example.test/fixture' } })).toBeNull();
+    expect(mirrorChoices({ model: { keyboard: [{ caption: 'Visit' }], sections: [{ options: [{ caption: 'Apartment' }] }] } })).toEqual(['Visit', 'Apartment']);
+  });
   it('searches Arabic names and phones while removing filter grammar and wildcard injection', () => {
     expect(contactSearchFilter('نورة')).toContain('display_name.ilike.%نورة%');
     expect(contactSearchFilter('+96650')).toContain('whatsapp_id.ilike.%+96650%');

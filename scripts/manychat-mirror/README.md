@@ -60,7 +60,7 @@ are in the private receipt, not hardcoded here.
 
 Original file downloads are scoped to the observed `manybot-files.manychat.io`
 and `manybot-files.s3.eu-central-1.amazonaws.com` hosts, omit credentials, reject
-redirects, and cap size at 50 MiB. Known incoming media URLs and template headers
+redirects, and cap size at 512 MiB with a free-disk reserve. Known incoming media URLs and template headers
 are included alongside attachment payloads. Raw attachment
 references remain even if bytes expire or cannot be retrieved. Fourteen original
 URLs from the pilot downloaded successfully; full media coverage is not verified.
@@ -105,7 +105,7 @@ npx vitest run src/lib/manychatMirror/client.test.ts
 powershell -NoProfile -File scripts/verify-session.ps1
 ```
 
-Twenty-six collector/archive/publisher checks, seven synthetic database checks and four
+Twenty-six collector/archive/publisher checks, seven synthetic database checks and five
 UI-data checks cover scope, repeated messages, pagination, crash recovery, restart
 deduplication, foreign-project rejection and read/write permissions. The synthetic
 preview is `/manychat-mirror-preview.html` in the reserved development server,

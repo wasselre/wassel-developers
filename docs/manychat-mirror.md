@@ -4,17 +4,21 @@ Assessment date: 7 October 2026. Source account: ManyChat 1569714, الخيول 
 Target application: independent Alkhoyool OS, Supabase `bcarvwvdwybriatohjoz`,
 Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
 
-This is a feasibility assessment and implementation plan. No Browserbase job,
-ManyChat automation change, production import, migration, deployment or ongoing
-sync was executed. The earlier contact-export task is not part of this fork.
+This contains the feasibility assessment and a local collector prototype. No
+Browserbase job, ManyChat automation change, production import, migration,
+deployment or ongoing sync was executed. The earlier contact-export task is not
+part of this fork. The owner subsequently requested reuse of the existing
+Browserbase setup structure and no new Browserbase project.
 
 ## Decision
 
 Use a dedicated authenticated browser collector for history and reconciliation.
-Browserbase is a suitable host, with one ManyChat-specific persistent Context and
-an independently issued Alkhoyool project/key. Use deterministic browser selectors
+Browserbase is a suitable host, with one ManyChat-specific persistent Context in
+the existing authorized Browserbase project. Use deterministic browser selectors
 and DOM extraction, rather than an LLM interpreting every conversation. Authenticate
-once through Browserbase Live View; do not copy another project's cookies or secrets.
+once through Browserbase Live View. Reuse the session/Context API structure in
+`worker/src/portals/browserbase.ts`; this CLI creates no new project or Context.
+Source-company database access and environment copying remain outside this task.
 
 For continuing sync, monitor the latest activity across all chat states/channels,
 then fetch the conversations that changed. ManyChat External Request hooks can
@@ -132,6 +136,20 @@ change and the repository's normal release verification; broad flags must not be
 enabled to make a prototype work.
 
 ## First implementation milestone
+
+The local prototype now lives in `scripts/manychat-mirror/`. It provides an
+executable Browserbase pilot, bounded incremental watcher, immutable raw JSONL
+page archives, normalized message export, checkpoints and coverage receipts. Ten
+local checks pass for ID deduplication, crash recovery, overlap reconciliation,
+source/account guards and project isolation. No app adapter has been added yet.
+
+A subsequent Chrome UI probe inspected ten existing closed WhatsApp conversations.
+Nine initial windows contained 111 message IDs combined. The tenth thread expanded
+from 14 to 34 IDs after scrolling, reaching 4 October 2026. Applying the extraction
+fields to another real thread yielded 12 message IDs, no unknown directions or
+missing timestamp tooltips, and eight ID-less observations. This verifies browser
+DOM extraction signals and one older-page load, not a complete Browserbase pilot.
+No media elements were found in these sampled message blocks.
 
 Run a ten-conversation read-only pilot in a dedicated Browserbase session, spanning
 long/old threads, incoming text, bot/team replies, rapid repeated messages, attachments

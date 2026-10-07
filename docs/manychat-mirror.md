@@ -5,7 +5,7 @@ Target application: independent Alkhoyool OS, Supabase `bcarvwvdwybriatohjoz`,
 Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
 
 This contains the feasibility assessment and a local collector prototype. No
-Browserbase job, ManyChat automation change, production import, migration,
+Browserbase history collection job, ManyChat automation change, production import, migration,
 deployment or ongoing sync was executed. The earlier contact-export task is not
 part of this fork. The owner subsequently requested reuse of the existing
 Browserbase setup structure and no new Browserbase project.
@@ -139,7 +139,7 @@ enabled to make a prototype work.
 
 The local prototype now lives in `scripts/manychat-mirror/`. It provides an
 executable Browserbase pilot, bounded incremental watcher, immutable raw JSONL
-page archives, normalized message export, checkpoints and coverage receipts. Ten
+page archives, normalized message export, checkpoints and coverage receipts. Twelve
 local checks pass for ID deduplication, crash recovery, overlap reconciliation,
 source/account guards and project isolation. No app adapter has been added yet.
 
@@ -160,8 +160,21 @@ deduplication. Do not send customer messages to generate fixtures.
 The pilot should produce a private JSONL archive and a counts/coverage receipt.
 Then test the app adapter with synthetic data and prove anonymous/cross-user denial.
 Only after these checks should the full backfill and continuing collector be activated.
-Browserbase credentials and a ManyChat login dedicated to this integration remain
-setup prerequisites; they were not copied or configured during this assessment.
+The owner later authorized locating the existing Browserbase settings in Wassel
+files. Its `.env.local` contains a working Browserbase key/project; a live project
+check returned HTTP 200. The login helper reads only the Browserbase entries for
+use and saves no copy of that environment or key. A ManyChat-only Context and
+twenty-minute manual-login session are prepared in that existing project. The
+remote ManyChat login page was visibly verified. Facebook sign-in reached repeated CAPTCHA
+challenges before code-delivery choices. The owner stopped that route; the session
+was released and its API status verified as COMPLETED. Sign-in remains pending;
+no history collection or app feed has run. The local helper starts the closed-thread
+pilot after the user opens the correct account's Inbox. The owner selected an
+alternative: transfer only ManyChat cookies from the authenticated Chrome profile
+into this existing Context. `cookie-sync.mjs` is prepared, with a strict domain
+allowlist and no cookie-file output. This transfer has not run; Chrome remote
+debugging needs the owner's manual setting and browser consent. The browser tool
+blocked navigation to Chrome settings, so no settings workaround was attempted.
 
 ## Primary references
 

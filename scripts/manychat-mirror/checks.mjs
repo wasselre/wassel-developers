@@ -6,6 +6,16 @@ import { tmpdir } from 'node:os';
 import { Archive, mergeSnapshots, assertOutsideCheckout } from './archive.mjs';
 import { BrowserbaseConnection, configuration } from './browserbase.mjs';
 import { capture, assertSourceUrl, ACCOUNT_ID } from './collector.mjs';
+import { scopedManyChatCookies } from './cookie-scope.mjs';
+
+test('session transfer excludes other sites and deceptive ManyChat suffixes', () => {
+  const cookies = ['.manychat.com', 'app.manychat.com', '.facebook.com', '.google.com', 'notmanychat.com', 'manychat.com.evil.test']
+    .map(domain => ({ domain, name: 'fixture', value: 'synthetic', path: '/', extraPrivateState: 'excluded' }));
+  const scoped = scopedManyChatCookies(cookies);
+  assert.deepEqual(scoped.map(cookie => cookie.domain), ['.manychat.com', 'app.manychat.com']);
+  assert.ok(scoped.every(cookie => !('extraPrivateState' in cookie)));
+  assert.throws(() => scopedManyChatCookies(cookies.slice(2)), /No ManyChat cookies/);
+});
 
 const block = (sourceId, text = 'same text', extra = {}) => ({ sourceId, text, direction: 'in',
   timestampRaw: '06 Oct 2026, 18:00', bot: false, html: '<div>fixture</div>', ordinal: 0, media: [], ...extra });
@@ -73,6 +83,24 @@ test('Browserbase refuses another project Context before creating a session', as
     calls.push(url); return { ok: true, json: async () => ({ projectId: 'other' }) };
   });
   await assert.rejects(connection.connect(), /another project/); assert.equal(calls.length, 1);
+});
+
+test('collector and manual-login sessions use distinct persistence settings and release their session', async () => {
+  for (const persist of [false, true]) {
+    const calls = [];
+    const connection = new BrowserbaseConnection({ apiKey: 'fixture', projectId: 'ours', contextId: `fixture-${persist}` }, async (url, options) => {
+      calls.push({ url, body: options.body ? JSON.parse(options.body) : null });
+      return { ok: true, json: async () => url.includes('/contexts/') ? { projectId: 'ours' } :
+        { id: 'fixture-session', projectId: 'ours', connectUrl: 'wss://example.test/fixture' } };
+    }, async () => ({ close: async () => {} }));
+    try {
+      await connection.connect({ persist, keepAlive: persist });
+      assert.equal(calls[1].body.browserSettings.context.persist, persist);
+      assert.equal(calls[1].body.keepAlive, persist);
+      assert.equal(calls[1].body.browserSettings.solveCaptchas, false);
+    } finally { await connection.close(); }
+    assert.equal(calls[2].body.status, 'REQUEST_RELEASE');
+  }
 });
 
 function fakePage(frames, url) {

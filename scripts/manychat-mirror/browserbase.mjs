@@ -14,7 +14,9 @@ export function configuration(env = process.env) {
 }
 
 export class BrowserbaseConnection {
-  constructor(config, request = fetch) { this.config = config; this.request = request; }
+  constructor(config, request = fetch, connectBrowser = chromium.connectOverCDP.bind(chromium)) {
+    this.config = config; this.request = request; this.connectBrowser = connectBrowser;
+  }
   async api(path, method = 'GET', body) {
     let response;
     try {
@@ -27,7 +29,7 @@ export class BrowserbaseConnection {
     if (!response.ok) throw new Error(`Browserbase request failed (HTTP ${response.status}).`);
     return response.json();
   }
-  async connect() {
+  async connect({ persist = false, keepAlive = false } = {}) {
     const context = await this.api(`contexts/${encodeURIComponent(this.config.contextId)}`);
     if (context.projectId !== this.config.projectId) throw new Error('Browserbase Context belongs to another project.');
     // Contexts must not be used concurrently, even with different output folders.
@@ -37,13 +39,13 @@ export class BrowserbaseConnection {
     catch { throw new Error('Browserbase Context collector lock is held; inspect its owner.'); }
     writeFileSync(this.lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
     this.session = await this.api('sessions', 'POST', {
-      projectId: this.config.projectId, timeout: 1200, keepAlive: false,
-      browserSettings: { context: { id: this.config.contextId, persist: false },
+      projectId: this.config.projectId, timeout: 1200, keepAlive,
+      browserSettings: { context: { id: this.config.contextId, persist },
         viewport: { width: 1440, height: 1000 }, solveCaptchas: false, recordSession: false, logSession: false },
-      userMetadata: { application: 'alkhoyool-os', purpose: 'manychat-history-pilot' },
+      userMetadata: { application: 'alkhoyool-os', purpose: persist ? 'manychat-manual-login' : 'manychat-history-pilot' },
     });
     if (this.session.projectId !== this.config.projectId) throw new Error('Browserbase session project mismatch.');
-    try { this.browser = await chromium.connectOverCDP(this.session.connectUrl, { timeout: 30000 }); }
+    try { this.browser = await this.connectBrowser(this.session.connectUrl, { timeout: 30000 }); }
     catch { throw new Error('Cannot connect to Browserbase browser; connection URL was withheld.'); }
     return this.browser;
   }

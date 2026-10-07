@@ -18,12 +18,45 @@ BROWSERBASE_PROJECT_ID=<existing project id>
 MANYCHAT_BROWSERBASE_CONTEXT_ID=<context authenticated to ManyChat>
 ```
 
-The Context must belong to that project and have an existing ManyChat login. This
-collector does not create a Context or copy browser cookies. Authenticate manually
+The Context must belong to that project and have an existing ManyChat login. The
+collector command does not create a Context or copy browser cookies. Authenticate manually
 in Browserbase Live View when required. Sessions read the Context with
 `persist: false`, disable automatic CAPTCHA solving, and stop on login/account
 redirects. Recording/logging is disabled. The session timeout is twenty minutes;
 the collector requests release in `finally`.
+
+`login.mjs` prepares a ManyChat-only Context in the existing project and parks a
+twenty-minute session for manual sign-in. It selectively reads the Browserbase
+key/project from the owner's authorized file without copying the environment.
+State and temporary Live View links stay in a private folder outside the checkout; no API key is saved
+there. After sign-in and opening account 1569714's Inbox, it automatically runs
+the ten-conversation closed-thread pilot, writes its receipt and releases the
+session while saving the ManyChat login in that Context:
+
+```powershell
+node scripts/manychat-mirror/login.mjs --browserbase-config C:/Users/rayan/Claude/wassell-claude-code/.env.local --state C:/Users/rayan/AppData/Local/Alkhoyool/manychat-mirror/1569714-pilot/browser-state/manychat-browserbase-state.json --output C:/Users/rayan/AppData/Local/Alkhoyool/manychat-mirror/1569714-pilot
+```
+
+If sign-in uses an emailed one-time link, open that link inside the remote browser
+address bar. Opening it only in local Chrome does not authenticate Browserbase.
+Run this command again to reuse the saved Context after an expired login session.
+
+Alternatively, after explicit approval to transfer ManyChat session cookies, the
+owner can enable Chrome's **Allow remote debugging for this browser instance** at
+`chrome://inspect/#remote-debugging`. `cookie-sync.mjs` attaches to that existing
+Chrome profile using installed Playwright's `connectOverCDP('chrome')` and its
+browser consent prompt. It requires a tab for account 1569714, reads cookies only
+for ManyChat URLs, excludes all other domains, then disconnects from local Chrome.
+It reuses the saved Browserbase Context, verifies Inbox access, and runs the same
+closed-thread pilot. Cookie values remain in memory and are never saved to files
+or printed. This can still fail if ManyChat rejects the transferred session.
+
+```powershell
+node scripts/manychat-mirror/cookie-sync.mjs --browserbase-config C:/Users/rayan/Claude/wassell-claude-code/.env.local --state C:/Users/rayan/AppData/Local/Alkhoyool/manychat-mirror/1569714-pilot/browser-state/manychat-browserbase-state.json --output C:/Users/rayan/AppData/Local/Alkhoyool/manychat-mirror/1569714-pilot
+```
+
+Disable Chrome remote debugging after transfer. The existing Browserbase Context
+then holds the transferred ManyChat authentication state for future collectors.
 
 From the feature worktree, supply only the chosen configuration path. Do not paste
 keys into commands, logs or chat. Use a private output folder outside the checkout:
@@ -83,9 +116,16 @@ The pilot cannot certify an entire conversation until source terminal boundaries
 and delayed-loading behavior have been verified. A page-limit boundary requires
 investigation rather than silent completion.
 
-The Browserbase CLI configuration check currently reports missing key, project ID
-and ManyChat Context in this worktree/process. No Browserbase job, persistent login,
-full export, ongoing worker, database import or app read adapter has run. New
+On 7 October the owner authorized reading the existing Browserbase settings from
+Wassel's `.env.local`. A live API check returned HTTP 200 for that configured
+project. A ManyChat Context and remote browser session were prepared; the login
+page was visibly verified in Live View. Facebook sign-in reached repeated CAPTCHA
+challenges before code-delivery choices. The owner stopped that route; the session
+was released and its API status verified as COMPLETED. Authentication is pending.
+An earlier response-check mismatch created one unused empty Context, named
+`alkhoyool-manychat-1569714-fork-57c9e6b6`; its name is recorded in the private state folder
+for dashboard cleanup. It has never held credentials or run a browser session.
+No history collection, full export, ongoing worker, database import or app read adapter has run. New
 messages will not appear in Alkhoyool until a scoped app adapter and runtime are
 implemented and verified. Do not use the existing operational `chat_messages`
 ingest for historical data: its message triggers can replay sales effects.

@@ -7,6 +7,8 @@ await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_
   CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('test.admin',true),'')='true' $$;`);
 await db.exec(readFileSync('supabase/migrations/20261007145622_alkhoyool_manychat_read_mirror.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261007161502_alkhoyool_whatsapp_reporting.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261007164428_alkhoyool_whatsapp_client_insights.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261007173954_alkhoyool_whatsapp_report_memory.sql','utf8'));
 await db.exec(`INSERT INTO alkhoyool_manychat_contacts(account_id,contact_id,display_name,history_complete) VALUES
  ('1569714','1','Synthetic A',true),('1569714','2','Synthetic B',true),('1569714','3','Synthetic C',true);
  INSERT INTO alkhoyool_manychat_sync(account_id,state,last_successful_at,source_inventory_terminal,retained_history_complete) VALUES('1569714','ready','2026-10-07T12:00:00Z',true,true);`);

@@ -5,7 +5,7 @@ const db=new PGlite();
 await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
   CREATE SCHEMA alkhoyool_private; GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
   CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('test.admin',true),'')='true' $$;`);
-for(const name of ['20261007145622_alkhoyool_manychat_read_mirror','20261007161502_alkhoyool_whatsapp_reporting','20261007164428_alkhoyool_whatsapp_client_insights'])await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'));
+for(const name of ['20261007145622_alkhoyool_manychat_read_mirror','20261007161502_alkhoyool_whatsapp_reporting','20261007164428_alkhoyool_whatsapp_client_insights','20261007173954_alkhoyool_whatsapp_report_memory'])await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'));
 const contactId=c=>({a:'1',b:'2',c:'3',d:'4',out:'5'}[c]??String(100+Number(c.slice(4))));
 for(const id of ['a','b','c','d','out',...Array.from({length:55},(_,i)=>'page'+i)])await db.query("INSERT INTO alkhoyool_manychat_contacts(account_id,contact_id,display_name,history_complete) VALUES('1569714',$1,$1,true)",[contactId(id)]);
 await db.exec("INSERT INTO alkhoyool_manychat_sync(account_id,state,last_successful_at,source_inventory_terminal,retained_history_complete) VALUES('1569714','ready','2026-10-07T12:00:00Z',true,true)");

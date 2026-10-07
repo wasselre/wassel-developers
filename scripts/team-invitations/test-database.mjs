@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 const db = new PGlite();
 await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
  CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
@@ -22,7 +22,9 @@ await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_
  EXECUTE format('CREATE POLICY alkhoyool_account_boundary ON public.%I AS RESTRICTIVE FOR ALL TO anon,authenticated USING ((SELECT alkhoyool_private.is_authorized_actor())) WITH CHECK ((SELECT alkhoyool_private.is_authorized_actor()))',t);
  EXECUTE format('CREATE POLICY alkhoyool_foundation_administrator ON public.%I FOR ALL TO authenticated USING ((SELECT alkhoyool_private.is_foundation_administrator())) WITH CHECK ((SELECT alkhoyool_private.is_foundation_administrator()))',t);
  END LOOP; END $$;`);
-await db.exec(readFileSync('supabase/migrations/20261007132626_team_invitation_bootstrap.sql','utf8'));
+const migrations=readdirSync('supabase/migrations').filter(name=>name.endsWith('_team_invitation_bootstrap.sql'));
+if(migrations.length!==1) throw Error('Expected one exact invitation bootstrap migration');
+await db.exec(readFileSync(`supabase/migrations/${migrations[0]}`,'utf8'));
 await db.exec(readFileSync('scripts/verify-team-onboarding.sql','utf8'));
 const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
 if (rows[0].n !== 0) throw Error('Fixture rollback failed');

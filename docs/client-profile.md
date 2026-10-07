@@ -2,6 +2,8 @@
 
 The scope is presentation only. Client field definitions, schema, stored values and the complete original editing form remain unchanged. The original PreferencesTab editor is restored byte-for-byte to the feature baseline; the replacement essentials form was removed.
 
+All header actions are grouped under a single Tools / الأدوات button. The tray starts collapsed and reveals the existing actions, including the previous More actions, without changing their callbacks or permissions.
+
 The three primary tabs are:
 
 - **Profile:** compact summaries of identity, phone, stage/status, salesperson, preferences, shortlist and recent sales notes.

@@ -1,4 +1,5 @@
-import { ArrowLeft, Clock, Activity, CalendarPlus, ListPlus, Compass, FileCog, Archive, ArchiveRestore } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Clock, Activity, CalendarPlus, ListPlus, Compass, FileCog, Archive, ArchiveRestore, Wrench, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ClientView } from '../lib/clientView';
 import { isOverdue } from '../lib/clientView';
@@ -28,6 +29,7 @@ interface DetailHeaderProps {
 /** Client 360 header — identity, badges, next-action summary, quick actions. */
 export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreateFollowup, onCreateAppointment, onAdvancedView, onToggleRetire, onBack, now = Date.now(), compact = false, canEdit = true }: DetailHeaderProps) {
   const navigate = useNavigate();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const overdue = isOverdue(view, now);
   const due = formatRelative(view.nextActionDueAt, isAr, now);
   const last = formatRelative(view.lastActivityAt, isAr, now);
@@ -86,7 +88,20 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={toolsOpen}
+          aria-controls={`client-tools-${view.id}`}
+          onClick={() => setToolsOpen(!toolsOpen)}
+          className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-chocolate px-4 py-2 text-sm font-bold text-white transition hover:opacity-90"
+        >
+          <Wrench size={16} aria-hidden /> {isAr ? 'الأدوات' : 'Tools'}
+          <ChevronDown size={14} aria-hidden className={toolsOpen ? 'rotate-180' : ''} />
+        </button>
+      </div>
+
+      {toolsOpen && (
+        <div id={`client-tools-${view.id}`} role="group" aria-label={isAr ? 'أدوات العميل' : 'Client tools'} onKeyDown={e => { if (e.key === 'Escape') setToolsOpen(false); }} className="mt-4 flex flex-wrap items-center gap-2 border-t border-sand/40 pt-4">
           <ClientQuickActions
             clientId={view.id}
             phone={view.phone}
@@ -120,9 +135,6 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
           >
             <CalendarPlus size={16} /> {isAr ? 'موعد' : 'Appointment'}
           </button>
-          <details className="relative">
-            <summary className="cursor-pointer rounded-lg border border-sand/60 px-3 py-2 text-sm font-semibold text-charcoal/60">{isAr ? 'المزيد' : 'More'}</summary>
-            <div className="absolute end-0 top-full z-20 mt-2 flex w-52 flex-col gap-2 rounded-xl border border-sand bg-white p-2 shadow-lg">
           <button
             type="button"
             onClick={onAdvancedView}
@@ -145,10 +157,8 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
             {view.isRetired ? <ArchiveRestore size={16} /> : <Archive size={16} />}
             {view.isRetired ? (isAr ? 'إعادة تنشيط' : 'Un-retire') : (isAr ? 'تقاعد' : 'Retire')}
           </button>
-            </div>
-          </details>
         </div>
-      </div>
+      )}
     </div>
   );
 }

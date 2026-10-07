@@ -23,6 +23,18 @@ try {
   await open();
   console.log('Checking simplified 360 summaries and original editors…');
   const nav = page.getByRole('navigation', { name: 'Client profile sections' });
+  const tools = page.getByRole('button', { name: 'Tools', exact: true });
+  ok(await tools.count() === 1 && await tools.getAttribute('aria-expanded') === 'false', 'Header starts with one collapsed Tools button');
+  ok(await page.getByRole('group', { name: 'Client tools', exact: true }).count() === 0, 'Header actions are hidden initially');
+  await tools.click();
+  const tray = page.getByRole('group', { name: 'Client tools', exact: true });
+  ok(await tray.isVisible() && await tools.getAttribute('aria-expanded') === 'true', 'Tools reveals the action tray');
+  for (const action of ['Next follow-up', 'WhatsApp', 'Financing', 'Find projects', 'Follow-up', 'Appointment', 'Advanced view', 'Retire']) {
+    ok(await tray.getByRole('button', { name: action, exact: true }).isVisible(), `${action} is available inside Tools`);
+  }
+  ok(await tray.getByRole('link', { name: /Call with Maqsam/ }).isVisible(), 'Maqsam action stays available inside Tools');
+  await tools.click();
+  ok(await page.getByRole('group', { name: 'Client tools', exact: true }).count() === 0, 'Tools collapses the tray again');
   ok(await nav.getByRole('button').count() === 3, 'Exactly three primary tabs');
   const before = (await state()).client;
   const summary = page.getByRole('region', { name: 'Client summary' });
@@ -84,10 +96,16 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await open();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Expanded Tools fits the English mobile viewport');
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'English mobile summary fits');
   await page.screenshot({ path: 'scripts/client-profile-qa/mobile-en.png', fullPage: true });
   await page.getByRole('button', { name: 'العربية / English', exact: true }).click();
   await page.getByRole('heading', { name: 'ملخص العميل', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'الأدوات', exact: true }).click();
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Expanded Tools fits the Arabic mobile viewport');
+  await page.getByRole('button', { name: 'الأدوات', exact: true }).click();
   ok(await page.evaluate(() => document.documentElement.dir === 'rtl'), 'Arabic uses RTL');
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Arabic mobile summary fits');
   await page.screenshot({ path: 'scripts/client-profile-qa/mobile-ar.png', fullPage: true });

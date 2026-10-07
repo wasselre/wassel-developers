@@ -93,5 +93,12 @@ await deny('unapproved caller cannot generate reservations',()=>generate(crypto.
 await db.exec('SET ROLE anon');
 await deny('anonymous caller cannot execute generation',()=>generate(crypto.randomUUID()));
 await db.exec('RESET ROLE');
+await db.exec(`BEGIN;
+ CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid $$;
+ CREATE FUNCTION public.record_save(p_model uuid,p_id uuid,p_data jsonb,p_actor uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT alkhoyool_private.record_save(p_model,p_id,p_data,p_actor) $$;
+`);
+await db.exec(readFileSync('scripts/reservation-qa/verify-live.sql','utf8'));
+await db.exec('ROLLBACK');
+check('release fixture exercises the real workflow and rolls back all sample records',true);
 console.log(`${checks} reservation database checks passed; synthetic embedded database only.`);
 await db.close();

@@ -15,6 +15,8 @@ import '@/lib/i18n';
 if (!import.meta.env.DEV) throw new Error('Booking call preview is development-only.');
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const previewModels: AppModel[] = structuredClone(SEED_MODELS);
+// Alkhoyool's live appointment lookup uses Our Projects; exercise that mapping.
+previewModels.find(m => m.name === 'appointments')!.schema.sections.flatMap(s => s.fields).find(f => f.name === 'project_id')!.lookup_model_id = previewModels.find(m => m.name === 'our_projects')!.id;
 const unitSection = previewModels.find(m => m.name === 'units')!.schema.sections[0]!;
 unitSection.fields.push({ id: id(710), name: 'floor', label_ar: 'الطابق', label_en: 'Floor', type: 'dropdown', required: false, order: 20, section_id: unitSection.id, width: 'half', show_in_table: true, options: [{ id: id(711), value: 'first', label_ar: 'الأول', label_en: 'First' }, { id: id(712), value: 'second', label_ar: 'الثاني', label_en: 'Second' }] });
 const projectSection = previewModels.find(m => m.name === 'all_projects')!.schema.sections[0]!;

@@ -6,6 +6,14 @@ const link = (value: unknown): string | null => {
   return typeof id === 'string' && id ? id : null;
 };
 
+/** The task speaks master project IDs; the appointment schema chooses the
+ * stored lookup identity. Never store a master ID in a portfolio lookup. */
+export function bookingProjectLookupValue(masterId: string | null | undefined, storesPortfolio: boolean, portfolio: AppRecord[]): string | null {
+  if (!masterId) return null;
+  if (!storesPortfolio) return masterId;
+  return portfolio.find(row => link(row.data.project) === masterId)?.id ?? null;
+}
+
 /** Resolve portfolio cards to the master project used by units, deduplicate,
  * and intersect with the caller's permission-scoped project list. */
 export function bookingProjectMatches(response: FinderResponse | null, projects: AppRecord[], portfolio: AppRecord[]): Array<{ project: AppRecord; match: FinderMatch }> {

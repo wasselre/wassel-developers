@@ -1,10 +1,19 @@
 import { expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
 import type { FinderMatch, FinderResponse } from './projectFinder';
-import { bookingProjectMatches } from './bookingProjects';
+import { bookingProjectMatches, bookingProjectLookupValue } from './bookingProjects';
 const project = (id: string, data = {}) => ({ id, data } as AppRecord);
 const match = (project_id: string, source: FinderMatch['source'], score: number) => ({ project_id, source, score } as FinderMatch);
 const response = (matches: FinderMatch[]) => ({ groups: { exact_district_matches: matches } } as FinderResponse);
+it('carries a task master project into either supported appointment lookup schema', () => {
+  const portfolio = [project('ours', { project: ['master'] })];
+  expect(bookingProjectLookupValue('master', false, portfolio)).toBe('master');
+  expect(bookingProjectLookupValue('master', true, portfolio)).toBe('ours');
+});
+it('requires a fresh choice when the task project has no matching portfolio entry', () => {
+  expect(bookingProjectLookupValue('missing', true, [project('ours', { project: 'master' })])).toBeNull();
+  expect(bookingProjectLookupValue(null, false, [])).toBeNull();
+});
 it('resolves portfolio cards to unit-owning master projects and deduplicates by best score', () => {
   const master = project('master');
   const result = bookingProjectMatches(response([match('ours', 'our_projects', 95), match('master', 'all_projects', 90)]), [master], [project('ours', { project: ['master'] })]);

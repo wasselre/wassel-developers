@@ -12,6 +12,7 @@ import DynamicField from '@/pages/Records/components/DynamicField';
 import ClientSearch, { type PickedToolClient } from '@/pages/Sales/components/ClientSearch';
 import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Records/components/ProjectUnitsPicker';
 import { useAppStore } from '@/stores/appStore';
+import { bookingProjectLookupValue } from '@/lib/matching/bookingProjects';
 import type { AppRecord, ModelField } from '@/types';
 
 // Project + units are one control (ProjectUnitsSummaryButton → the chat's
@@ -30,17 +31,22 @@ interface QuickAppointmentModalProps {
   /** Opened from the Sales Workspace Tools menu, where no client is in context:
    *  show a client search first and require a client before saving. */
   pickClient?: boolean;
-  /** Confirmed task choice; appointments store the master all_projects id. */
+  /** Confirmed task choice in the catalogue's master project identity. */
   initialProjectId?: string | null;
   initialUnitIds?: string[];
   requireProject?: boolean;
 }
 
 export default function QuickAppointmentModal({ clientId, phone, salesRep, followupId, onClose, onSaved, pickClient = false, initialProjectId, initialUnitIds = [], requireProject = false }: QuickAppointmentModalProps) {
-  const { models, saveRecord, addToast, language } = useAppStore();
+  const { models, records, saveRecord, addToast, language } = useAppStore();
   const isAr = language === 'ar';
   const apptModel = models.find((m) => m.name === 'appointments');
   const recordId = useMemo(() => uuid(), []);
+  const projectField = useMemo(
+    () => apptModel?.schema.sections.flatMap((s) => s.fields).find((f) => f.name === 'project_id'),
+    [apptModel],
+  );
+  const ourModel = models.find((m) => m.name === 'our_projects');
 
   const [data, setData] = useState<Record<string, unknown>>(() => {
     const p: Record<string, unknown> = {
@@ -50,7 +56,8 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     if (followupId) p.source_followup_id = followupId;
     if (clientId) p.client_id = clientId;
     if (phone) p.phone_number = phone;
-    if (initialProjectId) { p.project_id = initialProjectId; p.units = [...initialUnitIds]; }
+    const projectValue = bookingProjectLookupValue(initialProjectId, !!ourModel && projectField?.lookup_model_id === ourModel.id, ourModel ? records[ourModel.id] ?? [] : []);
+    if (projectValue) { p.project_id = projectValue; p.units = [...initialUnitIds]; }
     return p;
   });
   const [saving, setSaving] = useState(false);
@@ -70,10 +77,6 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
 
   // Project + units are chosen in the chat's Projects & Units browser (pick mode)
   // instead of the plain lookup + unit-card fields.
-  const projectField = useMemo(
-    () => apptModel?.schema.sections.flatMap((s) => s.fields).find((f) => f.name === 'project_id'),
-    [apptModel],
-  );
   const picker = useProjectUnitsPicker({
     projectLookupModelId: projectField?.lookup_model_id,
     projectValue: data.project_id,

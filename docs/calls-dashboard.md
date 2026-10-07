@@ -1,0 +1,53 @@
+# Sales dashboard: Calls section
+
+The Sales workspace opens a new **Dashboard** tab for profiles with `sw_dashboard` access. Its page title is **Sales & Customer Service Dashboard**. Calls is an explicit section inside that broader dashboard; future sales sections can be added as siblings. All call controls, cards, chart series, breakdowns, heatmap and agent performance belong to Calls.
+
+## Data and permissions
+
+- Reads the existing `phone_calls` model from `public.records` using the signed-in Supabase client and RLS. ID-keyset pages of 500 avoid the default 1,000-row cap. A later-page failure or a changing total fails the whole load rather than displaying partial KPIs. Histories exceeding 50,000 rows require server aggregation.
+- Applies existing model view permissions and record view scopes, including profile preview, then removes hidden schema fields before normalizing calls or rendering supporting records. Hidden raw Maqsam payloads are never used to recover restricted fields.
+- `sw_dashboard` defaults to administrator access and can be granted independently through the existing profile settings. Page access does not grant Calls model or field access.
+- Call time, direction and outcome access are required. Restricted timing, phone, detailed provider-state, intelligence or recording fields remain unavailable; they do not become fabricated zero-valued metrics.
+- Refresh reads the current imported history. It does not enable ongoing Maqsam synchronization, dialing, webhooks or workers. This change makes no database writes and creates no customer/lead associations.
+
+## Date ranges and filters
+
+All calendar dates and chart buckets use **Asia/Riyadh (UTC+3)**. Both dates are inclusive; the implementation uses a half-open timestamp interval ending at the following Riyadh midnight. Invalid timestamps are excluded from dated metrics and remain available in a supporting-record pop-up.
+
+Presets: today, yesterday, this week, previous week, this month, previous month, last 30 days, this year, all available history and custom. Current week/month/year run to the loaded date. Weeks start Sunday. Optional comparison covers the same number of immediately preceding calendar days. Direction, native agent, outcome, tag and sentiment filters apply to both periods.
+
+## Metric definitions
+
+| Metric | Definition and supporting records |
+| --- | --- |
+| Inbound / outbound | All matching attempts in that direction. Outbound includes campaign calls. |
+| Unique callers | Distinct valid incoming phone numbers; the pop-up lists every matching call from those numbers. Saudi local/E.164 forms are normalized without CRM links. |
+| Repeat callers | Incoming numbers with at least two matching incoming calls within the selected range. |
+| Answered inbound | Provider `serviced` or `completed` incoming calls. |
+| Unanswered inbound | Known finished unsuccessful incoming calls, including outside hours. |
+| In-hours answer rate | Answered incoming calls divided by known finished incoming calls, excluding provider `out_of_hours`. Pending and unknown provider states are excluded. |
+| All-hours answer rate | Answered incoming calls divided by all known finished incoming calls, including outside hours. |
+| Outbound connection rate | Successful outgoing calls divided by known finished outgoing attempts. |
+| Abandonment rate | Provider `abandoned` inbound calls divided by finished in-hours inbound calls. |
+| Queue wait / answered queue wait | Mean recorded wait for incoming calls / answered incoming calls. Missing values are excluded; recorded zero is valid. |
+| P95 queue wait | Nearest-rank 95th percentile of available incoming wait samples. The pop-up includes every sample used. |
+| Handling / hold time | Mean recorded provider timing for connected calls. Missing values are excluded. |
+| Ringing time | Mean available recorded ringing time. |
+| Callback candidates | Distinct incoming numbers with unsuccessful calls in the selected range and no successful call later than their latest missed call, across the entire available permitted history. The evidence lists their matching unsuccessful calls. This is an operational candidate list, not a CRM task or customer identity. |
+| Sentiment / recordings | Matching calls with the selected stored sentiment, or an available recording. Unknown sentiment stays separate. |
+
+Rates without eligible calls and averages without recorded samples display `—`. Pop-ups for rates show eligible and matching call sets, with the numerator and denominator. Distinct-number metrics explain why the number may be smaller than the supporting-call row count.
+
+## Chart and supporting views
+
+The trends chart supports volume, service percentages and time families, metric selection, line/bar display and hourly/daily/weekly/monthly buckets. Families keep incompatible units on separate charts. Automatic bucketing adapts to range length. Zero-count buckets stay zero; missing rate/timing samples remain gaps. More than 600 requested buckets produces a request to choose a coarser interval rather than silently truncating data. Only chart preferences are saved locally, under the app namespace and current user; call data is not cached by this feature.
+
+Cards, previous-period values, chart dots/bars, tooltip values, chart-data table cells, coverage counts, outcome and sentiment breakdowns, weekday/hour cells and agent statistics open the exact underlying call set. Chart-data tables provide a keyboard-accessible alternative to pointer-based chart interaction. Pop-ups support search, pagination, call details, stored summary/transcript and opening the existing call record to access private recordings. They trap focus, close with Escape and restore focus.
+
+The heatmap groups matching calls by Riyadh weekday/hour. Agent rows use native provider agent names or existing visible assignee fields. A call involving multiple agents can appear in several agent rows; unassigned calls are not attributed by guesswork.
+
+## Verification
+
+Feature tests cover Riyadh day boundaries, inclusive dates, leap-month and Sunday-week presets, previous periods, rate cohorts, missing/zero timing, P95, phone normalization, callback resolution across ranges, chart gaps/limits, permission projection, independent page/model access, complete pagination and load failures. Browser checks use the existing independent Alkhoyool history. No fixture calls, live migrations or integration activation are required.
+
+This feature is a local implementation until explicitly published/deployed under the shared release process. Existing inherited `unified_records` / `try_jsonb` access warnings are outside this change; the dashboard reads the native unfrozen Calls table path and does not depend on that view.

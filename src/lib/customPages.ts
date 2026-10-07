@@ -32,6 +32,7 @@ export type CustomPageId =
   // Same pattern as projects_inventory below — the sw_* ids gate the section
   // TABS inside the workspace and appear in Settings → Profiles.
   | 'sales_workspace'
+  | 'sw_dashboard'
   | 'sw_overview'
   | 'sw_clients'
   | 'sw_work_queue'
@@ -111,6 +112,15 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     // The sales team's home. Visible to every non-admin profile unless revoked;
     // per-section access is layered on top via the sw_* ids below.
     default_access: 'all',
+  },
+  {
+    id: 'sw_dashboard',
+    route: '/sales-workspace/dashboard',
+    label_ar: 'لوحة المبيعات وخدمة العملاء',
+    label_en: 'Dashboard (Sales & Customer Service)',
+    icon: LayoutDashboard,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
   },
   {
     id: 'sw_overview',

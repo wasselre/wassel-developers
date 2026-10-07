@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
-import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle } from 'lucide-react';
+import { BarChart3, LayoutDashboard, UserCheck, ListChecks, Settings2, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import MyClientsPage from './MyClientsPage';
@@ -9,8 +9,10 @@ import AlkhoyoolOverview from './AlkhoyoolOverview';
 import SalesSettingsPage from './SalesSettingsPage';
 import SalesToolsMenu from './components/SalesToolsMenu';
 import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
+import SalesDashboard from './dashboard/SalesDashboard';
 import './sales.css';
 const sections = [
+    { key: 'dashboard', icon: LayoutDashboard, ar: 'لوحة المؤشرات', en: 'Dashboard' },
     { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
     { key: 'clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
     { key: 'whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
@@ -22,14 +24,15 @@ export default function SalesWorkspace() {
     const navigate = useNavigate();
     const isAr = useAppStore(s => s.language) === 'ar';
     const canWork = useCanAccessPage('sw_work_queue');
+    const canDashboard = useCanAccessPage('sw_dashboard');
     const canClients = useCanAccessPage('sw_clients');
     const canOverview = useCanAccessPage('sw_overview');
     const canWhatsAppPage = useCanAccessPage('sw_whatsapp');
     const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
     const canViewChats = usePermission(chatsModelId, 'view');
     const canWhatsApp = !!chatsModelId && canWhatsAppPage && canViewChats;
-    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, settings: canOverview };
-    const visible = useMemo(() => sections.filter(s => access[s.key]), [canWork, canClients, canWhatsApp, canOverview]);
+    const access: Record<string, boolean> = { dashboard: canDashboard, 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, settings: canOverview };
+    const visible = useMemo(() => sections.filter(s => access[s.key]), [canDashboard, canWork, canClients, canWhatsApp, canOverview]);
     const requested = params.section;
     const active = requested && access[requested] ? requested : visible[0]?.key;
     // Keep the existing inbox and conversation URLs as the single chat workspace.
@@ -38,8 +41,8 @@ export default function SalesWorkspace() {
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
     return <div className="alk-sales" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div><SalesToolsMenu /></div>
  <nav className="alk-sales-nav" aria-label="Sales navigation">{visible.map(s => <button key={s.key} className={active === s.key ? 'active' : ''} onClick={() => navigate(`/sales-workspace/${s.key}`)}><s.icon size={17}/>{isAr ? s.ar : s.en}</button>)}</nav>
- {active && <MaqsamWorkspacePanel/>}
- {active === 'work-queue' && <AlkhoyoolMyWork />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}
+ {active && active !== 'dashboard' && <MaqsamWorkspacePanel/>}
+ {active === 'dashboard' && <SalesDashboard />}{active === 'work-queue' && <AlkhoyoolMyWork />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </div>;
 }

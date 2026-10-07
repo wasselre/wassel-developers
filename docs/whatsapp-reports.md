@@ -131,10 +131,20 @@ link migrations owned by other sessions.
 
 Release transport: `node scripts/whatsapp-reports/release.mjs --inspect` is
 read-only and reconciles the bound project's live history. Under this session's
-release lock, `--dry-run` rolls back the reviewed DDL, `--apply` installs both
-exact CLI-generated versions in one transaction, and `--verify` checks invoker
+release lock, `--dry-run` rolls back the reviewed DDL, `--apply` installs only the reviewed pending
+CLI-generated versions in one transaction, and `--verify` checks invoker
 permissions, existing-admin reads, unapproved/anonymous denial and all displayed
 October client/topic/project/request evidence totals. Only the reviewed historical
 client-call permission digest and intentionally deferred Maqsam migration are
 exceptions to ordinary file/history matching. Application/deployment/CI evidence
 must be verified before normal unlock; database installation alone is insufficient.
+
+Historical-query forward correction (`20261007173954`): scalar projection removes
+native JSON before the multipart sort; normalization/request classification are
+evaluated once; the summary reuses the classified stream for reply timing. A
+partial incoming-history index supports first-time/returning lookups. Reporting
+operations use a function-scoped 64 MB work-memory allowance, and the two client
+RPCs have a bounded 30-second REST timeout. Global/role database settings stay
+unchanged. This follows the supported function-level timeout configuration:
+https://supabase.com/docs/guides/database/postgres/timeouts#function-level
+The release rehearsal and post-install verification also exercise all history.

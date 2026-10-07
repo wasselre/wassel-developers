@@ -58,9 +58,11 @@ check('confirmation updates both client status and unit stage',(await data(ids.c
 check('confirmation preserves the exact original generated document',(await db.query('SELECT count(*) n FROM alkhoyool_inventory_documents WHERE transaction_id=$1',[result.transaction_id])).rows[0].n===1 && JSON.stringify((await db.query('SELECT snapshot FROM alkhoyool_inventory_documents WHERE id=$1',[result.document_id])).rows[0].snapshot)===JSON.stringify(frozen.snapshot));
 await deny('a second reservation cannot be generated for a reserved unit',()=>generate(crypto.randomUUID()));
 await deny('a competing draft cannot be confirmed after the unit is reserved',()=>db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['confirm_reservation',ids.unit,gaps.transaction_id,{}]));
+await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit,gaps.transaction_id,{}]);
+check('cancelling a pending request cannot clear another confirmed reservation',(await data(ids.unit)).unit_status==='reserved' && (await data(ids.client)).client_status==='تم تأكيد الحجز');
 await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit,result.transaction_id,{}]);
 check('cancelling confirmed hold restores requested status on both records without regressing the client stage',(await data(ids.unit)).unit_status==='requested_reservation' && (await data(ids.client)).client_status==='تم إنشاء طلب حجز' && (await data(ids.client)).client_stage==='حجز');
-for(const tx of [gaps.transaction_id,registeredResult.transaction_id])await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit,tx,{}]);
+await db.query('SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)',['cancel_reservation',ids.unit,registeredResult.transaction_id,{}]);
 check('last cancellation restores availability and preserves reached stages',(await data(ids.unit)).unit_status==='available' && (await data(ids.unit)).unit_stage==='طلب حجز' && (await data(ids.client)).client_stage==='حجز' && (await data(ids.client)).client_status==='تم إلغاء الحجز');
 await deny('unit stage cannot be edited outside the guarded workflow',()=>db.query("UPDATE records SET data=data||'{\"unit_stage\":\"حجز\"}' WHERE id=$1",[ids.unit]));
 const expiryPayload={...payload,agreed_price:1200000};

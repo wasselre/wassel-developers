@@ -3,6 +3,9 @@ import { listMirrorContacts, readMirrorItems, readMirrorSync, mergeMirrorItems }
 import type { MirrorContact, MirrorCursor, MirrorItem, MirrorSync } from '@/lib/manychatMirror/client';
 import { mirrorMedia, mirrorChoices } from '@/lib/manychatMirror/content';
 import ManyChatReplyComposer from './ManyChatReplyComposer';
+import ManyChatClientPanel from './ManyChatClientPanel';
+import { inboxApi as liveInboxApi, type InboxApi, type InboxContact, type InboxFilter, type InboxKind } from '@/lib/manychatInbox/client';
+import type { replyApi as ReplyApi } from '@/lib/manychatReplies/client';
 
 const formatTime = (value: string | null, isAr: boolean) => value ? new Date(value).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh', calendar: 'gregory' }) : '—';
 const valueText = (value: unknown) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -22,7 +25,11 @@ function MessageContent({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
     {!item.text_content && !media && <div className="text-sm">{isAr ? 'مرفق أو محتوى تفاعلي' : 'Attachment or interactive content'}{item.payload.kind ? ` · ${item.payload.kind}` : ''}</div>}
   </>;
 }
-export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boolean; api?: typeof defaultApi }) {
+export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi }: { isAr: boolean; api?: typeof defaultApi; inbox?: InboxApi | null; replyApi?: typeof ReplyApi }) {
+  const inboxApi = inbox === undefined ? api === defaultApi ? liveInboxApi : null : inbox;
+  const [stateFilter, setStateFilter] = useState<InboxFilter>('open');
+  const [kindFilter, setKindFilter] = useState<InboxKind>('all');
+  const refreshContacts = useRef<() => Promise<void>>(async () => {});
   const [contacts, setContacts] = useState<MirrorContact[]>([]);
   const [sync, setSync] = useState<MirrorSync | null>(null);
   const [selected, setSelected] = useState<MirrorContact | null>(null);
@@ -53,7 +60,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
     const refresh = async () => {
       if (busy) return; busy = true;
       try {
-        const [rows, state] = await Promise.all([api.listMirrorContacts(offset, search), api.readMirrorSync()]);
+        const [rows, state] = await Promise.all([inboxApi ? inboxApi.list(offset, search.slice(0, 100), stateFilter, kindFilter) : api.listMirrorContacts(offset, search), api.readMirrorSync()]);
         if (!active) return;
         setContacts(rows);
         setSync(state); setError(false);
@@ -62,9 +69,10 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
       } catch { if (active) setError(true); }
       finally { busy = false; if (active) setLoadingContacts(false); }
     };
+    refreshContacts.current = refresh;
     void refresh(); const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [api, search, offset]);
+    return () => { active = false; refreshContacts.current = async () => {}; window.clearInterval(timer); };
+  }, [api, inboxApi, search, offset, stateFilter, kindFilter]);
   useEffect(() => { setHistoryPages([undefined]); setHistoryPage(0); setDetails(false); }, [selected?.contact_id]);
   useEffect(() => {
     setItems([]); setCursor(undefined); setHistoryError(false); setLoading(Boolean(selected));
@@ -103,14 +111,19 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
     <div className="flex flex-1 min-h-0">
       <aside className={`w-full md:w-80 shrink-0 border-e border-sand/20 flex-col ${selected ? 'hidden md:flex' : 'flex'}`}>
         <input aria-label={isAr ? 'بحث في جميع المحادثات' : 'Search all conversations'} placeholder={isAr ? 'ابحث بالاسم أو الرقم' : 'Search name or phone'} value={query} onChange={e => setQuery(e.target.value)} className="m-3 p-2 border border-sand/30 rounded-lg text-sm" />
+        {inboxApi && <div className="px-3 pb-3 space-y-2 border-b border-sand/20">
+          <div role="group" aria-label={isAr ? 'نوع المحادثة' : 'Conversation type'} className="flex gap-1">{(['all','clients','other'] as const).map(kind => <button type="button" key={kind} aria-pressed={kindFilter === kind} onClick={() => { setKindFilter(kind); setOffset(0); }} className={`flex-1 min-h-10 rounded-lg text-xs ${kindFilter === kind ? 'bg-copper text-white' : 'bg-cream text-charcoal/70'}`}>{kind === 'all' ? isAr ? 'الكل' : 'All' : kind === 'clients' ? isAr ? 'العملاء' : 'Clients' : isAr ? 'أخرى' : 'Other'}</button>)}</div>
+          <div role="group" aria-label={isAr ? 'حالة المحادثة' : 'Conversation state'} className="flex gap-1">{(['open','closed','all'] as const).map(state => <button type="button" key={state} aria-pressed={stateFilter === state} onClick={() => { setStateFilter(state); setOffset(0); }} className={`flex-1 min-h-10 rounded-lg text-xs ${stateFilter === state ? 'bg-copper/15 text-copper font-bold' : 'text-charcoal/60 hover:bg-cream'}`}>{state === 'open' ? isAr ? 'مفتوحة' : 'Open' : state === 'closed' ? isAr ? 'مغلقة' : 'Closed' : isAr ? 'كل الحالات' : 'All states'}</button>)}</div>
+        </div>}
         <div className="overflow-y-auto flex-1">
           {visible.map(c => <button key={c.contact_id} onClick={() => setSelected(c)} className={`w-full text-start px-4 py-3 border-b border-sand/10 ${selected?.contact_id === c.contact_id ? 'bg-sand/20' : 'hover:bg-sand/10'}`}>
-            <div className="font-medium truncate">{c.display_name || c.whatsapp_id || c.contact_id}</div>
+            <div className="font-medium truncate">{(c as Partial<InboxContact>).client_name || c.display_name || c.whatsapp_id || c.contact_id}</div>
             <div className="text-xs text-gray-500 mt-1">{c.phone || c.whatsapp_id}</div>
             <div className="text-[11px] text-gray-400 mt-1">{formatTime(c.last_activity_at, isAr)}</div>
+            {(c as Partial<InboxContact>).inbox_state === 'closed' && <span className="text-[11px] rounded-full bg-charcoal/5 text-charcoal/60 px-2">{isAr ? 'مغلقة' : 'Closed'}</span>}
           </button>)}
           {loadingContacts && <p role="status" className="p-5 text-sm text-gray-500">{isAr ? 'جارٍ تحميل المحادثات' : 'Loading conversations'}</p>}
-          {!visible.length && !error && !loadingContacts && <p className="p-5 text-sm text-gray-500">{search ? isAr ? 'لا توجد نتائج' : 'No matches' : isAr ? 'لا توجد محادثات محفوظة هنا بعد' : 'No conversations have been archived here yet'}</p>}
+          {!visible.length && !error && !loadingContacts && <p className="p-5 text-sm text-gray-500">{search || inboxApi ? isAr ? 'لا توجد محادثات تطابق الفلاتر' : 'No conversations match these filters' : isAr ? 'لا توجد محادثات محفوظة هنا بعد' : 'No conversations have been archived here yet'}</p>}
         </div>
         <div className="flex items-center justify-between gap-2 p-3 border-t border-sand/20 text-xs shrink-0">
           <button disabled={loadingContacts || offset === 0} onClick={() => setOffset(previous => Math.max(0, previous - 60))} className="text-primary disabled:opacity-30">{isAr ? 'السابق' : 'Previous'}</button>
@@ -120,7 +133,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
       </aside>
       <main data-manychat-contact={selected?.contact_id} className={`flex-1 min-w-0 flex-col ${selected ? 'flex' : 'hidden md:flex'}`}>
         {selected ? <>
-          <div className="p-3 border-b border-sand/20 flex justify-between gap-2 items-center">
+          {inboxApi ? <ManyChatClientPanel key={selected.contact_id} contact={selected} isAr={isAr} api={inboxApi} onUpdated={() => void refreshContacts.current()} onBack={() => setSelected(null)}/> : <><div className="p-3 border-b border-sand/20 flex justify-between gap-2 items-center">
             <div className="min-w-0"><button onClick={() => setSelected(null)} className="md:hidden text-sm me-3">{isAr ? 'رجوع' : 'Back'}</button><strong className="break-words">{selected.display_name}</strong></div>
             <button onClick={() => setDetails(v => !v)} className="text-xs shrink-0 text-primary">{isAr ? 'بيانات العميل' : 'Contact details'}</button>
           </div>
@@ -128,7 +141,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
             <p dir="ltr">{selected.phone || selected.whatsapp_id}</p>
             <div className="flex flex-wrap gap-1 my-2">{selected.profile.tags?.map((tag, i) => <span key={i} className="px-2 py-1 rounded bg-sand/20">{tag.tag_name || tag.title || tag.name}</span>)}</div>
             <dl className="space-y-1">{selected.profile.fields?.map((field, i) => <div key={i} className="flex gap-3"><dt className="text-gray-500">{field.field?.caption || field.caption || field.title || field.name}</dt><dd className="break-words">{valueText(field.value ?? field.field_value)}</dd></div>)}</dl>
-          </div>}
+          </div>}</>}
           <div ref={historyViewport} className="flex-1 min-h-0 overflow-auto px-4 py-3 space-y-3">
             <label className="block text-xs text-gray-500"><input type="checkbox" checked={events} onChange={e => setEvents(e.target.checked)} className="me-2" />{isAr ? 'إظهار أحداث النظام' : 'Show system activity'}</label>
             <div className="flex flex-wrap justify-center gap-4 text-xs">
@@ -146,6 +159,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi }: { isAr: boole
               </div></div>)}
           </div>
           <ManyChatReplyComposer accountId={selected.account_id} contactId={selected.contact_id} isAr={isAr}
+            api={replyApi}
             mirroredEventIds={items.flatMap(item => typeof item.payload.sourceEventId === 'string' ? [item.payload.sourceEventId] : [])}
             onRecorded={() => { void refreshSelectedHistory.current(); }} />
         </> : <div className="m-auto text-gray-400 text-sm">{isAr ? 'اختر محادثة لعرض سجلها' : 'Select a conversation to view its history'}</div>}

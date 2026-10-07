@@ -48,7 +48,7 @@ try {
   const identity=await member.from('users').select('id'); assert.ok(!identity.error); assert.deepEqual(identity.data,[{id}]);
   const profile=await member.from('profiles').select('id'); assert.ok(!profile.error); assert.deepEqual(profile.data,[{id:'b303acd7-eaea-47f2-a9b7-404d3dc79ea8'}]);
   for(const table of ['models','roles','model_groups']) {const r=await member.from(table).select('id'); assert.ok(!r.error && r.data.length>0,`Member ${table} bootstrap failed`);}
-  const records=await member.from('records').select('id'); assert.ok(!records.error); assert.equal(records.data.length,0,'Invitation must not grant business data');
+  const records=await member.from('records').select('id'); assert.ok(!records.error,`Record query failed: ${records.error?.code}: ${records.error?.message}`); assert.equal(records.data.length,0,'Invitation must not grant business data');
   assert.equal((await request(memberToken)).status,403,'Member invite must fail');
   const escalation=await member.from('users').update({profile_id:config.administratorProfileId}).eq('id',id).select('id'); assert.ok(escalation.error || escalation.data.length===0,'Member profile escalation succeeded');
   const recovery=await request(adminToken); assert.equal(recovery.status,200,'Existing-account link regeneration failed'); assert.equal(new URL(recovery.body.invitation_url).searchParams.get('type'),'recovery');

@@ -5,12 +5,13 @@ VALUES('a9999999-1111-4111-8111-111111111111','عضو تجريبي','Invitation 
  'b303acd7-eaea-47f2-a9b7-404d3dc79ea8','[]',true,'a9999999-2222-4222-8222-222222222222');
 SET LOCAL request.jwt.claims = '{"sub":"a9999999-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
 SET LOCAL ROLE authenticated;
+SET LOCAL statement_timeout='2s';
 DO $test$
 BEGIN
  IF (SELECT count(*) FROM public.users)<>1 THEN RAISE EXCEPTION 'Member must see only their own identity'; END IF;
  IF (SELECT count(*) FROM public.profiles)<>1 THEN RAISE EXCEPTION 'Member must see only their own profile'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.models) OR NOT EXISTS(SELECT 1 FROM public.roles) OR NOT EXISTS(SELECT 1 FROM public.model_groups) THEN RAISE EXCEPTION 'Member bootstrap configuration missing'; END IF;
- IF EXISTS(SELECT 1 FROM public.records) THEN RAISE EXCEPTION 'Invitation must not grant business-record access'; END IF;
+ IF (SELECT count(*) FROM public.records)<>0 THEN RAISE EXCEPTION 'Invitation must not grant business-record access'; END IF;
  UPDATE public.users SET profile_id='ed8349bc-e083-46cb-9bcb-34727fb7fb78' WHERE id='a9999999-1111-4111-8111-111111111111';
  IF FOUND THEN RAISE EXCEPTION 'Member can elevate their own profile'; END IF;
  UPDATE public.profiles SET is_admin=true WHERE id='b303acd7-eaea-47f2-a9b7-404d3dc79ea8';
@@ -18,6 +19,7 @@ BEGIN
 END;
 $test$;
 RESET ROLE;
+SET LOCAL statement_timeout='0';
 UPDATE public.users SET is_active=false WHERE id='a9999999-1111-4111-8111-111111111111';
 SET LOCAL ROLE authenticated;
 DO $test$

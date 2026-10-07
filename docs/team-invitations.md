@@ -6,4 +6,6 @@ Only `invite-user` is activated. The manifest binds the independent project, app
 
 The additive bootstrap migration grants active, provisioned people read access to their own user/profile and model/role configuration. It does not reactivate inherited business policies. Sales record access continues through the existing `alk_sales_agents` registry, configured in Sales settings; marketing execution and other capabilities retain their existing gates. Inactive and unprovisioned users remain denied. Public signups remain disabled.
 
+The record-read gate evaluates sales membership once before the existing row predicate. This preserves the existing denial for nonmembers while preventing first-login timeouts on the imported client catalogue. Rollback-only SQL verifies the full denied count under a two-second statement limit; a synthetic predicate that throws if called for a nonmember verifies the guard locally.
+
 Release requires the owner's explicit deployment request and release lock. Reconcile migration history, apply the one pending bootstrap migration, deploy `invite-user` with `verify_jwt=false` (the handler verifies each token itself), push the reviewed app revision, and verify the bound Vercel deployment and changed screen. The shared factory and JSON manifest must be included in the Edge deployment. Other Edge Functions remain disabled.

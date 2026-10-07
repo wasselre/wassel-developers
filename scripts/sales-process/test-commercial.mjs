@@ -44,4 +44,9 @@ const financeModel = (await db.query("SELECT id FROM models WHERE name='financin
 await db.query('SELECT public.alk_sales_record_save($1,$2,$3,NULL,NULL)',[financeModel,crypto.randomUUID(),{client_id:ids.client,financing_status:'documents_required'}]);
 assert.equal((await data(ids.client)).client_stage,'تمويل');
 console.log('PASS explicit agent financing record advances after manual reservation confirmation');
+await db.exec(`ALTER TABLE profiles ADD COLUMN label_ar text, ADD COLUMN label_en text;
+ ALTER TABLE users ADD COLUMN email text, ALTER COLUMN is_active SET DEFAULT true;
+ CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(coalesce(current_setting('request.jwt.claim.sub',true),current_setting('request.jwt.sub',true)),'')::uuid $$;`);
+await db.exec(`BEGIN; ${readFileSync('scripts/sales-process/verify-live.sql','utf8')} ROLLBACK;`);
+console.log('PASS release smoke fixture against the combined embedded sales/inventory engine');
 await db.close();

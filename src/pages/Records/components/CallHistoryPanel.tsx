@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { CallLog, CallStatus, CallSentiment } from '@/types';
-import { listCallsForPhone, subscribeToCallsForPhone } from '@/lib/hatif/client';
+import { listCallsPage, subscribeToCallsForPhone, type CallHistoryCursor } from '@/lib/hatif/client';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import MaqsamRecording from '@/components/MaqsamRecording';
 import { maqsamEnabled, syncCalls } from '@/lib/maqsam/client';
@@ -29,7 +29,9 @@ interface CallHistoryPanelProps {
    *   client section via the `call_history` field type.
    */
   chrome?: 'card' | 'naked';
+  api?: { listCallsPage: typeof listCallsPage; subscribeToCallsForPhone: typeof subscribeToCallsForPhone };
 }
+const callHistoryApi = { listCallsPage, subscribeToCallsForPhone };
 
 /**
  * Shows authorized call evidence for any phone number on the record.
@@ -37,8 +39,8 @@ interface CallHistoryPanelProps {
  * Accepts multiple phones because a client record may have main +
  * alternate phones (we look each up, dedupe by call id).
  */
-export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistoryPanelProps) {
-  const { language } = useAppStore();
+export default function CallHistoryPanel({ phones, chrome = 'card', api = callHistoryApi }: CallHistoryPanelProps) {
+  const language = useAppStore(s => s.language);
   const isAr = language === 'ar';
 
   const [calls, setCalls] = useState<CallLog[]>([]);
@@ -46,6 +48,9 @@ export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistor
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<CallHistoryCursor[]>([]);
 
   // Dedupe phone list so two fields with the same number don't double-fetch.
   //
@@ -68,37 +73,50 @@ export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistor
     return out;
   }, [phonesKey]);
 
+  useEffect(() => { setPage(0); setCursors([]); }, [phonesKey]);
+  const before = page > 0 ? cursors[page - 1] : undefined;
+
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
+    let pending = false;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
 
     async function load() {
-      let all: CallLog[][];
-      try { all = await Promise.all(uniquePhones.map(listCallsForPhone)); }
-      catch { if (!cancelled) { setError(isAr ? 'تعذر تحميل سجل المكالمات.' : 'Call history could not be loaded.'); setLoading(false); } return; }
       if (cancelled) return;
-      setError('');
-      const byId = new Map<string, CallLog>();
-      for (const list of all) for (const c of list) byId.set(c.id, c);
-      const merged = Array.from(byId.values()).sort(
-        (a, b) => b.creation_time.localeCompare(a.creation_time),
-      );
-      setCalls(merged);
-      setLoading(false);
+      if (inFlight) { pending = true; return; }
+      inFlight = true;
+      try {
+        const result = await api.listCallsPage(uniquePhones, before);
+        if (!cancelled) { setError(''); setCalls(result.calls); setHasMore(result.hasMore); }
+      } catch {
+        if (!cancelled) setError(isAr ? 'تعذر تحميل سجل المكالمات.' : 'Call history could not be loaded.');
+      } finally {
+        inFlight = false;
+        if (!cancelled) setLoading(false);
+        if (pending && !cancelled) { pending = false; schedule(); }
+      }
+    }
+
+    function schedule() {
+      if (debounce) return;
+      debounce = setTimeout(() => { debounce = undefined; void load(); }, 250);
     }
 
     void load();
 
     const unsubs = uniquePhones.map((p) =>
-      subscribeToCallsForPhone(p, () => { void load(); }),
+      api.subscribeToCallsForPhone(p, schedule),
     );
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000);
     return () => {
       cancelled = true;
+      if (debounce) clearTimeout(debounce);
       clearInterval(timer);
       for (const u of unsubs) u();
     };
-  }, [uniquePhones, refresh]);
+  }, [uniquePhones, refresh, before, isAr, api]);
 
   if (uniquePhones.length === 0) return null;
 
@@ -125,6 +143,16 @@ export default function CallHistoryPanel({ phones, chrome = 'card' }: CallHistor
           {calls.map((c) => <CallRow key={c.id} call={c} isAr={isAr} />)}
         </ul>
       )}
+      <nav aria-label={isAr ? 'صفحات المكالمات' : 'Call history pages'} className="flex items-center gap-3 mt-3">
+        <button type="button" className="maqsam-secondary" disabled={loading || page === 0} onClick={() => setPage(p => p - 1)}>{isAr ? 'الأحدث' : 'Newer'}</button>
+        <span className="text-xs text-charcoal/60">{isAr ? 'الصفحة' : 'Page'} {page + 1} · {calls.length} {isAr ? 'مكالمة في الصفحة' : 'calls on page'}</span>
+        <button type="button" className="maqsam-secondary" disabled={loading || !hasMore || !!error} onClick={() => {
+          const last = calls[calls.length - 1];
+          if (!last) return;
+          setCursors(previous => [...previous.slice(0, page), { time: last.creation_time, id: last.id }]);
+          setPage(p => p + 1);
+        }}>{isAr ? 'الأقدم' : 'Older'}</button>
+      </nav>
     </>
   );
 

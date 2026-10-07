@@ -1,3 +1,5 @@
+import { bulkReadBudget, createSingleFlight, readKeysetRows } from '@/lib/volumeReadiness/loading';
+import { createThreadMemory, createChatEventWindow } from '@/lib/volumeReadiness/chatMemory';
 import { SALES_MODEL_NAMES } from '@/lib/alkhoyoolSales/routing';
 import { appLocalStorage } from '../lib/isolation/storage';
 import { create } from 'zustand';
@@ -1295,135 +1297,36 @@ function workflowToSupabaseRow(w: Workflow): Record<string, unknown> {
   };
 }
 
+const bulkLoads = createSingleFlight<unknown[] | null>();
+
 async function supabaseLoad<T>(
   table: string,
   opts?: { excludeModelIds?: string[]; includeModelIds?: string[]; idColumn?: string },
 ): Promise<T[] | null> {
   if (!supabase) return null;
-  // The keyset cursor column. Defaults to `id` (every models-owned table has a
-  // uuid PK). Small non-`id`-keyed tables (e.g. whatsapp_numbers, PK device_id)
-  // pass their PK here so the `.gt(<key>, cursor)` filter targets a real column —
-  // otherwise PostgREST errors "column <table>.id does not exist". Such tables are
-  // tiny (they finish in the single head page, never reaching the uuid-bound
-  // shard walk, which assumes a uuid key).
   const idCol = opts?.idColumn ?? 'id';
-  // Lazy models (e.g. market_listings) are excluded from the bulk boot
-  // load via `.not('model_id','in',(…))` so their (potentially huge) row
-  // sets never enter the in-memory `records` slice. They're paged in on
-  // demand by `loadRecordsPage`. Empty list ⇒ no filter (every other
-  // supabaseLoad call passes nothing and behaves exactly as before).
-  const excludeIds = opts?.excludeModelIds ?? [];
-  const excludeInList = excludeIds.length > 0 ? `(${excludeIds.join(',')})` : null;
-  // The INVERSE of excludeModelIds: load ONLY these model_ids (used by the
-  // second boot wave to fetch the deferred models — e.g. units — on their own).
-  const includeIds = opts?.includeModelIds ?? [];
-  const includeInList = includeIds.length > 0 ? `(${includeIds.join(',')})` : null;
-  // KEYSET pagination (id > cursor ORDER BY id), sharded for parallelism.
-  //
-  // Why not OFFSET: every read of `unified_records` (and the RLS tables) runs
-  // the per-row scope check `wassell_can_view_record` on each scanned row.
-  // With OFFSET, page N re-scans+re-filters ALL rows up to the offset, so a
-  // full load is O(n²) RLS evaluations — measured ~2.1s for a single deep page
-  // as a real user (vs 14ms bypassing RLS). Keyset filters only ~pageSize rows
-  // per page (~74ms DB) because the index seeks straight to the cursor.
-  //
-  // Why shard: keyset is inherently sequential (each page needs the previous
-  // page's last id), and the per-page cost is dominated by the network round
-  // trip (~0.9s), so 29 pages nose-to-tail is still ~25s. The id space is
-  // uniformly distributed v4 uuids, so we split it into fixed half-open ranges
-  // (lo, hi] and walk them CONCURRENTLY — each range keyset-walks itself; no
-  // row lands in two ranges, none is skipped.
-  //
-  // The 1000-row PostgREST cap (db-max-rows) still applies per request — the
-  // keyset loop is what reads PAST it. A bare select silently truncates at
-  // 1000 (no error), which historically surfaced as missing records / count
-  // drift; that guard is preserved.
-  const pageSize = 1000;
-  const MIN_ID = '00000000-0000-0000-0000-000000000000';
-  const MAX_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
-  const idOf = (row: T): string => (row as unknown as Record<string, string>)[idCol] ?? '';
-
-  // Keyset-walk one (loExclusive, hiInclusive] id-range into `out`. Returns an
-  // error string on failure (caller surfaces + aborts), else null.
-  const walkRange = async (loExclusive: string, hiInclusive: string, out: T[]): Promise<string | null> => {
-    let cursor = loExclusive;
-    for (;;) {
-      let q = supabase!
-        .from(table)
-        .select('*')
-        .gt(idCol, cursor)
-        .lte(idCol, hiInclusive)
-        .order(idCol, { ascending: true })
-        .limit(pageSize);
-      if (excludeInList) q = q.not('model_id', 'in', excludeInList);
-      if (includeInList) q = q.filter('model_id', 'in', includeInList);
-      const { data, error } = await q;
-      if (error) return error.message ?? String(error);
-      const batch = (data ?? []) as T[];
-      out.push(...batch);
-      if (batch.length < pageSize) return null;   // short page ⇒ range drained
-      cursor = idOf(batch[batch.length - 1] as T); // advance keyset cursor
-    }
-  };
-
-  try {
-    // First page over the whole space. The common case (small config tables)
-    // finishes here in ONE request — no shard amplification.
-    const head: T[] = [];
-    let headQ = supabase
-      .from(table)
-      .select('*')
-      .gt(idCol, MIN_ID)
-      .order(idCol, { ascending: true })
-      .limit(pageSize);
-    if (excludeInList) headQ = headQ.not('model_id', 'in', excludeInList);
-    if (includeInList) headQ = headQ.filter('model_id', 'in', includeInList);
-    const { data: headData, error: headError } = await headQ;
-    if (headError) {
-      reportSupabaseError(table, 'load', headError.message ?? String(headError));
+  const exclude = [...(opts?.excludeModelIds ?? [])].sort();
+  const include = [...(opts?.includeModelIds ?? [])].sort();
+  const requestKey = JSON.stringify([table, idCol, exclude, include]);
+  return bulkLoads(requestKey, async () => {
+    try {
+      return await readKeysetRows<T>(async ({ after, through, limit }) => {
+        const { data, error } = await bulkReadBudget(async () => {
+          let q = supabase!.from(table).select('*').order(idCol, { ascending: true }).limit(limit);
+          if (after) q = q.gt(idCol, after);
+          if (through) q = q.lte(idCol, through);
+          if (exclude.length) q = q.not('model_id', 'in', `(${exclude.join(',')})`);
+          if (include.length) q = q.in('model_id', include);
+          return await q;
+        });
+        if (error) throw new Error(error.message ?? String(error));
+        return (data ?? []) as T[];
+      }, row => (row as unknown as Record<string, string>)[idCol] ?? '', idCol === 'id');
+    } catch (err) {
+      reportSupabaseError(table, 'load', err instanceof Error ? err.message : String(err));
       return null;
     }
-    head.push(...((headData ?? []) as T[]));
-    if (head.length < pageSize) return head;       // whole table fit in one page
-
-    // Large table: page 0 covered (MIN_ID, lastId]. Shard the REMAINING id
-    // space into fixed ranges and walk them in parallel. Clamp each range's
-    // lower bound up to lastId so we never re-fetch page 0's rows.
-    const lastId = idOf(head[head.length - 1] as T);
-    // 16 half-open id ranges (one per leading hex nibble) walked concurrently.
-    // 16 measured ~15% faster than 8 here; the keyset pages are cheap (~74ms
-    // DB) so even 16 in flight don't saturate the DB the way OFFSET did.
-    const BOUNDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f']
-      .map((nibble) => `${nibble}0000000-0000-0000-0000-000000000000`)
-      .concat(MAX_ID);
-    const ranges: Array<{ lo: string; hi: string; out: T[] }> = [];
-    let lo = lastId;
-    for (const hi of BOUNDS) {
-      if (hi > lo) {
-        ranges.push({ lo, hi, out: [] });
-        lo = hi;
-      }
-    }
-
-    let failure: string | null = null;
-    await Promise.all(
-      ranges.map(async (r) => {
-        const err = await walkRange(r.lo, r.hi, r.out);
-        if (err && failure === null) failure = err;
-      }),
-    );
-    if (failure !== null) {
-      reportSupabaseError(table, 'load', failure);
-      return null;
-    }
-
-    const all = head.slice();
-    for (const r of ranges) all.push(...r.out);
-    return all;
-  } catch (err) {
-    reportSupabaseError(table, 'load', err instanceof Error ? err.message : String(err));
-    return null;
-  }
+  }) as Promise<T[] | null>;
 }
 
 // ─── Chats Realtime plumbing ────────────────────────────────────────
@@ -1431,6 +1334,12 @@ async function supabaseLoad<T>(
 // that non-serializable RealtimeChannel instances never leak into
 // appLocalStorage or cause React re-renders. The map is keyed by chat wid.
 const chatRealtimeChannels = new Map<string, ReturnType<NonNullable<typeof supabase>['channel']>>();
+const chatRealtimeUsers = new Map<string, number>();
+const threadMemory = createThreadMemory();
+const chatEvents = createChatEventWindow();
+function pruneThreadMemory(threads: Record<string, ChatMessage[]>): Record<string, ChatMessage[]> {
+  return threadMemory.prune(threads, new Set(chatRealtimeUsers.keys()));
+}
 
 // Shape of the `chat_messages` table row (snake_case from Supabase REST).
 interface DbChatMessageRow {
@@ -1534,10 +1443,10 @@ async function loadReactionsFromMirror(chatWid: string, line?: ChatLineFilter | 
 
 async function loadMessagesFromMirror(
   chatWid: string,
-  opts: { before?: string; size?: number; line?: ChatLineFilter | null },
+  opts: { before?: string; beforeId?: string; size?: number; line?: ChatLineFilter | null },
 ): Promise<{ messages: ChatMessage[]; hasMore: boolean } | null> {
   if (!supabase) return null;
-  const size = opts.size ?? 50;
+  const size = Math.max(1, Math.min(100, Math.floor(opts.size || 50)));
   let q = applyLineFilter(
     supabase
       .from('chat_messages')
@@ -1552,8 +1461,11 @@ async function loadMessagesFromMirror(
     opts.line,
   )
     .order('date', { ascending: false })
-    .limit(size);
-  if (opts.before) q = q.lt('date', opts.before);
+    .order('id', { ascending: false })
+    .limit(size + 1);
+  if (opts.before && opts.beforeId) {
+    q = q.or(`date.lt.${opts.before},and(date.eq.${opts.before},id.lt.${JSON.stringify(opts.beforeId)})`);
+  } else if (opts.before) q = q.lt('date', opts.before);
   const { data, error } = await q;
   if (error) {
     console.error('[loadMessagesFromMirror] chat_messages read failed:', error.message);
@@ -1561,8 +1473,8 @@ async function loadMessagesFromMirror(
   }
   const rows = (data ?? []) as DbChatMessageRow[];
   return {
-    messages: rows.map(dbRowToChatMessage).reverse(),
-    hasMore: rows.length >= size,
+    messages: rows.slice(0, size).map(dbRowToChatMessage).reverse(),
+    hasMore: rows.length > size,
   };
 }
 
@@ -1603,13 +1515,18 @@ function cacheThread(chatWid: string, messages: ChatMessage[]): void {
  *  If the row's `reference` matches a pending optimistic placeholder, the
  *  placeholder is replaced (keyed by client_id). Otherwise the row is
  *  upserted by id. List stays sorted ascending by date. */
-function applyRealtimeRow(row: DbChatMessageRow): void {
+function applyRealtimeRow(row: DbChatMessageRow, event: string): void {
+  const observation = chatEvents(`${row.chat_wid}:${row.id}`, JSON.stringify(row));
+  if (observation.duplicate) return;
   const incoming: ChatMessage = dbRowToChatMessage(row);
   // Capture whether this id is new BEFORE we mutate the slice — used by
   // bumpParentFromMessage to decide whether to increment unread_count.
   const prevState = useAppStore.getState();
-  const wasKnown = (prevState.chatMessages[row.chat_wid] ?? []).some((m) => m.id === row.id);
+  const wasKnown = event !== 'INSERT' || observation.known ||
+    (prevState.chatMessages[row.chat_wid] ?? []).some((m) => m.id === row.id);
   useAppStore.setState((s) => {
+    // The list's global channel updates previews, not a copy of every thread.
+    if (!s.chatMessages[row.chat_wid] && !chatRealtimeUsers.has(row.chat_wid)) return s;
     const existing = s.chatMessages[row.chat_wid] ?? [];
     const kept: ChatMessage[] = [];
     const incomingKey = identityKey(incoming);
@@ -1629,7 +1546,7 @@ function applyRealtimeRow(row: DbChatMessageRow): void {
     }
     // The realtime row is the freshest view of that message, so it leads.
     const merged = mergeMessageSources([incoming], kept);
-    return { chatMessages: { ...s.chatMessages, [row.chat_wid]: merged } };
+    return { chatMessages: pruneThreadMemory({ ...s.chatMessages, [row.chat_wid]: merged }) };
   });
   // Also bump the parent conversation record so the ChatList reflects
   // new activity without a full refresh.
@@ -5107,30 +5024,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const chatsModel = state.models.find((m) => m.name === 'chats');
     if (!chatsModel || !supabase) return;
 
-    // Keyset-paged so we never silently truncate at PostgREST's 1000-row cap
-    // (the classic supabaseLoad guard, scoped to one model_id).
-    const pageSize = 1000;
-    const rows: AppRecord[] = [];
-    let cursor = '00000000-0000-0000-0000-000000000000';
-    for (;;) {
-      const { data, error } = await supabase
-        .from('records')
-        .select('*')
-        .eq('model_id', chatsModel.id)
-        .gt('id', cursor)
-        .order('id', { ascending: true })
-        .limit(pageSize);
-      if (error) {
-        reportSupabaseError('records', 'load', error.message ?? String(error));
-        return; // keep whatever slice the store already has
-      }
-      const page = (data ?? []) as AppRecord[];
-      rows.push(...page);
-      if (page.length < pageSize) break;
-      const last = page[page.length - 1];
-      if (!last) break;
-      cursor = last.id;
-    }
+    const rows = await supabaseLoad<AppRecord>('records', { includeModelIds: [chatsModel.id] });
+    if (!rows) return; // preserve the last complete snapshot on any page failure
 
     set((s) => {
       // Persist the chats bucket so a refresh keeps the list offline too.
@@ -5141,9 +5036,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   loadMessagesForChat: async (
     chatWid: string,
-    opts: { before?: string; size?: number; line?: ChatLineFilter | null } = {},
+    opts: { before?: string; beforeId?: string; size?: number; line?: ChatLineFilter | null } = {},
   ) => {
     if (!chatWid) return { hasMore: false };
+    threadMemory.touch(chatWid);
     const isInitial = !opts.before;
 
     // ── OUR DATABASE IS THE THREAD (2026-08-24: and the ONLY source). ───────
@@ -5193,7 +5089,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // withdrawn text. In-flight optimistic bubbles are not lost — until
       // confirmed their id is `pending:<uuid>`, an identity of its own.
       const merged = mergeMessageSources(mirror.messages, existing, reactions);
-      return { chatMessages: { ...s.chatMessages, [chatWid]: merged } };
+      return { chatMessages: pruneThreadMemory({ ...s.chatMessages, [chatWid]: merged }) };
     });
     if (isInitial) cacheThread(chatWid, get().chatMessages[chatWid] ?? []);
 
@@ -5722,7 +5618,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   subscribeToChat: (chatWid: string) => {
-    if (!supabase || !chatWid) return;
+    if (!chatWid) return;
+    chatRealtimeUsers.set(chatWid, (chatRealtimeUsers.get(chatWid) ?? 0) + 1);
+    threadMemory.touch(chatWid);
+    if (!supabase) return;
     const existing = chatRealtimeChannels.get(chatWid);
     if (existing) return; // Idempotent — already subscribed.
 
@@ -5734,7 +5633,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         (payload) => {
           const row = payload.new as DbChatMessageRow | null;
           if (!row || !row.id) return;
-          applyRealtimeRow(row);
+          applyRealtimeRow(row, payload.eventType);
         },
       )
       .subscribe();
@@ -5743,10 +5642,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   unsubscribeFromChat: (chatWid: string) => {
+    const users = chatRealtimeUsers.get(chatWid) ?? 0;
+    if (users > 1) { chatRealtimeUsers.set(chatWid, users - 1); return; }
+    chatRealtimeUsers.delete(chatWid);
     const channel = chatRealtimeChannels.get(chatWid);
-    if (!channel || !supabase) return;
-    void supabase.removeChannel(channel);
+    if (channel && supabase) void supabase.removeChannel(channel);
     chatRealtimeChannels.delete(chatWid);
+    set(s => ({ chatMessages: pruneThreadMemory(s.chatMessages) }));
   },
 
   subscribeToAllChats: () => {
@@ -5759,7 +5661,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         (payload) => {
           const row = payload.new as DbChatMessageRow | null;
           if (!row || !row.id) return;
-          applyRealtimeRow(row);
+          applyRealtimeRow(row, payload.eventType);
         },
       )
       .subscribe();

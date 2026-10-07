@@ -226,6 +226,58 @@ export function mergeRecord(
   return outcome;
 }
 
+/** A bulk import/focus catch-up updates ordinary model buckets in one store
+ * commit. Build each id index once, rather than copy/scan a growing client
+ * list and notify React for every row. Special summary/lazy models keep their
+ * existing projection and paginated-cache behavior. */
+export function mergeRecordBatch(
+  events: Array<{ event: 'INSERT' | 'UPDATE'; row: AppRecord }>,
+  setState: SetState,
+): RealtimeOutcome[] {
+  const outcomes: RealtimeOutcome[] = [];
+  for (const { row } of events) if (row?.id) invalidateEntityTranslations(row.id);
+  setState(s => {
+    const models = new Map(s.models.map(m => [m.id, m]));
+    const buckets = new Map<string, { rows: AppRecord[]; positions: Map<string, number> }>();
+    let recordsByModel = s.recordsByModel;
+    let state = s;
+    for (const { event, row } of events) {
+      if (!row?.id || !row.model_id) { outcomes.push('noop'); continue; }
+      const model = models.get(row.model_id);
+      if (!model) { outcomes.push('skipped_unknown_model'); continue; }
+      if (isSummaryModelName(model.name) || isLazyModelName(model.name)) {
+        state = { ...state, recordsByModel };
+        // Preserve special-model semantics without notifying React mid-batch.
+        outcomes.push(mergeRecord(event, { new: row }, update => {
+          const patch = typeof update === 'function' ? update(state) : update;
+          state = { ...state, ...patch };
+        }));
+        recordsByModel = state.recordsByModel;
+        continue;
+      }
+      let bucket = buckets.get(row.model_id);
+      if (!bucket) {
+        const rows = s.records[row.model_id] ?? [];
+        bucket = { rows: rows.slice(), positions: new Map(rows.map((r, i) => [r.id, i])) };
+        buckets.set(row.model_id, bucket);
+      }
+      const position = bucket.positions.get(row.id);
+      const existing = position === undefined ? undefined : bucket.rows[position];
+      if (event === 'UPDATE' && isIncomingStale(existing, row)) { outcomes.push('skipped_stale'); continue; }
+      if (position === undefined) { bucket.positions.set(row.id, bucket.rows.length); bucket.rows.push(row); }
+      else bucket.rows[position] = row;
+      const cache = recordsByModel[row.model_id];
+      if (cache) recordsByModel = { ...recordsByModel, [row.model_id]: upsertCachedRow(cache, row) };
+      outcomes.push('applied');
+    }
+    if (!outcomes.includes('applied')) return s;
+    const records = { ...state.records };
+    for (const [id, bucket] of buckets) records[id] = bucket.rows;
+    return { ...state, records, recordsByModel };
+  });
+  return outcomes;
+}
+
 // ─── Generic single-list merger ──────────────────────────────────
 //
 // Used for top-level slices that are flat AppX[] arrays keyed by id:
@@ -320,7 +372,9 @@ export function mergeWorkflowRun(
   setState((s) => {
     const r = mergeFlatList(event, payload, s.workflowRuns);
     outcome = r.outcome;
-    return r.outcome === 'applied' ? { workflowRuns: r.next } : s;
+    return r.outcome === 'applied' ? {
+      workflowRuns: r.next.slice().sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 500),
+    } : s;
   });
   return outcome;
 }

@@ -11,24 +11,31 @@ import { supabase } from '@/lib/supabase';
 import type { CallLog } from '@/types';
 import { normalizePhone } from '@/lib/phone';
 
+export interface CallHistoryCursor { time: string; id: string }
+export const CALL_HISTORY_PAGE_SIZE = 50;
+
+/** One bounded page across a client's phone numbers. A unique-id tiebreaker
+ * preserves calls sharing an identical creation timestamp. */
+export async function listCallsPage(phones: string[], before?: CallHistoryCursor) {
+  const normalized = [...new Set(phones.map(normalizePhone).filter((p): p is string => !!p))];
+  if (!supabase || !normalized.length) return { calls: [] as CallLog[], hasMore: false };
+  let q = supabase.from('call_logs').select('*').in('contact_phone', normalized)
+    .order('creation_time', { ascending: false }).order('id', { ascending: false })
+    .limit(CALL_HISTORY_PAGE_SIZE + 1);
+  if (before) q = q.or(`creation_time.lt.${before.time},and(creation_time.eq.${before.time},id.lt.${before.id})`);
+  const { data, error } = await q;
+  if (error) throw new Error('Call history could not be loaded.');
+  const rows = (data ?? []) as CallLog[];
+  return { calls: rows.slice(0, CALL_HISTORY_PAGE_SIZE), hasMore: rows.length > CALL_HISTORY_PAGE_SIZE };
+}
+
 /**
  * Fetch call history for a single phone number. Matches on `contact_phone`
  * (the normalized E.164 stored by the webhook). Most-recent first.
  * Returns [] when Supabase is not configured (offline mode).
  */
 export async function listCallsForPhone(phone: string | null | undefined): Promise<CallLog[]> {
-  if (!supabase) return [];
-  const normalized = normalizePhone(phone);
-  if (!normalized) return [];
-  const { data, error } = await supabase
-    .from('call_logs')
-    .select('*')
-    .eq('contact_phone', normalized)
-    .order('creation_time', { ascending: false });
-  if (error) {
-    throw new Error('Call history could not be loaded.');
-  }
-  return (data ?? []) as CallLog[];
+  return (await listCallsPage(phone ? [phone] : [])).calls;
 }
 
 /**

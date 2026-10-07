@@ -37,6 +37,8 @@ export default function WhatsAppHistoryPanel({ clientId, chrome = 'card' }: What
   const waDevices = useAppStore((s) => s.waDevices);
   const loadMessagesForChat = useAppStore((s) => s.loadMessagesForChat);
   const subscribeToAllChats = useAppStore((s) => s.subscribeToAllChats);
+  const subscribeToChat = useAppStore((s) => s.subscribeToChat);
+  const unsubscribeFromChat = useAppStore((s) => s.unsubscribeFromChat);
 
   const chatsModelId = useMemo(
     () => models.find((m) => m.name === 'chats')?.id ?? null,
@@ -79,6 +81,11 @@ export default function WhatsAppHistoryPanel({ clientId, chrome = 'card' }: What
   // as it succeeded, refetching every conversation forever. A content-derived
   // string stays stable while the underlying conversations stay the same.
   const chatWidsKey = chatRecords.map((cr) => cr.chatWid).join('\x00');
+  useEffect(() => {
+    const wids = chatWidsKey ? chatWidsKey.split('\x00') : [];
+    for (const wid of wids) subscribeToChat(wid);
+    return () => { for (const wid of wids) unsubscribeFromChat(wid); };
+  }, [chatWidsKey, subscribeToChat, unsubscribeFromChat]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (chatRecords.length === 0) {

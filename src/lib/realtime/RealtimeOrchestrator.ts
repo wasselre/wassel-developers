@@ -42,10 +42,10 @@ import { appLocalStorage } from '../isolation/storage';
 // ─────────────────────────────────────────────────────────────────
 
 import { supabase } from './../supabase';
-import type { AppState } from '../../types';
+import type { AppState, AppRecord } from '../../types';
 import { wasEchoOf } from './dedup';
 import {
-  mergeRecord, mergeModel, mergeModelGroup, mergeWorkflow, mergeWorkflowGroup,
+  mergeRecord, mergeRecordBatch, mergeModel, mergeModelGroup, mergeWorkflow, mergeWorkflowGroup,
   mergeWorkflowRun, mergeModelView, mergeProfile, mergeRole, mergeUser,
 } from './mergeHandlers';
 import type { PgEvent, RealtimeOutcome } from './mergeHandlers';
@@ -102,6 +102,7 @@ interface OrchestratorState {
   channels: Map<string, ReturnType<NonNullable<typeof supabase>['channel']>>;
   stats: Map<string, TableStats>;
   startedAt: number;
+  flushRecords: () => void;
 }
 
 declare global {
@@ -145,10 +146,28 @@ export function startRealtimeOrchestrator(setState: SetState): () => void {
     return () => {};
   }
 
+  let recordTimer: ReturnType<typeof setTimeout> | undefined;
+  let recordQueue: Array<{ event: 'INSERT' | 'UPDATE'; row: AppRecord }> = [];
+  const flushRecords = () => {
+    if (recordTimer) clearTimeout(recordTimer);
+    recordTimer = undefined;
+    if (!recordQueue.length) return;
+    const batch = recordQueue;
+    recordQueue = [];
+    const stats = state.stats.get('records')!;
+    try {
+      for (const outcome of mergeRecordBatch(batch, setState)) {
+        if (outcome === 'applied') stats.applied += 1;
+        else if (outcome === 'skipped_stale') stats.stale_skipped += 1;
+        else if (outcome === 'skipped_unknown_model') stats.unknown_model += 1;
+      }
+    } catch (err) { stats.errors += 1; console.error('[realtime] records batch failed:', err); }
+  };
   const state: OrchestratorState = {
     channels: new Map(),
     stats: new Map(),
     startedAt: Date.now(),
+    flushRecords,
   };
   globalThis.__wasselRealtimeOrch = state;
 
@@ -184,6 +203,15 @@ export function startRealtimeOrchestrator(setState: SetState): () => void {
             if (id && wasEchoOf(spec.table, id, incomingUpdatedAt)) {
               stats.echo_skipped += 1;
               return;
+            }
+            if (spec.table === 'records') {
+              if (event === 'DELETE') flushRecords(); // preserve stream order
+              else {
+                recordQueue.push({ event, row: payload.new as AppRecord });
+                if (recordQueue.length >= 500) flushRecords();
+                else if (!recordTimer) recordTimer = setTimeout(flushRecords, 50);
+                return;
+              }
             }
             const outcome = spec.handler(event, payload, setState);
             if (outcome === 'applied') stats.applied += 1;
@@ -221,6 +249,7 @@ export function startRealtimeOrchestrator(setState: SetState): () => void {
 export function stopRealtimeOrchestrator(): void {
   const state = globalThis.__wasselRealtimeOrch;
   if (!state || !supabase) return;
+  state.flushRecords();
   for (const channel of state.channels.values()) {
     try { supabase.removeChannel(channel); } catch (err) {
       // eslint-disable-next-line no-console

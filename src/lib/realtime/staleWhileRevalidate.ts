@@ -23,9 +23,9 @@
 // ─────────────────────────────────────────────────────────────────
 
 import { supabase } from './../supabase';
-import type { AppState } from '../../types';
+import type { AppRecord, AppState } from '../../types';
 import {
-  mergeRecord, mergeModel, mergeProfile, mergeRole, mergeUser,
+  mergeRecord, mergeRecordBatch, mergeModel, mergeProfile, mergeRole, mergeUser,
   mergeModelView, mergeWorkflow,
 } from './mergeHandlers';
 import type { PgEvent } from './mergeHandlers';
@@ -55,6 +55,9 @@ const DELTA_TABLES: DeltaSpec[] = [
 ];
 
 const lastLoadTs = new Map<string, string>();
+const lastLoadIds = new Map<string, string>();
+let refreshInFlight: Promise<RefreshSummary> | null = null;
+let continuation: ReturnType<typeof setTimeout> | undefined;
 const REFRESH_THROTTLE_MS = 5_000;
 let lastRefreshAt = 0;
 let listenersAttached = false;
@@ -84,12 +87,19 @@ let lastSummary: RefreshSummary | null = null;
  *  window land in the next refresh rather than being silently lost. */
 export function markLoaded(table: string, ts: string = new Date().toISOString()): void {
   lastLoadTs.set(table, ts);
+  lastLoadIds.delete(table);
 }
 
 /** Fetch deltas for every delta-capable table and feed them through
  *  the same merge handlers as realtime. Returns telemetry; safe to
  *  ignore the return value. Throttled to once per REFRESH_THROTTLE_MS. */
-export async function refreshSinceLastLoad(setState: SetState): Promise<RefreshSummary> {
+export function refreshSinceLastLoad(setState: SetState): Promise<RefreshSummary> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = runRefresh(setState).finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
+}
+
+async function runRefresh(setState: SetState): Promise<RefreshSummary> {
   const startedAt = performance.now();
   const baseSummary: RefreshSummary = {
     tables_checked: 0,
@@ -107,6 +117,8 @@ export async function refreshSinceLastLoad(setState: SetState): Promise<RefreshS
   }
   lastRefreshAt = now;
 
+  const cutoff = new Date().toISOString();
+  let backlog = false;
   let totalApplied = 0;
   let totalErrors = 0;
   let totalChecked = 0;
@@ -117,54 +129,64 @@ export async function refreshSinceLastLoad(setState: SetState): Promise<RefreshS
     totalChecked += 1;
 
     try {
-      // Audit H2: `.gte` (not `.gt`) so a row modified exactly at the
-      // watermark isn't silently skipped on every subsequent refresh.
-      // The merge handler's stale-dedup discards the harmless duplicate
-      // when we already have that row.
-      const { data, error } = await supabase
-        .from(spec.table)
-        .select('*')
-        .gte('updated_at', since)
-        .order('updated_at', { ascending: true })
-        .limit(spec.limit);
-
-      if (error) {
-        totalErrors += 1;
-        // eslint-disable-next-line no-console
-        console.warn(`[swr] ${spec.table} delta fetch failed:`, error.message);
-        continue;
-      }
-      if (!data || data.length === 0) continue;
-
-      // Synthesize an UPDATE payload per row and feed it through the
-      // same merge handler realtime would use. Echo dedup is harmless
-      // here (we wouldn't have written the row server-side from this
-      // client without registering it in the recently-written set).
-      for (const row of data) {
+      let cursorTs = since;
+      let cursorId = lastLoadIds.get(spec.table);
+      // Four bounded pages per table per turn. The (timestamp,id) cursor
+      // makes progress even when an entire import has the same timestamp.
+      // A fixed upper bound avoids chasing continuous concurrent writes.
+      for (let page = 0; page < 4; page += 1) {
+        let q = supabase.from(spec.table).select('*')
+          .lte('updated_at', cutoff)
+          .order('updated_at', { ascending: true })
+          .order('id', { ascending: true })
+          .limit(spec.limit);
+        if (cursorId) q = q.or(`updated_at.gt.${cursorTs},and(updated_at.eq.${cursorTs},id.gt.${cursorId})`);
+        else q = q.gte('updated_at', cursorTs);
+        const { data, error } = await q;
+        if (error) {
+          totalErrors += 1;
+          console.warn(`[swr] ${spec.table} delta fetch failed:`, error.message);
+          break;
+        }
+        const rows = data ?? [];
         try {
-          spec.handler('UPDATE', { new: row }, setState);
-          totalApplied += 1;
+          if (spec.table === 'records') {
+            mergeRecordBatch(rows.map(row => ({ event: 'UPDATE' as const, row: row as AppRecord })), setState);
+          } else {
+            for (const row of rows) spec.handler('UPDATE', { new: row }, setState);
+          }
+          totalApplied += rows.length;
         } catch (err) {
           totalErrors += 1;
-          // eslint-disable-next-line no-console
           console.warn(`[swr] ${spec.table} merge failed:`, err);
+          break; // do not advance past a failed merge
         }
+        if (rows.length < spec.limit) {
+          lastLoadTs.set(spec.table, cutoff);
+          lastLoadIds.delete(spec.table);
+          break;
+        }
+        const last = rows[rows.length - 1]!;
+        cursorTs = last.updated_at;
+        cursorId = last.id;
+        lastLoadTs.set(spec.table, cursorTs);
+        lastLoadIds.set(spec.table, cursorId!);
+        if (page === 3) backlog = true;
+        // Yield between batches so a large import cannot monopolize input.
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
-
-      // Advance the watermark to the newest updated_at in the batch.
-      // If the batch was capped at `limit`, the next refresh will pick
-      // up where we left off (sorted ASC).
-      const latestTs = data.reduce(
-        (max: string, r: { updated_at?: string }) =>
-          (r.updated_at && r.updated_at > max) ? r.updated_at : max,
-        since,
-      );
-      if (latestTs && latestTs > since) lastLoadTs.set(spec.table, latestTs);
     } catch (err) {
       totalErrors += 1;
       // eslint-disable-next-line no-console
       console.warn(`[swr] ${spec.table} unexpected error:`, err);
     }
+  }
+
+  if (backlog && !continuation) {
+    continuation = setTimeout(() => {
+      continuation = undefined;
+      void refreshSinceLastLoad(setState);
+    }, REFRESH_THROTTLE_MS);
   }
 
   const summary: RefreshSummary = {

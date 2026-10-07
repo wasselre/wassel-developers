@@ -47,6 +47,12 @@ export default function MessageThread({
     [allMessages, lineKey],
   );
   const loadMessagesForChat = useAppStore((s) => s.loadMessagesForChat);
+  const subscribeToChat = useAppStore((s) => s.subscribeToChat);
+  const unsubscribeFromChat = useAppStore((s) => s.unsubscribeFromChat);
+  useEffect(() => {
+    subscribeToChat(chatWid);
+    return () => unsubscribeFromChat(chatWid);
+  }, [chatWid, subscribeToChat, unsubscribeFromChat]);
   const loadMessageProjects = useAppStore((s) => s.loadMessageProjects);
   const messageProjects = useAppStore((s) => s.messageProjects);
   const loadLinkEngagement = useAppStore((s) => s.loadLinkEngagement);
@@ -212,13 +218,13 @@ export default function MessageThread({
   };
 
   const loadOlder = async () => {
-    const oldest = messages[0];
+    const oldest = messages.find(m => m.kind !== 'reaction' && !m.pending && !m.id.startsWith('pending:'));
     if (!oldest || loadingOlder) return;
     setLoadingOlder(true);
     const el = scrollRef.current;
     if (el) prevScrollHeightRef.current = el.scrollHeight;
     try {
-      const res = await loadMessagesForChat(chatWid, { before: oldest.date, size: 50, line });
+      const res = await loadMessagesForChat(chatWid, { before: oldest.date, beforeId: oldest.id, size: 50, line });
       setHasMore(res.hasMore);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

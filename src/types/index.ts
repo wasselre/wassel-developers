@@ -2787,7 +2787,7 @@ export interface AppState {
     chatWid: string,
     /** `line`: a per-number chat — only that number's messages (`include`), or
      *  the sales chat = all but the other switcher numbers (`exclude`). */
-    opts?: { before?: string; size?: number; line?: { include?: string[]; exclude?: string[] } | null },
+    opts?: { before?: string; beforeId?: string; size?: number; line?: { include?: string[]; exclude?: string[] } | null },
   ) => Promise<{ hasMore: boolean }>;
   /**
    * Send an outbound text message on a conversation. Optimistic UI: inserts

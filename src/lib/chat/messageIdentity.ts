@@ -103,5 +103,5 @@ export function mergeMessageSources(...sources: ChatMessage[][]): ChatMessage[] 
       byIdentity.set(k, seen ? mergeOne(seen, m) : m);
     }
   }
-  return [...byIdentity.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return [...byIdentity.values()].sort((a, b) => a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

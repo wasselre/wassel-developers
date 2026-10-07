@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
+import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -106,8 +107,8 @@ export function Campaigns() {
           <AlertCircle size={17} />
           <span>
             {s.text(
-              "طلبات Meta تنتظر ربط حساب إعلانات الشركة. الحملات المحفوظة لم تُنشأ في Meta بعد.",
-              "Meta requests are waiting for your company ad account connection. Saved campaigns have not been created in Meta yet.",
+              "افتح الحملة لإنشائها في Meta بحالة متوقفة. حفظ الحملة محلياً لا يشغّل الإعلانات.",
+              "Open a campaign to create it in Meta as paused. Saving a local campaign does not launch advertising.",
             )}{" "}
             <Link to={s.href("/m/settings")}>
               {s.text("إعدادات الربط", "Connection settings")}
@@ -379,7 +380,7 @@ export function CampaignDetail() {
         {[
           [
             structureCreated,
-            s.text("١ · إنشاء الهيكل", "1 · Structure created"),
+            s.text("١ · إنشاء الحملة في Meta", "1 · Campaign created in Meta"),
           ],
           [adCreated, s.text("٢ · إنشاء الإعلانات", "2 · Ads created")],
           [running, s.text("٣ · تشغيل الحملة", "3 · Campaign activated")],
@@ -475,11 +476,11 @@ export function CampaignDetail() {
             </dl>
           </div>
           <div className="alk-stack">
-            {structure && <ExecutionCard execution={structure} />}
+            <StudioMetaCampaign campaignId={c.id} />
             <div className="alk-notice">
               {s.text(
-                "يبدأ الإنشاء بحالة متوقفة. لا يعني نجاح الإنشاء أن الحملة تعمل؛ التشغيل يحتاج تأكيداً مستقلاً وموعداً صالحاً.",
-                "Creation starts paused. Successful creation does not mean the campaign is running; activation needs separate confirmation and valid timing.",
+                "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",
+                "Successful creation does not launch the campaign. Ad activation and spending remain disabled in the app.",
               )}
             </div>
           </div>

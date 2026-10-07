@@ -24,6 +24,7 @@
 // ============================================================================
 
 import { metaAds } from '../../../config/runtimeBindings.js';
+import { pausedCampaignPayload, isPausedCampaignPayload, type DraftSnapshot } from '../../../src/lib/metaConnection/drafts.js';
 
 const DEFAULT_GRAPH_VERSION = metaAds.graphVersion;
 
@@ -126,9 +127,11 @@ export class MetaMarketingClient {
     path: string,
     params: Record<string, unknown>,
     authorization = this.cfg.token,
+    pausedDraft = false,
   ): Promise<T> {
     // This cannot be activated by supplying credentials or a runtime env flag.
-    if (method === 'POST' && !metaAds.writesEnabled) throw new Error('Meta advertising changes are not activated.');
+    if (method === 'POST' && (!pausedDraft || !metaAds.pausedCampaignCreationEnabled || process.env.ALKHOYOOL_META_DRAFTS_ENABLED !== 'true'
+      || path !== `${this.act}/campaigns` || !isPausedCampaignPayload(params))) throw new Error('Meta advertising changes are not activated.');
     const url = `${this.base}/${path.replace(/^\//, '')}`;
     const auth = await this.authParams();
     let res: Response;
@@ -138,7 +141,7 @@ export class MetaMarketingClient {
         if (v === undefined || v === null) continue;
         qs.set(k, typeof v === 'string' ? v : JSON.stringify(v));
       }
-      res = await fetch(`${url}?${qs.toString()}`, { method: 'GET', headers: { Authorization: `Bearer ${authorization}` }, signal: AbortSignal.timeout(15000), redirect: 'manual' });
+      res = await fetch(`${url}?${qs.toString()}`, { method: 'GET', headers: { Authorization: `Bearer ${authorization}` }, signal: AbortSignal.timeout(10000), redirect: 'manual' });
     } else {
       const body = new URLSearchParams(auth);
       for (const [k, v] of Object.entries(params)) {
@@ -149,7 +152,7 @@ export class MetaMarketingClient {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${this.cfg.token}` },
         body,
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(10000),
         redirect: 'manual',
       });
     }
@@ -225,6 +228,17 @@ export class MetaMarketingClient {
   async getInstagramIdentities(edge: 'instagram_accounts' | 'connected_instagram_accounts'): Promise<{ id: string; username: string }[]> {
     const result = await this.request<{ data: { id: string; username: string }[] }>('GET', `${this.act}/${edge}`, { fields: 'id,username', limit: 200 });
     return result.data ?? [];
+  }
+
+  async createPausedCampaign(snapshot: DraftSnapshot, validateOnly = false): Promise<{ id?: string; success?: boolean }> {
+    return this.request('POST', `${this.act}/campaigns`, this.withValidate(pausedCampaignPayload(snapshot), validateOnly), this.cfg.token, true);
+  }
+
+  async findDraft(name: string): Promise<{ id: string; name: string; account_id: string; objective: string; status: string }[]> {
+    const items = await this.getAll<{ id: string; name: string; account_id: string; objective: string; status: string }>(`${this.act}/campaigns`, {
+      fields: 'id,name,account_id,objective,status', filtering: [{ field: 'name', operator: 'EQUAL', value: name }],
+    }, 5);
+    return items.filter(item => item.name === name);
   }
 
   // ----- READ: campaign tree ------------------------------------------------

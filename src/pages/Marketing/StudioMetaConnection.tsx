@@ -30,7 +30,7 @@ export function StudioMetaConnection() {
     {connection && <p className="alk-sidebar-note">{s.text('حساب الإعلانات', 'Ad account')}: <bdi>{connection.adAccount.id}</bdi></p>}
     {reason && <p role="status">{s.text(...reason)}</p>}
     {error && <p role="alert">{s.text('تعذر فحص الربط. تأكد من تسجيل الدخول بصلاحية إدارة التسويق ثم أعد المحاولة.', 'Connection check unavailable. Sign in as a marketing administrator and retry.')}</p>}
-    <div className="alk-notice">{s.text('الإعلانات والإنفاق غير مفعّلين. فحص الربط لا ينشئ حملة ولا يشغّل إعلاناً.', 'Advertising and spending are not activated. Checking this connection does not create a campaign or launch an ad.')}</div>
+    <div className="alk-notice">{s.text('يمكن إنشاء حملة متوقفة من صفحة الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين. فحص الربط لا ينشئ حملة.', 'Create a paused campaign from its campaign page. Ad activation and spending remain disabled. This connection check does not create a campaign.')}</div>
     {connection?.checkedAt && <p className="alk-sidebar-note">{s.text('آخر تحقق', 'Last checked')}: {new Date(connection.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
     <button className="alk-btn" disabled={busy} onClick={() => void refresh()}>{s.text('فحص ربط Meta', 'Check Meta connection')}</button>
   </section>;

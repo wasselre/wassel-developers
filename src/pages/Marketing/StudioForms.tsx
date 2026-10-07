@@ -442,8 +442,8 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
           </dl>
           <div className="alk-notice">
             {s.text(
-              "سيُحفظ طلب إنشاء هيكل الحملة ومجموعاتها في Meta بحالة متوقفة. يتطلب التنفيذ ربط حساب الشركة. إنشاء الإعلانات واعتماد تشغيلها خطوتان منفصلتان.",
-              "This saves a request to create the Meta campaign and ad sets paused. Execution requires your company account connection. Ad creation and activation are separate steps.",
+                "ستُحفظ الحملة محلياً. بعد الحفظ يمكنك فتحها وإنشاء حملة متوقفة في Meta بشكل مستقل. لن تُرسل الميزانية أو تُنشأ مجموعات إعلانات أو إعلانات، ولن يبدأ إنفاق.",
+                "This saves the campaign locally. Open it afterward to explicitly create a paused campaign in Meta. Budgets, ad sets and ads are not sent or created, and spending does not begin.",
             )}
           </div>
         </div>

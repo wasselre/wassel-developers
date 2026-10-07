@@ -52,6 +52,7 @@ export const metaAds = {
   "instagramHandle": "alkhoyool_ar",
   "graphVersion": "v26.0",
   "connectionChecksEnabled": true,
+  "pausedCampaignCreationEnabled": true,
   "writesEnabled": false,
   "apiPaths": [
     "/api/meta"

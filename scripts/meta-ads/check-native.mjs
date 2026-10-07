@@ -34,10 +34,11 @@ try {
     assert.equal(middleware(new Request('https://alkhoyool.invalid/api/marketing-os')).status,503);
     async function request(method) {
       let response; const res={statusCode:0,setHeader(){},end(body){response={status:this.statusCode,body:JSON.parse(body)}}};
-      await api({url:'/api/meta',method,headers:{}},res);return response;
+      await api({url:'/api/meta',method,headers:{},body:'{}'},res);return response;
     }
     assert.equal((await request('GET')).status,401);
-    assert.equal((await request('POST')).status,405);
+    assert.equal((await request('POST')).status,401);
+    assert.equal((await request('DELETE')).status,405);
     console.log('PASS native Meta API/middleware: sign-in required, writes blocked, legacy execution disabled.');
   `);
   console.log(execFileSync(process.execPath, [runner], { encoding: 'utf8', timeout: 15000 }).trim());

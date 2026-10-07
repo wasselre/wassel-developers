@@ -90,6 +90,7 @@ export default function FollowUpWorkspacePage() {
   }
 
   const ctx = useMemo(() => resolveFollowupContext(draft, models, records), [draft, models, records]);
+  const isBookingCall = ctx.typeKey === 'appointment_booking_call';
   const salesConfig = undefined;
   const typeConfig = getFollowUpTypeConfig(ctx.typeKey, salesConfig);
   const clientsModel = models.find((m) => m.name === 'clients');
@@ -253,7 +254,7 @@ export default function FollowUpWorkspacePage() {
   const handleMarkWaiting = () => handleWhatsAppSent(null);
 
   return (
-    <div className="mx-auto max-w-[1500px] p-4 sm:p-6">
+    <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px]' : 'max-w-[1500px]'} p-4 sm:p-6`}>
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
       <div className="min-w-0 flex-1 space-y-5">
       <button type="button" onClick={() => navigate(-1)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
@@ -272,11 +273,12 @@ export default function FollowUpWorkspacePage() {
       />
 
       {clientRec && <div className="alk-sales"><MainProjectInterest client={clientRec} canEdit={canEdit && !readOnly}/><details className="alk-panel"><summary>{isAr ? 'معلومات المشاريع والوحدات' : 'Project and unit information'}</summary><p className="alk-muted">{isAr ? 'متاح أثناء المكالمة؛ اختيار وحدة ليس شرطاً لتسجيل النتيجة.' : 'Available during the interaction. Selecting inventory is optional.'}</p><div className="alk-project-checks">{models.filter(m => ['our_projects','units'].includes(m.name)).map(m => <button type="button" className="alk-secondary" key={m.id} onClick={() => window.open(`/model/${m.name}`, '_blank', 'noopener,noreferrer')}>{isAr ? m.label_ar : m.label_en}</button>)}</div></details></div>}
-      <MissionStepper stages={stages} current={stage} onJump={setStage} isAr={isAr} />
+      {!isBookingCall && <MissionStepper stages={stages} current={stage} onJump={setStage} isAr={isAr} />}
 
-      {/* ── the current stage ─────────────────────────────────────────────── */}
+      {/* Booking calls show context, outreach, preferences and result together.
+          Other follow-up types retain their guided stages. */}
       <div className="space-y-5">
-        {stage === 'context' ? (
+        {isBookingCall || stage === 'context' ? (
           <>
 
             <ClientContextCard
@@ -289,7 +291,7 @@ export default function FollowUpWorkspacePage() {
           </>
         ) : null}
 
-        {stage === 'call' || stage === 'whatsapp' ? (
+        {isBookingCall || stage === 'call' || stage === 'whatsapp' ? (
           <>
             {record.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
             <PrimaryAction
@@ -312,7 +314,7 @@ export default function FollowUpWorkspacePage() {
           </>
         ) : null}
 
-        {stage === 'qualify' ? (
+        {isBookingCall || stage === 'qualify' ? (
           <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
             <div className="min-w-0 flex-1">
               <PreferenceSummary
@@ -329,7 +331,7 @@ export default function FollowUpWorkspacePage() {
           </div>
         ) : null}
 
-        {stage === 'confirm' ? (
+        {isBookingCall || stage === 'confirm' ? (
           <OutcomePanel
             followupModel={model}
             typeKey={ctx.typeKey}
@@ -348,7 +350,7 @@ export default function FollowUpWorkspacePage() {
       </div>
 
       {/* ── stage navigation ──────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand/60 pt-4">
+      {!isBookingCall && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand/60 pt-4">
         <button
           type="button"
           onClick={goPrevStage}
@@ -377,7 +379,7 @@ export default function FollowUpWorkspacePage() {
             </button>
           ) : null}
         </div>
-      </div>
+      </div>}
 
       <div className="border-t border-sand/60 pt-4">
         <button type="button" onClick={goAdvanced} className="inline-flex items-center gap-1 text-sm font-semibold text-copper hover:underline">
@@ -387,8 +389,8 @@ export default function FollowUpWorkspacePage() {
       </div>
       </div>
 
-      {/* Client preferences — a floating circle on every step of the task. */}
-      <ClientPrefsFab
+      {/* Staged tasks keep their preferences shortcut. Booking calls edit inline. */}
+      {!isBookingCall && <ClientPrefsFab
         readOnly={readOnly}
         isAr={isAr}
         clientId={ctx.clientId}
@@ -398,7 +400,7 @@ export default function FollowUpWorkspacePage() {
         onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
         saveState={prefSave.saveState}
         onEditFull={() => setShowClientModal(true)}
-      />
+      />}
 
       {showApptModal && (
         <QuickAppointmentModal

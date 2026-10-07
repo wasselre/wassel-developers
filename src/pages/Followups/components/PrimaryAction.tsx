@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Copy, Check, MessageCircle, User, Calendar } from 'lucide-react';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
+import { maqsamEnabled } from '@/lib/maqsam/client';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import type { PrimaryChannel } from '@/lib/salesProcess';
@@ -56,7 +57,7 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
         <h2 className="text-sm font-bold text-chocolate">{isAr ? 'ابدأ بالتواصل' : 'Start outreach'}</h2>
         {phone ? <span dir="ltr" className="text-sm font-semibold text-charcoal/70">{phone}</span> : null}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {channel === 'whatsapp' ? (
           <>
             {whatsappButton(isAr ? 'فتح محادثة واتساب' : 'Open WhatsApp')}
@@ -71,7 +72,11 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
           </>
         )}
       </div>
-      {isAr ? (
+      {!maqsamEnabled() ? (
+        <p className="mt-2 text-xs text-charcoal/50">
+          {isAr ? 'يفتح زر الاتصال مقسم في نافذة جديدة برقم العميل. ابقَ هنا لتعبئة التفضيلات وتسجيل النتيجة.' : 'The call button opens Maqsam in a new tab with the client number. Use this page for preferences and the call result.'}
+        </p>
+      ) : isAr ? (
         <p className="mt-2 text-xs text-charcoal/50">تفتح لوحة مقسم داخل التطبيق. تقدر تصغّرها وتكمل تسجيل نتيجة المتابعة أثناء المكالمة.</p>
       ) : (
         <p className="mt-2 text-xs text-charcoal/50">Maqsam opens inside the app. Minimize the dialer and record the follow-up outcome while calling.</p>

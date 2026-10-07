@@ -45,7 +45,7 @@ describe('administrator invitation capability', () => {
   });
   it('denies foreign origins and redirects', async () => {
     const f = fixture(); expect((await f.handle(f.request(undefined, { origin: 'https://other.example' }))).status).toBe(403);
-    expect((await f.handle(f.request({ email: target.email, redirect_to: 'https://other.example' }))).status).toBe(400);
+    expect((await f.handle(f.request({ email: target.email, delivery: 'copy_link', redirect_to: 'https://other.example' }))).status).toBe(400);
     expect(f.deps.generateLink).not.toHaveBeenCalled();
   });
   it.each([{}, null, { email: [] }, { email: 'bad' }, { email: 'a@b c.test' }])('rejects invalid payload %j', async body => {

@@ -50,3 +50,10 @@ At release, hold the session lock, reconcile live migration history and fresh
 main, verify final unique-phone counts, apply only this migration once, verify
 link counts and permissions, deploy the reviewed UI, and verify the client profile
 against the production SHA. No production action in this local candidate.
+
+The bound release helper `scripts/manychat-client-links/release.mjs` supports
+`--dry-run` (transaction rolled back), `--apply` (SQL plus exact CLI-created
+history version committed together), and `--verify` (schema/inventory checks).
+Each mode requires this session's release lock, a clean committed worktree,
+independent target bindings and reconciled migration history. It rejects a changed
+matching inventory for review rather than silently altering the reviewed set.

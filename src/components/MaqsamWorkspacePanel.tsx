@@ -1,4 +1,5 @@
 import { ExternalLink, Phone, RefreshCw, AudioLines } from 'lucide-react';
+import { useInRouterContext, useMatch } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { maqsamEnabled } from '@/lib/maqsam/client';
 import { maqsamPortalUrl } from '@/lib/maqsam/external';
@@ -6,6 +7,17 @@ import MaqsamReceiver from './MaqsamReceiver';
 import './maqsam.css';
 
 export default function MaqsamWorkspacePanel() {
+  const inRouter = useInRouterContext();
+  return inRouter ? <RoutedWorkspacePanel/> : <WorkspacePanel/>;
+}
+
+function RoutedWorkspacePanel() {
+  const isWorkQueue = useMatch('/sales-workspace/work-queue');
+  // The work queue uses its task-level call actions without a workspace banner.
+  return isWorkQueue ? null : <WorkspacePanel/>;
+}
+
+function WorkspacePanel() {
   const isAr = useAppStore(s => s.language === 'ar');
   const enabled = maqsamEnabled();
   return <section className="alk-panel maqsam-workspace" aria-label={isAr ? 'مقسم' : 'Maqsam'}>

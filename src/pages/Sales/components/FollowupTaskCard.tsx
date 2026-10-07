@@ -3,7 +3,7 @@ import { MessageCircle, AlertTriangle, Clock, Flame, BellRing } from 'lucide-rea
 import type { FollowupTask, PriorityTier } from '../lib/myWork';
 import { HOT_LEAD_SLA_MS, isCampaignReplied, isHotLead } from '../lib/myWork';
 import { whatsappUrl } from '@/lib/phone';
-import MaqsamCallButton from '@/components/MaqsamCallButton';
+import PhoneCallButton from '@/components/PhoneCallButton';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
 
 interface Props {
@@ -129,7 +129,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
               )
             )
           ) : (
-            <MaqsamCallButton phone={task.phone} isAr={isAr} className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-40" />
+            <PhoneCallButton phone={task.phone} isAr={isAr} className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-40" />
           )}
         </div>
 

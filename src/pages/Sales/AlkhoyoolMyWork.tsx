@@ -1,14 +1,16 @@
 import { loadSalesSettings } from '@/lib/alkhoyoolSales/client';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, PhoneIncoming, MessageCircle, CalendarDays, Clock3, Inbox, Plus } from 'lucide-react';
+import { ArrowUpRight, Phone, MessageCircle, CalendarDays, Inbox, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { buildFollowupTasks, buildWaitingTasks, byPriority, isCustomerTurn, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
+import { buildFollowupTasks, buildWaitingTasks, byPriority, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import FollowupTaskCard from './components/FollowupTaskCard';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
-type Lane = 'all' | 'new' | 'replies' | 'callbacks' | 'overdue' | 'waiting' | 'appointments';
+import './workQueueTabs.css';
+
+type Lane = 'calls' | 'whatsapp' | 'appointments';
 const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
 export default function AlkhoyoolMyWork() {
     const { models, records, currentUserId, language, initialized } = useAppStore();
@@ -16,7 +18,7 @@ export default function AlkhoyoolMyWork() {
     const navigate = useNavigate();
     const canOverview = useCanAccessPage('sw_overview');
     const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
-    const [lane, setLane] = useState<Lane>('all');
+    const [lane, setLane] = useState<Lane>('calls');
     const [team, setTeam] = useState(false);
     const [search, setSearch] = useState('');
     const [hotLeadMinutes, setHotLeadMinutes] = useState(5);
@@ -30,25 +32,24 @@ export default function AlkhoyoolMyWork() {
     const waiting = scope(buildWaitingTasks(followups, clients, now));
     const rawTasks = new Map(followups.map(r => [r.id, r]));
     const buckets: Record<Exclude<Lane, 'appointments'>, FollowupTask[]> = {
-        all: tasks,
-        new: tasks.filter(t => t.firstCall && t.typeKey === 'appointment_booking_call' && !rawTasks.get(t.followupId)?.data.missed_call_id),
-        replies: tasks.filter(isCustomerTurn),
-        callbacks: tasks.filter(t => !!rawTasks.get(t.followupId)?.data.missed_call_id),
-        overdue: tasks.filter(t => t.bucket === 'late'),
-        waiting,
+        calls: tasks.filter(t => t.channel === 'call'),
+        // Replies and due messages keep their priority; waiting messages stay
+        // visible in the same tab, including those scheduled for a future day.
+        whatsapp: [...tasks.filter(t => t.channel === 'whatsapp'), ...waiting.filter(t => t.channel === 'whatsapp')],
     };
     const appointments = rows('appointments').filter(r => (team && canOverview || idOf(r.data.sales_rep) === currentUserId || clients.get(idOf(r.data.client_id))?.data.client_owner === currentUserId)
         && !['completed', 'cancelled'].includes(String(r.data.appointment_status))).sort((a, b) => String(a.data.appointment_date).localeCompare(String(b.data.appointment_date)));
     const lanes = [
-        { id: 'all', en: 'Due work', ar: 'العمل المستحق', icon: Inbox, count: tasks.length },
-        { id: 'new', en: 'First contact', ar: 'التواصل الأول', icon: ArrowUpRight, count: buckets.new.length },
-        { id: 'replies', en: 'Customer replies', ar: 'ردود العملاء', icon: MessageCircle, count: buckets.replies.length },
-        { id: 'callbacks', en: 'Missed calls', ar: 'المكالمات الفائتة', icon: PhoneIncoming, count: buckets.callbacks.length },
-        { id: 'overdue', en: 'Overdue', ar: 'المتأخر', icon: Clock3, count: buckets.overdue.length },
-        { id: 'waiting', en: 'Waiting for customer', ar: 'بانتظار العميل', icon: MessageCircle, count: waiting.length },
-        { id: 'appointments', en: 'Appointments & no-shows', ar: 'المواعيد وعدم الحضور', icon: CalendarDays, count: appointments.length },
+        { id: 'calls', en: 'Calls', ar: 'المكالمات', icon: Phone, count: buckets.calls.length },
+        { id: 'whatsapp', en: 'WhatsApp messages', ar: 'رسائل واتساب', icon: MessageCircle, count: buckets.whatsapp.length },
+        { id: 'appointments', en: 'Appointments', ar: 'المواعيد', icon: CalendarDays, count: appointments.length },
     ] as const;
-    const visible = useMemo(() => lane === 'appointments' ? [] : buckets[lane].filter(t => `${t.clientName} ${t.phone}`.toLowerCase().includes(search.toLowerCase())), [lane, search, tasks, waiting]);
+    const matchesSearch = (name: unknown, phone: unknown = '') => `${name ?? ''} ${phone ?? ''}`.toLowerCase().includes(search.toLowerCase());
+    const visible = lane === 'appointments' ? [] : buckets[lane].filter(t => matchesSearch(t.clientName, t.phone));
+    const visibleAppointments = appointments.filter(r => {
+        const client = clients.get(idOf(r.data.client_id));
+        return matchesSearch(r.data.client_name ?? client?.data.client_name, client?.data.phone_number);
+    });
     if (!initialized)
         return <p role="status">{isAr ? 'جارٍ تحميل العمل…' : 'Loading your work…'}</p>;
     if (!models.some(m => m.name === 'followups'))
@@ -56,12 +57,14 @@ export default function AlkhoyoolMyWork() {
     return <div className="alk-work">
     <div className="alk-work-heading"><div><p className="alk-eyebrow">{isAr ? 'خطوتك التالية' : 'YOUR NEXT MOVE'}</p><h2>{isAr ? 'كل تواصل، خطوة للأمام.' : 'Every conversation moves us forward.'}</h2><p>{isAr ? 'ابدأ بالعميل، وسجّل النتيجة. يتولى النظام الخطوة التالية.' : 'Start with the client. Record the outcome. The next action follows.'}</p></div><span className="alk-day">{riyadhDay(now)} · {isAr ? 'الرياض' : 'Riyadh'}</span></div>
     <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>
-    <div className="alk-lanes" aria-label="Work categories">{lanes.map(l => <button key={l.id} className={lane === l.id ? 'active' : ''} onClick={() => setLane(l.id)}><l.icon size={17}/><span>{isAr ? l.ar : l.en}</span><b>{l.count}</b></button>)}</div>
-    {lane === 'appointments' ? <div className="alk-record-list">{appointments.length ? appointments.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="alk-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>
-            : <div className="alk-task-list">{visible.length ? visible.map(t => <div key={t.followupId}>
-      {rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة — سجّل النتيجة، لا يلزم اتصال أول آخر.' : 'Inbound call answered — record its outcome. Another initial call is unnecessary.'}</p>}
+    <nav className="alk-work-tabs" aria-label={isAr ? 'أقسام العمل' : 'Work categories'}>{lanes.map(l => <button type="button" key={l.id} aria-current={lane === l.id ? 'page' : undefined} className={lane === l.id ? 'active' : ''} onClick={() => setLane(l.id)}><l.icon size={17}/><span>{isAr ? l.ar : l.en}</span><b>{l.count}</b></button>)}</nav>
+    <section aria-label={isAr ? lanes.find(l => l.id === lane)!.ar : lanes.find(l => l.id === lane)!.en}>
+    {lane === 'appointments' ? <div className="alk-record-list">{visibleAppointments.length ? visibleAppointments.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="alk-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>
+            : <ul className="alk-task-list">{visible.length ? visible.map(t => <Fragment key={t.followupId}>
+      {rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true && <li className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة — سجّل النتيجة، لا يلزم اتصال أول آخر.' : 'Inbound call answered — record its outcome. Another initial call is unnecessary.'}</li>}
       <FollowupTaskCard callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true} hotLeadMinutes={hotLeadMinutes} task={t} tier={priorityTier(t, now)} isAr={isAr} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
-    </div>) : <Empty isAr={isAr}/>}</div>}
+    </Fragment>) : <li><Empty isAr={isAr}/></li>}</ul>}
+    </section>
     {whatsAppModals}
   </div>;
 }

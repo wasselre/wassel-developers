@@ -12,7 +12,7 @@ export function reservationExpiry(date: string, days: number): string {
 export function clientDocumentFields(client?: AppRecord): Record<string,string> {
   const d = client?.data ?? {};
   const first = (...keys: string[]) => String(keys.map(k=>d[k]).find(v=>v != null && v !== '') ?? '');
-  return {client_name:first('client_name','name','name_ar','name_en'),client_phone:first('client_phone','phone','mobile'),client_email:first('client_email','email'),client_id_number:first('client_id_number','national_id','id_number','identity_number')};
+  return {client_name:first('client_name','name','name_ar','name_en'),client_phone:first('client_phone','phone_number','phone','mobile'),client_email:first('client_email','email'),client_id_number:first('client_id_number','national_id','id_number','identity_number')};
 }
 /** Select a single legally linked parcel. Multiple unlinked parcels must be chosen. */
 export function unitDocumentFields(unit?: AppRecord, project?: AppRecord): Record<string,string> {

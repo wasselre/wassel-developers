@@ -7,6 +7,9 @@ describe('reservation field resolution',()=>{
   it('uses source client facts and leaves missing identities empty',()=>{
     expect(clientDocumentFields(record({client_name:'Buyer',client_phone:'0501234567',email:'buyer@example.invalid'}))).toEqual({client_name:'Buyer',client_phone:'0501234567',client_email:'buyer@example.invalid',client_id_number:''});
   });
+  it('auto-fills the phone_number used by the live clients model',()=>{
+    expect(clientDocumentFields(record({client_name:'Buyer',phone_number:'0501234567'})).client_phone).toBe('0501234567');
+  });
   it('does not guess a parcel when a project has several',()=>{
     const project=record({project_name:'Project',project_parcels:[{parcel_reference:'A',plan_number:'123',parcel_number:'1'},{parcel_reference:'B',plan_number:'456',parcel_number:'2'}]});
     expect(unitDocumentFields(record({unit_number:'11'}),project).plan_number).toBe('');

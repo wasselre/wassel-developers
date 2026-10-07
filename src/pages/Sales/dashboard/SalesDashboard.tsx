@@ -15,8 +15,8 @@ const PRESETS: Array<[Preset, string, string]> = [
   ['today','اليوم','Today'],['yesterday','أمس','Yesterday'],['thisWeek','هذا الأسبوع','This week'],['lastWeek','الأسبوع السابق','Previous week'],
   ['thisMonth','هذا الشهر','This Month'],['lastMonth','الشهر السابق','Previous month'],['last30','آخر ٣٠ يومًا','Last 30 days'],['thisYear','هذا العام','This year'],['all','كل السجل','All history'],['custom','نطاق مخصص','Custom range'],
 ];
-const PRIMARY: MetricId[] = ['inbound','outbound','uniqueCallers','answeredInbound','unansweredInbound','avgWait','answerRate','agentAnswerRate'];
-const SECONDARY: MetricId[] = ['outOfHours','inHoursAbandoned','longAbandoned','dropped','repeatCallers','p95Wait','callbacks','outboundRate'];
+const PRIMARY: MetricId[] = ['inbound','uniqueCallers','answeredInbound','unansweredInbound','avgWait','answerRate','agentAnswerRate'];
+const SECONDARY: MetricId[] = ['outOfHours','inHoursAbandoned','longAbandoned','dropped','repeatCallers','p95Wait','callbacks'];
 const EMPTY_RECORDS: AppRecord[] = [];
 
 /** Dashboard sections are siblings. Calls owns its controls and all its metrics. */

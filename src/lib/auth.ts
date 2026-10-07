@@ -24,6 +24,8 @@ export interface AuthVoidResult {
   error: string | null;
 }
 
+export interface InvitationResult extends AuthVoidResult { invitationUrl?: string; authUid?: string }
+
 const NOT_CONFIGURED_ERR =
   'Authentication is not configured for this environment. Contact your administrator.';
 
@@ -66,10 +68,10 @@ export async function sendPasswordResetEmail(
 }
 
 /**
- * Send an invite / sign-in link via the `invite-user` Edge Function.
+ * Create a single-use invitation link via the administrator-only Edge Function.
  *
  * The Edge Function uses the service-role key to call
- * `auth.admin.inviteUserByEmail`, which works regardless of the project's
+ * `auth.admin.generateLink`, which works regardless of the project's
  * "Allow new sign-ups" setting. This means project-level sign-ups can be
  * (and SHOULD be) turned OFF: the only way to create an account is via an
  * admin clicking "invite" in Settings → Team & Access → People (`/settings/team`).
@@ -77,14 +79,14 @@ export async function sendPasswordResetEmail(
  * The function verifies the caller is an admin before issuing the invite,
  * so a non-admin user calling it directly gets a 403.
  *
- * Re-sending is harmless — Supabase issues a fresh link each time (subject
- * to per-email rate limits). The invitee lands on `/auth/reset-password`
- * after clicking the link so they can set a password.
+ * No email is sent. The administrator copies and shares the link. The invitee
+ * lands on `/auth/reset-password` to set a password. Existing bound accounts
+ * get a recovery link, subject to the same roster and administrator checks.
  */
 export async function inviteUser(
   email: string,
   redirectTo?: string,
-): Promise<AuthVoidResult> {
+): Promise<InvitationResult> {
   if (!supabase) return { error: NOT_CONFIGURED_ERR };
   const target = redirectTo ?? `${window.location.origin}/auth/reset-password`;
   // Get the active session so we can forward the JWT to the Edge Function.
@@ -107,7 +109,10 @@ export async function inviteUser(
     if (data && (data as { ok?: boolean }).ok === false) {
       return { error: mapEdgeFunctionError((data as { error?: string }).error ?? 'Invite failed.') };
     }
-    return { error: null };
+    if (!data || typeof data.invitation_url !== 'string' || data.ok !== true) {
+      return { error: 'The invitation service did not return a link. Try again.' };
+    }
+    return { error: null, invitationUrl: data.invitation_url, authUid: data.auth_uid };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { error: msg };

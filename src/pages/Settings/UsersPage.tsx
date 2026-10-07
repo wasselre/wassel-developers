@@ -3,7 +3,7 @@ import { v4 as uuid } from 'uuid';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { inviteUser, deleteAuthUser, isAuthAvailable } from '@/lib/auth';
-import { Users as UsersIcon, Plus, Pencil, Trash2, Shield, Mail, Loader2, Eye, MessageCircle, Megaphone } from 'lucide-react';
+import { Users as UsersIcon, Plus, Pencil, Trash2, Shield, Link, Loader2, Eye, MessageCircle, Megaphone } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
@@ -15,6 +15,8 @@ import type { Role, User, UserRoleAssignment, StoreMutationReason } from '@/type
 import { grantRole, type MosPathRole } from '@/lib/marketingOS/client';
 import { chatAccessLevel, CHAT_ACCESS_LABELS } from '@/lib/whatsappAccessLevel';
 import { normalizeStaffPhone } from '@/lib/users/staffPhone';
+import { confirmInvitationPerson } from '@/lib/users/invitations';
+import InvitationLinkModal, { type InvitationLink } from './components/InvitationLinkModal';
 
 /** Marketing roles in the Marketing workspace's own order (senior → hands-on). */
 const MARKETING_ROLE_ORDER = ['mos_marketing_manager', 'mos_writer', 'mos_montage'];
@@ -29,7 +31,11 @@ function reasonToKey(reason: StoreMutationReason): string {
   }
 }
 
-export default function UsersPage() {
+const defaultInvitationServices = { isAuthAvailable, confirmInvitationPerson, inviteUser };
+export default function UsersPage({ invitationServices = defaultInvitationServices }: {
+  invitationServices?: typeof defaultInvitationServices;
+} = {}) {
+  const { isAuthAvailable, confirmInvitationPerson, inviteUser } = invitationServices;
   const { t } = useTranslation();
   const { users, profiles, roles, models, language, currentUserId, saveUser, deleteUser, addToast } = useAppStore();
   const isAr = language === 'ar';
@@ -91,8 +97,23 @@ export default function UsersPage() {
   const [deactivatingUser, setDeactivatingUser] = useState<User | null>(null);
   const [resendingFor, setResendingFor] = useState<string | null>(null);
   // Default the invite checkbox to ON only when auth is actually configured —
-  // otherwise there's no email backend and sending would just fail.
+  // otherwise no login identity can be created.
   const [sendInvite, setSendInvite] = useState(isAuthAvailable());
+  const [saving, setSaving] = useState(false);
+  const [invitation, setInvitation] = useState<InvitationLink | null>(null);
+
+  const createInvitation = async (user: User) => {
+    const persistenceError = await confirmInvitationPerson(user.id, user.email);
+    if (persistenceError) { addToast(persistenceError, 'error'); return; }
+    const result = await inviteUser(user.email);
+    if (result.error || !result.invitationUrl) {
+      addToast(isAr ? `تعذّر إنشاء الدعوة: ${result.error}` : `Could not create invitation: ${result.error}`, 'error');
+      return;
+    }
+    if (result.authUid) useAppStore.setState(state => ({ users: state.users.map(person =>
+      person.id === user.id ? { ...person, auth_uid: result.authUid } : person) }));
+    setInvitation({ email: user.email, url: result.invitationUrl });
+  };
 
   const openNew = () => {
     setEditing(null);
@@ -100,7 +121,7 @@ export default function UsersPage() {
     setEmail('');
     setPhone('');
     setPhoneError(null);
-    setProfileId(profiles[0]?.id ?? '');
+    setProfileId(profiles.find(profile => !profile.is_admin)?.id ?? '');
     setRoleAssignments([]);
     setCanPreviewProfiles(false);
     setSendInvite(isAuthAvailable());
@@ -121,7 +142,7 @@ export default function UsersPage() {
   };
 
   const handleSave = async () => {
-    if (!name.trim() || !email.trim() || !profileId) return;
+    if (saving || !name.trim() || !email.trim() || !profileId) return;
     const ph = normalizeStaffPhone(phone);
     if (!ph.ok) {
       setPhoneError(isAr ? ph.reason_ar : ph.reason_en);
@@ -136,11 +157,16 @@ export default function UsersPage() {
       ? { name_ar: isAr ? name.trim() : editing.name_ar, name_en: isAr ? editing.name_en : name.trim() }
       : { name_ar: name.trim(), name_en: name.trim() };
 
-    const trimmedEmail = email.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    if (users.some((person) => person.id !== editing?.id && person.email.trim().toLowerCase() === trimmedEmail)) {
+      addToast(isAr ? 'هذا البريد مسجل في قائمة الأشخاص. أنشئ الدعوة من الشخص الموجود.' : 'This email is already in People. Create an invitation from the existing person.', 'error');
+      return;
+    }
     const user: User = {
       id: editing?.id ?? uuid(),
       ...labels,
       email: trimmedEmail,
+      auth_uid: editing?.auth_uid,
       phone: ph.value,
       profile_id: profileId,
       role_assignments: roleAssignments,
@@ -155,26 +181,14 @@ export default function UsersPage() {
       addToast(t(reasonToKey(result.reason)), 'error');
       return;
     }
-    setShowModal(false);
-
-    // For newly-created users, optionally send a magic-link invite so they can
-    // sign in without the admin touching the Supabase dashboard. Errors are
-    // surfaced inline and do NOT roll back the user row — the row is still
-    // valid and the admin can click "Resend invite" to retry.
+    setSaving(true);
+    // Only create a login identity after the roster row is confirmed online.
     if (wasNew && sendInvite && isAuthAvailable()) {
-      const { error } = await inviteUser(trimmedEmail);
-      if (error) {
-        addToast(
-          isAr ? `تم إنشاء المستخدم، لكن فشل إرسال الدعوة: ${error}` : `User created, but failed to send invite: ${error}`,
-          'error',
-        );
-      } else {
-        addToast(
-          isAr ? `تم إنشاء المستخدم وإرسال الدعوة إلى ${trimmedEmail}` : `User created and invite sent to ${trimmedEmail}`,
-          'success',
-        );
-      }
+      try { await createInvitation(user); }
+      finally { setSaving(false); setShowModal(false); }
     } else {
+      setSaving(false);
+      setShowModal(false);
       addToast(t('toast.saved'), 'success');
     }
   };
@@ -185,13 +199,8 @@ export default function UsersPage() {
       return;
     }
     setResendingFor(user.id);
-    const { error } = await inviteUser(user.email);
-    setResendingFor(null);
-    if (error) {
-      addToast(isAr ? `فشل إرسال الدعوة: ${error}` : `Failed to send invite: ${error}`, 'error');
-    } else {
-      addToast(isAr ? `تم إرسال الدعوة إلى ${user.email}` : `Invite sent to ${user.email}`, 'success');
-    }
+    try { await createInvitation(user); }
+    finally { setResendingFor(null); }
   };
 
   const toggleRole = (roleId: string) => {
@@ -351,11 +360,11 @@ export default function UsersPage() {
                 {isAuthAvailable() && (
                   <button
                     onClick={() => void handleResendInvite(user)}
-                    disabled={resendingFor === user.id}
-                    title={isAr ? 'إعادة إرسال الدعوة' : 'Resend invite'}
+                    disabled={resendingFor !== null || !user.is_active}
+                    title={isAr ? 'إنشاء رابط دعوة' : 'Create invitation link'}
                     className="p-2 rounded-lg hover:bg-cream text-charcoal/30 hover:text-charcoal disabled:opacity-40"
                   >
-                    {resendingFor === user.id ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
+                    {resendingFor === user.id ? <Loader2 size={16} className="animate-spin" /> : <Link size={16} />}
                   </button>
                 )}
                 <button onClick={() => openEdit(user)} className="p-2 rounded-lg hover:bg-cream text-charcoal/30 hover:text-charcoal"><Pencil size={16} /></button>
@@ -382,13 +391,13 @@ export default function UsersPage() {
       {/* Create/edit user modal */}
       <Modal
         open={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={() => { if (!saving) setShowModal(false); }}
         title={editing ? (isAr ? 'تعديل الشخص' : 'Edit person') : (isAr ? 'شخص جديد' : 'New person')}
         maxWidth="max-w-lg"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setShowModal(false)}>{t('common.cancel')}</Button>
-            <Button onClick={() => void handleSave()} disabled={!name.trim() || !email.trim() || !profileId}>{t('common.save')}</Button>
+            <Button variant="ghost" onClick={() => setShowModal(false)} disabled={saving}>{t('common.cancel')}</Button>
+            <Button onClick={() => void handleSave()} disabled={saving || !name.trim() || !email.trim() || !profileId}>{saving && <Loader2 size={16} className="animate-spin" />}{t('common.save')}</Button>
           </>
         }
       >
@@ -430,11 +439,11 @@ export default function UsersPage() {
                 className="w-4 h-4 mt-0.5 rounded-sm border-sand text-copper focus:ring-copper/30"
               />
               <span className="text-sm text-charcoal">
-                <span className="font-bold block">{isAr ? 'إرسال دعوة للبريد الإلكتروني' : 'Send invite email'}</span>
+                <span className="font-bold block">{isAr ? 'إنشاء رابط دعوة' : 'Create invitation link'}</span>
                 <span className="text-xs text-charcoal/50 block">
                   {isAr
-                    ? 'سيتلقى المستخدم رابط تسجيل دخول فوري.'
-                    : 'The user will receive a one-click sign-in link.'}
+                    ? 'سيظهر رابط لتنسخه وترسله إلى الشخص بعد الحفظ.'
+                    : 'After saving, copy the link and share it with the person.'}
                 </span>
               </span>
             </label>
@@ -444,6 +453,7 @@ export default function UsersPage() {
               {isAr ? 'مستوى الوصول' : 'Access level'} <span className="text-red-500">*</span>
             </label>
             <select value={profileId} onChange={(e) => setProfileId(e.target.value)} className="form-input text-sm" required>
+              <option value="" disabled>{isAr ? 'اختر مستوى الوصول' : 'Choose an access level'}</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {isAr ? p.label_ar : p.label_en}{p.is_admin ? ` · ${t('common.admin_badge')}` : ''}
@@ -555,6 +565,8 @@ export default function UsersPage() {
           </div>
         </div>
       </Modal>
+
+      {invitation && <InvitationLinkModal key={invitation.url} invitation={invitation} isAr={isAr} onClose={() => setInvitation(null)} />}
 
       {/* Delete user confirmation */}
       <Modal

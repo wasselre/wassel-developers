@@ -34,7 +34,17 @@ for (const file of actual) {
   if (/^export default /m.test(source)&&!source.includes('export default isolatedHandler(')) throw new Error(`Unguarded API: ${file}`);
 }
 if (inventory.length !== actual.length) throw new Error('API isolation inventory is stale');
-for (const name of ['invite-user', 'delete-user', 'inbox', 'project-details-ai-v2']) {
+const teamInvitations=JSON.parse(readFileSync('config/team-invitations.json','utf8'));
+const isolation=JSON.parse(readFileSync('config/isolation.json','utf8'));
+if (teamInvitations.supabaseProjectRef !== isolation.supabaseProjectRef
+ || teamInvitations.appOrigin !== 'https://alkhoyool-os-wassel1.vercel.app'
+ || teamInvitations.redirectPath !== '/auth/reset-password'
+ || teamInvitations.administratorProfileId !== 'ed8349bc-e083-46cb-9bcb-34727fb7fb78'
+ || teamInvitations.delivery !== 'copy_link') throw new Error('Invalid invitation capability binding');
+const invitationSource=readFileSync('supabase/functions/invite-user/index.ts','utf8');
+if (!invitationSource.includes('Deno.serve(createInvitationHandler(')
+ || !invitationSource.includes("import config from '../../../config/team-invitations.json'")) throw new Error('Unguarded invitations');
+for (const name of ['delete-user', 'inbox', 'project-details-ai-v2']) {
   const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
   if (!source.includes('Deno.serve(setupOnlyHandler(')) throw new Error(`Unguarded Edge Function: ${name}`);
 }

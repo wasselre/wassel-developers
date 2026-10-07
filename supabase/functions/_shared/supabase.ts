@@ -1,7 +1,7 @@
 // Service-role Supabase client for edge functions.
 // Bypasses RLS; only use inside functions — never ship the key to the browser.
 
-import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.103.3";
 
 // Cache one client per service name (each edge function is its own isolate, so
 // the map holds at most a couple of entries).

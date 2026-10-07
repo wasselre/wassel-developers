@@ -80,7 +80,18 @@ export const inbound = (c: Call) => c.direction === 'inbound';
 export const outbound = (c: Call) => ['outbound', 'campaign'].includes(c.direction);
 export const unanswered = (c: Call) => ['abandoned', 'dropped', 'out_of_hours', 'missed', 'no_answer', 'timedout', 'busy', 'failed', 'cancelled', 'canceled', 'blocked', 'rejected', 'rejected_by_callee', 'rejected_by_caller'].includes(c.state);
 const finished = (c: Call) => answered(c) || unanswered(c);
-const eligible = (c: Call) => inbound(c) && finished(c) && c.state !== 'out_of_hours';
+export const SERVICE_HOURS = { start: 8, end: 16 } as const;
+/** Call-start time in Riyadh; no browser timezone or inferred historical shifts. */
+export function duringServiceHours(c: Call): boolean {
+  if (c.at === null) return false;
+  const d = new Date(c.at + RIYADH_OFFSET);
+  const minute = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return minute >= SERVICE_HOURS.start * 60 && minute < SERVICE_HOURS.end * 60;
+}
+const providerEligible = (c: Call) => inbound(c) && finished(c) && c.state !== 'out_of_hours';
+const eligible = (c: Call) => providerEligible(c) && duringServiceHours(c);
+const agentEligible = (c: Call) => eligible(c) && (answered(c) || c.state === 'abandoned');
+const outsideService = (c: Call) => inbound(c) && (c.state === 'out_of_hours' || (c.at !== null && !duringServiceHours(c)));
 export type Filters = { direction: string; agent: string; state: string; tag: string; sentiment: string };
 export const EMPTY_FILTERS: Filters = { direction: '', agent: '', state: '', tag: '', sentiment: '' };
 export function filterCalls(calls: Call[], filters: Filters): Call[] {
@@ -89,7 +100,7 @@ export function filterCalls(calls: Call[], filters: Filters): Call[] {
     && (!filters.state || c.state === filters.state) && (!filters.tag || c.tags.includes(filters.tag))
     && (!filters.sentiment || (filters.sentiment === '__unknown' ? !['positive', 'neutral', 'negative', 'mixed'].includes(c.sentiment) : c.sentiment === filters.sentiment)));
 }
-type Kind = 'total' | 'inbound' | 'outbound' | 'answeredInbound' | 'unansweredInbound' | 'uniqueCallers' | 'repeatCallers' | 'outOfHours' | 'abandoned' | 'dropped' | 'callbacks' | 'recordings' | 'positive' | 'neutral' | 'negative' | 'mixed' | 'unknownSentiment' | 'answerRate' | 'answerRateAll' | 'outboundRate' | 'abandonRate' | 'avgWait' | 'p95Wait' | 'avgAnsweredWait' | 'avgHandling' | 'avgHold' | 'avgRing';
+type Kind = 'total' | 'inbound' | 'outbound' | 'answeredInbound' | 'unansweredInbound' | 'uniqueCallers' | 'repeatCallers' | 'outOfHours' | 'providerOutOfHours' | 'hoursMismatch' | 'missingAgents' | 'abandoned' | 'inHoursAbandoned' | 'longAbandoned' | 'dropped' | 'callbacks' | 'recordings' | 'positive' | 'neutral' | 'negative' | 'mixed' | 'unknownSentiment' | 'answerRate' | 'agentAnswerRate' | 'providerAnswerRate' | 'answerRateAll' | 'outboundRate' | 'abandonRate' | 'avgWait' | 'p95Wait' | 'avgAnsweredWait' | 'avgHandling' | 'avgHold' | 'avgRing';
 export type MetricId = Kind;
 export type MetricDef = { id: MetricId; ar: string; en: string; family: Family; unit: 'count' | 'percent' | 'seconds'; arHelp: string; enHelp: string };
 const def = (id: MetricId, ar: string, en: string, family: Family, unit: MetricDef['unit'], arHelp: string, enHelp: string): MetricDef => ({ id, ar, en, family, unit, arHelp, enHelp });
@@ -100,10 +111,12 @@ export const METRICS: MetricDef[] = [
   def('uniqueCallers','المتصلون الفريدون','Unique callers','volume','count','أرقام هاتف مختلفة في المكالمات الواردة؛ لا تعتمد على ربط العملاء.','Distinct incoming phone numbers; no lead association is required.'),
   def('answeredInbound','الواردة المجابة','Answered inbound','volume','count','مكالمات واردة بحالة مجابة أو مكتملة.','Incoming calls marked serviced or completed.'),
   def('unansweredInbound','الواردة غير المجابة','Unanswered inbound','volume','count','الواردة المنتهية دون إجابة، بما فيها خارج الدوام.','Finished unanswered incoming calls, including outside hours.'),
-  def('answerRate','معدل الرد أثناء الدوام','In-hours answer rate','service','percent','الواردة المجابة ÷ الواردة المنتهية، باستثناء خارج الدوام حسب مقسم.','Answered inbound ÷ finished inbound, excluding provider-labelled outside-hours calls.'),
+  def('answerRate','معدل الرد أثناء الدوام','Staffed-hours answer rate','service','percent','الواردة المجابة ÷ الواردة المنتهية التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض، باستثناء ما صنّفه مقسم خارج الدوام. يشمل المنقطعة في القائمة الآلية.','Answered ÷ finished inbound calls starting 8 AM–4 PM Riyadh time, excluding provider-labelled closed calls. Includes IVR drops.'),
+  def('agentAnswerRate','معدل الرد بعد التوجيه للموظف','Agent-stage answer rate','service','percent','المجابة ÷ (المجابة + المتروكة بعد التوجيه) أثناء الدوام. يستبعد الانقطاع داخل القائمة الآلية؛ يُحسب من حالات مقسم ولا يثبت وجود محادثة بشرية.','Answered ÷ (answered + abandoned) during staffed hours. Excludes IVR drops; based on provider outcomes, not verified human conversations.'),
+  def('providerAnswerRate','معدل الرد حسب تصنيف مقسم','Provider-labelled answer rate','service','percent','الحساب السابق: الواردة المجابة ÷ الواردة المنتهية باستثناء ما صنّفه مقسم خارج الدوام، دون تطبيق نافذة ٨ صباحًا–٤ عصرًا.','Previous calculation: answered ÷ finished inbound, excluding provider-labelled outside-hours calls, without the 8 AM–4 PM window.'),
   def('answerRateAll','معدل الرد لكل الواردة','All-hours answer rate','service','percent','الواردة المجابة ÷ كل الواردة المنتهية، بما فيها خارج الدوام.','Answered inbound ÷ all finished inbound, including outside hours.'),
   def('outboundRate','معدل اتصال الصادرة','Outbound connection rate','service','percent','الصادرة المتصلة ÷ محاولات الصادرة المنتهية.','Connected outbound ÷ finished outbound attempts.'),
-  def('abandonRate','معدل التخلي عن الانتظار','Abandonment rate','service','percent','الواردة المتروكة ÷ الواردة المنتهية أثناء الدوام.','Abandoned inbound ÷ finished in-hours inbound.'),
+  def('abandonRate','معدل التخلي أثناء الدوام','Staffed-hours abandonment rate','service','percent','المتروكة بعد التوجيه ÷ الواردة المنتهية من ٨ صباحًا إلى ما قبل ٤ عصرًا، باستثناء ما صنّفه مقسم خارج الدوام.','Abandoned ÷ finished inbound during 8 AM–4 PM Riyadh time, excluding provider-labelled closed calls.'),
   def('avgWait','متوسط الانتظار','Average queue wait','time','seconds','متوسط الانتظار للواردة ذات وقت انتظار مسجل؛ القيم المفقودة مستبعدة.','Mean inbound queue wait where a value exists; missing values are excluded.'),
   def('p95Wait','الانتظار عند المئين ٩٥','95th-percentile wait','time','seconds','٩٥٪ من أوقات الانتظار المسجلة لا تتجاوز هذه القيمة.','95% of recorded queue waits are at or below this value (nearest rank).'),
   def('avgAnsweredWait','انتظار المكالمات المجابة','Answered-call queue wait','time','seconds','متوسط انتظار الواردة المجابة ذات وقت انتظار مسجل.','Mean queue wait for answered incoming calls with timing data.'),
@@ -111,9 +124,14 @@ export const METRICS: MetricDef[] = [
   def('avgHold','متوسط التعليق','Average hold time','time','seconds','متوسط التعليق للمكالمات المتصلة ذات وقت تعليق مسجل.','Mean hold time for connected calls with a recorded hold value.'),
   def('avgRing','متوسط الرنين','Average ringing time','time','seconds','متوسط أوقات الرنين المسجلة.','Mean of available provider ringing times.'),
   def('repeatCallers','المتصلون المتكررون','Repeat callers','volume','count','أرقام اتصلت واردًا مرتين أو أكثر في النطاق المحدد.','Incoming phone numbers appearing at least twice within the selected range.'),
-  def('outOfHours','خارج الدوام','Outside-hours calls','volume','count','المكالمات التي صنفها مقسم خارج ساعات العمل.','Incoming calls labelled out_of_hours by the provider.'),
+  def('outOfHours','الاتصالات خارج ساعات الخدمة','Outside-hours demand','volume','count','الواردة التي بدأت خارج ٨ صباحًا–٤ عصرًا بتوقيت الرياض، أو صنّفها مقسم خارج الدوام. تُعد كل مكالمة مرة واحدة.','Incoming calls starting outside 8 AM–4 PM Riyadh time or labelled closed by the provider. Each call is counted once.'),
+  def('providerOutOfHours','خارج الدوام حسب مقسم','Provider-labelled outside hours','volume','count','الواردة التي صنّفها مقسم out_of_hours، بغض النظر عن وقت بدايتها.','Incoming calls labelled out_of_hours by the provider, regardless of start time.'),
+  def('hoursMismatch','خارج نافذة الدوام دون تصنيف مغلق','Outside window without closed label','volume','count','الواردة المنتهية التي بدأت خارج ٨ صباحًا–٤ عصرًا ولم يصنّفها مقسم خارج الدوام. لا يثبت ذلك إعدادات التوجيه التاريخية.','Finished inbound calls starting outside 8 AM–4 PM without a provider closed label. Historical routing settings are not verified.'),
+  def('missingAgents','مكالمات بلا بيانات موظف','Calls without agent metadata','volume','count','المكالمات التي لا تتضمن بيانات موظف متاحة؛ لا يعني ذلك أنها لم تصل إلى موظف.','Calls with no available agent metadata; this does not mean they did not reach an agent.'),
   def('abandoned','المتروكة في الانتظار','Abandoned calls','volume','count','الواردة التي انتهت بحالة abandoned في مقسم.','Incoming calls labelled abandoned by the provider.'),
-  def('dropped','المكالمات الساقطة','Dropped calls','volume','count','الواردة التي انتهت بحالة dropped في مقسم.','Incoming calls labelled dropped by the provider.'),
+  def('inHoursAbandoned','المتروكة أثناء الدوام','Staffed-hours abandoned calls','volume','count','الواردة من ٨ صباحًا–٤ عصرًا التي انتهت بعد التوجيه دون إجابة؛ يشمل انقطاع المتصل أو انتهاء مهلة الرد.','Inbound calls starting 8 AM–4 PM that ended unanswered after routing; includes caller hangups and answer timeouts.'),
+  def('longAbandoned','انتظار دقيقة دون إجابة أثناء الدوام','Unanswered after 60s wait','volume','count','المتروكة أثناء الدوام ذات انتظار مسجل لا يقل عن ٦٠ ثانية. القيم المفقودة مستبعدة.','Staffed-hours abandoned calls with recorded queue waits of at least 60 seconds. Missing waits are excluded.'),
+  def('dropped','المنقطعة في القائمة الآلية','IVR drops','volume','count','الواردة التي قطعها المتصل داخل القائمة الآلية قبل التوجيه لموظف، حسب تصنيف مقسم.','Incoming calls dropped inside the automated menu before agent routing, as classified by the provider.'),
   def('callbacks','متصلون بحاجة لإعادة اتصال','Callers needing a callback','volume','count','أرقام ذات اتصال وارد غير مجاب، دون اتصال ناجح لاحق في السجل المتاح.','Numbers with unanswered incoming calls and no later successful call in available history.'),
   def('recordings','مكالمات لها تسجيل','Calls with recordings','volume','count','المكالمات التي يتوفر لها تسجيل.','Calls with an available recording.'),
   def('positive','انطباع إيجابي','Positive sentiment','volume','count','المكالمات المصنفة إيجابية.','Calls with positive sentiment.'),
@@ -147,11 +165,18 @@ export function evaluate(id: MetricId, calls: Call[], universe: Call[] = calls):
       for (const c of universe) if (c.phone && c.at !== null && answered(c) && (inbound(c) || outbound(c))) success.set(c.phone, Math.max(success.get(c.phone) ?? -Infinity, c.at));
       return count(missed.filter(c => (success.get(c.phone!) ?? -Infinity) <= latest.get(c.phone!)!), true);
     }
-    case 'outOfHours': return count(incoming.filter(c => c.state === 'out_of_hours'));
+    case 'outOfHours': return count(incoming.filter(outsideService));
+    case 'providerOutOfHours': return count(incoming.filter(c => c.state === 'out_of_hours'));
+    case 'hoursMismatch': return count(incoming.filter(c => providerEligible(c) && c.at !== null && !duringServiceHours(c)));
+    case 'missingAgents': return count(calls.filter(c => !c.agents.length));
     case 'abandoned': return count(incoming.filter(c => c.state === 'abandoned'));
+    case 'inHoursAbandoned': return count(incoming.filter(c => eligible(c) && c.state === 'abandoned'));
+    case 'longAbandoned': return count(incoming.filter(c => eligible(c) && c.state === 'abandoned' && c.wait !== null && c.wait >= 60));
     case 'dropped': return count(incoming.filter(c => c.state === 'dropped'));
     case 'recordings': return count(calls.filter(c => c.recorded));
     case 'answerRate': { const rows = calls.filter(eligible); return rate(rows, rows.filter(answered)); }
+    case 'agentAnswerRate': { const rows = calls.filter(agentEligible); return rate(rows, rows.filter(answered)); }
+    case 'providerAnswerRate': { const rows = calls.filter(providerEligible); return rate(rows, rows.filter(answered)); }
     case 'answerRateAll': { const rows = incoming.filter(finished); return rate(rows, rows.filter(answered)); }
     case 'outboundRate': { const rows = outgoing.filter(finished); return rate(rows, rows.filter(answered)); }
     case 'abandonRate': { const rows = calls.filter(eligible); return rate(rows, rows.filter(c => c.state === 'abandoned')); }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, visibleCallRecord } from './callMetrics';
+import { duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, visibleCallRecord } from './callMetrics';
 
 let sequence=0;
 const call=(data:Record<string,unknown>={})=>readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',...data}}as AppRecord);
@@ -42,6 +42,44 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(evaluate('answerRateAll',rows).value).toBe(25);
     expect(evaluate('outboundRate',[...rows,call({direction:'outbound',maqsam_state:'completed'}),call({direction:'outbound',maqsam_state:'busy'})]).value).toBe(50);
     expect(evaluate('answerRate',[]).value).toBeNull();
+  });
+  it('applies the Riyadh 8 AM inclusive and 4 PM exclusive call-start boundaries',()=>{
+    const rows=['2026-10-07T04:59:59Z','2026-10-07T05:00:00Z','2026-10-07T12:59:59Z','2026-10-07T13:00:00Z','2026-10-07T20:30:00Z','invalid'].map(call_time=>call({call_time}));
+    expect(rows.map(duringServiceHours)).toEqual([false,true,true,false,false,false]);
+    const rate=evaluate('answerRate',rows);
+    expect(rate).toMatchObject({value:100,calls:[rows[1],rows[2]],matched:[rows[1],rows[2]],denominator:[rows[1],rows[2]]});
+    expect(evaluate('providerAnswerRate',rows).calls).toEqual(rows);
+  });
+  it('keeps agent-stage and staffed rates distinct, with exact clickable evidence cohorts',()=>{
+    const rows=[call(),call({maqsam_state:'abandoned'}),call({maqsam_state:'dropped'}),call({maqsam_state:'out_of_hours'}),call({call_time:'2026-10-07T13:00:00Z'}),call({maqsam_state:'abandoned',call_time:'2026-10-07T14:00:00Z'}),call({direction:'outbound'}),call({maqsam_state:'ringing'})];
+    expect(evaluate('answerRate',rows)).toMatchObject({value:1/3*100,calls:rows.slice(0,3),matched:[rows[0]],denominator:rows.slice(0,3)});
+    expect(evaluate('agentAnswerRate',rows)).toMatchObject({value:50,calls:rows.slice(0,2),matched:[rows[0]],denominator:rows.slice(0,2)});
+    expect(evaluate('providerAnswerRate',rows)).toMatchObject({value:40,calls:[...rows.slice(0,3),rows[4],rows[5]],matched:[rows[0],rows[4]]});
+    expect(evaluate('inHoursAbandoned',rows)).toMatchObject({value:1,calls:[rows[1]]});
+    expect(evaluate('agentAnswerRate',[rows[2]!]).value).toBeNull();
+  });
+  it('counts outside demand once and separates unclosed outside-window outcomes',()=>{
+    const rows=[call({maqsam_state:'out_of_hours'}),call({maqsam_state:'out_of_hours',call_time:'2026-10-07T14:00:00Z'}),call({maqsam_state:'abandoned',call_time:'2026-10-07T14:00:00Z'}),call({call_time:'2026-10-07T13:00:00Z'}),call({call_time:'invalid'}),call({direction:'outbound',call_time:'2026-10-07T14:00:00Z'})];
+    expect(evaluate('outOfHours',rows)).toMatchObject({value:4,calls:rows.slice(0,4)});
+    expect(evaluate('providerOutOfHours',rows)).toMatchObject({value:2,calls:rows.slice(0,2)});
+    expect(evaluate('hoursMismatch',rows)).toMatchObject({value:2,calls:rows.slice(2,4)});
+  });
+  it('counts long in-hours abandoned waits without substituting missing timing or answered calls',()=>{
+    const rows=[59,60,61,null,0].map(maqsam_waiting_seconds=>call({maqsam_state:'abandoned',maqsam_waiting_seconds}));
+    rows.push(call({maqsam_waiting_seconds:90}),call({maqsam_state:'abandoned',maqsam_waiting_seconds:120,call_time:'2026-10-07T14:00:00Z'}));
+    expect(evaluate('longAbandoned',rows)).toMatchObject({value:2,calls:[rows[1],rows[2]]});
+    expect(evaluate('inHoursAbandoned',rows)).toMatchObject({value:5,calls:rows.slice(0,5)});
+  });
+  it('reproduces audited aggregate cohorts without embedding business records',()=>{
+    const groups=[['serviced',284,true],['abandoned',261,true],['dropped',115,true],['out_of_hours',67,true],['serviced',19,false],['abandoned',178,false],['dropped',74,false],['out_of_hours',143,false]] as const;
+    const rows=groups.flatMap(([maqsam_state,n,within])=>Array.from({length:n},()=>call({maqsam_state,call_time:within?'2026-10-07T10:00:00Z':'2026-10-07T14:00:00Z'})));
+    expect(rows).toHaveLength(1141);
+    expect(evaluate('providerAnswerRate',rows).value).toBeCloseTo(303/931*100);
+    expect(evaluate('answerRate',rows).value).toBeCloseTo(284/660*100);
+    expect(evaluate('agentAnswerRate',rows).value).toBeCloseTo(284/545*100);
+    expect(evaluate('outOfHours',rows)).toMatchObject({value:481});
+    expect(evaluate('hoursMismatch',rows)).toMatchObject({value:271});
+    expect(evaluate('inHoursAbandoned',rows)).toMatchObject({value:261});
   });
   it('keeps missing timing separate from recorded zero and calculates nearest-rank P95',()=>{
     const rows=[0,'10',null,undefined,'',-1,'invalid',20].map(maqsam_waiting_seconds=>call({maqsam_waiting_seconds}));

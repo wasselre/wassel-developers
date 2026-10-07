@@ -26,7 +26,7 @@ export default function CallChart({calls,universe,range,interval,isAr,preference
     const m=metricDef(id);
     onDrill({title:isAr?m.ar:m.en,metric:m,result:r.values[id]!,context:`${r.bin.key} · ${isAr?'بتوقيت الرياض':'Riyadh time'}`});
   };
-  const changeFamily=(family:Family)=>onChange({...preferences,family,metrics:family==='volume'?DEFAULT_CHART.metrics:family==='service'?['answerRate','answerRateAll','outboundRate']:['avgWait','p95Wait','avgHandling']});
+  const changeFamily=(family:Family)=>onChange({...preferences,family,metrics:family==='volume'?DEFAULT_CHART.metrics:family==='service'?['answerRate','agentAnswerRate','providerAnswerRate']:['avgWait','p95Wait','avgHandling']});
   const toggle=(id:MetricId)=>onChange({...preferences,metrics:preferences.metrics.includes(id)?preferences.metrics.filter(x=>x!==id):[...preferences.metrics,id]});
   const point=(id:MetricId,color:string,size:number)=>(props:unknown)=>{
     const p=props as {cx?:number;cy?:number;payload?:{key?:string}};

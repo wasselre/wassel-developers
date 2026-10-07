@@ -5,10 +5,11 @@ interface BrandCreditProps {
   isAr: boolean;
   compact?: boolean;
   withLogo?: boolean;
+  small?: boolean;
   className?: string;
 }
 
-export default function BrandCredit({ isAr, compact = false, withLogo = false, className = '' }: BrandCreditProps) {
+export default function BrandCredit({ isAr, compact = false, withLogo = false, small = false, className = '' }: BrandCreditProps) {
   const prefix = isAr ? 'تطوير ' : withLogo ? 'By ' : 'Powered by ';
   const brand = isAr ? 'وصل' : 'Wassel';
 
@@ -17,7 +18,7 @@ export default function BrandCredit({ isAr, compact = false, withLogo = false, c
       <p
         dir={isAr ? 'rtl' : 'ltr'}
         lang={isAr ? 'ar' : 'en'}
-        className={`flex items-center gap-2 text-charcoal/70 whitespace-nowrap ${className}`}
+        className={`flex items-center gap-2 text-charcoal/70 whitespace-nowrap ${small ? 'wassel-credit-small' : ''} ${className}`}
         title={compact ? `${prefix}${brand}` : undefined}
       >
         <WasselMark />

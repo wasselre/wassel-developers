@@ -221,18 +221,15 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
                 className={`${railCollapsed ? 'w-10 h-10' : 'w-12 h-12'} shrink-0 object-contain`}
               />
               {!railCollapsed && (
-                <div>
+                <div className="flex flex-col items-start gap-0.5">
                   <div className="text-base font-bold text-chocolate">
                     {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
                   </div>
+                  <BrandCredit isAr={isAr} withLogo small />
                 </div>
               )}
             </div>
-            <BrandCredit
-              isAr={isAr}
-              withLogo
-              compact={railCollapsed}
-            />
+            {railCollapsed && <BrandCredit isAr={isAr} withLogo compact />}
           </div>
           <div className="flex items-center gap-1">
             {onMobileClose && !railCollapsed && (

@@ -75,10 +75,17 @@ export function precedingRange(range: DateRange): DateRange {
   return makeRange(addDays(range.from, -days), addDays(range.from, -1))!;
 }
 export const inRange = (c: Call, r: DateRange) => c.at !== null && c.at >= r.start && c.at < r.end;
-export const answered = (c: Call) => ['serviced', 'completed'].includes(c.state);
 export const inbound = (c: Call) => c.direction === 'inbound';
 export const outbound = (c: Call) => ['outbound', 'campaign'].includes(c.direction);
-export const unanswered = (c: Call) => ['abandoned', 'dropped', 'out_of_hours', 'missed', 'no_answer', 'timedout', 'busy', 'failed', 'cancelled', 'canceled', 'blocked', 'rejected', 'rejected_by_callee', 'rejected_by_caller'].includes(c.state);
+const providerAnswered = (c: Call) => ['serviced', 'completed'].includes(c.state);
+const providerUnanswered = (c: Call) => ['abandoned', 'dropped', 'out_of_hours', 'missed', 'no_answer', 'timedout', 'busy', 'failed', 'cancelled', 'canceled', 'blocked', 'rejected', 'rejected_by_callee', 'rejected_by_caller'].includes(c.state);
+/** Inbound answer evidence comes from handling time, never provider outcomes.
+ * Outbound metrics retain their existing definition. Missing/hidden or invalid
+ * timing fields cannot be reclassified as a known unanswered result. */
+export const answered = (c: Call) => inbound(c) ? c.handling !== null && c.handling > 0 : providerAnswered(c);
+export const unanswered = (c: Call) => inbound(c)
+  ? Object.prototype.hasOwnProperty.call(c.record.data, 'maqsam_handling_seconds') && (c.record.data.maqsam_handling_seconds === null || c.handling === 0)
+  : providerUnanswered(c);
 const finished = (c: Call) => answered(c) || unanswered(c);
 export const SERVICE_HOURS = { start: 8, end: 16 } as const;
 /** Call-start time in Riyadh; no browser timezone or inferred historical shifts. */
@@ -88,9 +95,9 @@ export function duringServiceHours(c: Call): boolean {
   const minute = d.getUTCHours() * 60 + d.getUTCMinutes();
   return minute >= SERVICE_HOURS.start * 60 && minute < SERVICE_HOURS.end * 60;
 }
-const providerEligible = (c: Call) => inbound(c) && finished(c) && c.state !== 'out_of_hours';
-const eligible = (c: Call) => providerEligible(c) && duringServiceHours(c);
-const agentEligible = (c: Call) => eligible(c) && (answered(c) || c.state === 'abandoned');
+const providerEligible = (c: Call) => inbound(c) && (providerAnswered(c) || providerUnanswered(c)) && c.state !== 'out_of_hours';
+const eligible = (c: Call) => inbound(c) && duringServiceHours(c);
+const agentEligible = (c: Call) => eligible(c) && (answered(c) || (c.ringing !== null && c.ringing > 0));
 const outsideService = (c: Call) => inbound(c) && (c.state === 'out_of_hours' || (c.at !== null && !duringServiceHours(c)));
 export type Filters = { direction: string; agent: string; state: string; tag: string; sentiment: string };
 export const EMPTY_FILTERS: Filters = { direction: '', agent: '', state: '', tag: '', sentiment: '' };
@@ -109,14 +116,14 @@ export const METRICS: MetricDef[] = [
   def('inbound','المكالمات الواردة','Inbound calls','volume','count','كل الاتصالات الواردة، بما فيها خارج الدوام.','All incoming calls, including outside-hours calls.'),
   def('outbound','المكالمات الصادرة','Outbound calls','volume','count','كل محاولات الاتصال الصادرة.','All outbound attempts.'),
   def('uniqueCallers','المتصلون الفريدون','Unique callers','volume','count','أرقام هاتف مختلفة في المكالمات الواردة؛ لا تعتمد على ربط العملاء.','Distinct incoming phone numbers; no lead association is required.'),
-  def('answeredInbound','الواردة المجابة','Answered inbound','volume','count','مكالمات واردة بحالة مجابة أو مكتملة.','Incoming calls marked serviced or completed.'),
-  def('unansweredInbound','الواردة غير المجابة','Unanswered inbound','volume','count','الواردة المنتهية دون إجابة، بما فيها خارج الدوام.','Finished unanswered incoming calls, including outside hours.'),
-  def('answerRate','معدل الرد أثناء الدوام','Staffed-hours answer rate','service','percent','الواردة المجابة ÷ الواردة المنتهية التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض، باستثناء ما صنّفه مقسم خارج الدوام. يشمل المنقطعة في القائمة الآلية.','Answered ÷ finished inbound calls starting 8 AM–4 PM Riyadh time, excluding provider-labelled closed calls. Includes IVR drops.'),
-  def('agentAnswerRate','معدل الرد بعد التوجيه للموظف','Agent-stage answer rate','service','percent','المجابة ÷ (المجابة + المتروكة بعد التوجيه) أثناء الدوام. يستبعد الانقطاع داخل القائمة الآلية؛ يُحسب من حالات مقسم ولا يثبت وجود محادثة بشرية.','Answered ÷ (answered + abandoned) during staffed hours. Excludes IVR drops; based on provider outcomes, not verified human conversations.'),
+  def('answeredInbound','الواردة المجابة','Answered inbound','volume','count','الواردة ذات وقت معالجة مسجل أكبر من صفر، دون الاعتماد على تصنيف الحالة.','Inbound calls with recorded handling time greater than zero, independent of outcome labels.'),
+  def('unansweredInbound','الواردة غير المجابة','Unanswered inbound','volume','count','الواردة ذات وقت معالجة مسجل يساوي صفرًا أو خالٍ في المصدر. حقول التوقيت غير المتاحة لا تُعتبر عدم إجابة.','Inbound calls with handling time recorded as zero or null in the source. Unavailable timing fields do not establish an unanswered call.'),
+  def('answerRate','معدل الرد أثناء الدوام','Staffed-hours answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض. لا تُستبعد أي حالة حسب تصنيف مقسم.','Inbound calls with handling time > 0 ÷ all inbound calls starting 8 AM–4 PM Riyadh time. No exclusions based on Maqsam outcome labels.'),
+  def('agentAnswerRate','معدل الرد بعد الرنين للموظف','Agent ringing-stage answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ الواردة ذات رنين أكبر من صفر أو معالجة أكبر من صفر، أثناء الدوام. يعتمد على التوقيت المسجل فقط.','Inbound calls with handling time > 0 ÷ inbound calls with positive ringing or handling time during staffed hours. Uses recorded timing only.'),
   def('providerAnswerRate','معدل الرد حسب تصنيف مقسم','Provider-labelled answer rate','service','percent','الحساب السابق: الواردة المجابة ÷ الواردة المنتهية باستثناء ما صنّفه مقسم خارج الدوام، دون تطبيق نافذة ٨ صباحًا–٤ عصرًا.','Previous calculation: answered ÷ finished inbound, excluding provider-labelled outside-hours calls, without the 8 AM–4 PM window.'),
-  def('answerRateAll','معدل الرد لكل الواردة','All-hours answer rate','service','percent','الواردة المجابة ÷ كل الواردة المنتهية، بما فيها خارج الدوام.','Answered inbound ÷ all finished inbound, including outside hours.'),
+  def('answerRateAll','معدل الرد لكل الواردة','All-hours answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة، بما فيها خارج الدوام، دون تصنيف الحالة.','Inbound calls with handling time > 0 ÷ all inbound calls, including outside hours, independent of outcome labels.'),
   def('outboundRate','معدل اتصال الصادرة','Outbound connection rate','service','percent','الصادرة المتصلة ÷ محاولات الصادرة المنتهية.','Connected outbound ÷ finished outbound attempts.'),
-  def('abandonRate','معدل التخلي أثناء الدوام','Staffed-hours abandonment rate','service','percent','المتروكة بعد التوجيه ÷ الواردة المنتهية من ٨ صباحًا إلى ما قبل ٤ عصرًا، باستثناء ما صنّفه مقسم خارج الدوام.','Abandoned ÷ finished inbound during 8 AM–4 PM Riyadh time, excluding provider-labelled closed calls.'),
+  def('abandonRate','معدل التخلي أثناء الدوام','Staffed-hours abandonment rate','service','percent','المتروكة بعد التوجيه ÷ كل الواردة من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض.','Recorded abandoned outcomes ÷ all inbound calls starting 8 AM–4 PM Riyadh time.'),
   def('avgWait','متوسط الانتظار','Average queue wait','time','seconds','متوسط الانتظار للواردة ذات وقت انتظار مسجل؛ القيم المفقودة مستبعدة.','Mean inbound queue wait where a value exists; missing values are excluded.'),
   def('p95Wait','الانتظار عند المئين ٩٥','95th-percentile wait','time','seconds','٩٥٪ من أوقات الانتظار المسجلة لا تتجاوز هذه القيمة.','95% of recorded queue waits are at or below this value (nearest rank).'),
   def('avgAnsweredWait','انتظار المكالمات المجابة','Answered-call queue wait','time','seconds','متوسط انتظار الواردة المجابة ذات وقت انتظار مسجل.','Mean queue wait for answered incoming calls with timing data.'),
@@ -144,8 +151,9 @@ export const metricDef = (id: MetricId) => METRICS.find(m => m.id === id)!;
 export type MetricResult = { value: number | null; calls: Call[]; matched?: Call[]; denominator?: Call[]; distinct?: boolean };
 const count = (calls: Call[], distinct = false): MetricResult => ({ value: distinct ? new Set(calls.map(c => c.phone)).size : calls.length, calls, distinct });
 const rate = (calls: Call[], matched: Call[]): MetricResult => ({ value: calls.length ? matched.length / calls.length * 100 : null, calls, matched, denominator: calls });
-/** Recorded outcomes partition the unanswered total. The staffed-hours window
- * must not relabel abandoned/IVR calls or include answered outside-hours calls. */
+/** Recorded reasons partition inbound calls without raw handling evidence.
+ * The clock does not relabel stored reasons. Each share retains its own exact
+ * denominator: unanswered inbound or every filtered call, including outbound. */
 export function unansweredBreakdown(calls: Call[]) {
   const rows = calls.filter(c => inbound(c) && unanswered(c));
   const states = ['abandoned', 'dropped', 'out_of_hours'] as const;
@@ -154,7 +162,7 @@ export function unansweredBreakdown(calls: Call[]) {
     total: count(rows),
     reasons: reasons.map(reason => {
       const matched = rows.filter(c => reason === 'other' ? !states.some(state => state === c.state) : c.state === reason);
-      return { reason, count: count(matched), share: rate(rows, matched) };
+      return { reason, count: count(matched), share: rate(rows, matched), allShare: rate(calls, matched) };
     }),
   };
 }
@@ -190,8 +198,8 @@ export function evaluate(id: MetricId, calls: Call[], universe: Call[] = calls):
     case 'recordings': return count(calls.filter(c => c.recorded));
     case 'answerRate': { const rows = calls.filter(eligible); return rate(rows, rows.filter(answered)); }
     case 'agentAnswerRate': { const rows = calls.filter(agentEligible); return rate(rows, rows.filter(answered)); }
-    case 'providerAnswerRate': { const rows = calls.filter(providerEligible); return rate(rows, rows.filter(answered)); }
-    case 'answerRateAll': { const rows = incoming.filter(finished); return rate(rows, rows.filter(answered)); }
+    case 'providerAnswerRate': { const rows = calls.filter(providerEligible); return rate(rows, rows.filter(providerAnswered)); }
+    case 'answerRateAll': return rate(incoming, incoming.filter(answered));
     case 'outboundRate': { const rows = outgoing.filter(finished); return rate(rows, rows.filter(answered)); }
     case 'abandonRate': { const rows = calls.filter(eligible); return rate(rows, rows.filter(c => c.state === 'abandoned')); }
     case 'positive': case 'neutral': case 'negative': case 'mixed': return count(calls.filter(c => c.sentiment === id));

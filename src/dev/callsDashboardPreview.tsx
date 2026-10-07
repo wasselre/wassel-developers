@@ -17,7 +17,8 @@ const record=(state:string,within:boolean,direction='inbound',i=0):AppRecord=>({
     maqsam_caller:`+96650000${String(sequence%683).padStart(4,'0')}`,maqsam_callee:`+96650000${String(sequence%683).padStart(4,'0')}`,
     maqsam_agents:i%3===0?'Sample Agent · sample@example.invalid':'',
     maqsam_waiting_seconds:state==='abandoned'?(within&&i<77?60:25):state==='serviced'?20:null,
-    maqsam_handling_seconds:['serviced','completed'].includes(state)?90:null,duration_seconds:120,
+    maqsam_handling_seconds:state==='serviced'&&within&&i===0?0:['serviced','completed'].includes(state)?90:null,
+    maqsam_ringing_seconds:state==='abandoned'&&i<(within?23:3)?0:['serviced','completed','abandoned','no_answer','busy'].includes(state)?4:0,duration_seconds:120,
     maqsam_recording_status:['serviced','completed'].includes(state)?'ready':'unavailable',
     sentiment:i%5===0?'positive':'',ai_summary:'Synthetic preview call; no customer data.',transcription_text:'Synthetic call only.'},
 });

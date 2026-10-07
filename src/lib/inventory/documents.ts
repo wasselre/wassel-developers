@@ -6,6 +6,8 @@ import { RECORD_DOC_STARTERS } from "@/lib/documents/recordDocTemplates";
 import { rasterizeSectionsToPdf } from "@/lib/projects/unitsPdf";
 import { signDownloadUrl, uploadFile } from "@/lib/files/client";
 import { refreshInventory, type InventoryDocument } from "./client";
+import { isPhotoReservationTemplate } from "@/lib/reservations/template";
+import { buildPhotoReservationPdf } from "@/lib/reservations/pdf";
 
 function fillTemplate(
   node: JSONContent,
@@ -93,7 +95,9 @@ export async function preserveInventoryPdf(
     : doc.kind === "offer"
       ? "Price Offer"
       : "Unit Reservation";
-  const pdf = await rasterizeSectionsToPdf(
+  const pdf = doc.kind === 'reservation' && (isPhotoReservationTemplate(template) || doc.snapshot.generation_request_id)
+    ? await buildPhotoReservationPdf(template, doc.snapshot)
+    : await rasterizeSectionsToPdf(
     [
       `<div dir="${isAr ? "rtl" : "ltr"}" style="width:794px;padding:36px;box-sizing:border-box;font-family:'Alkhoyool Arabic',Arial,sans-serif;background:white;color:#3a2d57"><style>table{width:100%;border-collapse:collapse}td,th{border:1px solid #e3ccb8;padding:6px;text-align:inherit;font-size:13px;overflow-wrap:anywhere}td p,th p{margin:0;line-height:1.4}h1{font-size:24px;margin:14px 0 6px}h2{font-size:18px;margin:14px 0 6px}h1,h2{color:#4c3c70}p{font-size:13px;margin:5px 0;line-height:1.5}ul{font-size:12px;line-height:1.5;margin:8px 0}hr{border:0;border-top:1px solid #e3ccb8;margin:10px 0}</style><header style="display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #c2a285;padding-bottom:16px"><img src="/assets/alkhoyool-logo.png" style="height:48px;max-width:340px;object-fit:contain"/><span>${title}</span></header>${content}<footer style="margin-top:24px;font-size:10px">Alkhoyool · ${doc.transaction_id} · ${doc.created_at}</footer></div>`,
     ],

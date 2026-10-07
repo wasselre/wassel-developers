@@ -1,0 +1,10 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const path = 'supabase/migrations/20261007111625_alkhoyool_reservation_documents.sql';
+const baseline = readFileSync('supabase/migrations/20261006043230_alkhoyool_inventory_commercial.sql','utf8');
+let action = baseline.match(/CREATE FUNCTION alkhoyool_private\.inventory_action[\s\S]*?END \$f\$;/)[0].replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION');
+action=action.replace('DECLARE u public.records%ROWTYPE;','<<inventory_operation>>\nDECLARE u public.records%ROWTYPE;');
+const replace = (before,after) => { assert.equal(action.split(before).length,2); action=action.replace(before,after); };
+replace("   client:=alkhoyool_private.inventory_id(p_payload->'client_id');", "   IF p_transaction IS NOT NULL AND EXISTS(SELECT 1 FROM public.alkhoyool_inventory_documents WHERE transaction_id=p_transaction) THEN RAISE EXCEPTION 'Generated reservation is immutable; cancel it and create a new reservation'; END IF;\n   client:=alkhoyool_private.inventory_id(p_payload->'client_id');");
+replace(' IF kind IS NOT NULL THEN',' IF kind IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.alkhoyool_inventory_documents WHERE transaction_id=new_tx_id AND alkhoyool_inventory_documents.kind=inventory_operation.kind) THEN');
+writeFileSync(path,`-- Forward migration: generate a reservation document BEFORE manual confirmation.\n-- No live application here. Existing grants, unit locks, discount/confirmation\n-- checks and immutable historical PDFs are preserved.\nBEGIN;\n${action}\n\n${readFileSync('scripts/reservation-qa/functions.sql','utf8')}\nCOMMIT;\n`);

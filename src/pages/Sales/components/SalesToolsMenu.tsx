@@ -17,7 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, type LucideIcon } from 'lucide-react';
+import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, FileText, type LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission, useCanAccessPage } from '@/hooks/usePermission';
 import Modal from '@/components/ui/Modal';
@@ -27,8 +27,9 @@ import QuickAppointmentModal from '@/pages/Followups/components/QuickAppointment
 import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import StartChatModal from '@/pages/Chats/components/StartChatModal';
 import LogRequestFlow from '@/pages/Sales/requests/LogRequestFlow';
+import ReservationTool from '@/components/ReservationTool';
 
-type OpenTool = 'search' | 'appointment' | 'visit' | 'chat' | 'request' | null;
+type OpenTool = 'search' | 'appointment' | 'visit' | 'chat' | 'request' | 'reservation' | null;
 
 interface ToolItem {
   key: string;
@@ -55,6 +56,8 @@ export default function SalesToolsMenu() {
   const canCreateClient = usePermission(clientsId, 'create');
   const canBook = usePermission(modelId('appointments'), 'create');
   const canVisit = usePermission(modelId('visits'), 'create');
+  const canReserve = usePermission(modelId('reservations'), 'create');
+  const canViewUnits = usePermission(modelId('units'), 'view');
   const canFinancing = useCanAccessPage('financing_calculator');
   const canWhatsApp = useCanAccessPage('sw_whatsapp');
 
@@ -77,6 +80,7 @@ export default function SalesToolsMenu() {
     { key: 'search', icon: Search, ar: 'البحث عن عميل', en: 'Search for a client', show: !!clientsId && canViewClients, run: () => setOpenTool('search') },
     { key: 'appointment', icon: CalendarPlus, ar: 'حجز موعد', en: 'Book an appointment', show: canBook, run: () => setOpenTool('appointment') },
     { key: 'visit', icon: MapPin, ar: 'تسجيل زيارة', en: 'Record a visit', show: canVisit, run: () => setOpenTool('visit') },
+    { key: 'reservation', icon: FileText, ar: 'إنشاء حجز وحدة', en: 'Create unit reservation', show: !!modelId('reservations') && !!modelId('units') && canReserve && canViewClients && canViewUnits, run: () => setOpenTool('reservation') },
     { key: 'financing', icon: Calculator, ar: 'حاسبة التمويل', en: 'Financing calculator', show: canFinancing, run: () => navigate('/financing') },
     { key: 'chat', icon: MessageCirclePlus, ar: 'محادثة واتساب جديدة', en: 'New WhatsApp chat', show: canWhatsApp, run: () => setOpenTool('chat') },
     { key: 'new-client', icon: UserPlus, ar: 'عميل جديد', en: 'New client', show: !!clientsId && canCreateClient, run: () => navigate('/model/clients/new') },
@@ -156,6 +160,7 @@ export default function SalesToolsMenu() {
       {openTool === 'chat' && <StartChatModal onClose={close} />}
 
       {openTool === 'request' && <LogRequestFlow onClose={close} />}
+      {openTool === 'reservation' && <ReservationTool onClose={close} />}
     </div>
   );
 }

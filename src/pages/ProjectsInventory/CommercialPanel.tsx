@@ -30,6 +30,7 @@ import {
 import { RECORD_DOC_STARTERS } from "@/lib/documents/recordDocTemplates";
 import { useApplyViewScope } from "@/hooks/usePermission";
 import RecordFilesPanel from "@/pages/Records/components/RecordFilesPanel";
+import ReservationTool from "@/components/ReservationTool";
 
 export default function CommercialPanel({
   unit,
@@ -47,6 +48,7 @@ export default function CommercialPanel({
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<DocumentTemplateBinding[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [reservationTool, setReservationTool] = useState(false);
   const om = modelByName(store.models, "offer_prices");
   const rm = modelByName(store.models, "reservations");
   const um = modelByName(store.models, "units");
@@ -147,6 +149,7 @@ export default function CommercialPanel({
       cheque_received: ["استلام شيك", "Cheque received"],
       draft_offer: ["حفظ مسودة عرض", "Save offer draft"],
       draft_reservation: ["حفظ مسودة حجز", "Save reservation draft"],
+      generate_reservation_document: ["إنشاء مستند طلب الحجز", "Generate reservation document"],
       issue_offer: ["إصدار العرض", "Issue offer"],
       approve_offer: ["اعتماد العرض", "Approve offer"],
       accept_offer: ["قبول العرض", "Accept offer"],
@@ -320,7 +323,7 @@ export default function CommercialPanel({
         {open && can(rm, "create") && (
           <button
             disabled={!inventory.ready || busy}
-            onClick={() => begin("reservation")}
+            onClick={() => setReservationTool(true)}
             className="rounded-lg border border-sand bg-white px-3 py-2 text-copper hover:bg-cream disabled:opacity-40 text-xs"
           >
             {txt("إنشاء حجز", "Create Reservation")}
@@ -605,12 +608,14 @@ export default function CommercialPanel({
               <div className="flex flex-wrap gap-1">
                 {r.data.reservation_status === "draft" && (
                   <>
+                    {!docs.some(d => d.transaction_id === r.id) && (
                     <button
                       className="text-copper"
                       onClick={() => begin("reservation", r)}
                     >
                       {txt("تعديل المسودة", "Edit draft")}
                     </button>
+                    )}
                     {canUnit &&
                       btn(
                         txt("تأكيد الحجز", "Confirm Reservation"),
@@ -727,6 +732,7 @@ export default function CommercialPanel({
             </li>
           ))}
       </ol>
+      {reservationTool && <ReservationTool unitId={unit.id} onClose={() => setReservationTool(false)} />}
     </section>
   );
 }

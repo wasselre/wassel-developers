@@ -1,0 +1,32 @@
+import { describe,it,expect } from 'vitest';
+import type { AppRecord } from '@/types';
+import { clientDocumentFields,unitDocumentFields,reservationExpiry } from './form';
+import { buildPhotoReservationTemplate,fillReservationTemplate,hasIncompleteTerms } from './template';
+const record=(data:Record<string,unknown>)=>({data}) as AppRecord;
+describe('reservation field resolution',()=>{
+  it('uses source client facts and leaves missing identities empty',()=>{
+    expect(clientDocumentFields(record({client_name:'Buyer',client_phone:'0501234567',email:'buyer@example.invalid'}))).toEqual({client_name:'Buyer',client_phone:'0501234567',client_email:'buyer@example.invalid',client_id_number:''});
+  });
+  it('does not guess a parcel when a project has several',()=>{
+    const project=record({project_name:'Project',project_parcels:[{parcel_reference:'A',plan_number:'123',parcel_number:'1'},{parcel_reference:'B',plan_number:'456',parcel_number:'2'}]});
+    expect(unitDocumentFields(record({unit_number:'11'}),project).plan_number).toBe('');
+    expect(unitDocumentFields(record({parcel_reference:'B',unit_number:'11'}),project).plan_number).toBe('456');
+  });
+  it('retains string identifiers and leading zeros',()=>{
+    expect(unitDocumentFields(record({unit_number:'0011'}),record({project_parcels:[{plan_number:'003882',parcel_number:'026'}]}))).toMatchObject({unit_number:'0011',plan_number:'003882',parcel_number:'026'});
+  });
+  it('calculates calendar expiry in Riyadh rather than the browser timezone',()=>{
+    expect(reservationExpiry('2026-09-14',2)).toBe('2026-09-15T21:00:00.000Z');
+    expect(()=>reservationExpiry('2026-09-14',0)).toThrow();
+    expect(()=>reservationExpiry('2026-09-14',1.5)).toThrow();
+    expect(()=>reservationExpiry('2026-02-31',2)).toThrow();
+  });
+  it('keeps obscured clauses unresolved until the source wording is supplied',()=>{
+    expect(hasIncompleteTerms(buildPhotoReservationTemplate())).toBe(true);
+    expect(hasIncompleteTerms(buildPhotoReservationTemplate({4:'Source clause four',5:'Source clause five'}))).toBe(false);
+  });
+  it('substitutes only text and does not treat client values as HTML',()=>{
+    const filled=fillReservationTemplate({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'{{client_name}} {{missing}}'}]}]},{client_name:'<script>alert(1)</script>'});
+    expect(filled.content?.[0].content?.[0].text).toBe('<script>alert(1)</script> —');
+  });
+});

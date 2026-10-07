@@ -14,6 +14,7 @@
  */
 
 import type { JSONContent } from '@tiptap/core';
+import { buildPhotoReservationTemplate } from '@/lib/reservations/template';
 
 // ─── JSON builders ────────────────────────────────────────────────────────
 
@@ -201,7 +202,10 @@ const offer: RecordDocStarter = {
         ),
 };
 
-export const RECORD_DOC_STARTERS: RecordDocStarter[] = [reservation, offer];
+export const RECORD_DOC_STARTERS: RecordDocStarter[] = [
+  reservation, offer,
+  {id:'alkhoyool_reservation_photo',modelName:'reservations',labelAr:'حجز وحدة سكنية — نموذج الخيول',labelEn:'Alkhoyool residential reservation form',templateKey:'alkhoyool_reservation_photo',build:()=>buildPhotoReservationTemplate()},
+];
 
 /** Starters designed for a given model (by name), for the New-template picker. */
 export function startersForModel(modelName: string): RecordDocStarter[] {

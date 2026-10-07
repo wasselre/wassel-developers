@@ -8,6 +8,9 @@ CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
 CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT auth.uid()='00000000-0000-4000-8000-000000000001'::uuid $$;
 GRANT USAGE ON SCHEMA public,auth,alkhoyool_private TO authenticated,service_role;`);
+// Model broad platform default privileges, so the migration must narrow them
+// rather than accidentally retaining DELETE/TRUNCATE from table creation.
+await db.exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role');
 await db.exec(readFileSync('supabase/migrations/20261007120512_alkhoyool_manychat_read_mirror.sql', 'utf8'));
 let checks = 0;
 const verify = async (name, action) => { await action(); checks++; console.log('PASS ' + name); };
@@ -27,6 +30,12 @@ try {
     await db.exec(`INSERT INTO alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,sort_id,occurred_at,payload)
       VALUES('1569714','123','whatsapp','fixture','message','1',1,'2026-10-07T00:00:00Z','{}') ON CONFLICT DO NOTHING;`);
     assert.equal((await db.query('SELECT count(*)::integer n FROM alkhoyool_manychat_items')).rows[0].n, 1);
+  });
+  await verify('server writer cannot delete or truncate the mirror', async () => {
+    for (const table of ['contacts', 'items', 'sync']) {
+      await assert.rejects(db.exec(`DELETE FROM alkhoyool_manychat_${table}`), /permission denied/);
+      await assert.rejects(db.exec(`TRUNCATE alkhoyool_manychat_${table}`), /permission denied/);
+    }
   });
   await db.exec('RESET ROLE; SET ROLE anon');
   await verify('anonymous access is denied', async () => {

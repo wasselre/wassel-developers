@@ -49,7 +49,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['alkhoyool_manychat_contacts','alkhoyool_manychat_items','alkhoyool_manychat_sync'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated', t);
+    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role', t);
     EXECUTE format('GRANT SELECT ON public.%I TO authenticated', t);
     EXECUTE format('GRANT SELECT,INSERT,UPDATE ON public.%I TO service_role', t);
     EXECUTE format('CREATE POLICY manychat_admin_read ON public.%I FOR SELECT TO authenticated USING ((SELECT alkhoyool_private.is_foundation_administrator()))', t);

@@ -95,7 +95,7 @@ automatically link or merge customer records across providers.
 
 Arabic/English synthetic browser preview, older-page loading, tag/field rendering
 and 390-pixel mobile navigation were verified. Anonymous and another authenticated
-user were denied reads in six synthetic database checks; the approved administrator
+user were denied reads in seven synthetic database checks; the approved administrator
 could read but not mutate. The migration has not been applied live. Runtime
 publishing, production visibility and real new-message latency are not yet verified.
 

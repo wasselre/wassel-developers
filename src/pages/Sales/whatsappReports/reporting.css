@@ -1,0 +1,7 @@
+/* The accordion owns the page/section headings and border. Keep the existing
+   Calls dashboard component intact while embedding its controls and contents.
+   Deliberately scoped to this wrapper; standalone Calls previews are unchanged. */
+.sales-report-embedded-calls > div { padding-block: 0; }
+.sales-report-embedded-calls > div > header { display: none; }
+.sales-report-embedded-calls > div > section { border: 0; padding: 0; background: transparent; }
+.sales-report-embedded-calls > div > section > div:first-child > div:first-child { display: none; }

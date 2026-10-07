@@ -33,6 +33,8 @@ interface UnitDrawerProps {
    *  Undefined when no client is in context. */
   saveOptionState?: 'idle' | 'saving' | 'saved' | 'eliminated';
   saveOptionMessage?: string;
+  /** Task inspection keeps only client-option saving, status, plan and facts. */
+  taskView?: boolean;
   onClose: () => void;
 }
 
@@ -49,7 +51,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, onClose }: UnitDrawerProps) {
+export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, taskView = false, onClose }: UnitDrawerProps) {
   const addToast = useAppStore((s) => s.addToast);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -122,6 +124,14 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
   const locationMessage = locationLink
     ? buildLocationMessage(project?.name ?? projectName ?? null, locationLink, isAr, unit.code)
     : '';
+  const plan = (planUrl || taskView) && (
+    <section>
+      <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المخطط' : 'Plan'}</h3>
+      {planUrl ? <a href={planUrl} target="_blank" rel="noreferrer">
+        <img src={planUrl} alt={isAr ? 'مخطط الوحدة' : 'Unit plan'} className="w-full rounded-lg border border-sand/50" loading="lazy" />
+      </a> : <p className="text-sm text-charcoal/50">{isAr ? 'لا يوجد مخطط متاح لهذه الوحدة.' : 'No plan is available for this unit.'}</p>}
+    </section>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true">
@@ -145,7 +155,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
         <div className="p-4 space-y-5 flex-1">
           {/* Unit PDF — send this unit's one-pager to the client (in a chat) or
               download it. Needs the resolved project for the branded header. */}
-          {(project || chatPdf) && (
+          {!taskView && (project || chatPdf) && (
             <div className="flex flex-wrap items-center gap-2">
               {project && (chatPdf ? (
                 <Button variant="primary" className="text-sm py-1.5!" onClick={() => setPdfOpen(true)}>
@@ -200,8 +210,11 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           {/* Status — editable in place (one click to mark sold/reserved). */}
           <section>
             <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1.5">{isAr ? 'حالة الوحدة' : 'Unit status'}</h3>
-            <Badge label={unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH} color={unit.status?.color ?? undefined} /><CommercialPanel unit={unit.raw} isAr={isAr} />
+            <Badge label={unit.status ? (isAr ? unit.status.label_ar : unit.status.label_en) : DASH} color={unit.status?.color ?? undefined} />
+            {!taskView && <CommercialPanel unit={unit.raw} isAr={isAr} />}
           </section>
+
+          {taskView && plan}
 
           {/* Price */}
           <section>
@@ -281,14 +294,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           </section>
 
           {/* Plan image */}
-          {planUrl && (
-            <section>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المخطط' : 'Plan'}</h3>
-              <a href={planUrl} target="_blank" rel="noreferrer">
-                <img src={planUrl} alt={isAr ? 'مخطط الوحدة' : 'Unit plan'} className="w-full rounded-lg border border-sand/50" loading="lazy" />
-              </a>
-            </section>
-          )}
+          {!taskView && plan}
 
           {/* Components */}
           {unit.components.length > 0 && (
@@ -316,7 +322,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
           </section>
 
           {/* Documents */}
-          {(unit.unitBrochure || unit.projectBrochure) && (
+          {!taskView && (unit.unitBrochure || unit.projectBrochure) && (
             <section>
               <h3 className="text-xs font-bold uppercase tracking-wide text-copper mb-1">{isAr ? 'المستندات' : 'Documents'}</h3>
               <div className="space-y-1">
@@ -345,7 +351,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
       </div>
 
       {/* Send/Download this unit's PDF (chat context). */}
-      {pdfOpen && chatPdf && project && (
+      {!taskView && pdfOpen && chatPdf && project && (
         <SendUnitsPdfModal
           open
           onClose={() => setPdfOpen(false)}

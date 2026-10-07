@@ -174,7 +174,7 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}
     {showProject && project && <Modal open onClose={() => setShowProject(false)} title={L('تفاصيل المشروع', 'Project details')} maxWidth="max-w-6xl"><ProjectDetailPage recordId={project.id} modelName="all_projects" onClose={() => setShowProject(false)}/></Modal>}
-    {openUnit && <UnitDrawer unit={openUnit} isAr={isAr} project={openUnitProjectView} projectName={openUnitProjectView?.name ?? undefined}
+    {openUnit && <UnitDrawer taskView unit={openUnit} isAr={isAr} project={openUnitProjectView} projectName={openUnitProjectView?.name ?? undefined}
       onSaveToClient={!readOnly && canSave && openUnit.status?.value === 'available' ? () => void saveInspectedUnit() : undefined}
       saveOptionState={saving ? 'saving' : openUnitOption?.data.status === 'eliminated' ? 'eliminated' : openUnitOption ? 'saved' : 'idle'}
       saveOptionMessage={unitSaveMessage || (!readOnly && openUnit.status?.value !== 'available' ? L('الوحدة غير متاحة؛ لا يمكن إضافتها إلى خيارات العميل.', 'Unit is unavailable; it cannot be added to client options.') : undefined)}

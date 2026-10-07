@@ -54,6 +54,11 @@ saves the unit and parent project through the same engine as Wassel's Finder;
 existing options show their saved state, eliminated choices remain blocked,
 unavailable inventory cannot be added, and errors/queues are shown in the drawer.
 Inspection and saving do not require first confirming the project picker.
+The three unit ranges share one compact horizontal row; narrow screens scroll
+within that row. Task unit inspection shows saving, status, floor plan and
+unit information. It omits commercial administration, files, brochures and
+PDF/send actions, and places the plan directly after status. Other unit drawers
+keep their existing full view.
 
 The implementation reuses Alkhoyool's existing browser, inventory, project
 detail and unit drawer after comparing Wassel's source at local origin/main
@@ -103,8 +108,11 @@ overlays, both existing forms, Escape/outside dismissal and a 390px viewport.
 Direct unit inspection/save before confirming the picker adds both options;
 duplicate saved state, simulated save failure, unavailable and completed-call
 controls were checked. A fresh reload showed no React runtime errors; the
-unconfigured synthetic preview logs the existing document-library configuration
-error when unit files mount. No live document library was accessed.
+earlier full-drawer preview logged document-library configuration errors when
+unit files mounted. The task view now omits that panel. No live document library
+was accessed. The compact ranges were checked at desktop and 390px widths,
+including keyboard filtering and contained horizontal scrolling. The simplified
+unit view renders its plan and preserves direct unit/project saving.
 Mapping tests cover zone
 preservation/clearing, advanced districts, master-project resolution, deduplication
 and permission-scoped result intersections.

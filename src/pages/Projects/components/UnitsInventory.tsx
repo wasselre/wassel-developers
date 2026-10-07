@@ -437,9 +437,10 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
       {/* Price / area range sliders — drag either handle; the two ends are the
           min and the max, bounded by this project's own unit range. */}
       {((bedBounds && bedBounds.max > bedBounds.min) || (priceBounds && priceBounds.max > priceBounds.min) || (areaBounds && areaBounds.max > areaBounds.min)) && (
-        <div className="flex flex-wrap gap-x-8 gap-y-3 rounded-lg border border-sand/40 bg-cream/20 px-3 py-2.5">
+        <div className="grid auto-cols-[minmax(180px,1fr)] grid-flow-col gap-4 overflow-x-auto rounded-lg border border-sand/40 bg-cream/20 px-3 py-2.5">
           {bedBounds && bedBounds.max > bedBounds.min && (
             <DualRangeSlider
+              className="min-w-0 [&>div:first-of-type]:flex-col [&>div:first-of-type]:items-start [&>div:first-of-type]:gap-0.5"
               isAr={isAr}
               label={isAr ? 'غرف النوم' : 'Bedrooms'}
               min={bedBounds.min}
@@ -456,6 +457,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
           )}
           {priceBounds && priceBounds.max > priceBounds.min && (
             <DualRangeSlider
+              className="min-w-0 [&>div:first-of-type]:flex-col [&>div:first-of-type]:items-start [&>div:first-of-type]:gap-0.5"
               isAr={isAr}
               label={isAr ? 'السعر (ر.س)' : 'Price (SAR)'}
               min={priceBounds.min}
@@ -472,6 +474,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
           )}
           {areaBounds && areaBounds.max > areaBounds.min && (
             <DualRangeSlider
+              className="min-w-0 [&>div:first-of-type]:flex-col [&>div:first-of-type]:items-start [&>div:first-of-type]:gap-0.5"
               isAr={isAr}
               label={isAr ? 'المساحة (م²)' : 'Area (m²)'}
               min={areaBounds.min}

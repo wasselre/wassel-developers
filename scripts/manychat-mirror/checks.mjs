@@ -6,7 +6,17 @@ import { tmpdir } from 'node:os';
 import { Archive, mergeSnapshots, assertOutsideCheckout } from './archive.mjs';
 import { BrowserbaseConnection, configuration } from './browserbase.mjs';
 import { capture, assertSourceUrl, ACCOUNT_ID } from './collector.mjs';
-import { scopedManyChatCookies } from './cookie-scope.mjs';
+import { scopedManyChatCookies, parseManyChatCookieExport } from './cookie-scope.mjs';
+
+test('manual cookie imports normalize expiry and reject mixed-site exports', () => {
+  const fixture = { name: 'fixture', value: 'synthetic', domain: '.manychat.com', path: '/', expirationDate: 12345,
+    secure: true, httpOnly: true, sameSite: 'no_restriction', storeId: 'excluded' };
+  const [cookie] = parseManyChatCookieExport(JSON.stringify([fixture]));
+  assert.equal(cookie.expires, 12345); assert.equal(cookie.sameSite, 'None'); assert.equal(cookie.httpOnly, true);
+  assert.ok(!('storeId' in cookie));
+  assert.throws(() => parseManyChatCookieExport(JSON.stringify([fixture, { ...fixture, domain: '.facebook.com' }])), /another site/);
+  assert.throws(() => parseManyChatCookieExport('{}'), /JSON cookie array/);
+});
 
 test('session transfer excludes other sites and deceptive ManyChat suffixes', () => {
   const cookies = ['.manychat.com', 'app.manychat.com', '.facebook.com', '.google.com', 'notmanychat.com', 'manychat.com.evil.test']

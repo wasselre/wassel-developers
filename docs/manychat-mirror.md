@@ -139,7 +139,7 @@ enabled to make a prototype work.
 
 The local prototype now lives in `scripts/manychat-mirror/`. It provides an
 executable Browserbase pilot, bounded incremental watcher, immutable raw JSONL
-page archives, normalized message export, checkpoints and coverage receipts. Twelve
+page archives, normalized message export, checkpoints and coverage receipts. Thirteen
 local checks pass for ID deduplication, crash recovery, overlap reconciliation,
 source/account guards and project isolation. No app adapter has been added yet.
 
@@ -173,8 +173,15 @@ pilot after the user opens the correct account's Inbox. The owner selected an
 alternative: transfer only ManyChat cookies from the authenticated Chrome profile
 into this existing Context. `cookie-sync.mjs` is prepared, with a strict domain
 allowlist and no cookie-file output. This transfer has not run; Chrome remote
-debugging needs the owner's manual setting and browser consent. The browser tool
-blocked navigation to Chrome settings, so no settings workaround was attempted.
+debugging was enabled manually, and the owner repeatedly approved Chrome's prompt.
+Chrome 154's connector still timed out before connection, cookie reads or transfer,
+including a three-minute attempt using Chrome's published endpoint. All attempts
+stopped without creating a new Browserbase session. The precise handshake failure
+remains unresolved. The browser tool blocked navigation to Chrome settings, so no
+settings workaround was attempted. The helper now accepts `--cookie-file` for a
+ManyChat-only JSON export kept outside the checkout. It normalizes cookie-editor
+expiry/same-site fields and rejects mixed-site files. This manual import has not
+run; authentication, archive pilot, context reuse and app feed remain unverified.
 
 ## Primary references
 

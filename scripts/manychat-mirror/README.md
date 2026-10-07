@@ -44,8 +44,10 @@ Run this command again to reuse the saved Context after an expired login session
 Alternatively, after explicit approval to transfer ManyChat session cookies, the
 owner can enable Chrome's **Allow remote debugging for this browser instance** at
 `chrome://inspect/#remote-debugging`. `cookie-sync.mjs` attaches to that existing
-Chrome profile using installed Playwright's `connectOverCDP('chrome')` and its
-browser consent prompt. It requires a tab for account 1569714, reads cookies only
+Chrome profile using the exact endpoint from Chrome's `DevToolsActivePort` file
+and its browser consent prompt. The installed Playwright channel shortcut drops
+the target ID from the second line; the helper preserves it. It waits up to three
+minutes for approval. It requires a tab for account 1569714, reads cookies only
 for ManyChat URLs, excludes all other domains, then disconnects from local Chrome.
 It reuses the saved Browserbase Context, verifies Inbox access, and runs the same
 closed-thread pilot. Cookie values remain in memory and are never saved to files
@@ -57,6 +59,20 @@ node scripts/manychat-mirror/cookie-sync.mjs --browserbase-config C:/Users/rayan
 
 Disable Chrome remote debugging after transfer. The existing Browserbase Context
 then holds the transferred ManyChat authentication state for future collectors.
+
+If Chrome's debugging handshake fails despite approval, add `--cookie-file` with
+the path to a local **ManyChat-only JSON cookie export** outside the checkout. This
+skips the Chrome connection. Common cookie-editor `expirationDate` and `sameSite`
+fields are normalized; files containing other domains are rejected. Never paste
+cookies into chat or check them into Git. The helper does not delete the owner's
+original export. Cookies can still be rejected by ManyChat in the remote browser;
+the account/Inbox checks must pass before any archive capture starts.
+
+Live check on 7 October: Chrome 154 debugging was enabled and its approval prompt
+accepted repeatedly, but both the channel shortcut and published WebSocket endpoint
+timed out before connection. No cookies were read/transferred and no Browserbase
+session or archive was created by those attempts. Manual JSON import is prepared
+but has not been run.
 
 From the feature worktree, supply only the chosen configuration path. Do not paste
 keys into commands, logs or chat. Use a private output folder outside the checkout:

@@ -38,6 +38,7 @@ export function createInvitationHandler(deps: InvitationDependencies) {
       }
       const email = body.email.trim().toLowerCase();
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: 'invalid_email' }, 400);
+      if (!('delivery' in body) || body.delivery !== 'copy_link') return json({ ok: false, error: 'Refresh the app to create invitation links.' }, 409);
       const redirect = deps.config.appOrigin + deps.config.redirectPath;
       if ('redirect_to' in body && body.redirect_to !== redirect) return json({ ok: false, error: 'Unapproved invitation redirect.' }, 400);
       const target = await deps.findTarget(email);

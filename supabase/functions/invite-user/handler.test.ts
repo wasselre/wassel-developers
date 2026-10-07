@@ -12,14 +12,14 @@ function fixture(overrides: Partial<InvitationDependencies> = {}) {
     findTarget: vi.fn(async () => target), generateLink: vi.fn(async () => ({ url, authId: 'auth-person' })),
     bindTarget: vi.fn(async () => true), ...overrides,
   };
-  const request = (body: unknown = { email: target.email }, headers: Record<string, string> = {}) => new Request(config.appOrigin + '/invite', {
+  const request = (body: unknown = { email: target.email, delivery: 'copy_link' }, headers: Record<string, string> = {}) => new Request(config.appOrigin + '/invite', {
     method: 'POST', headers: { authorization: 'Bearer token', origin: config.appOrigin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
   });
   return { deps, request, handle: createInvitationHandler(deps) };
 }
 describe('administrator invitation capability', () => {
   it('creates and binds a link for a persisted active person, with no email delivery', async () => {
-    const { handle, request, deps } = fixture(); const response = await handle(request({ email: ' PERSON@example.invalid ' }));
+    const { handle, request, deps } = fixture(); const response = await handle(request({ email: ' PERSON@example.invalid ', delivery: 'copy_link' }));
     expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ ok: true, invitation_url: url, auth_uid: 'auth-person', delivery: 'copy_link' });
     expect(deps.findTarget).toHaveBeenCalledWith(target.email);
@@ -73,5 +73,9 @@ describe('administrator invitation capability', () => {
     const f = fixture(); const response = await f.handle(new Request(config.appOrigin, { method: 'OPTIONS' }));
     expect(response.status).toBe(204); expect(response.headers.get('access-control-allow-origin')).toBe(config.appOrigin);
     expect(f.deps.authenticate).not.toHaveBeenCalled();
+  });
+  it('asks an old app to refresh instead of falsely claiming email delivery', async () => {
+    const f = fixture(); expect((await f.handle(f.request({email:target.email}))).status).toBe(409);
+    expect(f.deps.generateLink).not.toHaveBeenCalled();
   });
 });

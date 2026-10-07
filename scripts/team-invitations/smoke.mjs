@@ -30,7 +30,7 @@ let authId, memberToken;
 const request = async(token,payload={email})=> {
   const response=await fetch(url+'/functions/v1/invite-user',{method:'POST',redirect:'error',
     headers:{apikey:publicKey,Origin:config.appOrigin,'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},
-    body:JSON.stringify(payload)});
+    body:JSON.stringify({delivery:'copy_link',...payload})});
   return {status:response.status,body:await response.json(),headers:response.headers};
 };
 try {

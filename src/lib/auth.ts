@@ -96,7 +96,7 @@ export async function inviteUser(
   }
   try {
     const { data, error } = await supabase.functions.invoke('invite-user', {
-      body: { email, redirect_to: target },
+      body: { email, redirect_to: target, delivery: 'copy_link' },
     });
     // When the function returns a non-2xx status, supabase-js puts a
     // FunctionsHttpError in `error` whose `.message` is the useless

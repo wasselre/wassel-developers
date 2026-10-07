@@ -1,10 +1,29 @@
 import { expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
 import type { FinderMatch, FinderResponse } from './projectFinder';
-import { bookingProjectMatches, bookingProjectLookupValue } from './bookingProjects';
+import { bookingProjectMatches, bookingProjectLookupValue, savedBookingSelection } from './bookingProjects';
 const project = (id: string, data = {}) => ({ id, data } as AppRecord);
 const match = (project_id: string, source: FinderMatch['source'], score: number) => ({ project_id, source, score } as FinderMatch);
 const response = (matches: FinderMatch[]) => ({ groups: { exact_district_matches: matches } } as FinderResponse);
+const savedOption = (source_type: string, source_id: string, status = 'suggested', updated_at = '2026-10-07') => ({ id: source_id, data: { source_type, source_id, status }, updated_at } as AppRecord);
+it('restores saved units after the deferred inventory arrives', () => {
+  const options = [savedOption('unit', 'unit'), savedOption('project', 'master')];
+  const projects = [project('master')];
+  expect(savedBookingSelection(options, [], projects)).toEqual({ projectId: 'master', unitIds: [] });
+  expect(savedBookingSelection(options, [project('unit', { project_id: 'master' })], projects)).toEqual({ projectId: 'master', unitIds: ['unit'] });
+});
+it('keeps a manually chosen task selection when saved options or inventory change', () => {
+  expect(savedBookingSelection([savedOption('unit', 'old')], [project('old', { project_id: 'master' })], [project('master')], true)).toBeNull();
+});
+it('does not restore inaccessible or eliminated choices', () => {
+  expect(savedBookingSelection([savedOption('unit', 'unit', 'eliminated')], [project('unit', { project_id: 'hidden' })], [project('master')])).toBeNull();
+  expect(savedBookingSelection([savedOption('unit', 'unit')], [project('unit', { project_id: 'hidden' })], [project('master')])).toBeNull();
+});
+it('uses the latest visible unit parent and restores only that project’s units', () => {
+  const units = [project('a', { project_id: 'first' }), project('b', { project_id: ['second'] }), project('c', { project_id: 'second' })];
+  const options = [savedOption('unit', 'a', 'suggested', '2026-10-05'), savedOption('unit', 'b', 'suggested', '2026-10-07'), savedOption('unit', 'c', 'suggested', '2026-10-06')];
+  expect(savedBookingSelection(options, units, [project('first'), project('second')])).toEqual({ projectId: 'second', unitIds: ['b', 'c'] });
+});
 it('carries a task master project into either supported appointment lookup schema', () => {
   const portfolio = [project('ours', { project: ['master'] })];
   expect(bookingProjectLookupValue('master', false, portfolio)).toBe('master');

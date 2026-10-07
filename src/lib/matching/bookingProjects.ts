@@ -1,6 +1,20 @@
 import type { AppRecord } from '@/types';
 import { FINDER_GROUP_KEYS, type FinderMatch, type FinderResponse } from './projectFinder';
 
+/** Restore client choices as the deferred unit inventory arrives. A manual
+ * choice in this task wins over subsequent store refreshes or option saves. */
+export function savedBookingSelection(options: AppRecord[], units: AppRecord[], projects: AppRecord[], manuallySelected = false): { projectId: string; unitIds: string[] } | null {
+  if (manuallySelected) return null;
+  const visible = new Set(projects.map(p => p.id));
+  const parent = (option: AppRecord) => link(units.find(u => u.id === option.data.source_id)?.data.project_id);
+  const latest = [...options].filter(o => !['eliminated', 'not_interested', 'closed'].includes(String(o.data.status)))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const unit = latest.find(o => o.data.source_type === 'unit' && visible.has(parent(o) ?? ''));
+  const projectId = unit ? parent(unit) : link(latest.find(o => o.data.source_type === 'project' && visible.has(String(o.data.source_id)))?.data.source_id);
+  if (!projectId) return null;
+  return { projectId, unitIds: [...new Set(latest.filter(o => o.data.source_type === 'unit' && parent(o) === projectId).map(o => String(o.data.source_id)))].sort() };
+}
+
 const link = (value: unknown): string | null => {
   const id = Array.isArray(value) ? value[0] : value;
   return typeof id === 'string' && id ? id : null;

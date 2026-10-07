@@ -24,6 +24,8 @@ company geography or records are copied.
 
 Each card opens the existing project/unit browser with the suggested unit
 selected. The agent can inspect its plan/details and save it to client options.
+Saved unit choices restore when the deferred inventory arrives after startup;
+an explicit choice made in the task is preserved during later store updates.
 The development preview exercises this same matching code, with synthetic
 district coordinates; it no longer fabricates API responses or match scores.
 

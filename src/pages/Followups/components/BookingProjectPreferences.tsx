@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, ExternalLink, Search, ListFilter } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope, usePermission } from '@/hooks/usePermission';
 import type { AppRecord } from '@/types';
 import { draftToMatchRequirements } from '@/lib/matching/requirements';
 import { hasBookingCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
+import { savedBookingSelection } from '@/lib/matching/bookingProjects';
 import type { ZoneOverride } from '@/lib/matching/bookingGeography';
 import { supabase } from '@/lib/supabase';
 import { resolveUnitView } from '@/lib/projects/unitView';
@@ -41,7 +42,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
   const districts = useApplyViewScope(districtModel, districtModel ? records[districtModel.id] ?? EMPTY : EMPTY);
   const options = useApplyViewScope(optionsModel, optionsModel ? records[optionsModel.id] ?? EMPTY : EMPTY);
   const canSave = usePermission(optionsModel?.id ?? '', 'create');
-  const saved = options.filter(option => option.data.client_id === client.id && !['eliminated', 'not_interested', 'closed'].includes(String(option.data.status))).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const saved = useMemo(() => options.filter(option => option.data.client_id === client.id && !['eliminated', 'not_interested', 'closed'].includes(String(option.data.status))).sort((a, b) => b.updated_at.localeCompare(a.updated_at)), [options, client.id]);
   const initialUnit = saved.find(option => option.data.source_type === 'unit');
   const initialProject = saved.find(option => option.data.source_type === 'project');
   const [projectId, setProjectId] = useState(() => link(units.find(unit => unit.id === initialUnit?.data.source_id)?.data.project_id) || String(initialProject?.data.source_id ?? ''));
@@ -49,6 +50,13 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     const master = link(units.find(unit => unit.id === initialUnit?.data.source_id)?.data.project_id) || String(initialProject?.data.source_id ?? '');
     return saved.filter(option => option.data.source_type === 'unit' && units.some(unit => unit.id === option.data.source_id && link(unit.data.project_id) === master)).map(option => String(option.data.source_id));
   });
+  const manuallySelected = useRef(false);
+  useEffect(() => {
+    const restored = savedBookingSelection(saved, units, projects, manuallySelected.current);
+    if (!restored) return;
+    setProjectId(current => current === restored.projectId ? current : restored.projectId);
+    setUnitIds(current => JSON.stringify([...current].sort()) === JSON.stringify(restored.unitIds) ? current : restored.unitIds);
+  }, [saved, units, projects]);
   const [browserSeed, setBrowserSeed] = useState<{ projectId: string | null; unitIds: string[] } | null>(null);
   const [showProject, setShowProject] = useState(false);
   const [openUnitId, setOpenUnitId] = useState<string | null>(null);
@@ -108,7 +116,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
   const suggestions = useMemo(() => recommendBookingProjects({ projects, units: views, requirements, location, locationItems,
     geography: { cities, districts, overrides } }), [projects, views, requirements, location, locationItems, cities, districts, overrides]);
   const name = (p: AppRecord) => String(p.data.project_name ?? p.id);
-  const pickProject = (id: string, selectedUnitIds: string[]) => { setProjectId(id); setUnitIds(selectedUnitIds); setSaveMessage(''); };
+  const pickProject = (id: string, selectedUnitIds: string[]) => { manuallySelected.current = true; setProjectId(id); setUnitIds(selectedUnitIds); setSaveMessage(''); };
   const save = async () => {
     if (!project || saving || readOnly || !canSave || unavailable) return;
     setSaving(true); setSaveMessage('');

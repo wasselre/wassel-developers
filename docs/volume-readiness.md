@@ -13,12 +13,15 @@ Local candidate on a dedicated `codex/volume-readiness-*` worktree. No productio
 | Native WhatsApp history | Date-only older-page cursor could skip messages sharing the last message's timestamp. Reactions could be selected as the oldest paging boundary. | Order and cursor by `(date,id)`; request one lookahead row for exact `hasMore`; page size limited to 100. Choose a durable non-reaction message as the older-page boundary. |
 | Client call history | Full per-phone history fetched and rendered on each open, every event and every 30-second poll. Component subscribed to the whole app store. | One query across deduplicated normalized phone numbers, 50 displayed calls plus one lookahead, stable `(creation_time,id)` older/newer navigation. Batch realtime refresh notifications over 250ms; prevent overlapping loads and cancel results after a client/page switch. Subscribe only to language. |
 | Workflow history | Boot and local writes were capped at 500, but remote realtime inserts could grow the slice indefinitely. | Realtime retains the newest 500 runs; existing on-demand detail reads still reach older database history. |
+| API/database region | Repository had no explicit function region. Live Supabase metadata identifies this independent database as `ap-southeast-2` (Sydney). | Pin Vercel API functions to `syd1`, matching this project's database. Static assets remain globally distributed. Production function placement and improvement require deployment verification. |
 
 ## Wassel comparison
 
 Source code and Git history were inspected read-only in `C:/Users/rayan/Claude/wassell-claude-code`; no Wassel database, credentials or business data were accessed. Inspected source revisions included `70394242` (route-first chats and workflow-run index), `db053bcb` (local-first thread paint and parallel mirror/reactions), `c9625018`/`0400cfd8` (audited second boot wave), and `a0e2cd38` (narrow selectors and reduced realtime allocations).
 
 Fresh Alkhoyool main already contains the keyset loader, route-first loading, audited deferred heavy models, route splitting, retired full-record localStorage mirror, bounded persistent thread cache, bounded workflow boot history and workflow `started_at` index. The already-deployed client-pagination session handles both main client lists. Another active session owns large dropdown/list surfaces; those files were not edited here.
+
+Wassel's `bom1` setting matches its own database and must not be copied blindly. This candidate uses `syd1` based on the independent project's live metadata, [Vercel's region mapping](https://vercel.com/docs/regions) and [the supported regions configuration](https://vercel.com/docs/project-configuration/vercel-json#regions). This does not move the database or prove low Saudi-user latency; browser reads still travel to the database's current region.
 
 ## Database evidence and limits
 

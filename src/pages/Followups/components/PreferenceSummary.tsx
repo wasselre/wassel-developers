@@ -255,7 +255,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
           </button>
         </div>
       </div>
-      <PreferenceProfileBar
+      {!simpleRiyadh && <PreferenceProfileBar
         disabled={readOnly}
         client={clientRec}
         draft={draft}
@@ -267,11 +267,11 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
           if (controlled) Object.entries(flat).forEach(([k, v]) => onFieldChange!(k, v));
           else setInternalDraft((d) => ({ ...d, ...flat }));
         }}
-      />
+      />}
 
       {/* Free text → fields. The rep can type what the client said OR fill the
           fields below; whatever the AI fills is outlined for review. */}
-      <div className="mb-4 rounded-xl border border-copper/30 bg-copper/5 p-3">
+      {!simpleRiyadh && <div className="mb-4 rounded-xl border border-copper/30 bg-copper/5 p-3">
         <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-chocolate">
           <Wand2 size={13} className="text-copper" />
           {L('اكتب طلب العميل بكلماتك — نعبّئ الحقول لك', "Type the client's request in your words — we fill the fields")}
@@ -313,7 +313,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
             <Sparkles size={10} className="inline" /> {L(`${aiCount} حقول عبّأها الذكاء الاصطناعي بانتظار مراجعتك`, `${aiCount} AI-filled field(s) waiting for your review`)}
           </p>
         )}
-      </div>
+      </div>}
 
       {/* 1. Geographic preferences */}
       {simpleRiyadh ? (

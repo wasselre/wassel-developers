@@ -5,12 +5,21 @@ Maqsam outreach, inline preferences, then the call outcome. The stepper,
 Next/Back controls, and duplicate floating preference editor are hidden for
 this task type. Other follow-up types keep their existing stages.
 
+Appointment and visit actions move out of the booking-call header into one
+fixed circular shortcut. Its popover offers Book an appointment and Record a
+visit; the existing forms, context, save logic and appointment link are reused.
+It stays above catalogue/unit overlays at either end of the page. Opening a
+form dismisses catalogue overlays while preserving confirmed choices and the
+preference draft. Escape/outside-click close the menu; completed and
+non-editable calls have no shortcut. Booking preferences also hide the profile
+switcher and free-text extraction box without deleting stored profiles.
+
 The booking page hides the legacy main-project selector, project/unit information
 panel, and call-script button. Geographic preferences offer only North, East,
 South and West Riyadh. The choice is preserved inside the existing `location`
 preference; city/district/map controls remain under Advanced. Existing detailed
 district rules are retained and take precedence in the existing matcher. Other
-location is unchanged. Bedrooms now use one dropdown; budget uses one maximum
+preferences are unchanged. Bedrooms now use one dropdown; budget uses one maximum
 amount. Existing bedroom ranges normalize to their lower (desired minimum)
 value, and budgets normalize to their upper limit. Hidden bounds are removed
 from the editable draft and autosaved through the existing saver. The matcher
@@ -37,9 +46,20 @@ Sold/reserved inventory remains inspectable, but unavailable selections cannot
 be saved. Failures/queues and previously eliminated options are surfaced.
 Completed tasks allow inspection but disable selection/save controls.
 
+The booking-call browser uses a compact project summary (price and available
+units, plus the full-record link) above the filters. Other catalogue callers
+retain their full summary. Clicking a unit opens the shared UnitDrawer with
+the call's client-option context. Its explicit Save to client options action
+saves the unit and parent project through the same engine as Wassel's Finder;
+existing options show their saved state, eliminated choices remain blocked,
+unavailable inventory cannot be added, and errors/queues are shown in the drawer.
+Inspection and saving do not require first confirming the project picker.
+
 The implementation reuses Alkhoyool's existing browser, inventory, project
 detail and unit drawer after comparing Wassel's source at local origin/main
-`caf0d356`. That was read-only code inspection, not a live Wassel UI/data check.
+`caf0d356`, including ProjectFinderPage, FinderCard and ProjectUnitsModal's
+unit-option behavior. That was read-only code inspection, not a live Wassel
+UI/data check.
 
 Live suggestions depend on the existing authenticated `/api/project-finder`
 service and its capability settings. This change does not activate that service
@@ -78,6 +98,13 @@ completed-task selection protection, and source links. The latest revision also
 checks single bedrooms/budget, project district filtering, unit floor/search
 filtering, rendered synthetic floor plan, multi-unit selection/save, selected
 detail reopening, unavailable-unit save protection, and mobile browsing.
+Floating-action checks cover top/bottom scroll positions, catalogue/unit
+overlays, both existing forms, Escape/outside dismissal and a 390px viewport.
+Direct unit inspection/save before confirming the picker adds both options;
+duplicate saved state, simulated save failure, unavailable and completed-call
+controls were checked. A fresh reload showed no React runtime errors; the
+unconfigured synthetic preview logs the existing document-library configuration
+error when unit files mount. No live document library was accessed.
 Mapping tests cover zone
 preservation/clearing, advanced districts, master-project resolution, deduplication
 and permission-scoped result intersections.

@@ -13,6 +13,7 @@ interface MissionHeaderProps {
   /** Book a visit appointment (opens the appointment form). */
   onBookAppointment: () => void;
   readOnly?: boolean;
+  showActions?: boolean;
 }
 
 function fmt(iso: unknown, isAr: boolean): string | null {
@@ -23,7 +24,7 @@ function fmt(iso: unknown, isAr: boolean): string | null {
 }
 
 /** Top banner: the mission, the client, when it's due, and where they stand. */
-export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, attemptNumber, onRecordVisit, onBookAppointment, readOnly = false }: MissionHeaderProps) {
+export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, attemptNumber, onRecordVisit, onBookAppointment, readOnly = false, showActions = true }: MissionHeaderProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
 
   const title = typeConfig ? (isAr ? typeConfig.label_ar : typeConfig.label_en) : (typeKeyRaw ?? (isAr ? 'متابعة' : 'Follow-up'));
@@ -56,7 +57,7 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
           </div>
           {/* Rep actions — available on every step (record a client-reported visit,
               or book a visit appointment). */}
-          <div className="mt-3 flex flex-wrap gap-2">
+          {showActions && <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={onRecordVisit}
@@ -73,7 +74,7 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
             >
               <CalendarPlus size={15} /> {isAr ? 'حجز موعد' : 'Book an appointment'}
             </button>
-          </div>
+          </div>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2 text-sm">
           {due && (

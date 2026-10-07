@@ -22,8 +22,8 @@ export const BookingFinderContext = createContext(fetchProjectFinder);
 const EMPTY: AppRecord[] = [];
 const link = (value: unknown) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '');
 
-export default function BookingProjectPreferences({ client, draft, followupId, readOnly }: {
-  client: AppRecord; draft: Record<string, unknown>; followupId: string; readOnly: boolean;
+export default function BookingProjectPreferences({ client, draft, followupId, readOnly, dismissOverlays = false }: {
+  client: AppRecord; draft: Record<string, unknown>; followupId: string; readOnly: boolean; dismissOverlays?: boolean;
 }) {
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
@@ -49,6 +49,11 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   const [browserSeed, setBrowserSeed] = useState<{ projectId: string | null; unitIds: string[] } | null>(null);
   const [showProject, setShowProject] = useState(false);
   const [openUnitId, setOpenUnitId] = useState<string | null>(null);
+  const [unitSaveMessage, setUnitSaveMessage] = useState('');
+  useEffect(() => { setUnitSaveMessage(''); }, [openUnitId]);
+  useEffect(() => {
+    if (dismissOverlays) { setBrowserSeed(null); setOpenUnitId(null); setShowProject(false); }
+  }, [dismissOverlays]);
   const [response, setResponse] = useState<FinderResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -87,8 +92,10 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   const project = projects.find(p => p.id === projectId);
   const selectedUnits = views.filter(u => unitIds.includes(u.id) && u.projectId === projectId);
   const unavailable = selectedUnits.length !== unitIds.length || selectedUnits.some(unit => unit.status?.value !== 'available');
-  const openUnit = views.find(unit => unit.id === openUnitId && unit.projectId === projectId) ?? null;
-  const projectView = project ? resolveProjectView({ models, records }, project, { isAr }) : null;
+  const openUnit = views.find(unit => unit.id === openUnitId) ?? null;
+  const openUnitProject = projects.find(p => p.id === openUnit?.projectId);
+  const openUnitProjectView = openUnitProject ? resolveProjectView({ models, records }, openUnitProject, { isAr }) : null;
+  const openUnitOption = options.filter(option => option.data.client_id === client.id && option.data.source_type === 'unit' && option.data.source_id === openUnitId).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
   const matches = bookingProjectMatches(response, projects, portfolio);
   const suggestions = matches.map(item => ({ ...item, bestUnit: matchingUnits(views.filter(u => u.projectId === item.project.id), requirements)[0] }));
   // A project with an offerable matching unit takes priority over a rollup-only match.
@@ -115,6 +122,20 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
           ? L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')
           : L('حُفظ الاختيار في خيارات العميل', 'Selection saved to client options'));
     } catch (err) { setSaveMessage(L('تعذّر حفظ الاختيار: ', 'Could not save selection: ') + String(err)); }
+    finally { setSaving(false); }
+  };
+  const saveInspectedUnit = async () => {
+    if (!openUnit || openUnit.status?.value !== 'available' || readOnly || !canSave || saving) return;
+    setSaving(true); setUnitSaveMessage('');
+    try {
+      const pair = await saveUnitToClient(client.id, openUnit.raw, 'follow_up');
+      const results = [pair.unit, ...(pair.project ? [pair.project] : [])];
+      setUnitSaveMessage(results.some(result => !result.ok || result.outcome === 'eliminated_exists')
+        ? L('لم تُحفظ الوحدة ومشروعها بالكامل. راجع خيارات العميل؛ قد يوجد خيار مستبعد أو تعارض حفظ.', 'The unit and project were not both saved. Check client options for an eliminated choice or save conflict.')
+        : results.some(result => result.outcome === 'queued')
+          ? L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')
+          : L('أُضيفت الوحدة ومشروعها إلى خيارات العميل', 'Unit and project added to client options'));
+    } catch (error) { setUnitSaveMessage(L('تعذّر حفظ الوحدة: ', 'Could not save unit: ') + String(error)); }
     finally { setSaving(false); }
   };
 
@@ -148,11 +169,15 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
       <span aria-live="polite" className="text-charcoal/60">{saveMessage}</span>
     </div>
     {unavailable && <p className="text-xs text-charcoal/60">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
-    {browserSeed && <ProjectsUnitsBrowser onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
+    {browserSeed && <ProjectsUnitsBrowser compactProjectSummary onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
       initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true,
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}
     {showProject && project && <Modal open onClose={() => setShowProject(false)} title={L('تفاصيل المشروع', 'Project details')} maxWidth="max-w-6xl"><ProjectDetailPage recordId={project.id} modelName="all_projects" onClose={() => setShowProject(false)}/></Modal>}
-    {openUnit && <UnitDrawer unit={openUnit} isAr={isAr} project={projectView} projectName={projectView?.name ?? undefined} onClose={() => setOpenUnitId(null)}/>}
+    {openUnit && <UnitDrawer unit={openUnit} isAr={isAr} project={openUnitProjectView} projectName={openUnitProjectView?.name ?? undefined}
+      onSaveToClient={!readOnly && canSave && openUnit.status?.value === 'available' ? () => void saveInspectedUnit() : undefined}
+      saveOptionState={saving ? 'saving' : openUnitOption?.data.status === 'eliminated' ? 'eliminated' : openUnitOption ? 'saved' : 'idle'}
+      saveOptionMessage={unitSaveMessage || (!readOnly && openUnit.status?.value !== 'available' ? L('الوحدة غير متاحة؛ لا يمكن إضافتها إلى خيارات العميل.', 'Unit is unavailable; it cannot be added to client options.') : undefined)}
+      onClose={() => setOpenUnitId(null)}/>}
   </section>;
 }

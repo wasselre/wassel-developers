@@ -32,6 +32,7 @@ interface UnitDrawerProps {
    *  (already an option) / eliminated (blocked — reactivate from the list).
    *  Undefined when no client is in context. */
   saveOptionState?: 'idle' | 'saving' | 'saved' | 'eliminated';
+  saveOptionMessage?: string;
   onClose: () => void;
 }
 
@@ -48,7 +49,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, onClose }: UnitDrawerProps) {
+export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, onSaveToClient, saveOptionState, saveOptionMessage, onClose }: UnitDrawerProps) {
   const addToast = useAppStore((s) => s.addToast);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -193,6 +194,8 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
               </Button>
             )
           )}
+
+          {saveOptionMessage && <p role="status" className="text-xs text-charcoal/70">{saveOptionMessage}</p>}
 
           {/* Status — editable in place (one click to mark sold/reserved). */}
           <section>

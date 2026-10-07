@@ -23,6 +23,7 @@ import DualRangeSlider from '@/components/ui/DualRangeSlider';
 import BaseMapView, { type MapPin as MapPinData } from '@/components/map/BaseMapView';
 import { buildColoredPinIcon } from '@/lib/locationUtils';
 import UnitsInventory from '@/pages/Projects/components/UnitsInventory';
+import type { UnitView } from '@/lib/projects/unitView';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
 import ProjectWhatsAppFlow from '@/pages/Followups/components/ProjectWhatsAppFlow';
 import ProjectFilePickerModal from '@/pages/Chats/components/ProjectFilePickerModal';
@@ -84,6 +85,9 @@ interface Props {
    * chat, the unit checkboxes become the unit choice, and a bottom bar confirms.
    */
   pick?: ProjectUnitsPick;
+  /** Booking calls keep the summary small and own client-option unit actions. */
+  compactProjectSummary?: boolean;
+  onInspectUnit?: (unit: UnitView) => void;
 }
 
 export interface ProjectUnitsPick {
@@ -99,7 +103,7 @@ export interface ProjectUnitsPick {
 /** How many rows render before "show more" — keeps a 1,000-project list cheap on a phone. */
 const PAGE = 60;
 
-export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, onClose, pick }: Props) {
+export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, onClose, pick, compactProjectSummary = false, onInspectUnit }: Props) {
   // Pick mode runs with no client and no chat, which hides every send/save action.
   const clientId = pick ? null : clientIdProp;
   const chatWid = pick ? null : chatWidProp;
@@ -429,6 +433,8 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               onSend={() => setSendTarget({ id: openView.id, name: openView.name ?? '' })}
               onAdd={() => void addToOptions(openView)}
               pickUnits={pick?.withUnits ? { initial: unitsSeedFor(openView.id), onChange: setPickedUnitIds } : null}
+              compact={compactProjectSummary}
+              onInspectUnit={onInspectUnit}
             />
           </div>
         ) : (
@@ -877,7 +883,7 @@ function ProjectRow({
 
 /** The opened project: facts, rep actions, then the real units inventory. */
 function ProjectDetail({
-  v, isAr, model, canAct, addState, chatPdf, clientId, onSend, onAdd, pickUnits = null,
+  v, isAr, model, canAct, addState, chatPdf, clientId, onSend, onAdd, pickUnits = null, compact = false, onInspectUnit,
 }: {
   v: ProjectView;
   isAr: boolean;
@@ -890,6 +896,8 @@ function ProjectDetail({
   onAdd: () => void;
   /** Pick mode: the unit checkboxes are the unit choice. */
   pickUnits?: { initial: string[]; onChange: (ids: string[]) => void } | null;
+  compact?: boolean;
+  onInspectUnit?: (unit: UnitView) => void;
 }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const img = useSignedImage(v.imageRef);
@@ -931,7 +939,11 @@ function ProjectDetail({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white">
+      {compact ? <div aria-label={L('ملخص المشروع', 'Project summary')} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-sand/50 bg-white px-3 py-2 text-xs">
+        {price && <span className="font-semibold text-chocolate">{price}</span>}
+        {v.availableUnits != null && <span className="text-charcoal/60">{L(`${v.availableUnits} وحدة متاحة`, `${v.availableUnits} units available`)}</span>}
+        <a href={`/model/all_projects/${v.id}`} target="_blank" rel="noopener noreferrer" className="ms-auto inline-flex items-center gap-1 py-1 font-semibold text-copper hover:underline"><ExternalLink size={12}/>{L('الملف الكامل', 'Full record')}</a>
+      </div> : <div className="overflow-hidden rounded-2xl border border-sand/50 bg-white">
         {img && <img src={img} alt="" className="h-36 w-full object-cover" loading="lazy" />}
         <div className="space-y-2 p-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1020,7 +1032,7 @@ function ProjectDetail({
             </a>
           </div>
         </div>
-      </div>
+      </div>}
 
       {libraryOpen && chatPdf && (
         <ProjectFilePickerModal
@@ -1058,6 +1070,7 @@ function ProjectDetail({
         )}
         <UnitsInventory
           key={v.id}
+          onOpenUnit={onInspectUnit}
           projectId={v.id}
           projectName={v.name ?? ''}
           isAr={isAr}

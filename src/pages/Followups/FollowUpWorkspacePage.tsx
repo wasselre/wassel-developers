@@ -18,6 +18,7 @@ import MissionStepper from './components/MissionStepper';
 import { missionStages, type MissionStage } from './lib/missionStages';
 import PreferenceSummary from './components/PreferenceSummary';
 import BookingProjectPreferences from './components/BookingProjectPreferences';
+import BookingQuickActions from './components/BookingQuickActions';
 import * as qualificationSession from '@/lib/salesProcess/qualificationSession';
 import ClientContextCard from './components/ClientContextCard';
 import QuickVisitModal from './components/QuickVisitModal';
@@ -255,7 +256,7 @@ export default function FollowUpWorkspacePage() {
   const handleMarkWaiting = () => handleWhatsAppSent(null);
 
   return (
-    <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px]' : 'max-w-[1500px]'} p-4 sm:p-6`}>
+    <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px] pb-28 sm:pb-28' : 'max-w-[1500px]'} p-4 sm:p-6`}>
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
       <div className="min-w-0 flex-1 space-y-5">
       <button type="button" onClick={() => navigate(-1)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
@@ -271,6 +272,7 @@ export default function FollowUpWorkspacePage() {
         onRecordVisit={() => setShowVisit(true)}
         onBookAppointment={() => setShowApptModal(true)}
         readOnly={readOnly}
+        showActions={!isBookingCall}
       />
 
       {!isBookingCall && clientRec && <div className="alk-sales"><MainProjectInterest client={clientRec} canEdit={canEdit && !readOnly}/><details className="alk-panel"><summary>{isAr ? 'معلومات المشاريع والوحدات' : 'Project and unit information'}</summary><p className="alk-muted">{isAr ? 'متاح أثناء المكالمة؛ اختيار وحدة ليس شرطاً لتسجيل النتيجة.' : 'Available during the interaction. Selecting inventory is optional.'}</p><div className="alk-project-checks">{models.filter(m => ['our_projects','units'].includes(m.name)).map(m => <button type="button" className="alk-secondary" key={m.id} onClick={() => window.open(`/model/${m.name}`, '_blank', 'noopener,noreferrer')}>{isAr ? m.label_ar : m.label_en}</button>)}</div></details></div>}
@@ -333,7 +335,7 @@ export default function FollowUpWorkspacePage() {
           </div>
         ) : null}
 
-        {isBookingCall && clientRec && <BookingProjectPreferences client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly}/>}
+        {isBookingCall && clientRec && <BookingProjectPreferences client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit}/>}
 
         {isBookingCall || stage === 'confirm' ? (
           <OutcomePanel
@@ -395,6 +397,11 @@ export default function FollowUpWorkspacePage() {
       </div>
 
       {/* Staged tasks keep their preferences shortcut. Booking calls edit inline. */}
+      {isBookingCall && !readOnly && <BookingQuickActions
+        isAr={isAr}
+        onBookAppointment={() => { setShowVisit(false); setShowApptModal(true); }}
+        onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
+      />}
       {!isBookingCall && <ClientPrefsFab
         readOnly={readOnly}
         isAr={isAr}

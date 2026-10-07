@@ -51,6 +51,8 @@ interface UnitsInventoryProps {
    */
   initialSelectedIds?: string[];
   onSelectionChange?: (ids: string[]) => void;
+  /** A host may open the shared unit drawer with its own client-option context. */
+  onOpenUnit?: (unit: UnitView) => void;
 }
 
 /** Drop the punctuation reps omit when typing a code by hand (B-18 -> b18). */
@@ -58,7 +60,7 @@ const stripSeparators = (s: string) => s.replace(/[\s\-_/.]/g, '');
 
 const SAR = (n: number | null, isAr: boolean) => (n === null ? (isAr ? 'غير متوفر' : 'N/A') : `${n.toLocaleString(isAr ? 'ar-SA' : 'en-US')} ${isAr ? 'ر.س' : 'SAR'}`);
 
-export default function UnitsInventory({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId }: UnitsInventoryProps) {
+export default function UnitsInventory({ projectId, projectName, isAr, project, chatPdf, clientId, initialSelectedIds, onSelectionChange, initialStatus = '', initialUnitId, onOpenUnit }: UnitsInventoryProps) {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const addToast = useAppStore((s) => s.addToast);
@@ -543,7 +545,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
             </thead>
             <tbody>
               {filtered.map((u) => (
-                <tr key={u.id} className="border-b border-sand/30 hover:bg-cream/50 cursor-pointer" onClick={() => setDrawerUnitId(u.id)}>
+                <tr key={u.id} className="border-b border-sand/30 hover:bg-cream/50 cursor-pointer" onClick={() => onOpenUnit ? onOpenUnit(u) : setDrawerUnitId(u.id)}>
                   <td className="p-2" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} className="rounded-sm border-sand text-copper focus:ring-copper/30" />
                   </td>

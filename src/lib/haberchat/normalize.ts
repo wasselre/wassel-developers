@@ -1,3 +1,4 @@
+import { rowById } from '../records/largeCollections.js';
 /**
  * Shape conversions for the Chats module: Haberchat's live chat objects
  * become rows in our generic `records` store, keyed by a deterministic
@@ -69,36 +70,40 @@ export function resolveClientLink(
  * chat→advertiser matcher. Digits-only compare; short phones (< 6 digits)
  * never match — too ambiguous.
  */
-export function matchRecordByPhone(
-  phone: string | null | undefined,
-  candidates: AppRecord[],
-  phoneSlugs: string[],
-): AppRecord | null {
-  const target = normalizePhoneDigits(phone);
-  if (target.length < 6) return null;
-  if (phoneSlugs.length === 0) return null;
-  const targetCanon = ksaCanonicalPhone(target);
-  for (const c of candidates) {
-    const d = c.data as Record<string, unknown>;
+type PhoneHit = { record: AppRecord; position: number };
+type PhoneIndex = { exact: Map<string, PhoneHit>; canonical: Map<string, PhoneHit>; suffix: Map<string, PhoneHit> };
+const phoneIndexes = new WeakMap<AppRecord[], Map<string, PhoneIndex>>();
+function phoneIndex(candidates: AppRecord[], phoneSlugs: string[]): PhoneIndex {
+  let variants = phoneIndexes.get(candidates);
+  if (!variants) { variants = new Map(); phoneIndexes.set(candidates, variants); }
+  const key = JSON.stringify(phoneSlugs);
+  const cached = variants.get(key);
+  if (cached) return cached;
+  const index: PhoneIndex = { exact: new Map(), canonical: new Map(), suffix: new Map() };
+  const remember = (map: Map<string, PhoneHit>, key: string, hit: PhoneHit) => { if (!map.has(key)) map.set(key, hit); };
+  candidates.forEach((record, position) => {
     for (const slug of phoneSlugs) {
-      const p = normalizePhoneDigits(d[slug] as string | null | undefined);
-      if (!p || p.length < 6) continue;
-      // Match on: exact digit-string; equal KSA-canonical form (reconciles
-      // "+966…" / bare "599…" / local "05…" / "00966…" — the local-trunk form
-      // is invisible to a raw suffix compare because its leading 0 breaks the
-      // suffix); OR either side being a suffix of the other (kept so a non-KSA
-      // country-code pair like "971…" still matches as before).
-      if (
-        p === target ||
-        ksaCanonicalPhone(p) === targetCanon ||
-        p.endsWith(target) ||
-        target.endsWith(p)
-      ) {
-        return c;
-      }
+      const p = normalizePhoneDigits(record.data[slug] as string | null | undefined);
+      if (p.length < 6) continue;
+      const hit = { record, position };
+      remember(index.exact, p, hit);
+      remember(index.canonical, ksaCanonicalPhone(p), hit);
+      for (let start = 0; start <= p.length - 6; start++) remember(index.suffix, p.slice(start), hit);
     }
-  }
-  return null;
+  });
+  variants.set(key, index);
+  return index;
+}
+export function matchRecordByPhone(phone: string | null | undefined, candidates: AppRecord[], phoneSlugs: string[]): AppRecord | null {
+  const target = normalizePhoneDigits(phone);
+  if (target.length < 6 || !phoneSlugs.length || !candidates.length) return null;
+  const index = phoneIndex(candidates, phoneSlugs);
+  let best: PhoneHit | undefined;
+  const consider = (hit: PhoneHit | undefined) => { if (hit && (!best || hit.position < best.position)) best = hit; };
+  consider(index.canonical.get(ksaCanonicalPhone(target)));
+  consider(index.suffix.get(target)); // candidate ends with target
+  for (let start = 0; start <= target.length - 6; start++) consider(index.exact.get(target.slice(start))); // target ends with candidate
+  return best?.record ?? null;
 }
 
 /**
@@ -116,11 +121,7 @@ export function isLiveClient(
   clientLink: unknown,
   clients: AppRecord[],
 ): boolean {
-  if (typeof clientLink !== 'string' || clientLink === '') return false;
-  for (const c of clients) {
-    if (c.id === clientLink) return true;
-  }
-  return false;
+  return !!rowById(clients, clientLink);
 }
 
 /**

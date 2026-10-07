@@ -1,3 +1,7 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
+import { sortRecordsByFieldName } from '@/lib/recordSort';
+import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { appLocalStorage } from '../../../lib/isolation/storage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -133,6 +137,13 @@ export default function RelatedModelTable({ model, matches, isAr }: RelatedModel
     [model.id, currentUserId, columnIds],
   );
 
+  const allRecords = useAppStore(s => s.records);
+  const users = useAppStore(s => s.users);
+  const [sortField, setSortField] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const translationVersion = useRecordTranslationVersion();
+  const sorted = useMemo(() => sortRecordsByFieldName(matches, model, sortField, sortDir, { isAr, models, allRecords, users, translate: getEntityFieldText }), [matches, model, sortField, sortDir, isAr, models, allRecords, users, translationVersion]);
+  const resultPage = useCollectionPagination(sorted, JSON.stringify([model.id, sortField, sortDir, isAr]));
   const Icon = resolveLucideIcon(model.icon);
 
   return (
@@ -160,9 +171,12 @@ export default function RelatedModelTable({ model, matches, isAr }: RelatedModel
         </div>
       </header>
 
+      <CollectionPager pagination={resultPage} isAr={isAr} />
       <TableView
         model={model}
-        records={matches}
+        records={resultPage.items}
+        sortField={sortField} sortDir={sortDir}
+        onToggleSort={name => { setSortField(name); setSortDir(sortField === name && sortDir === 'asc' ? 'desc' : 'asc'); }}
         view={syntheticView}
         onRowClick={(rec) => navigate(`/model/${model.name}/${rec.id}`)}
         onDelete={() => undefined}

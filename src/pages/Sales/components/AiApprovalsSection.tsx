@@ -1,3 +1,6 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
+import { rowById } from '@/lib/records/largeCollections';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Building2, CheckCircle2, Loader2, MessageCircle, Send, Sparkles, Star, User, UserCheck, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -278,8 +281,8 @@ function ResultCard({ suggestion: s, isAr, onDone }: {
   const clientsModel = models.find((m) => m.name === 'clients');
   const optionsModel = models.find((m) => m.name === CLIENT_OPTIONS_MODEL);
   const followup: AppRecord | undefined = followupsModel && s.followup_id
-    ? (records[followupsModel.id] ?? []).find((r) => r.id === s.followup_id) : undefined;
-  const client: AppRecord | undefined = clientsModel ? (records[clientsModel.id] ?? []).find((r) => r.id === s.client_id) : undefined;
+    ? rowById(records[followupsModel.id], s.followup_id) : undefined;
+  const client: AppRecord | undefined = clientsModel ? rowById(records[clientsModel.id], s.client_id) : undefined;
   const mainOption = optionsModel && s.suggested_main_project_id
     ? (records[optionsModel.id] ?? []).find((r) => r.data.client_id === s.client_id && r.data.source_type === 'project' && r.data.source_id === s.suggested_main_project_id)
     : undefined;
@@ -432,6 +435,9 @@ export default function AiApprovalsSection({ actions, results, loading, error, i
 
   const clientMsgs = actions.filter((a) => a.kind === 'followup_message');
   const officerMsgs = actions.filter((a) => a.kind === 'officer_notice');
+  const clientPage = useCollectionPagination(clientMsgs, String(isAr));
+  const officerPage = useCollectionPagination(officerMsgs, String(isAr));
+  const resultPage = useCollectionPagination(liveResults, String(isAr));
   const total = clientMsgs.length + officerMsgs.length + liveResults.length;
 
   const group = (title: string, children: React.ReactNode, n: number) => n > 0 && (
@@ -456,13 +462,16 @@ export default function AiApprovalsSection({ actions, results, loading, error, i
         <p className="rounded-2xl bg-cream p-5 text-center text-sm text-charcoal/60">{L('لا يوجد شيء بانتظار موافقتك.', 'Nothing is waiting for your approval.')}</p>
       ) : (
         <>
-          {group(L('متابعات للعملاء', 'Follow-ups to clients'), clientMsgs.map((a) => (
+          {clientMsgs.length > 0 && <CollectionPager pagination={clientPage} isAr={isAr} />}
+          {group(L('متابعات للعملاء', 'Follow-ups to clients'), clientPage.items.map((a) => (
             <MessageCard key={a.id} action={a} isAr={isAr} clientName={clientNames.get(a.client_id) ?? null} onDone={onActionDone} onRestore={onActionRestore} onSettled={onActionSettled} />
           )), clientMsgs.length)}
-          {group(L('رسائل للمسؤولين', 'Messages to officers'), officerMsgs.map((a) => (
+          {officerMsgs.length > 0 && <CollectionPager pagination={officerPage} isAr={isAr} />}
+          {group(L('رسائل للمسؤولين', 'Messages to officers'), officerPage.items.map((a) => (
             <MessageCard key={a.id} action={a} isAr={isAr} clientName={clientNames.get(a.client_id) ?? null} onDone={onActionDone} onRestore={onActionRestore} onSettled={onActionSettled} />
           )), officerMsgs.length)}
-          {group(L('نتائج المتابعات', 'Follow-up results'), liveResults.map((s) => (
+          {liveResults.length > 0 && <CollectionPager pagination={resultPage} isAr={isAr} />}
+          {group(L('نتائج المتابعات', 'Follow-up results'), resultPage.items.map((s) => (
             <ResultCard key={s.id} suggestion={s} isAr={isAr} onDone={onResultDone} />
           )), liveResults.length)}
         </>

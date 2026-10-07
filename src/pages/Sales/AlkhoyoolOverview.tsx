@@ -1,3 +1,6 @@
+import { rowsById } from '@/lib/records/largeCollections';
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { lazy,Suspense,useEffect,useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, BarChart3 } from 'lucide-react';
@@ -29,8 +32,20 @@ export default function AlkhoyoolOverview() {
     const today = riyadhDay();
     const appts = rows('appointments').filter(r => !['completed', 'cancelled'].includes(String(r.data.appointment_status)));
     const unansweredChats = rows('chats').filter(r => r.data.last_message_flow === 'in' && r.data.kind !== 'group' && !!idOf(r.data.client_link) && !['resolved', 'archived'].includes(String(r.data.status)));
-    const noAction = clients.filter(c => !['مغلق ناجح', 'خاسر', 'غير مؤهل', 'يريد إيجار'].includes(String(c.data.client_stage)) && c.data.is_retired !== true && !open.some(t => idOf(t.data.client_id) === c.id) && !appts.some(a => idOf(a.data.client_id) === c.id && String(a.data.appointment_date).slice(0, 10) >= today));
-    const allocations = settings?.allocations.filter(a => a.working_day === today && (settings.policy.cancelled_tasks_count || followups.find(t => t.id === a.task_id)?.data.followup_status !== 'cancelled')) ?? [];
+    const coveredClients = new Set([...open.map(t => idOf(t.data.client_id)), ...appts.filter(a => String(a.data.appointment_date).slice(0, 10) >= today).map(a => idOf(a.data.client_id))]);
+    const followupsById = rowsById(followups);
+    const noAction = clients.filter(c => !['مغلق ناجح', 'خاسر', 'غير مؤهل', 'يريد إيجار'].includes(String(c.data.client_stage)) && c.data.is_retired !== true && !coveredClients.has(c.id));
+    const allocations = settings?.allocations.filter(a => a.working_day === today && (settings.policy.cancelled_tasks_count || followupsById.get(a.task_id)?.data.followup_status !== 'cancelled')) ?? [];
+    const drillPage = useCollectionPagination(drill?.rows ?? [], JSON.stringify([drill?.title, isAr]));
+    const overflowIds = new Set(allocations.filter(a => ['overflow', 'everyone_full'].includes(a.reason)).map(a => a.task_id));
+    const allocatedTasks = new Map<string | null, Set<string>>();
+    const allocationCounts = new Map<string | null, number>();
+    for (const allocation of allocations) {
+        let ids = allocatedTasks.get(allocation.agent_id);
+        if (!ids) allocatedTasks.set(allocation.agent_id, ids = new Set());
+        ids.add(allocation.task_id);
+        allocationCounts.set(allocation.agent_id, (allocationCounts.get(allocation.agent_id) ?? 0) + 1);
+    }
     if (settings && !settings.is_manager)
         return <p>{isAr ? 'يلزم حساب مدير المبيعات.' : 'Sales manager access required.'}</p>;
     const cards = [
@@ -40,7 +55,7 @@ export default function AlkhoyoolOverview() {
         { ar: 'محادثات واتساب بلا رد', en: 'Unanswered WhatsApp conversations', records: unansweredChats, formula: 'Linked, active non-group chats whose latest message is inbound. Includes first-contact conversations.' },
         { ar: 'متابعات متأخرة', en: 'Overdue follow-ups', records: actionable.filter(t => t.data.scheduled_datetime && riyadhDay(String(t.data.scheduled_datetime)) < today), formula: 'Open actionable follow-ups due before this Riyadh day.' },
         { ar: 'عملاء بلا إجراء تالٍ', en: 'Clients without next action', records: noAction, formula: 'Active, non-retired clients with no open task or upcoming appointment.' },
-        { ar: 'تغطية وتجاوز الطاقة', en: 'Overflow allocations', records: followups.filter(t => allocations.some(a => a.task_id === t.id && ['overflow', 'everyone_full'].includes(a.reason))), formula: 'Today’s allocations outside preferred routing or over threshold. Includes completed work.' },
+        { ar: 'تغطية وتجاوز الطاقة', en: 'Overflow allocations', records: followups.filter(t => overflowIds.has(t.id)), formula: 'Today’s allocations outside preferred routing or over threshold. Includes completed work.' },
         { ar: 'مهام بلا تعيين', en: 'Assignment exceptions', records: open.filter(t => !idOf(t.data.sales_rep)), formula: 'Open tasks with no allocated agent.' },
         { ar: 'مواعيد نشطة', en: 'Active appointments', records: appts, formula: 'Scheduled, confirmed, rescheduled and unresolved no-show appointments.' },
     ];
@@ -57,10 +72,10 @@ export default function AlkhoyoolOverview() {
     }
     finally {
         setRetrying(false);
-    } }}>{isAr ? 'إعادة توزيع المهام غير المعيّنة' : 'Retry unassigned work'}</button><h3>{isAr ? 'التخصيص اليومي' : 'Daily allocations'}</h3><p>{isAr ? 'تشمل المهام المكتملة. تغيير موعد المهمة لا ينقل احتسابها إلى يوم آخر.' : 'Includes completed tasks. Rescheduling keeps the original allocation day. Legacy dates without allocation metadata are estimates.'}</p>{!settings ? <p className="alk-muted">{isAr ? 'بيانات غير متاحة' : 'Unavailable'}</p> : !settings.agents.length ? <p className="alk-muted">{isAr ? 'أضف الوكلاء من إعدادات المبيعات.' : 'Configure agents in Sales Settings.'}</p> : settings.agents.filter(a => a.role === 'agent').map(a => { const count = allocations.filter(l => l.agent_id === a.user_id).length; return <button key={a.user_id} className="alk-load-row w-full" onClick={() => setDrill({ title: users.find(u => u.id === a.user_id)?.name_en ?? a.user_id, rows: followups.filter(t => allocations.some(l => l.task_id === t.id && l.agent_id === a.user_id)) })}><strong>{users.find(u => u.id === a.user_id)?.[isAr ? 'name_ar' : 'name_en'] ?? a.user_id}</strong><span className="alk-load-bar"><i style={{ width: Math.min(100, count / a.daily_limit * 100) + '%' }}/></span><span>{count} / {a.daily_limit}</span><span className="alk-chip">{a.available ? (isAr ? 'متاح' : 'Available') : (isAr ? 'غير متاح' : 'Unavailable')}</span></button>; })}</section>
+    } }}>{isAr ? 'إعادة توزيع المهام غير المعيّنة' : 'Retry unassigned work'}</button><h3>{isAr ? 'التخصيص اليومي' : 'Daily allocations'}</h3><p>{isAr ? 'تشمل المهام المكتملة. تغيير موعد المهمة لا ينقل احتسابها إلى يوم آخر.' : 'Includes completed tasks. Rescheduling keeps the original allocation day. Legacy dates without allocation metadata are estimates.'}</p>{!settings ? <p className="alk-muted">{isAr ? 'بيانات غير متاحة' : 'Unavailable'}</p> : !settings.agents.length ? <p className="alk-muted">{isAr ? 'أضف الوكلاء من إعدادات المبيعات.' : 'Configure agents in Sales Settings.'}</p> : settings.agents.filter(a => a.role === 'agent').map(a => { const count = allocationCounts.get(a.user_id) ?? 0; return <button key={a.user_id} className="alk-load-row w-full" onClick={() => setDrill({ title: users.find(u => u.id === a.user_id)?.name_en ?? a.user_id, rows: followups.filter(t => allocatedTasks.get(a.user_id)?.has(t.id)) })}><strong>{users.find(u => u.id === a.user_id)?.[isAr ? 'name_ar' : 'name_en'] ?? a.user_id}</strong><span className="alk-load-bar"><i style={{ width: Math.min(100, count / a.daily_limit * 100) + '%' }}/></span><span>{count} / {a.daily_limit}</span><span className="alk-chip">{a.available ? (isAr ? 'متاح' : 'Available') : (isAr ? 'غير متاح' : 'Unavailable')}</span></button>; })}</section>
  <section className="alk-panel"><h3 className="flex items-center gap-2"><BarChart3 size={18}/>{isAr ? 'تقدم المبيعات' : 'Pipeline progress'}</h3><div className="alk-project-checks">{[...new Set(clients.map(c => String(c.data.client_stage ?? 'جديد')))].map(stage => <button className="alk-secondary" key={stage} onClick={() => setDrill({ title: stage, rows: clients.filter(c => c.data.client_stage === stage) })}>{stage} · {clients.filter(c => c.data.client_stage === stage).length}</button>)}{!clients.length && <p className="alk-muted">{isAr ? 'لم تصل بيانات عملاء بعد.' : 'No client records yet.'}</p>}</div></section>
  <p className="alk-muted">{isAr ? 'الأرقام من السجلات المسموح لهذا الحساب قراءتها. نشاط المكالمات والرسائل الآني يتطلب إعداد التكاملات؛ لا يُفترض وصوله.' : 'Figures reflect records this account can read. Live call and messaging activity requires configured integrations; delivery is not assumed.'}</p>
  {settings?.is_manager && <section className="alk-panel"><button className="alk-secondary" aria-expanded={agentOpen} onClick={()=>setAgentOpen(v=>!v)}>{isAr?'إعداد ومراجعة مساعد واتساب المشاريع':'Configure & review the WhatsApp project assistant'}</button>{agentOpen&&<div className="mt-5"><Suspense fallback={<p>{isAr?'جارٍ التحميل…':'Loading…'}</p>}><ProjectAgentSettings/></Suspense></div>}</section>}
- {drill && <Modal open onClose={() => setDrill(null)} title={drill.title} maxWidth="max-w-3xl"><div className="alk-record-list">{drill.rows.length ? drill.rows.map(r => <button key={r.id} onClick={() => navigate(`/model/${models.find(m => m.id === r.model_id)?.name}/${r.id}`)}><span><strong>{String(r.data.client_name ?? r.data.client_id ?? r.id)}</strong><small>{String(r.data.scheduled_datetime ?? r.data.appointment_date ?? r.data.client_stage ?? '')}</small></span><ArrowUpRight size={16}/></button>) : <p>{isAr ? 'لا توجد سجلات لهذا الرقم.' : 'No records behind this figure.'}</p>}</div></Modal>}
+ {drill && <Modal open onClose={() => setDrill(null)} title={drill.title} maxWidth="max-w-3xl"><CollectionPager pagination={drillPage} isAr={isAr} /><div className="alk-record-list">{drill.rows.length ? drillPage.items.map(r => <button key={r.id} onClick={() => navigate(`/model/${models.find(m => m.id === r.model_id)?.name}/${r.id}`)}><span><strong>{String(r.data.client_name ?? r.data.client_id ?? r.id)}</strong><small>{String(r.data.scheduled_datetime ?? r.data.appointment_date ?? r.data.client_stage ?? '')}</small></span><ArrowUpRight size={16}/></button>) : <p>{isAr ? 'لا توجد سجلات لهذا الرقم.' : 'No records behind this figure.'}</p>}</div></Modal>}
  </div>;
 }

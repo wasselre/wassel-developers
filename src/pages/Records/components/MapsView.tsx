@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 import { appLocalStorage } from '../../../lib/isolation/storage';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -108,7 +109,7 @@ export function formatFieldValue(field: ModelField, raw: unknown, ctx: FormatCtx
       const targetModel = models.find((m) => m.id === field.lookup_model_id);
       const resolveOne = (id: unknown): string => {
         if (typeof id !== 'string' || !id) return '';
-        const rec = linked.find((r) => r.id === id);
+        const rec = rowById(linked, id);
         if (!rec) return isAr ? 'سجل محذوف' : 'Deleted record';
         const dv = resolveLookupDisplayValue(rec, displayName, { targetModel, allModels: models, allRecords });
         if (dv === null || dv === undefined || typeof dv === 'object') return id.slice(0, 8);

@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -331,6 +333,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return out.sort((a, b) => at(b).localeCompare(at(a)) || a.record.id.localeCompare(b.record.id));
   }, [visible, rowsOf, splitByLine]);
 
+  const resultPage = useCollectionPagination(visibleRows, JSON.stringify([search, tab, clientFilter, activeLine, splitByLine, isAr]));
+
   const deviceLabels = useMemo(() => {
     const map = new Map<string, string>();
     for (const d of waDevices) {
@@ -493,6 +497,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
         </div>
       )}
 
+      {visibleRows.length > 50 && <div className="p-2"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
       {/* List (scrollable) */}
       <div className="flex-1 overflow-y-auto min-h-0">
         {visibleRows.length === 0 && (
@@ -502,7 +507,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
               : (isAr ? 'لا توجد محادثات بعد' : 'No conversations yet')}
           </div>
         )}
-        {visibleRows.map(({ record, line }) => {
+        {resultPage.items.map(({ record, line }) => {
           const client = clientOf(record);
           const advertiser = advertiserOf(record);
           const officer = officerOf(record);

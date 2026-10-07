@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { v4 as uuid } from 'uuid';
@@ -387,7 +388,7 @@ function MembersTable({
                           const ids = Array.isArray(val) ? (val as string[]) : val ? [val as string] : [];
                           if (ids.length === 0) return <span className="text-charcoal/20">—</span>;
                           const labels = ids.map((id) => {
-                            const rec = lookupRecords.find((r) => r.id === id);
+                            const rec = rowById(lookupRecords, id);
                             const display = rec
                               ? resolveLookupDisplayValue(rec, field.lookup_display_field!, { targetModel, allModels: models, allRecords: records })
                               : undefined;

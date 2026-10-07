@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 import { useMemo, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import {
@@ -85,7 +86,7 @@ export default function ClientOptionsMapView({ options, isAr, renderCard, height
       if (lat == null || lng == null) {
         const modelName = SOURCE_MODEL[d.source_type as ClientOptionSourceType];
         const mid = modelName ? modelIdByName.get(modelName) : undefined;
-        const src = mid ? (records[mid] ?? []).find((x) => x.id === d.source_id) : undefined;
+        const src = mid ? rowById(records[mid], d.source_id) : undefined;
         if (src) {
           lat = asCoord((src.data as Record<string, unknown>).latitude);
           lng = asCoord((src.data as Record<string, unknown>).longitude);

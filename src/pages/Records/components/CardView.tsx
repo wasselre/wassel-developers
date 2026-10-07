@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -32,7 +33,7 @@ function resolveFieldDisplay(
     const raw = record.data[field.name];
     const resolveOne = (id: unknown): string | null => {
       if (typeof id !== 'string' || !id) return null;
-      const linked = linkedRecords.find((r) => r.id === id);
+      const linked = rowById(linkedRecords, id);
       if (!linked) return null;
       const v = resolveLookupDisplayValue(linked, field.lookup_display_field!, { targetModel, allModels, allRecords });
       if (v === null || v === undefined || typeof v === 'object') return null;
@@ -55,7 +56,7 @@ function resolveFieldDisplay(
         : [];
     const labels = ids
       .map((id) => {
-        const r = unitRecords.find((x) => x.id === id);
+        const r = rowById(unitRecords, id);
         const v = r?.data['unit_code'] ?? r?.data['unit_number'];
         return v !== undefined && v !== null && v !== '' ? String(v) : null;
       })
@@ -135,7 +136,7 @@ function displayExpandedField(
     const targetModel = allModels.find((m) => m.id === field.lookup_model_id);
     const resolveOne = (id: unknown): string | null => {
       if (typeof id !== 'string' || !id) return null;
-      const linked = linkedRecords.find((r) => r.id === id);
+      const linked = rowById(linkedRecords, id);
       if (!linked) return null;
       const v = resolveLookupDisplayValue(linked, field.lookup_display_field!, { targetModel, allModels, allRecords });
       if (v === null || v === undefined || typeof v === 'object') return null;

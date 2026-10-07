@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -212,6 +214,7 @@ function ValuesPicker({
     return options.filter((o) => o.label.toLowerCase().includes(q));
   }, [options, query]);
 
+  const resultPage = useCollectionPagination(filtered, JSON.stringify([query, field.id, isAr]), 50);
   const toggle = (v: string) => {
     onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v], mode);
   };
@@ -245,11 +248,12 @@ function ValuesPicker({
           />
         </div>
       )}
+      {filtered.length > 50 && <CollectionPager pagination={resultPage} isAr={isAr} compact />}
       <div className="max-h-56 overflow-y-auto space-y-0.5">
         {filtered.length === 0 && (
           <div className="text-xs text-charcoal/40 py-2 text-center">{t('common.no_results')}</div>
         )}
-        {filtered.map((opt) => {
+        {resultPage.items.map((opt) => {
           const checked = value.includes(opt.value);
           return (
             <label

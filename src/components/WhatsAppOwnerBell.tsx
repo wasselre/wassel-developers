@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -65,6 +67,7 @@ export default function WhatsAppOwnerBell() {
       });
   }, [chats, currentUserId]);
 
+  const resultPage = useCollectionPagination(waiting, JSON.stringify([open, currentUserId, isAr]), 20);
   const clientsById = useMemo(
     () => new Map((clients ?? []).map((c) => [c.id, c])),
     [clients],
@@ -152,13 +155,14 @@ export default function WhatsAppOwnerBell() {
                 </span>
               )}
             </div>
+            {waiting.length > 20 && <div className="p-2"><CollectionPager pagination={resultPage} isAr={isAr} compact /></div>}
             <div className="max-h-[60vh] overflow-y-auto">
               {count === 0 ? (
                 <div className="px-4 py-6 text-sm text-charcoal/50 text-center">
                   {isAr ? 'لا يوجد عملاء بانتظار الرد.' : 'No clients waiting for a reply.'}
                 </div>
               ) : (
-                waiting.map((rec) => {
+                resultPage.items.map((rec) => {
                   const d = chatData(rec);
                   const name = chatDisplayName(d, clientsById, isAr);
                   const preview = d.last_message_preview ?? '';

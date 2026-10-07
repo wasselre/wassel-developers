@@ -1,3 +1,6 @@
+import { boundedSelection } from '@/lib/records/largeCollections';
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { createContext,useContext,useEffect,useMemo,useRef,useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { useNavigate } from 'react-router-dom';
@@ -111,8 +114,14 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     try{const pdf=await buildPhotoReservationPdf(template,previewValues,true);const url=URL.createObjectURL(pdf);const a=document.createElement('a');a.href=url;a.download='alkhoyool-reservation-preview.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){setError(String(e));}finally{setBusy(false);}
   };
   const locked=!!created || !!pendingRequest.current;
-  const filteredClients=clients.filter(c=>Object.values(clientDocumentFields(c)).join(' ').toLowerCase().includes(clientQuery.toLowerCase()));
-  const filteredUnits=units.filter(u=>isOpenForSale(u) && [u.data.unit_number,u.data.unit_code,projectForUnit(u,projects)?.data.project_name].join(' ').toLowerCase().includes(unitQuery.toLowerCase()));
+  const clientSearch = useMemo(() => new Map(clients.map(c => [c.id, Object.values(clientDocumentFields(c)).join(' ').toLowerCase()])), [clients]);
+  const clientMatches = useMemo(() => clients.filter(c => clientSearch.get(c.id)?.includes(clientQuery.trim().toLowerCase())), [clients, clientSearch, clientQuery]);
+  const clientPage = useCollectionPagination(clientMatches, clientQuery, 50);
+  const filteredClients = boundedSelection(clientPage.items, clients, clientId);
+  const unitSearch = useMemo(() => new Map(units.map(u => [u.id, [u.data.unit_number, u.data.unit_code, projectForUnit(u,projects)?.data.project_name].join(' ').toLowerCase()])), [units, projects]);
+  const unitMatches = useMemo(() => units.filter(u => isOpenForSale(u) && unitSearch.get(u.id)?.includes(unitQuery.trim().toLowerCase())), [units, unitSearch, unitQuery]);
+  const unitPage = useCollectionPagination(unitMatches, unitQuery, 50);
+  const filteredUnits = boundedSelection(unitPage.items, units, unitId);
   return <Modal open onClose={()=>{if(!busy)onClose();}} title={t('إنشاء حجز وحدة سكنية','Create unit reservation')} maxWidth="max-w-6xl">
     <div className="reservation-tool" dir={isAr?'rtl':'ltr'}>
       <div className="reservation-tool-fields">
@@ -121,8 +130,8 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
         {!canCreate && <p role="alert">{t('لا تملك صلاحية إنشاء الحجز','You do not have permission to create a reservation.')}</p>}
         <form onSubmit={e=>{e.preventDefault();void create();}}>
           <fieldset disabled={busy||locked||!canCreate}>
-            <label>{t('العميل','Client')}<input type="search" aria-label={t('البحث عن العميل','Search clients')} placeholder={t('الاسم أو رقم الجوال','Name or phone')} value={clientQuery} onChange={e=>setClientQuery(e.target.value)}/><select required value={clientId} onChange={e=>setClientId(e.target.value)}><option value="">{t('اختر العميل','Choose client')}</option>{filteredClients.map(c=><option value={c.id} key={c.id}>{clientDocumentFields(c).client_name} · {clientDocumentFields(c).client_phone}</option>)}</select></label>
-            <label>{t('الوحدة','Unit')}<input type="search" aria-label={t('البحث عن الوحدة','Search units')} placeholder={t('المشروع أو رقم الوحدة','Project or unit number')} value={unitQuery} onChange={e=>setUnitQuery(e.target.value)}/><select required value={unitId} onChange={e=>setUnitId(e.target.value)}><option value="">{t('اختر الوحدة','Choose unit')}</option>{filteredUnits.map(u=><option value={u.id} key={u.id}>{String(projectForUnit(u,projects)?.data.project_name??'')} · {String(u.data.unit_number??u.data.unit_code??u.id)}</option>)}</select></label>
+            <label>{t('العميل','Client')}<input type="search" aria-label={t('البحث عن العميل','Search clients')} placeholder={t('الاسم أو رقم الجوال','Name or phone')} value={clientQuery} onChange={e=>setClientQuery(e.target.value)}/><select required value={clientId} onChange={e=>setClientId(e.target.value)}><option value="">{t('اختر العميل','Choose client')}</option>{filteredClients.map(c=><option value={c.id} key={c.id}>{clientDocumentFields(c).client_name} · {clientDocumentFields(c).client_phone}</option>)}</select>{clientMatches.length > 50 && <CollectionPager pagination={clientPage} isAr={isAr} compact />}</label>
+            <label>{t('الوحدة','Unit')}<input type="search" aria-label={t('البحث عن الوحدة','Search units')} placeholder={t('المشروع أو رقم الوحدة','Project or unit number')} value={unitQuery} onChange={e=>setUnitQuery(e.target.value)}/><select required value={unitId} onChange={e=>setUnitId(e.target.value)}><option value="">{t('اختر الوحدة','Choose unit')}</option>{filteredUnits.map(u=><option value={u.id} key={u.id}>{String(projectForUnit(u,projects)?.data.project_name??'')} · {String(u.data.unit_number??u.data.unit_code??u.id)}</option>)}</select>{unitMatches.length > 50 && <CollectionPager pagination={unitPage} isAr={isAr} compact />}</label>
             <div className="reservation-pair">{input('client_id_number','رقم الهوية','ID number')}{input('client_email','الإيميل','Email')}</div>
             {!clientFields.client_phone && input('client_phone','رقم الجوال','Phone',true)}
             <div className="reservation-pair"><label>{t('تاريخ الحجز','Reservation date')}<input required type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>{t('مدة الحجز (أيام)','Reservation duration (days)')}<input required type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)}/></label></div>

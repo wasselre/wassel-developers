@@ -5,6 +5,10 @@ import { useApplyViewScope } from '@/hooks/usePermission';
 import { resolveLookupLabel } from '@/lib/mirrorResolver';
 import { resolveFieldDisplay, useFieldDisplayVersion } from '@/lib/recordTranslation/resolver';
 import { Search, X, Plus } from 'lucide-react';
+import { rowById } from '@/lib/records/largeCollections';
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
+import { normalizeForSearch } from '@/lib/recordSearch';
 
 interface LookupComboboxProps {
   lookupModelId: string;
@@ -37,7 +41,7 @@ export default function LookupCombobox({
   const { models, records, language, saveRecord } = useAppStore();
   const isAr = language === 'ar';
   // Re-render when async translations arrive (picker labels resolve).
-  useFieldDisplayVersion();
+  const displayVersion = useFieldDisplayVersion();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -110,22 +114,35 @@ export default function LookupCombobox({
   // A selected record renders as selected even when its label is unresolvable —
   // gating the chip on a non-empty label used to hide a real selection behind an
   // empty-looking search box whose dropdown never opened.
-  const singleSelectedRecord = !isMulti ? allLinkedRecords.find((r) => r.id === selectedIds[0]) : undefined;
+  const selectedRecords = useMemo(() => selectedIds.map(id => rowById(allLinkedRecords, id)).filter((r): r is NonNullable<typeof r> => !!r), [selectedIds, allLinkedRecords]);
+  const selectedPage = useCollectionPagination(selectedRecords, `${lookupModelId}:${isAr}`, 20);
+  const singleSelectedRecord = !isMulti ? rowById(allLinkedRecords, selectedIds[0]) : undefined;
 
-  const limit = maxRecords && maxRecords > 0 ? maxRecords : 20;
-  const filteredRecords = useMemo(() => {
-    let base = linkedRecords.filter((r) => !selectedIds.includes(r.id));
-    if (candidatePredicate) base = base.filter(candidatePredicate);
-    if (!query.trim()) return base.slice(0, limit);
-    const q = query.toLowerCase();
-    return base
-      .filter((r) => labelFor(r).toLowerCase().includes(q) || displayFor(r).toLowerCase().includes(q))
-      .slice(0, limit);
-    // displayFor reads the module-level translation cache; the version hook
-    // above re-renders (and thus re-runs this memo's deps change via labelFor
-    // identity) when new translations arrive.
+  const clientSearchSlugs = useMemo(() => linkedModel?.name === 'clients' ? linkedModel.schema.sections.flatMap(s => s.fields).filter(f => f.type === 'phone' || f.type === 'auto_id').map(f => f.name) : [], [linkedModel]);
+  const labels = useMemo(() => new Map<string, string>(), [labelFor, isAr, displayVersion]);
+  const searchTextFor = (rec: { id: string; data: Record<string, unknown> }) => {
+    let text = labels.get(rec.id);
+    if (text === undefined) {
+      const clientFields = linkedModel?.name === 'clients'
+        ? clientSearchSlugs.map(slug => String(rec.data[slug] ?? '')).join(' ')
+        : '';
+      text = normalizeForSearch(`${labelFor(rec)} ${displayFor(rec)} ${clientFields}`);
+      labels.set(rec.id, text);
+    }
+    return text;
+  };
+  const candidates = useMemo(() => {
+    if (!open) return [];
+    const selected = new Set(selectedIds);
+    const q = normalizeForSearch(query.trim());
+    return linkedRecords.filter(r => !selected.has(r.id) && (!candidatePredicate || candidatePredicate(r)) && (!q || searchTextFor(r).includes(q)));
+    // Cached labels invalidate on data, schema, language and translation changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, linkedRecords, selectedIds, limit, labelFor, candidatePredicate]);
+  }, [open, query, linkedRecords, selectedIds, labelFor, candidatePredicate, labels]);
+  const limit = maxRecords && maxRecords > 0 ? Math.min(100, Math.max(1, Math.floor(maxRecords))) : 20;
+  const resultsPage = useCollectionPagination(candidates, JSON.stringify([open, query, lookupModelId, lookupDisplayField, isAr, selectedIds, limit]), limit);
+  // Respect a smaller configured lookup maximum while enforcing a hard DOM bound.
+  const filteredRecords = resultsPage.items;
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -162,14 +179,16 @@ export default function LookupCombobox({
   // value written to the configured display field, then auto-select it.
   const trimmedQuery = query.trim();
   const canCreate =
+    open &&
     !disableCreate &&
     trimmedQuery.length > 0 &&
     !!lookupDisplayField &&
     !displayIsComputed &&
-    !filteredRecords.some(
+    !linkedRecords.some(
       (r) =>
-        labelFor(r).toLowerCase() === trimmedQuery.toLowerCase() ||
-        displayFor(r).toLowerCase() === trimmedQuery.toLowerCase(),
+        (!candidatePredicate || candidatePredicate(r)) &&
+        (labelFor(r).toLowerCase() === trimmedQuery.toLowerCase() ||
+        displayFor(r).toLowerCase() === trimmedQuery.toLowerCase()),
     );
 
   const createAndPick = () => {
@@ -205,14 +224,11 @@ export default function LookupCombobox({
   if (isMulti) {
     // Resolve from the unfiltered list so existing selections survive a
     // view-scope tightening (same rationale as singleSelectedRecord above).
-    const selectedRecords = selectedIds
-      .map((id) => allLinkedRecords.find((r) => r.id === id))
-      .filter((r): r is NonNullable<typeof r> => !!r);
     return (
       <div ref={ref} className="relative">
         {selectedRecords.length > 0 && (
           <div className="flex flex-wrap gap-1 mb-1.5">
-            {selectedRecords.map((rec) => {
+            {selectedPage.items.map((rec) => {
               return (
                 <span
                   key={rec.id}
@@ -227,6 +243,7 @@ export default function LookupCombobox({
             })}
           </div>
         )}
+        {selectedRecords.length > 20 && <CollectionPager pagination={selectedPage} isAr={isAr} compact />}
         <div className="relative">
           <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
           <input
@@ -255,6 +272,7 @@ export default function LookupCombobox({
                 {renderLabel(rec)}
               </button>
             ))}
+            {candidates.length > resultsPage.pageSize && <div className="p-2 border-t border-sand/40"><CollectionPager pagination={resultsPage} isAr={isAr} compact /></div>}
             {canCreate && (
               <button
                 type="button"
@@ -312,6 +330,7 @@ export default function LookupCombobox({
               {renderLabel(rec)}
             </button>
           ))}
+          {candidates.length > resultsPage.pageSize && <div className="p-2 border-t border-sand/40"><CollectionPager pagination={resultsPage} isAr={isAr} compact /></div>}
           {canCreate && (
             <button
               type="button"

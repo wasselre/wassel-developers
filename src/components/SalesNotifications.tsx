@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
@@ -50,7 +51,7 @@ export default function SalesNotifications() {
 
     const clientStage = (id: unknown): string | null => {
       if (typeof id !== 'string' || !clients) return null;
-      const c = clients.find((r) => r.id === id);
+      const c = rowById(clients, id);
       const stage = c?.data?.client_stage;
       return typeof stage === 'string' ? stage : null;
     };

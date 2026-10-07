@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 /**
  * «البوابات» — the Sales Workspace tab for developer / marketer broker portals.
  *
@@ -172,6 +174,12 @@ export default function PortalsSection() {
     .filter((r) => !q || matchesClient(r.client_record_id)),
   [runs, portalFilter, q, matchesClient]);
 
+  const resetKey = JSON.stringify([view, query, portalFilter, statusFilter, showResolved, isAr]);
+  const registrationPage = useCollectionPagination(regRows, resetKey);
+  const failedPage = useCollectionPagination(failedRows, resetKey);
+  const runPage = useCollectionPagination(runRows, resetKey);
+  const livePage = useCollectionPagination(liveRuns, String(isAr));
+
   const failureSummary = useMemo(() => {
     const m = new Map<FailureCategory, number>();
     for (const r of failedRows) {
@@ -299,8 +307,9 @@ export default function PortalsSection() {
           <div className="mb-2 flex items-center gap-2 text-sm font-bold text-copper">
             <Activity size={15} /> {t(`يحدث الآن (${liveRuns.length})`, `Happening now (${liveRuns.length})`)}
           </div>
+          <CollectionPager pagination={livePage} isAr={isAr} />
           <ul className="divide-y divide-sand/40">
-            {liveRuns.map((r) => (
+            {livePage.items.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
                 <div className="min-w-40">{clientCell(r.client_record_id)}</div>
                 <span className="text-charcoal/70">{portalName.get(r.portal_record_id) ?? '—'}</span>
@@ -349,6 +358,7 @@ export default function PortalsSection() {
         )}
       </div>
 
+      <CollectionPager pagination={view === 'clients' ? registrationPage : view === 'failed' ? failedPage : runPage} isAr={isAr} />
       {/* Clients × portals */}
       {view === 'clients' && (
         <div className="card overflow-x-auto">
@@ -369,7 +379,7 @@ export default function PortalsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-sand/40">
-                {regRows.map((r) => regRow(r))}
+                {registrationPage.items.map((r) => regRow(r))}
               </tbody>
             </table>
           )}
@@ -405,7 +415,7 @@ export default function PortalsSection() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sand/40">
-                  {failedRows.map((r) => {
+                  {failedPage.items.map((r) => {
                     const cat = failureCategory(r);
                     const now = r.client_record_id ? regByPair.get(pairKey(r.client_record_id, r.portal_record_id)) : undefined;
                     return (
@@ -463,7 +473,7 @@ export default function PortalsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-sand/40">
-                {runRows.map((r) => (
+                {runPage.items.map((r) => (
                   <tr key={r.id} className="align-top">
                     <Td>{clientCell(r.client_record_id)}</Td>
                     <Td>

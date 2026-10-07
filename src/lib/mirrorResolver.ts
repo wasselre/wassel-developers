@@ -1,3 +1,4 @@
+import { rowById, modelContainingField, fieldByName } from './records/largeCollections.js';
 import type { AppModel, AppRecord, ModelField } from '@/types';
 import { collectViewFields, readExpandedValue, VIRTUAL_FIELD_SEPARATOR } from './sectionMirrorExpand.js';
 
@@ -37,9 +38,7 @@ export function resolveMirror(
     return { ...empty, status: 'sibling_missing' };
   }
 
-  const currentModel = allModels.find((m) =>
-    m.schema.sections.some((s) => s.fields.some((f) => f.id === field.id)),
-  );
+  const currentModel = modelContainingField(allModels, field.id);
   const sibling = currentModel?.schema.sections
     .flatMap((s) => s.fields)
     .find((f) => f.id === field.mirror_via_lookup_field_id);
@@ -53,9 +52,7 @@ export function resolveMirror(
   if (!targetModel) return { ...empty, status: 'target_model_missing' };
 
   const targetField =
-    targetModel.schema.sections
-      .flatMap((s) => s.fields)
-      .find((f) => f.name === field.mirror_target_field_name) ?? null;
+    fieldByName(targetModel, field.mirror_target_field_name) ?? null;
   if (!targetField) return { ...empty, status: 'target_field_missing' };
   if (targetField.type === 'mirror') {
     return { ...empty, status: 'chained_not_allowed', targetField };
@@ -69,7 +66,7 @@ export function resolveMirror(
     if (ids.length === 0) return { ...empty, status: 'sibling_not_selected', targetField };
     const linkedRecords = allRecords[targetModel.id] ?? [];
     // Rollups are STORED on the source record now (DB trigger) — raw read is live.
-    const resolved = ids.map((id) => linkedRecords.find((rec) => rec.id === id) ?? null);
+    const resolved = ids.map((id) => rowById(linkedRecords, id) ?? null);
     // If every referenced record is missing, flag target_record_missing; otherwise return what we have.
     if (resolved.every((r) => !r)) {
       return { ...empty, status: 'target_record_missing', targetField };
@@ -87,7 +84,7 @@ export function resolveMirror(
     return { ...empty, status: 'sibling_not_selected', targetField };
   }
 
-  const rawTarget = allRecords[targetModel.id]?.find((r) => r.id === siblingValue) ?? null;
+  const rawTarget = rowById(allRecords[targetModel.id], siblingValue) ?? null;
   if (!rawTarget) {
     return { ...empty, status: 'target_record_missing', targetField };
   }
@@ -128,9 +125,7 @@ export function resolveMirrorTargetField(
   const targetModel = allModels.find((m) => m.id === sibling.lookup_model_id);
   if (!targetModel) return null;
   return (
-    targetModel.schema.sections
-      .flatMap((s) => s.fields)
-      .find((f) => f.name === field.mirror_target_field_name) ?? null
+    fieldByName(targetModel, field.mirror_target_field_name) ?? null
   );
 }
 
@@ -271,9 +266,7 @@ export function resolveLookupDisplayValue(
       return v;
     }
     // (1) mirror field — single-hop via the sibling lookup.
-    const displayField = targetModel.schema.sections
-      .flatMap((s) => s.fields)
-      .find((f) => f.name === displaySlug);
+    const displayField = fieldByName(targetModel, displaySlug);
     if (displayField?.type === 'mirror') {
       const res = resolveMirror(displayField, targetRecord.data, allRecords, allModels);
       if (res.status !== 'ok') return undefined;
@@ -355,7 +348,7 @@ export function resolveLookupLabel(
     const linkedId = typeof raw === 'string' ? raw : Array.isArray(raw) && typeof raw[0] === 'string' ? raw[0] : null;
     if (!linkedId) continue;
     const linkedModel = allModels.find((m) => m.id === f.lookup_model_id);
-    const linked = (allRecords[f.lookup_model_id] ?? []).find((r) => r.id === linkedId);
+    const linked = rowById(allRecords[f.lookup_model_id], linkedId);
     if (!linkedModel || !linked) continue;
     const hopped = resolveLookupLabel(
       linked,

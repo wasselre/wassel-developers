@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 import { memo } from 'react';
 import { Phone, Copy, StickyNote, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -481,7 +482,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       const displayCtx = { targetModel: linkedModel, allModels: models, allRecords };
 
       const renderOne = (id: string) => {
-        const linkedRecord = linkedRecords.find((r) => r.id === id);
+        const linkedRecord = rowById(linkedRecords, id);
         if (!linkedRecord) {
           return <span key={id} className="text-charcoal/30 italic text-xs">{isAr ? 'سجل محذوف' : 'Deleted record'}</span>;
         }
@@ -509,7 +510,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           <div className="flex flex-wrap gap-1">
             {ids.map((id) => (
               <Badge key={id} label={(() => {
-                const linkedRecord = linkedRecords.find((r) => r.id === id);
+                const linkedRecord = rowById(linkedRecords, id);
                 if (!linkedRecord) return isAr ? 'سجل محذوف' : 'Deleted';
                 const dv = resolveLookupDisplayValue(linkedRecord, displayFieldName, displayCtx);
                 const text = dv !== null && dv !== undefined && typeof dv !== 'object' ? String(dv) : id.slice(0, 8);
@@ -539,7 +540,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       };
       const nameFor = (level: { model_id: string; display_field: string }, id: string): string => {
         const recs = allRecords[level.model_id] ?? [];
-        const rec = recs.find((r) => r.id === id);
+        const rec = rowById(recs, id);
         if (!rec) return isAr ? 'محذوف' : 'Deleted';
         const m = models.find((mm) => mm.id === level.model_id);
         const dv = resolveLookupDisplayValue(rec, level.display_field, { targetModel: m, allModels: models, allRecords });
@@ -583,7 +584,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           : [];
       if (ids.length === 0) return <span className="text-charcoal/20">—</span>;
       const labelFor = (id: string): string => {
-        const r = unitRecords.find((x) => x.id === id);
+        const r = rowById(unitRecords, id);
         if (!r) return isAr ? 'محذوف' : 'Deleted';
         const v = r.data['unit_code'] ?? r.data['unit_number'];
         return v !== undefined && v !== null && v !== '' ? String(v) : id.slice(0, 8);

@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { useMemo, useState } from 'react';
 import { Search, User } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -106,13 +108,14 @@ export default function ClientPicker({ onPick }: { onPick: (client: PickedClient
 
   const [scope, setScope] = useState<string>('all');
   const [query, setQuery] = useState('');
+  const hasQuery = query.trim().length > 0;
 
   // Per-client searchable text, built once per data/scope change (NOT per
   // keystroke — resolving lookups/mirrors is O(linked rows)). Mirrors the
   // RecordListPage search index exactly.
   const searchIndex = useMemo(() => {
     const idx = new Map<string, string>();
-    if (!clientsModel) return idx;
+    if (!clientsModel || !hasQuery) return idx;
     const ctx = { models, records };
     const scopedField =
       scope === 'all' ? null : expandedFields.find((f) => f.id === scope) ?? null;
@@ -123,14 +126,14 @@ export default function ClientPicker({ onPick }: { onPick: (client: PickedClient
       idx.set(rec.id, normalizeForSearch(text));
     }
     return idx;
-  }, [clients, clientsModel, models, records, scope, expandedFields]);
+  }, [clients, clientsModel, models, records, scope, expandedFields, hasQuery]);
 
-  const LIMIT = 30;
-  const { results, total } = useMemo(() => {
+  const matched = useMemo(() => {
     const q = normalizeForSearch(query.trim());
-    const matched = q ? clients.filter((r) => (searchIndex.get(r.id) ?? '').includes(q)) : clients;
-    return { results: matched.slice(0, LIMIT), total: matched.length };
+    return q ? clients.filter((r) => (searchIndex.get(r.id) ?? '').includes(q)) : clients;
   }, [query, clients, searchIndex]);
+  const resultPage = useCollectionPagination(matched, JSON.stringify([query, scope, isAr]), 30);
+  const results = resultPage.items;
 
   const toPicked = (rec: AppRecord): PickedClient => recordToPickedClient(rec, slugs, isAr);
 
@@ -219,13 +222,7 @@ export default function ClientPicker({ onPick }: { onPick: (client: PickedClient
         )}
       </div>
 
-      {total > results.length && (
-        <p className="text-[11px] text-charcoal/40 text-center">
-          {isAr
-            ? `عرض ${results.length} من ${total} — حسّن البحث لتضييق النتائج`
-            : `Showing ${results.length} of ${total} — refine your search to narrow results`}
-        </p>
-      )}
+      {matched.length > 30 && <CollectionPager pagination={resultPage} isAr={isAr} compact />}
     </div>
   );
 }

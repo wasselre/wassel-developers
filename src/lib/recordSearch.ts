@@ -1,3 +1,4 @@
+import { rowById } from './records/largeCollections.js';
 import type { AppModel, AppRecord, ModelField, User } from '@/types';
 import { resolveLookupDisplayValue, resolveMirror } from './mirrorResolver';
 import { collectViewFields, readExpandedValue, type ExpandedField } from './sectionMirrorExpand';
@@ -169,7 +170,7 @@ function collectFieldSearchParts(
       const targets = ctx.records[field.lookup_model_id] ?? [];
       const ids = Array.isArray(v) ? v : [v];
       for (const id of ids) {
-        const target = targets.find((r) => r.id === id);
+        const target = rowById(targets, id);
         if (!target) continue;
         const disp = resolveLookupDisplayValue(target, field.lookup_display_field, {
           targetModel: targetModel ?? undefined,
@@ -206,7 +207,7 @@ function collectFieldSearchParts(
         const lvModel = ctx.models.find((m) => m.id === lv.model_id);
         for (const id of ids) {
           if (typeof id !== 'string') continue;
-          const rec = (ctx.records[lv.model_id] ?? []).find((r) => r.id === id);
+          const rec = rowById(ctx.records[lv.model_id], id);
           if (!rec) continue;
           const dv = resolveLookupDisplayValue(rec, lv.display_field, {
             targetModel: lvModel ?? undefined,
@@ -281,7 +282,7 @@ function collectFieldSearchParts(
       const ids = Array.isArray(v) ? v : [v];
       for (const id of ids) {
         if (typeof id !== 'string') continue;
-        const target = targets.find((r) => r.id === id);
+        const target = rowById(targets, id);
         if (!target) continue;
         const dv = target.data['unit_code'] ?? target.data['unit_number'];
         if (dv !== null && dv !== undefined && dv !== '') out.push(String(dv));

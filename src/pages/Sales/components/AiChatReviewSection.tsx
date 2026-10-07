@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, CheckCircle2, Loader2, Star, X } from 'lucide-react';
@@ -25,6 +27,8 @@ export default function AiChatReviewSection({
   const [open, setOpen] = useState<AiChatReview | null>(null);
   const pending = reviews.filter((r) => r.status === 'pending');
   const done = reviews.filter((r) => r.status === 'done');
+  const pendingPage = useCollectionPagination(pending, String(isAr));
+  const donePage = useCollectionPagination(done, String(isAr));
 
   const nameOf = (r: AiChatReview): string => {
     const c = r.client_id ? clientsById.get(r.client_id) : undefined;
@@ -76,11 +80,12 @@ export default function AiChatReviewSection({
         </p>
       ) : (
         <>
-          {pending.length > 0 && <ul className="space-y-2">{pending.map(row)}</ul>}
+          {pending.length > 0 && <CollectionPager pagination={pendingPage} isAr={isAr} />}
+          {pending.length > 0 && <ul className="space-y-2">{pendingPage.items.map(row)}</ul>}
           {done.length > 0 && (
             <>
               <h3 className="mb-2 mt-6 text-sm font-bold text-charcoal/60">{isAr ? 'تمت مراجعتها' : 'Reviewed'}</h3>
-              <ul className="space-y-2">{done.map(row)}</ul>
+              <CollectionPager pagination={donePage} isAr={isAr} /><ul className="space-y-2">{donePage.items.map(row)}</ul>
             </>
           )}
         </>

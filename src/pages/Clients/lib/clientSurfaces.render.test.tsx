@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { useAppStore } from '@/stores/appStore';
+import { clientPaginationFixture } from '@/dev/clientPaginationFixture';
+import ChatList from '@/pages/Chats/components/ChatList';
+import ClientPicker from '@/pages/Chats/components/ClientPicker';
+import LookupCombobox from '@/pages/Records/components/LookupCombobox';
+import RelatedModelTable from '@/pages/Records/components/RelatedModelTable';
+import FieldValueInput from '@/pages/Workflow/components/FieldValueInput';
+import ScopeConditionEditor from '@/pages/Settings/components/ScopeConditionEditor';
+import AlkhoyoolMyWork from '@/pages/Sales/AlkhoyoolMyWork';
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+// Zustand's SSR snapshot is its initial (empty) store. Feed these SPA pages the
+// current synthetic snapshot while retaining the real store setters/helpers.
+vi.mock('@/stores/appStore', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/stores/appStore')>();
+  const hook = Object.assign((selector?: (state: ReturnType<typeof actual.useAppStore.getState>) => unknown) => {
+    const state = actual.useAppStore.getState();
+    return selector ? selector(state) : state;
+  }, actual.useAppStore);
+  return { ...actual, useAppStore: hook };
+});
+vi.mock('@/lib/recordTranslation/store', () => ({ useRecordTranslationVersion: () => 0, getEntityFieldText: () => null }));
+
+
+vi.mock('@/lib/valueTranslation/runtime', () => ({ useValueTranslationVersion: () => 0, resolveDisplayText: (text: string) => text }));
+
+describe('all client surfaces at import scale', () => {
+  it('resets the render window across search/clear and clamps shrinking collections', () => {
+    const items = Array.from({ length: 11_257 }, (_, i) => i);
+    const pages: number[] = [];
+    function Harness() {
+      const [stage, setStage] = useState(0);
+      const result = useCollectionPagination(stage === 2 ? [11_256] : items, stage === 2 ? 'query' : 'all');
+      pages[stage] = result.page;
+      if (!stage) { result.onPageChange(226); setStage(1); }
+      else if (stage < 3) setStage(stage + 1);
+      return <span>{result.page}</span>;
+    }
+    renderToStaticMarkup(<Harness />);
+    expect(pages).toEqual([1, 226, 1, 1]);
+  });
+  it('retains every multi-selection while mounting only twenty selected chips', () => {
+    const fixture = clientPaginationFixture();
+    const original = useAppStore.getState();
+    try {
+      useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      const clients = fixture.records[fixture.model('clients').id]!;
+      const selected = clients.map(r => r.id);
+      const html = renderToStaticMarkup(<LookupCombobox lookupModelId={fixture.model('clients').id} lookupDisplayField="client_name" value={selected} onChange={() => {}} isMulti />);
+      expect((html.match(/rounded-full text-xs font-bold/g) ?? []).length).toBe(20);
+      expect(html).toContain('Showing 1–20 of 11257');
+      expect(selected).toHaveLength(11_257);
+    } finally { useAppStore.setState(original); }
+  });
+  it('mounts fifty related rows while retaining a full count and all-page sorting', () => {
+    const fixture = clientPaginationFixture();
+    const original = useAppStore.getState();
+    try {
+      useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      const html = renderToStaticMarkup(<MemoryRouter><RelatedModelTable model={fixture.model('clients')} matches={fixture.records[fixture.model('clients').id]!} isAr={false} /></MemoryRouter>);
+      expect((html.match(/<tr(?: |>)/g) ?? []).length).toBe(51); // one header + fifty body rows
+      expect(html).toContain('Showing 1–50 of 11257');
+      expect(html).not.toContain('عميل تجريبي 11257');
+    } finally { useAppStore.setState(original); }
+  });
+  it('workflow and scope lookup values preserve a saved client beyond the first 10000', () => {
+    const fixture = clientPaginationFixture();
+    const original = useAppStore.getState();
+    try {
+      useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      const field = fixture.model('followups').schema.sections.flatMap(s => s.fields).find(f => f.name === 'client_id')!;
+      const selected = fixture.records[fixture.model('clients').id]!.at(-1)!.id;
+      const html = renderToStaticMarkup(<><FieldValueInput field={field} value={selected} onChange={() => {}} /><ScopeConditionEditor model={fixture.model('followups')} conditions={[{ id: 'condition', field: { kind: 'field', field_id: field.id }, operator: 'equals', source: { kind: 'literal', value: selected } }]} onChange={() => {}} /></>);
+      expect(html.split('عميل تجريبي 11257')).toHaveLength(3);
+      expect((html.match(/<option /g) ?? []).length).toBeLessThan(100);
+    } finally { useAppStore.setState(original); }
+  });
+  it('mounts fifty work cards from thousands of due tasks', () => {
+    const fixture = clientPaginationFixture();
+    const original = useAppStore.getState();
+    fixture.records[fixture.model('followups').id] = fixture.records[fixture.model('followups').id]!.map(r => ({ ...r, data: { ...r.data, scheduled_datetime: '2020-01-01T06:00:00Z' } }));
+    try {
+      useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      const html = renderToStaticMarkup(<MemoryRouter><AlkhoyoolMyWork /></MemoryRouter>);
+      expect(html).toContain('Showing 1–50 of 5629');
+      expect((html.match(/<li /g) ?? []).length).toBe(50);
+    } finally { useAppStore.setState(original); }
+  });
+  it('chat list and new-chat client picker mount fifty and thirty rows respectively', () => {
+    const fixture = clientPaginationFixture();
+    const original = useAppStore.getState();
+    fixture.records[fixture.model('chats').id] = fixture.records[fixture.model('clients').id]!.map((c, i) => ({ ...c, id: fixture.id(400000 + i), model_id: fixture.model('chats').id, data: { name: c.data.client_name, phone: c.data.phone_number, client_link: c.id, kind: 'private', status: 'open', last_message_at: '2026-10-07T09:00:00Z' } }));
+    try {
+      useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
+      const chatHtml = renderToStaticMarkup(<MemoryRouter><ChatList selectedRecordId={null} /></MemoryRouter>);
+      expect(chatHtml).toContain('Showing 1–50 of 11257');
+      expect((chatHtml.match(/<h3/g) ?? []).length).toBe(50);
+      const pickerHtml = renderToStaticMarkup(<ClientPicker onPick={() => {}} />);
+      expect(pickerHtml).toContain('Showing 1–30 of 11257');
+      expect((pickerHtml.match(/class="font-semibold text-sm text-charcoal truncate"/g) ?? []).length).toBe(30);
+    } finally { useAppStore.setState(original); }
+  });
+
+});

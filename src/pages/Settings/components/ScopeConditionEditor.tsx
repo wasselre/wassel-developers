@@ -17,7 +17,7 @@
 import { v4 as uuid } from 'uuid';
 import { Plus, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { resolveLookupDisplayValue } from '@/lib/mirrorResolver';
+import LookupCombobox from '@/pages/Records/components/LookupCombobox';
 import type {
   AppModel,
   ModelField,
@@ -325,7 +325,7 @@ interface LiteralValueInputProps {
  * is one of the elements (see scopeFilters.evaluateOperator).
  */
 function LiteralValueInput({ fieldRef, targetField, value, isAr, onChange }: LiteralValueInputProps) {
-  const { records, users, models } = useAppStore();
+  const { users } = useAppStore();
 
   // 1. created_by → user picker (record column holds a user id).
   if (fieldRef.kind === 'created_by') {
@@ -367,42 +367,12 @@ function LiteralValueInput({ fieldRef, targetField, value, isAr, onChange }: Lit
       );
     }
 
-    // 3. lookup → record picker. Native select with the linked records'
-    //    display values; capped to 200 to keep the DOM small. For larger
-    //    target sets, admins should use a more structured rule (role_field).
+    // Search all permitted linked records; the dropdown itself stays bounded.
     case 'lookup': {
-      const linkedModel = targetField.lookup_model_id
-        ? models.find((m) => m.id === targetField.lookup_model_id)
-        : null;
-      const displaySlug = targetField.lookup_display_field ?? null;
-      const linkedRecords = targetField.lookup_model_id
-        ? (records[targetField.lookup_model_id] ?? []).slice(0, 200)
-        : [];
-      const labelFor = (rec: { id: string; data: Record<string, unknown> }) => {
-        const primary = displaySlug
-          ? resolveLookupDisplayValue(rec, displaySlug, { targetModel: linkedModel, allModels: models, allRecords: records })
-          : null;
-        if (typeof primary === 'string' && primary.trim() !== '') return primary;
-        if (typeof primary === 'number' && Number.isFinite(primary)) return String(primary);
-        return rec.id.slice(0, 8);
-      };
-      return (
-        <select
-          className="form-input text-xs py-1 px-2 flex-1"
-          value={typeof value === 'string' ? value : ''}
-          onChange={(e) => onChange(e.target.value)}
-          disabled={!linkedModel}
-        >
-          <option value="">
-            {linkedModel ? (isAr ? '— اختر سجلاً —' : '— select record —') : (isAr ? 'لا يوجد نموذج مرتبط' : 'no linked model')}
-          </option>
-          {linkedRecords.map((r) => (
-            <option key={r.id} value={r.id}>
-              {labelFor(r)}
-            </option>
-          ))}
-        </select>
-      );
+      if (!targetField.lookup_model_id || !targetField.lookup_display_field) return <span>{isAr ? 'لا يوجد نموذج مرتبط' : 'No linked model'}</span>;
+      return <LookupCombobox lookupModelId={targetField.lookup_model_id}
+        lookupDisplayField={targetField.lookup_display_field} disableCreate
+        value={typeof value === 'string' ? value : undefined} onChange={next => onChange(next ?? '')} />;
     }
 
     // 4. assignee → user picker (single-select; multi-assignee uses array-includes).

@@ -1,3 +1,6 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
+import { rowById } from '@/lib/records/largeCollections';
 import { useNavigate } from 'react-router-dom';
 import { Bot, MessageCircle, User, Building2, Clock } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -34,17 +37,18 @@ export default function AgentQuestionsSection({ questions, loading, error, isAr,
   const records = useAppStore((s) => s.records);
   const users = useAppStore((s) => s.users);
   const now = Date.now();
+  const resultPage = useCollectionPagination(questions, JSON.stringify([showRep, isAr]));
 
   const clientsModel = models.find((m) => m.name === 'clients');
   const projectsModel = models.find((m) => m.name === 'all_projects');
   const clientName = (id: string | null): string | null => {
     if (!id || !clientsModel) return null;
-    const v = (records[clientsModel.id] ?? []).find((r) => r.id === id)?.data.client_name;
+    const v = rowById(records[clientsModel.id], id)?.data.client_name;
     return typeof v === 'string' && v.trim() ? v : null;
   };
   const projectName = (id: string | null): string | null => {
     if (!id || !projectsModel) return null;
-    const d = (records[projectsModel.id] ?? []).find((r) => r.id === id)?.data;
+    const d = rowById(records[projectsModel.id], id)?.data;
     const v = d?.project_name ?? d?.name;
     return typeof v === 'string' && v.trim() ? v : null;
   };
@@ -56,6 +60,7 @@ export default function AgentQuestionsSection({ questions, loading, error, isAr,
 
   return (
     <>
+      <CollectionPager pagination={resultPage} isAr={isAr} />
       <p className="mb-4 text-xs text-charcoal/60">
         {isAr
           ? 'أسئلة لم يعرف المساعد جوابها وسألك عنها. اكتب الجواب هنا والمساعد يبلّغه للعميل بأسلوبه، أو أغلق السؤال إذا رددت بنفسك.'
@@ -80,7 +85,7 @@ export default function AgentQuestionsSection({ questions, loading, error, isAr,
         </div>
       ) : (
         <ul className="space-y-3">
-          {questions.map((q) => {
+          {resultPage.items.map((q) => {
             const client = clientName(q.client_id);
             const project = projectName(q.project_id);
             return (

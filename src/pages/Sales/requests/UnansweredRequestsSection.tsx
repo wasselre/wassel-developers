@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 /**
  * «الطلبات غير المجابة» — the Sales Workspace tab for clients we could not match.
  *
@@ -88,6 +90,8 @@ export default function UnansweredRequestsSection() {
 
   const visible = useMemo(() => allRequests.filter((r) =>
     statusFilter === 'all' ? true : statusFilter === 'open' ? isOpenRequest(r) : !isOpenRequest(r)), [allRequests, statusFilter]);
+
+  const resultPage = useCollectionPagination(visible, JSON.stringify([scope, statusFilter, currentUserId, isAr]));
 
   // Search tasks per request (the open one = the next search due).
   const openTaskByRequest = useMemo(() => {
@@ -283,7 +287,8 @@ export default function UnansweredRequestsSection() {
         </div>
       ) : (
         <div className="space-y-2">
-          {visible.map((r) => {
+          <CollectionPager pagination={resultPage} isAr={isAr} />
+          {resultPage.items.map((r) => {
             const d = r.data as Record<string, unknown>;
             const client = clientOf(r, clientsById);
             const cd = (client?.data ?? {}) as Record<string, unknown>;

@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { filterEligibleAssignees } from '@/lib/assigneeEligibility';
-import { resolveLookupDisplayValue } from '@/lib/mirrorResolver';
+import LookupCombobox from '@/pages/Records/components/LookupCombobox';
 import type { ModelField } from '@/types';
 
 interface FieldValueInputProps {
@@ -17,7 +17,7 @@ interface FieldValueInputProps {
  * Falls back to a plain text input for free-text/number fields.
  */
 export default function FieldValueInput({ field, value, onChange, className = '' }: FieldValueInputProps) {
-  const { models, records, users, language } = useAppStore();
+  const { users, language } = useAppStore();
   const isAr = language === 'ar';
 
   const baseClass = `form-input text-sm bg-white ${className}`;
@@ -148,34 +148,10 @@ export default function FieldValueInput({ field, value, onChange, className = ''
           />
         );
       }
-      const linkedModel = models.find((m) => m.id === linkedModelId);
-      const linkedRecords = records[linkedModelId] ?? [];
-      return (
-        <select
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          className={baseClass}
-        >
-          <option value="">— {isAr ? 'اختر سجل' : 'Select record'} —</option>
-          {linkedRecords.map((rec) => {
-            const display = resolveLookupDisplayValue(rec, displayField, {
-              targetModel: linkedModel,
-              allModels: models,
-              allRecords: records,
-            });
-            return (
-              <option key={rec.id} value={rec.id}>
-                {display ? String(display) : rec.id.slice(0, 8)}
-              </option>
-            );
-          })}
-          {linkedRecords.length === 0 && linkedModel && (
-            <option disabled>
-              ({isAr ? `لا توجد سجلات في ${linkedModel.label_ar}` : `No records in ${linkedModel.label_en}`})
-            </option>
-          )}
-        </select>
-      );
+      return <LookupCombobox lookupModelId={linkedModelId} lookupDisplayField={displayField}
+        isMulti={field.is_multi} disableCreate
+        value={field.is_multi ? (Array.isArray(value) ? value as string[] : value ? [String(value)] : []) : typeof value === 'string' ? value : undefined}
+        onChange={next => onChange(next ?? '')} />;
     }
 
     // Checkbox — Yes/No select

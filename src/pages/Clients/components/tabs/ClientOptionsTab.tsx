@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import TrackedInterestList from '@/components/interest/TrackedInterestList';
 import { buildGeoNameMap } from '@/lib/geo/geoNameMap';
@@ -650,6 +652,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   };
 
   // ── Multi-select + bulk actions ──────────────────────────────────────────
+  const resultPage = useCollectionPagination(visible, JSON.stringify([client.id, search, statusFilter, sourceFilter, sortKey, refine, showEliminated, view, isAr]));
   const allVisibleSelected = visible.length > 0 && visible.every((r) => selectedIds.has(r.id));
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -1391,11 +1394,12 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       {/* Map view — status-colored pins; a pin click opens the same option
           card (full actions) in a floating panel over the map. */}
       {view === 'map' && visible.length > 0 && (
-        <ClientOptionsMapView options={visible} isAr={isAr} renderCard={renderOptionCard} areaItems={areaItems} />
+        <ClientOptionsMapView options={resultPage.items} isAr={isAr} renderCard={renderOptionCard} areaItems={areaItems} />
       )}
 
       {/* Option cards (list view) */}
-      {view === 'list' && visible.map((r) => renderOptionCard(r))}
+      <CollectionPager pagination={resultPage} isAr={isAr} />
+      {view === 'list' && resultPage.items.map((r) => renderOptionCard(r))}
 
       {/* Manual add-option picker */}
       {addOpen && <AddOptionModal clientId={client.id} isAr={isAr} onClose={() => setAddOpen(false)} />}

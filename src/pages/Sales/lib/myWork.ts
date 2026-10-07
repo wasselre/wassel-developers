@@ -208,7 +208,7 @@ function str(v: unknown): string | null {
  */
 export function buildFollowupTasks(
   followups: AppRecord[],
-  clientsById: Map<string, AppRecord>,
+  clientsById: ReadonlyMap<string, AppRecord>,
   now: number,
 ): FollowupTask[] {
   const out: FollowupTask[] = [];
@@ -266,7 +266,7 @@ export function buildFollowupTasks(
  */
 export function buildWaitingTasks(
   followups: AppRecord[],
-  clientsById: Map<string, AppRecord>,
+  clientsById: ReadonlyMap<string, AppRecord>,
   now: number,
 ): FollowupTask[] {
   const out: FollowupTask[] = [];

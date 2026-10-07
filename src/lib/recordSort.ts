@@ -1,3 +1,4 @@
+import { rowById } from '@/lib/records/largeCollections';
 // Shared, type-aware record sorting for every table surface (the Records
 // list page, the Units tab, and the read-only Related-Records tables).
 //
@@ -112,7 +113,7 @@ export function buildSortKey(
             const tr = ctx.translate?.(id, displayField, uiLang);
             if (tr) return tr;
           }
-          const rec = linked.find((r) => r.id === id);
+          const rec = rowById(linked, id);
           if (!rec) return '';
           const dv = resolveLookupDisplayValue(rec, displayField, dctx);
           return dv !== null && dv !== undefined && typeof dv !== 'object' ? String(dv) : '';
@@ -139,7 +140,7 @@ export function buildSortKey(
       const ids = Array.isArray(value) ? (value as unknown[]) : [value];
       const labels = ids
         .map((id) => {
-          const rec = units.find((r) => r.id === id);
+          const rec = rowById(units, id);
           const dv = rec?.data['unit_code'] ?? rec?.data['unit_number'];
           return dv !== null && dv !== undefined && typeof dv !== 'object' ? String(dv) : '';
         })

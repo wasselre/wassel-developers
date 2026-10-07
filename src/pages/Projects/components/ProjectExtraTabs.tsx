@@ -1,3 +1,5 @@
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 /**
  * The new project-detail tabs (Phase 3 restructure): Files, Inventory Update,
  * Customer Demand, Website. Kept out of ProjectDetailPage.tsx to keep that file
@@ -189,6 +191,8 @@ export function CustomerDemandTab({ view, isAr }: { view: ProjectView; isAr: boo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientsModel, allModel, models, records, users, isAr, view.id, view.raw, translationVersion]);
 
+  const resultPage = useCollectionPagination(matched, JSON.stringify([view.id, isAr]));
+
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -199,13 +203,14 @@ export function CustomerDemandTab({ view, isAr }: { view: ProjectView; isAr: boo
             : `Active clients whose demand overlaps this project (${matched.length}). Deterministic match from recorded preferences — no AI.`}
         </p>
       </div>
+      <CollectionPager pagination={resultPage} isAr={isAr} />
       {matched.length === 0 ? (
         <div className="card p-8 text-center text-charcoal/45 text-sm">
           {isAr ? 'لا يوجد عملاء نشطون مطابقون حالياً.' : 'No matching active clients right now.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {matched.map((c) => (
+          {resultPage.items.map((c) => (
             <button key={c.id} onClick={() => navigate(`/model/clients/${c.id}`)} className="card p-3 text-start hover:border-copper/30 transition-all">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-bold text-charcoal text-sm truncate">{c.name ?? `#${c.id.slice(0, 8)}`}</div>

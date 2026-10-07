@@ -19,7 +19,6 @@ import {
 import { VideoFieldInput, MultiVideoFieldInput } from './VideoField';
 import AttachmentFieldInput from './AttachmentFieldInput';
 import { filterEligibleAssignees } from '@/lib/assigneeEligibility';
-import { resolveLookupDisplayValue } from '@/lib/mirrorResolver';
 import { collectViewFields, readExpandedValue, type ExpandedField } from '@/lib/sectionMirrorExpand';
 import { canEditRecord, getFieldPermission } from '@/lib/permissions';
 import type { AppModel, AppRecord, AttachmentRef, ModelField, ModelView } from '@/types';
@@ -470,7 +469,7 @@ function InlineInput({
   modelId: string;
   recordId: string;
 }) {
-  const { language, records, users, models } = useAppStore();
+  const { language, users } = useAppStore();
   const isAr = language === 'ar';
 
   const cls = 'form-input text-sm py-1 px-2';
@@ -621,44 +620,15 @@ function InlineInput({
       if (!field.lookup_model_id || !field.lookup_display_field) {
         return <span className="text-charcoal/20">—</span>;
       }
-      if (field.is_multi) {
-        return (
-          <div onClick={(e) => e.stopPropagation()} className="min-w-40">
-            <LookupCombobox
-              lookupModelId={field.lookup_model_id}
-              lookupDisplayField={field.lookup_display_field}
-              isMulti
-              maxRecords={field.lookup_max_records}
-              candidatePredicate={lookupFilterPredicate(field)}
-              createDefaults={lookupFilterDefaults(field)}
-              value={value as string | string[] | undefined}
-              onChange={onChange}
-            />
-          </div>
-        );
-      }
-      // The current value always stays selectable even if it no longer passes
-      // the field's lookup_filter, so opening the cell never silently clears it.
-      const allowed = lookupFilterPredicate(field);
-      const linkedRecords = (records[field.lookup_model_id] ?? []).filter((rec) => !allowed || allowed(rec) || rec.id === value);
-      const targetModel = models.find((m) => m.id === field.lookup_model_id);
       return (
-        <select
-          value={typeof value === 'string' ? value : ''}
-          onChange={(e) => onChange(e.target.value || undefined)}
-          className={cls}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <option value="">—</option>
-          {linkedRecords.map((rec) => {
-            const display = resolveLookupDisplayValue(rec, field.lookup_display_field!, { targetModel, allModels: models, allRecords: records });
-            return (
-              <option key={rec.id} value={rec.id}>
-                {display ? String(display) : rec.id.slice(0, 8)}
-              </option>
-            );
-          })}
-        </select>
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
+          <LookupCombobox
+            lookupModelId={field.lookup_model_id} lookupDisplayField={field.lookup_display_field}
+            isMulti={field.is_multi} maxRecords={field.lookup_max_records}
+            candidatePredicate={lookupFilterPredicate(field)} createDefaults={lookupFilterDefaults(field)}
+            disableCreate={!field.is_multi} value={value as string | string[] | undefined} onChange={onChange}
+          />
+        </div>
       );
     }
 

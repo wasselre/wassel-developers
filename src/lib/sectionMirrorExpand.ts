@@ -1,3 +1,4 @@
+import { rowById } from './records/largeCollections.js';
 import type { AppModel, AppRecord, ModelField, ModelSection } from '@/types';
 
 export const VIRTUAL_FIELD_SEPARATOR = '::';
@@ -111,7 +112,12 @@ export function resolveContainerSource(
  * section_mirror containers themselves filtered out) plus expanded mirrored
  * children as virtual columns.
  */
+const viewFieldCache = new WeakMap<AppModel[], WeakMap<AppModel, ExpandedField[]>>();
 export function collectViewFields(model: AppModel, allModels: AppModel[]): ExpandedField[] {
+  let cache = viewFieldCache.get(allModels);
+  if (!cache) { cache = new WeakMap(); viewFieldCache.set(allModels, cache); }
+  const hit = cache.get(model);
+  if (hit) return hit;
   const all = model.schema.sections.flatMap((s) => s.fields);
   const out: ExpandedField[] = [];
   for (const f of all) {
@@ -124,6 +130,7 @@ export function collectViewFields(model: AppModel, allModels: AppModel[]): Expan
       out.push({ id: f.id, field: f, kind: 'local' });
     }
   }
+  cache.set(model, out);
   return out;
 }
 
@@ -233,7 +240,7 @@ export function resolveSectionMirrorFieldMulti(
   }
 
   const linked = allRecords[sourceModel.id] ?? [];
-  const targets = ids.map((id) => ({ id, targetRecord: linked.find((r) => r.id === id) ?? null }));
+  const targets = ids.map((id) => ({ id, targetRecord: rowById(linked, id) ?? null }));
 
   return {
     status: 'ok',
@@ -287,7 +294,7 @@ export function readExpandedValue(
   const localOverrides = (record.data[container.name] as Record<string, unknown> | undefined) ?? {};
   if (rvf.field.name in localOverrides) return localOverrides[rvf.field.name];
 
-  const rawTarget = allRecords[sibling.lookup_model_id]?.find((r) => r.id === targetId);
+  const rawTarget = rowById(allRecords[sibling.lookup_model_id], targetId);
   if (!rawTarget) return undefined;
   // Project rollups are STORED on the source record now (DB trigger), so a raw
   // read already returns the live value.

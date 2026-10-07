@@ -1,5 +1,9 @@
+import { rowsById } from '@/lib/records/largeCollections';
+import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
+import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
+import CollectionPager from '@/components/ui/CollectionPager';
 import { loadSalesSettings } from '@/lib/alkhoyoolSales/client';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Phone, MessageCircle, CalendarDays, Inbox, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -22,14 +26,14 @@ export default function AlkhoyoolMyWork() {
     const [search, setSearch] = useState('');
     const [hotLeadMinutes, setHotLeadMinutes] = useState(5);
     useEffect(() => { void loadSalesSettings().then(s => setHotLeadMinutes(s.policy.hot_lead_minutes)).catch(() => { }); }, []);
-    const now = Date.now();
+    const now = useClientListClock();
     const rows = (name: string) => { const m = models.find(m => m.name === name); return m ? records[m.id] ?? [] : []; };
     const followups = rows('followups');
-    const clients = new Map(rows('clients').map(r => [r.id, r]));
+    const clients = rowsById(rows('clients'));
     const scope = (list: FollowupTask[]) => team && canOverview ? list : tasksForRep(list, currentUserId);
-    const tasks = scope(buildFollowupTasks(followups, clients, now)).filter(t => !isWaitingForCustomer(t)).sort(byPriority(now));
-    const waiting = scope(buildWaitingTasks(followups, clients, now));
-    const rawTasks = new Map(followups.map(r => [r.id, r]));
+    const tasks = useMemo(() => scope(buildFollowupTasks(followups, clients, now)).filter(t => !isWaitingForCustomer(t)).sort(byPriority(now)), [followups, clients, now, team, canOverview, currentUserId]);
+    const waiting = useMemo(() => scope(buildWaitingTasks(followups, clients, now)), [followups, clients, now, team, canOverview, currentUserId]);
+    const rawTasks = rowsById(followups);
     const buckets: Record<Exclude<Lane, 'appointments'>, FollowupTask[]> = {
         calls: tasks.filter(t => t.channel === 'call'),
         // Replies and due messages keep their priority; waiting messages stay
@@ -49,6 +53,8 @@ export default function AlkhoyoolMyWork() {
         const client = clients.get(idOf(r.data.client_id));
         return matchesSearch(r.data.client_name ?? client?.data.client_name, client?.data.phone_number);
     });
+    const workPage = useCollectionPagination(visible, JSON.stringify([lane, team, search, currentUserId, isAr]));
+    const appointmentPage = useCollectionPagination(visibleAppointments, JSON.stringify([lane, team, search, currentUserId, isAr]));
     if (!initialized)
         return <p role="status">{isAr ? 'جارٍ تحميل العمل…' : 'Loading your work…'}</p>;
     if (!models.some(m => m.name === 'followups'))
@@ -57,8 +63,9 @@ export default function AlkhoyoolMyWork() {
     <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>
     <nav className="alk-work-tabs" aria-label={isAr ? 'أقسام العمل' : 'Work categories'}>{lanes.map(l => <button type="button" key={l.id} aria-current={lane === l.id ? 'page' : undefined} className={lane === l.id ? 'active' : ''} onClick={() => setLane(l.id)}><l.icon size={17}/><span>{isAr ? l.ar : l.en}</span><b>{l.count}</b></button>)}</nav>
     <section aria-label={isAr ? lanes.find(l => l.id === lane)!.ar : lanes.find(l => l.id === lane)!.en}>
-    {lane === 'appointments' ? <div className="alk-record-list">{visibleAppointments.length ? visibleAppointments.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="alk-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>
-            : <ul className="alk-task-list">{visible.length ? visible.map(t => <Fragment key={t.followupId}>
+    <CollectionPager pagination={lane === 'appointments' ? appointmentPage : workPage} isAr={isAr} />
+    {lane === 'appointments' ? <div className="alk-record-list">{visibleAppointments.length ? appointmentPage.items.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="alk-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>
+            : <ul className="alk-task-list">{visible.length ? workPage.items.map(t => <Fragment key={t.followupId}>
       {rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true && <li className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة — سجّل النتيجة، لا يلزم اتصال أول آخر.' : 'Inbound call answered — record its outcome. Another initial call is unnecessary.'}</li>}
       <FollowupTaskCard callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true} hotLeadMinutes={hotLeadMinutes} task={t} tier={priorityTier(t, now)} isAr={isAr} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
     </Fragment>) : <li><Empty isAr={isAr}/></li>}</ul>}

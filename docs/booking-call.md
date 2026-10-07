@@ -13,6 +13,12 @@ form dismisses catalogue overlays while preserving confirmed choices and the
 preference draft. Escape/outside-click close the menu; completed and
 non-editable calls have no shortcut. Booking preferences also hide the profile
 switcher and free-text extraction box without deleting stored profiles.
+The confirmed task project and units prefill appointment booking, including
+choices not yet saved as client options. The summary stays editable if the
+agent wants to change it. With no task project, the existing picker is shown.
+Recording a visit always starts with a blank project and requires an explicit
+choice; it never inherits the task selection. Appointments use the master
+project id and visits retain the existing Our Projects mapping.
 
 The booking page hides the legacy main-project selector, project/unit information
 panel, and call-script button. Geographic preferences offer only North, East,
@@ -119,6 +125,11 @@ Native outreach checks verify the normalized phone link, exactly two outreach
 actions, WhatsApp composer opening, and a 390px layout without page overflow.
 The phone-app handoff has not been exercised on physical iOS/Android devices;
 no live call or message was sent during preview verification.
+Appointment carry-over checks cover no selection (save disabled), unsaved
+confirmed project/unit choices, saved appointment master-project/unit/source
+references, both sample projects and mobile display. A visit still starts blank,
+cannot save until chosen, and stores its independently selected portfolio id.
+Synthetic appointment/visit records are shown in the preview footer for review.
 Mapping tests cover zone
 preservation/clearing, advanced districts, master-project resolution, deduplication
 and permission-scoped result intersections.

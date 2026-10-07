@@ -31,9 +31,11 @@ interface QuickVisitModalProps {
   /** Opened from the Sales Workspace Tools menu, where no client is in context:
    *  show a client search first and require a client before saving. */
   pickClient?: boolean;
+  /** A reported visit must explicitly identify the visited project. */
+  requireProject?: boolean;
 }
 
-export default function QuickVisitModal({ clientId, clientName, phone, salesRep, followupId, onClose, onSaved, pickClient = false }: QuickVisitModalProps) {
+export default function QuickVisitModal({ clientId, clientName, phone, salesRep, followupId, onClose, onSaved, pickClient = false, requireProject = false }: QuickVisitModalProps) {
   const { models, saveRecord, addToast, language, currentUserId } = useAppStore();
   const isAr = language === 'ar';
   const visitsModel = models.find((m) => m.name === 'visits');
@@ -84,6 +86,10 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   const setField = (slug: string, value: unknown) => setData((d) => ({ ...d, [slug]: value }));
 
   const save = async () => {
+    if (requireProject && !data.project_id) {
+      addToast(isAr ? 'اختر المشروع الذي تمت زيارته' : 'Choose the project that was visited', 'error');
+      return;
+    }
     if (pickClient && !picked) {
       addToast(isAr ? 'اختر العميل أولاً' : 'Pick the client first', 'error');
       return;
@@ -153,7 +159,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
           <button
             type="button"
             onClick={() => void save()}
-            disabled={saving}
+            disabled={saving || (requireProject && !data.project_id)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
           >
             {saving ? <Loader2 size={15} className="animate-spin" /> : <MapPin size={15} />}

@@ -30,9 +30,13 @@ interface QuickAppointmentModalProps {
   /** Opened from the Sales Workspace Tools menu, where no client is in context:
    *  show a client search first and require a client before saving. */
   pickClient?: boolean;
+  /** Confirmed task choice; appointments store the master all_projects id. */
+  initialProjectId?: string | null;
+  initialUnitIds?: string[];
+  requireProject?: boolean;
 }
 
-export default function QuickAppointmentModal({ clientId, phone, salesRep, followupId, onClose, onSaved, pickClient = false }: QuickAppointmentModalProps) {
+export default function QuickAppointmentModal({ clientId, phone, salesRep, followupId, onClose, onSaved, pickClient = false, initialProjectId, initialUnitIds = [], requireProject = false }: QuickAppointmentModalProps) {
   const { models, saveRecord, addToast, language } = useAppStore();
   const isAr = language === 'ar';
   const apptModel = models.find((m) => m.name === 'appointments');
@@ -46,6 +50,7 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     if (followupId) p.source_followup_id = followupId;
     if (clientId) p.client_id = clientId;
     if (phone) p.phone_number = phone;
+    if (initialProjectId) { p.project_id = initialProjectId; p.units = [...initialUnitIds]; }
     return p;
   });
   const [saving, setSaving] = useState(false);
@@ -82,6 +87,10 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
   const setField = (slug: string, value: unknown) => setData((d) => ({ ...d, [slug]: value }));
 
   const save = async () => {
+    if (requireProject && !data.project_id) {
+      addToast(isAr ? 'اختر مشروع الموعد' : 'Choose the appointment project', 'error');
+      return;
+    }
     if (pickClient && !picked) {
       addToast(isAr ? 'اختر العميل أولاً' : 'Pick the client first', 'error');
       return;
@@ -153,7 +162,7 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
           <button
             type="button"
             onClick={() => void save()}
-            disabled={saving}
+            disabled={saving || (requireProject && !data.project_id)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
           >
             {saving ? <Loader2 size={15} className="animate-spin" /> : <CalendarPlus size={15} />}

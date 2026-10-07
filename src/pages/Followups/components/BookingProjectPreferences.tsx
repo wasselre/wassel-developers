@@ -21,9 +21,11 @@ import Modal from '@/components/ui/Modal';
 export const BookingFinderContext = createContext(fetchProjectFinder);
 const EMPTY: AppRecord[] = [];
 const link = (value: unknown) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '');
+export interface BookingProjectSelection { projectId: string | null; unitIds: string[] }
 
-export default function BookingProjectPreferences({ client, draft, followupId, readOnly, dismissOverlays = false }: {
+export default function BookingProjectPreferences({ client, draft, followupId, readOnly, dismissOverlays = false, onSelectionChange }: {
   client: AppRecord; draft: Record<string, unknown>; followupId: string; readOnly: boolean; dismissOverlays?: boolean;
+  onSelectionChange?: (selection: BookingProjectSelection) => void;
 }) {
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
@@ -91,6 +93,10 @@ export default function BookingProjectPreferences({ client, draft, followupId, r
   const views = useMemo(() => units.map(unit => resolveUnitView({ models, records }, unit, { isAr })), [units, models, records, isAr]);
   const project = projects.find(p => p.id === projectId);
   const selectedUnits = views.filter(u => unitIds.includes(u.id) && u.projectId === projectId);
+  const selectedUnitIdsKey = JSON.stringify(selectedUnits.map(unit => unit.id));
+  useEffect(() => {
+    onSelectionChange?.({ projectId: project?.id ?? null, unitIds: JSON.parse(selectedUnitIdsKey) as string[] });
+  }, [project?.id, selectedUnitIdsKey, onSelectionChange]);
   const unavailable = selectedUnits.length !== unitIds.length || selectedUnits.some(unit => unit.status?.value !== 'available');
   const openUnit = views.find(unit => unit.id === openUnitId) ?? null;
   const openUnitProject = projects.find(p => p.id === openUnit?.projectId);

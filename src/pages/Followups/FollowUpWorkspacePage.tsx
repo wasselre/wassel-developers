@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { SlidersHorizontal, ArrowLeft, FileText } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -17,7 +17,7 @@ import ScriptModal from './components/ScriptModal';
 import MissionStepper from './components/MissionStepper';
 import { missionStages, type MissionStage } from './lib/missionStages';
 import PreferenceSummary from './components/PreferenceSummary';
-import BookingProjectPreferences from './components/BookingProjectPreferences';
+import BookingProjectPreferences, { type BookingProjectSelection } from './components/BookingProjectPreferences';
 import BookingQuickActions from './components/BookingQuickActions';
 import * as qualificationSession from '@/lib/salesProcess/qualificationSession';
 import ClientContextCard from './components/ClientContextCard';
@@ -66,6 +66,10 @@ export default function FollowUpWorkspacePage() {
   const { draft, patchDraft } = useRecordDraft(record);
   const [saving, setSaving] = useState(false);
   const [showApptModal, setShowApptModal] = useState(false);
+  const [bookingSelection, setBookingSelection] = useState<BookingProjectSelection & { followupId: string | undefined }>({ projectId: null, unitIds: [], followupId: undefined });
+  const onBookingSelectionChange = useCallback((selection: BookingProjectSelection) => {
+    setBookingSelection({ ...selection, followupId: recordId });
+  }, [recordId]);
   const [showChatModal, setShowChatModal] = useState(false);
   const [chatThreadId, setChatThreadId] = useState<string | null>(null);
   const [showClientModal, setShowClientModal] = useState(false);
@@ -336,7 +340,7 @@ export default function FollowUpWorkspacePage() {
           </div>
         ) : null}
 
-        {isBookingCall && clientRec && <BookingProjectPreferences client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit}/>}
+        {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} onSelectionChange={onBookingSelectionChange}/>}
 
         {isBookingCall || stage === 'confirm' ? (
           <OutcomePanel
@@ -417,6 +421,9 @@ export default function FollowUpWorkspacePage() {
 
       {showApptModal && (
         <QuickAppointmentModal
+          requireProject={isBookingCall}
+          initialProjectId={isBookingCall && bookingSelection.followupId === record.id ? bookingSelection.projectId : null}
+          initialUnitIds={isBookingCall && bookingSelection.followupId === record.id ? bookingSelection.unitIds : undefined}
           clientId={ctx.clientId}
           phone={ctx.phones[0] ?? null}
           salesRep={draft.sales_rep}
@@ -454,6 +461,7 @@ export default function FollowUpWorkspacePage() {
 
       {showVisit && (
         <QuickVisitModal
+          requireProject={isBookingCall}
           clientId={ctx.clientId}
           clientName={(ctx.client?.client_name as string | undefined) ?? null}
           phone={ctx.phones[0] ?? null}

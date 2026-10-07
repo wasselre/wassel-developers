@@ -81,7 +81,7 @@ useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', 
     if (opts?.expectedVersion != null && opts.expectedVersion !== fresh?.version) return { status: 'conflict', kind: 'hard_stop', message: 'Synthetic version conflict' };
     const saved = { ...record, version: (fresh?.version ?? 0) + 1 };
     if (record.model_id === model('clients').id) cacheBriefing(saved.updated_at);
-    lastSave = record.model_id === model('clients').id ? 'Preferences saved in memory' : record.model_id === model('client_property_options').id ? 'Property option saved in memory' : `Call result saved in memory: ${String(record.data.call_result)}`;
+    lastSave = record.model_id === model('clients').id ? 'Preferences saved in memory' : record.model_id === model('client_property_options').id ? 'Property option saved in memory' : record.model_id === model('appointments').id ? 'Appointment saved in memory' : record.model_id === model('visits').id ? 'Visit saved in memory' : `Call result saved in memory: ${String(record.data.call_result)}`;
     const list = st.records[record.model_id] ?? [];
     useAppStore.setState({ records: { ...st.records, [record.model_id]: fresh ? list.map(r => r.id === record.id ? saved : r) : [...list, saved] } });
     return { status: 'saved' };
@@ -116,6 +116,8 @@ function Preview() {
   </div><BookingFinderContext.Provider value={previewFinder}><Routes><Route path="/model/followups/:recordId" element={<Workspace/>}/><Route path="*" element={<div className="p-6">{lastSave || 'Choose Booking call above.'}</div>}/></Routes></BookingFinderContext.Provider>
     <p className="p-4 text-xs text-charcoal/60" aria-live="polite">{lastSave} · Client version: {records[model('clients').id]?.[0]?.version}</p>
     <p className="px-4 pb-4 text-xs text-charcoal/60">Saved options: {(records[model('client_property_options').id] ?? []).map(option => `${option.data.source_type}: ${option.data.source_name}`).join(' · ') || 'none'}</p>
+    <p className="px-4 pb-4 text-xs text-charcoal/60">Saved appointments: {(records[model('appointments').id] ?? []).map(appointment => `Project: ${String(appointment.data.project_id ?? 'none')} · Units: ${JSON.stringify(appointment.data.units ?? [])} · Follow-up: ${String(appointment.data.source_followup_id ?? 'none')}`).join(' | ') || 'none'}</p>
+    <p className="px-4 pb-4 text-xs text-charcoal/60">Saved visits: {(records[model('visits').id] ?? []).map(visit => `Project: ${String(visit.data.project_id ?? 'none')} · Units: ${JSON.stringify(visit.data.units ?? [])}`).join(' | ') || 'none'}</p>
   </HashRouter>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

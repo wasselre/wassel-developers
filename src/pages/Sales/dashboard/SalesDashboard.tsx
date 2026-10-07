@@ -13,7 +13,7 @@ import { DAYS, directionLabel, numberText, sentimentLabel, stateLabel, timeText 
 
 const PRESETS: Array<[Preset, string, string]> = [
   ['today','اليوم','Today'],['yesterday','أمس','Yesterday'],['thisWeek','هذا الأسبوع','This week'],['lastWeek','الأسبوع السابق','Previous week'],
-  ['thisMonth','هذا الشهر','This month'],['lastMonth','الشهر السابق','Previous month'],['last30','آخر ٣٠ يومًا','Last 30 days'],['thisYear','هذا العام','This year'],['all','كل السجل','All history'],['custom','نطاق مخصص','Custom range'],
+  ['thisMonth','هذا الشهر','This Month'],['lastMonth','الشهر السابق','Previous month'],['last30','آخر ٣٠ يومًا','Last 30 days'],['thisYear','هذا العام','This year'],['all','كل السجل','All history'],['custom','نطاق مخصص','Custom range'],
 ];
 const PRIMARY: MetricId[] = ['inbound','outbound','uniqueCallers','answeredInbound','unansweredInbound','avgWait','answerRate','outboundRate'];
 const SECONDARY: MetricId[] = ['repeatCallers','p95Wait','outOfHours','callbacks'];
@@ -64,6 +64,7 @@ function CallsSection({calls,loadedAt,isAr,userId,visibleFields}:{calls:Call[];l
   const initial = presetRange('thisMonth', Date.now());
   const [from,setFrom] = useState(initial.from), [to,setTo] = useState(initial.to);
   const [compare,setCompare] = useState(false), [filters,setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [filtersOpen,setFiltersOpen] = useState(false);
   const [selection,setSelection] = useState<Drilldown|null>(null);
   const close = useCallback(() => setSelection(null), []);
   const preferencesKey = `calls-dashboard-chart-v1:${userId}`;
@@ -111,8 +112,13 @@ function CallsSection({calls,loadedAt,isAr,userId,visibleFields}:{calls:Call[];l
   })}</div>;
   const waitRows=current.filter(c=>inbound(c)&&c.wait!==null), incoming=current.filter(inbound), unidentified=incoming.filter(c=>!c.phone), invalid=calls.filter(c=>c.at===null);
   return <>
-    <div className="card p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap gap-3 items-end"><label className="flex flex-col gap-1.5 text-xs text-charcoal/60"><span>{isAr?'الفترة':'Date range'}</span><select aria-label={isAr?'الفترة':'Date range'} value={preset} onChange={e=>{setPreset(e.target.value as Preset);if(range){setFrom(range.from);setTo(range.to);}}} className="bg-white border border-sand/50 rounded-lg px-3 py-2.5 text-sm">{PRESETS.map(([key,ar,en])=><option key={key} value={key}>{isAr?ar:en}</option>)}</select></label><label className="text-xs text-charcoal/60 flex flex-col gap-1.5">{isAr?'من':'From'}<input type="date" aria-label={isAr?'من':'From'} value={preset==='custom'?from:range?.from??''} onChange={e=>{setPreset('custom');setFrom(e.target.value);if(preset!=='custom'&&range)setTo(range.to);}} className="bg-white border border-sand/50 rounded-lg px-3 py-2.5 text-sm"/></label><label className="text-xs text-charcoal/60 flex flex-col gap-1.5">{isAr?'إلى (شامل)':'To (inclusive)'}<input type="date" aria-label={isAr?'إلى (شامل)':'To (inclusive)'} value={preset==='custom'?to:range?.to??''} onChange={e=>{setPreset('custom');setTo(e.target.value);if(preset!=='custom'&&range)setFrom(range.from);}} className="bg-white border border-sand/50 rounded-lg px-3 py-2.5 text-sm"/></label><label className="flex gap-2 items-center text-sm pb-2"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)} className="accent-copper"/>{isAr?'مقارنة بالفترة السابقة':'Compare with previous period'}</label></div>
+    <div className="flex flex-wrap items-center gap-2">
+      <select aria-label={isAr?'الفترة':'Date range'} value={preset} onChange={e=>{const next=e.target.value as Preset;setPreset(next);if(range){setFrom(range.from);setTo(range.to);}if(next==='custom')setFiltersOpen(true);}} className="bg-white border border-sand/50 rounded-xl px-3 py-2 text-sm font-medium text-chocolate">{PRESETS.map(([key,ar,en])=><option key={key} value={key}>{isAr?ar:en}</option>)}</select>
+      <button aria-expanded={filtersOpen} aria-controls="calls-filter-panel" onClick={()=>setFiltersOpen(open=>!open)} className={`inline-flex items-center gap-2 border border-sand/50 rounded-xl px-3 py-2 text-sm font-medium ${filtersOpen?'bg-copper/10 text-copper':'bg-white text-chocolate'}`}><SlidersHorizontal size={15}/>{isAr?'فلترة':'Filter'}</button>
+      {(Object.values(filters).some(Boolean)||compare)&&<span className="text-xs text-copper px-1">{isAr?'فلاتر مفعّلة':'Filters applied'}</span>}
+    </div>
+    {filtersOpen&&<div id="calls-filter-panel" role="region" aria-label={isAr?'فلاتر المكالمات':'Call filters'} className="card p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap gap-3 items-end"><label className="text-xs text-charcoal/60 flex flex-col gap-1.5">{isAr?'من':'From'}<input type="date" aria-label={isAr?'من':'From'} value={preset==='custom'?from:range?.from??''} onChange={e=>{setPreset('custom');setFrom(e.target.value);if(preset!=='custom'&&range)setTo(range.to);}} className="bg-white border border-sand/50 rounded-lg px-3 py-2.5 text-sm"/></label><label className="text-xs text-charcoal/60 flex flex-col gap-1.5">{isAr?'إلى (شامل)':'To (inclusive)'}<input type="date" aria-label={isAr?'إلى (شامل)':'To (inclusive)'} value={preset==='custom'?to:range?.to??''} onChange={e=>{setPreset('custom');setTo(e.target.value);if(preset!=='custom'&&range)setFrom(range.from);}} className="bg-white border border-sand/50 rounded-lg px-3 py-2.5 text-sm"/></label><label className="flex gap-2 items-center text-sm pb-2"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)} className="accent-copper"/>{isAr?'مقارنة بالفترة السابقة':'Compare with previous period'}</label></div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
         {filterSelect('direction','الاتجاه','Direction',[['inbound',directionLabel('inbound',isAr)],['outbound',directionLabel('outbound',isAr)],...(calls.some(c=>c.direction==='campaign')?[['campaign',directionLabel('campaign',isAr)]as[string,string]]:[])])}
         {filterSelect('agent','الموظف','Agent',[...options.agents.map(a=>[a,a]as[string,string]),['__unassigned',isAr?'غير مسند':'Unassigned']])}
@@ -121,7 +127,7 @@ function CallsSection({calls,loadedAt,isAr,userId,visibleFields}:{calls:Call[];l
         {filterSelect('sentiment','الانطباع','Sentiment',[...['positive','neutral','negative','mixed'].map(s=>[s,sentimentLabel(s,isAr)]as[string,string]),['__unknown',isAr?'بلا تحليل':'No result']])}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-charcoal/50"><p>{isAr?'كل التواريخ بتوقيت الرياض. المقارنة بنفس عدد الأيام السابقة.':'All dates use Riyadh time. Comparison covers the same number of preceding days.'}</p><button onClick={()=>setFilters(EMPTY_FILTERS)} className="text-copper font-bold inline-flex gap-1 items-center"><SlidersHorizontal size={13}/>{isAr?'مسح الفلاتر':'Clear filters'}</button></div>
-    </div>
+    </div>}
     {!range?<p role="alert" className="p-5 rounded-xl bg-amber-50 text-amber-800">{isAr?'اختر تاريخ بداية ونهاية صالحين.':'Choose a valid start and end date.'}</p>:<>
       <div className="flex flex-wrap gap-3 justify-between items-center text-sm text-charcoal/55"><p>{isAr?'المكالمات في النطاق المحدد':'Calls in selected range'}: {numericButton('total')} <span className="text-xs ms-3">{context}</span></p><p className="text-xs">{isAr?'السجل المتاح':'Available history'}: <button onClick={()=>rowsDrill(isAr?'سجل المكالمات المتاح':'Available call history',calls,undefined,isAr?'كل السجل المتاح لصلاحياتك':'All history visible under your permissions')} className="text-copper font-bold underline decoration-dotted">{numberText(calls.length,'count',isAr)}</button> · {isAr?'حُدّث':'Loaded'} {timeText(loadedAt,isAr)}</p></div>
       {!current.length&&<p className="bg-white border border-sand/40 rounded-xl p-4 text-sm text-charcoal/55">{isAr?'لا توجد مكالمات لهذه الفترة والفلاتر. يمكنك تغيير الفترة أو مسح الفلاتر.':'No calls match this period and these filters. Change the range or clear filters.'}</p>}

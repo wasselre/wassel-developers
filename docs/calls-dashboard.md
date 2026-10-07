@@ -16,6 +16,8 @@ All calendar dates and chart buckets use **Asia/Riyadh (UTC+3)**. Both dates are
 
 Presets: today, yesterday, this week, previous week, this month, previous month, last 30 days, this year, all available history and custom. Current week/month/year run to the loaded date. Weeks start Sunday. Optional comparison covers the same number of immediately preceding calendar days. Direction, native agent, outcome, tag and sentiment filters apply to both periods.
 
+The Calls section initially shows a compact **This Month** preset control and **Filter** button, with the metric cards visible immediately. Filter expands the date inputs, comparison and call filters; closing it preserves selections and displays a filters-applied cue. Choosing Custom range opens the panel automatically.
+
 ## Metric definitions
 
 | Metric | Definition and supporting records |
@@ -50,4 +52,4 @@ The heatmap groups matching calls by Riyadh weekday/hour. Agent rows use native 
 
 Feature tests cover Riyadh day boundaries, inclusive dates, leap-month and Sunday-week presets, previous periods, rate cohorts, missing/zero timing, P95, phone normalization, callback resolution across ranges, chart gaps/limits, permission projection, independent page/model access, complete pagination and load failures. Browser checks use the existing independent Alkhoyool history. No fixture calls, live migrations or integration activation are required.
 
-This feature is a local implementation until explicitly published/deployed under the shared release process. Existing inherited `unified_records` / `try_jsonb` access warnings are outside this change; the dashboard reads the native unfrozen Calls table path and does not depend on that view.
+Deployment follows the shared release process. Existing inherited `unified_records` / `try_jsonb` access warnings are outside this change; the dashboard reads the native unfrozen Calls table path and does not depend on that view.

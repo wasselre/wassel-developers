@@ -67,6 +67,20 @@ if (mode !== '--verify') {
   console.log(`${mode} passed: 11097 unique links; existing client/contact data and history inventory preserved.`);
 } else {
   await query(checks);
+  await query(`BEGIN; DO $roles$ DECLARE candidate uuid; administrator uuid; visible integer; BEGIN
+    FOR candidate IN SELECT auth_uid FROM public.users WHERE is_active AND auth_uid IS NOT NULL LOOP
+      PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',candidate,'role','authenticated')::text,true);
+      IF alkhoyool_private.is_foundation_administrator() THEN administrator:=candidate; EXIT; END IF;
+    END LOOP;
+    IF administrator IS NULL THEN RAISE EXCEPTION 'No existing foundation administrator'; END IF;
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    SELECT count(*) INTO visible FROM public.alkhoyool_manychat_client_links;
+    IF visible<>11097 THEN RAISE EXCEPTION 'Administrator cannot read complete link set'; END IF;
+    PERFORM set_config('request.jwt.claims',jsonb_build_object('sub','00000000-0000-0000-0000-000000000000','role','authenticated')::text,true);
+    SELECT count(*) INTO visible FROM public.alkhoyool_manychat_client_links;
+    IF visible<>0 THEN RAISE EXCEPTION 'Unapproved identity can read links'; END IF;
+    EXECUTE 'RESET ROLE';
+  END $roles$; ROLLBACK; SELECT 'administrator and unapproved identity reads verified' verification;`);
   const inventory = await query(`SELECT jsonb_build_object(
     'linked_contacts',(SELECT count(*) FROM public.alkhoyool_manychat_client_links),
     'linked_clients',(SELECT count(DISTINCT client_id) FROM public.alkhoyool_manychat_client_links),

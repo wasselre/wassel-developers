@@ -169,7 +169,7 @@ function ConditionRow({ condition, model, fields, roles, isAr, opLabels, onChang
   const needsRhs = condition.operator !== 'is_empty' && condition.operator !== 'is_not_empty';
 
   return (
-    <div className="flex items-center gap-2 p-2 rounded-lg bg-cream/40 border border-sand/30">
+    <div className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-cream/40 border border-sand/30">
       {/* Target field */}
       <select
         className="form-input text-xs py-1 px-2 flex-1 min-w-0"
@@ -250,7 +250,7 @@ function ValueSourceEditor({ source, fieldRef, model, roles, isAr, onChange }: V
   const sourceKind = source.kind;
 
   return (
-    <div className="flex items-center gap-1.5 flex-1">
+    <div className="flex flex-wrap items-center gap-1.5 flex-1">
       <select
         className="form-input text-xs py-1 px-2 w-32"
         value={sourceKind}
@@ -370,9 +370,9 @@ function LiteralValueInput({ fieldRef, targetField, value, isAr, onChange }: Lit
     // Search all permitted linked records; the dropdown itself stays bounded.
     case 'lookup': {
       if (!targetField.lookup_model_id || !targetField.lookup_display_field) return <span>{isAr ? 'لا يوجد نموذج مرتبط' : 'No linked model'}</span>;
-      return <LookupCombobox lookupModelId={targetField.lookup_model_id}
+      return <div className="flex-1 min-w-48"><LookupCombobox lookupModelId={targetField.lookup_model_id}
         lookupDisplayField={targetField.lookup_display_field} disableCreate
-        value={typeof value === 'string' ? value : undefined} onChange={next => onChange(next ?? '')} />;
+        value={typeof value === 'string' ? value : undefined} onChange={next => onChange(next ?? '')} /></div>;
     }
 
     // 4. assignee → user picker (single-select; multi-assignee uses array-includes).

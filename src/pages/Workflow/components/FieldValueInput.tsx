@@ -148,10 +148,10 @@ export default function FieldValueInput({ field, value, onChange, className = ''
           />
         );
       }
-      return <LookupCombobox lookupModelId={linkedModelId} lookupDisplayField={displayField}
+      return <div className={`min-w-48 ${className}`}><LookupCombobox lookupModelId={linkedModelId} lookupDisplayField={displayField}
         isMulti={field.is_multi} disableCreate
         value={field.is_multi ? (Array.isArray(value) ? value as string[] : value ? [String(value)] : []) : typeof value === 'string' ? value : undefined}
-        onChange={next => onChange(next ?? '')} />;
+        onChange={next => onChange(next ?? '')} /></div>;
     }
 
     // Checkbox — Yes/No select

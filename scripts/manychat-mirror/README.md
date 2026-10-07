@@ -96,6 +96,18 @@ all upserts succeed. Do not import historical data through operational
 pane polls the mirror every fifteen seconds but collector/source latency must be
 measured live. Missing old items are not inferred to be deletions.
 
+## Normal text reply investigation
+
+`normal-reply.mjs` validates the native one-contact WhatsApp reply intent and
+provides an **offline-only UI rehearsal**. It has no executable live-send mode.
+The exact native request was observed in a cookie-authenticated Browserbase
+session with outbound traffic blocked. See `docs/manychat-replies.md` for the
+source evidence, automation side effects and required outbox/confirmation design.
+
+```powershell
+node --test scripts/manychat-mirror/normal-reply-checks.mjs
+```
+
 ## Validation
 
 ```powershell

@@ -147,3 +147,8 @@ Useful references: [Browserbase Contexts](https://docs.browserbase.com/platform/
 [session API](https://docs.browserbase.com/reference/api/create-a-session),
 [session metadata](https://docs.browserbase.com/platform/browser/core-features/session-metadata),
 [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security).
+
+Normal one-to-one replies were separately investigated through the native Inbox.
+The blocked-network prototype generated and validated the source reply request;
+it delivered no customer messages. See [reply evidence and implementation plan](manychat-replies.md).
+The read collector and app mirror remain read-only; a live outbox/sender is pending.

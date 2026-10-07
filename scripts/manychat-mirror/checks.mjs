@@ -10,6 +10,7 @@ import { scopedManyChatCookies, parseManyChatCookieExport } from './cookie-scope
 import { readSpec, validatePage, advanceCursor, normalizeEvents } from './transport.mjs';
 import { TransportArchive } from './transport-archive.mjs';
 import { itemRow, targetConfiguration, publishArchive } from './publish.mjs';
+import { originalMedia } from './media-source.mjs';
 
 test('mirror publisher cannot target another project or publish while disabled', () => {
   const binding = { supabaseProjectRef: 'bcarvwvdwybriatohjoz' };
@@ -37,6 +38,20 @@ test('internal Inbox reads reject arbitrary paths, actions, contacts and channel
 const transportEvent = (id, extra = {}) => ({ page_id: ACCOUNT_ID, user_id: '123', message_id: id,
   sort_id: Number(id), timestamp: 1791298800, type: 'msgin_whatsapp', model: { type: 'text', text: 'same', _mid: `wamid.${id}` }, ...extra });
 const transportPage = (messages, limiter = null) => ({ state: true, messages, limiter });
+test('list/template bodies and incoming captions remain readable without dropping rich models', () => {
+  const models = [{ type: 'wa_list_message', content: { body: 'List body' }, sections: [] },
+    { type: 'template', content: { body: 'Template body' }, keyboard: [] }, { type: 'image', caption: 'Caption', url: 'https://example.test/fixture' }];
+  const result = normalizeEvents(models.map((model, i) => transportEvent(String(i + 1), { model })), 'whatsapp');
+  assert.deepEqual(result.messages.map(m => m.text), ['List body', 'Template body', 'Caption']);
+  assert.deepEqual(result.messages.map(m => m.model), models);
+});
+test('media originals use known file fields and hosts, never arbitrary links or thumbnail hosts', () => {
+  assert.equal(originalMedia({ kind: 'image', model: { url: 'https://manybot-files.manychat.io/fixture.jpg', mime_type: 'image/jpeg' } }).mime, 'image/jpeg');
+  assert.ok(originalMedia({ kind: 'template', model: { content: { header: { url: 'https://manybot-files.s3.eu-central-1.amazonaws.com/fixture.pdf' } } } }).url);
+  assert.equal(originalMedia({ kind: 'text', model: { url: 'https://example.test/fixture' } }), null);
+  assert.ok(originalMedia({ kind: 'image', model: { url: 'https://manybot-thumbnails.s3.eu-central-1.amazonaws.com/fixture' } }).failure);
+  assert.ok(originalMedia({ kind: 'image', model: { url: 'https://manybot-files.manychat.io.evil.test/fixture' } }).failure);
+});
 test('structured responses fail closed on account, contact and cursor drift', () => {
   assert.throws(() => validatePage('messages', transportPage([transportEvent('1', { page_id: '999' })]), '123'), /mismatch/);
   assert.throws(() => validatePage('messages', transportPage([transportEvent('1')]), '456'), /mismatch/);

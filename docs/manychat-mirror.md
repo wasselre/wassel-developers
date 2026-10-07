@@ -66,7 +66,9 @@ or a latency guarantee. Periodic broader reconciliation remains necessary. Do no
 replace the existing ManyChat forwarding rules or send messages to create fixtures.
 
 Original downloads omit credentials, reject redirects/unreviewed hosts, cap files
-at 50 MiB and store SHA-256 names. Expired/unavailable objects are recorded. Original
+at 50 MiB and store SHA-256 names. Known attachment, incoming media and template
+header locations on the two observed ManyChat file hosts are included. Expired/
+unavailable objects are recorded. Original
 files remain private locally; no app Storage upload or attachment viewer is active.
 
 ## Prepared application path

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { atomicWrite } from './archive.mjs';
 import { ACCOUNT_ID } from './collector.mjs';
+import { originalMedia } from './media-source.mjs';
 
 const [output] = process.argv.slice(2);
 if (!output) throw new Error('Private ManyChat archive directory required.');
@@ -16,16 +17,11 @@ const index = existsSync(indexPath) ? JSON.parse(readFileSync(indexPath, 'utf8')
 if (index.accountId !== ACCOUNT_ID) { closeSync(lock); unlinkSync(lockPath); throw new Error('Media account mismatch.'); }
 const candidates = new Map();
 for (const row of rows) {
-  const media = row.model?.content?.data;
-  if (row.kind !== 'attachment' || typeof media?.file !== 'string' || !media.file.startsWith('https://')) continue;
-  const url = new URL(media.file);
-  // This original-file host was observed in the validated ManyChat payload.
-  // Do not forward browser authentication or follow arbitrary redirects/URLs.
-  if (url.hostname !== 'manybot-files.manychat.io' || url.port || url.username || url.password) {
-    index.failures[row.key] = 'Unreviewed attachment host'; continue;
-  }
-  const key = createHash('sha256').update(media.file).digest('hex');
-  candidates.set(key, { url: media.file, mime: media.mime });
+  const source = originalMedia(row);
+  if (!source) continue;
+  if (source.failure) { index.failures[row.key] = source.failure; continue; }
+  const key = createHash('sha256').update(source.url).digest('hex');
+  candidates.set(key, source);
   index.references[row.key] = key;
 }
 let downloaded = 0, failures = 0, offset = 0;
@@ -49,7 +45,7 @@ try {
         const bytes = Buffer.concat(chunks);
         if (!bytes.length || (source.mime === 'application/pdf' && bytes.subarray(0, 5).toString() !== '%PDF-')) throw new Error('Attachment content mismatch');
         const hash = createHash('sha256').update(bytes).digest('hex');
-        const extension = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'video/mp4': '.mp4', 'audio/ogg': '.ogg' }[mime || source.mime] || '.bin';
+        const extension = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4', 'audio/ogg': '.ogg', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a' }[mime || source.mime] || '.bin';
         const name = hash + extension;
         if (!existsSync(join(directory, name))) atomicWrite(join(directory, name), bytes);
         index.originals[key] = { status: 'archived', file: name, sha256: hash, bytes: size, mime, archivedAt: new Date().toISOString() };

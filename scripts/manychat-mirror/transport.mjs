@@ -116,7 +116,7 @@ export function normalizeEvents(events, channel) {
       const sourceId = part?._mid || null;
       messages.push({ ...base, direction, sourceId, partIndex: index, identityBasis: sourceId ? 'channel_message_id' : 'source_event_part_index',
         key: JSON.stringify([ACCOUNT_ID, event.user_id, channel, sourceId || `event:${event.message_id}:${index}`]),
-        kind: part?.type || 'unknown', text: part?.text ?? part?.content?.text ?? '',
+        kind: part?.type || 'unknown', text: [part?.text, part?.content?.text, part?.content?.body, part?.caption].find(value => typeof value === 'string' && value.length) || '',
         bot: event.type.startsWith('msgout_lc_') ? false : null, authorLabel: event.model?.sender?.user_name || null, model: part, mediaBytesArchived: false });
     });
   }

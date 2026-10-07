@@ -59,7 +59,9 @@ reached 11,629 unique contacts and a source terminal cursor. Full backfill count
 are in the private receipt, not hardcoded here.
 
 Original file downloads are scoped to the observed `manybot-files.manychat.io`
-host, omit credentials, reject redirects, and cap size at 50 MiB. Raw attachment
+and `manybot-files.s3.eu-central-1.amazonaws.com` hosts, omit credentials, reject
+redirects, and cap size at 50 MiB. Known incoming media URLs and template headers
+are included alongside attachment payloads. Raw attachment
 references remain even if bytes expire or cannot be retrieved. Fourteen original
 URLs from the pilot downloaded successfully; full media coverage is not verified.
 
@@ -100,7 +102,7 @@ npx vitest run src/lib/manychatMirror/client.test.ts
 powershell -NoProfile -File scripts/verify-session.ps1
 ```
 
-Twenty-two collector/archive/publisher checks, six synthetic database checks and four
+Twenty-four collector/archive/publisher checks, six synthetic database checks and four
 UI-data checks cover scope, repeated messages, pagination, crash recovery, restart
 deduplication, foreign-project rejection and read/write permissions. The synthetic
 preview is `/manychat-mirror-preview.html` in the reserved development server,

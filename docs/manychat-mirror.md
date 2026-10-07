@@ -33,12 +33,29 @@ import, ongoing runtime, push or deployment has been performed.
   A separate closed fixture verified team-reply models and sender metadata.
 - All-chats enumeration returned **11,629 unique contacts** and a terminal cursor.
   This matches the previously observed Contacts-page count but has not been
-  reconciled with a fresh authoritative Contacts inventory. Full history backfill
-  is in progress; consult the private receipt for current counts.
+  reconciled with a fresh authoritative Contacts inventory. Full retained-history
+  backfill finished: **198,715 unique messages, 184,419 system events and 11,629
+  full profiles**. Every enabled channel reached its oldest retained cursor.
+- A fresh Browserbase watcher finished with zero pending reconciliations and no
+  new source activity. All baseline message/event identities remained present;
+  both normalized exports have zero duplicate keys. All 9,227 source latest-event
+  IDs are preserved. Five duplicate channel-message events survive in raw pages
+  while the normalized export keeps their stable channel-message identity; 2,402
+  conversations have no latest-event ID. No timestamp or account-scope mismatch
+  was found. This unchanged-source check does not establish new-message latency.
+- The actual full-archive publisher dry run mapped **11,629 contacts and 383,134
+  message/system items** to the three independent mirror tables. No writes ran.
 - The pilot's **29 attachment references** resolved to **14 original-file URLs**,
   all downloaded successfully from the observed `manybot-files.manychat.io` host.
   Two DOM thumbnails were downloaded separately. Neither result proves coverage
   of every image/audio/video/expired attachment in the account.
+- The final media pass covered **41,023 original-file references and 3,005 unique
+  reviewed original-file URLs**, stored as **807 distinct content files**, with
+  zero download failures. **29,698 thumbnail
+  references** resolved to **12 distinct thumbnail URLs**, all saved separately.
+  Duplicate bytes are stored once under their SHA-256 filename. Fifty-seven
+  `wa_unsupported` messages remain preserved as source models; this does not prove
+  universal original-media coverage or recover unavailable source content.
 
 ## Archive and ongoing collector
 
@@ -113,7 +130,13 @@ does not contain the pending mirror migration; recheck under the release lock.
 
 ## Release boundary
 
-Finish the retained-history export, restart/overlap validation and archive receipt.
+Retained-history backfill and fresh-session/identity validation are complete.
+Media downloads and the archive content/hash audit are complete. The Downloads
+ZIP `ManyChat-1569714-history-2026-10-07.zip` is **1,408,924,576 bytes** and contains
+**45,105 entries**. Every ZIP entry passed CRC validation; all **825 recorded
+content hashes** matched. A SHA-256 sidecar accompanies the ZIP. The export
+excludes cookie files, browser state, connection URLs, provider configuration and
+target credentials; its receipt and integrity audit explain coverage.
 Before applying the migration, inspect fresh Alkhoyool migration history and reserve
 the release lock. App publication and continuing activation require the owner's
 explicit release request under `AGENTS.md`. Keep the private source archive out of

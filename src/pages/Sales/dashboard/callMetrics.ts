@@ -151,6 +151,19 @@ export const metricDef = (id: MetricId) => METRICS.find(m => m.id === id)!;
 export type MetricResult = { value: number | null; calls: Call[]; matched?: Call[]; denominator?: Call[]; distinct?: boolean };
 const count = (calls: Call[], distinct = false): MetricResult => ({ value: distinct ? new Set(calls.map(c => c.phone)).size : calls.length, calls, distinct });
 const rate = (calls: Call[], matched: Call[]): MetricResult => ({ value: calls.length ? matched.length / calls.length * 100 : null, calls, matched, denominator: calls });
+/** Answer evidence uses positive handling only; clock groups never use provider labels. */
+export function answeredBreakdown(calls: Call[]) {
+  const rows = calls.filter(c => inbound(c) && answered(c));
+  const periodFor = (c: Call) => c.at === null ? 'unknown' : duringServiceHours(c) ? 'working_hours' : 'outside_hours';
+  const periods = ['working_hours', 'outside_hours', ...(rows.some(c => c.at === null) ? ['unknown'] as const : [])] as const;
+  return {
+    total: count(rows), totalShare: rate(calls, rows),
+    periods: periods.map(period => {
+      const matched = rows.filter(c => periodFor(c) === period);
+      return { period, count: count(matched), share: rate(rows, matched), allShare: rate(calls, matched) };
+    }),
+  };
+}
 /** Actual outside-hours timing takes precedence over stored wait/menu reasons,
  * so every unanswered call appears once. Each share retains its own exact
  * denominator: unanswered inbound or every filtered call, including outbound. */
@@ -159,7 +172,7 @@ export function unansweredBreakdown(calls: Call[]) {
   const reasonFor = (c: Call) => outsideService(c) ? 'out_of_hours' : c.state === 'abandoned' ? 'abandoned' : c.state === 'dropped' ? 'dropped' : 'other';
   const reasons = ['abandoned', 'dropped', 'out_of_hours', ...(rows.some(c => reasonFor(c) === 'other') ? ['other'] as const : [])] as const;
   return {
-    total: count(rows),
+    total: count(rows), totalShare: rate(calls, rows),
     reasons: reasons.map(reason => {
       const matched = rows.filter(c => reasonFor(c) === reason);
       return { reason, count: count(matched), share: rate(rows, matched), allShare: rate(calls, matched) };

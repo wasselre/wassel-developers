@@ -1,6 +1,7 @@
 import { metricDef, unansweredBreakdown, type Call } from './callMetrics';
 import { numberText } from './labels';
 import type { Drilldown } from './CallDrilldown';
+import OutcomeCardHeader from './OutcomeCardHeader';
 
 const LABELS = {
   abandoned: ['متروكة في الانتظار / بعد التوجيه', 'Left waiting / after routing', 'انقطاع المتصل بعد التوجيه أو انتهاء مهلة الرد. المكالمات خارج ساعات العمل تُعد في صف خارج الدوام فقط.', 'Caller hangup after routing or answer timeout. Calls outside working hours appear only in the outside-hours row.'],
@@ -13,17 +14,14 @@ export default function UnansweredCard({ calls, previous, previousContext, conte
   calls: Call[]; previous?: Call[]; previousContext: string; context: string; isAr: boolean;
   available: boolean; detailsAvailable: boolean; onDrill: (selection: Drilldown) => void;
 }) {
-  const { total, reasons } = unansweredBreakdown(calls);
+  const { total, totalShare, reasons } = unansweredBreakdown(calls);
   const title = isAr ? 'غير المجابة' : 'Unanswered';
   const explanation = isAr ? 'الواردة ذات وقت معالجة مسجل يساوي صفرًا أو خالٍ في المصدر، بما فيها خارج الدوام.' : 'Inbound calls with handling time recorded as zero or null in the source, including outside hours.';
   const shareHelp = isAr ? 'النسبة من إجمالي المكالمات الواردة غير المجابة في الفترة والفلاتر المختارة.' : 'Percentage of all unanswered inbound calls in the selected period and filters.';
   const allShareHelp = isAr ? 'النسبة من كل المكالمات الواردة والصادرة في الفترة والفلاتر المختارة.' : 'Percentage of all calls, including inbound and outbound, in the selected period and filters.';
   const totalDrill = (rows: Call[], label: string) => onDrill({ title, context: label, result: unansweredBreakdown(rows).total, explanation });
-  return <article data-testid="unanswered-card" className="card p-5 min-[450px]:col-span-2 space-y-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h3 className="text-sm font-medium text-charcoal/65 mb-3">{title}</h3>{available ? <button data-testid="metric-unansweredInbound" onClick={() => totalDrill(calls, context)} aria-label={`${title}: ${numberText(total.value, 'count', isAr)}`} className="text-3xl sm:text-4xl font-bold text-chocolate hover:text-copper underline decoration-dotted decoration-sand underline-offset-8">{numberText(total.value, 'count', isAr)}</button> : <span className="text-3xl text-charcoal/40">—</span>}</div>
-      <p className="text-xs text-charcoal/50 max-w-60 leading-relaxed">{isAr ? 'مكالمات واردة غير مجابة · كل الأوقات' : 'Unanswered inbound calls · all hours'}</p>
-    </div>
+  return <article data-testid="unanswered-card" className="card p-5 space-y-4 min-w-0">
+    <OutcomeCardHeader title={title} id="unansweredInbound" total={total} totalShare={totalShare} context={context} explanation={explanation} isAr={isAr} available={available} onDrill={onDrill}/>
     {available && detailsAvailable ? <div className="space-y-3">
       <div className="grid grid-cols-[minmax(0,1fr)_2.5rem_4rem_4rem] gap-x-2 text-xs text-charcoal/45"><span>{isAr ? 'سبب عدم الإجابة' : 'Unanswered reason'}</span><span className="text-end">{isAr ? 'المكالمات' : 'Calls'}</span><span className="text-end">{isAr ? '% غير المجابة' : '% unanswered'}</span><span className="text-end">{isAr ? '% كل المكالمات' : '% all calls'}</span></div>
       {reasons.map(({ reason, count, share, allShare }) => {

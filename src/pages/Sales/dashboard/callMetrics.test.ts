@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
+import { answeredBreakdown, duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
 
 let sequence=0;
 const call=(data:Record<string,unknown>={})=>{
@@ -8,6 +8,34 @@ const call=(data:Record<string,unknown>={})=>{
   return readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',maqsam_handling_seconds:connected?90:['ringing','unknown','new_provider_state'].includes(String(state))?undefined:null,maqsam_ringing_seconds:connected||state==='abandoned'?4:0,...data}}as AppRecord);
 };
 describe('Calls dashboard evidence and calculations',()=>{
+  it('groups raw answered evidence by actual clock and keeps both outcome header shares over all calls',()=>{
+    const rows=[
+      call({maqsam_state:'out_of_hours',maqsam_handling_seconds:20,call_time:'2026-10-07T05:00:00Z'}),
+      call({maqsam_state:'abandoned',maqsam_handling_seconds:30,call_time:'2026-10-07T12:59:59Z'}),
+      call({call_time:'2026-10-07T13:00:00Z'}),call({call_time:'invalid'}),
+      call({maqsam_handling_seconds:0}),call({maqsam_handling_seconds:null}),
+      call({direction:'outbound'}),call({maqsam_handling_seconds:undefined}),
+    ];
+    const answered=answeredBreakdown(rows), unanswered=unansweredBreakdown(rows);
+    expect(answered.total).toEqual(evaluate('answeredInbound',rows));
+    expect(answered.periods.map(p=>[p.period,p.count.value])).toEqual([['working_hours',2],['outside_hours',1],['unknown',1]]);
+    expect(answered.periods.flatMap(p=>p.count.calls)).toEqual(rows.slice(0,4));
+    expect(answered.totalShare).toMatchObject({value:50,calls:rows,denominator:rows,matched:rows.slice(0,4)});
+    expect(unanswered.totalShare).toMatchObject({value:25,calls:rows,denominator:rows,matched:rows.slice(4,6)});
+    for(const period of answered.periods) {
+      expect(period.share).toMatchObject({value:period.count.calls.length/4*100,denominator:answered.total.calls,matched:period.count.calls});
+      expect(period.allShare).toMatchObject({value:period.count.calls.length/8*100,denominator:rows,matched:period.count.calls});
+    }
+  });
+  it('leaves outcome header shares unavailable for empty ranges and does not recover hidden raw timing',()=>{
+    for(const outcome of [answeredBreakdown,unansweredBreakdown]) {
+      expect(outcome([]).total.value).toBe(0);
+      expect(outcome([]).totalShare).toMatchObject({value:null,denominator:[],matched:[]});
+    }
+    const hidden=readCall(visibleCallRecord(call().record,new Set(['direction','call_time','maqsam_state'])));
+    expect(answeredBreakdown([hidden]).total.value).toBe(0);
+    expect(unansweredBreakdown([hidden]).total.value).toBe(0);
+  });
   it('partitions unanswered inbound calls once, with actual outside-hours timing first and exact shares',()=>{
     const rows=[call({maqsam_state:'abandoned'}),call({maqsam_state:'abandoned',call_time:'2026-10-07T14:00:00Z'}),call({maqsam_state:'dropped'}),call({maqsam_state:'out_of_hours'}),call({maqsam_state:'failed'}),call(),call({call_time:'2026-10-07T14:00:00Z'}),call({direction:'outbound',maqsam_state:'abandoned'}),call({maqsam_state:'ringing'}),call({maqsam_state:'unknown'})];
     const breakdown=unansweredBreakdown(rows);

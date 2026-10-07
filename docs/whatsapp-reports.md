@@ -2,97 +2,127 @@
 
 Target: Alkhoyool OS only, Supabase `bcarvwvdwybriatohjoz`, Vercel
 `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`, ManyChat account `1569714`.
-Local implementation; no live migration, deployment, source mutation, outbound
-message, provider activation or release lock by this session.
+Local implementation. Both migrations below remain **unapplied**. No live
+schema/data writes, deployment, provider/model activation, messages or release lock.
+
+## Current scope
+
+Calls and WhatsApp are exclusive collapsible sections under Sales Dashboard.
+Panels load on first opening and preserve their filters when collapsed.
+WhatsApp shows only:
+
+1. Clients contacting us: distinct incoming WhatsApp contact IDs during the period,
+   split into first-time and returning contacts.
+2. What clients ask about: topics and project names recognized in incoming text/menu
+   selections, counted as distinct contacts per category.
+3. Average wait after requesting a salesperson: first recognized request per
+   contact in the period to the first identified human reply strictly after it.
+   Answered and unmatched clients appear separately, with request/reply evidence.
+
+There are no message-volume cards/charts, sender leaderboards or quality scores.
+Date presets/custom dates, Riyadh boundaries, previous-period comparison and
+50-client supporting-record pages remain available.
+
+## Definitions and limits
+
+First-time means the earliest incoming message in the imported retained history
+falls in the selected period. Outbound-only, system and non-WhatsApp records do
+not establish arrival. This is an observed WhatsApp contact count; it does not
+prove a newly created CRM client, marketing acquisition, unique person across
+phone numbers, or qualified sales lead. CRM linking is owned by another session.
+
+Classification v1 normalizes Arabic diacritics, tatweel, alif variants and digits.
+Topics cover projects/details, availability, price, finance/instalments, visits,
+maintenance and salesperson contact. A contact can appear in several categories;
+category counts are not additive. Unclassified means the contact has no recognized
+topic or project anywhere in their incoming messages in this period.
+Menu navigation beginning with “العودة”/“عودة” is excluded from topics.
+Topic keywords show subjects mentioned, not a full semantic interpretation or a
+verified statement of purchase intent. Audio/images are not transcribed/analyzed.
+
+Project recognition covers observed “الخيول N” references (including multiple
+explicit numbered references in one message), سكينة, أبتاون لايت, سما الخيول and
+فيلا 9. These are historical source mentions, not verified inventory/project links.
+Unrecognized spelling variants or other projects may be missed.
+
+Sales requests include the audited menu choices “التحدث مع المبيعات” and
+“تحدث مع المبيعات”, plus conservative explicit contact-request patterns in
+Arabic/English. Merely mentioning sales, or declining contact, is excluded.
+The rule list and limitations are visible in the dashboard, and clicked evidence
+shows the matching source text. This is a rule-based lower-coverage cohort, not
+proof every human request was captured. A request in media may be missed.
+
+Repeated requests by the same contact do not inflate the client count or restart
+the timer: the first in-period request is used. A response before that request
+does not qualify. Wait is elapsed calendar time, including off-hours. Observation
+ends at the earliest of inclusive Riyadh period end, now and last successful
+import. A reply after observation end is excluded. Requests that began before
+the selected period are not included. Unmatched requests are excluded from the
+average and shown separately; they are not a live unread backlog.
+
+Replies require a source sender ID and the collector's `bot=false` marker,
+which comes from ManyChat `msgout_lc_whatsapp` live-chat events. This is not
+a native explicit bot flag. All nonempty source error codes are conservatively
+excluded, including code 0. Unknown/bot senders and equal-timestamp messages cannot
+prove a reply. A qualifying recorded reply does not establish delivery/read,
+resolution, helpfulness or that its sender is the currently assigned salesperson.
+The evidence includes the recorded staff label and reply excerpt; simultaneous
+identified replies share the earliest time and are not arbitrarily assigned.
 
 ## Source audit — 7 October 2026
 
-Read-only live queries verified 11,629 contact profiles, 198,715 unique WhatsApp
-messages (52,408 incoming; 146,307 outgoing), and 184,419 separate system events.
-WhatsApp messages span 21 July 2024 to 7 October 2026. All contacts have complete
-retained histories and the inventory-terminal/completeness flags are true. Last
-successful publication: 7 October 2026 15:00:47 UTC. These flags establish the
-imported retained snapshot, not live synchronization or universal source coverage.
-The native/current-number `chat_messages` table contains zero rows.
+Read-only live queries verified 11,629 imported contact profiles, 198,715 unique
+WhatsApp messages (52,408 incoming; 146,307 outgoing) and 184,419 separate system
+events. Source records span 21 July 2024–7 October 2026. Completeness and inventory
+terminal flags are true; last successful import was 7 October 2026 15:00:47 UTC.
+These establish the imported retained snapshot, not continuous live synchronization.
+Native/current-number `chat_messages` contained zero rows.
 
-There are 11,296 outgoing messages with both an explicit `bot=false` value and a
-source `senderSource.user_id`. Another 135,011 outgoing messages have no verified
-human or bot attribution. Do not label that unknown cohort as automation.
-Recorded employee labels can be grouped by source ID, but they do not establish
-current CRM ownership, sales performance, duty rosters, or conversion attribution.
+11,296 outgoing records have identifiable human source senders; 135,011 have
+unverified sender provenance. Do not call that unknown cohort automation.
+Seven staff source IDs span different periods and workloads; volume is not a
+fair performance ranking. There are 4,459 nonempty native source error codes
+(0/1/2), whose delivery semantics are unverified.
 
-There are 4,459 messages with nonempty native `model.error_code` values (codes
-0, 1 and 2); their semantics are not established. They are labeled **source error
-code**, not failed delivery. No universal delivered/read timestamps or receipt
-statuses were found. No delivery/read rate or revenue/conversion metric is exposed.
+Live text audit verified 2,777 “التحدث مع المبيعات” selections and 453
+“تحدث مع المبيعات” selections. Other observed choices include projects, unit
+availability, project details, visits, maintenance and named projects. These
+audits ground the initial rules; dashboard values are calculated per selected
+period and count contacts rather than raw selections.
 
-Content kinds include text, attachments, templates, interactive lists, questions,
-images, files, audio, stickers, videos, locations and unsupported content. System
-events preserve assignment/reassignment, thread open/close, automation, tags,
-custom-field changes and URL clicks; these are excluded from message counts.
-Profiles preserve contact identifiers, tags and custom fields. These could support
-additional event reports later, after definitions and privacy scope are reviewed.
+## Implementation, permissions and checks
 
-## Metrics and evidence
+`20261007161502_alkhoyool_whatsapp_reporting.sql` supplies read-only message
+helpers, legacy activity RPCs and a partial account/time index. Message parts
+share a stable contact/message identity; their text is concatenated in source
+part order for classification. `20261007164428_alkhoyool_whatsapp_client_insights.sql`
+adds the classification/cohort helpers and the two client-insight RPCs used by
+the current UI. Neither migration has been applied by this session; neither
+introduces writable tables, triggers, providers, outboxes, schedules or workers.
 
-Both sections collapse and open on click; only one is open at a time. Panels load
-when first opened and preserve their controls when hidden again.
+All functions use SECURITY INVOKER and empty search paths. Existing mirror RLS
+and the approved foundation-admin check are authoritative. Public/anonymous
+execution is revoked; only authenticated callers receive execution grants.
+The UI also requires administrator and WhatsApp page/model access, and clears
+results when auth identity changes. No privileged browser key is introduced.
+The server computes aggregates; browsers receive small summaries and paged
+evidence. Supporting records use one representative per matching contact.
+Changed evidence totals show a history-changed notice; separate RPC requests
+do not claim a shared database snapshot. No unsupported contact deep-link is used.
 
-The WhatsApp section covers the unified-number imported snapshot only. It has
-Riyadh date presets/custom dates, equal-length preceding-period comparison,
-received/sent cards, daily/hourly activity, message-type and recorded-team-sender
-tables, and 50-row supporting-record pages.
+Feature checks:
+`node scripts/whatsapp-reports/database-checks.mjs` (10 legacy/helper checks) and
+`node scripts/whatsapp-reports/insight-checks.mjs` (12 client-insight checks).
+The latter tests first/new/returning counts, channel/system exclusion, multipart
+deduplication, Arabic normalization, explicit/negative/ambiguous requests, timing,
+multiple project mentions, evidence consistency, paging, observation cutoff,
+empty dates, invalid filters and admin/anonymous/RLS boundaries in disposable
+PGlite. Synthetic tests do not establish live installation or live performance.
 
-SQL aggregates one message per `(contact_id, source_message_id)` within the fixed
-account/channel. Parts sharing a message ID do not inflate totals. Missing IDs
-fall back to their stable source key. System events and other channels are excluded.
-The received and sent source directions define message volume. Unique contacts
-are contact counts, not native CRM client counts. Their evidence pages use one
-representative message per contact and retain the same cohort size.
-
-Reply reporting uses one cohort per contact: its first incoming message **inside
-the selected period**, followed by the first explicitly identified team message
-strictly later and before the inclusive Riyadh period ends. All nonempty source
-error codes are conservatively excluded from reply evidence. Same-timestamp,
-bot and unattributed outgoing messages cannot prove a human reply. Average/median
-wait uses only matched contacts. Waiting means **no recorded qualifying first
-team reply by period end**, not a current unread backlog, first-ever conversation,
-per-message SLA, or proof that nobody replied. These definitions are available in
-metric tooltips and this document; the dashboard keeps title-only numeric rows.
-
-Counts in evidence are checked against the clicked metric. A changed count shows
-a history-changed notice; the two RPCs do not claim one shared snapshot across
-separate requests. Contact links open the existing unified history workspace;
-no unsupported contact-specific route is invented.
-
-## Permissions and performance
-
-Functions use `SECURITY INVOKER`, fixed empty search paths, the approved foundation
-administrator check and existing mirror-table RLS. Public and anonymous execution
-is revoked. The application also requires administrator and WhatsApp page/model
-access, and remounts/clears results when the authenticated identity changes.
-No service key, provider request, business-row write, ownership change, trigger,
-outbox, cron, external worker or integration is introduced.
-
-Summaries are computed on the server. The browser fetches small aggregates and
-50 evidence rows, never all 198,715 message payloads. The partial time index bounds date scans before message aggregation. SQL has no write statements
-inside report functions. Ranges are limited to ten years, evidence offsets are
-bounded and SQL filters are typed JSON comparisons without dynamic SQL.
-
-## Local verification and release
-
-`node scripts/whatsapp-reports/database-checks.mjs` exercises the actual migration
-in disposable PGlite: deduplication, native/system exclusion, Riyadh boundaries,
-sender partitioning, reply timing/error/bot ambiguity, summary/evidence consistency,
-empty dates, invalid input, RLS, anonymous/unapproved denial and write denial.
-This is synthetic verification, not proof of live installation or live performance.
-The synthetic browser preview is `whatsapp-reports-preview.html` on reserved port
-5227; its data never reaches providers or the database.
-
-Migration `20261007161502_alkhoyool_whatsapp_reporting.sql` is **unapplied**. It
-adds read-only reporting functions, a date-range index and narrowly scoped execution grants, referencing
-the already-installed read mirror. Follow AGENTS.md for any explicitly authorized
-release: lock, fresh-main rebase, exact candidate verification, live migration
-history reconciliation, reviewed one-time migration, live admin/denial/count
-checks, performance measurement, push and exact production SHA/alias/UI checks.
-Do not reapply mirror/reply/client-link migrations owned by other sessions.
+The DEV-only preview `whatsapp-reports-preview.html` on reserved port 5227 uses
+synthetic data and no database/provider calls.
+For any later explicitly authorized release, follow AGENTS.md: fresh-main rebase,
+release lock, full verification, live migration-history reconciliation,
+one-time reviewed pending migrations, live authorization/count/performance checks,
+and exact production SHA/deployment/UI checks. Do not reapply mirror/reply/client
+link migrations owned by other sessions.

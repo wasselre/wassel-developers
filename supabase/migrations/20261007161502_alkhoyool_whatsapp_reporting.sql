@@ -12,7 +12,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $function$
     max(CASE WHEN i.direction='out' AND i.payload->>'bot'='false'
       THEN nullif(i.payload->'senderSource'->>'user_id','') END),
     max(nullif(i.payload->>'authorLabel','')), bool_or(i.payload->>'bot'='true'),
-    max(nullif(i.payload->'model'->>'error_code','')), min(i.text_content)
+    max(nullif(i.payload->'model'->>'error_code','')), string_agg(i.text_content,E'\n' ORDER BY i.part_index,i.source_key)
   FROM public.alkhoyool_manychat_items i
   WHERE i.account_id='1569714' AND i.channel='whatsapp' AND i.item_kind='message' AND i.occurred_at >= p_start AND i.occurred_at < p_end
   GROUP BY i.contact_id, coalesce(nullif(i.source_message_id,''),i.source_key)

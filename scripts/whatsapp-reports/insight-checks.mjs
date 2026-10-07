@@ -1,0 +1,72 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  CREATE SCHEMA alkhoyool_private; GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
+  CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('test.admin',true),'')='true' $$;`);
+for(const name of ['20261007145622_alkhoyool_manychat_read_mirror','20261007161502_alkhoyool_whatsapp_reporting','20261007164428_alkhoyool_whatsapp_client_insights'])await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'));
+const contactId=c=>({a:'1',b:'2',c:'3',d:'4',out:'5'}[c]??String(100+Number(c.slice(4))));
+for(const id of ['a','b','c','d','out',...Array.from({length:55},(_,i)=>'page'+i)])await db.query("INSERT INTO alkhoyool_manychat_contacts(account_id,contact_id,display_name,history_complete) VALUES('1569714',$1,$1,true)",[contactId(id)]);
+await db.exec("INSERT INTO alkhoyool_manychat_sync(account_id,state,last_successful_at,source_inventory_terminal,retained_history_complete) VALUES('1569714','ready','2026-10-07T12:00:00Z',true,true)");
+let id=0;
+const item=async(contact,time,direction,text,payload={},message=null,channel='whatsapp',kind='message',part=0)=>{
+  id++;
+  await db.query(`INSERT INTO alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_message_id,source_event_id,sort_id,occurred_at,direction,payload,text_content,part_index)
+    VALUES('1569714',$1,$2,$3,$4,$5,$3,$6,$7,$8,$9,$10,$11)`,[contactId(contact),channel,String(id),kind,message??String(id),id,time,direction,{kind:'text',...payload},text,part]);
+};
+const human={bot:false,senderSource:{user_id:'77'},authorLabel:'Synthetic Agent'};
+await item('a','2026-10-05T10:00:00Z','in','السلام عليكم');
+await item('a','2026-10-06T08:00:00Z','in','كم سعر الخيول ٥٨ والخيول 70؟',{}, 'price'); // recognized projects, Arabic digits
+await item('a','2026-10-06T08:00:00Z','in','كم سعر الخيول ٥٨ والخيول 70؟',{},'price', 'whatsapp','message',1);
+await item('a','2026-10-06T08:05:00Z','out','Hello',human); // cannot start timer before explicit request
+await item('a','2026-10-06T09:00:00Z','in','التحدث مع المبيعات');
+await item('a','2026-10-06T09:01:00Z','out','Unknown sender'); // cannot prove human reply
+await item('a','2026-10-06T09:02:00Z','out','Source code',{...human,model:{error_code:0}});
+await item('a','2026-10-06T09:10:00Z','out','How can I help?',human);
+await item('a','2026-10-06T09:20:00Z','in','تحدث مع المبيعات');
+await item('a','2026-10-06T09:50:00Z','out','Second reply',human); // repeat request doesn't duplicate client
+await item('b','2026-10-05T10:00:00Z','in','SMS',{},null,'sms');
+await item('b','2026-10-06T10:00:00Z','in','سكينة - وحدات سكنية');
+await item('b','2026-10-06T10:01:00Z','in','هل يوجد مبيعات بالاقساط للمقيمين');
+await item('b','2026-10-06T10:02:00Z','in','أرغب بزيارة المشروع ومعرفة الوحدات المتاحة');
+await item('c','2026-10-06T10:00:00Z','in','مرحبا',{},'multipart','whatsapp','message',0);
+await item('c','2026-10-06T10:00:00Z','in','أَرْغَب بالتحدث مع موظف',{},'multipart','whatsapp','message',1);
+await item('c','2026-10-06T10:00:00Z','out','Ambiguous same timestamp',human);
+await item('c','2026-10-06T10:01:00Z','out','Bot',{bot:true});
+await item('c','2026-10-06T21:00:00Z','out','Next Riyadh day',human);
+await item('d','2026-10-06T11:00:00Z','in','لا أريد التحدث مع المبيعات');
+await item('d','2026-10-06T11:01:00Z','in','العودة للتحدث مع المبيعات');
+await item('out','2026-10-05T11:00:00Z','in','Can I speak to a salesperson?');
+await item('out','2026-10-05T11:01:00Z','in','I do not want to speak to a human');
+await item('out','2026-10-06T12:00:00Z','out','Outbound only',human);
+await item('out','2026-10-06T12:00:00Z',null,'System',{},null,'whatsapp','system');
+for(let i=0;i<55;i++)await item('page'+i,'2026-10-06T12:00:00Z','in','مرحبا');
+const report=async(from='2026-10-06',to=from)=>(await db.query('SELECT public.alkhoyool_whatsapp_insights($1,$2) r',[from,to])).rows[0].r;
+const evidence=async(filter,offset=0)=>(await db.query('SELECT public.alkhoyool_whatsapp_insight_evidence($1,$1,$2,$3) r',['2026-10-06',filter,offset])).rows[0].r;
+let checks=0;
+async function test(name,fn){await fn();checks++;console.log('PASS '+name);}
+await db.exec("SET ROLE authenticated; SELECT set_config('test.admin','true',false)");
+const r=await report();
+await test('clients counted once, outbound/system/SMS excluded and history distinguishes new/returning',()=>{assert.deepEqual(r.clients,{total:59,new:58,returning:1});});
+await test('source-menu requests, Arabic/English normalization, multipart text, negatives and sales mentions',async()=>{assert.equal(r.requests.clients,2);assert.equal(r.topics.find(t=>t.topic==='sales').clients,2);assert.equal(r.topics.find(t=>t.topic==='finance').clients,1);const english=(await db.query("SELECT body,sales_request FROM alkhoyool_private.whatsapp_insight_messages('2026-10-05','2026-10-06') WHERE contact_id='5' ORDER BY occurred_at")).rows;assert.deepEqual(english.map(x=>x.sales_request),[true,false]);});
+await test('timer begins at request, first request per client; unknown/bot/source-code/same-time/late replies excluded',()=>{assert.equal(r.requests.answered,1);assert.equal(r.requests.waiting,1);assert.equal(r.requests.average_seconds,600);assert.equal(r.requests.median_seconds,600);});
+await test('multiple project names, Arabic digits and duplicate message parts do not inflate clients',()=>{assert.deepEqual(r.projects,[{project:'الخيول 58',clients:1},{project:'الخيول 70',clients:1},{project:'سكينة',clients:1}]);assert.equal(r.topics.find(t=>t.topic==='price').clients,1);assert.equal(r.topics.find(t=>t.topic==='other').clients,56);});
+await test('all displayed cohorts have matching client evidence and request/reply excerpts',async()=>{
+  for(const [filter,n] of [[{clients:'all'},59],[{clients:'new'},58],[{clients:'returning'},1],[{cohort:'replied'},1],[{cohort:'waiting'},1],...r.topics.map(t=>[{topic:t.topic},t.clients]),...r.projects.map(p=>[{project:p.project},p.clients])])assert.equal((await evidence(filter)).total,n,JSON.stringify(filter));
+  const answered=(await evidence({cohort:'replied'})).rows[0];assert.equal(answered.text,'التحدث مع المبيعات');assert.equal(answered.reply_text,'How can I help?');assert.equal(answered.delay_seconds,600);
+});
+await test('paging is bounded with stable disjoint client pages',async()=>{const first=await evidence({clients:'all'}),next=await evidence({clients:'all'},50);assert.equal(first.rows.length,50);assert.equal(next.rows.length,9);assert.equal(new Set([...first.rows,...next.rows].map(x=>x.contact_id)).size,59);});
+await test('empty period has no fabricated wait or topic success',async()=>{const empty=await report('2020-01-01');assert.deepEqual(empty.clients,{total:0,new:0,returning:0});assert.equal(empty.requests.average_seconds,null);assert.deepEqual(empty.topics,[]);});
+await test('invalid or combined filters, null offset and reversed dates rejected',async()=>{await assert.rejects(evidence({}),/INVALID_FILTER/);await assert.rejects(evidence({clients:'all',topic:'sales'}),/INVALID_FILTER/);await assert.rejects(evidence({clients:'fake'}),/INVALID_FILTER/);await assert.rejects(evidence({clients:'all'},null),/INVALID_RANGE/);await assert.rejects(report('2026-10-07','2026-10-06'),/INVALID_RANGE/);});
+await db.exec('RESET ROLE');
+await db.exec("UPDATE alkhoyool_manychat_sync SET last_successful_at='2026-10-06T09:05:00Z' WHERE account_id='1569714'");
+await db.exec("SET ROLE authenticated; SELECT set_config('test.admin','true',false)");
+await test('wait ends at imported observation cutoff; no future/hypothetical reply included',async()=>{const clipped=await report();assert.equal(clipped.requests.answered,0);assert.equal(clipped.requests.waiting,1);assert.equal(clipped.requests.average_seconds,null);assert.equal(clipped.clients.total,1);assert.equal(clipped.history.cutoff,'2026-10-06T09:05:00+00:00');});
+await db.exec("SELECT set_config('test.admin','false',false)");
+await test('non-admin denied and invoker helpers obey mirror RLS',async()=>{await assert.rejects(report(),/REPORT_FORBIDDEN/);await assert.rejects(evidence({clients:'all'}),/REPORT_FORBIDDEN/);assert.equal((await db.query("select * from alkhoyool_private.whatsapp_insight_messages('2020-01-01',now())")).rows.length,0);});
+await db.exec('RESET ROLE; SET ROLE anon');
+await test('anonymous execution denied',async()=>{await assert.rejects(report(),/permission denied/);await assert.rejects(evidence({clients:'all'}),/permission denied/);});
+await db.exec('RESET ROLE');
+await test('all new functions invoker-only, fixed search paths, no source writes',async()=>{const funcs=(await db.query("select prosecdef,proconfig from pg_proc where proname in ('whatsapp_insight_messages','whatsapp_insight_cohort','alkhoyool_whatsapp_insights','alkhoyool_whatsapp_insight_evidence')")).rows;assert.equal(funcs.length,4);assert.ok(funcs.every(f=>!f.prosecdef&&f.proconfig.includes('search_path=""')));});
+await db.close();console.log(`${checks} WhatsApp client insight checks passed.`);

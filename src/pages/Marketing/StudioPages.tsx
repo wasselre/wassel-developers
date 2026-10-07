@@ -478,13 +478,15 @@ export function CampaignDetail() {
           </div>
           <div className="alk-stack">
             <StudioMetaCampaign campaignId={c.id} />
-            <StudioMetaWorkflow campaignId={c.id} />
             <div className="alk-notice">
               {s.text(
                 "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",
                 "Successful creation does not launch the campaign. Ad activation and spending remain disabled in the app.",
               )}
             </div>
+          </div>
+          <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+            <StudioMetaWorkflow campaignId={c.id} />
           </div>
         </div>
       ) : tab === "content" ? (

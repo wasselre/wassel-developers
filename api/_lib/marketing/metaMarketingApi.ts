@@ -3,7 +3,8 @@
 // ----------------------------------------------------------------------------
 // This is NOT the Meta Ad Library scraper (that's competitor intelligence, via
 // Apify, in worker/src/marketing/metaAdsLifecycle.ts). This client authenticates
-// with a System User token and reads/writes the Wassel ad account:
+// with a System User token bound to the independent Alkhoyool ad account.
+// Credentials permit connection checks; campaign writes remain disabled.
 //
 //   Campaign  → GET/POST /act_<id>/campaigns
 //   Ad Set    → GET/POST /act_<id>/adsets
@@ -13,17 +14,25 @@
 //
 // Field reference: docs/reference/ad-platforms/meta.md (ODAX era, v25–v26).
 //
-// Convention (mirrors worker/src/env.ts optional secrets): loadMetaConfig()
-// returns null when the token or ad-account id is absent, so every caller
-// self-disables cleanly until the credentials exist — deploying this code is a
-// no-op for the account until META_SYSTEM_USER_TOKEN is set.
+// loadMetaConfig() returns null when required credentials are absent and
+// rejects mismatched asset bindings. Credentials enable read-only checks;
+// execution requires a separate reviewed capability change.
 //
 // This module is the CANONICAL copy. The worker is a standalone package and
 // cannot import from api/_lib; when the read-sync lane moves into the worker it
-// gets a verbatim copy (same posture as worker/src/imageGen.ts). Change both.
+// needs its own reviewed binding before activation. Workers remain disabled.
 // ============================================================================
 
-const DEFAULT_GRAPH_VERSION = 'v21.0';
+import { metaAds } from '../../../config/runtimeBindings.js';
+
+const DEFAULT_GRAPH_VERSION = metaAds.graphVersion;
+
+export function assertMetaBinding(cfg: MetaConfig): void {
+  if (cfg.appId !== metaAds.appId || cfg.adAccountId !== metaAds.adAccountId || cfg.pageId !== metaAds.pageId
+    || cfg.instagramId !== metaAds.instagramId || cfg.graphVersion !== metaAds.graphVersion) {
+    throw new Error('Meta settings do not match the approved Alkhoyool assets.');
+  }
+}
 
 export interface MetaConfig {
   appId: string;
@@ -40,15 +49,15 @@ export interface MetaConfig {
 }
 
 /**
- * Build the config from env. Returns null when the token or ad-account id is
- * missing, so callers can self-disable (feature is inert until credentials
- * exist). App id/secret are only needed for appsecret_proof + token debug.
+ * Build the approved independent config. Missing credentials self-disable;
+ * token verification requires the app secret. Credential presence never
+ * activates advertising writes.
  */
 export function loadMetaConfig(env: NodeJS.ProcessEnv = process.env): MetaConfig | null {
   const token = env.META_SYSTEM_USER_TOKEN?.trim();
   const adAccountId = env.META_AD_ACCOUNT_ID?.trim();
-  if (!token || !adAccountId) return null;
-  return {
+  if (!token || !adAccountId || !env.META_APP_SECRET?.trim()) return null;
+  const cfg: MetaConfig = {
     appId: env.META_APP_ID?.trim() ?? '',
     appSecret: env.META_APP_SECRET?.trim() ?? '',
     token,
@@ -57,6 +66,8 @@ export function loadMetaConfig(env: NodeJS.ProcessEnv = process.env): MetaConfig
     instagramId: env.META_INSTAGRAM_ID?.trim() || null,
     graphVersion: env.META_GRAPH_VERSION?.trim() || DEFAULT_GRAPH_VERSION,
   };
+  assertMetaBinding(cfg);
+  return cfg;
 }
 
 /** A Graph API error, carrying Meta's structured error payload for logging. */
@@ -83,6 +94,7 @@ export class MetaApiError extends Error {
 export class MetaMarketingClient {
   private readonly base: string;
   constructor(private readonly cfg: MetaConfig) {
+    assertMetaBinding(cfg);
     this.base = `https://graph.facebook.com/${cfg.graphVersion}`;
   }
 
@@ -103,7 +115,7 @@ export class MetaMarketingClient {
   }
 
   private async authParams(): Promise<Record<string, string>> {
-    const p: Record<string, string> = { access_token: this.cfg.token };
+    const p: Record<string, string> = {};
     const proof = await this.proof();
     if (proof) p.appsecret_proof = proof;
     return p;
@@ -113,7 +125,10 @@ export class MetaMarketingClient {
     method: 'GET' | 'POST',
     path: string,
     params: Record<string, unknown>,
+    authorization = this.cfg.token,
   ): Promise<T> {
+    // This cannot be activated by supplying credentials or a runtime env flag.
+    if (method === 'POST' && !metaAds.writesEnabled) throw new Error('Meta advertising changes are not activated.');
     const url = `${this.base}/${path.replace(/^\//, '')}`;
     const auth = await this.authParams();
     let res: Response;
@@ -123,7 +138,7 @@ export class MetaMarketingClient {
         if (v === undefined || v === null) continue;
         qs.set(k, typeof v === 'string' ? v : JSON.stringify(v));
       }
-      res = await fetch(`${url}?${qs.toString()}`, { method: 'GET' });
+      res = await fetch(`${url}?${qs.toString()}`, { method: 'GET', headers: { Authorization: `Bearer ${authorization}` }, signal: AbortSignal.timeout(15000), redirect: 'manual' });
     } else {
       const body = new URLSearchParams(auth);
       for (const [k, v] of Object.entries(params)) {
@@ -132,10 +147,13 @@ export class MetaMarketingClient {
       }
       res = await fetch(url, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${this.cfg.token}` },
         body,
+        signal: AbortSignal.timeout(15000),
+        redirect: 'manual',
       });
     }
+    if (res.status >= 300 && res.status < 400) throw new Error('Meta redirects are not permitted.');
     const text = await res.text();
     let json: unknown;
     try {
@@ -191,6 +209,22 @@ export class MetaMarketingClient {
     return this.request<MetaAdAccount>('GET', this.act, {
       fields: 'id,name,currency,account_status,timezone_name,amount_spent,business_name',
     });
+  }
+
+  async verifySystemUserToken(): Promise<boolean> {
+    const { data } = await this.request<{ data: { app_id: string; type: string; is_valid: boolean; scopes?: string[]; expires_at?: number; data_access_expires_at?: number } }>(
+      'GET', 'debug_token', { input_token: this.cfg.token }, `${this.cfg.appId}|${this.cfg.appSecret}`,
+    );
+    const now = Math.floor(Date.now() / 1000);
+    return data.app_id === this.cfg.appId && data.type === 'SYSTEM_USER' && data.is_valid === true
+      && ['ads_read', 'ads_management'].every(scope => data.scopes?.includes(scope))
+      && (data.expires_at === 0 || (data.expires_at ?? 0) > now)
+      && (data.data_access_expires_at === 0 || (data.data_access_expires_at ?? 0) > now);
+  }
+
+  async getInstagramIdentities(edge: 'instagram_accounts' | 'connected_instagram_accounts'): Promise<{ id: string; username: string }[]> {
+    const result = await this.request<{ data: { id: string; username: string }[] }>('GET', `${this.act}/${edge}`, { fields: 'id,username', limit: 200 });
+    return result.data ?? [];
   }
 
   // ----- READ: campaign tree ------------------------------------------------

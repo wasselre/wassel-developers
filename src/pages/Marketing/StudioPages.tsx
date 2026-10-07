@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { InstagramConnection } from './InstagramConnection';
+import { StudioMetaConnection } from './StudioMetaConnection';
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -959,18 +960,12 @@ export function MarketingStudioSettings() {
         </div>
         <aside className="alk-stack">
           <InstagramConnection />
+          <StudioMetaConnection />
           <section className="alk-card">
             <h3 className="alk-panel-title">
               {s.text("حالة الربط", "Connections")}
             </h3>
             {[
-              [
-                "Meta Ads",
-                s.text(
-                  "إنشاء الحملات والإعلانات، التشغيل والنتائج",
-                  "Campaign and ad creation, activation and results",
-                ),
-              ],
               [
                 s.text("مساعد الكتابة", "Writing assistant"),
                 s.text(

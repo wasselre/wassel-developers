@@ -1,0 +1,13 @@
+# Alkhoyool Meta connection
+
+Marketing → Settings checks the approved Meta system-user token, ad account and both Instagram identity edges through authenticated `GET /api/meta`. The existing `alkhoyool_instagram_authorize` RPC restricts checks to approved marketing administrators; no service-role client or new migration is needed.
+
+The manifest `config/meta-ads.json` binds app 1128382246299747, account 1516717759052853, Page 251416288052862, Instagram 17841404329715151 / @alkhoyool_ar and Graph v26.0. Runtime configuration is generated with `node scripts/generate-runtime-bindings.mjs` and audited for exact parity. Server network isolation permits only GET token verification and the bound account/Instagram edges. Redirects, foreign accounts, campaign-tree reads and advertising writes stay blocked.
+
+Server-only environment: `META_APP_ID`, `META_APP_SECRET`, `META_SYSTEM_USER_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID`, `META_INSTAGRAM_ID`, `META_GRAPH_VERSION=v26.0`. The independently issued credentials are held at `C:/Users/rayan/.codex/private/alkhoyool-meta.local.env`. Never place secrets in VITE variables, tracked files, browser storage or API responses. Supabase URL/anon key must match bcarvwvdwybriatohjoz. Local verification opts into `WASSEL_DEV_LOCAL_API=meta` and `APP_URL=http://localhost:5200` in ignored `.env.local`.
+
+Credential presence does not activate execution. `writesEnabled`, global `externalActionsEnabled`, workers and cron remain off. The API refuses non-GET methods; the canonical client separately refuses campaign/ad/creative writes, including legacy callers. Connection success confirms token/asset access, not approval to spend or successful campaign creation. Meta's account-verification request may still require owner completion before advertising is activated. Page metadata reads are deliberately omitted because the token has ads_read/ads_management rather than pages_read_engagement.
+
+This feature is locally prepared. Adding the server environment and shipping to the bound Alkhoyool Vercel project requires an explicit deployment request and the release lock; do not change Wassel or activate ads. Future AI/content branch integration must retain its salesAiPathEnabled/permitsSalesAi predicates and content-task changes alongside this Meta addition; those local handoffs are not included here.
+
+Verification: focused tests cover token/asset mismatches, administrator denial, write blocking, read-only network scope, sanitization, inactive capabilities and credential-free output; full session verification covers build, isolation, service clients, database fixtures, workers and dependency audits.

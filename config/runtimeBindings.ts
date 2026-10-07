@@ -42,3 +42,21 @@ export const whatsapp = {
   "portalRelayEnabled": false,
   "mediaWorkerEnabled": false
 };
+
+export const metaAds = {
+  "application": "alkhoyool-os",
+  "appId": "1128382246299747",
+  "adAccountId": "1516717759052853",
+  "pageId": "251416288052862",
+  "instagramId": "17841404329715151",
+  "instagramHandle": "alkhoyool_ar",
+  "graphVersion": "v26.0",
+  "connectionChecksEnabled": true,
+  "writesEnabled": false,
+  "apiPaths": [
+    "/api/meta"
+  ],
+  "wrappedEntryPoints": [
+    "api/meta.ts"
+  ]
+};

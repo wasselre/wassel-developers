@@ -1,6 +1,7 @@
 import { isolation, maqsam } from '../../../config/runtimeBindings.js';
 import { instagramPathEnabled } from './instagram.js';
 import { whatsappPathEnabled } from './whatsapp.js';
+import { metaPathEnabled } from '../metaConnection/policy.js';
 
 export const PROJECT_REF = isolation.supabaseProjectRef as string | null;
 export const CACHE_NAMESPACE = `alkhoyool-os:${PROJECT_REF ?? 'unconfigured'}:`;
@@ -17,7 +18,7 @@ export function assertProjectUrl(value: string): string {
 // Reviewed routes authenticate callers and enforce their own runtime activation.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || metaPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

@@ -10,7 +10,7 @@ The photographed form is also available as a starter in Document Templates (`alk
 
 ## Verification and release
 
-- `node scripts/reservation-qa/test-database.mjs`: 17 synthetic embedded Postgres checks covering stages, available/reserved behavior, snapshots, request reuse, permissions and immutability.
+- `node scripts/reservation-qa/test-database.mjs`: 20 synthetic embedded Postgres checks covering stages, available/reserved behavior, snapshots, request reuse, permissions and immutability.
 - `npm test -- --maxWorkers=2 src/lib/reservations/form.test.ts`: source field resolution, parcel ambiguity, leading zeros, Riyadh expiry and text substitution.
 - The original inventory database suite and full `scripts/verify-session.ps1` remain required.
 - Disposable UI fixture: `reservation-tool-preview.html` is DEV-only and requires an unconfigured backend. It exercises the actual Sales menu and CommercialPanel with synthetic records and injected QA actions. It is not a product page or a deployment. Tests confirmed both entry points, automatic values and a first PDF-save failure followed by successful retry with exactly one generation. An actual generated A4 PDF was downloaded, rendered with Poppler and visually inspected; the sample fits one page and retains all four red gaps.

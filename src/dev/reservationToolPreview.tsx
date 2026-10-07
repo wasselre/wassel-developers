@@ -23,7 +23,7 @@ const at=new Date().toISOString();
 const row=(n:number,name:string,data:Record<string,unknown>)=>({id:id(n),model_id:m(name).id,data,version:1,created_at:at,updated_at:at}) as AppRecord;
 const client=row(201,'clients',{client_name:'عميل تجربة',client_phone:'0500000000',national_id:'1000000000',email:'sample@example.invalid',client_stage:'مهتم'});
 const project=row(202,'all_projects',{project_name:'مشروع تجربة',project_parcels:[{parcel_reference:'A',plan_number:'003882',parcel_number:'026'}]});
-const unit=row(203,'units',{unit_number:'11',unit_model:'B',unit_type:'villa',unit_area:250,total_price:1000000,unit_status:'available',project_id:project.id,parcel_reference:'A'});
+const unit=row(203,'units',{unit_number:'11',unit_model:'B',unit_type:'فيلا',unit_area:250,total_price:1000000,unit_status:'available',project_id:project.id,parcel_reference:'A'});
 const profile={id:id(10),is_admin:true,is_system:false,model_permissions:[],label_ar:'معاينة',label_en:'Preview'} as unknown as Profile;
 const user={id:id(1),auth_uid:id(1),name_ar:'ممثل المطور التجريبي',name_en:'Sample representative',email:'sample@example.invalid',is_active:true,profile_id:profile.id,role_assignments:[]} as unknown as User;
 const records=Object.fromEntries(models.map(m=>[m.id,[] as AppRecord[]]));

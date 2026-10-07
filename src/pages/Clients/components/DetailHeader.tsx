@@ -5,6 +5,7 @@ import { isOverdue } from '../lib/clientView';
 import { formatRelative } from '../lib/lifecycleDisplay';
 import { HealthBadge, MetaChip, NextActionChip, Chip, VisitRatingStars, Dash } from './clientChips';
 import ClientQuickActions from './ClientQuickActions';
+import { getFollowUpTypeConfig } from '@/lib/salesProcess/config';
 
 interface DetailHeaderProps {
   view: ClientView;
@@ -20,14 +21,17 @@ interface DetailHeaderProps {
       navigating to `returnTo` — lets the 360 view close an overlay it's in. */
   onBack?: () => void;
   now?: number;
+  compact?: boolean;
+  canEdit?: boolean;
 }
 
 /** Client 360 header — identity, badges, next-action summary, quick actions. */
-export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreateFollowup, onCreateAppointment, onAdvancedView, onToggleRetire, onBack, now = Date.now() }: DetailHeaderProps) {
+export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreateFollowup, onCreateAppointment, onAdvancedView, onToggleRetire, onBack, now = Date.now(), compact = false, canEdit = true }: DetailHeaderProps) {
   const navigate = useNavigate();
   const overdue = isOverdue(view, now);
   const due = formatRelative(view.nextActionDueAt, isAr, now);
   const last = formatRelative(view.lastActivityAt, isAr, now);
+  const nextType = getFollowUpTypeConfig(view.nextActionType ?? '');
 
   return (
     <div className="card p-5">
@@ -45,9 +49,9 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
             <h1 className="truncate text-xl font-extrabold text-chocolate">
               {view.name ?? (isAr ? 'عميل بدون اسم' : 'Unnamed client')}
             </h1>
-            <HealthBadge value={view.lifecycleHealth} isAr={isAr} />
+            {!compact && <HealthBadge value={view.lifecycleHealth} isAr={isAr} />}
             {view.isRetired && <Chip label={isAr ? 'متقاعد' : 'Retired'} color="#9A8E7E" />}
-            <VisitRatingStars rating={view.latestVisitRating} />
+            {!compact && <VisitRatingStars rating={view.latestVisitRating} />}
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-charcoal/60">
@@ -71,14 +75,14 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
             <span className="inline-flex items-center gap-1.5">
               <Clock size={14} className={overdue ? 'text-[#B5462F]' : 'text-charcoal/40'} />
               <span className="text-charcoal/50">{isAr ? 'الإجراء التالي:' : 'Next action:'}</span>
-              <NextActionChip value={view.nextActionType} isAr={isAr} />
+              {nextType ? <Chip label={isAr ? nextType.label_ar : nextType.label_en} color="#B8734F" /> : <NextActionChip value={view.nextActionType} isAr={isAr} />}
               <span className={overdue ? 'font-bold text-[#B5462F]' : 'text-charcoal/70'}>{due ?? <Dash />}</span>
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            {!compact && <span className="inline-flex items-center gap-1.5">
               <Activity size={14} className="text-charcoal/40" />
               <span className="text-charcoal/50">{isAr ? 'آخر نشاط:' : 'Last activity:'}</span>
               <span className="text-charcoal/70">{last ?? <Dash />}</span>
-            </span>
+            </span>}
           </div>
         </div>
 
@@ -102,6 +106,7 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
           </button>
           <button
             type="button"
+            disabled={!canEdit}
             onClick={onCreateFollowup}
             className="inline-flex items-center gap-1.5 rounded-lg bg-copper/10 px-3 py-2 text-sm font-bold text-copper transition hover:bg-copper/20"
           >
@@ -109,11 +114,15 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
           </button>
           <button
             type="button"
+            disabled={!canEdit}
             onClick={onCreateAppointment}
             className="inline-flex items-center gap-1.5 rounded-lg bg-chocolate/10 px-3 py-2 text-sm font-bold text-chocolate transition hover:bg-chocolate/20"
           >
             <CalendarPlus size={16} /> {isAr ? 'موعد' : 'Appointment'}
           </button>
+          <details className="relative">
+            <summary className="cursor-pointer rounded-lg border border-sand/60 px-3 py-2 text-sm font-semibold text-charcoal/60">{isAr ? 'المزيد' : 'More'}</summary>
+            <div className="absolute end-0 top-full z-20 mt-2 flex w-52 flex-col gap-2 rounded-xl border border-sand bg-white p-2 shadow-lg">
           <button
             type="button"
             onClick={onAdvancedView}
@@ -124,6 +133,7 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
           </button>
           <button
             type="button"
+            disabled={!canEdit}
             onClick={onToggleRetire}
             title={
               view.isRetired
@@ -135,6 +145,8 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
             {view.isRetired ? <ArchiveRestore size={16} /> : <Archive size={16} />}
             {view.isRetired ? (isAr ? 'إعادة تنشيط' : 'Un-retire') : (isAr ? 'تقاعد' : 'Retire')}
           </button>
+            </div>
+          </details>
         </div>
       </div>
     </div>

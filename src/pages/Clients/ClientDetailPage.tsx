@@ -1,57 +1,26 @@
-import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
-import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
 import '@/pages/Sales/sales.css';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, LayoutGrid, SlidersHorizontal, ListChecks, Clock, MessageCircle, Phone, Link2, FileText, LineChart, Globe, Bot } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Clock, Link2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanViewRecord, useCanEditRecord } from '@/hooks/usePermission';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
-import WhatsAppHistoryPanel from '@/pages/Records/components/WhatsAppHistoryPanel';
-import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
-import RelatedRecordsPanel from '@/pages/Records/components/RelatedRecordsPanel';
-import RecordFilesPanel from '@/pages/Records/components/RecordFilesPanel';
-import { recordFilesEnabled } from '@/lib/files/flags';
-import {
-  resolveClientView,
-  isGenericMode,
-  allFields,
-  nonEmptyString,
-  type ClientViewCtx,
-} from './lib/clientView';
+import { resolveClientView, isGenericMode, allFields, nonEmptyString, type ClientViewCtx } from './lib/clientView';
+import { profileDestination, type ProfileTabKey } from './lib/profileNavigation';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { useClientWhatsApp } from './lib/useClientWhatsApp';
 import DetailHeader from './components/DetailHeader';
-import DetailKpiRow from './components/DetailKpiRow';
-import OverviewTab from './components/tabs/OverviewTab';
-import PreferencesTab from './components/tabs/PreferencesTab';
-import ClientOptionsTab from './components/tabs/ClientOptionsTab';
-import ClientPortalsTab from './components/tabs/ClientPortalsTab';
-import TimelineTab from './components/tabs/TimelineTab';
-import AiTimelineTab from './components/tabs/AiTimelineTab';
-import SalesNotesTab from './components/tabs/SalesNotesTab';
-import MarketTab from './components/tabs/MarketTab';
+import ProfileTab from './components/tabs/ProfileTab';
+import ActivityTab from './components/tabs/ActivityTab';
+import LinkedRecordsTab from './components/tabs/LinkedRecordsTab';
 
-type TabKey = 'overview' | 'preferences' | 'market' | 'options' | 'portals' | 'ai' | 'timeline' | 'whatsapp' | 'calls' | 'related' | 'notes';
-
-const ALL_TABS: { key: TabKey; label_ar: string; label_en: string; icon: typeof LayoutGrid }[] = [
-  { key: 'overview', label_ar: 'نظرة عامة', label_en: 'Overview', icon: LayoutGrid },
-  { key: 'preferences', label_ar: 'التفضيلات', label_en: 'Preferences', icon: SlidersHorizontal },
-  { key: 'market', label_ar: 'سوق العميل', label_en: 'Their Market', icon: LineChart },
-  { key: 'options', label_ar: 'الخيارات', label_en: 'Options', icon: ListChecks },
-  { key: 'portals', label_ar: 'البوابات', label_en: 'Portals', icon: Globe },
-  { key: 'ai', label_ar: 'الذكاء الاصطناعي', label_en: 'AI', icon: Bot },
-  { key: 'timeline', label_ar: 'الجدول الزمني', label_en: 'Timeline', icon: Clock },
-  { key: 'whatsapp', label_ar: 'واتساب', label_en: 'WhatsApp', icon: MessageCircle },
-  { key: 'calls', label_ar: 'المكالمات', label_en: 'Calls', icon: Phone },
-  { key: 'related', label_ar: 'السجلات المرتبطة', label_en: 'Related', icon: Link2 },
-  { key: 'notes', label_ar: 'ملاحظات المبيعات', label_en: 'Sales Notes', icon: FileText },
-];
-// «سوق العميل» is built on the scraped market listings (client_area over
-// market_listings) — it rides the archived module (2026-09-14).
-const TABS = ALL_TABS.filter((t) => !['market', 'options', 'portals', 'ai'].includes(t.key));
+const TABS = [
+  { key: 'profile', label_ar: 'ملف العميل', label_en: 'Profile', icon: LayoutGrid },
+  { key: 'activity', label_ar: 'النشاط', label_en: 'Activity', icon: Clock },
+  { key: 'linked', label_ar: 'السجلات المرتبطة', label_en: 'Linked records', icon: Link2 },
+] as const;
 
 /** Find the slug on `targetModel` that links back to clients (for create prefill). */
 function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['models'], clientsModelId: string): string | null {
@@ -107,11 +76,18 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   );
   const view = useMemo(() => (client ? resolveClientView(client, ctx) : null), [client, ctx]);
 
-  // `?tab=portals` (the rep's portal-status alert links here) opens that tab.
-  const [activeTab, setActiveTab] = useState<TabKey>(() => {
-    const t = searchParams.get('tab');
-    return TABS.some((x) => x.key === t) ? (t as TabKey) : 'overview';
-  });
+  const requestedTab = searchParams.get('tab');
+  const destination = profileDestination(requestedTab);
+  const [activeTab, setActiveTab] = useState<ProfileTabKey>(destination.tab);
+  const [section, setSection] = useState(destination.section);
+  useEffect(() => {
+    const next = profileDestination(requestedTab);
+    setActiveTab(next.tab);
+    setSection(next.section);
+  }, [requestedTab, recordId]);
+  useEffect(() => {
+    if (activeTab === 'profile' && section) document.getElementById(`profile-${section}`)?.scrollIntoView({ block: 'start' });
+  }, [activeTab, section, client?.id]);
   const [showFollowupModal, setShowFollowupModal] = useState(false);
   const [showApptModal, setShowApptModal] = useState(false);
   const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
@@ -144,7 +120,6 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   if (!client || !view) return <div className="p-6 text-terracotta">{isAr ? 'العميل غير موجود' : 'Client not found'}</div>;
   if (!canView) return <div className="p-6 text-terracotta">{isAr ? 'لا تملك صلاحية عرض هذا العميل' : 'You do not have permission to view this client'}</div>;
 
-  const returnTo = `/model/clients/${client.id}`;
   const listReturnTo = new URLSearchParams(location.search).get('returnTo') ?? '/model/clients';
 
   // Phones for the Call History panel (every phone-type field on the client).
@@ -162,6 +137,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       {whatsAppModals}
 
       <DetailHeader
+        compact
+        canEdit={canEdit}
         view={view}
         isAr={isAr}
         returnTo={listReturnTo}
@@ -198,18 +175,16 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
         }}
       />
 
-      <MainProjectInterest client={client} canEdit={canEdit} />
-      <DetailKpiRow view={view} isAr={isAr} />
-
       {/* Tab nav */}
-      <div className="flex gap-1 overflow-x-auto border-b border-sand/40">
+      <nav aria-label={isAr ? 'أقسام ملف العميل' : 'Client profile sections'} className="flex gap-1 overflow-x-auto border-b border-sand/40">
         {TABS.map((t) => {
           const Icon = t.icon;
           return (
             <button
               key={t.key}
               type="button"
-              onClick={() => setActiveTab(t.key)}
+              aria-current={activeTab === t.key ? 'page' : undefined}
+              onClick={() => { setActiveTab(t.key); setSection(undefined); }}
               className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-bold transition ${
                 activeTab === t.key ? 'border-copper text-copper' : 'border-transparent text-charcoal/50 hover:text-charcoal'
               }`}
@@ -219,61 +194,12 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             </button>
           );
         })}
-      </div>
+      </nav>
 
       <div>
-        {activeTab === 'overview' && (
-          <OverviewTab
-            view={view}
-            ctx={ctx}
-            isAr={isAr}
-            returnTo={returnTo}
-            onOpenTimeline={() => setActiveTab('timeline')}
-            onOpenWhatsApp={() => setActiveTab('whatsapp')}
-          />
-        )}
-        {activeTab === 'preferences' && <PreferencesTab client={client} clientsModel={clientsModel} isAr={isAr} canEdit={canEdit} />}
-        {activeTab === 'market' && !MARKET_LISTINGS_ARCHIVED && (
-          <MarketTab client={client} isAr={isAr} onOpenPreferences={() => setActiveTab('preferences')} />
-        )}
-        {activeTab === 'options' && (
-          <ClientOptionsTab
-            client={client}
-            isAr={isAr}
-            canEdit={canEdit}
-            onFindMore={() => {
-              if (embedded) onClose?.();
-              navigate(`/model/clients/${client.id}/projects`);
-            }}
-          />
-        )}
-        {activeTab === 'portals' && <ClientPortalsTab client={client} isAr={isAr} canEdit={canEdit} />}
-        {activeTab === 'ai' && <AiTimelineTab clientId={client.id} isAr={isAr} />}
-        {activeTab === 'timeline' && <TimelineTab view={view} ctx={ctx} isAr={isAr} />}
-        {activeTab === 'whatsapp' && <WhatsAppHistoryPanel clientId={client.id} chrome="card" />}
-        {activeTab === 'calls' && <CallHistoryPanel phones={phones} chrome="card" />}
-        {activeTab === 'related' && (
-          <div className="space-y-4">
-            <RelatedRecordsPanel recordId={client.id} targetModelName="clients" />
-            {/* Phase 3 · B6. Files belong on "Related" rather than in a tab of
-              * their own: to a salesperson a contract or an ID scan IS a
-              * related thing, and a client rarely has enough files to earn its
-              * own tab. Mounted here because clients render THIS page, not the
-              * generic form the panel otherwise lives on.
-              *
-              * Client files are the ones most likely to be `restricted`
-              * (contracts, ID documents), and that is handled entirely by RLS —
-              * a restricted file is invisible through the record-derived branch,
-              * so it simply does not appear for someone without an explicit
-              * grant. The panel needs no confidentiality logic of its own. */}
-            {recordFilesEnabled() && (
-              <RecordFilesPanel modelId={client.model_id} recordId={client.id} />
-            )}
-          </div>
-        )}
-        {activeTab === 'notes' && (
-          <SalesNotesTab view={view} client={client} clientsModel={clientsModel} ctx={ctx} isAr={isAr} canEdit={canEdit} />
-        )}
+        {activeTab === 'profile' && <ProfileTab client={client} model={clientsModel} isAr={isAr} canEdit={canEdit} section={section} />}
+        {activeTab === 'activity' && <ActivityTab key={`${client.id}-${section ?? 'timeline'}`} view={view} ctx={ctx} modelId={clientsModel.id} phones={phones} isAr={isAr} initialSection={section} />}
+        {activeTab === 'linked' && <LinkedRecordsTab key={`${client.id}-${section ?? 'records'}`} client={client} isAr={isAr} canEdit={canEdit} section={section} />}
       </div>
 
       {/* Create follow-up */}

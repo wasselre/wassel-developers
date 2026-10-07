@@ -220,9 +220,29 @@ export function allFields(model: AppModel): ModelField[] {
   return model.schema.sections.flatMap((s) => s.fields);
 }
 
+// Store updates replace model objects and record arrays. Weak keys invalidate
+// these indexes on schema/save/realtime updates and release old snapshots.
+const fieldsByModel = new WeakMap<AppModel, Map<string, ModelField>>();
+const recordsById = new WeakMap<AppRecord[], Map<string, AppRecord>>();
+const EMPTY_RECORDS: AppRecord[] = [];
+
+function indexedRecord(records: AppRecord[], id: string): AppRecord | undefined {
+  let index = recordsById.get(records);
+  if (!index) {
+    index = new Map(records.map(record => [record.id, record]));
+    recordsById.set(records, index);
+  }
+  return index.get(id);
+}
+
 export function fieldBySlug(model: AppModel | null, slug: string): ModelField | null {
   if (!model) return null;
-  return allFields(model).find((f) => f.name === slug) ?? null;
+  let fields = fieldsByModel.get(model);
+  if (!fields) {
+    fields = new Map(allFields(model).map(field => [field.name, field]));
+    fieldsByModel.set(model, fields);
+  }
+  return fields.get(slug) ?? null;
 }
 
 function modelById(ctx: ClientViewCtx, id: string | null | undefined): AppModel | null {
@@ -269,7 +289,7 @@ function resolveLookupRef(
 ): LookupRef {
   const target = modelById(ctx, targetModelId);
   if (!target) return { id, name: null };
-  const rec = (ctx.records[target.id] ?? []).find((r) => r.id === id);
+  const rec = indexedRecord(ctx.records[target.id] ?? EMPTY_RECORDS, id);
   if (!rec) return { id, name: null };
   if (displayField) {
     // W6: prefer the linked record's translation for the UI language.
@@ -332,7 +352,7 @@ function resolveLocationLevel(
   const ids = asStringArray((compound as Record<string, unknown>)[levelKey]);
   return ids
     .map((id) => {
-      const rec = (ctx.records[level.model_id] ?? []).find((r) => r.id === id);
+      const rec = indexedRecord(ctx.records[level.model_id] ?? EMPTY_RECORDS, id);
       const loc = resolveLocalizedName(id, rec?.data as Record<string, unknown> | undefined);
       if (loc) return pickLocalized(loc, isAr);
       return resolveLookupRef(ctx, level.model_id, level.display_field, id).name;
@@ -403,16 +423,42 @@ function recordsLinkedToClient(records: AppRecord[], slugs: string[], clientId: 
  * model or a client-targeting lookup isn't available (can't determine), or a
  * number (possibly 0) when it is.
  */
+const relatedCountsCache = new WeakMap<AppModel, WeakMap<AppRecord[], { clientsModelId: string; counts: Map<string, number> | null }>>();
+
 export function countRelatedByModelName(ctx: ClientViewCtx, clientId: string, modelName: string): number | null {
   const clients = getClientsModel(ctx);
   if (!clients) return null;
   const model = ctx.models.find((m) => m.name === modelName);
   if (!model) return null;
-  const slugs = allFields(model)
-    .filter((f) => f.type === 'lookup' && f.lookup_model_id === clients.id)
-    .map((f) => f.name);
-  if (!slugs.length) return null;
-  return recordsLinkedToClient(ctx.records[model.id] ?? [], slugs, clientId).length;
+  const rows = ctx.records[model.id] ?? EMPTY_RECORDS;
+  let snapshots = relatedCountsCache.get(model);
+  if (!snapshots) {
+    snapshots = new WeakMap();
+    relatedCountsCache.set(model, snapshots);
+  }
+  let cached = snapshots.get(rows);
+  if (!cached || cached.clientsModelId !== clients.id) {
+    const slugs = allFields(model)
+      .filter((f) => f.type === 'lookup' && f.lookup_model_id === clients.id)
+      .map((f) => f.name);
+    const counts = slugs.length ? new Map<string, number>() : null;
+    if (counts) {
+      for (const row of rows) {
+        // A record referring to a client in multiple fields still counts once.
+        const linkedClients = new Set<string>();
+        for (const slug of slugs) {
+          const value = row.data[slug];
+          for (const id of Array.isArray(value) ? value : [value]) {
+            if (typeof id === 'string') linkedClients.add(id);
+          }
+        }
+        for (const id of linkedClients) counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+    cached = { clientsModelId: clients.id, counts };
+    snapshots.set(rows, cached);
+  }
+  return cached.counts ? cached.counts.get(clientId) ?? 0 : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,9 @@ import {
 import ClientsKpiBar, { type KpiKey } from './components/ClientsKpiBar';
 import ClientsFilterBar, { type FilterOption, type FilterOptionSources } from './components/ClientsFilterBar';
 import ClientsTable from './components/ClientsTable';
+import ClientPagination from './components/ClientPagination';
+import { useClientPagination } from './lib/clientPagination';
+import { useClientListClock } from './lib/useClientListClock';
 
 const VIEW_TABS: { key: ClientListView; label_ar: string; label_en: string }[] = [
   { key: 'queue', label_ar: 'قائمة المبيعات', label_en: 'Sales Queue' },
@@ -34,15 +37,17 @@ const VIEW_TABS: { key: ClientListView; label_ar: string; label_en: string }[] =
 /** Custom Clients experience — KPI cockpit + filters + sales-prioritized list. */
 export default function ClientsListPage() {
   const [searchParams] = useSearchParams();
+  // Do not resolve the custom list when using the already paginated generic table.
+  return isGenericMode(searchParams) ? <RecordListPage /> : <CustomClientsList />;
+}
+
+function CustomClientsList() {
   const navigate = useNavigate();
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const users = useAppStore((s) => s.users);
   const language = useAppStore((s) => s.language);
   const isAr = language === 'ar';
-
-  // Escape hatch: ?generic=1 → the original generic table/export view.
-  const generic = isGenericMode(searchParams);
 
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
 
@@ -71,7 +76,7 @@ export default function ClientsListPage() {
   const [view, setView] = useState<ClientListView>('queue');
   const [filters, setFilters] = useState<ClientFilters>(EMPTY_FILTERS);
 
-  const now = Date.now();
+  const now = useClientListClock();
   const kpis = useMemo(() => computeKpis(views, now), [views, now]);
 
   const filtered = useMemo(() => {
@@ -80,6 +85,8 @@ export default function ClientsListPage() {
     else out.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', isAr ? 'ar' : 'en'));
     return out;
   }, [views, view, filters, now, isAr]);
+
+  const pagination = useClientPagination(filtered, JSON.stringify([filters, view, showRetired, language]));
 
   const options: FilterOptionSources = useMemo(() => {
     const toOpts = (slug: string): FilterOption[] => {
@@ -117,7 +124,6 @@ export default function ClientsListPage() {
     };
   }, [clientsModel, users, views, isAr]);
 
-  if (generic) return <RecordListPage />;
   if (!clientsModel) {
     return <div className="p-6 text-terracotta">{isAr ? 'نموذج العملاء غير موجود' : 'Clients model not found'}</div>;
   }
@@ -241,13 +247,9 @@ export default function ClientsListPage() {
         hasActiveFilters={!filtersAreEmpty(filters)}
       />
 
-      <div className="flex items-center justify-between text-xs text-charcoal/50">
-        <span>
-          {isAr ? `عرض ${filtered.length} من ${views.length}` : `Showing ${filtered.length} of ${views.length}`}
-        </span>
-      </div>
-
-      <ClientsTable views={filtered} isAr={isAr} returnTo={returnTo} now={now} />
+      <ClientPagination {...pagination} isAr={isAr} />
+      <ClientsTable views={pagination.items} isAr={isAr} returnTo={returnTo} now={now} />
+      {filtered.length > pagination.pageSize && <ClientPagination {...pagination} isAr={isAr} />}
     </div>
   );
 }

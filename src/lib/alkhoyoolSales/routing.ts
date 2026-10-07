@@ -7,8 +7,11 @@ export interface SalesAgent {
 }
 export interface Allocation { task_id: string; agent_id: string | null; working_day: string; reason: string }
 export type RoutingReason = 'owner' | 'project' | 'overflow' | 'everyone_full' | 'no_available_agent';
+// Follow-up lists call this for every scheduled date. Constructing thousands
+// of identical Intl formatters blocks the browser; reuse the immutable one.
+const riyadhDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' });
 export function riyadhDay(date: string | number | Date = Date.now()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(date));
+  return riyadhDayFormatter.format(new Date(date));
 }
 export function routeTask(args: { agents: SalesAgent[]; allocations: Allocation[]; day: string; ownerId?: string | null; projectId?: string | null; projectChanged?: boolean }) {
   const load = (id: string) => new Set(args.allocations.filter(a => a.agent_id === id && a.working_day === args.day).map(a => a.task_id)).size;

@@ -30,6 +30,9 @@ import {
   type SalesClientTab,
 } from './lib/salesClients';
 import MyClientCard from './components/MyClientCard';
+import ClientPagination from '@/pages/Clients/components/ClientPagination';
+import { useClientPagination } from '@/pages/Clients/lib/clientPagination';
+import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 
 /** Read an assignee field's user id (scalar, array, or { user_id } shapes). */
 function ownerIdOf(v: unknown): string | null {
@@ -79,7 +82,7 @@ export default function MyClientsPage() {
   // between their own clients and everyone's.
   const [scope, setScope] = useState<'mine' | 'all'>(isManager ? 'all' : 'mine');
 
-  const now = Date.now();
+  const now = useClientListClock();
 
   // Scope the raw client records. Retired clients are excluded everywhere here
   // (list, tab counts, header) — they reappear only if they message us again.
@@ -103,8 +106,7 @@ export default function MyClientsPage() {
     const followups = followupsModel ? records[followupsModel.id] ?? [] : [];
     const followupIndex = indexClientFollowups(followups, now);
     return enrichClients(views, relatedIndex, followupIndex, codeById);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientsModel, scopedRecords, ctx, models, records]);
+  }, [clientsModel, scopedRecords, ctx, models, records, now]);
 
   // Apply the field filters (search / stage / status / preferences / rep / …),
   // THEN compute per-tab counts so the badges reflect the current filter context.
@@ -125,6 +127,8 @@ export default function MyClientsPage() {
       return (a.view.name ?? '').localeCompare(b.view.name ?? '', isAr ? 'ar' : 'en');
     });
   }, [fieldFiltered, tab, isAr]);
+
+  const pagination = useClientPagination(visible, JSON.stringify([filters, tab, scope, isManager, currentUserId, language]));
 
   // Filter dropdown sources, derived from the scoped set.
   const options: FilterOptionSources = useMemo(() => {
@@ -229,9 +233,7 @@ export default function MyClientsPage() {
         hideOwner={!isManager}
       />
 
-      <div className="flex items-center justify-between text-xs text-charcoal/50">
-        <span>{isAr ? `عرض ${visible.length} من ${sales.length}` : `Showing ${visible.length} of ${sales.length}`}</span>
-      </div>
+      <ClientPagination {...pagination} isAr={isAr} />
 
       {sales.length === 0 ? (
         <div className="card p-10 text-center text-sm text-charcoal/50">
@@ -243,7 +245,7 @@ export default function MyClientsPage() {
         </div>
       ) : (
         <div className="space-y-2">
-          {visible.map((sc) => (
+          {pagination.items.map((sc) => (
             <MyClientCard
               key={sc.view.id}
               sc={sc}
@@ -256,6 +258,7 @@ export default function MyClientsPage() {
           ))}
         </div>
       )}
+      {visible.length > pagination.pageSize && <ClientPagination {...pagination} isAr={isAr} />}
     </div>
   );
 }

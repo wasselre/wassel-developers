@@ -54,6 +54,7 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   { value: 'waiting_decision', label_ar: 'بانتظار القرار', label_en: 'Waiting Decision', tone: 'neutral' },
   { value: 'payment_pending', label_ar: 'بانتظار الدفع', label_en: 'Payment Pending', tone: 'neutral' },
   { value: 'payment_received', label_ar: 'تم استلام الدفعة', label_en: 'Payment Received', tone: 'positive' },
+  { value: 'sale_completed', label_ar: 'تم إتمام البيع', label_en: 'Sale Completed', tone: 'positive' },
   { value: 'documents_pending', label_ar: 'بانتظار المستندات', label_en: 'Documents Pending', tone: 'neutral' },
   { value: 'appointment_cancelled_rebook', label_ar: 'إلغاء الموعد - إعادة حجز', label_en: 'Cancelled — Rebook', tone: 'neutral' },
   { value: 'appointment_cancelled_lost', label_ar: 'إلغاء الموعد - خسارة', label_en: 'Cancelled — Lost', tone: 'negative' },

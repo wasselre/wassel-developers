@@ -8,7 +8,7 @@ CREATE SCHEMA auth;CREATE SCHEMA alkhoyool_private;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY,is_admin boolean DEFAULT false);
 CREATE TABLE public.users(id uuid PRIMARY KEY,auth_uid uuid,is_active boolean DEFAULT true,profile_id uuid REFERENCES profiles);
-CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text UNIQUE);
+CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text UNIQUE,schema jsonb NOT NULL DEFAULT '{"sections":[]}');
 CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),model_id uuid NOT NULL REFERENCES models,data jsonb NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),created_by_user_id uuid,version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY;ALTER TABLE models ENABLE ROW LEVEL SECURITY;ALTER TABLE users ENABLE ROW LEVEL SECURITY;ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA public,auth TO authenticated,service_role;GRANT SELECT ON records,models,users,profiles TO authenticated;
@@ -28,6 +28,10 @@ const model=async(name)=>scalar('select id from models where name=$1',[name]);
 await db.exec(`INSERT INTO profiles VALUES('${uuid(10)}',true),('${uuid(11)}',false);
 INSERT INTO users VALUES('${agentA}','${agentA}',true,'${uuid(11)}'),('${agentB}','${agentB}',true,'${uuid(11)}'),('${agentC}','${agentC}',true,'${uuid(11)}'),('${manager}','${manager}',true,'${uuid(10)}');
 INSERT INTO models(name) VALUES('clients'),('followups'),('appointments'),('visits'),('offer_prices'),('reservations'),('financing'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects'),('units'),('unrelated');`);
+await db.exec(`UPDATE models SET schema='{"sections":[{"id":"original-section","fields":[{"id":"stage-field","name":"client_stage","options":[]},{"id":"status-field","name":"client_status","options":[]},{"id":"custom-field","name":"custom","label_en":"Preserved custom field"}]}]}' WHERE name='clients';
+UPDATE models SET schema='{"sections":[{"id":"outcome-section","fields":[{"id":"result-field","name":"call_result","options":[{"id":"historic-outcome","value":"payment_received","label_en":"Payment Received"}]}]}]}' WHERE name='followups';`);
+const processMigration=readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_sales_process_stages.sql'));
+await db.exec(readFileSync('supabase/migrations/'+processMigration,'utf8'));
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);
@@ -54,7 +58,7 @@ await test('required outcome fields enforced and no Project Finder is required',
 await test('duplicate completion and date edits do not allocate another slot',async()=>{const c=await intake('duplicate:14','campaign',{phone:'0500000014'});const t=(await taskFor(c))[0];const count=await scalar('select count(*)::int from alk_sales_allocations');await q("update records set data=data||jsonb_build_object('scheduled_datetime',now()+interval '4 day') where id=$1",[t.id]);assert.equal(await scalar('select count(*)::int from alk_sales_allocations'),count);await complete(t,'interested');const after=await scalar('select count(*)::int from alk_sales_allocations');await complete({...t,data:await data(t.id)},'interested');assert.equal(await scalar('select count(*)::int from alk_sales_allocations'),after);});
 await test('WhatsApp send, reply and no-response escalation use one lifecycle',async()=>{const c=await intake('wa:15','campaign',{phone:'0500000015'});await complete((await taskFor(c))[0],'interested');const t=await scalar('select public.alk_sales_wait($1,$2,$3,null)',[c,'send:15',new Date(Date.now()-86400001).toISOString()]);await scalar('select public.alk_sales_sweep(now())');assert.equal((await data(t)).call_result,'no_response');const next=(await taskFor(c)).find(t=>t.data.whatsapp_attempt_number===2);assert.ok(next);await scalar('select public.alk_sales_wait($1,$2,$3,null)',[c,'send2:15',new Date(Date.now()-6*86400000).toISOString()]);await scalar("select public.alk_sales_sweep(now()+interval '6 day')");assert.ok((await taskFor(c)).some(t=>t.data.escalation_reason==='whatsapp_no_response_5d'));});
 await test('appointment confirmation, rescheduling, no-show and visit recovery',async()=>{const c=await intake('appointment:16','campaign',{phone:'0500000016'});const appt=await insert('appointments',{client_id:c,appointment_date:new Date(Date.now()+3*86400000).toISOString(),appointment_status:'scheduled'});assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open').length,2);await q("update records set data=data||jsonb_build_object('appointment_date',now()-interval '2 day','appointment_status','rescheduled') where id=$1",[appt]);await scalar('select public.alk_sales_sweep(now())');assert.equal((await data(appt)).appointment_status,'no_show');assert.equal((await taskFor(c)).filter(t=>t.data.followup_type[0]==='no_show_recovery_call'&&t.data.followup_status==='open').length,1);await insert('visits',{client_id:c,appointment_id:appt,scheduled_datetime:new Date().toISOString()});assert.equal((await data(appt)).appointment_status,'completed');assert.ok((await taskFor(c)).some(t=>t.data.followup_type[0]==='follow_up_call_after_visit'));});
-await test('offer, reservation, financing and ownership transfer progress',async()=>{const c=await intake('pipeline:17','campaign',{phone:'0500000017'});await insert('offer_prices',{client_id:c,offer_amount:100,offer_status:'sent'});assert.equal((await data(c)).client_stage,'عرض سعر');await insert('reservations',{client_id:c,reservation_status:'confirmed'});const f=await insert('financing',{client_id:c,financing_status:'bank_submitted'});await q("update records set data=data||'{\"financing_status\":\"completed\"}'::jsonb where id=$1",[f]);assert.equal((await data(c)).client_stage,'الإفراغ');await insert('ownership_transfer',{client_id:c,transfer_status:'completed'});assert.equal((await data(c)).client_stage,'مغلق ناجح');assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open').length,0);});
+await test('quotation is separate; reservation confirmation and financing start are distinct',async()=>{const c=await intake('pipeline:17','campaign',{phone:'0500000017'});await insert('offer_prices',{client_id:c,offer_amount:100,offer_status:'sent'});assert.equal((await data(c)).client_stage,'جديد');await insert('reservations',{client_id:c,reservation_status:'confirmed'});assert.equal((await data(c)).client_stage,'حجز');const f=await insert('financing',{client_id:c,financing_status:'bank_submitted'});assert.equal((await data(c)).client_stage,'تمويل');await q("update records set data=data||'{\"financing_status\":\"completed\"}'::jsonb where id=$1",[f]);assert.equal((await data(c)).client_stage,'الإفراغ');await insert('ownership_transfer',{client_id:c,transfer_status:'completed'});assert.equal((await data(c)).client_stage,'مغلق ناجح');assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open').length,0);});
 await test('no available agents yields a visible exception',async()=>{await db.exec('update alk_sales_agents set available=false');const c=await intake('none:18','campaign',{phone:'0500000018'});assert.equal((await taskFor(c))[0].data.sales_rep,null);assert.equal((await taskFor(c))[0].data.routing_reason,'no_available_agent');});
 await test('manual entry chooses no action or WhatsApp',async()=>{const c=await insert('clients',{initial_action:'none',phone_number:'0500000019'});assert.equal((await taskFor(c)).length,0);const w=await insert('clients',{initial_action:'whatsapp',phone_number:'0500000020'});assert.equal((await taskFor(w))[0].data.whatsapp_state,'replied');});
 await test('agent and manager settings boundaries are enforced in database',async()=>{await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${agentA}',false);`);await assert.rejects(q("select public.alk_sales_settings_save('{}')"),/Sales manager required/);await assert.rejects(q("select public.alk_sales_intake('forged','campaign','{}')"),/permission denied/);await assert.rejects(q('update alk_sales_agents set available=true'),/permission denied/);await db.exec('RESET ROLE');});
@@ -113,10 +117,10 @@ await test('changed-project routing is followed by owner continuity when the pro
  const changed=await scalar("select alkhoyool_private.sales_task($1,'whatsapp_follow_up',now()+interval '60 day','changed-continuity')",[cid]);assert.equal((await data(changed)).sales_rep,agentC);
  const stable=await scalar("select alkhoyool_private.sales_task($1,'offer_follow_up',now()+interval '60 day','stable-continuity')",[cid]);assert.equal((await data(stable)).sales_rep,owner);assert.equal((await data(cid)).client_owner,owner);
 });
-await test('commercial drafts do not advance sales; issued offer and confirmed reservation do',async()=>{
+await test('reservation creation enters requested; confirmation stays reserved until financing starts',async()=>{
  const cid=await intake('commercial:draft','campaign',{phone:'0500000039'});const before=(await data(cid)).client_stage;const offer=await insert('offer_prices',{client_id:cid,offer_status:'draft'});assert.equal((await data(cid)).client_stage,before);
- await q("update records set data=data||'{\"offer_status\":\"sent\"}'::jsonb where id=$1",[offer]);assert.equal((await data(cid)).client_stage,'عرض سعر');
- const reservation=await insert('reservations',{client_id:cid,reservation_status:'draft'});assert.equal((await data(cid)).client_stage,'عرض سعر');await q("update records set data=data||'{\"reservation_status\":\"confirmed\"}'::jsonb where id=$1",[reservation]);assert.equal((await data(cid)).client_stage,'تمويل');
+ await q("update records set data=data||'{\"offer_status\":\"sent\"}'::jsonb where id=$1",[offer]);assert.equal((await data(cid)).client_stage,before);
+ const reservation=await insert('reservations',{client_id:cid,reservation_status:'draft'});assert.equal((await data(cid)).client_stage,'طلب حجز');await q("update records set data=data||'{\"reservation_status\":\"confirmed\"}'::jsonb where id=$1",[reservation]);assert.equal((await data(cid)).client_stage,'حجز');
 });
 await test('service entry points execute as service role and evidence cannot cross clients',async()=>{
  await db.exec('SET ROLE service_role');const cid=await intake('service:lead','lead_form',{phone:'0500000040'});await db.exec('RESET ROLE');
@@ -133,6 +137,63 @@ await test('client matching and conversation identity cannot expose another clie
  await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[ca.model_id,a,JSON.stringify({...ca.data,phone_number:'0500000044'}),ca.version]),/already belongs/);
  await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,null)',[cm,uuid(999),JSON.stringify({client_link:a,phone:'0500000043',wid:'966500000044@c.us'})]),/phone must match/);
  await q('select public.alk_sales_record_save($1,$2,$3,null,null)',[cm,uuid(999),JSON.stringify({client_link:a,phone:'0500000043',wid:'966500000043@c.us'})]);await db.exec('RESET ROLE');
+});
+await test('new call and WhatsApp interest outcomes advance stage; later calls do not regress it',async()=>{
+ const cid=await intake('stages:interest','campaign',{phone:'0500000050'});await complete((await taskFor(cid))[0],'interested');assert.equal((await data(cid)).client_stage,'مهتم');
+ assert.ok((await data(cid)).sales_milestones['مهتم']);
+ const appt=await insert('appointments',{client_id:cid,appointment_date:new Date(Date.now()+86400000).toISOString(),appointment_status:'scheduled'});
+ const recovery=await scalar("select alkhoyool_private.sales_task($1,'appointment_booking_call',now(),'stages:late-call')",[cid]);
+ await complete((await taskFor(cid)).find(t=>t.id===recovery),'interested');assert.equal((await data(cid)).client_stage,'موعد زيارة');
+ await q("update records set data=data||'{\"appointment_status\":\"confirmed\"}'::jsonb where id=$1",[appt]);assert.equal((await data(cid)).client_stage,'موعد زيارة');assert.equal((await data(cid)).client_status,'تم تأكيد الحضور');
+ const wa=await intake('stages:wa','whatsapp',{phone:'0500000051'});await complete((await taskFor(wa))[0],'interested');assert.equal((await data(wa)).client_stage,'مهتم');
+});
+await test('cancelled and missed appointments change status without changing stage',async()=>{
+ const cid=await intake('stages:cancel','campaign',{phone:'0500000052'});const appt=await insert('appointments',{client_id:cid,appointment_date:new Date(Date.now()+86400000).toISOString(),appointment_status:'scheduled'});
+ const before=(await data(cid)).client_stage;
+ await q("update records set data=data||'{\"appointment_status\":\"no_show\"}'::jsonb where id=$1",[appt]);assert.equal((await data(cid)).client_stage,before);assert.equal((await data(cid)).client_status,'لم يحضر الموعد');
+ await q("update records set data=data||'{\"appointment_status\":\"cancelled\"}'::jsonb where id=$1",[appt]);assert.equal((await data(cid)).client_stage,before);assert.equal((await data(cid)).client_status,'تم إلغاء الموعد');
+ const task=await scalar("select alkhoyool_private.sales_task($1,'same_day_appointment_confirmation',now(),'stages:cancel-outcome',$2)",[cid,JSON.stringify({appointment_id:appt})]);
+ await complete((await taskFor(cid)).find(t=>t.id===task),'appointment_cancelled_rebook',{appointment_id:appt,outcome_notes:'Agent cancelled and will rebook'});assert.equal((await data(cid)).client_stage,before);
+});
+await test('repeat appointment and visit preserve advanced stage and original milestone date',async()=>{
+ const cid=await intake('stages:repeat','campaign',{phone:'0500000053'});await insert('visits',{client_id:cid,scheduled_datetime:new Date().toISOString()});const first=(await data(cid)).sales_milestones['زيارة'];
+ await insert('appointments',{client_id:cid,appointment_date:new Date(Date.now()+86400000).toISOString()});assert.equal((await data(cid)).client_stage,'زيارة');
+ const reservation=await insert('reservations',{client_id:cid,reservation_status:'draft'});assert.equal((await data(cid)).client_stage,'طلب حجز');
+ await insert('visits',{client_id:cid,scheduled_datetime:new Date().toISOString()});assert.equal((await data(cid)).client_stage,'طلب حجز');assert.equal((await data(cid)).sales_milestones['زيارة'],first);
+ await q("update records set data=data||'{\"reservation_status\":\"confirmed\"}'::jsonb where id=$1",[reservation]);assert.equal((await data(cid)).client_stage,'حجز');
+});
+await test('quotation issuance preserves appointment confirmation tasks and acceptance is not a reservation',async()=>{
+ const cid=await intake('stages:quote','campaign',{phone:'0500000054'});await insert('appointments',{client_id:cid,appointment_date:new Date(Date.now()+2*86400000).toISOString()});const before=(await data(cid)).client_stage;
+ await insert('offer_prices',{client_id:cid,offer_status:'sent'});assert.equal((await data(cid)).client_stage,before);
+ assert.equal((await taskFor(cid)).filter(t=>t.data.followup_status==='open'&&['appointment_confirmation_call','same_day_appointment_confirmation'].includes(t.data.followup_type[0])).length,2);
+ const t=(await taskFor(cid)).find(t=>t.data.followup_status==='open'&&t.data.followup_type[0]==='offer_follow_up');await complete(t,'offer_accepted');assert.equal((await data(cid)).client_stage,before);assert.equal((await data(cid)).client_status,'تم قبول العرض');
+});
+await test('reservation payment is separate from manual confirmation and financing',async()=>{
+ const cid=await intake('stages:payment','campaign',{phone:'0500000055'});await insert('reservations',{client_id:cid,reservation_status:'draft'});
+ const t=(await taskFor(cid)).find(t=>t.data.followup_status==='open'&&t.data.followup_type[0]==='reservation_payment_follow_up');await complete(t,'payment_received');assert.equal((await data(cid)).client_stage,'طلب حجز');assert.equal((await data(cid)).client_status,'تم استلام دفعة الحجز');
+ assert.equal((await taskFor(cid)).filter(t=>t.data.followup_type[0]==='financing_follow_up').length,0);
+});
+await test('cash transfer skips financing; payment alone does not close; agent sale completion does',async()=>{
+ const cid=await intake('stages:cash','campaign',{phone:'0500000056'});await insert('reservations',{client_id:cid,reservation_status:'confirmed'});await insert('ownership_transfer',{client_id:cid,transfer_status:'pending'});assert.equal((await data(cid)).client_stage,'الإفراغ');assert.equal((await data(cid)).sales_milestones['تمويل'],undefined);
+ const t=(await taskFor(cid)).find(t=>t.data.followup_status==='open'&&t.data.followup_type[0]==='ownership_transfer_follow_up');await complete(t,'payment_received');assert.equal((await data(cid)).client_stage,'الإفراغ');
+ const next=(await taskFor(cid)).find(t=>t.data.followup_status==='open'&&t.data.followup_type[0]==='ownership_transfer_follow_up');await assert.rejects(complete(next,'sale_completed'),/Required outcome field/);
+ await complete(next,'sale_completed',{outcome_notes:'Agent confirmed completed sale'});assert.equal((await data(cid)).client_stage,'مغلق ناجح');assert.ok((await data(cid)).sales_milestones['مغلق ناجح']);assert.equal((await taskFor(cid)).filter(t=>['open','in_progress'].includes(t.data.followup_status)).length,0);
+ await insert('appointments',{client_id:cid,appointment_date:new Date(Date.now()+86400000).toISOString()});assert.equal((await data(cid)).client_stage,'مغلق ناجح');
+});
+await test('stage schema preserves original fields and outcome IDs; history cannot be forged',async()=>{
+ const schema=await scalar("select schema from models where name='clients'");assert.equal(schema.sections[0].fields.find(f=>f.name==='custom').id,'custom-field');
+ const options=schema.sections[0].fields.find(f=>f.name==='client_stage').options;assert.equal(options.length,13);assert.ok(options.some(o=>o.value==='طلب حجز'));assert.ok(!options.some(o=>['عرض سعر','متابعة بعد الزيارة','الاتصال لحجز موعد'].includes(o.value)));
+ const fs=await scalar("select schema from models where name='followups'");assert.equal(fs.sections[0].fields[0].options.find(o=>o.value==='payment_received').id,'historic-outcome');assert.ok(fs.sections[0].fields[0].options.some(o=>o.value==='sale_completed'));
+ const cid=await insert('clients',{phone_number:'0500000057',initial_action:'none',client_owner:agentA});const c=(await q('select * from records where id=$1',[cid]))[0];await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${agentA}',false);`);
+ await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,$4)',[c.model_id,c.id,JSON.stringify({...c.data,sales_milestones:{'مغلق ناجح':new Date().toISOString()}}),c.version]),/milestone history is server-owned/);await db.exec('RESET ROLE');
+});
+await test('forward migration maps legacy quotation conservatively and never creates tasks or rewrites completed history',async()=>{
+ const quote=await insert('clients',{phone_number:'0500000058',initial_action:'none',client_stage:'عرض سعر',client_status:'تم إرسال عرض السعر'});
+ const booking=await insert('clients',{phone_number:'0500000059',initial_action:'none',client_stage:'الاتصال لحجز موعد',client_status:'لا يوجد رد'});
+ const reserved=await insert('clients',{phone_number:'0500000060',initial_action:'none'});await insert('reservations',{client_id:reserved,reservation_status:'confirmed'});await q("update records set data=data-'sales_milestones'||'{\"client_stage\":\"تمويل\"}'::jsonb where id=$1",[reserved]);
+ const history=await q("select r.id,r.data from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'followup_status'='completed' order by r.id");const count=await scalar('select count(*)::int from records');
+ await db.exec(readFileSync('supabase/migrations/'+processMigration,'utf8'));assert.equal((await data(quote)).client_stage,'مهتم');assert.equal((await data(quote)).sales_stage_before_v2,'عرض سعر');assert.equal((await data(booking)).client_stage,'جديد');assert.equal((await data(reserved)).client_stage,'حجز');assert.equal(await scalar('select count(*)::int from records'),count);
+ assert.deepEqual(await q("select r.id,r.data from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'followup_status'='completed' order by r.id"),history);
 });
 console.log(`\n${passed} database scenarios passed. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
 await db.close();

@@ -11,20 +11,21 @@
       ]
     },
     {
-      "value": "الاتصال لحجز موعد",
-      "label_ar": "الاتصال لحجز موعد",
-      "label_en": "Appointment Booking",
+      "value": "مهتم",
+      "label_ar": "مهتم",
+      "label_en": "Interested",
       "order": 1,
       "color": "#C09B5F",
       "followup_types": [
         "appointment_booking_call",
-        "whatsapp_follow_up"
+        "whatsapp_follow_up",
+        "offer_follow_up"
       ]
     },
     {
       "value": "موعد زيارة",
-      "label_ar": "موعد زيارة",
-      "label_en": "Appointment Scheduled",
+      "label_ar": "تم حجز موعد",
+      "label_en": "Appointment Booked",
       "order": 2,
       "color": "#10B981",
       "followup_types": [
@@ -35,39 +36,30 @@
     },
     {
       "value": "زيارة",
-      "label_ar": "زيارة",
-      "label_en": "Visit",
+      "label_ar": "زار المشروع",
+      "label_en": "Visited",
       "order": 3,
       "color": "#10B981",
       "followup_types": [
-        "follow_up_call_after_visit"
+        "follow_up_call_after_visit",
+        "offer_follow_up"
       ]
     },
     {
-      "value": "متابعة بعد الزيارة",
-      "label_ar": "متابعة بعد الزيارة",
-      "label_en": "After-Visit Follow-up",
+      "value": "طلب حجز",
+      "label_ar": "طلب حجز",
+      "label_en": "Requested Reservation",
       "order": 4,
       "color": "#C09B5F",
       "followup_types": [
-        "follow_up_call_after_visit"
-      ]
-    },
-    {
-      "value": "عرض سعر",
-      "label_ar": "عرض سعر",
-      "label_en": "Offer",
-      "order": 5,
-      "color": "#C09B5F",
-      "followup_types": [
-        "offer_follow_up"
+        "reservation_payment_follow_up"
       ]
     },
     {
       "value": "حجز",
       "label_ar": "حجز",
       "label_en": "Reservation",
-      "order": 6,
+      "order": 5,
       "color": "#10B981",
       "followup_types": [
         "reservation_payment_follow_up"
@@ -77,7 +69,7 @@
       "value": "تمويل",
       "label_ar": "تمويل",
       "label_en": "Financing",
-      "order": 7,
+      "order": 6,
       "color": "#C09B5F",
       "followup_types": [
         "financing_follow_up"
@@ -87,7 +79,7 @@
       "value": "الإفراغ",
       "label_ar": "الإفراغ",
       "label_en": "Ownership Transfer",
-      "order": 8,
+      "order": 7,
       "color": "#C09B5F",
       "followup_types": [
         "ownership_transfer_follow_up"
@@ -97,7 +89,7 @@
       "value": "مغلق ناجح",
       "label_ar": "مغلق ناجح",
       "label_en": "Closed Won",
-      "order": 9,
+      "order": 8,
       "color": "#10B981",
       "followup_types": []
     },
@@ -143,7 +135,7 @@
       "objective_ar": "حجز موعد زيارة للمشروع",
       "objective_en": "Book a project visit",
       "primary_channel": "call",
-      "stage": "الاتصال لحجز موعد",
+      "stage": "مهتم",
       "context_blocks": [
         "lead_source",
         "preferred_project"
@@ -188,7 +180,7 @@
             "actual_datetime": true
           },
           "client_update_preview": {
-            "stage": "الاتصال لحجز موعد",
+            "stage": "مهتم",
             "status": "مهتم"
           },
           "next_action_preview": {
@@ -285,7 +277,7 @@
       "objective_ar": "متابعة رد العميل على المشروع",
       "objective_en": "Follow up on the client's response to the project",
       "primary_channel": "whatsapp",
-      "stage": "الاتصال لحجز موعد",
+      "stage": "مهتم",
       "context_blocks": [
         "whatsapp_status",
         "preferred_project"
@@ -316,6 +308,7 @@
             "actual_datetime": true
           },
           "client_update_preview": {
+            "stage": "مهتم",
             "status": "مهتم"
           },
           "next_action_preview": {
@@ -342,7 +335,6 @@
             "actual_datetime": true
           },
           "client_update_preview": {
-            "stage": "عرض سعر",
             "status": "تم طلب عرض سعر"
           },
           "next_action_preview": {
@@ -447,7 +439,6 @@
             "appointment_id": true
           },
           "client_update_preview": {
-            "stage": "موعد زيارة",
             "status": "تم تأكيد الحضور"
           },
           "next_action_preview": {
@@ -498,19 +489,6 @@
             "create_followup_type": "appointment_booking_call",
             "delay_days": 0
           }
-        },
-        {
-          "value": "appointment_cancelled_lost",
-          "requires": {
-            "actual_datetime": true,
-            "appointment_id": true,
-            "lost_reason": true
-          },
-          "client_update_preview": {
-            "stage": "غير مؤهل",
-            "status": "تم إلغاء الموعد"
-          },
-          "is_terminal": true
         },
         {
           "value": "recontact_later",
@@ -565,7 +543,6 @@
             "appointment_id": true
           },
           "client_update_preview": {
-            "stage": "موعد زيارة",
             "status": "تم تأكيد الحضور"
           },
           "next_action_preview": {
@@ -603,17 +580,20 @@
           }
         },
         {
-          "value": "appointment_cancelled_lost",
+          "value": "appointment_cancelled_rebook",
           "requires": {
             "actual_datetime": true,
             "appointment_id": true,
-            "lost_reason": true
+            "outcome_notes": true
           },
           "client_update_preview": {
-            "stage": "غير مؤهل",
             "status": "تم إلغاء الموعد"
           },
-          "is_terminal": true
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "appointment_booking_call",
+            "delay_days": 0
+          }
         }
       ]
     },
@@ -713,10 +693,10 @@
       "type": "follow_up_call_after_visit",
       "label_ar": "مكالمة متابعة بعد الزيارة",
       "label_en": "After-Visit Follow-up",
-      "objective_ar": "نقل العميل من الزيارة إلى طلب عرض السعر",
-      "objective_en": "Move the client from visit to offer request",
+      "objective_ar": "متابعة قرار العميل بعد الزيارة وتجهيز الحجز عند الطلب",
+      "objective_en": "Understand the decision after the visit and prepare a reservation when requested",
       "primary_channel": "call",
-      "stage": "متابعة بعد الزيارة",
+      "stage": "زيارة",
       "context_blocks": [
         "visited_project",
         "visit_date",
@@ -738,7 +718,6 @@
             "outcome_notes": true
           },
           "client_update_preview": {
-            "stage": "عرض سعر",
             "status": "تم طلب عرض سعر"
           },
           "next_action_preview": {
@@ -799,15 +778,14 @@
             "actual_datetime": true
           },
           "client_update_preview": {
-            "stage": "الاتصال لحجز موعد",
             "status": "مهتم"
           },
           "next_action_preview": {
             "kind": "create_followup",
             "create_followup_type": "appointment_booking_call",
             "delay_days": 0,
-            "note_en": "Re-enter the booking cycle",
-            "note_ar": "إعادة الدخول لدورة حجز الموعد"
+            "note_en": "Arrange another visit; keep the sales stage",
+            "note_ar": "ترتيب زيارة أخرى مع الإبقاء على المرحلة"
           }
         },
         {
@@ -892,7 +870,6 @@
       "objective_ar": "تحويل العرض إلى دفعة حجز",
       "objective_en": "Convert the offer into a reservation payment",
       "primary_channel": "call",
-      "stage": "عرض سعر",
       "context_blocks": [
         "offer_details",
         "preference_summary"
@@ -907,13 +884,14 @@
             "actual_datetime": true
           },
           "client_update_preview": {
-            "stage": "حجز",
-            "status": "بانتظار دفعة الحجز"
+            "status": "تم قبول العرض"
           },
           "next_action_preview": {
             "kind": "create_followup",
-            "create_followup_type": "reservation_payment_follow_up",
-            "delay_days": 1
+            "create_followup_type": "offer_follow_up",
+            "delay_days": 1,
+            "note_en": "Prepare the reservation record when the client proceeds",
+            "note_ar": "تجهيز سجل الحجز عند رغبة العميل بالمضي"
           }
         },
         {
@@ -991,10 +969,10 @@
     },
     {
       "type": "reservation_payment_follow_up",
-      "label_ar": "متابعة دفعة الحجز",
-      "label_en": "Reservation Payment Follow-up",
-      "objective_ar": "تأكيد استلام دفعة الحجز والانتقال للتمويل",
-      "objective_en": "Confirm the reservation payment and move to financing",
+      "label_ar": "متابعة الحجز",
+      "label_en": "Reservation Follow-up",
+      "objective_ar": "متابعة الحجز وتأكيده يدويًا ثم بدء التمويل عند الحاجة",
+      "objective_en": "Follow up the reservation, confirm it manually, and start financing when needed",
       "primary_channel": "call",
       "stage": "حجز",
       "context_blocks": [
@@ -1008,13 +986,14 @@
             "actual_datetime": true
           },
           "client_update_preview": {
-            "stage": "تمويل",
-            "status": "تم الحجز"
+            "status": "تم استلام دفعة الحجز"
           },
           "next_action_preview": {
             "kind": "create_followup",
-            "create_followup_type": "financing_follow_up",
-            "delay_days": 1
+            "create_followup_type": "reservation_payment_follow_up",
+            "delay_days": 1,
+            "note_en": "Payment recorded; confirmation and financing remain separate agent actions",
+            "note_ar": "تم تسجيل الدفعة؛ تأكيد الحجز وبدء التمويل إجراءان منفصلان للموظف"
           }
         },
         {
@@ -1180,15 +1159,29 @@
           }
         },
         {
-          "value": "payment_received",
+          "value": "sale_completed",
           "requires": {
-            "actual_datetime": true
+            "actual_datetime": true,
+            "outcome_notes": true
           },
           "client_update_preview": {
             "stage": "مغلق ناجح",
             "status": "تم الإفراغ"
           },
           "is_terminal": true
+        },
+        {
+          "value": "payment_received",
+          "requires": {
+            "actual_datetime": true
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "ownership_transfer_follow_up",
+            "delay_days": 1,
+            "note_en": "Payment recorded; explicitly record Sale completed to close",
+            "note_ar": "تم تسجيل الدفعة؛ سجّل إتمام البيع لإغلاق الصفقة"
+          }
         },
         {
           "value": "no_answer",

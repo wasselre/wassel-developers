@@ -1,12 +1,9 @@
 // Phase B — the canonical supersede policy.
 //
-// This is the SINGLE SOURCE describing which OPEN follow-up types a stronger
-// lifecycle event cancels. It is mirrored 1:1 by the SQL reconciler
-// `reconcile_superseded_followups` in
-// supabase/migrations/2026-07-04_supersede_followups.sql — the SQL is what
-// actually runs (server-side trigger, covers every write path); this module is
-// the human-readable policy + the thing the unit tests assert against, so drift
-// between the two is caught in review. KEEP THE TWO IN SYNC.
+// Human-readable policy for which open follow-up types a stronger lifecycle
+// event retires. The active Alkhoyool implementation is sales_effects in
+// supabase/sales-engine.sql. The inherited records_supersede_followups trigger
+// is disabled by the sales operating-model migration.
 
 export type SupersedeEvent =
   | 'appointment_created'
@@ -33,11 +30,9 @@ export const SUPERSEDE_MATRIX: Record<SupersedeEvent, readonly string[] | 'ALL'>
     'appointment_booking_call', 'whatsapp_follow_up', 'no_show_recovery_call',
     'appointment_confirmation_call', 'same_day_appointment_confirmation',
   ],
-  offer_created: [
-    'appointment_booking_call', 'whatsapp_follow_up', 'no_show_recovery_call',
-    'appointment_confirmation_call', 'same_day_appointment_confirmation',
-    'follow_up_call_after_visit',
-  ],
+  // Quotation issuance is parallel to the buyer's milestones. The active
+  // Alkhoyool engine replaces only obsolete quotation tasks of the same type.
+  offer_created: [],
   reservation_created: [
     'appointment_booking_call', 'whatsapp_follow_up', 'no_show_recovery_call',
     'appointment_confirmation_call', 'same_day_appointment_confirmation',

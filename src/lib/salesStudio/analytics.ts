@@ -3,14 +3,10 @@
 // experiment group). No invented numbers: a metric that can't be computed from
 // the available data is returned `available:false` with a reason, never faked.
 //
-// "Reached a milestone" is approximated as: the client's CURRENT stage is at or
-// past the milestone stage, OR the client has a linked downstream record of that
-// kind (appointment / visit / offer / reservation / financing / ownership). We
-// only have the client's current stage (no stage history), so this is an honest
-// "ever reached" lower bound — documented, not hidden.
+// Buyers can skip stages. Count each milestone from recorded history, its own
+// current stage or matching downstream facts; never infer a visit from a sale.
 
 import type { AppRecord } from '@/types';
-import { DEFAULT_SALES_PROCESS } from '@/lib/salesProcess';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import { computeNoNextAction } from '@/pages/Sales/lib/queueViews';
 
@@ -30,6 +26,7 @@ export type FunnelMetricKey =
   | 'appointment_confirmation_rate'
   | 'visit_rate'
   | 'offer_request_rate'
+  | 'requested_reservation_rate'
   | 'reservation_rate'
   | 'financing_started_rate'
   | 'closed_won_rate'
@@ -40,6 +37,7 @@ export type FunnelMetricKey =
   | 'touches_per_client'
   | 'time_to_appointment'
   | 'time_to_offer'
+  | 'time_to_requested_reservation'
   | 'time_to_close'
   | 'no_next_action_count'
   | 'rep_workload';
@@ -61,14 +59,6 @@ export interface FunnelContext {
   now: number;
 }
 
-// Stage order from the canonical config (Arabic stage values). Keyed by plain
-// string so a raw client_stage value can be looked up without a union cast.
-const STAGE_ORDER = new Map<string, number>(DEFAULT_SALES_PROCESS.stages.map((s) => [s.value, s.order]));
-const ORDER_APPOINTMENT = 2; // موعد زيارة
-const ORDER_VISIT = 3;       // زيارة
-const ORDER_OFFER = 5;       // عرض سعر
-const ORDER_RESERVATION = 6; // حجز
-const ORDER_FINANCING = 7;   // تمويل
 const CLOSED_WON = 'مغلق ناجح';
 const LOST = 'خاسر';
 const UNQUALIFIED = 'غير مؤهل';
@@ -145,27 +135,33 @@ export function computeSalesFunnel(cohortClients: AppRecord[], ctx: FunnelContex
 
   // Downstream presence sets (client ids with a linked record of each kind).
   const hasAppt = clientIdSet(ds.appointments, cohort);
+  const hasConfirmedAppt = clientIdSet(ds.appointments?.filter(r => ['confirmed','completed'].includes(String(r.data.appointment_status))), cohort);
   const hasVisit = clientIdSet(ds.visits, cohort);
   const hasOffer = clientIdSet(ds.offers, cohort);
-  const hasReservation = clientIdSet(ds.reservations, cohort);
+  for (const f of ctx.followups) {
+    const cid = readLinkClientId(f);
+    if (cid && cohort.has(cid) && f.data.followup_status === 'completed' && f.data.call_result === 'request_offer') hasOffer.add(cid);
+  }
+  const hasRequest = clientIdSet(ds.reservations, cohort);
+  const hasReservation = clientIdSet(ds.reservations?.filter(r => ['confirmed','sold'].includes(String(r.data.reservation_status)) || !!r.data.confirmed_at), cohort);
   const hasFinancing = clientIdSet(ds.financing, cohort);
-  const hasOwnership = clientIdSet(ds.ownership, cohort);
-
-  const stageOrderOf = (c: AppRecord) => STAGE_ORDER.get(c.data.client_stage as string) ?? -1;
+  const hasOwnership = clientIdSet(ds.ownership?.filter(r => r.data.transfer_status === 'completed'), cohort);
+  const reached = (c: AppRecord, stage: string) => c.data.client_stage === stage
+    || typeof (c.data.sales_milestones as Record<string, unknown> | undefined)?.[stage] === 'string';
 
   let reachedAppt = 0, confirmed = 0, reachedVisit = 0, reachedOffer = 0,
-      reachedReservation = 0, reachedFinancing = 0, closedWon = 0, lost = 0, unqualified = 0;
+      requestedReservation = 0, reachedReservation = 0, reachedFinancing = 0, closedWon = 0, lost = 0, unqualified = 0;
 
   for (const c of cohortClients) {
-    const ord = stageOrderOf(c);
     const status = c.data.client_status as string;
     const id = c.id;
-    if (ord >= ORDER_APPOINTMENT || hasAppt.has(id)) reachedAppt++;
-    if (status === CONFIRMED_STATUS || ord >= ORDER_VISIT || hasVisit.has(id)) confirmed++;
-    if (ord >= ORDER_VISIT || hasVisit.has(id)) reachedVisit++;
-    if (ord >= ORDER_OFFER || hasOffer.has(id)) reachedOffer++;
-    if (ord >= ORDER_RESERVATION || hasReservation.has(id)) reachedReservation++;
-    if (ord >= ORDER_FINANCING || hasFinancing.has(id)) reachedFinancing++;
+    if (reached(c, 'موعد زيارة') || hasAppt.has(id)) reachedAppt++;
+    if (status === CONFIRMED_STATUS || hasConfirmedAppt.has(id)) confirmed++;
+    if (reached(c, 'زيارة') || hasVisit.has(id)) reachedVisit++;
+    if (hasOffer.has(id)) reachedOffer++;
+    if (reached(c, 'طلب حجز') || hasRequest.has(id)) requestedReservation++;
+    if (reached(c, 'حجز') || hasReservation.has(id)) reachedReservation++;
+    if (reached(c, 'تمويل') || hasFinancing.has(id)) reachedFinancing++;
     if ((c.data.client_stage as string) === CLOSED_WON || hasOwnership.has(id)) closedWon++;
     if ((c.data.client_stage as string) === LOST) lost++;
     if ((c.data.client_stage as string) === UNQUALIFIED) unqualified++;
@@ -209,6 +205,7 @@ export function computeSalesFunnel(cohortClients: AppRecord[], ctx: FunnelContex
     appointment_confirmation_rate: rate(confirmed, leads),
     visit_rate: rate(reachedVisit, leads),
     offer_request_rate: rate(reachedOffer, leads),
+    requested_reservation_rate: rate(requestedReservation, leads),
     reservation_rate: rate(reachedReservation, leads),
     financing_started_rate: rate(reachedFinancing, leads),
     closed_won_rate: rate(closedWon, leads),
@@ -225,7 +222,19 @@ export function computeSalesFunnel(cohortClients: AppRecord[], ctx: FunnelContex
       : unavailable('no_leads', 'count'),
     time_to_appointment: avgDaysToEvent(cohortClients, ds.appointments, cohort),
     time_to_offer: avgDaysToEvent(cohortClients, ds.offers, cohort),
-    time_to_close: avgDaysToEvent(cohortClients, ds.ownership, cohort),
+    time_to_requested_reservation: avgDaysToEvent(cohortClients, ds.reservations, cohort),
+    time_to_close: avgDaysToEvent(cohortClients, [
+      // A transfer's creation date is its start, not its completion. Prefer
+      // the engine's completion milestone; older records need a dated finish.
+      ...(ds.ownership?.filter(r => r.data.transfer_status === 'completed').flatMap(r => {
+        const at = r.data.completed_at;
+        return typeof at === 'string' ? [{ ...r, created_at: at }] : [];
+      }) ?? []),
+      ...cohortClients.flatMap(c => {
+        const at = (c.data.sales_milestones as Record<string, unknown> | undefined)?.[CLOSED_WON];
+        return typeof at === 'string' ? [{ ...c, created_at: at, data: { client_id: c.id } }] : [];
+      }),
+    ], cohort),
     no_next_action_count: { value: noNextAction, available: true, unit: 'count' },
     rep_workload: reps.size > 0
       ? { value: openFollowups / reps.size, available: true, numerator: openFollowups, denominator: reps.size, unit: 'count' }
@@ -238,7 +247,7 @@ export function computeSalesFunnel(cohortClients: AppRecord[], ctx: FunnelContex
 /** Metrics where a HIGHER number is better (the rest are guardrails: lower better). */
 const HIGHER_IS_BETTER = new Set<FunnelMetricKey>([
   'appointment_booking_rate', 'appointment_confirmation_rate', 'visit_rate',
-  'offer_request_rate', 'reservation_rate', 'financing_started_rate',
+  'offer_request_rate', 'requested_reservation_rate', 'reservation_rate', 'financing_started_rate',
   'closed_won_rate', 'whatsapp_response_rate',
 ]);
 // For time_to_* a LOWER number is better (faster).

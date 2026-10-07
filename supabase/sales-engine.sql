@@ -206,6 +206,16 @@ BEGIN
 END $$;
 CREATE TRIGGER aa_alk_sales_guard BEFORE INSERT OR UPDATE ON public.records FOR EACH ROW EXECUTE FUNCTION alkhoyool_private.sales_guard();
 
+-- Milestones may be skipped. Side exits have no ordinal position.
+CREATE FUNCTION alkhoyool_private.sales_stage_order(p_stage text) RETURNS integer
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ SELECT CASE p_stage WHEN 'جديد' THEN 0 WHEN 'مهتم' THEN 1
+ WHEN 'موعد زيارة' THEN 2 WHEN 'زيارة' THEN 3 WHEN 'طلب حجز' THEN 4
+ WHEN 'حجز' THEN 5 WHEN 'تمويل' THEN 6 WHEN 'الإفراغ' THEN 7
+ WHEN 'مغلق ناجح' THEN 8 ELSE -1 END
+$$;
+REVOKE ALL ON FUNCTION alkhoyool_private.sales_stage_order(text) FROM PUBLIC,anon,authenticated;
+
 CREATE FUNCTION alkhoyool_private.sales_effects() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,alkhoyool_private,pg_temp AS $$
 DECLARE n text; cid uuid; typ text; result text; recipe jsonb; next_type text; next_day timestamptz; task uuid; appt uuid;
@@ -262,18 +272,27 @@ BEGIN
  INSERT INTO records(model_id,data) SELECT id,jsonb_build_object('client_id',cid,'appointment_date',NEW.data->>'new_appointment_datetime','appointment_status','rescheduled','source_followup_id',NEW.id) FROM models WHERE name='appointments';
  END IF;
  END IF;
- -- Old terminal deal stages remain until the agent records a new sales outcome.
- IF stage IS NOT NULL OR status IS NOT NULL THEN UPDATE records SET data=data||jsonb_strip_nulls(jsonb_build_object('client_stage',stage,'client_status',status)) WHERE id=cid; END IF;
+ -- Later contact outcomes never erase a reached milestone. A deliberate
+ -- terminal outcome (lost/won) still applies, as does a human reopening a lead.
+ IF alkhoyool_private.sales_stage_order(stage)>=0
+ AND alkhoyool_private.sales_stage_order(c->>'client_stage')>alkhoyool_private.sales_stage_order(stage) THEN stage:=NULL; END IF;
+ IF stage IS NOT NULL OR status IS NOT NULL THEN UPDATE records SET data=data||jsonb_strip_nulls(jsonb_build_object('client_stage',stage,'client_status',status))
+ ||CASE WHEN stage IS NOT NULL AND alkhoyool_private.sales_stage_order(stage)>=0 THEN jsonb_build_object('sales_milestones',coalesce(data->'sales_milestones','{}'::jsonb)||
+ CASE WHEN coalesce(data->'sales_milestones','{}'::jsonb) ? stage THEN '{}'::jsonb ELSE jsonb_build_object(stage,now()) END) ELSE '{}'::jsonb END WHERE id=cid; END IF;
  IF (recipe->>'is_terminal')::boolean IS TRUE THEN PERFORM alkhoyool_private.sales_cancel(cid,NULL,'terminal_outcome',NEW.id); END IF;
  IF nullif(NEW.data->>'completed_by_call_id','') IS NOT NULL THEN UPDATE records SET data=data||jsonb_build_object('linked_followup_id',NEW.id) WHERE id=(NEW.data->>'completed_by_call_id')::uuid; END IF;
  IF next_type IS NOT NULL THEN
  task:=alkhoyool_private.sales_task(cid,next_type,next_day,event,extra||jsonb_build_object('previous_followup_id',NEW.id,'followup_number',CASE WHEN next_type=typ AND result='no_answer' THEN coalesce((NEW.data->>'followup_number')::int,1)+1 ELSE 1 END));
  END IF;
  RETURN NULL;
- ELSIF n='appointments' THEN
+ END IF;
+ -- Record activity cannot silently reopen a closed deal. A new human outcome
+ -- is required, consistent with returning-customer intake.
+ IF c->>'client_stage' IN ('خاسر','غير مؤهل','مغلق ناجح','يريد إيجار') THEN RETURN NULL; END IF;
+ IF n='appointments' THEN
  appt:=NEW.id;
  IF TG_OP='INSERT' OR (NEW.data->>'appointment_date') IS DISTINCT FROM (OLD.data->>'appointment_date') THEN
- stage:='موعد زيارة'; status:='تم حجز موعد';
+ stage:='موعد زيارة'; status:=CASE WHEN NEW.data->>'appointment_status'='rescheduled' THEN 'تمت إعادة الجدولة' ELSE 'تم حجز موعد' END;
  PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation"]','appointment_booked');
  at:=(NEW.data->>'appointment_date')::timestamptz;
  IF at>now() THEN
@@ -282,32 +301,52 @@ BEGIN
  task:=alkhoyool_private.sales_task(cid,'same_day_appointment_confirmation',greatest(now(),((at AT TIME ZONE 'Asia/Riyadh')::date+time '10:00') AT TIME ZONE 'Asia/Riyadh'),
  'appointment:'||appt::text||':'||at::text||':same',jsonb_build_object('appointment_id',appt));
  END IF;
+ ELSIF NEW.data->>'appointment_status'='confirmed' AND (OLD.data->>'appointment_status') IS DISTINCT FROM 'confirmed' THEN
+ status:='تم تأكيد الحضور';
  ELSIF NEW.data->>'appointment_status'='no_show' AND (OLD.data->>'appointment_status') IS DISTINCT FROM 'no_show' THEN
  PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_confirmation_call","same_day_appointment_confirmation"]','appointment_no_show');
  status:='لم يحضر الموعد'; next_type:='no_show_recovery_call'; extra:=jsonb_build_object('appointment_id',appt);
  ELSIF NEW.data->>'appointment_status'='cancelled' AND (OLD.data->>'appointment_status') IS DISTINCT FROM 'cancelled' THEN
+ status:='تم إلغاء الموعد';
  PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_confirmation_call","same_day_appointment_confirmation","no_show_recovery_call"]','appointment_cancelled');
  IF NEW.data->>'sales_outcome_followup_id' IS NULL THEN next_type:='appointment_booking_call'; END IF;
  END IF;
  ELSIF n='visits' AND TG_OP='INSERT' THEN
- stage:='زيارة'; next_type:='follow_up_call_after_visit'; days:=1;
+ stage:='زيارة'; status:='زار المشروع';
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')<4 THEN next_type:='follow_up_call_after_visit'; days:=1; END IF;
  PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation"]','visit_recorded');
  UPDATE records SET data=data||jsonb_build_object('appointment_status','completed','completed_by_visit_id',NEW.id)
  WHERE id=coalesce(nullif(NEW.data->>'appointment_id','')::uuid,(SELECT a.id FROM records a JOIN models m ON m.id=a.model_id WHERE m.name='appointments' AND alkhoyool_private.sales_id(a.data->'client_id')=cid::text
  AND coalesce(a.data->>'appointment_status','scheduled') IN ('scheduled','confirmed','rescheduled') AND abs(extract(epoch FROM ((a.data->>'appointment_date')::timestamptz-coalesce(nullif(NEW.data->>'scheduled_datetime','')::timestamptz,now()))))<259200 ORDER BY abs(extract(epoch FROM ((a.data->>'appointment_date')::timestamptz-now()))) LIMIT 1));
  extra:=jsonb_build_object('visit',NEW.id);
- ELSIF n='offer_prices' AND NEW.data->>'offer_status' IN ('sent','accepted','signed') AND (TG_OP='INSERT' OR coalesce(OLD.data->>'offer_status','') NOT IN ('sent','accepted','signed')) THEN stage:='عرض سعر'; status:='تم إرسال عرض السعر'; next_type:='offer_follow_up'; days:=1;
- PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation","follow_up_call_after_visit","offer_follow_up"]','offer_created');
- ELSIF n='reservations' AND NEW.data->>'reservation_status'='confirmed' AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM 'confirmed') THEN stage:='تمويل'; status:='تم الحجز'; next_type:='financing_follow_up'; days:=1;
+ ELSIF n='offer_prices' AND NEW.data->>'offer_status' IN ('sent','accepted','signed') AND (TG_OP='INSERT' OR coalesce(OLD.data->>'offer_status','') NOT IN ('sent','accepted','signed')) THEN
+ status:=CASE WHEN NEW.data->>'offer_status'='accepted' THEN 'تم قبول العرض' WHEN NEW.data->>'offer_status'='signed' THEN 'تم توقيع عرض السعر' ELSE 'تم إرسال عرض السعر' END;
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')<4 THEN next_type:='offer_follow_up'; days:=1; END IF;
+ -- A quotation is parallel activity; it must not retire visit confirmations.
+ PERFORM alkhoyool_private.sales_cancel(cid,'["offer_follow_up"]','offer_created');
+ ELSIF n='reservations' AND NEW.data->>'reservation_status' IN ('draft','confirmed') AND (TG_OP='INSERT' OR OLD.data->>'reservation_status' IS DISTINCT FROM NEW.data->>'reservation_status') THEN
+ stage:=CASE WHEN NEW.data->>'reservation_status'='confirmed' THEN 'حجز' ELSE 'طلب حجز' END;
+ status:=CASE WHEN NEW.data->>'reservation_status'='confirmed' THEN 'تم الحجز' ELSE 'تم إنشاء طلب حجز' END;
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')<6 THEN next_type:='reservation_payment_follow_up'; days:=1; END IF;
  PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","no_show_recovery_call","appointment_confirmation_call","same_day_appointment_confirmation","follow_up_call_after_visit","offer_follow_up","reservation_payment_follow_up"]','reservation_created');
  ELSIF n='financing' AND (TG_OP='INSERT' OR NEW.data->>'financing_status' IS DISTINCT FROM OLD.data->>'financing_status') THEN
  IF NEW.data->>'financing_status'='completed' THEN stage:='الإفراغ'; next_type:='ownership_transfer_follow_up';
  PERFORM alkhoyool_private.sales_cancel(cid,'["financing_follow_up","reservation_payment_follow_up","offer_follow_up"]','financing_completed');
- ELSIF NEW.data->>'financing_status'='bank_submitted' THEN status:='البنك'; ELSIF NEW.data->>'financing_status'='valuation' THEN status:='التقييم'; END IF;
- ELSIF n='ownership_transfer' AND NEW.data->>'transfer_status'='completed' AND (TG_OP='INSERT' OR NEW.data->>'transfer_status' IS DISTINCT FROM OLD.data->>'transfer_status') THEN
+ ELSE stage:='تمويل'; status:=CASE WHEN NEW.data->>'financing_status'='bank_submitted' THEN 'البنك' WHEN NEW.data->>'financing_status'='valuation' THEN 'التقييم' ELSE 'تم بدء التمويل' END;
+ IF TG_OP='INSERT' AND alkhoyool_private.sales_stage_order(c->>'client_stage')<7 THEN next_type:='financing_follow_up'; days:=1; END IF;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["appointment_booking_call","whatsapp_follow_up","follow_up_call_after_visit","offer_follow_up","reservation_payment_follow_up"]','financing_started'); END IF;
+ ELSIF n='ownership_transfer' AND (TG_OP='INSERT' OR NEW.data->>'transfer_status' IS DISTINCT FROM OLD.data->>'transfer_status') THEN
+ IF NEW.data->>'transfer_status'='completed' THEN
  stage:='مغلق ناجح'; status:='تم الإفراغ'; PERFORM alkhoyool_private.sales_cancel(cid,NULL,'transfer_completed');
+ ELSE stage:='الإفراغ';
+ IF NEW.data->>'transfer_status'='form_issued' THEN status:='تم إصدار نموذج الإفراغ'; END IF;
+ IF TG_OP='INSERT' THEN next_type:='ownership_transfer_follow_up'; days:=1; END IF;
+ PERFORM alkhoyool_private.sales_cancel(cid,'["financing_follow_up","reservation_payment_follow_up","offer_follow_up"]','transfer_started'); END IF;
  END IF;
- IF stage IS NOT NULL OR status IS NOT NULL THEN UPDATE records SET data=data||jsonb_strip_nulls(jsonb_build_object('client_stage',stage,'client_status',status)) WHERE id=cid; END IF;
+ IF alkhoyool_private.sales_stage_order(c->>'client_stage')>alkhoyool_private.sales_stage_order(stage) THEN stage:=NULL; END IF;
+ IF stage IS NOT NULL OR status IS NOT NULL THEN UPDATE records SET data=data||jsonb_strip_nulls(jsonb_build_object('client_stage',stage,'client_status',status))
+ ||CASE WHEN stage IS NOT NULL THEN jsonb_build_object('sales_milestones',coalesce(data->'sales_milestones','{}'::jsonb)||
+ CASE WHEN coalesce(data->'sales_milestones','{}'::jsonb) ? stage THEN '{}'::jsonb ELSE jsonb_build_object(stage,now()) END) ELSE '{}'::jsonb END WHERE id=cid; END IF;
  IF next_type IS NOT NULL THEN task:=alkhoyool_private.sales_task(cid,next_type,CASE WHEN coalesce(days,0)=0 THEN now() ELSE ((now() AT TIME ZONE 'Asia/Riyadh')::date+days+time '10:00') AT TIME ZONE 'Asia/Riyadh' END,
  n||':'||NEW.id::text||':'||coalesce(NEW.data->>'appointment_status',NEW.data->>'financing_status','created'),extra); END IF;
  RETURN NULL;
@@ -482,11 +521,13 @@ BEGIN
  IF n='followups' AND EXISTS(SELECT 1 FROM unnest(ARRAY['client_id','sales_rep','followup_type','allocation_day','routing_reason','coverage','sales_event_key','initial_contact_satisfied','handled_by','sent_at','first_whatsapp_sent_at','whatsapp_attempt_number']) f WHERE p_data->f IS DISTINCT FROM previous.data->f) THEN RAISE EXCEPTION 'Routing and conversation state use checked engine actions'; END IF;
  IF p_expected_version IS NULL OR previous.version<>p_expected_version THEN RAISE EXCEPTION 'version_mismatch' USING ERRCODE='WS409'; END IF;
  IF n='clients' AND (previous.data->'client_stage' IS DISTINCT FROM p_data->'client_stage' OR previous.data->'client_status' IS DISTINCT FROM p_data->'client_status') THEN RAISE EXCEPTION 'Sales stage/status advance through recorded outcomes'; END IF;
+ IF n='clients' AND EXISTS(SELECT 1 FROM unnest(ARRAY['sales_milestones','sales_stage_before_v2']) f WHERE p_data->f IS DISTINCT FROM previous.data->f) THEN RAISE EXCEPTION 'Sales milestone history is server-owned'; END IF;
  UPDATE records SET data=p_data,updated_at=now() WHERE id=p_id;
  ELSE
  IF n='chats' AND NOT alkhoyool_private.sales_manager() AND NOT EXISTS(SELECT 1 FROM records c JOIN models m ON m.id=c.model_id WHERE m.name='clients' AND c.id=nullif(alkhoyool_private.sales_id(p_data->'client_link'),'')::uuid AND public.ksa_phone_canon(c.data->>'phone_number')=public.ksa_phone_canon(p_data->>'phone') AND public.ksa_phone_canon(c.data->>'phone_number')||'@c.us'=p_data->>'wid') THEN RAISE EXCEPTION 'Conversation phone must match the accessible client'; END IF;
  IF n='phone_calls' AND NOT alkhoyool_private.sales_manager() THEN RAISE EXCEPTION 'Provider records require manager or reviewed integration'; END IF;
  IF n='clients' THEN
+ p_data:=p_data-'sales_milestones'-'sales_stage_before_v2'-'client_stage'-'client_status';
  IF length(coalesce(public.ksa_phone_canon(p_data->>'phone_number'),''))<8 THEN RAISE EXCEPTION 'A valid client phone is required'; END IF;
  IF EXISTS(SELECT 1 FROM records r WHERE r.model_id=p_model_id AND public.ksa_phone_canon(r.data->>'phone_number')=public.ksa_phone_canon(p_data->>'phone_number')) THEN RAISE EXCEPTION 'This phone already belongs to a client; open the existing record'; END IF;
  IF coalesce(p_data->>'initial_action','') NOT IN ('call','whatsapp','scheduled_call','none') THEN RAISE EXCEPTION 'Choose the manual client initial action'; END IF;

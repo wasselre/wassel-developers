@@ -130,15 +130,14 @@ const APPOINTMENT_BOOKED: FollowUpOutcomeConfig = {
 
 const STAGES: SalesStageConfig[] = [
   { value: 'جديد', label_ar: 'جديد', label_en: 'New', order: 0, color: '#3B82F6', followup_types: ['appointment_booking_call'] },
-  { value: 'الاتصال لحجز موعد', label_ar: 'الاتصال لحجز موعد', label_en: 'Appointment Booking', order: 1, color: '#C09B5F', followup_types: ['appointment_booking_call', 'whatsapp_follow_up'] },
-  { value: 'موعد زيارة', label_ar: 'موعد زيارة', label_en: 'Appointment Scheduled', order: 2, color: '#10B981', followup_types: ['appointment_confirmation_call', 'same_day_appointment_confirmation', 'no_show_recovery_call'] },
-  { value: 'زيارة', label_ar: 'زيارة', label_en: 'Visit', order: 3, color: '#10B981', followup_types: ['follow_up_call_after_visit'] },
-  { value: 'متابعة بعد الزيارة', label_ar: 'متابعة بعد الزيارة', label_en: 'After-Visit Follow-up', order: 4, color: '#C09B5F', followup_types: ['follow_up_call_after_visit'] },
-  { value: 'عرض سعر', label_ar: 'عرض سعر', label_en: 'Offer', order: 5, color: '#C09B5F', followup_types: ['offer_follow_up'] },
-  { value: 'حجز', label_ar: 'حجز', label_en: 'Reservation', order: 6, color: '#10B981', followup_types: ['reservation_payment_follow_up'] },
-  { value: 'تمويل', label_ar: 'تمويل', label_en: 'Financing', order: 7, color: '#C09B5F', followup_types: ['financing_follow_up'] },
-  { value: 'الإفراغ', label_ar: 'الإفراغ', label_en: 'Ownership Transfer', order: 8, color: '#C09B5F', followup_types: ['ownership_transfer_follow_up'] },
-  { value: 'مغلق ناجح', label_ar: 'مغلق ناجح', label_en: 'Closed Won', order: 9, color: '#10B981', followup_types: [] },
+  { value: 'مهتم', label_ar: 'مهتم', label_en: 'Interested', order: 1, color: '#C09B5F', followup_types: ['appointment_booking_call', 'whatsapp_follow_up', 'offer_follow_up'] },
+  { value: 'موعد زيارة', label_ar: 'تم حجز موعد', label_en: 'Appointment Booked', order: 2, color: '#10B981', followup_types: ['appointment_confirmation_call', 'same_day_appointment_confirmation', 'no_show_recovery_call'] },
+  { value: 'زيارة', label_ar: 'زار المشروع', label_en: 'Visited', order: 3, color: '#10B981', followup_types: ['follow_up_call_after_visit', 'offer_follow_up'] },
+  { value: 'طلب حجز', label_ar: 'طلب حجز', label_en: 'Requested Reservation', order: 4, color: '#C09B5F', followup_types: ['reservation_payment_follow_up'] },
+  { value: 'حجز', label_ar: 'حجز', label_en: 'Reservation', order: 5, color: '#10B981', followup_types: ['reservation_payment_follow_up'] },
+  { value: 'تمويل', label_ar: 'تمويل', label_en: 'Financing', order: 6, color: '#C09B5F', followup_types: ['financing_follow_up'] },
+  { value: 'الإفراغ', label_ar: 'الإفراغ', label_en: 'Ownership Transfer', order: 7, color: '#C09B5F', followup_types: ['ownership_transfer_follow_up'] },
+  { value: 'مغلق ناجح', label_ar: 'مغلق ناجح', label_en: 'Closed Won', order: 8, color: '#10B981', followup_types: [] },
   { value: 'غير مؤهل', label_ar: 'غير مؤهل', label_en: 'Unqualified', order: 10, color: '#6B7280', followup_types: [] },
   { value: 'خاسر', label_ar: 'خاسر', label_en: 'Lost', order: 11, color: '#8E4E3A', followup_types: [] },
   // Terminal — client wants a rental we don't offer. No follow-up type maps here.
@@ -159,7 +158,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     objective_ar: 'حجز موعد زيارة للمشروع',
     objective_en: 'Book a project visit',
     primary_channel: 'call',
-    stage: 'الاتصال لحجز موعد',
+    stage: 'مهتم',
     // Lead source (shown when set) + the client's interested project. Budget /
     // area / unit type live in the editable PreferenceSummary right below;
     // attempt count is in the MissionHeader; prior calls are in the Timeline —
@@ -176,7 +175,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       {
         value: 'interested',
         requires: { ...REQ_ACTUAL },
-        client_update_preview: { stage: 'الاتصال لحجز موعد', status: 'مهتم' },
+        client_update_preview: { stage: 'مهتم', status: 'مهتم' },
         next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 1 },
       },
       noAnswer('appointment_booking_call', 1),
@@ -198,7 +197,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     objective_ar: 'متابعة رد العميل على المشروع',
     objective_en: "Follow up on the client's response to the project",
     primary_channel: 'whatsapp',
-    stage: 'الاتصال لحجز موعد',
+    stage: 'مهتم',
     // The reply-checkpoint state (did we send / are we waiting) + the project in
     // play. Preferences are in PreferenceSummary; the project/option already sent
     // and the prior call are surfaced by OptionsBrief + the Timeline. `latest_whatsapp`
@@ -230,15 +229,15 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       {
         value: 'interested',
         requires: { ...REQ_ACTUAL },
-        client_update_preview: { status: 'مهتم' },
+        client_update_preview: { stage: 'مهتم', status: 'مهتم' },
         next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 5 },
       },
       APPOINTMENT_BOOKED,
       {
         value: 'request_offer',
         requires: { ...REQ_ACTUAL },
-        client_update_preview: { stage: 'عرض سعر', status: 'تم طلب عرض سعر' },
-        next_action_preview: { kind: 'none', note_en: 'Offer follow-up is created in the offer stage', note_ar: 'تُنشأ متابعة العرض في مرحلة العرض' },
+        client_update_preview: { status: 'تم طلب عرض سعر' },
+        next_action_preview: { kind: 'none', note_en: 'Create the quotation separately; issuing it creates its follow-up', note_ar: 'أنشئ عرض السعر بشكل منفصل؛ إصداره ينشئ متابعته' },
       },
       {
         // Client replied "recontact later" — only offered after the client has
@@ -278,7 +277,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       en: ['Confirm the appointment date and time', 'Confirm the project name and location', 'Do you need directions?'],
     },
     allowed_outcomes: [
-      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { stage: 'موعد زيارة', status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' } },
+      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' } },
       {
         value: 'no_answer',
         requires: { ...REQ_ACTUAL, appointment_id: true },
@@ -297,12 +296,6 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
         client_update_preview: { status: 'تم إلغاء الموعد' },
         next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 },
       },
-      {
-        value: 'appointment_cancelled_lost',
-        requires: { ...REQ_ACTUAL, appointment_id: true, lost_reason: true },
-        client_update_preview: { stage: 'غير مؤهل', status: 'تم إلغاء الموعد' },
-        is_terminal: true,
-      },
       recontactLater('appointment_confirmation_call'),
       notInterested('غير مؤهل'),
     ],
@@ -319,10 +312,10 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     context_blocks: ['appointment', 'project_location', 'appointment_status', 'sales_rep'],
     preference_summary_fields: [],
     allowed_outcomes: [
-      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { stage: 'موعد زيارة', status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' } },
+      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' } },
       { value: 'no_answer', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'لا يوجد رد' }, next_action_preview: { kind: 'none', note_en: 'Same-day — keep appointment, flag risk', note_ar: 'نفس اليوم — إبقاء الموعد مع الإشارة للخطورة' } },
       { value: 'rescheduled', requires: { ...REQ_ACTUAL, appointment_id: true, new_appointment_datetime: true }, client_update_preview: { status: 'تمت إعادة الجدولة' }, next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime' } },
-      { value: 'appointment_cancelled_lost', requires: { ...REQ_ACTUAL, appointment_id: true, lost_reason: true }, client_update_preview: { stage: 'غير مؤهل', status: 'تم إلغاء الموعد' }, is_terminal: true },
+      { value: 'appointment_cancelled_rebook', requires: { ...REQ_ACTUAL, appointment_id: true, outcome_notes: true }, client_update_preview: { status: 'تم إلغاء الموعد' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 } },
     ],
   },
   {
@@ -347,19 +340,19 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     type: 'follow_up_call_after_visit',
     label_ar: 'مكالمة متابعة بعد الزيارة',
     label_en: 'After-Visit Follow-up',
-    objective_ar: 'نقل العميل من الزيارة إلى طلب عرض السعر',
-    objective_en: 'Move the client from visit to offer request',
+    objective_ar: 'متابعة قرار العميل بعد الزيارة وتجهيز الحجز عند الطلب',
+    objective_en: 'Understand the decision after the visit and prepare a reservation when requested',
     primary_channel: 'call',
-    stage: 'متابعة بعد الزيارة',
+    stage: 'زيارة',
     context_blocks: ['visited_project', 'visit_date', 'visited_units', 'customer_feedback', 'budget', 'objections', 'offer_readiness'],
     preference_summary_fields: ['budget', 'preferred_unit_type'],
     allowed_outcomes: [
-      { value: 'request_offer', requires: { ...REQ_ACTUAL, outcome_notes: true }, client_update_preview: { stage: 'عرض سعر', status: 'تم طلب عرض سعر' }, next_action_preview: { kind: 'create_offer', note_en: 'Create/open offer + offer follow-up', note_ar: 'إنشاء/فتح عرض سعر + متابعة العرض' } },
+      { value: 'request_offer', requires: { ...REQ_ACTUAL, outcome_notes: true }, client_update_preview: { status: 'تم طلب عرض سعر' }, next_action_preview: { kind: 'create_offer', note_en: 'Create/open offer + offer follow-up', note_ar: 'إنشاء/فتح عرض سعر + متابعة العرض' } },
       { value: 'still_interested', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'follow_up_call_after_visit', delay_days: 2 } },
       { value: 'needs_financing_info', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'يحتاج معلومات تمويل' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'follow_up_call_after_visit', delay_days: 2, note_en: 'Send financing info on WhatsApp', note_ar: 'إرسال معلومات التمويل عبر واتساب' } },
       { value: 'family_discussion', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'نقاش عائلي' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'follow_up_call_after_visit', delay_days: 3 } },
       // Wants to come again → re-enter the booking cycle (a fresh booking call).
-      { value: 'requested_another_visit', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'الاتصال لحجز موعد', status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0, note_en: 'Re-enter the booking cycle', note_ar: 'إعادة الدخول لدورة حجز الموعد' } },
+      { value: 'requested_another_visit', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0, note_en: 'Arrange another visit; keep the sales stage', note_ar: 'ترتيب زيارة أخرى مع الإبقاء على المرحلة' } },
       // Visited a different project → at-risk; NOT auto-lost. A Sales-Manager
       // review task gives the at-risk lead an explicit owner (assignment is set
       // in the workflow + editable via the Studio assignments overlay).
@@ -379,11 +372,11 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     objective_ar: 'تحويل العرض إلى دفعة حجز',
     objective_en: 'Convert the offer into a reservation payment',
     primary_channel: 'call',
-    stage: 'عرض سعر',
+    // Quotations are an activity, not a client sales stage.
     context_blocks: ['offer_details', 'preference_summary'],
     preference_summary_fields: ['budget'],
     allowed_outcomes: [
-      { value: 'offer_accepted', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'حجز', status: 'بانتظار دفعة الحجز' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'reservation_payment_follow_up', delay_days: 1 } },
+      { value: 'offer_accepted', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'تم قبول العرض' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'offer_follow_up', delay_days: 1, note_en: 'Prepare the reservation record when the client proceeds', note_ar: 'تجهيز سجل الحجز عند رغبة العميل بالمضي' } },
       { value: 'waiting_decision', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'بانتظار القرار' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'offer_follow_up', delay_days: 2 } },
       { value: 'needs_financing_info', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'يحتاج معلومات تمويل' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'offer_follow_up', delay_days: 2 } },
       { value: 'offer_rejected', requires: { ...REQ_ACTUAL, lost_reason: true }, client_update_preview: { stage: 'خاسر', status: 'تم رفض العرض' }, is_terminal: true },
@@ -393,16 +386,16 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
   },
   {
     type: 'reservation_payment_follow_up',
-    label_ar: 'متابعة دفعة الحجز',
-    label_en: 'Reservation Payment Follow-up',
-    objective_ar: 'تأكيد استلام دفعة الحجز والانتقال للتمويل',
-    objective_en: 'Confirm the reservation payment and move to financing',
+    label_ar: 'متابعة الحجز',
+    label_en: 'Reservation Follow-up',
+    objective_ar: 'متابعة الحجز وتأكيده يدويًا ثم بدء التمويل عند الحاجة',
+    objective_en: 'Follow up the reservation, confirm it manually, and start financing when needed',
     primary_channel: 'call',
     stage: 'حجز',
     context_blocks: ['offer_details'],
     preference_summary_fields: [],
     allowed_outcomes: [
-      { value: 'payment_received', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'تمويل', status: 'تم الحجز' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'financing_follow_up', delay_days: 1 } },
+      { value: 'payment_received', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'تم استلام دفعة الحجز' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'reservation_payment_follow_up', delay_days: 1, note_en: 'Payment recorded; confirmation and financing remain separate agent actions', note_ar: 'تم تسجيل الدفعة؛ تأكيد الحجز وبدء التمويل إجراءان منفصلان للموظف' } },
       { value: 'payment_pending', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'بانتظار دفعة الحجز' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'reservation_payment_follow_up', delay_days: 2 } },
       noAnswer('reservation_payment_follow_up', 1),
       recontactLater('reservation_payment_follow_up'),
@@ -438,7 +431,8 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     preference_summary_fields: [],
     allowed_outcomes: [
       { value: 'documents_pending', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'تم إصدار نموذج الإفراغ' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'ownership_transfer_follow_up', delay_days: 2 } },
-      { value: 'payment_received', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'مغلق ناجح', status: 'تم الإفراغ' }, is_terminal: true },
+      { value: 'sale_completed', requires: { ...REQ_ACTUAL, outcome_notes: true }, client_update_preview: { stage: 'مغلق ناجح', status: 'تم الإفراغ' }, is_terminal: true },
+      { value: 'payment_received', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'create_followup', create_followup_type: 'ownership_transfer_follow_up', delay_days: 1, note_en: 'Payment recorded; explicitly record Sale completed to close', note_ar: 'تم تسجيل الدفعة؛ سجّل إتمام البيع لإغلاق الصفقة' } },
       noAnswer('ownership_transfer_follow_up', 1),
     ],
   },

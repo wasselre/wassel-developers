@@ -17,9 +17,12 @@
 
 import type { AppModel } from '@/types';
 import type { RequirementConstraints } from './constraints';
+import { readRiyadhZone } from '@/lib/clientPrefs/riyadhZones';
 
 /** Mirror of api/_lib/matchAgent.MatchRequirements (the fields the SPA fills). */
 export interface MatchRequirementsInput {
+  /** Cardinal Riyadh area; expanded by the existing server-side zone resolver. */
+  zone?: string;
   /** Primary city name (= cities[0]); kept for single-city code paths. */
   city?: string;
   /** ALL acceptable city names — alternatives (OR); the engine treats a project in
@@ -113,7 +116,8 @@ export function draftToMatchRequirements(args: DraftToRequirementsArgs): MatchRe
   //    rules in `location_items` — resolve each to a name, dedupe, and send them all.
   //    The engine treats a project in ANY of them as an exact match. `district` stays
   //    = districts[0] for single-district paths. ──
-  const locVal = pick('location');
+  // An explicitly cleared draft location must not resurrect a saved Riyadh area.
+  const locVal = Object.prototype.hasOwnProperty.call(prefDraft, 'location') ? prefDraft.location : pick('location');
   const loc = locVal && typeof locVal === 'object' && !Array.isArray(locVal)
     ? (locVal as Record<string, unknown>) : {};
 
@@ -169,6 +173,12 @@ export function draftToMatchRequirements(args: DraftToRequirementsArgs): MatchRe
   if (cityNames.length) {
     out.cities = cityNames;
     out.city = cityNames[0];
+  }
+  const riyadhZone = readRiyadhZone(loc);
+  if (riyadhZone) {
+    out.city = 'Riyadh';
+    out.cities = ['Riyadh'];
+    out.zone = riyadhZone;
   }
 
   // ── Property type (multiselect of Arabic labels). Multiple selections are

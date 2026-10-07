@@ -8,8 +8,12 @@ import { ADVANCED_PREF_SLUGS, BASIC_PREF_SLUGS, EDITABLE_PREF_SLUGS, GEO_PREF_SL
 import { usePreferencesAutosave, type PrefSaveState } from '../hooks/usePreferencesAutosave';
 import type { ExtractionInput, FieldMeta } from '@/lib/salesProcess/qualificationDraft';
 import type { ModelField } from '@/types';
+import { RIYADH_ZONES, readRiyadhZone, setRiyadhZone, type RiyadhZone } from '@/lib/clientPrefs/riyadhZones';
+import { zoneLabel } from '@/lib/market/zones';
 
 interface PreferenceSummaryProps {
+  /** Booking calls use four Riyadh areas; the full location editor stays in Advanced. */
+  simpleRiyadh?: boolean;
   readOnly?: boolean;
   clientId: string | null;
   /** Opens the full client record in a modal (which has an "open full page" button). */
@@ -81,7 +85,7 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
 }
 
 /** Inline-editable client preferences, saved automatically as the rep types. */
-export default function PreferenceSummary({ clientId, onEditFull, draft: draftProp, onFieldChange, meta, onApplyRepText, saveState: saveStateProp, readOnly = false }: PreferenceSummaryProps) {
+export default function PreferenceSummary({ clientId, onEditFull, draft: draftProp, onFieldChange, meta, onApplyRepText, saveState: saveStateProp, readOnly = false, simpleRiyadh = false }: PreferenceSummaryProps) {
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
   const L = (ar: string, en: string) => (isAr ? ar : en);
@@ -195,7 +199,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
           hideMatchingConstraints
           field={field}
           value={draft[field.name]}
-          onChange={(v) => setField(field.name, v)}
+          onChange={(v) => setField(field.name, simpleRiyadh && field.name === 'location' ? setRiyadhZone(v, readRiyadhZone(draft.location)) : v)}
           recordData={draft}
           compact
           modelId={clientsModel.id}
@@ -208,7 +212,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
 
   const geoFields = fieldsOf(GEO_SLUGS);
   const basicFields = fieldsOf(BASIC_SLUGS);
-  const advancedFields = fieldsOf(ADVANCED_SLUGS);
+  const advancedFields = fieldsOf(simpleRiyadh ? [...GEO_SLUGS, ...ADVANCED_SLUGS] : ADVANCED_SLUGS);
   const advancedAi = ADVANCED_SLUGS.some((s) => isAiMeta(meta?.[s]));
 
   return (
@@ -288,7 +292,22 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
       </div>
 
       {/* 1. Geographic preferences */}
-      {geoFields.length > 0 && (
+      {simpleRiyadh ? (
+        <div className="mb-4">
+          <SectionTitle icon={<MapPin size={13} />}>{L('التفضيلات الجغرافية', 'Geographic preferences')}</SectionTitle>
+          <label className="block text-xs font-semibold text-charcoal/60">
+            <span className="mb-1.5 block">{L('المنطقة في الرياض', 'Area in Riyadh')}</span>
+            <select
+              value={readRiyadhZone(draft.location)}
+              onChange={e => setField('location', setRiyadhZone(draft.location, e.target.value as RiyadhZone | ''))}
+              className="form-input"
+            >
+              <option value="">{L('— اختر —', '— Select —')}</option>
+              {RIYADH_ZONES.map(zone => <option key={zone} value={zone}>{zoneLabel(zone, isAr)} {L('الرياض', 'Riyadh')}</option>)}
+            </select>
+          </label>
+        </div>
+      ) : geoFields.length > 0 && (
         <div className="mb-4">
           <SectionTitle icon={<MapPin size={13} />}>{L('التفضيلات الجغرافية', 'Geographic preferences')}</SectionTitle>
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">{geoFields.map(renderField)}</div>

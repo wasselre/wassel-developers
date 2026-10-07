@@ -6,6 +6,8 @@ import { SEED_MODELS } from '@/data/seedModels';
 import { installSalesPreviewRpc } from '@/lib/alkhoyoolSales/client';
 import { clientSummaryCache } from '@/lib/clientSummary/client';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
+import { BookingFinderContext } from '@/pages/Followups/components/BookingProjectPreferences';
+import type { fetchProjectFinder, FinderMatch, FinderResponse } from '@/lib/matching/projectFinder';
 import type { AppRecord, Profile, User } from '@/types';
 import '@/index.css';
 import '@/lib/i18n';
@@ -30,10 +32,28 @@ row('clients', 201, { client_name: 'عبدالله · نموذج', phone_number:
 row('followups', 301, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: stamp, followup_number: 1 });
 row('followups', 302, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['same_day_appointment_confirmation'], followup_status: 'open', scheduled_datetime: stamp, followup_number: 1 });
 row('followups', 303, { client_id: id(201), client_phone: '+966500000000', sales_rep: id(1), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: stamp, scheduled_datetime: stamp, followup_number: 1 });
+// Independent synthetic catalogue. The fixture transport below models changing
+// responses for UI QA; it is not a replacement for the authenticated matcher.
+row('all_projects', 401, { project_name: 'مشروع الشمال · نموذج', preview_zone: 'north' });
+row('all_projects', 402, { project_name: 'مشروع الشرق · نموذج', preview_zone: 'east' });
+row('units', 501, { project_id: id(401), unit_code: 'N-101', unit_type: 'apartment', unit_status: 'available', bedrooms: 3, unit_area: 160, total_price: 1200000 });
+row('units', 502, { project_id: id(401), unit_code: 'N-102', unit_type: 'apartment', unit_status: 'available', bedrooms: 4, unit_area: 190, total_price: 1400000 });
+row('units', 503, { project_id: id(402), unit_code: 'E-201', unit_type: 'apartment', unit_status: 'available', bedrooms: 3, unit_area: 150, total_price: 1100000 });
+row('units', 504, { project_id: id(402), unit_code: 'E-202', unit_type: 'apartment', unit_status: 'sold', bedrooms: 3, unit_area: 155, total_price: 1050000 });
 const users = [{ id: id(1), email: 'preview@example.invalid', name_ar: 'معاينة', name_en: 'Preview', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp, updated_at: stamp }] as User[];
 const profiles = [{ id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp, updated_at: stamp }] as Profile[];
 let lastSave = '';
 let failPreferenceSave = false;
+let failSuggestions = false;
+let failOptionSave = false;
+const previewFinder: typeof fetchProjectFinder = async (args, signal) => {
+  await new Promise(resolve => setTimeout(resolve, 200));
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (failSuggestions) throw new Error('Synthetic suggestion failure');
+  const projects = (records[model('all_projects').id] ?? []).filter(project => !args.requirements.zone || project.data.preview_zone === args.requirements.zone);
+  const matches = projects.map((project, index): FinderMatch => ({ project_id: project.id, project_name: String(project.data.project_name), source: 'all_projects', score: 95 - index * 5, match_band: 'strong', match_type: 'exact', group: 'exact_district_matches', distance_km: null, geo_confidence: 'fixture', geo_status: 'verified_match', data_gaps: [], mismatch_warnings: [], facts: {}, score_breakdown: {}, explanation: 'Synthetic fixture match' }));
+  return { requirements: args.requirements, groups: { exact_district_matches: matches, nearby_district_matches: [], same_city_matches: [], broader_fallback: [] }, metadata: { total_candidates: projects.length, missing_required_preferences: [], generated_at: stamp } } as FinderResponse;
+};
 useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, records, users, profiles,
   saveRecord: async (record, opts) => {
     const st = useAppStore.getState();
@@ -41,11 +61,13 @@ useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', 
     if (failPreferenceSave && record.model_id === model('clients').id) {
       throw new Error('Synthetic preference save failure');
     }
+    if (failOptionSave && record.model_id === model('client_property_options').id) throw new Error('Synthetic option save failure');
     if (opts?.expectedVersion != null && opts.expectedVersion !== fresh?.version) return { status: 'conflict', kind: 'hard_stop', message: 'Synthetic version conflict' };
     const saved = { ...record, version: (fresh?.version ?? 0) + 1 };
     if (record.model_id === model('clients').id) cacheBriefing(saved.updated_at);
-    lastSave = record.model_id === model('clients').id ? 'Preferences saved in memory' : `Call result saved in memory: ${String(record.data.call_result)}`;
-    useAppStore.setState({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? saved : r) } });
+    lastSave = record.model_id === model('clients').id ? 'Preferences saved in memory' : record.model_id === model('client_property_options').id ? 'Property option saved in memory' : `Call result saved in memory: ${String(record.data.call_result)}`;
+    const list = st.records[record.model_id] ?? [];
+    useAppStore.setState({ records: { ...st.records, [record.model_id]: fresh ? list.map(r => r.id === record.id ? saved : r) : [...list, saved] } });
     return { status: 'saved' };
   },
 });
@@ -63,6 +85,8 @@ function Preview() {
   const language = useAppStore(s => s.language);
   const records = useAppStore(s => s.records);
   const [fail, setFail] = React.useState(false);
+  const [failFinder, setFailFinder] = React.useState(false);
+  const [failOptions, setFailOptions] = React.useState(false);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
   return <HashRouter><div className="flex flex-wrap items-center gap-4 bg-chocolate p-3 text-xs text-white">
     <span>LOCAL PREVIEW · SYNTHETIC DATA · SAVES IN MEMORY</span>
@@ -71,8 +95,11 @@ function Preview() {
     <Link to={`/model/followups/${id(302)}`}>Confirmation call</Link>
     <Link to={`/model/followups/${id(303)}`}>Completed call</Link>
     <label><input type="checkbox" checked={fail} onChange={e => { failPreferenceSave = e.target.checked; setFail(e.target.checked); }}/> Fail preference save</label>
-  </div><Routes><Route path="/model/followups/:recordId" element={<Workspace/>}/><Route path="*" element={<div className="p-6">{lastSave || 'Choose Booking call above.'}</div>}/></Routes>
+    <label><input type="checkbox" checked={failFinder} onChange={e => { failSuggestions = e.target.checked; setFailFinder(e.target.checked); }}/> Fail suggestions</label>
+    <label><input type="checkbox" checked={failOptions} onChange={e => { failOptionSave = e.target.checked; setFailOptions(e.target.checked); }}/> Fail option save</label>
+  </div><BookingFinderContext.Provider value={previewFinder}><Routes><Route path="/model/followups/:recordId" element={<Workspace/>}/><Route path="*" element={<div className="p-6">{lastSave || 'Choose Booking call above.'}</div>}/></Routes></BookingFinderContext.Provider>
     <p className="p-4 text-xs text-charcoal/60" aria-live="polite">{lastSave} · Client version: {records[model('clients').id]?.[0]?.version}</p>
+    <p className="px-4 pb-4 text-xs text-charcoal/60">Saved options: {(records[model('client_property_options').id] ?? []).map(option => `${option.data.source_type}: ${option.data.source_name}`).join(' · ') || 'none'}</p>
   </HashRouter>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

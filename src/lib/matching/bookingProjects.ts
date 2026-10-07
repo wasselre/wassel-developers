@@ -1,0 +1,26 @@
+import type { AppRecord } from '@/types';
+import { FINDER_GROUP_KEYS, type FinderMatch, type FinderResponse } from './projectFinder';
+
+const link = (value: unknown): string | null => {
+  const id = Array.isArray(value) ? value[0] : value;
+  return typeof id === 'string' && id ? id : null;
+};
+
+/** Resolve portfolio cards to the master project used by units, deduplicate,
+ * and intersect with the caller's permission-scoped project list. */
+export function bookingProjectMatches(response: FinderResponse | null, projects: AppRecord[], portfolio: AppRecord[]): Array<{ project: AppRecord; match: FinderMatch }> {
+  if (!response) return [];
+  const visible = new Map(projects.map(project => [project.id, project]));
+  const masters = new Map(portfolio.map(project => [project.id, link(project.data.project)]));
+  const found = new Map<string, { project: AppRecord; match: FinderMatch }>();
+  for (const group of FINDER_GROUP_KEYS) {
+    for (const match of response.groups[group] ?? []) {
+      if (match.source === 'market_listings') continue;
+      const master = match.source === 'our_projects' ? masters.get(match.project_id) : match.project_id;
+      const project = master ? visible.get(master) : undefined;
+      if (!project) continue;
+      if (!found.has(project.id) || found.get(project.id)!.match.score < match.score) found.set(project.id, { project, match });
+    }
+  }
+  return [...found.values()].sort((a, b) => b.match.score - a.match.score || a.project.id.localeCompare(b.project.id));
+}

@@ -14,6 +14,8 @@ import {
 import CallEvidence from './CallEvidence';
 
 interface OutcomePanelProps {
+  /** Equal-size, brand-colored choices for the simplified booking call. */
+  uniformButtons?: boolean;
   followupModel: AppModel;
   typeKey: string | null;
   draft: Record<string, unknown>;
@@ -61,7 +63,7 @@ const toneClasses: Record<string, string> = {
 };
 
 export default function OutcomePanel(props: OutcomePanelProps) {
-  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome } = props;
+  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false } = props;
   const [policy, setPolicy] = useState<SalesSettings['policy'] | null>(null);
   useEffect(() => { void loadSalesSettings().then(s => setPolicy(s.policy)).catch(() => {}); }, []);
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -305,6 +307,22 @@ export default function OutcomePanel(props: OutcomePanelProps) {
             ]
           : selectable;
         const [primary, ...secondary] = ordered;
+        if (uniformButtons) return (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" role="group" aria-label={isAr ? 'نتيجة المكالمة' : 'Call result'}>
+            {ordered.map(o => {
+              const meta = getOutcome(o.value);
+              const on = outcomeKey === o.value;
+              return <button
+                key={o.value}
+                type="button"
+                aria-pressed={on}
+                disabled={readOnly}
+                onClick={() => selectOutcome(o.value)}
+                className={`flex min-h-12 items-center justify-center rounded-xl border px-4 py-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-40 ${on ? 'border-copper bg-copper text-white' : 'border-sand bg-white text-chocolate hover:border-copper hover:bg-copper/5'}`}
+              >{isAr ? meta?.label_ar ?? o.value : meta?.label_en ?? o.value}</button>;
+            })}
+          </div>
+        );
         const fill: Record<string, string> = { positive: '#10B981', neutral: '#C09B5F', negative: '#8E4E3A' };
         return (
           <div className="space-y-2">

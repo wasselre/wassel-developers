@@ -7,6 +7,9 @@ import { MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { chatData, chatDisplayName, chatUrl, isOwnedWaiting } from './whatsappOwner';
 import type { AppRecord } from '@/types';
+import { useManyChatNotifications } from '@/lib/manychatNotifications/store';
+import { unifiedChatUrl } from '@/lib/manychatNotifications/feed';
+import { lastMessageText } from '@/lib/manychatInbox/presentation';
 
 /**
  * Header bell: the persistent "clients waiting for you" surface (2026-08-31).
@@ -45,6 +48,7 @@ export default function WhatsAppOwnerBell() {
   const markChatAsRead = useAppStore((s) => s.markChatAsRead);
   const navigate = useNavigate();
   const isAr = language === 'ar';
+  const unified = useManyChatNotifications();
 
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
@@ -57,15 +61,21 @@ export default function WhatsAppOwnerBell() {
   const clients = clientsModel ? records[clientsModel.id] : undefined;
 
   const waiting = useMemo(() => {
-    if (!chats || !currentUserId) return [] as AppRecord[];
-    return chats
-      .filter((r) => isOwnedWaiting(r, currentUserId))
+    if (!currentUserId) return [] as AppRecord[];
+    const native = (chats ?? []).filter((r) => isOwnedWaiting(r, currentUserId));
+    const mirror: AppRecord[] = unified.rows.map(row => ({ id: `manychat:${row.contact_id}`, model_id: chatsModel?.id ?? '',
+      created_at: row.occurred_at, updated_at: row.occurred_at, data: {
+        manychat_contact_id: row.contact_id, phone: row.name, unread_count: row.unread_count,
+        last_message_flow: 'in', last_message_at: row.occurred_at,
+        last_message_preview: lastMessageText({ text: row.preview, at: row.occurred_at, direction: 'in', kind: row.kind },isAr),
+      } }));
+    return [...native, ...mirror]
       .sort((a, b) => {
         const at = chatData(a).last_message_at ?? '';
         const bt = chatData(b).last_message_at ?? '';
         return bt.localeCompare(at); // newest first
       });
-  }, [chats, currentUserId]);
+  }, [chats, currentUserId, unified.rows, chatsModel?.id, isAr]);
 
   const resultPage = useCollectionPagination(waiting, JSON.stringify([open, currentUserId, isAr]), 20);
   const clientsById = useMemo(
@@ -73,7 +83,7 @@ export default function WhatsAppOwnerBell() {
     [clients],
   );
 
-  const count = waiting.length;
+  const count = waiting.length - unified.rows.length + unified.count;
 
   const toggle = (): void => {
     if (open) {
@@ -110,6 +120,8 @@ export default function WhatsAppOwnerBell() {
   }, [open]);
 
   const openChat = (rec: AppRecord): void => {
+    const contact = rec.data.manychat_contact_id;
+    if (typeof contact === 'string') { setOpen(false); navigate(unifiedChatUrl(contact)); return; }
     const d = chatData(rec);
     if (d.wid) markChatAsRead(d.wid);
     setOpen(false);
@@ -181,6 +193,7 @@ export default function WhatsAppOwnerBell() {
                             {timeAgo(d.last_message_at, isAr)}
                           </span>
                         </span>
+                        {typeof rec.data.manychat_contact_id === 'string' && <span className="text-[10px] text-copper">{isAr ? 'الرقم الموحد' : 'Unified number'}</span>}
                         {preview && (
                           <span className="block text-xs text-charcoal/55 truncate mt-0.5">{preview}</span>
                         )}
@@ -190,6 +203,7 @@ export default function WhatsAppOwnerBell() {
                 })
               )}
             </div>
+            {unified.count > unified.rows.length && <button type="button" className="w-full text-xs text-copper py-3 border-t border-sand/25" onClick={() => { setOpen(false); navigate('/sales-workspace/whatsapp?source=unified'); }}>{isAr ? 'عرض جميع محادثات الرقم الموحد' : 'View all unified-number conversations'}</button>}
           </div>,
           document.body,
         )}

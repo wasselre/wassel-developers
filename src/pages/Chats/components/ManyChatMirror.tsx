@@ -9,6 +9,9 @@ import { inboxApi as liveInboxApi, type InboxApi, type InboxContact, type InboxF
 import type { replyApi as ReplyApi } from '@/lib/manychatReplies/client';
 import { createContactFeed } from '@/lib/manychatInbox/feed';
 import { chatClock, chatDay, chatListTime, lastMessageText } from '@/lib/manychatInbox/presentation';
+import { useSearchParams } from 'react-router-dom';
+import { loadedIncomingKeys } from '@/lib/manychatNotifications/client';
+import { refreshNotifications, useManyChatNotifications } from '@/lib/manychatNotifications/store';
 
 const formatTime = (value: string | null, isAr: boolean) => value ? new Date(value).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh', calendar: 'gregory' }) : '—';
 const valueText = (value: unknown) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -30,6 +33,10 @@ function MessageContent({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
 }
 export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi }: { isAr: boolean; api?: typeof defaultApi; inbox?: InboxApi | null; replyApi?: typeof ReplyApi }) {
   const inboxApi = inbox === undefined ? api === defaultApi ? liveInboxApi : null : inbox;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedContact = searchParams.get('contact');
+  const notifications = useManyChatNotifications();
+  const [contactError, setContactError] = useState(false);
   const [stateFilter, setStateFilter] = useState<InboxFilter>('open');
   const [kindFilter, setKindFilter] = useState<InboxKind>('all');
   const refreshContacts = useRef<() => Promise<void>>(async () => {});
@@ -60,6 +67,21 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
   const [loading, setLoading] = useState(false);
   const [moreContacts, setMoreContacts] = useState(false);
   const [details, setDetails] = useState(false);
+  const selectContact = (contact: MirrorContact | null) => {
+    setSelected(contact); setContactError(false);
+    const params = new URLSearchParams(searchParams);
+    if (contact) params.set('contact',contact.contact_id); else params.delete('contact');
+    setSearchParams(params);
+  };
+  useEffect(() => {
+    if (!requestedContact) { setSelected(null); return; }
+    if (!/^\d+$/.test(requestedContact) || !inboxApi?.contact) return;
+    let active = true;
+    void inboxApi.contact(requestedContact).then(contact => { if (active) { setSelected(contact); setContactError(false); } })
+      .catch(() => { if (active) setContactError(true); });
+    return () => { active = false; };
+  }, [requestedContact,inboxApi]);
+  useEffect(() => { if (inboxApi) { void refreshContacts.current(); void refreshSelectedHistory.current(); } }, [notifications.cursor,inboxApi]);
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query), 300);
     return () => window.clearTimeout(timer);
@@ -122,6 +144,22 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
     void refresh(); const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
     return () => { active = false; refreshSelectedHistory.current = async () => {}; loadOlderHistory.current = async () => {}; window.clearInterval(timer); };
   }, [selected?.contact_id, api]);
+  useEffect(() => {
+    if (!selected || loading || historyError || awayFromLatest || !inboxApi?.markRead) return;
+    let active = true;
+    const contact = selected.contact_id, keys = loadedIncomingKeys(items);
+    if (!keys.length) return;
+    const read = () => {
+      if (document.hidden || !document.hasFocus()) return;
+      void inboxApi.markRead!(contact,keys).then(result => {
+        if (!active) return;
+        setContacts(rows => rows.map(row => row.contact_id === contact ? { ...row, unread_count: result.unread_count } : row));
+        refreshNotifications();
+      }).catch(() => {});
+    };
+    read(); document.addEventListener('visibilitychange',read); window.addEventListener('focus',read);
+    return () => { active = false; document.removeEventListener('visibilitychange',read); window.removeEventListener('focus',read); };
+  }, [selected?.contact_id,items,loading,historyError,awayFromLatest,inboxApi]);
   useLayoutEffect(() => {
     const viewport = historyViewport.current;
     if (!viewport || loading) return;
@@ -151,6 +189,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
       <div className="flex items-center gap-3">{selected && <label className="text-[11px] text-charcoal/50 flex items-center gap-1.5"><input type="checkbox" checked={events} onChange={e => setEvents(e.target.checked)}/>{isAr ? 'أحداث النظام' : 'System activity'}</label>}<span className="hidden sm:inline text-[10px] text-charcoal/45" title={sync?.last_successful_at ? formatTime(sync.last_successful_at, isAr) : undefined}>{sync?.last_successful_at ? `${isAr ? 'آخر مزامنة' : 'Last sync'} ${chatListTime(sync.last_successful_at, isAr)}` : isAr ? 'لم تُفعّل المزامنة بعد' : 'Sync has not been activated'}</span><button type="button" aria-label={isAr ? 'تحديث المحادثات' : 'Refresh conversations'} onClick={() => { void refreshContacts.current(); void refreshSelectedHistory.current(); }} className="p-1.5 rounded-lg text-charcoal/50 hover:bg-cream"><RefreshCw size={14} className={loadingContacts ? 'animate-spin' : ''}/></button></div>
     </div>
     {error && <div role="alert" className="px-4 py-2 bg-amber-50 text-amber-900 text-xs">{isAr ? 'تعذر تحميل المحادثات. يمكنك إعادة المحاولة.' : 'Conversations could not be loaded. You can try again.'}</div>}
+    {contactError && <div role="alert" className="px-4 py-2 bg-amber-50 text-amber-900 text-xs">{isAr ? 'تعذر فتح المحادثة المطلوبة.' : 'The requested conversation could not be opened.'}</div>}
     {sync && sync.state !== 'ready' && <div className="px-4 py-2 bg-sand/10 text-xs">{sync.state === 'syncing' ? isAr ? 'جارٍ تحديث المحادثات' : 'Updating conversations' : `${isAr ? 'المحادثات المتاحة' : 'Available conversations'}: ${sync.conversations_completed.toLocaleString()} / ${sync.conversations_discovered.toLocaleString()}`}</div>}
     <div className="flex flex-1 min-h-0">
       <aside className={`w-full md:w-[360px] shrink-0 border-e border-sand/20 flex-col ${selected ? 'hidden md:flex' : 'flex'}`}>
@@ -163,10 +202,11 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
           {visible.map(c => {
             const name = (c as Partial<InboxContact>).client_name || c.display_name || c.whatsapp_id || c.contact_id;
             const message = (c as Partial<InboxContact>).last_message;
-            return <button type="button" key={c.contact_id} aria-current={selected?.contact_id === c.contact_id ? 'true' : undefined} onClick={() => setSelected(c)} className={`w-full text-start px-3 py-2.5 flex items-start gap-2.5 border-b border-sand/10 transition-colors ${selected?.contact_id === c.contact_id ? 'bg-copper/10' : 'hover:bg-cream/50'}`}>
-              <span aria-hidden="true" className="w-10 h-10 rounded-full bg-copper/15 text-copper flex items-center justify-center shrink-0 text-sm font-semibold">{name.trim().charAt(0).toUpperCase() || '#'}</span>
-              <span className="flex-1 min-w-0"><span className="flex items-baseline gap-2"><span className="font-semibold text-sm truncate text-charcoal">{name}</span><time dateTime={message?.at} title={message?.at ? formatTime(message.at, isAr) : undefined} className="ms-auto text-[10px] text-charcoal/50 shrink-0" dir="auto">{chatListTime(message?.at, isAr)}</time></span>
-                <span title={lastMessageText(message, isAr)} className="block text-xs text-charcoal/55 truncate mt-0.5" dir="auto">{lastMessageText(message, isAr)}</span>
+            const unread = (c as Partial<InboxContact>).unread_count ?? 0;
+            return <button type="button" key={c.contact_id} aria-current={selected?.contact_id === c.contact_id ? 'true' : undefined} onClick={() => selectContact(c)} className={`w-full text-start px-3 py-2.5 flex items-start gap-2.5 border-b border-sand/10 transition-colors ${selected?.contact_id === c.contact_id ? 'bg-copper/10' : unread > 0 ? 'bg-cream/40 hover:bg-cream' : 'hover:bg-cream/50'}`}>
+              <span aria-hidden="true" className={`w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 text-sm font-semibold ${unread > 0 ? 'bg-copper' : 'bg-charcoal/30'}`}>{name.trim().charAt(0).toUpperCase() || '#'}</span>
+              <span className="flex-1 min-w-0"><span className="flex items-baseline gap-2"><span className={`text-sm truncate ${unread > 0 ? 'font-bold text-chocolate' : 'font-semibold text-charcoal'}`}>{name}</span><time dateTime={message?.at} title={message?.at ? formatTime(message.at, isAr) : undefined} className="ms-auto text-[10px] text-charcoal/50 shrink-0" dir="auto">{chatListTime(message?.at, isAr)}</time></span>
+                <span className="flex items-center gap-1.5 mt-0.5"><span title={lastMessageText(message, isAr)} className={`text-xs truncate flex-1 ${unread > 0 ? 'text-charcoal font-medium' : 'text-charcoal/55'}`} dir="auto">{lastMessageText(message, isAr)}</span>{unread > 0 && <span aria-label={isAr ? `${unread} رسائل غير مقروءة` : `${unread} unread messages`} className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-copper text-white text-[10px] font-bold px-1.5 shrink-0">{unread > 99 ? '99+' : unread}</span>}</span>
                 {(c as Partial<InboxContact>).inbox_state === 'closed' && <span className="text-[9px] rounded-full bg-charcoal/5 text-charcoal/50 px-1.5">{isAr ? 'مغلقة' : 'Closed'}</span>}
               </span>
             </button>;
@@ -179,8 +219,8 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
       </aside>
       <main data-manychat-contact={selected?.contact_id} className={`flex-1 min-w-0 min-h-0 flex-col ${selected ? 'flex' : 'hidden md:flex'}`}>
         {selected ? <>
-          {inboxApi ? <ManyChatClientPanel key={selected.contact_id} contact={selected} isAr={isAr} api={inboxApi} onUpdated={() => { const remove = removeContact.current; void inboxApi.context(selected.contact_id).then(context => { if (stateFilter !== 'all' && context.state !== stateFilter) remove(selected.contact_id); }).catch(() => {}); void refreshContacts.current(); }} onBack={() => setSelected(null)}/> : <><div className="p-3 border-b border-sand/20 flex justify-between gap-2 items-center">
-            <div className="min-w-0"><button onClick={() => setSelected(null)} className="md:hidden text-sm me-3">{isAr ? 'رجوع' : 'Back'}</button><strong className="break-words">{selected.display_name}</strong></div>
+          {inboxApi ? <ManyChatClientPanel key={selected.contact_id} contact={selected} isAr={isAr} api={inboxApi} onUpdated={() => { const remove = removeContact.current; void inboxApi.context(selected.contact_id).then(context => { if (stateFilter !== 'all' && context.state !== stateFilter) remove(selected.contact_id); }).catch(() => {}); void refreshContacts.current(); }} onBack={() => selectContact(null)}/> : <><div className="p-3 border-b border-sand/20 flex justify-between gap-2 items-center">
+            <div className="min-w-0"><button onClick={() => selectContact(null)} className="md:hidden text-sm me-3">{isAr ? 'رجوع' : 'Back'}</button><strong className="break-words">{selected.display_name}</strong></div>
             <button onClick={() => setDetails(v => !v)} className="text-xs shrink-0 text-primary">{isAr ? 'بيانات العميل' : 'Contact details'}</button>
           </div>
           {details && <div className="px-4 py-3 border-b border-sand/20 max-h-60 overflow-auto text-xs">

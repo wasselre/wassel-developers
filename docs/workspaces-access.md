@@ -66,6 +66,12 @@ Kept because live code still uses them: `roles` and `role_capabilities` (file ac
 
 The legacy role screens were archived in code: the People page no longer edits Sales jobs or Marketing roles, the Sales jobs page redirects to Workspaces, and the legacy Marketing roles editor points there.
 
+## Account types
+
+`20261008190000_alkhoyool_account_types.sql` reduced access levels (`profiles`) to two account types: **System administrator** (the approved profile) and **Team member**. The retired levels and who held them are copied to `alkhoyool_archive.retired_profiles` / `retired_profile_assignments`; their people became Team members. System administrator and `alk_system_owners` stay in sync both ways (choosing the account type adds or removes the owner; owner changes in Workspaces set the account type), and the last active owner cannot be demoted, deactivated or deleted.
+
+In the browser, once workspace access loads, `resolveActiveProfile` evaluates a profile built from workspace roles (`src/lib/access/workspaceProfile.ts`): record types follow `MODEL_GRANTS`, pages follow `PAGE_GRANTS` (including Project Finder, Market Intelligence, Competitor Watch, the financing calculator and marketing automation), and owners are administrators. WhatsApp visibility follows Sales `conversations.view`, which the database already enforces. The Access levels tab is gone; Team & Access is Workspaces and People.
+
 ## Known follow-ups
 
 - The content screen (`StudioContent.tsx`, reserved by another session) does not yet list required sizes per slot; the server names missing or extra sizes on upload and submit.

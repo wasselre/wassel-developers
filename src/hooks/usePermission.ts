@@ -28,21 +28,28 @@ import type {
 // profile" override. The permission layer only honors it for users
 // carrying the explicit `can_preview_profiles` grant.
 
+/** Re-render when workspace access loads: permissions follow workspace roles. */
+function useWorkspaceAccess(currentUserId: string | null) {
+  useAccessStore((s) => s.me);
+  const loadAccess = useAccessStore((s) => s.load);
+  useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
+}
+
 export function usePermission(modelId: string, permission: ModelPermission): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return hasPermission(currentUserId, users, profiles, modelId, permission, previewProfileId);
 }
 
 export function useModelPermissions(modelId: string): Set<ModelPermission> {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return getModelPermissions(currentUserId, users, profiles, modelId, previewProfileId);
 }
 
 export function useIsAdmin(): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
-  useAccessStore((s) => s.me); // system owners are administrators
-  const loadAccess = useAccessStore((s) => s.load);
-  useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
+  useWorkspaceAccess(currentUserId);
   return isAdmin(currentUserId, users, profiles, previewProfileId);
 }
 
@@ -53,9 +60,7 @@ export function useIsAdmin(): boolean {
  */
 export function useCanAccessPage(pageId: string): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
-  useAccessStore((s) => s.me); // workspace roles can open pages too
-  const loadAccess = useAccessStore((s) => s.load);
-  useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
+  useWorkspaceAccess(currentUserId);
   return canAccessPage(currentUserId, users, profiles, pageId, previewProfileId);
 }
 
@@ -65,6 +70,7 @@ export function useCanAccessPage(pageId: string): boolean {
  */
 export function useCanViewWorkflows(): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return canViewWorkflows(currentUserId, users, profiles, previewProfileId);
 }
 
@@ -74,6 +80,7 @@ export function useCanViewWorkflows(): boolean {
  */
 export function useCanViewRecord(model: AppModel | null | undefined, record: AppRecord | null | undefined): boolean {
   const { currentUserId, users, profiles, roles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   if (!model || !record) return false;
   return canViewRecord(currentUserId, users, profiles, roles, model, record, previewProfileId);
 }
@@ -84,6 +91,7 @@ export function useCanViewRecord(model: AppModel | null | undefined, record: App
  */
 export function useCanEditRecord(model: AppModel | null | undefined, record: AppRecord | null | undefined): boolean {
   const { currentUserId, users, profiles, roles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   if (!model || !record) return false;
   return canEditRecord(currentUserId, users, profiles, roles, model, record, previewProfileId);
 }
@@ -95,6 +103,7 @@ export function useCanEditRecord(model: AppModel | null | undefined, record: App
  */
 export function useFieldPermission(modelId: string, field: ModelField): FieldPermission {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return getFieldPermission(currentUserId, users, profiles, modelId, field, previewProfileId);
 }
 
@@ -108,6 +117,7 @@ export function useFieldPermission(modelId: string, field: ModelField): FieldPer
  */
 export function useFieldPermissionResolver(modelId: string): (field: ModelField) => FieldPermission {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return useMemo(
     () => (field: ModelField) =>
       getFieldPermission(currentUserId, users, profiles, modelId, field, previewProfileId),
@@ -136,6 +146,7 @@ export function useApplyViewScope(
   records: AppRecord[],
 ): AppRecord[] {
   const { currentUserId, users, profiles, roles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   const me = users.find((u) => u.id === currentUserId) ?? null;
   // Preview-aware: the effective profile is what the scope walk evaluates.
   const myProfile = resolveEffectiveProfile(me, profiles, previewProfileId);
@@ -158,6 +169,7 @@ export function useApplyViewScope(
  */
 export function useApplyVisibleViews(views: ModelView[]): ModelView[] {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return useMemo(
     () => applyVisibleViews(currentUserId, users, profiles, views, previewProfileId),
     [currentUserId, users, profiles, views, previewProfileId],
@@ -167,5 +179,6 @@ export function useApplyVisibleViews(views: ModelView[]): ModelView[] {
 /** Whether the current user can see / click a specific custom button. */
 export function useIsButtonVisible(buttonId: string): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useWorkspaceAccess(currentUserId);
   return isButtonVisible(currentUserId, users, profiles, buttonId, previewProfileId);
 }

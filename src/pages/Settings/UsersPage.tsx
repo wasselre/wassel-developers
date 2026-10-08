@@ -1,16 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { inviteUser, deleteAuthUser, isAuthAvailable } from '@/lib/auth';
-import { Users as UsersIcon, Plus, Pencil, Trash2, Shield, Link, Loader2, Eye, MessageCircle, LayoutGrid } from 'lucide-react';
+import { Users as UsersIcon, Plus, Pencil, Trash2, Shield, Link, Loader2, Eye, LayoutGrid } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import BackToSettings from './components/BackToSettings';
 import { useSettingsEmbedded } from './components/settingsEmbed';
 import type { User, UserRoleAssignment, StoreMutationReason } from '@/types';
-import { chatAccessLevel, CHAT_ACCESS_LABELS } from '@/lib/whatsappAccessLevel';
 import { normalizeStaffPhone } from '@/lib/users/staffPhone';
 import { confirmInvitationPerson } from '@/lib/users/invitations';
 import InvitationLinkModal, { type InvitationLink } from './components/InvitationLinkModal';
@@ -32,7 +31,7 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
 } = {}) {
   const { isAuthAvailable, confirmInvitationPerson, inviteUser } = invitationServices;
   const { t } = useTranslation();
-  const { users, profiles, models, language, currentUserId, saveUser, deleteUser, addToast } = useAppStore();
+  const { users, profiles, language, currentUserId, saveUser, deleteUser, addToast } = useAppStore();
   const isAr = language === 'ar';
   // Shown as a tab of Team & Access → the shell carries the title.
   const embedded = useSettingsEmbedded();
@@ -49,7 +48,6 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
   const [canPreviewProfiles, setCanPreviewProfiles] = useState(false);
 
 
-  const chatsModel = useMemo(() => models.find((m) => m.name === 'chats'), [models]);
 
 
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
@@ -261,18 +259,6 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
                         {profile.is_admin && <span className="text-[10px] opacity-60">· {t('common.admin_badge')}</span>}
                       </span>
                     )}
-                    {profile && (() => {
-                      const lvl = chatAccessLevel(profile, chatsModel);
-                      return (
-                        <span
-                          className="flex items-center gap-1 text-xs text-green-700 bg-green-50 px-2 py-0.5 rounded-full font-bold"
-                          title={isAr ? 'المحادثات التي يراها في واتساب (من مستوى الوصول)' : 'WhatsApp conversations this person sees (from the access level)'}
-                        >
-                          <MessageCircle size={10} />
-                          {isAr ? CHAT_ACCESS_LABELS[lvl].ar : CHAT_ACCESS_LABELS[lvl].en}
-                        </span>
-                      );
-                    })()}
                     {user.can_preview_profiles === true && (
                       <span
                         className="flex items-center gap-1 text-xs text-terracotta bg-gold/15 px-2 py-0.5 rounded-full font-bold"
@@ -383,10 +369,10 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
           )}
           <div>
             <label className="block text-sm font-bold text-charcoal mb-1">
-              {isAr ? 'مستوى الوصول' : 'Access level'} <span className="text-red-500">*</span>
+              {isAr ? 'نوع الحساب' : 'Account type'} <span className="text-red-500">*</span>
             </label>
             <select value={profileId} onChange={(e) => setProfileId(e.target.value)} className="form-input text-sm" required>
-              <option value="" disabled>{isAr ? 'اختر مستوى الوصول' : 'Choose an access level'}</option>
+              <option value="" disabled>{isAr ? 'اختر نوع الحساب' : 'Choose an account type'}</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {isAr ? p.label_ar : p.label_en}{p.is_admin ? ` · ${t('common.admin_badge')}` : ''}

@@ -25,7 +25,17 @@ const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
   pi_customer_demand: { kind: 'inventory', key: 'market.view' },
   pi_update_operations: { kind: 'inventory', key: 'inventory.import' },
   pi_raw_admin: { kind: 'inventory', key: 'inventory.raw_data' },
+  sw_portals: { kind: 'sales', key: 'clients.view' },
+  financing_calculator: { kind: 'sales', key: 'clients.view' },
+  project_finder: { kind: 'inventory', key: 'projects.view' },
+  market_intelligence: { kind: 'inventory', key: 'market.view' },
+  marketing_intelligence: { kind: 'marketing', key: 'performance.view' },
+  competitor_watch: { kind: 'marketing', key: 'performance.view' },
+  market_automation: { kind: 'marketing', key: 'campaigns.manage' },
 };
+
+/** Every app page decided by workspace permissions. */
+export const PAGE_IDS = Object.keys(PAGE_GRANTS);
 
 /** Pages owned by a workspace: once workspace access is loaded, it alone decides. */
 export function isWorkspacePage(pageId: string): boolean {

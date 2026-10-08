@@ -20,7 +20,9 @@ Thread discovery is paginated until an unchanged page overlaps the imported
 baseline. Changed contacts refresh their full source profile, enabled channels,
 messages and system events. Whole source pages are upserted using the original
 archive's stable identities. Existing history overlaps avoid a repeat backfill;
-new conversations continue to a terminal cursor. Durable server-only checkpoints
+new conversations continue to a terminal cursor. Incomplete conversations rotate
+after each page so a long new history cannot monopolize the pending batch.
+Durable server-only checkpoints
 advance after successful writes, and a conversation activity watermark advances
 only after all enabled channels finish. Restarts replay unfinished pages safely.
 Existing client-link triggers handle matching refreshed/new contacts.

@@ -80,12 +80,14 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
         // Advance only after every source item is committed; failed writes replay.
         channel.cursor = next.cursor;
         channel.complete = next.complete || response.messages.some(event => channel.known.includes(String(event.message_id)));
+        if (!entry.channels.every(channel => channel.complete)) checkpoint.pending.push(checkpoint.pending.shift());
         await store.save(token, checkpoint, { last_source_read_at: new Date().toISOString() });
       }
       if (entry.channels.every(channel => channel.complete)) {
         // The contact's discovery watermark advances only after ALL its channels.
         await store.acknowledge(token, thread);
-        checkpoint.pending.shift(); reconciled++; await store.save(token, checkpoint);
+        checkpoint.pending = checkpoint.pending.filter(candidate => candidate !== entry);
+        reconciled++; await store.save(token, checkpoint);
       }
     }
     const summary = await store.finish(token, checkpoint);

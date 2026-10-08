@@ -24,7 +24,7 @@ function MessageContent({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
       {media.type === 'image' && !imageFailed && <img src={media.url} referrerPolicy="no-referrer" loading="lazy" alt={label} onError={() => setImageFailed(true)} className="max-h-72 rounded-lg object-contain mb-2" />}
       {label}{media.thumbnail ? ` · ${isAr ? 'معاينة' : 'Preview'}` : ''}
     </a>}
-    {choices.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{choices.map((caption, index) => <span key={index} className="px-2 py-1 rounded border border-sand/30 text-xs">{caption}</span>)}</div>}
+    {choices.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{choices.map((caption, index) => <span key={index} className="min-w-0 max-w-full [overflow-wrap:anywhere] px-2 py-1 rounded border border-sand/30 text-xs">{caption}</span>)}</div>}
     {!item.text_content && !media && <div className="text-sm">{isAr ? 'مرفق أو محتوى تفاعلي' : 'Attachment or interactive content'}{item.payload.kind ? ` · ${item.payload.kind}` : ''}</div>}
   </>;
 }

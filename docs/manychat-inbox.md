@@ -1,6 +1,6 @@
 # Unified-number inbox experience
 
-Feature branch: `codex/unified-chat-experience-8604cbcc`. Development preview: `http://127.0.0.1:5228/manychat-inbox-preview.html` (synthetic clients/messages only). Deployment evidence is recorded on the shared session board.
+Current follow-up branch: `codex/unified-chat-list-749d9e1f`; prior inbox release: `codex/unified-chat-experience-8604cbcc`. Development preview: `http://127.0.0.1:5228/manychat-inbox-preview.html` (synthetic clients/messages only). Deployment evidence is recorded on the shared session board.
 
 ## Continuous inbox follow-up
 
@@ -16,7 +16,7 @@ Local checks: 23 database checks plus 6 feed/presentation tests cover actual lat
 
 Audited Wassel's `origin/main` at `3df1d57ab0a69e26725ffef980f64d0ddc24c0a4`, specifically `ChatDetail.tsx`, `ChatList.tsx`, and `prefChips.ts`. Source was read only; no Wassel production data, credentials, or resources were accessed. Alkhoyool follows its close/reopen actions, client preference chips, and embedded client profile. Per the owner's subsequent instruction, linking is entirely automatic by phone.
 
-- Open/Closed/All filters apply on the server before the 60-contact page limit, together with All/Clients/Other and name/phone search.
+- Open/Closed/All filters apply on the server before the 60-contact batch limit, together with All/Clients/Other and name/phone/last-message search.
 - Close chat preserves all imported history. Reopen returns it to the open queue. A newly imported inbound message after the close watermark makes the conversation open again; outgoing messages and system activity do not.
 - These are **Alkhoyool inbox states**. They do not alter native ManyChat open/closed status.
 - The conversation header presents the automatically matched client, original conversation number, preference chips, and profile access. Expanded details present model-labeled CRM fields plus imported ManyChat tags and custom fields.
@@ -34,8 +34,8 @@ Migration `20261007172251_alkhoyool_manychat_automatic_links.sql` adds private i
 
 ## Local verification
 
-`node scripts/manychat-inbox/database-checks.mjs` exercises 20 PGlite checks: existing mapping reuse; default state; filters before paging with more than 60 contacts; close/reopen watermarks; stale revisions; inbound versus outgoing/system activity; operator audit; automatic matching for new/changed clients and imported contacts; duplicate/conflicting/suffix rejection and duplicate removal; service-import triggers; unchanged source recipient/history; absence of manual RPCs; private-cache restrictions; non-admin and anonymous denial.
+`node scripts/manychat-inbox/database-checks.mjs` exercises 23 PGlite checks: existing mapping reuse; default state; filters before batching with more than 60 contacts; close/reopen watermarks; stale revisions; inbound versus outgoing/system activity; operator audit; automatic matching for new/changed clients and imported contacts; duplicate/conflicting/suffix rejection and duplicate removal; service-import triggers; unchanged source recipient/history; absence of manual RPCs; private-cache restrictions; non-admin and anonymous denial; actual latest-message previews, search/order, multipart tie-breaks and empty conversations.
 
 Browser verification uses the synthetic preview, in Arabic and English, desktop and 390px mobile: close/reopen, rapid double-click suppression, inbound reopening, expanded formatted fields, full profile loading, removal of manual linking, and failure visibility. The preview's reply API is disabled and sends no customer messages.
 
-The bound release helper `scripts/manychat-inbox/release.mjs` dry-runs/applies/verifies only these two migrations, preserving source records/history and the CLI migration versions. Release requires fresh main, full checks, the independent Alkhoyool release lock, actual migration-history reconciliation, and caller/production UI verification. Provider sending/collector activation remains separately disabled.
+The bound release helper `scripts/manychat-inbox/release.mjs` dry-runs/applies only pending versions of these three reviewed migrations and verifies all three, preserving source records/history and the CLI migration versions. Release requires fresh main, full checks, the independent Alkhoyool release lock, actual migration-history reconciliation, and caller/production UI verification. Provider sending/collector activation remains separately disabled.

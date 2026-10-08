@@ -6,7 +6,8 @@
   "authentication": "manychat-cookie-context",
   "leaseProtocol": "postgres-v1",
   "cloudApp": "alkhoyool-manychat-sync",
-  "cycleBudgetMs": 25000,
+  "cycleBudgetMs": 15000,
+  "sessionBudgetMs": 45000,
   "maxReadsPerCycle": 24,
   "pollIntervalMs": 30000
 }

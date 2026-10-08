@@ -29,13 +29,15 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
   const token = randomUUID();
   if (!await store.lease(token, 'acquire')) return { status: 'browser_busy' };
   let browser, closed = true;
-  const started = now(); let reads = 0, items = 0, reconciled = 0;
-  const yieldNow = async () => stopped() || now() - started >= config.cycleBudgetMs || reads >= config.maxReadsPerCycle || await store.repliesPending();
+  const sessionStarted = now(); let collectionStarted = sessionStarted, reads = 0, items = 0, reconciled = 0;
+  const yieldNow = async () => stopped() || now() - collectionStarted >= config.cycleBudgetMs ||
+    now() - sessionStarted >= (config.sessionBudgetMs || 45000) || reads >= config.maxReadsPerCycle || await store.repliesPending();
   try {
     await store.guard(token);
     browser = browserFactory(); const page = await browser.open();
     await barrier(page); // Blocks customer sends, acknowledgement writes and sockets.
     const transport = transportFactory(page); await transport.initialize();
+    collectionStarted = now();
     const read = async (kind, params) => {
       await store.guard(token); reads++;
       const response = await transport.read(kind, params);

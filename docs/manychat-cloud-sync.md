@@ -10,7 +10,8 @@ gate. General workers and external-action flags remain false.
 
 It takes the existing Postgres browser lease before opening the saved ManyChat
 Context. It checks the reply queue before connection and between reads. Bounded
-25-second cycles yield the browser, then wait 30 seconds before polling again.
+15-second read batches (45-second total session budget) yield the browser, then
+wait 30 seconds before polling again.
 Browser/network initialization or a slow read may extend the cycle. History reads
 use the existing validated account-specific Inbox transport. All provider writes,
 WebSockets and service-worker interception are blocked; the collector cannot send.

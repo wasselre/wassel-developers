@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { context, run as session, samePath } from './session.mjs';
 
-const PRODUCTION = 'https://alkhoyool-os-wassel1.vercel.app';
+// The public production alias; alkhoyool-os-wassel1.vercel.app sits behind Vercel Authentication.
+const PRODUCTION = 'https://alkhoyool-os.vercel.app';
 const WAIT_MINUTES = 15;
 const PUSH_ATTEMPTS = 3;
 
@@ -61,10 +62,12 @@ function syncAndCheck(root) {
 async function waitForProduction(root, head) {
   const deadline = Date.now() + WAIT_MINUTES * 60_000;
   let last = '';
+  let failure = 'no response yet';
   let lastLog = 0;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`${PRODUCTION}/api/version`, { cache: 'no-store' });
+      const response = await fetch(`${PRODUCTION}/api/version`, { cache: 'no-store', redirect: 'manual' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const { sha } = await response.json();
       if (sha === head.slice(0, 12)) return sha;
       if (sha && sha !== 'unknown' && sha !== last) {
@@ -72,10 +75,10 @@ async function waitForProduction(root, head) {
         // A later deployment that contains this commit also ships it.
         if (ok(root, 'fetch', 'origin', 'main') && ok(root, 'merge-base', '--is-ancestor', head, sha)) return sha;
       }
-    } catch { /* deployment switching or network blip; keep polling */ }
+    } catch (error) { failure = error.message; /* deployment switching or network blip; keep polling */ }
     if (Date.now() - lastLog > 60_000) {
       lastLog = Date.now();
-      console.log(`Waiting for production to serve ${head.slice(0, 12)} (now ${last || 'unreachable'})...`);
+      console.log(`Waiting for production to serve ${head.slice(0, 12)} (now ${last || `unreachable: ${failure}`})...`);
     }
     await sleep(10_000);
   }

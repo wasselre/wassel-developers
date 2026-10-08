@@ -1,3 +1,5 @@
+# Deploy through scripts/manychat-replies/deploy.mjs, which stages an explicit
+# code-only context with this configuration at its root.
 app = 'alkhoyool-manychat-replies'
 primary_region = 'sin'
 kill_signal = 'SIGTERM'
@@ -5,7 +7,7 @@ kill_timeout = 300
 
 [build]
   dockerfile = 'scripts/manychat-replies/Dockerfile'
-  ignorefile = 'infra/manychat-replies/.dockerignore'
+  ignorefile = '.dockerignore'
 
 [env]
   NODE_ENV = 'production'

@@ -132,6 +132,13 @@ Its secrets use the independently bound Alkhoyool target and the existing
 Browserbase project and ManyChat-only Context already authorized by the owner.
 No collector, broadcasts, templates or attachments are enabled by this change.
 
+Use `node scripts/manychat-replies/deploy.mjs` from the committed worktree.
+The wrapper stages only explicit sender files in a temporary build directory;
+`--build-only` verifies the image without launching a sender. This avoids
+Windows Fly configuration-relative paths and uploading unrelated monorepo
+files when its ignorefile handling differs. Runtime secrets are staged through
+the Fly secrets API, never included in the Docker build or command arguments.
+
 Before announcing readiness, the process obtains the shared database lease and
 performs a source-history read with the write-sealed adapter. It never fills or
 clicks the composer during this probe. Idle heartbeats are issued only while the

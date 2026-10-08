@@ -19,6 +19,12 @@ export function overlaps(a, b) {
   b = normalizeClaim(b).toLowerCase();
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
+// Board paths may be recorded through a junction (C:/Users/rayan/Claude -> D:/Claude);
+// compare the resolved locations, case-insensitively as Windows does.
+export function samePath(a, b) {
+  const real = p => { try { return realpathSync.native(p); } catch { return resolve(p); } };
+  return real(a).toLowerCase() === real(b).toLowerCase();
+}
 function atomicJson(path, value) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n');
@@ -42,7 +48,7 @@ function options(args) {
   }
   return result;
 }
-function context(cwd) {
+export function context(cwd) {
   const root = realpathSync(git(cwd, 'rev-parse', '--show-toplevel'));
   const config = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
   if (config.application !== 'alkhoyool-os') throw new Error('This tool is for Alkhoyool OS only.');
@@ -85,7 +91,7 @@ function reserve(entries, entry) {
 }
 function session(ctx, entries) {
   if (ctx.root === ctx.main || !/^(codex|claude)\//.test(ctx.branch)) throw new Error('Run this command in your own codex/ or claude/ worktree.');
-  const entry = entries.find(e => e.branch === ctx.branch && e.worktree === ctx.root);
+  const entry = entries.find(e => e.branch === ctx.branch && samePath(e.worktree, ctx.root));
   if (!entry) throw new Error('Register this worktree before updating it.');
   return entry;
 }
@@ -121,14 +127,14 @@ export function run(args, cwd = process.cwd()) {
       git(ctx.main, 'worktree', 'add', '-b', branch, worktree, 'origin/main');
       entries.push(entry);
     });
-    console.log(`Created ${branch}\n${worktree}\nNext: cd there, run npm ci and npm ci --prefix worker. Supply only Alkhoyool environment settings.`);
+    console.log(`Created ${branch}\n${worktree}\nNext: cd there and run npm ci (add npm ci --prefix worker only when changing worker/). Supply only Alkhoyool environment settings.`);
     return;
   }
   if (command === 'register') {
     if (ctx.root === ctx.main || !/^(codex|claude)\//.test(ctx.branch)) throw new Error('Register only your own feature worktree.');
     board(ctx, entries => {
       if (entries.some(e => e.branch === ctx.branch)) throw new Error('Already registered; use claim/status.');
-      const previous = entries.find(e => e.worktree === ctx.root && e.status !== 'complete');
+      const previous = entries.find(e => samePath(e.worktree, ctx.root) && e.status !== 'complete');
       if (previous && existsSync(join(ctx.state, '.release.lock'))) throw new Error('Do not change registered branches while a release lock is held.');
       const entry = { branch: ctx.branch, worktree: ctx.root, claims: [...new Set([...(previous?.claims ?? []), ...opts.claim])], port: port ?? previous?.port, status: 'active', note: opts.note ?? '', updatedAt: new Date().toISOString() };
       if (!entry.claims.length) throw new Error('Supply at least one --claim.');
@@ -188,11 +194,11 @@ export function run(args, cwd = process.cwd()) {
   if (command === 'unlock') {
     const path = join(ctx.state, '.release.lock');
     const owner = JSON.parse(readFileSync(join(path, 'owner.json'), 'utf8'));
-    if (owner.branch !== ctx.branch || owner.worktree !== ctx.root || owner.token !== opts.token) throw new Error('Only the owning session with its token may release this lock.');
+    if (owner.branch !== ctx.branch || !samePath(owner.worktree, ctx.root) || owner.token !== opts.token) throw new Error('Only the owning session with its token may release this lock.');
     rmSync(path, { recursive: true });
     console.log('Release lock released.');
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url))) {
   try { run(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

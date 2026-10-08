@@ -1,13 +1,16 @@
 {
-  // Typecheck for the serverless `api/**` functions, which the main build
-  // (`tsc -b` over `include:["src"]`) does NOT cover — Vercel transpiles
+  // The single typecheck for the whole app: the SPA (`src/**`), the
+  // serverless `api/**` functions and `middleware.ts`. Vercel transpiles
   // functions with esbuild, so type defects there would only surface at
-  // runtime. This project typechecks api + the src modules they import,
-  // preserving the `@/` path alias. Run via `npm run typecheck:api`.
+  // runtime. One program instead of two passes over `src`, and incremental:
+  // reruns only recheck changed files and their dependents. Run via
+  // `npm run typecheck`.
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/.cache/typecheck.tsbuildinfo"
   },
-  "include": ["middleware.ts", "api/**/*.ts", "src/**/*.ts"],
+  "include": ["middleware.ts", "api/**/*.ts", "src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "api/**/*.test.ts"]
 }

@@ -32,10 +32,11 @@ In the returned worktree:
 
 ```powershell
 npm ci
-npm ci --prefix worker
 node scripts/check-isolation.mjs
 npm run dev -- --port 5184 --strictPort
 ```
+
+Add `npm ci --prefix worker` only when the change touches `worker/`; the checks install it themselves if a worker change needs it.
 
 Use the Node versions in `package.json` (Node 22.12+ within version 22, or Node 24). Provision only the independent project's settings in ignored local files. Check `.vercel/project.json`, if present, against isolation configuration. API-local settings do not authorize new capabilities or production data edits. Workers stay off even though their dependencies/typechecks are installed.
 
@@ -92,13 +93,13 @@ git rebase origin/main
 
 Then inspect `git status` and the diff against `origin/main`. Resolve mechanical conflicts while preserving the latest shared behavior. For conflicting product or permission logic, record the blocking files and ask the user to decide. Do not guess with blanket `--ours`/`--theirs`. Use `git rebase --abort` if a safe decision cannot be made; preserve the original committed work.
 
-Run the project release checks:
+Run the project checks:
 
 ```powershell
-powershell -NoProfile -File scripts/verify-session.ps1
+node scripts/verify.mjs
 ```
 
-The script covers the existing CI checks plus whitespace and session-tool tests. Relevant UI changes also need browser verification at the reserved port; schema changes need local migration/permission verification. A passing build does not prove production deployment or database state.
+Fast mode runs its checks in parallel and only what the diff against `origin/main` can break: whitespace, the isolation/service-client guards, one incremental typecheck of `src`, `api` and `middleware.ts` (reruns recheck only changed files), and the tests related to changed files. Session-tool tests, the worker typecheck and dependency audits run only when their files changed. It does not run `vite build`: Vercel builds every push, and a failed build leaves the previous production deployment live. `node scripts/verify.mjs --full` (or `scripts/verify-session.ps1 -Full`) runs everything CI runs, including the Vite build; use it for migration releases, dependency upgrades and build-config changes. CI runs the full suite on every push to main. Relevant UI changes also need browser verification at the reserved port; schema changes need local migration/permission verification. A passing build does not prove production deployment or database state.
 
 ## Published branch rebases without force-push
 
@@ -111,9 +112,28 @@ node scripts/session.mjs register --note "Successor to previous published branch
 
 Choose a new unique name and your own agent prefix. Registration transfers reservations and the port from the previous branch in the same worktree and marks the old session entry complete. Update any existing PR to the successor branch or create a replacement as appropriate, without changing another session's refs. Publication still requires explicit user authorization. Never force-push, including `--force-with-lease`.
 
-## Release — only when asked to push/deploy
+## Code-only release — only when asked to push/deploy
 
-One session is the release owner. A release request applies to that task's committed diff; it is not permission to bundle other sessions' WIP. Do not push main for a feature-branch handoff request. If branch protection requires a PR, use the required review/check path rather than bypassing protection; ensure its integration method preserves the linear history policy.
+A change that does not add or edit `supabase/migrations` ships with one command from the session worktree:
+
+```powershell
+node scripts/ship.mjs
+```
+
+It takes no release lock; Git's fast-forward rule serializes pushes. In order, it:
+
+1. Requires committed work, a registered `claude/` or `codex/` worktree and no held release lock (a migration release in progress).
+2. Fetches `origin/main` and rebases onto it. On conflicts it aborts the rebase, leaving the branch as it was; resolve with `git rebase origin/main` as described above and rerun.
+3. Refuses changes under `supabase/migrations`, and exits if `origin/main` already contains HEAD.
+4. Runs `scripts/verify.mjs`, unless it already passed on that exact clean HEAD.
+5. Pushes `HEAD:main`. If main moved, it fetches, rebases, rechecks and retries (three attempts), never forcing.
+6. Records the push on the board, then polls production `/api/version` for up to 15 minutes until it serves this commit or a later one that contains it, and records that too. `--no-wait` skips the wait.
+
+Afterwards, open the changed feature in production once, then mark the session complete. If production does not update, inspect the Vercel deployment for that SHA; a failed build leaves the previous version live, so fix forward with another commit.
+
+## Migration release (locked) — only when asked to push/deploy
+
+Use this for any change under `supabase/migrations` or any other live database change. One session is the release owner. A release request applies to that task's committed diff; it is not permission to bundle other sessions' WIP. Do not push main for a feature-branch handoff request. If branch protection requires a PR, use the required review/check path rather than bypassing protection; ensure its integration method preserves the linear history policy.
 
 1. Commit only your intended changes, ensure `git status --short` is empty, then acquire the lock:
 
@@ -123,7 +143,7 @@ One session is the release owner. A release request applies to that task's commi
 
    Save the returned token. The lock records owner, worktree, starting SHA, and time. Another shipping session must wait.
 
-2. Under the lock, fetch/show recent main, rebase as a separate command, review the final diff, and run the full verification script. Record the resulting full SHA with `git rev-parse HEAD`. If the SHA changes, earlier check/deployment evidence does not cover the new revision.
+2. Under the lock, fetch/show recent main, rebase as a separate command, review the final diff, and run `node scripts/verify.mjs --full`. Record the resulting full SHA with `git rev-parse HEAD`. If the SHA changes, earlier check/deployment evidence does not cover the new revision.
 
 3. Follow the migration section if needed. Apply additive changes while the old app still works. Never release code requiring a schema that has not been verified. If main moves after schema application, reconcile before repeating; already-applied migrations are not reapplied.
 

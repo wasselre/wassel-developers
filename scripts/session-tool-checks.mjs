@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
+import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { normalizeClaim, overlaps, withDirectoryLock } from './session.mjs';
 
 const tool = fileURLToPath(new URL('./session.mjs', import.meta.url));
+const shipTool = fileURLToPath(new URL('./ship.mjs', import.meta.url));
 function fixture(t) {
   const base = mkdtempSync(join(tmpdir(), 'alkhoyool-session-check-'));
   t.after(() => {
@@ -149,6 +150,70 @@ test('successor branch registration transfers claims without rewriting an existi
   assert.deepEqual(next.claims, ['src/filter.ts']);
   assert.equal(next.port, 5184);
   assert.equal(f.git(f.main, 'rev-parse', first.branch), original);
+});
+
+test('the tool works through a junction to the tool or the worktree', t => {
+  const f = fixture(t);
+  const entry = f.start('filter', 'src/filter.ts');
+  const scripts = join(f.base, 'scripts-link');
+  symlinkSync(dirname(tool), scripts, 'junction');
+  const listed = spawnSync(process.execPath, [join(scripts, 'session.mjs'), 'list'], { cwd: f.main, encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.match(listed.stdout, /codex\/filter-/);
+  const worktree = join(f.base, 'worktree-link');
+  symlinkSync(entry.worktree, worktree, 'junction');
+  const result = f.cli(worktree, 'status', '--note', 'Updated through a junction');
+  assert.equal(result.code, 0, result.output);
+  assert.equal(f.entries()[0].note, 'Updated through a junction');
+});
+
+test('ship refuses migrations and a held release lock, and pushes checked work', t => {
+  const f = fixture(t);
+  const entry = f.start('filter', 'src/filter.ts');
+  const ship = (...args) => {
+    const result = spawnSync(process.execPath, [shipTool, ...args], { cwd: entry.worktree, encoding: 'utf8' });
+    return { code: result.status, output: result.stdout + result.stderr };
+  };
+  const commit = (path, message) => {
+    mkdirSync(dirname(join(entry.worktree, path)), { recursive: true });
+    writeFileSync(join(entry.worktree, path), `${message}\n`);
+    f.git(entry.worktree, 'add', path);
+    f.git(entry.worktree, 'commit', '-m', message);
+  };
+  const stamp = () => {
+    mkdirSync(join(entry.worktree, 'node_modules/.cache'), { recursive: true });
+    writeFileSync(join(entry.worktree, 'node_modules/.cache/verify-pass.json'), JSON.stringify({ head: f.git(entry.worktree, 'rev-parse', 'HEAD'), clean: true }));
+  };
+  const remoteMain = () => f.git(f.main, 'ls-remote', 'origin', 'main').split('\t')[0];
+  const before = remoteMain();
+
+  commit('supabase/migrations/20261008000000_fixture.sql', 'Fixture migration');
+  stamp();
+  let result = ship('--no-wait');
+  assert.equal(result.code, 1);
+  assert.match(result.output, /locked migration release/);
+  assert.equal(remoteMain(), before);
+  f.git(entry.worktree, 'reset', '--hard', before);
+
+  commit('src/filter.ts', 'Fixture change');
+  stamp();
+  const lock = join(f.base, 'alkhoyool-sessions/.release.lock');
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'owner.json'), JSON.stringify({ branch: 'codex/other' }));
+  result = ship('--no-wait');
+  assert.equal(result.code, 1);
+  assert.match(result.output, /release is in progress/);
+  assert.equal(remoteMain(), before);
+  rmSync(lock, { recursive: true });
+
+  result = ship('--no-wait');
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /skipping/);
+  assert.equal(remoteMain(), f.git(entry.worktree, 'rev-parse', 'HEAD'));
+  assert.match(f.entries()[0].note, /Pushed .* via scripts\/ship\.mjs/);
+  result = ship('--no-wait');
+  assert.equal(result.code, 1);
+  assert.match(result.output, /Nothing to ship/);
 });
 
 test('main checkout cannot register, claim, or acquire a shipping lock', t => {

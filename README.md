@@ -28,11 +28,11 @@ Every application API capability except `/api/version` is disabled in handlers a
 
 ## Development and verification
 
-Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `C:/Users/rayan/Claude/alkhoyool-sessions`. Every release requires an explicit push/deploy request, the project release lock, passing checks, and production verification. Run `powershell -NoProfile -File scripts/verify-session.ps1` for the full pre-release checks. The worktree tool does not publish or deploy.
+Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `C:/Users/rayan/Claude/alkhoyool-sessions`. Every release requires an explicit push/deploy request. Code-only changes ship with `node scripts/ship.mjs`; releases with migrations also take the project release lock. Run `node scripts/verify.mjs` for the fast checks, or add `--full` for everything CI runs. The worktree tool does not publish or deploy.
 
-Run `npm ci`, then `npm ci --prefix worker`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
+Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
 
-Use Node 22.12+ within version 22, or Node 24. Validate with `npm run build`, `npm test -- --maxWorkers=2`, `npm audit`, `npm audit --prefix worker`, `node scripts/audit-isolation.mjs`, `npm run check:service-clients`, and `npm run typecheck --prefix worker`.
+Use Node 22.12+ within version 22, or Node 24. `node scripts/verify.mjs --full` covers `npm run build`, the tests, both dependency audits, the isolation and service-client audits, and the worker typecheck; CI runs the same checks on every push.
 
 Verified on the new project: administrator password sign-in in the browser, configuration reads, denial of anonymous and unapproved accounts, record creation/read/update/delete, private file upload/download and denial of anonymous downloads. Synthetic test records and files were removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
 

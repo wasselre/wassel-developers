@@ -1,0 +1,67 @@
+// Session checks. Fast by default; `--full` runs everything CI runs.
+//
+// Fast mode runs in parallel and only what the diff against origin/main can
+// break: one incremental typecheck (src + api + middleware), the tests related
+// to changed files, the isolation/service-client guards and whitespace. Worker
+// types, session-tool tests and dependency audits run only when their files
+// changed. There is no local `vite build`: Vercel builds every push, and a
+// failed build never replaces the live production deployment. CI on main
+// still runs the full suite after every push.
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const full = process.argv.includes('--full');
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const tryGit = (...args) => { try { return git(...args); } catch { return null; } };
+const lines = text => (text ? text.split('\n').filter(Boolean) : []);
+
+const root = git('rev-parse', '--show-toplevel');
+process.chdir(root);
+const base = tryGit('merge-base', 'origin/main', 'HEAD');
+// Committed, staged, unstaged and untracked changes since this branch left main.
+const changed = base ? [...lines(git('diff', '--name-only', base)), ...lines(git('ls-files', '--others', '--exclude-standard'))] : null;
+const touches = (...prefixes) => full || changed === null || changed.some(f => prefixes.some(p => f === p || f.startsWith(p)));
+
+const tasks = [
+  ['whitespace', base ? `git diff --check ${base}` : 'git diff --check'],
+  ['guards', 'node scripts/check-isolation.mjs && node scripts/audit-isolation.mjs && node scripts/check-service-clients.mjs'],
+  ['typecheck', 'npx tsc -p tsconfig.api.json'],
+  ['tests', full || !base ? 'npx vitest run' : `npx vitest run --changed ${base} --passWithNoTests`],
+];
+if (touches('scripts/session', 'scripts/ship.mjs', 'scripts/verify.mjs')) tasks.push(['session tools', 'node --test scripts/session-tool-checks.mjs']);
+if (touches('worker/')) {
+  const install = existsSync('worker/node_modules') ? '' : 'npm ci --prefix worker --no-audit --no-fund && ';
+  tasks.push(['worker typecheck', `${install}npm run typecheck --prefix worker`]);
+}
+if (touches('package.json', 'package-lock.json')) tasks.push(['npm audit', 'npm audit']);
+if (touches('worker/package.json', 'worker/package-lock.json')) tasks.push(['npm audit (worker)', 'npm audit --prefix worker']);
+if (full) tasks.push(['vite build', 'npx vite build']);
+
+console.log(`${full ? 'Full' : 'Fast'} checks against ${base ? base.slice(0, 12) : 'no merge base (running everything)'}: ${tasks.map(t => t[0]).join(', ')}`);
+const started = Date.now();
+const results = await Promise.all(tasks.map(([name, command]) => new Promise(done => {
+  const t0 = Date.now();
+  const child = spawn(command, { shell: true, env: { ...process.env, FORCE_COLOR: '0' } });
+  let output = '';
+  child.stdout.on('data', d => { output += d; });
+  child.stderr.on('data', d => { output += d; });
+  child.on('close', code => {
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`${code === 0 ? 'ok  ' : 'FAIL'} ${name} (${seconds}s)`);
+    done({ name, code, output });
+  });
+})));
+
+const failed = results.filter(r => r.code !== 0);
+for (const r of failed) console.log(`\n----- ${r.name} -----\n${r.output.trim()}\n`);
+const total = ((Date.now() - started) / 1000).toFixed(1);
+if (failed.length) {
+  console.log(`${failed.length} check(s) failed in ${total}s.`);
+  process.exit(1);
+}
+// Lets scripts/ship.mjs skip rechecking an unchanged, already-checked HEAD.
+const clean = git('status', '--porcelain', '--untracked-files=no') === '';
+mkdirSync('node_modules/.cache', { recursive: true });
+writeFileSync(join('node_modules/.cache', 'verify-pass.json'), JSON.stringify({ head: git('rev-parse', 'HEAD'), clean, full, at: new Date().toISOString() }) + '\n');
+console.log(`All ${full ? 'full' : 'fast'} checks passed in ${total}s. This command does not push or deploy.`);

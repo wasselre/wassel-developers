@@ -20,7 +20,9 @@ export class CollectorStore {
   }
   async guard(token) {
     if (!await this.lease(token, 'renew')) throw new Error('lease_lost');
-    if (!(await this.state()).enabled) throw new Error('collector_disabled');
+    const { data } = await this.result(this.client.from('alkhoyool_manychat_collector')
+      .select('enabled').eq('account_id', ACCOUNT_ID).single());
+    if (!data.enabled) throw new Error('collector_disabled');
   }
   async repliesPending() {
     const { count } = await this.result(this.client.from('alkhoyool_manychat_reply_outbox')

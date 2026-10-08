@@ -164,4 +164,29 @@ await test('the last system owner cannot be removed; changes are audited', async
   assert.ok(await scalar('select count(*)::int from alk_access_audit') >= 10);
 });
 
+await test('phase 5: owners stay administrators, the bare profile no longer is, and no-owner is refused', async () => {
+  await reset();
+  const extra = uuid(50);
+  await db.query(`insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,'x','x','late-admin@example.test',$1,true,$2)`, [extra, ADMIN_PROFILE]);
+  const retire = readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_retire_legacy_access.sql')), 'utf8');
+  await db.exec(retire);
+  await as(extra);
+  assert.equal(await scalar('select alkhoyool_private.is_foundation_administrator()'), true, 'profile holders are recorded as owners before the switch');
+  await reset();
+  await db.query('delete from alk_system_owners where user_id=$1', [extra]);
+  await as(extra);
+  assert.equal(await scalar('select alkhoyool_private.is_foundation_administrator()'), false, 'the profile alone no longer grants access');
+  await as(U.owner);
+  assert.equal(await scalar('select alkhoyool_private.is_foundation_administrator()'), true);
+  await reset();
+  const empty = new PGlite();
+  await empty.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+    CREATE TABLE public.profiles(id uuid PRIMARY KEY); CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text, name_en text, email text, auth_uid uuid, is_active boolean, profile_id uuid);
+    CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+    CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;`);
+  await empty.exec(readFileSync('supabase/migrations/' + migration, 'utf8'));
+  await assert.rejects(empty.exec(retire), /No active system owner/);
+});
+
 console.log(`${passed} workspace access checks passed`);

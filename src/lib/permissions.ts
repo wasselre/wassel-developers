@@ -12,7 +12,7 @@ import type {
 } from '@/types';
 import { applyScope, buildScopeContext, recordPassesScope } from './scopeFilters';
 import { getCustomPage } from './customPages';
-import { workspacePageGrant } from './access/pages';
+import { isWorkspacePage, workspacePageGrant } from './access/pages';
 import { useAccessStore } from './access/useAccess';
 
 const ALL_PERMISSIONS: ModelPermission[] = ['view', 'create', 'edit', 'delete', 'import', 'export'];
@@ -175,6 +175,8 @@ export function isAdmin(
   previewProfileId?: string | null,
 ): boolean {
   if (currentUserId === null) return true;
+  // System owners are the administrators (workspace access model).
+  if (!previewProfileId && useAccessStore.getState().me?.is_owner) return true;
   const resolved = resolveActiveProfile(currentUserId, users, profiles, previewProfileId);
   return resolved?.profile.is_admin === true;
 }
@@ -206,8 +208,10 @@ export function canAccessPage(
   const resolved = resolveActiveProfile(currentUserId, users, profiles, previewProfileId);
   if (!resolved) return false;
   if (resolved.profile.is_admin) return true;
-  // Workspace roles open their pages too (additive while areas move over).
-  if (!previewProfileId && workspacePageGrant(useAccessStore.getState().me, pageId)) return true;
+  // Workspace-owned pages follow workspace roles once they have loaded;
+  // profile page access only applies before that (or while previewing).
+  const me = previewProfileId ? null : useAccessStore.getState().me;
+  if (me && isWorkspacePage(pageId)) return workspacePageGrant(me, pageId);
   const explicit = resolved.profile.page_access?.[pageId];
   if (typeof explicit === 'boolean') return explicit;
   return getCustomPage(pageId)?.default_access === 'all';

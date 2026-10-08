@@ -40,6 +40,9 @@ export function useModelPermissions(modelId: string): Set<ModelPermission> {
 
 export function useIsAdmin(): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useAccessStore((s) => s.me); // system owners are administrators
+  const loadAccess = useAccessStore((s) => s.load);
+  useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
   return isAdmin(currentUserId, users, profiles, previewProfileId);
 }
 

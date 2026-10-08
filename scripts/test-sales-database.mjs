@@ -37,6 +37,8 @@ await db.exec(readFileSync('supabase/migrations/'+processMigration,'utf8'));
 await db.exec(`CREATE OR REPLACE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid=auth.uid() AND is_active) $$`);
 for(const suffix of ['_alkhoyool_workspaces_access.sql','_alkhoyool_sales_inventory_access.sql'])await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith(suffix)),'utf8'));
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${manager}')`);
+// Phase 5 retires the legacy administrator profile and agent/manager column paths.
+await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_retire_legacy_access.sql')),'utf8'));
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);

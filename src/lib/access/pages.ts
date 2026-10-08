@@ -27,6 +27,11 @@ const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
   pi_raw_admin: { kind: 'inventory', key: 'inventory.raw_data' },
 };
 
+/** Pages owned by a workspace: once workspace access is loaded, it alone decides. */
+export function isWorkspacePage(pageId: string): boolean {
+  return pageId in PAGE_GRANTS;
+}
+
 export function workspacePageGrant(me: MyAccess | null, pageId: string): boolean {
   const grant = PAGE_GRANTS[pageId];
   if (!me || !grant) return false;

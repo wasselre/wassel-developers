@@ -1,0 +1,61 @@
+# Workspaces and access
+
+One access layer for the areas that have moved onto it (Marketing, Sales, Projects & Inventory, Technical). People join **workspaces** as **members**. Each workspace defines its own **roles**. Roles hold **permissions** from a catalog defined in code. Scoped permissions carry a visibility level, **own / team / all**, chosen per role in settings.
+
+## Model
+
+| Concept | Table | Notes |
+| --- | --- | --- |
+| System owner | `alk_system_owners` | Above all workspaces. Replaces the hard-coded administrator profile. The last active owner cannot be removed. |
+| Workspace | `alk_workspaces` | `kind` is `marketing`, `sales`, `inventory` or `technical`. One per kind for now (`alk_workspaces_one_per_kind`); business rows carry `workspace_id` so a split stays possible. `default_role_id` gives every active person that role unless they were removed. |
+| Member | `alk_workspace_members` | User × workspace: `status` (`invited`/`active`/`removed`), optional `team_id`. |
+| Role | `alk_workspace_roles`, `alk_workspace_role_permissions` | Permissions with `scope` (`own`/`team`/`all`; unscoped keys store `all`). |
+| Team | `alk_workspace_teams` | Optional. Makes **team** visibility work: members see their team; a leader sees the teams they lead. |
+| Task type | `alk_task_types`, `alk_task_type_roles` | Kind `work` or `approval`, default duration in working days or hours, responsible roles. |
+| Workflow | `alk_workflows`, `alk_workflow_steps` | Ordered steps. Each step sets enabled, duration override, responsible role, assignment (`automatic` by free capacity, `specific`, `pool`) and where "request changes" returns. |
+| Capacity | `alk_capacity` | Tasks per day per task type (or any type). Role default, personal override. Counted per workspace. |
+| Audit | `alk_access_audit` | Every configuration change. |
+
+Permission catalog: `alk_permission_catalog` (seeded by the first migration; the browser labels come from it).
+
+## Rules
+
+1. **Code supplies the options; settings decide.** Workspace kinds, permission keys and visibility levels are code. Roles, teams, workflows and capacity are settings.
+2. **Doing work comes from assignment.** An assignee (or anyone holding the role of an unassigned pool task) can open the item and complete their step. Permissions cover managing things and seeing beyond your own work.
+3. **Grant only what you hold.** `alk_access_save` refuses to grant, edit, assign or remove a role or permission beyond the caller's own access. System owners are unrestricted.
+
+## Checks
+
+- Database: `alkhoyool_private.can(kind, key)` / `can_in(workspace, key)` return `none`/`own`/`team`/`all`; `has(kind, key)`; `sees(kind, key, owner)` for row visibility; `team_user_ids(workspace)`.
+- Browser: `alk_access_me()` once per session (`useAccessStore`), `useCan(kind, key)` / `useHas(kind, key)`. `canAccessPage` maps workspace-owned page ids to permissions (`src/lib/access/pages.ts`); once workspace access loads, it alone decides those pages. System owners are administrators (`isAdmin`).
+- Server endpoints: `alk_authorize(kind, key)` via `api/_lib/workspaceAccess.ts`.
+
+## Areas
+
+- **Marketing** (`20261008130000_alkhoyool_marketing_access.sql`, `20261008140000_alkhoyool_content_planning.sql`): `alkhoyool_marketing` checks permissions per action and runs as definer. New content snapshots the workspace workflow (`mos_content.data.alk_steps`); deadlines run backward from the posting date on the Riyadh work week (Fri/Sat and `mos_holidays` skipped); steps are assigned by rule. Content names its placements (`alk_placements`); final files must cover exactly the required sizes, checked from `files.width_px/height_px`. Batches (`alk_marketing_batch`) expand a date range, weekly pattern and per-day overrides; the preview reports team demand against capacity per day. Members read content by `content.view` plus anything they work on.
+- **Technical**: owns connections. Meta and Instagram endpoints check `technical.connections.*`, `marketing.campaigns.*` and `marketing.publishing.schedule` per route.
+- **Sales** (`20261008150000_alkhoyool_sales_inventory_access.sql`): legacy `alk_sales_agents` rows sync into membership and a personal capacity override; availability and project routing stay there. Follow-up routing uses members holding a role responsible for the `followup` task type, with unchanged routing tiers. Client, follow-up and conversation visibility follows the role's scope.
+- **Projects & Inventory**: everyone joins as **External viewer** (`projects.view`) through the default role. Inventory actions accept `inventory.projects.edit` / `inventory.prices.edit`; commercial and reservation actions accept `sales.reservations.manage`. The administrator check stays first and unchanged.
+- **Retirement** (`20261008160000_alkhoyool_retire_legacy_access.sql`): the approved profile no longer grants access by itself (holders are recorded as owners first; the migration aborts if no active owner would remain). Sales roles are managed only in the workspace. The Team & Access page drops the Sales jobs and Marketing roles tabs.
+
+## Verification
+
+```powershell
+node scripts/test-workspaces-database.mjs
+node scripts/test-marketing-access-database.mjs
+node scripts/test-content-planning-database.mjs
+node scripts/test-sales-database.mjs
+node scripts/test-inventory-workspace-access.mjs (Resolve-Path node_modules/@electric-sql/pglite/dist/index.js)
+```
+
+The marketing checks load real table definitions from the reviewed baseline in PGlite. The sales suite runs every existing scenario on the new model. `workspaces-preview.html` (dev only) runs the access migration in an in-browser PGlite database with synthetic people.
+
+## Release order
+
+Migrations are additive until the retirement step and must ship in order under the release lock: `20261008120000` → `20261008130000` → `20261008140000` → `20261008150000` → `20261008160000`. The browser falls back to profile page access while `alk_access_me` is unavailable, so the code can deploy before the migrations; the retirement migration should only run after owners and workspace members are confirmed in production.
+
+## Known follow-ups
+
+- The content screen (`StudioContent.tsx`, reserved by another session) does not yet list required sizes per slot; the server names missing or extra sizes on upload and submit.
+- `UsersPage` still shows the legacy per-person role fields (`role_assignments`), which no longer grant anything in workspace areas.
+- Inventory screens do not yet hide actions a viewer cannot take; the server refuses them.

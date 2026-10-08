@@ -17,7 +17,13 @@ Deno.serve(createInvitationHandler({
     const { data: actor, error: actorError } = await client.from('users')
       .select('id,profile_id').eq('auth_uid', data.user.id).eq('is_active', true).maybeSingle();
     if (actorError) throw actorError;
-    return actor?.profile_id === config.administratorProfileId ? 'administrator' : 'member';
+    if (!actor) return 'member';
+    // System owners invite people (docs/workspaces-access.md); the approved
+    // profile is still honoured until every owner is recorded.
+    const { data: owner, error: ownerError } = await client.from('alk_system_owners')
+      .select('user_id').eq('user_id', actor.id).maybeSingle();
+    if (ownerError && ownerError.code !== '42P01') throw ownerError;
+    return owner || actor.profile_id === config.administratorProfileId ? 'administrator' : 'member';
   },
   async findTarget(email) {
     const { data, error } = await getServiceClient('edge:invite-user').from('users')

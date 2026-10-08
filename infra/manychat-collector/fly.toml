@@ -1,0 +1,21 @@
+app = 'alkhoyool-manychat-sync'
+primary_region = 'sin'
+kill_signal = 'SIGTERM'
+kill_timeout = 120
+
+[build]
+  dockerfile = 'infra/manychat-collector/Dockerfile'
+
+[env]
+  NODE_ENV = 'production'
+  MANYCHAT_MIRROR_WRITE_ENABLED = 'true'
+  MANYCHAT_MIRROR_COLLECTOR_ENABLED = 'true'
+  MANYCHAT_BROWSER_LEASE_PROTOCOL = 'postgres-v1'
+
+[[restart]]
+  policy = 'on-failure'
+  retries = 3
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

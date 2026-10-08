@@ -50,7 +50,10 @@ export function threadChanged(previous, current) {
 }
 
 export class InboxTransport {
-  constructor(page, { intervalMs = 200 } = {}) { this.page = page; this.intervalMs = intervalMs; this.nextRequestAt = 0; }
+  constructor(page, { intervalMs = 200, timeoutMs = 30000, maxAttempts = 4 } = {}) {
+    this.page = page; this.intervalMs = intervalMs; this.timeoutMs = timeoutMs;
+    this.maxAttempts = maxAttempts; this.nextRequestAt = 0;
+  }
   async initialize() {
     const native = this.page.waitForRequest(r => {
       const u = new URL(r.url());
@@ -71,30 +74,30 @@ export class InboxTransport {
   async read(kind, params = {}) {
     const spec = readSpec(kind, params);
     assertSourceUrl(this.page.url(), '395533224');
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
       // Reserve slots synchronously before awaiting, including concurrent callers.
       const slot = Math.max(Date.now(), this.nextRequestAt);
       this.nextRequestAt = slot + this.intervalMs;
       await new Promise(resolve => setTimeout(resolve, Math.max(0, slot - Date.now())));
       let result;
       try {
-        result = await this.page.evaluate(async ({ spec, params, body, headers }) => {
+        result = await this.page.evaluate(async ({ spec, params, body, headers, timeoutMs }) => {
           if (location.origin !== 'https://app.manychat.com' || !location.pathname.startsWith('/fb1569714/chat/')) throw new Error('Source changed');
           const response = await fetch(spec.path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : ''), {
             method: spec.method, credentials: 'same-origin', redirect: 'error',
             headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-            body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+            body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
           });
           return { status: response.status, data: response.ok ? await response.json() : null };
-        }, { spec, params, headers: this.headers, body: kind === 'threads' ? ALL_THREADS : undefined });
+        }, { spec, params, headers: this.headers, timeoutMs: this.timeoutMs, body: kind === 'threads' ? ALL_THREADS : undefined });
       } catch (error) {
         const reason = /closed|disconnected/i.test(error.message) ? 'browser disconnected' : /context.*destroyed/i.test(error.message) ? 'source page reloaded' :
           /abort|timeout/i.test(error.message) ? 'read timed out' : /json|unexpected token/i.test(error.message) ? 'response was not JSON' : 'browser evaluation failed';
-        if (attempt === 3) throw new Error(`ManyChat transport failed (${reason}); checkpoint retained.`);
+        if (attempt === this.maxAttempts - 1) throw new Error(`ManyChat transport failed (${reason}); checkpoint retained.`);
         await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1))); continue;
       }
       if (result.status === 429 || result.status >= 500) {
-        if (attempt === 3) throw new Error(`ManyChat temporary read failure (HTTP ${result.status}).`);
+        if (attempt === this.maxAttempts - 1) throw new Error(`ManyChat temporary read failure (HTTP ${result.status}).`);
         await new Promise(resolve => setTimeout(resolve, 3000 * (attempt + 1))); continue;
       }
       if (result.status !== 200) throw new Error(`ManyChat read failure (HTTP ${result.status}); refresh authentication.`);

@@ -1,0 +1,12 @@
+{
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "accountId": "1569714",
+  "collectorEnabled": true,
+  "authentication": "manychat-cookie-context",
+  "leaseProtocol": "postgres-v1",
+  "cloudApp": "alkhoyool-manychat-sync",
+  "cycleBudgetMs": 25000,
+  "maxReadsPerCycle": 24,
+  "pollIntervalMs": 30000
+}

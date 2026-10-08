@@ -28,7 +28,7 @@ async function query(sql,readOnly=false) {
   if(!response.ok)throw Error(`Bound database request ${response.status}: ${String(result.message??'failed').slice(0,1000)}`);
   return result;
 }
-const files=['20261007165234_alkhoyool_manychat_inbox.sql','20261007172251_alkhoyool_manychat_automatic_links.sql'];
+const files=['20261007165234_alkhoyool_manychat_inbox.sql','20261007172251_alkhoyool_manychat_automatic_links.sql','20261008064741_alkhoyool_manychat_inbox_previews.sql'];
 const migrations=files.map(file=>({file,version:file.slice(0,14),name:file.slice(15,-4),sql:readFileSync(resolve(root,'supabase/migrations',file),'utf8')}));
 const local=readdirSync(resolve(root,'supabase/migrations')).filter(file=>/^\d{14}_.+\.sql$/.test(file));
 const history=await query("SELECT version,name,md5(array_to_string(statements,E'\\n')) statement_digest FROM supabase_migrations.schema_migrations ORDER BY version",true);
@@ -43,14 +43,16 @@ assert.ok(pending.every(file=>files.includes(file)||file.endsWith('_alkhoyool_ma
 for(const migration of migrations) {
   const installed=history.find(entry=>entry.version===migration.version||entry.name===migration.name);
   if(installed)assert.equal(installed.version,migration.version,'Installed migration version differs');
-  if(mode!=='--inspect')assert.equal(!!installed,mode==='--verify',installed?'Already installed; do not reapply':'Inbox migration absent');
+  if(mode==='--verify')assert.ok(installed,'Inbox migration absent');
 }
+const pendingMigrations=migrations.filter(migration=>!history.some(entry=>entry.version===migration.version));
 if(mode==='--inspect') {console.log(JSON.stringify({project:binding.supabaseProjectRef,installedCount:history.length,pending}));}
 else {
 const checks=readFileSync(resolve(root,'scripts/manychat-inbox/verify-live.sql'),'utf8');
 const literal=value=>"'"+value.replaceAll("'","''")+"'";
 if(mode==='--dry-run'||mode==='--apply') {
-  const install=migrations.map(migration=>migration.sql+`\nINSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES(${literal(migration.version)},${literal(migration.name)},ARRAY[${literal(migration.sql)}]);`).join('\n');
+  assert.ok(pendingMigrations.length,'All reviewed migrations already installed; do not reapply');
+  const install=pendingMigrations.map(migration=>migration.sql+`\nINSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES(${literal(migration.version)},${literal(migration.name)},ARRAY[${literal(migration.sql)}]);`).join('\n');
   await query(`BEGIN; SET LOCAL statement_timeout='45s'; SET LOCAL lock_timeout='10s';
     LOCK TABLE public.records,public.alkhoyool_manychat_contacts,public.alkhoyool_manychat_items IN SHARE ROW EXCLUSIVE MODE;
     CREATE TEMP TABLE before_clients ON COMMIT DROP AS SELECT r.id,md5(r.data::text) digest FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='clients';

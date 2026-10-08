@@ -6,7 +6,7 @@ import { SEED_MODELS } from '@/data/seedModels';
 import { useAppStore } from '@/stores/appStore';
 import type { InboxApi, InboxContext, InboxContact } from '@/lib/manychatInbox/client';
 import type { AppRecord } from '@/types';
-import type { MirrorItem } from '@/lib/manychatMirror/client';
+import type { MirrorCursor, MirrorItem } from '@/lib/manychatMirror/client';
 import '@/index.css';
 import '@/lib/i18n';
 if (!import.meta.env.DEV) throw new Error('Synthetic development preview only');
@@ -17,19 +17,30 @@ useAppStore.setState({ models:SEED_MODELS, records:{[model.id]:clients}, languag
 function Preview() {
   const [ar,setAr]=useState(true),[requests,setRequests]=useState(0),[fail,setFail]=useState(false);
   const state=useMemo(() => {
-    const contacts:InboxContact[]=['1','2','3'].map((id,i)=>({account_id:'1569714',contact_id:id,display_name:i===2?'رقم غير مرتبط':clients[i]!.data.client_name as string,phone:'96650000000'+id,whatsapp_id:'96650000000'+id,profile:{tags:[{name:'مهتم'}],fields:[{caption:'المشروع',value:'مشروع تجريبي'}]},last_activity_at:'2026-10-07T13:00:00Z',history_complete:true,inbox_state:'open',client_id:i<2?clients[i]!.id:null,client_name:i<2?clients[i]!.data.client_name as string:null}));
+    const contacts:InboxContact[]=Array.from({length:135},(_,i)=>{
+      const id=String(i+1), at=new Date(Date.UTC(2026,9,8,6)-i*3600000).toISOString();
+      return {account_id:'1569714',contact_id:id,display_name:i<2?clients[i]!.data.client_name as string:`جهة اتصال تجريبية ${i+1}`,phone:'9665'+String(i+1).padStart(8,'0'),whatsapp_id:'9665'+String(i+1).padStart(8,'0'),profile:{tags:[{name:'مهتم'}],fields:[{caption:'المشروع',value:'مشروع تجريبي'}]},last_activity_at:at,history_complete:true,inbox_state:'open',client_id:i<2?clients[i]!.id:null,client_name:i<2?clients[i]!.data.client_name as string:null,last_message:{text:i===0?'ممتاز، هل يمكن ترتيب زيارة للشقة غدًا؟':i===1?'سأرسل لك التفاصيل الآن.':`أرغب بمعرفة تفاصيل المشروع — محادثة ${i+1}`,at,direction:i%2?'out':'in',kind:'text'}};
+    });
     const contexts=new Map(contacts.map(c=>[c.contact_id,{contactId:c.contact_id,state:'open',revision:0,client:clients.find(r=>r.id===c.client_id)??null} as InboxContext]));
-    const items:MirrorItem[]=contacts.map(c=>({contact_id:c.contact_id,channel:'whatsapp',source_key:c.contact_id.repeat(64),item_kind:'message',direction:'in',sort_id:10,part_index:0,occurred_at:'2026-10-07T13:00:00Z',text_content:'مرحبًا، أريد معرفة الوحدات المتاحة. · Synthetic message',payload:{}}));
+    const items:MirrorItem[]=contacts.flatMap(c=>Array.from({length:125},(_,i)=>({contact_id:c.contact_id,channel:'whatsapp',source_key:(Number(c.contact_id)*1000+i).toString(16).padStart(64,'0'),item_kind:'message' as const,direction:(i===124?c.last_message!.direction:i%2?'out':'in') as 'out'|'in',sort_id:i+1,part_index:0,occurred_at:new Date(new Date(c.last_message!.at).getTime()-(124-i)*3*3600000).toISOString(),text_content:i===124?c.last_message!.text:i%2?`بالتأكيد، هذه تفاصيل المشروع والوحدات المتاحة. (${i+1})`:`مرحبًا، أريد معرفة الوحدات المتاحة وترتيب زيارة. (${i+1})`,payload:{}})));
     return {contacts,contexts,items};
   },[]);
-  const api=useMemo(()=>({listMirrorContacts:async()=>state.contacts,readMirrorSync:async()=>({state:'ready' as const,last_successful_at:'2026-10-07T13:00:00Z',conversations_discovered:3,conversations_completed:3,unique_messages:3}),readMirrorItems:async(id:string)=>({items:state.items.filter(i=>i.contact_id===id)})}),[state]);
+  const api=useMemo(()=>({listMirrorContacts:async(offset=0)=>state.contacts.slice(offset,offset+60),readMirrorSync:async()=>({state:'ready' as const,last_successful_at:'2026-10-08T06:00:00Z',conversations_discovered:135,conversations_completed:135,unique_messages:16875}),readMirrorItems:async(id:string,cursor?:MirrorCursor)=>{
+    const rows=state.items.filter(i=>i.contact_id===id&&(!cursor||i.sort_id<cursor.sortId)).sort((a,b)=>b.sort_id-a.sort_id).slice(0,61), items=rows.slice(0,60), last=items[items.length-1];
+    return {items,next:rows.length>60&&last?{sortId:last.sort_id,partIndex:last.part_index,sourceKey:last.source_key}:undefined};
+  }}),[state]);
   const inbox=useMemo<InboxApi>(()=>({
-    list:async(_offset,search,status,kind)=>state.contacts.map(c=>({...c,inbox_state:state.contexts.get(c.contact_id)!.state,client_id:state.contexts.get(c.contact_id)!.client?.id??null,client_name:state.contexts.get(c.contact_id)!.client?.data.client_name as string??null})).filter(c=>(status==='all'||c.inbox_state===status)&&(kind==='all'||kind==='clients'&&c.client_id!==null||kind==='other'&&c.client_id===null)&&(!search||c.display_name.includes(search)||c.phone?.includes(search))),
+    list:async(offset,search,status,kind)=>state.contacts.map(c=>({...c,inbox_state:state.contexts.get(c.contact_id)!.state,client_id:state.contexts.get(c.contact_id)!.client?.id??null,client_name:state.contexts.get(c.contact_id)!.client?.data.client_name as string??null})).filter(c=>(status==='all'||c.inbox_state===status)&&(kind==='all'||kind==='clients'&&c.client_id!==null||kind==='other'&&c.client_id===null)&&(!search||c.display_name.includes(search)||c.phone?.includes(search)||c.last_message?.text.includes(search))).slice(offset,offset+60),
     context:async id=>({...state.contexts.get(id)!}),
     setState:async(id,next,revision)=>{setRequests(n=>n+1);if(fail)throw new Error('inbox_unavailable');const context=state.contexts.get(id)!;if(revision!==context.revision)throw new Error('inbox_conflict');context.state=next;context.revision++;return {...context};},
   }),[state,fail]);
-  const reply=useMemo(()=>({replyContext:async(id:string)=>({accountId:'1569714',contactId:id,phone:'96650000000'+id,windowOpen:true,windowUntil:Date.now()/1000+86400,enabled:false,workerReady:false}),recentReplies:async()=>[],enqueueReply:async()=>{throw new Error('disabled');}}),[]);
-  return <BrowserRouter><div className="h-dvh p-2 md:p-5 flex flex-col bg-cream gap-3"><div className="flex flex-wrap gap-4 items-center text-sm"><strong>معاينة تجريبية · Synthetic preview</strong><button type="button" onClick={()=>{setAr(v=>!v);useAppStore.setState({language:ar?'en':'ar'});}}>{ar?'English':'عربي'}</button><label><input type="checkbox" checked={fail} onChange={e=>setFail(e.target.checked)}/> Fail next save</label><span>Changes: {requests}</span><button type="button" onClick={()=>{state.contexts.get('1')!.state='open';state.items.push({...state.items[0]!,source_key:'f'.repeat(64),sort_id:20,text_content:'New incoming customer message — synthetic'});}}>Incoming message</button></div><div className="bg-white rounded-2xl border border-sand/30 flex-1 min-h-0 flex overflow-hidden"><ManyChatMirror isAr={ar} api={api} inbox={inbox} replyApi={reply}/></div></div></BrowserRouter>;
+  const reply=useMemo(()=>({replyContext:async(id:string)=>({accountId:'1569714',contactId:id,phone:state.contacts.find(c=>c.contact_id===id)!.phone!,windowOpen:true,windowUntil:Date.now()/1000+86400,enabled:false,workerReady:false}),recentReplies:async()=>[],enqueueReply:async()=>{throw new Error('disabled');}}),[state]);
+  const incoming = () => {
+    const sortId=Math.max(...state.items.filter(i=>i.contact_id==='1').map(i=>i.sort_id))+1, at=new Date(Date.UTC(2026,9,8,6)+(sortId-125)*60000).toISOString(), text='رسالة جديدة: هل يناسبكم موعد الزيارة غدًا؟';
+    state.contexts.get('1')!.state='open';state.items.push({...state.items[0]!,source_key:sortId.toString(16).padStart(64,'f'),sort_id:sortId,occurred_at:at,text_content:text,direction:'in'});
+    state.contacts[0]!.last_message={text,at,direction:'in',kind:'text'};state.contacts[0]!.last_activity_at=at;setRequests(n=>n+1);
+  };
+  return <BrowserRouter><div className="h-dvh p-2 md:p-5 flex flex-col bg-cream gap-3"><div className="flex flex-wrap gap-4 items-center text-sm"><strong>معاينة تجريبية · Synthetic preview</strong><button type="button" onClick={()=>{setAr(v=>!v);useAppStore.setState({language:ar?'en':'ar'});}}>{ar?'English':'عربي'}</button><label><input type="checkbox" checked={fail} onChange={e=>setFail(e.target.checked)}/> Fail next save</label><span>Changes: {requests}</span><button type="button" onClick={incoming}>Incoming message</button></div><div className="bg-white rounded-2xl border border-sand/30 flex-1 min-h-0 flex overflow-hidden"><ManyChatMirror isAr={ar} api={api} inbox={inbox} replyApi={reply}/></div></div></BrowserRouter>;
 }
 const root=createRoot(document.getElementById('root')!);root.render(<React.StrictMode><Preview/></React.StrictMode>);
 if(import.meta.hot)import.meta.hot.dispose(()=>root.unmount());

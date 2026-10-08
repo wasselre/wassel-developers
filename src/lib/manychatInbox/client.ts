@@ -3,7 +3,8 @@ import type { MirrorContact } from '@/lib/manychatMirror/client';
 export type InboxState = 'open' | 'closed';
 export type InboxFilter = 'all' | InboxState;
 export type InboxKind = 'all' | 'clients' | 'other';
-export interface InboxContact extends MirrorContact { inbox_state: InboxState; client_id: string | null; client_name: string | null }
+export interface InboxLastMessage { text: string; at: string; direction: 'in' | 'out' | null; kind: string | null }
+export interface InboxContact extends MirrorContact { inbox_state: InboxState; client_id: string | null; client_name: string | null; last_message?: InboxLastMessage | null }
 export interface InboxContext { contactId: string; state: InboxState; revision: number; client: { id: string; model_id: string; data: Record<string, unknown> } | null }
 export interface InboxApi {
   list: (offset: number, search: string, state: InboxFilter, kind: InboxKind) => Promise<InboxContact[]>;

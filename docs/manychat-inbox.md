@@ -2,6 +2,16 @@
 
 Feature branch: `codex/unified-chat-experience-8604cbcc`. Development preview: `http://127.0.0.1:5228/manychat-inbox-preview.html` (synthetic clients/messages only). Deployment evidence is recorded on the shared session board.
 
+## Continuous inbox follow-up
+
+Branch `codex/unified-chat-list-749d9e1f` audits Wassel's local `origin/main` at `aaad55a484d9a4e99708551632b0722d2c5446e9` (`ChatList.tsx` and `MessageThread.tsx`). It adopts compact filters, avatars, last-message text/time, day separators, and scroll anchoring. No source data or credentials are copied.
+
+Conversation rows load the next 60 as the list reaches the bottom; no page numbers or Previous/Next controls. Background refresh updates the newest rows while retaining older loaded rows. Filter changes dispose old requests. Older messages append to the same timeline, retain the current scroll position and continue receiving newest updates. ResizeObserver keeps the latest bubble visible while pinned, including media/font reflow. Scrolling upward unpins; Jump to latest re-pins.
+
+Forward migration `20261008064741_alkhoyool_manychat_inbox_previews.sql` replaces only the private administrator-guarded list function. Its indexed latest-message lookup excludes system activity and uses sort/part/source-key ordering. It returns the actual message text, timestamp, direction and media kind in the same filtered 60-row batch. Sorting and search use the written last message. Existing public invoker RPC, permission grants, source data and provider settings remain intact. Apply this new migration before releasing this UI; the older two inbox migrations are already installed and must not be replayed. The release helper applies only the pending reviewed versions.
+
+Local checks: 23 database checks plus 6 feed/presentation tests cover actual latest text/time, newer system/contact activity, multipart order, no-message contacts, search, paging/refresh, disposed-request races, duplicate scroll triggers, failed-load retries and Riyadh day boundaries. Preview fixtures contain 135 contacts and 125 messages per conversation. Sender integration is still disabled; the preview cannot send.
+
 ## Source patterns and behavior
 
 Audited Wassel's `origin/main` at `3df1d57ab0a69e26725ffef980f64d0ddc24c0a4`, specifically `ChatDetail.tsx`, `ChatList.tsx`, and `prefChips.ts`. Source was read only; no Wassel production data, credentials, or resources were accessed. Alkhoyool follows its close/reopen actions, client preference chips, and embedded client profile. Per the owner's subsequent instruction, linking is entirely automatic by phone.

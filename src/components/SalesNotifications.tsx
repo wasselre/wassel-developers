@@ -98,7 +98,7 @@ export default function SalesNotifications() {
             const n = new Notification(title, { body, tag: `followup-${followupId}` });
             n.onclick = () => {
               window.focus();
-              navigate(`/model/followups/${followupId}?returnTo=${encodeURIComponent('/sales/my-tasks')}`);
+              navigate(`/model/followups/${followupId}`);
               n.close();
             };
           }

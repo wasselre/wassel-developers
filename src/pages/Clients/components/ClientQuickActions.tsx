@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { ListChecks, MessageCircle, User as UserIcon, Calculator } from 'lucide-react';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { useCanAccessPage } from '@/hooks/usePermission';
+import { withReturnTo } from '@/lib/navigation/returnOrigin';
 
 interface QuickActionsProps {
   clientId: string;
@@ -60,8 +61,8 @@ export default function ClientQuickActions({
 
   const openNextFollowup = () => {
     if (!nextFollowupId) return;
-    const qs = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
-    navigate(`/model/followups/${nextFollowupId}${qs}`);
+    const path = `/model/followups/${nextFollowupId}`;
+    navigate(returnTo ? withReturnTo(path, returnTo) : path);
   };
 
   return (

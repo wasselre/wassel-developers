@@ -20,7 +20,7 @@ import UnitsInventory from './components/UnitsInventory';
 import MatchClientModal from './components/MatchClientModal';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
 import { FilesTab, InventoryUpdateTab, CustomerDemandTab, WebsiteTab } from './components/ProjectExtraTabs';
-import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
+import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
 type TabKey = 'overview' | 'units' | 'payments' | 'location' | 'files' | 'inventory-update' | 'customer-demand' | 'interest' | 'website';
 
@@ -48,6 +48,7 @@ export default function ProjectDetailPage(
   const recordId = recordIdProp ?? params.recordId;
   const modelName = modelNameProp ?? params.modelName;
   const embedded = !!onClose;
+  const backTarget = useReturnTarget(modelName);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -57,10 +58,9 @@ export default function ProjectDetailPage(
   // Per-navigation context (scoped, immutable) carried by the surface that
   // opened this page — replaces the single global `recordNavContext` slot so a
   // project opened from one list can never inherit another list's prev/next
-  // (the "1027/244" bug). Shape: { modelId, orderedIds, from }. `from` is the
-  // originating surface path so Exit returns there (e.g. a workspace section)
-  // instead of always dumping to the model list.
-  const navState = (location.state as { nav?: { modelId?: string; orderedIds?: string[]; from?: string } } | null)?.nav ?? null;
+  // (the "1027/244" bug). Shape: { modelId, orderedIds }. Exit returns to the
+  // page the user came from via the page trail (lib/navigation/returnOrigin).
+  const navState = (location.state as { nav?: { modelId?: string; orderedIds?: string[] } } | null)?.nav ?? null;
 
   // Two surfaces share this page: the All Projects master detail and the Our
   // Projects PORTFOLIO detail. In portfolio mode every project FACT comes from
@@ -151,7 +151,7 @@ export default function ProjectDetailPage(
     return (
       <div className="p-8 text-charcoal/50">
         {isAr ? 'السجل غير موجود.' : 'Record not found.'}{' '}
-        <button className="text-copper underline" onClick={() => navigate('/model/our_projects')}>{isAr ? 'العودة' : 'Back'}</button>
+        <button className="text-copper underline" onClick={() => navigate(backTarget)}>{isAr ? 'العودة' : 'Back'}</button>
       </div>
     );
   }
@@ -160,7 +160,7 @@ export default function ProjectDetailPage(
     return (
       <div className="p-8 text-charcoal/50">
         {isAr ? 'المشروع غير موجود.' : 'Project not found.'}{' '}
-        <button className="text-copper underline" onClick={() => navigate('/model/all_projects')}>{isAr ? 'العودة' : 'Back'}</button>
+        <button className="text-copper underline" onClick={() => navigate(backTarget)}>{isAr ? 'العودة' : 'Back'}</button>
       </div>
     );
   }
@@ -224,7 +224,7 @@ export default function ProjectDetailPage(
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={embedded ? onClose : () => navigate(resolveReturnTarget(navState?.from, listHref))}
+          onClick={embedded ? onClose : () => navigate(backTarget)}
           title={
             embedded
               ? (isAr ? 'العودة إلى خيارات العميل' : 'Back to Client Options')
@@ -244,7 +244,7 @@ export default function ProjectDetailPage(
             )}
             <button
               type="button"
-              onClick={() => prevId && navigate(`${listHref}/${prevId}`, { state: { nav: { modelId: navModel?.id, orderedIds, from: navState?.from } } })}
+              onClick={() => prevId && navigate(`${listHref}/${prevId}`, { state: { nav: { modelId: navModel?.id, orderedIds } } })}
               disabled={!prevId}
               title={isAr ? 'السجل السابق' : 'Previous record'}
               aria-label={isAr ? 'السجل السابق' : 'Previous record'}
@@ -254,7 +254,7 @@ export default function ProjectDetailPage(
             </button>
             <button
               type="button"
-              onClick={() => nextId && navigate(`${listHref}/${nextId}`, { state: { nav: { modelId: navModel?.id, orderedIds, from: navState?.from } } })}
+              onClick={() => nextId && navigate(`${listHref}/${nextId}`, { state: { nav: { modelId: navModel?.id, orderedIds } } })}
               disabled={!nextId}
               title={isAr ? 'السجل التالي' : 'Next record'}
               aria-label={isAr ? 'السجل التالي' : 'Next record'}

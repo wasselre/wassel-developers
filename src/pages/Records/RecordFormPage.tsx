@@ -62,8 +62,8 @@ import { buildCreatePrefill, buildPrefill, findLatestMatch } from './utils/recor
 import { applyFollowupAutoStamp } from './utils/followupAutoStamp';
 import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePermission } from '@/hooks/usePermission';
 import { isButtonVisible } from '@/lib/permissions';
-import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
-import { useClientsHomePath } from '@/lib/navigation/useClientsHomePath';
+import { readReturnAddress } from '@/lib/navigation/returnOrigin';
+import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
 /**
  * Drives the "new client created" popup shown after a save that auto-created a
@@ -86,7 +86,7 @@ function GenericRecordFormPage() {
   const { modelName, recordId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const clientsHome = useClientsHomePath();
+  const returnTarget = useReturnTarget(modelName);
   const { t } = useTranslation();
   const {
     models,
@@ -1332,24 +1332,21 @@ function GenericRecordFormPage() {
   // to /model/site_settings just redirects back here — so its exits return
   // to the Settings hub instead, and we show the shared "← Settings" link.
   const isSettingsOnly = model.name === 'site_settings';
-  // When this record was opened from an embedded context — e.g. clicking a unit
-  // in the Units tab on a project page, which passes `state.backTo` — the back
-  // button and the post-save / delete exits return THERE instead of this model's
-  // own list. Without one, it returns to the last workspace/list page the user
-  // was on (lib/navigation/returnOrigin), then the model list (the Sales
-  // workspace Clients view for clients when accessible, or the Settings hub for
-  // the site_settings singleton).
-  const backTo = (location.state as { backTo?: string } | null)?.backTo ?? null;
-  const exitTarget = backTo ?? (isSettingsOnly ? '/settings' : resolveReturnTarget(null, model.name === 'clients' ? clientsHome : `/model/${model.name}`));
+  // The back button and the post-save / delete exits return to the page the
+  // user came from — e.g. the project page whose Units tab opened this unit, or
+  // the workspace section that listed it — else the model's workspace home
+  // (lib/navigation/returnOrigin). The site_settings singleton returns to the
+  // Settings hub unless its opener passed an explicit return address.
+  const exitTarget = isSettingsOnly
+    ? readReturnAddress(location.search, location.state) ?? '/settings'
+    : returnTarget;
 
   // "Edit at source" header buttons — when this model embeds another record's
   // sections as mirrors via a single-select lookup (e.g. Our Projects mirrors
   // the linked All Projects record read-only), offer to open the source
-  // record's own form. The navigation carries `state.backTo` (this page's
-  // exact URL incl. the ?tab= params), so the source form's back button AND
-  // its post-save exit return HERE — the same origin-preserving mechanism the
-  // Units tab uses. Opening the source model normally (from its list, no
-  // backTo) keeps its default exit to the model list. Covers both mirror
+  // record's own form. The page trail remembers this page's exact URL (incl.
+  // the ?tab= params), so the source form's back button AND its post-save exit
+  // return HERE. Covers both mirror
   // mechanisms — section-level (section.is_mirrored) and field-level
   // (type 'section_mirror') — with one button per distinct sibling lookup.
   // Hidden on /new: returning to a draft URL after the round-trip would land
@@ -1441,11 +1438,7 @@ function GenericRecordFormPage() {
               key={target.key}
               variant="secondary"
               onClick={() =>
-                tryExit(() =>
-                  navigate(target.path, {
-                    state: { backTo: location.pathname + location.search },
-                  }),
-                )
+                tryExit(() => navigate(target.path))
               }
             >
               <SquarePen size={16} />

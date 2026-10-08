@@ -1,6 +1,5 @@
 import { createContext,useContext,useEffect,useMemo,useRef,useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
-import { useNavigate } from 'react-router-dom';
 import { FileText,Download,CheckCircle2 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -35,7 +34,6 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const actions=propActions??contextActions;
   const store = useAppStore(); const isAr=store.language==='ar';
   const t=(ar:string,en:string)=>isAr?ar:en;
-  const navigate=useNavigate();
   const inventory=useInventoryState();
   const cm=modelByName(store.models,'clients'),um=modelByName(store.models,'units'),pm=modelByName(store.models,'all_projects'),rm=modelByName(store.models,'reservations');
   const clients=useApplyViewScope(cm,cm ? store.records[cm.id]??[] : []);
@@ -155,7 +153,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
             {!created && <Button type="submit" disabled={busy || (!canSubmit && !pendingRequest.current)}>{busy?t('جارٍ الإنشاء…','Creating…'):pendingRequest.current?t('إعادة محاولة الطلب نفسه','Retry the same request'):t('إنشاء طلب الحجز وPDF','Create reservation & PDF')}</Button>}
             {created && !created.file_id && <Button type="button" disabled={busy} onClick={()=>void create()}>{t('إعادة حفظ PDF','Retry saving PDF')}</Button>}
             {created?.file_id && <Button type="button" onClick={()=>void openInventoryPdf(created.file_id!)}><FileText size={15}/>{t('فتح PDF','Open PDF')}</Button>}
-            {created && <Button type="button" variant="secondary" onClick={()=>{onClose();navigate(`/projects-inventory/units?project=${linkedId(unit?.data.project_id)??''}`);}}>{t('العودة للوحدة','Back to unit')}</Button>}
+            {created && <Button type="button" variant="secondary" onClick={onClose}>{initialUnitId?t('العودة للوحدة','Back to unit'):t('تم','Done')}</Button>}
           </div>
         </form>
       </div>

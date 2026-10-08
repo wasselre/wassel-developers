@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Search, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -35,7 +35,6 @@ interface UnitsTabPaneProps {
 export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const location = useLocation();
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -303,11 +302,7 @@ export default function UnitsTabPane({ projectId }: UnitsTabPaneProps) {
               <TableView
                 model={unitsModel}
                 records={pagedUnits}
-                onRowClick={(rec) =>
-                  navigate(`/model/${unitsModel.name}/${rec.id}`, {
-                    state: { backTo: location.pathname + location.search },
-                  })
-                }
+                onRowClick={(rec) => navigate(`/model/${unitsModel.name}/${rec.id}`)}
                 onDelete={setDeletingRecord}
                 view={activeView}
                 sortField={sortFieldName}

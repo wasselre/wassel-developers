@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LayoutGrid, List, Map as MapIcon, Search, Plus, MapPin, Building2, Target, Globe, AlertTriangle, Send, Check, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
@@ -38,7 +38,6 @@ function Kpi({ icon, label, value, tone }: { icon: React.ReactNode; label: strin
 
 export default function ProjectsListPage() {
   const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
@@ -138,10 +137,10 @@ export default function ProjectsListPage() {
   }, [models, records]);
 
   // Per-navigation scoped context passed into the project drill-in: the exact
-  // visible order + the surface to return to (this list, wherever it's shown —
-  // standalone or inside the Projects & Inventory workspace). Replaces relying
-  // on the mutable global slot, which let one list inherit another's prev/next.
-  const openState = () => ({ state: { nav: { modelId: model?.id, orderedIds: filtered.map((v) => v.id), from: location.pathname + location.search } } });
+  // visible order for prev/next. Replaces relying on the mutable global slot,
+  // which let one list inherit another's prev/next. Back returns here through
+  // the page trail (lib/navigation/returnOrigin).
+  const openState = () => ({ state: { nav: { modelId: model?.id, orderedIds: filtered.map((v) => v.id) } } });
 
   if (!model) {
     return <div className="p-8 text-charcoal/50">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;

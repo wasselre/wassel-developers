@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { v4 as uuid } from 'uuid';
 import {
   ArrowLeft, ArrowRight, Save, Trash2, Paperclip, X, Loader2,
@@ -24,6 +25,7 @@ import type { AppRecord } from '@/types';
 export default function ChatTemplateFormPage() {
   const { recordId } = useParams();
   const navigate = useNavigate();
+  const backTarget = useReturnTarget('chat_templates');
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -330,7 +332,7 @@ export default function ChatTemplateFormPage() {
       };
       await saveRecord(record);
       addToast(isAr ? 'تم الحفظ' : 'Saved', 'success');
-      navigate('/model/chat_templates');
+      navigate(backTarget);
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -344,7 +346,7 @@ export default function ChatTemplateFormPage() {
     try {
       await deleteRecord(model.id, existing.id);
       addToast(isAr ? 'تم الحذف' : 'Deleted', 'success');
-      navigate('/model/chat_templates');
+      navigate(backTarget);
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), 'error');
     }
@@ -361,7 +363,7 @@ export default function ChatTemplateFormPage() {
       {showGenerator && <ProjectMessageGeneratorModal onClose={() => setShowGenerator(false)} />}
       {/* Back */}
       <button
-        onClick={() => navigate('/model/chat_templates')}
+        onClick={() => navigate(backTarget)}
         className="inline-flex items-center gap-2 text-sm text-charcoal/60 hover:text-copper mb-5"
       >
         <BackIcon size={16} />

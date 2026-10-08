@@ -15,8 +15,7 @@ import DetailHeader from './components/DetailHeader';
 import ProfileTab from './components/tabs/ProfileTab';
 import ActivityTab from './components/tabs/ActivityTab';
 import LinkedRecordsTab from './components/tabs/LinkedRecordsTab';
-import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
-import { useClientsHomePath } from '@/lib/navigation/useClientsHomePath';
+import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
 const TABS = [
   { key: 'profile', label_ar: 'ملف العميل', label_en: 'Profile', icon: LayoutGrid },
@@ -57,7 +56,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const retireClient = useAppStore((s) => s.retireClient);
   const unretireClient = useAppStore((s) => s.unretireClient);
   const isAr = language === 'ar';
-  const clientsHome = useClientsHomePath();
+  const backTarget = useReturnTarget('clients');
 
   const generic = isGenericMode(searchParams);
 
@@ -123,8 +122,6 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   if (!client || !view) return <div className="p-6 text-terracotta">{isAr ? 'العميل غير موجود' : 'Client not found'}</div>;
   if (!canView) return <div className="p-6 text-terracotta">{isAr ? 'لا تملك صلاحية عرض هذا العميل' : 'You do not have permission to view this client'}</div>;
 
-  const listReturnTo = resolveReturnTarget(new URLSearchParams(location.search).get('returnTo'), clientsHome);
-
   // Phones for the Call History panel (every phone-type field on the client).
   const phones = phoneFieldSlugs(clientsModel)
     .map((slug) => nonEmptyString(client.data[slug]))
@@ -154,7 +151,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
         canEdit={canEdit}
         view={view}
         isAr={isAr}
-        returnTo={listReturnTo}
+        returnTo={backTarget}
         onBack={embedded ? onClose : undefined}
         onWhatsApp={() => openWhatsApp(client.id, view.phone)}
         onCreateFollowup={() => setShowFollowupModal(true)}

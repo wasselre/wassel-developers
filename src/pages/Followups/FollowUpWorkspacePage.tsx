@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { SlidersHorizontal, ArrowLeft, FileText } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanEditRecord, useCanViewRecord } from '@/hooks/usePermission';
@@ -47,6 +48,7 @@ export default function FollowUpWorkspacePage() {
   const { recordId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const backTarget = useReturnTarget('followups');
   const { models, records, language, saveRecord, addToast, currentUserId } = useAppStore();
   const isAr = language === 'ar';
 
@@ -172,7 +174,11 @@ export default function FollowUpWorkspacePage() {
 
   const readOnly = !canEdit || ['completed', 'cancelled', 'skipped'].includes(String(record.data.followup_status));
 
-  const goAdvanced = () => navigate(`/model/followups/${record.id}?generic=1`);
+  const goAdvanced = () => {
+    const sp = new URLSearchParams(location.search);
+    sp.set('generic', '1');
+    navigate({ pathname: location.pathname, search: sp.toString() });
+  };
 
   // Guided-mission stages for this follow-up type + Next/Back navigation.
   const stages = missionStages(ctx.typeKey, typeConfig?.primary_channel);
@@ -234,9 +240,8 @@ export default function FollowUpWorkspacePage() {
     qualificationSession.resetSession(record.id);
 
     // Return the rep to where they came from (e.g. the Sales Tasks queue, with
-    // its view/filters preserved) if the entry point passed a ?returnTo=; else
-    // the generic follow-ups list.
-    navigate(new URLSearchParams(location.search).get('returnTo') ?? '/sales-workspace/work-queue');
+    // its view/filters preserved, or the client page); else the work queue.
+    navigate(backTarget);
   };
 
   // Explicit human attestation, checked by the same engine as actual send events.
@@ -263,7 +268,7 @@ export default function FollowUpWorkspacePage() {
     <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px] pb-28 sm:pb-28' : 'max-w-[1500px]'} p-4 sm:p-6`}>
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
       <div className="min-w-0 flex-1 space-y-5">
-      <button type="button" onClick={() => navigate(-1)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
+      <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
         <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'رجوع' : 'Back'}
       </button>
 

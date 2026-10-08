@@ -109,7 +109,6 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
             isAr={isAr}
             variant="header"
             onWhatsApp={onWhatsApp}
-            returnTo={returnTo}
             hideOpenClient
           />
           <button

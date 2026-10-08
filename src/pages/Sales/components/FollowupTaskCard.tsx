@@ -5,6 +5,7 @@ import { HOT_LEAD_SLA_MS, isCampaignReplied, isHotLead } from '../lib/myWork';
 import { whatsappUrl } from '@/lib/phone';
 import PhoneCallButton from '@/components/PhoneCallButton';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
+import { withReturnTo } from '@/lib/navigation/returnOrigin';
 
 interface Props {
   task: FollowupTask;
@@ -136,7 +137,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
         {/* Details — opens the Follow-up Workspace */}
         <button
           type="button"
-          onClick={() => navigate(`/model/followups/${task.followupId}?returnTo=${encodeURIComponent(returnTo)}`)}
+          onClick={() => navigate(withReturnTo(`/model/followups/${task.followupId}`, returnTo))}
           className="flex-1 text-start"
         >
           <div className="flex flex-wrap items-center gap-2">

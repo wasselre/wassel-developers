@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, MapPin, Eye, EyeOff, ExternalLink, Plus, LayoutGrid, Map as MapIcon, Table as TableIcon, ChevronUp, ChevronDown, FileText, Search, Pencil, Megaphone, CalendarClock, PackageCheck, SlidersHorizontal, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
@@ -33,7 +33,6 @@ const STATUS_RANK: Record<string, number> = { active: 0, paused: 1, sold_out: 2,
 
 export default function OurProjectsPortfolioPage() {
   const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { models, records, language } = useAppStore();
   const isAr = language === 'ar';
@@ -171,9 +170,9 @@ export default function OurProjectsPortfolioPage() {
     setOnlyAvailable(false); setGap('all');
   };
 
-  // Per-navigation scoped context for the drill-in: visible portfolio order +
-  // the surface to return to (this page, standalone or inside the workspace).
-  const openState = () => ({ state: { nav: { modelId: ourModel?.id, orderedIds: filtered.map((i) => i.ourId), from: location.pathname + location.search } } });
+  // Per-navigation scoped context for the drill-in: visible portfolio order for
+  // prev/next. Back returns here through the page trail.
+  const openState = () => ({ state: { nav: { modelId: ourModel?.id, orderedIds: filtered.map((i) => i.ourId) } } });
 
   if (searchParams.get('generic') === '1') return <RecordListPage />;
   if (!ourModel) return <div className="p-8 text-charcoal/50">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;

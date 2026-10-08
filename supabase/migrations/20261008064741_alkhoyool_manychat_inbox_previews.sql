@@ -24,4 +24,3 @@ BEGIN
   ) page;
   RETURN result;
 END $$;
-

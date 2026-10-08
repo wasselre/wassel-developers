@@ -13,8 +13,9 @@ export default function MaqsamWorkspacePanel() {
 
 function RoutedWorkspacePanel() {
   const isWorkQueue = useMatch('/sales-workspace/work-queue');
-  // The work queue uses its task-level call actions without a workspace banner.
-  return isWorkQueue ? null : <WorkspacePanel/>;
+  const isClients = useMatch('/sales-workspace/clients');
+  // The work queue and client list use their row-level call actions without a workspace banner.
+  return isWorkQueue || isClients ? null : <WorkspacePanel/>;
 }
 
 function WorkspacePanel() {

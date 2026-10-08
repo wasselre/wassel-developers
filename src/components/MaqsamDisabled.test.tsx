@@ -31,8 +31,13 @@ describe('inactive Maqsam deployment', () => {
     expect(html).not.toContain('Not activated');
     expect(html).toContain('tel:+966501234567');
   });
-  it('retains the workspace banner on other Sales sections', () => {
+  it('omits the workspace banner from the client list', () => {
     const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MaqsamWorkspacePanel/></MemoryRouter>);
+    expect(html).not.toContain('maqsam-workspace');
+    expect(html).not.toContain('Not activated');
+  });
+  it('retains the workspace banner on other Sales sections', () => {
+    const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/overview']}><MaqsamWorkspacePanel/></MemoryRouter>);
     expect(html).toContain('maqsam-workspace');
     expect(html).toContain('Not activated');
   });

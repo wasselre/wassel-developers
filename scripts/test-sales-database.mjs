@@ -32,6 +32,11 @@ await db.exec(`UPDATE models SET schema='{"sections":[{"id":"original-section","
 UPDATE models SET schema='{"sections":[{"id":"outcome-section","fields":[{"id":"result-field","name":"call_result","options":[{"id":"historic-outcome","value":"payment_received","label_en":"Payment Received"}]}]}]}' WHERE name='followups';`);
 const processMigration=readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_sales_process_stages.sql'));
 await db.exec(readFileSync('supabase/migrations/'+processMigration,'utf8'));
+// Workspace access: Sales runs on workspace roles, visibility and capacity. The
+// synthetic administrator profile maps to a system owner as in production.
+await db.exec(`CREATE OR REPLACE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid=auth.uid() AND is_active) $$`);
+for(const suffix of ['_alkhoyool_workspaces_access.sql','_alkhoyool_sales_inventory_access.sql'])await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith(suffix)),'utf8'));
+await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${manager}')`);
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);
@@ -194,6 +199,43 @@ await test('forward migration maps legacy quotation conservatively and never cre
  const history=await q("select r.id,r.data from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'followup_status'='completed' order by r.id");const count=await scalar('select count(*)::int from records');
  await db.exec(readFileSync('supabase/migrations/'+processMigration,'utf8'));assert.equal((await data(quote)).client_stage,'مهتم');assert.equal((await data(quote)).sales_stage_before_v2,'عرض سعر');assert.equal((await data(booking)).client_stage,'جديد');assert.equal((await data(reserved)).client_stage,'حجز');assert.equal(await scalar('select count(*)::int from records'),count);
  assert.deepEqual(await q("select r.id,r.data from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'followup_status'='completed' order by r.id"),history);
+});
+await test('workspace roles: legacy agent rows sync limits and membership',async()=>{
+ const ws=await scalar("select id from alk_workspaces where kind='sales'");
+ await db.exec(`update alk_sales_agents set daily_limit=7 where user_id='${agentA}'`);
+ assert.equal(await scalar('select per_day from alk_capacity where workspace_id=$1 and user_id=$2 and task_type_id is null',[ws,agentA]),7);
+ assert.equal(await scalar("select r.key from alk_workspace_members m join alk_workspace_member_roles mr on mr.member_id=m.id join alk_workspace_roles r on r.id=mr.role_id where m.workspace_id=$1 and m.user_id=$2",[ws,agentA]),'agent');
+ await db.exec(`update alk_sales_agents set daily_limit=100`);
+});
+await test('workspace roles: a member given the Agent role in settings is routed work',async()=>{
+ const agentD=uuid(5);await db.exec(`INSERT INTO users VALUES('${agentD}','${agentD}',true,'${uuid(11)}')`);
+ const ws=await scalar("select id from alk_workspaces where kind='sales'");const role=await scalar("select id from alk_workspace_roles where workspace_id=$1 and key='agent'",[ws]);
+ const mid=await scalar("insert into alk_workspace_members(workspace_id,user_id) values($1,$2) returning id",[ws,agentD]);await q('insert into alk_workspace_member_roles values($1,$2)',[mid,role]);
+ await db.exec('update alk_sales_agents set available=false');
+ const c=await intake('workspace:agentD','campaign',{phone:'0500000071'});assert.equal((await taskFor(c))[0].data.sales_rep,agentD);
+ await db.exec('update alk_sales_agents set available=true');await q('update alk_workspace_members set status=$2 where id=$1',[mid,'removed']);
+});
+await test('workspace roles: team visibility shows the team and nobody else',async()=>{
+ const ws=await scalar("select id from alk_workspaces where kind='sales'");
+ const lead=await scalar("insert into alk_workspace_roles(workspace_id,name_en,name_ar) values($1,'Lead','قائد') returning id",[ws]);
+ await q("insert into alk_workspace_role_permissions values($1,'clients.view','team'),($1,'followups.view','team')",[lead]);
+ const team=await scalar("insert into alk_workspace_teams(workspace_id,name_en,name_ar,leader_user_id) values($1,'Team A','الفريق أ',$2) returning id",[ws,agentC]);
+ await q('update alk_workspace_members set team_id=$2 where workspace_id=$1 and user_id=$3',[ws,team,agentA]);
+ const cMember=await scalar("select id from alk_workspace_members where workspace_id=$1 and user_id=$2",[ws,agentC]);await q('insert into alk_workspace_member_roles values($1,$2)',[cMember,lead]);
+ const ofA=await insert('clients',{phone_number:'0500000072',initial_action:'none',client_owner:agentA});
+ const ofB=await insert('clients',{phone_number:'0500000073',initial_action:'none',client_owner:agentB});
+ await db.exec(`SET ROLE authenticated;SELECT set_config('test.auth_uid','${agentC}',false);`);
+ assert.equal(await scalar('select count(*)::int from records where id=$1',[ofA]),1,'leader sees a team member client');
+ assert.equal(await scalar('select count(*)::int from records where id=$1',[ofB]),0,'but not another agent client');
+ await db.exec(`SELECT set_config('test.auth_uid','${agentA}',false);`);
+ assert.equal(await scalar('select count(*)::int from records where id=$1',[ofB]),0,'agents still see only their own');
+ await db.exec('RESET ROLE');
+});
+await test('workspace roles: removing a legacy agent row removes the membership',async()=>{
+ const ws=await scalar("select id from alk_workspaces where kind='sales'");
+ await db.exec(`delete from alk_sales_agents where user_id='${agentB}'`);
+ assert.equal(await scalar('select status from alk_workspace_members where workspace_id=$1 and user_id=$2',[ws,agentB]),'removed');
+ assert.equal(await scalar('select count(*)::int from alk_workspace_member_roles mr join alk_workspace_members m on m.id=mr.member_id where m.workspace_id=$1 and m.user_id=$2',[ws,agentB]),0);
 });
 console.log(`\n${passed} database scenarios passed. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
 await db.close();

@@ -11,6 +11,7 @@ import PushAutoPrompt from '@/components/PushAutoPrompt';
 import CallResultConfirmHost from '@/pages/Followups/components/CallResultConfirmHost';
 import { useAppStore } from '@/stores/appStore';
 import { ensurePushSubscription } from '@/lib/push/client';
+import { isConversationPath } from '@/pages/Chats/chatsBasePath';
 
 export default function AppLayout() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -20,7 +21,7 @@ export default function AppLayout() {
   // An open WhatsApp conversation is full-screen on a phone, like WhatsApp
   // itself: the app bar above the chat's own header cost ~80px of every screen.
   // Its back arrow returns to the chat list, where the bar shows again.
-  const conversationOpen = /^\/model\/chats\/(?!new$)[^/]+$/.test(location.pathname);
+  const conversationOpen = isConversationPath(location.pathname);
 
   useEffect(() => {
     setMobileSidebarOpen(false);

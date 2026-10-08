@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { chatPath, useChatsBasePath } from '../chatsBasePath';
 import { X, Send, Loader2, User, UserCheck, Phone as PhoneIcon, MessageSquare, Pencil, AlertCircle, Clock } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope } from '@/hooks/usePermission';
@@ -62,6 +63,7 @@ export default function StartChatModal({
   onSent?: (recordId: string) => void;
 }) {
   const navigate = useNavigate();
+  const chatsBase = useChatsBasePath();
   const isAr = useAppStore((s) => s.language === 'ar');
   const waDevices = useAppStore((s) => s.waDevices);
   const startNewChat = useAppStore((s) => s.startNewChat);
@@ -178,7 +180,7 @@ export default function StartChatModal({
         onSent(result.recordId);
       } else {
         onClose();
-        navigate(`/model/chats/${result.recordId}`);
+        navigate(chatPath(chatsBase, result.recordId));
       }
       // Send the project gallery (if any) into the just-created conversation —
       // each image as its own WhatsApp message, chained AFTER the first text

@@ -30,6 +30,7 @@ describe('page trail', () => {
     expect(isRecordPagePath('/model/chats/abc')).toBe(false);
     expect(pageKey('/model/clients/abc/projects')).toBe('/model/clients/abc');
     expect(pageKey('/model/chats/abc')).toBe('/model/chats');
+    expect(pageKey('/sales-workspace/whatsapp/abc')).toBe('/sales-workspace/whatsapp');
     expect(pageKey('/sales-workspace/clients/')).toBe('/sales-workspace/clients');
   });
 

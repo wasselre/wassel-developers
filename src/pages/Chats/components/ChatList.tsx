@@ -3,6 +3,7 @@ import CollectionPager from '@/components/ui/CollectionPager';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { chatPath, useChatsBasePath } from '../chatsBasePath';
 import { MessageCircle, RefreshCw, Search, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import StartChatModal from './StartChatModal';
@@ -40,6 +41,7 @@ let lastClientFilter: ClientFilter = 'open';
 
 export default function ChatList({ selectedRecordId }: { selectedRecordId: string | null }) {
   const navigate = useNavigate();
+  const chatsBase = useChatsBasePath();
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
@@ -546,9 +548,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
                     ? lineLabels.get(line.group) ?? null
                     : deviceLabels.get((record.data as Record<string, unknown>).device_id as string) ?? null
               }
-              onClick={() => navigate(
-                line ? `/model/chats/${record.id}?line=${encodeURIComponent(line.group)}` : `/model/chats/${record.id}`,
-              )}
+              onClick={() => navigate(chatPath(chatsBase, record.id, line?.group))}
             />
           );
         })}

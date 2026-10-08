@@ -41,6 +41,7 @@ export function isTrackedPath(pathname: string): boolean {
 export function pageKey(pathname: string): string {
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'model' && parts[1] === 'chats') return '/model/chats';
+  if (parts[0] === 'sales-workspace' && parts[1] === 'whatsapp') return '/sales-workspace/whatsapp';
   if (isRecordPagePath(pathname)) return `/model/${parts[1]}/${parts[2]}`;
   return `/${parts.join('/')}`;
 }

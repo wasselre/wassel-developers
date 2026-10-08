@@ -458,6 +458,7 @@ export default function App() {
               routable underneath (their sidebar rows are hidden). */}
           <Route path="/sales-workspace" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/:section" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
+          <Route path="/sales-workspace/whatsapp/:recordId" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           {/* The old in-Sales marketing page is gone. Anyone with a bookmark
               (or a profile whose sidebar still points here) lands in the new
               workspace instead of on a blank route. */}

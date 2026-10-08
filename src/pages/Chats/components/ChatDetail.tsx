@@ -2,6 +2,7 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { useChatsBasePath } from '../chatsBasePath';
 import { ArrowLeft, ArrowRight, MessageCircle, Sparkles, Phone, Hash, Star, User, UserPlus, UserCheck, Check, CheckCheck, RotateCcw, Loader2, Megaphone, Contact, MoreVertical, LayoutGrid, X, ChevronUp, ChevronDown } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { setOpenChatLine } from '@/lib/chat/openLine';
@@ -74,6 +75,7 @@ export default function ChatDetail({ recordId, line = null }: {
   line?: string | null;
 }) {
   const navigate = useNavigate();
+  const chatsBase = useChatsBasePath();
   const isMobile = useIsMobile();
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
@@ -513,7 +515,7 @@ export default function ChatDetail({ recordId, line = null }: {
       <div className="safe-top px-3 py-2 md:px-4 md:py-3 border-b border-sand/20 shrink-0 flex items-start gap-2.5 md:gap-3">
         {/* Back (mobile only — desktop shows split view) */}
         <button
-          onClick={() => navigate('/model/chats')}
+          onClick={() => navigate(chatsBase)}
           className="md:hidden -ms-1 mt-0.5 p-1.5 rounded-lg text-charcoal/60 hover:text-copper hover:bg-cream transition-colors"
           aria-label={isAr ? 'رجوع' : 'Back'}
         >

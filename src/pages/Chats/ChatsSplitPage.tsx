@@ -59,7 +59,7 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
     // With a conversation open the app bar is hidden on phones (AppLayout), so
     // the split takes the full visual viewport.
     <div className={`chats-split ${embedded
-      ? `${nativeRecordId ? 'fixed inset-0 z-40 h-(--app-height)' : 'h-[calc(var(--app-height)-15rem)] min-h-96 rounded-2xl border border-sand/20'} md:static md:z-auto md:h-[calc(100vh-17rem)] md:min-h-[32rem] md:rounded-2xl md:border md:border-sand/20`
+      ? `${nativeRecordId ? 'fixed inset-0 z-40 h-(--app-height)' : 'h-[calc(var(--app-height)-15rem)] min-h-96 rounded-2xl border border-sand/20'} md:static md:z-auto md:flex-1 md:h-auto md:min-h-0 md:rounded-2xl md:border md:border-sand/20`
       : `-mx-4 -mt-6 ${nativeRecordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] md:rounded-2xl md:border md:border-sand/20`} flex flex-col overflow-hidden bg-white`}>
       {canManage && <WhatsAppSourceTabs unified={manychat} isAr={isAr} onChange={unified => navigate(unified ? `${chatsBase}?source=unified` : chatsBase)} />}
       {manychat ? <ManyChatMirror isAr={isAr} /> : <>

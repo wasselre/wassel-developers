@@ -40,9 +40,9 @@ export default function SalesWorkspace() {
     const active = requested && access[requested] ? requested : visible[0]?.key;
     if (active && requested !== active)
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
-    return <div className="alk-sales" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div><SalesToolsMenu /></div>
- <nav className="alk-sales-nav" aria-label="Sales navigation">{visible.map(s => <button key={s.key} className={active === s.key ? 'active' : ''} onClick={() => navigate(`/sales-workspace/${s.key}`)}><s.icon size={17}/>{isAr ? s.ar : s.en}</button>)}</nav>
- {active && active !== 'dashboard' && <MaqsamWorkspacePanel/>}
+    return <div className={`alk-sales ${active === 'whatsapp' ? 'md:flex md:flex-col md:h-[calc(var(--app-height)-7rem)]' : ''}`} dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head shrink-0"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div><SalesToolsMenu /></div>
+ <nav className="alk-sales-nav shrink-0" aria-label="Sales navigation">{visible.map(s => <button key={s.key} className={active === s.key ? 'active' : ''} onClick={() => navigate(`/sales-workspace/${s.key}`)}><s.icon size={17}/>{isAr ? s.ar : s.en}</button>)}</nav>
+ {active && active !== 'dashboard' && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
  {/* The same inbox as /model/chats, kept inside the workspace: its links stay under /sales-workspace/whatsapp. */}
  {active === 'whatsapp' && <ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><Suspense fallback={null}><ChatsSplitPage embedded /></Suspense></ChatsBasePathContext.Provider>}
  {active === 'dashboard' && <SalesReportingDashboard />}{active === 'work-queue' && <AlkhoyoolMyWork />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}

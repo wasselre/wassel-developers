@@ -67,7 +67,9 @@ if(mode==='--dry-run'||mode==='--apply') {
 } else {
   const installed=await query(`SELECT version,array_to_string(statements,E'\n') sql FROM supabase_migrations.schema_migrations WHERE version IN (${migrations.map(m=>literal(m.version)).join(',')})`,true);
   for(const migration of migrations) assert.equal(installed.find(row=>row.version===migration.version)?.sql.replaceAll('\r','').trim(),migration.sql.replaceAll('\r','').trim(),'Live migration SQL differs from reviewed file');
-  await query(checks,true);
+  // Management API read_only uses a restricted reporting role; private cache
+  // assertions require the owner but remain in an explicit read-only transaction.
+  await query(`BEGIN READ ONLY; ${checks} ROLLBACK;`);
   await query(`BEGIN; SET LOCAL statement_timeout='30s';
     DO $roles$ DECLARE candidate uuid; administrator uuid; contact text; ctx jsonb; saved jsonb; BEGIN
       FOR candidate IN SELECT auth_uid FROM public.users WHERE is_active AND auth_uid IS NOT NULL LOOP

@@ -166,6 +166,7 @@ export default function MyClientsPage() {
 
     const projectCounts = new Map<string, number>();
     const unitCounts = new Map<string, number>();
+    const tagCounts = new Map<string, number>();
     const nextKeys = new Set<string>();
     sales.forEach((sc) => {
       const f = factsFor(facts, sc.view.id);
@@ -173,6 +174,7 @@ export default function MyClientsPage() {
       f.unitIds.forEach((id) => {
         if (unitListed(id)) unitCounts.set(id, (unitCounts.get(id) ?? 0) + 1);
       });
+      f.tags.forEach((t) => tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1));
       const key = nextActionKey(sc);
       if (key) nextKeys.add(key);
     });
@@ -191,6 +193,11 @@ export default function MyClientsPage() {
       nextAction: nextActions,
       projects: withCounts(projectCounts, projectName),
       units: withCounts(unitCounts, unitName),
+      // Schema tag options in their defined order, plus any stray stored value.
+      tags: [
+        ...toOpts('tags'),
+        ...[...tagCounts.keys()].filter((t) => !fieldBySlug(clientsModel, 'tags')?.options?.some((o) => o.value === t)).map((t) => ({ value: t, label: t })),
+      ].map((o) => ({ ...o, label: `${o.label} (${tagCounts.get(o.value) ?? 0})` })),
       unitType: toOpts('preferred_unit_type'),
       readiness: toOpts('preferred_readiness'),
       city: uniq(sales.map((sc) => sc.view.preferredCity)),

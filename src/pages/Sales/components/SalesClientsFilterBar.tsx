@@ -32,6 +32,7 @@ const FIELD_LABELS: Record<FieldKey, { ar: string; en: string }> = {
   nextAction: { ar: 'الإجراء التالي', en: 'Next action' },
   projects: { ar: 'المشاريع', en: 'Projects' },
   units: { ar: 'الوحدات', en: 'Units' },
+  tags: { ar: 'الوسوم', en: 'Tags' },
   unitType: { ar: 'نوع الوحدة المفضل', en: 'Preferred unit type' },
   readiness: { ar: 'جاهز أو على الخارطة', en: 'Ready or off-plan' },
   city: { ar: 'المدينة المفضلة', en: 'Preferred city' },
@@ -208,7 +209,7 @@ function FilterChip({
 
 /**
  * Sales workspace Clients filters: name/phone search, then one chip per field
- * (stage, status, next action, projects, units, client preferences). Each
+ * (stage, status, next action, projects, units, tags, client preferences). Each
  * field has its own any / all / none / empty condition; the fields combine
  * with AND or OR.
  */

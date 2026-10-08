@@ -42,7 +42,7 @@ const client = (view: Partial<ClientView> = {}, next: string | null = null): Sal
   followup: next ? { ...emptyFollowupSummary(), next: { typeKey: next, scheduledISO: null, bucket: 'none' } } : emptyFollowupSummary(),
 });
 
-const noFacts: SalesClientFacts = { projectIds: new Set(), unitIds: new Set(), readiness: [] };
+const noFacts: SalesClientFacts = { projectIds: new Set(), unitIds: new Set(), readiness: [], tags: [] };
 const cond = (op: FilterOp, ...values: string[]): FieldCondition => ({ op, values });
 const filters = (
   fields: Partial<SalesClientFilters['fields']> = {},
@@ -102,6 +102,7 @@ describe('Field conditions', () => {
     expect(opsFor('projects')).toContain('all');
     expect(opsFor('units')).toContain('all');
     expect(opsFor('unitType')).toContain('all');
+    expect(opsFor('tags')).toContain('all');
     expect(opsFor('stage')).not.toContain('all');
     expect(opsFor('nextAction')).not.toContain('all');
   });
@@ -115,7 +116,7 @@ describe('Field conditions', () => {
 });
 
 describe('Sales clients filters', () => {
-  const facts: SalesClientFacts = { projectIds: new Set(['p1', 'p2']), unitIds: new Set(['u1']), readiness: ['ready'] };
+  const facts: SalesClientFacts = { projectIds: new Set(['p1', 'p2']), unitIds: new Set(['u1']), readiness: ['ready'], tags: ['بنك الأرقام', 'عملاء المشاريع'] };
 
   it('filters stage, status and next action with any / none / empty', () => {
     const sc = client({ stage: 'زيارة', status: 'مهتم' }, 'offer_follow_up');
@@ -136,6 +137,16 @@ describe('Sales clients filters', () => {
     expect(match(sc, filters({ projects: cond('none', 'p3') }), facts)).toBe(true);
     expect(match(sc, filters({ units: cond('none', 'u1') }), facts)).toBe(false);
     expect(match(sc, filters({ units: cond('empty') }))).toBe(true);
+  });
+
+  it('filters tags with AND, OR, NOT and empty', () => {
+    const sc = client();
+    expect(match(sc, filters({ tags: cond('all', 'بنك الأرقام', 'عملاء المشاريع') }), facts)).toBe(true);
+    expect(match(sc, filters({ tags: cond('all', 'بنك الأرقام', 'الاستهداف الأولي') }), facts)).toBe(false);
+    expect(match(sc, filters({ tags: cond('any', 'الاستهداف الأولي', 'عملاء المشاريع') }), facts)).toBe(true);
+    expect(match(sc, filters({ tags: cond('none', 'عملاء المشاريع') }), facts)).toBe(false);
+    expect(match(sc, filters({ tags: cond('empty') }))).toBe(true);
+    expect(match(sc, filters({ tags: cond('not_empty') }), facts)).toBe(true);
   });
 
   it('combines fields with AND or OR', () => {
@@ -177,7 +188,7 @@ describe('buildSalesClientFacts', () => {
   const model = (id: string, name: string) => ({ id, name, schema: { sections: [] } }) as unknown as AppModel;
   const rec = (id: string, model_id: string, data: Record<string, unknown>) => ({ id, model_id, data }) as AppRecord;
 
-  it('collects projects and units from active options, reservations and offers', () => {
+  it('collects projects, units and tags from options, reservations, offers and the client', () => {
     const models = [model('m-opt', 'client_property_options'), model('m-res', 'reservations'), model('m-off', 'offer_prices')];
     const records = {
       'm-opt': [
@@ -188,11 +199,13 @@ describe('buildSalesClientFacts', () => {
       'm-res': [rec('r1', 'm-res', { client_id: 'c2', project_id: 'p2', unit_id: 'u2' })],
       'm-off': [rec('f1', 'm-off', { client_id: ['c1'], project_id: 'p3', unit_id: 'u3' })],
     };
-    const clients = [rec('c1', 'm-cli', { preferred_readiness: ['ready'] }), rec('c3', 'm-cli', {})];
+    const clients = [rec('c1', 'm-cli', { preferred_readiness: ['ready'], tags: ['عملاء المشاريع'] }), rec('c3', 'm-cli', {})];
     const index = buildSalesClientFacts(models, records, clients);
     expect([...factsFor(index, 'c1').projectIds].sort()).toEqual(['p1', 'p3']);
     expect([...factsFor(index, 'c1').unitIds].sort()).toEqual(['u1', 'u3']);
     expect(factsFor(index, 'c1').readiness).toEqual(['ready']);
+    expect(factsFor(index, 'c1').tags).toEqual(['عملاء المشاريع']);
+    expect(factsFor(index, 'c3').tags).toEqual([]);
     expect([...factsFor(index, 'c2').unitIds]).toEqual(['u2']);
     expect(factsFor(index, 'c3').projectIds.size).toBe(0);
   });

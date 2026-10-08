@@ -4,8 +4,8 @@
 //   search  → client NAME or PHONE NUMBER only. A query made of digits
 //             (Arabic-Indic digits, "+", spaces and dashes allowed) is a phone
 //             search; anything else is a name search. Always narrows the list.
-//   filters → six fields (stage, status, next action, projects, units, client
-//             preferences). Each field holds a condition — any of (OR), all of
+//   filters → seven fields (stage, status, next action, projects, units, tags,
+//             client preferences). Each field holds a condition — any of (OR), all of
 //             (AND, multi-value fields only), none of (NOT), is empty, is not
 //             empty — and the active fields combine with AND (all) or OR (any).
 //             Client preferences is a group of four sub-fields with its own
@@ -30,15 +30,15 @@ export interface FieldCondition {
   values: string[];
 }
 
-export type MainFieldKey = 'stage' | 'status' | 'nextAction' | 'projects' | 'units';
+export type MainFieldKey = 'stage' | 'status' | 'nextAction' | 'projects' | 'units' | 'tags';
 export type PreferenceFieldKey = 'unitType' | 'readiness' | 'city' | 'district';
 export type FieldKey = MainFieldKey | PreferenceFieldKey;
 
-export const MAIN_FIELDS: MainFieldKey[] = ['stage', 'status', 'nextAction', 'projects', 'units'];
+export const MAIN_FIELDS: MainFieldKey[] = ['stage', 'status', 'nextAction', 'projects', 'units', 'tags'];
 export const PREFERENCE_FIELDS: PreferenceFieldKey[] = ['unitType', 'readiness', 'city', 'district'];
 
 /** Fields a client can hold several values of — the only ones where AND applies. */
-const MULTI_VALUE = new Set<FieldKey>(['projects', 'units', 'unitType', 'readiness', 'district']);
+const MULTI_VALUE = new Set<FieldKey>(['projects', 'units', 'tags', 'unitType', 'readiness', 'district']);
 
 export function isMultiValueField(key: FieldKey): boolean {
   return MULTI_VALUE.has(key);
@@ -62,7 +62,7 @@ export const EMPTY_CONDITION: FieldCondition = { op: 'any', values: [] };
 export const EMPTY_SALES_FILTERS: SalesClientFilters = {
   search: '',
   match: 'and',
-  fields: { stage: EMPTY_CONDITION, status: EMPTY_CONDITION, nextAction: EMPTY_CONDITION, projects: EMPTY_CONDITION, units: EMPTY_CONDITION },
+  fields: { stage: EMPTY_CONDITION, status: EMPTY_CONDITION, nextAction: EMPTY_CONDITION, projects: EMPTY_CONDITION, units: EMPTY_CONDITION, tags: EMPTY_CONDITION },
   preferences: {
     match: 'and',
     fields: { unitType: EMPTY_CONDITION, readiness: EMPTY_CONDITION, city: EMPTY_CONDITION, district: EMPTY_CONDITION },
@@ -154,9 +154,10 @@ export interface SalesClientFacts {
   projectIds: Set<string>;
   unitIds: Set<string>;
   readiness: string[];
+  tags: string[];
 }
 
-const EMPTY_FACTS: SalesClientFacts = { projectIds: new Set(), unitIds: new Set(), readiness: [] };
+const EMPTY_FACTS: SalesClientFacts = { projectIds: new Set(), unitIds: new Set(), readiness: [], tags: [] };
 
 function ids(v: unknown): string[] {
   const list = Array.isArray(v) ? v : [v];
@@ -164,7 +165,7 @@ function ids(v: unknown): string[] {
 }
 
 /**
- * Index each client's projects, units and ready/off-plan preference in one
+ * Index each client's projects, units, tags and ready/off-plan preference in one
  * pass over Client Options, reservations and offers. Clients without any are
  * simply absent (use `factsFor`).
  */
@@ -177,7 +178,7 @@ export function buildSalesClientFacts(
   const get = (clientId: string) => {
     let f = out.get(clientId);
     if (!f) {
-      f = { projectIds: new Set(), unitIds: new Set(), readiness: [] };
+      f = { projectIds: new Set(), unitIds: new Set(), readiness: [], tags: [] };
       out.set(clientId, f);
     }
     return f;
@@ -209,8 +210,11 @@ export function buildSalesClientFacts(
   }
 
   for (const c of clients) {
-    const readiness = ids((c.data as Record<string, unknown>).preferred_readiness);
+    const d = c.data as Record<string, unknown>;
+    const readiness = ids(d.preferred_readiness);
+    const tags = ids(d.tags);
     if (readiness.length) get(c.id).readiness = readiness;
+    if (tags.length) get(c.id).tags = tags;
   }
   return out;
 }
@@ -247,6 +251,8 @@ export function fieldValues(sc: SalesClient, facts: SalesClientFacts, key: Field
       return [...facts.projectIds];
     case 'units':
       return [...facts.unitIds];
+    case 'tags':
+      return facts.tags;
     case 'unitType':
       return v.preferredUnitType;
     case 'readiness':

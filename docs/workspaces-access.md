@@ -54,8 +54,19 @@ The marketing checks load real table definitions from the reviewed baseline in P
 
 Migrations are additive until the retirement step and must ship in order under the release lock: `20261008120000` → `20261008130000` → `20261008140000` → `20261008150000` → `20261008160000`. The browser falls back to profile page access while `alk_access_me` is unavailable, so the code can deploy before the migrations; the retirement migration should only run after owners and workspace members are confirmed in production.
 
+## Archive
+
+`20261008180000_alkhoyool_archive_retired_access.sql` moved retired data into the private `alkhoyool_archive` schema (not exposed to the API; restore with `ALTER TABLE alkhoyool_archive.<t> SET SCHEMA public`):
+
+- `profile_page_access`: a copy of every profile's page switches; workspace-owned page keys were then cleared from `profiles.page_access`.
+- `sales_agent_roles`: a copy of the legacy agent/manager values. The column stays for the legacy settings RPC and grants nothing.
+- Legacy role tables `surface_access` and `mkt_role_grants`; unused planning tables (`mos_user_capacity`, `mos_role_load`, `mos_role_sla`, `mos_step_effort`, `mos_step_rules`, `mos_posting_targets`, `mos_month_template`, `mos_leaves`, `mos_campaign_plans`, `mos_publish_batches`, `mos_content_plan`, `mos_task_reservations`) and the views that read them; and 98 legacy marketing-intelligence `mkt_*` tables. The legacy reservation-release trigger on `mos_content` was dropped.
+
+Kept because live code still uses them: `roles` and `role_capabilities` (file access checks, profile page, record scope filters, translation editor), `mos_manual_tasks` and `mos_task_series` (studio loader and the publication release trigger), and six `mkt_*` tables written by project/developer record triggers (`mkt_organizations`, `mkt_project_organizations`, `mkt_settings`, `mkt_collection_jobs`, `mkt_content_posts`, `mkt_content_enrichment`).
+
+The legacy role screens were archived in code: the People page no longer edits Sales jobs or Marketing roles, the Sales jobs page redirects to Workspaces, and the legacy Marketing roles editor points there.
+
 ## Known follow-ups
 
 - The content screen (`StudioContent.tsx`, reserved by another session) does not yet list required sizes per slot; the server names missing or extra sizes on upload and submit.
-- `UsersPage` still shows the legacy per-person role fields (`role_assignments`), which no longer grant anything in workspace areas.
 - Inventory screens do not yet hide actions a viewer cannot take; the server refuses them.

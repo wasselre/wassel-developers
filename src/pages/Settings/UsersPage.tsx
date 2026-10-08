@@ -3,23 +3,18 @@ import { v4 as uuid } from 'uuid';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { inviteUser, deleteAuthUser, isAuthAvailable } from '@/lib/auth';
-import { Users as UsersIcon, Plus, Pencil, Trash2, Shield, Link, Loader2, Eye, MessageCircle, Megaphone } from 'lucide-react';
+import { Users as UsersIcon, Plus, Pencil, Trash2, Shield, Link, Loader2, Eye, MessageCircle, LayoutGrid } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
-import Badge from '@/components/ui/Badge';
-import UserRoleFields from './components/UserRoleFields';
 import BackToSettings from './components/BackToSettings';
 import { useSettingsEmbedded } from './components/settingsEmbed';
-import type { Role, User, UserRoleAssignment, StoreMutationReason } from '@/types';
-import { grantRole, type MosPathRole } from '@/lib/marketingOS/client';
+import type { User, UserRoleAssignment, StoreMutationReason } from '@/types';
 import { chatAccessLevel, CHAT_ACCESS_LABELS } from '@/lib/whatsappAccessLevel';
 import { normalizeStaffPhone } from '@/lib/users/staffPhone';
 import { confirmInvitationPerson } from '@/lib/users/invitations';
 import InvitationLinkModal, { type InvitationLink } from './components/InvitationLinkModal';
 
-/** Marketing roles in the Marketing workspace's own order (senior → hands-on). */
-const MARKETING_ROLE_ORDER = ['mos_marketing_manager', 'mos_writer', 'mos_montage'];
 
 function reasonToKey(reason: StoreMutationReason): string {
   switch (reason) {
@@ -37,7 +32,7 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
 } = {}) {
   const { isAuthAvailable, confirmInvitationPerson, inviteUser } = invitationServices;
   const { t } = useTranslation();
-  const { users, profiles, roles, models, language, currentUserId, saveUser, deleteUser, addToast } = useAppStore();
+  const { users, profiles, models, language, currentUserId, saveUser, deleteUser, addToast } = useAppStore();
   const isAr = language === 'ar';
   // Shown as a tab of Team & Access → the shell carries the title.
   const embedded = useSettingsEmbedded();
@@ -53,45 +48,9 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
   // "Preview app as another profile" grant — deliberately OFF by default.
   const [canPreviewProfiles, setCanPreviewProfiles] = useState(false);
 
-  const [grantBusy, setGrantBusy] = useState<string | null>(null);
 
   const chatsModel = useMemo(() => models.find((m) => m.name === 'chats'), [models]);
-  const marketingRoles = useMemo(
-    () => roles
-      .filter((r) => r.domain === 'marketing' && typeof r.key === 'string' && MARKETING_ROLE_ORDER.includes(r.key))
-      .sort((a, b) => MARKETING_ROLE_ORDER.indexOf(a.key ?? '') - MARKETING_ROLE_ORDER.indexOf(b.key ?? '')),
-    [roles],
-  );
-  const roleById = useMemo(() => new Map(roles.map((r) => [r.id, r])), [roles]);
 
-  /**
-   * Give / take a Marketing role. Goes through the SAME atomic RPC as Marketing →
-   * «الأدوار ومن يشغلها» (mos_role_grant — no browser read-modify-write of
-   * role_assignments), then mirrors the server result into local state so the
-   * modal's Save (sales part) keeps it and the list shows it without a reload.
-   */
-  const toggleMarketingRole = async (target: User, role: Role, grant: boolean) => {
-    if (!role.key) return;
-    setGrantBusy(role.id);
-    try {
-      await grantRole(target.id, role.key.replace(/^mos_/, '') as MosPathRole, grant);
-      const apply = (list: UserRoleAssignment[]): UserRoleAssignment[] =>
-        grant
-          ? (list.some((ra) => ra.role_id === role.id) ? list : [...list, { role_id: role.id, field_values: {} }])
-          : list.filter((ra) => ra.role_id !== role.id);
-      setRoleAssignments((prev) => apply(prev));
-      // Local mirror only — the database row was already written by the RPC above.
-      useAppStore.setState((st) => ({
-        users: st.users.map((u) => (u.id === target.id ? { ...u, role_assignments: apply(u.role_assignments) } : u)),
-      }));
-      addToast(isAr ? 'تم تحديث دور التسويق.' : 'Marketing role updated.', 'success');
-    } catch (e) {
-      console.error('[team] marketing role grant failed:', e);
-      addToast(e instanceof Error ? e.message : String(e), 'error');
-    } finally {
-      setGrantBusy(null);
-    }
-  };
 
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
   const [deactivatingUser, setDeactivatingUser] = useState<User | null>(null);
@@ -203,17 +162,6 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
     finally { setResendingFor(null); }
   };
 
-  const toggleRole = (roleId: string) => {
-    setRoleAssignments((prev) => {
-      const existing = prev.find((ra) => ra.role_id === roleId);
-      if (existing) return prev.filter((ra) => ra.role_id !== roleId);
-      return [...prev, { role_id: roleId, field_values: {} }];
-    });
-  };
-
-  const updateRoleFields = (roleId: string, values: Record<string, unknown>) => {
-    setRoleAssignments((prev) => prev.map((ra) => (ra.role_id === roleId ? { ...ra, field_values: values } : ra)));
-  };
 
   const onToggleActiveClick = (user: User) => {
     // Activating is safe — fire immediately. Deactivating always confirms.
@@ -278,7 +226,7 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
             </div>
             <div>
               <h1 className="text-2xl font-bold text-chocolate">{isAr ? 'الأشخاص' : 'People'}</h1>
-              <p className="text-sm text-charcoal/40">{isAr ? 'حسابات الفريق ومستوى وصول كل شخص ووظيفته وأدواره' : "Team accounts and each person's access level, job and roles"}</p>
+              <p className="text-sm text-charcoal/40">{isAr ? 'حسابات الفريق ومستوى وصول كل شخص' : "Team accounts and each person's access level"}</p>
             </div>
           </div>
         )}
@@ -313,21 +261,6 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
                         {profile.is_admin && <span className="text-[10px] opacity-60">· {t('common.admin_badge')}</span>}
                       </span>
                     )}
-                    {user.role_assignments.map((ra) => {
-                      const role = roleById.get(ra.role_id);
-                      if (!role || (role.domain ?? 'sales') !== 'sales') return null;
-                      return <Badge key={ra.role_id} label={isAr ? role.label_ar : role.label_en} color="#14B8A6" />;
-                    })}
-                    {user.role_assignments.map((ra) => {
-                      const role = roleById.get(ra.role_id);
-                      if (!role || role.domain !== 'marketing') return null;
-                      return (
-                        <span key={ra.role_id} className="flex items-center gap-1 text-xs text-copper bg-copper/10 px-2 py-0.5 rounded-full font-bold">
-                          <Megaphone size={10} />
-                          {isAr ? role.label_ar : role.label_en}
-                        </span>
-                      );
-                    })}
                     {profile && (() => {
                       const lvl = chatAccessLevel(profile, chatsModel);
                       return (
@@ -483,86 +416,12 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
             </span>
           </label>
 
-          {/* Roles — checkboxes with inline field editors */}
-          <div>
-            <label className="block text-sm font-bold text-charcoal mb-2">{isAr ? 'وظائف المبيعات' : 'Sales jobs'}</label>
-            <div className="space-y-2">
-              {/* Sales-engine roles only. A user's marketing (`mos_*`) roles are
-                  assigned in the Marketing workspace and preserved untouched on
-                  save (they stay in roleAssignments even when not shown here). */}
-              {roles.filter((r) => (r.domain ?? 'sales') === 'sales').map((role) => {
-                const assignment = roleAssignments.find((ra) => ra.role_id === role.id);
-                const checked = !!assignment;
-                const fieldCount = role.schema.sections.reduce((acc, s) => acc + s.fields.length, 0);
-                return (
-                  <div key={role.id} className="rounded-xl border border-sand/30">
-                    <label className="flex items-center gap-3 cursor-pointer py-2 px-3 rounded-xl hover:bg-cream/50">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRole(role.id)}
-                        className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
-                      />
-                      <span className="text-sm font-bold text-charcoal">{isAr ? role.label_ar : role.label_en}</span>
-                      <span className="text-xs text-charcoal/30">{fieldCount} {isAr ? 'حقل' : 'fields'}</span>
-                    </label>
-                    {checked && assignment && fieldCount > 0 && (
-                      <div className="px-4 pb-4 pt-1 border-t border-sand/20">
-                        <UserRoleFields
-                          role={role}
-                          assignment={assignment}
-                          onChange={(values) => updateRoleFields(role.id, values)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {roles.filter((r) => (r.domain ?? 'sales') === 'sales').length === 0 && (
-                <p className="text-sm text-charcoal/30">{isAr ? 'لا توجد أدوار بعد' : 'No roles yet'}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Marketing roles — saved immediately (atomic RPC), same field the
-              Marketing workspace edits, so the two screens can never disagree. */}
-          <div>
-            <label className="flex items-center gap-1.5 text-sm font-bold text-charcoal mb-1">
-              <Megaphone size={14} className="text-copper" />
-              {isAr ? 'أدوار التسويق' : 'Marketing roles'}
-            </label>
-            {editing ? (
-              <>
-                <p className="text-xs text-charcoal/45 mb-2">
-                  {isAr
-                    ? 'تُحفظ فوراً عند التحديد. مهام التسويق تذهب لمن يشغل الدور.'
-                    : 'Saved as soon as you tick it. Marketing tasks go to whoever holds the role.'}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {marketingRoles.map((role) => {
-                    const held = roleAssignments.some((ra) => ra.role_id === role.id);
-                    return (
-                      <label key={role.id} className="flex items-center gap-2.5 cursor-pointer rounded-xl border border-sand/30 py-2 px-3 hover:bg-cream/50">
-                        <input
-                          type="checkbox"
-                          checked={held}
-                          disabled={grantBusy !== null}
-                          onChange={() => void toggleMarketingRole(editing, role, !held)}
-                          className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
-                        />
-                        <span className="text-sm font-bold text-charcoal">{isAr ? role.label_ar : role.label_en}</span>
-                        {grantBusy === role.id && <Loader2 size={13} className="animate-spin text-charcoal/40" />}
-                      </label>
-                    );
-                  })}
-                </div>
-              </>
-            ) : (
-              <p className="text-xs text-charcoal/45">
-                {isAr ? 'احفظ الشخص أولاً، ثم افتحه لإسناد أدوار التسويق.' : 'Save the person first, then open them to assign Marketing roles.'}
-              </p>
-            )}
-          </div>
+          {/* Roles live in workspaces now (docs/workspaces-access.md). Existing
+              legacy role_assignments are preserved untouched on save. */}
+          <p className="flex items-start gap-2 text-xs text-charcoal/55 bg-cream/60 rounded-xl px-3 py-2.5">
+            <LayoutGrid size={14} className="text-copper shrink-0 mt-0.5" />
+            {isAr ? 'الأدوار والصلاحيات تُحدد لكل مساحة عمل من تبويب «مساحات العمل».' : 'Roles and permissions are set per workspace in the Workspaces tab.'}
+          </p>
         </div>
       </Modal>
 

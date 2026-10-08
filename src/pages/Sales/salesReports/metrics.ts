@@ -1,0 +1,66 @@
+import type { AppRecord } from '@/types';
+import { computeNoNextAction } from '../lib/queueViews';
+
+export const REPORT_MODELS = ['clients', 'followups', 'appointments', 'visits', 'reservations'] as const;
+export type ReportModel = typeof REPORT_MODELS[number];
+export type SalesData = Record<ReportModel, AppRecord[]>;
+export type Filters = { from: string; to: string; rep: string; source: string; project: string };
+export const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
+export const valuesOf = (v: unknown): string[] => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(String);
+const time = (v: unknown) => typeof v === 'string' && v ? Date.parse(v) : NaN;
+const terminal = new Set(['مغلق ناجح', 'خاسر', 'غير مؤهل', 'يريد إيجار']);
+export const eventRep = (r: AppRecord) => idOf(r.data.sales_rep || r.data.sales_representative);
+export const eventProject = (r: AppRecord) => idOf(r.data.project_id || r.data.main_project_id);
+export function riyadhDate(ms: number) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms); }
+export function dateInRange(value: unknown, f: Filters) {
+  const ms = time(value);
+  if (!Number.isFinite(ms)) return !f.from && !f.to;
+  const day = riyadhDate(ms);
+  return (!f.from || day >= f.from) && (!f.to || day <= f.to);
+}
+export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()) {
+  const activeClients = data.clients.filter(r => !r.data.is_retired);
+  const byClient = new Map(activeClients.map(r => [r.id, r]));
+  const relatedProjectClients = new Set<string>();
+  if (f.project) for (const name of REPORT_MODELS) for (const r of data[name]) {
+    if (eventProject(r) === f.project) relatedProjectClients.add(name === 'clients' ? r.id : idOf(r.data.client_id));
+  }
+  const sourceMatches = (r: AppRecord | undefined) => !f.source || (f.source === '__unknown' ? !valuesOf(r?.data.client_sources).length : valuesOf(r?.data.client_sources).includes(f.source));
+  const repMatches = (rep: string) => !f.rep || (f.rep === '__unknown' ? !rep : rep === f.rep);
+  const clients = activeClients.filter(r => sourceMatches(r) && repMatches(idOf(r.data.client_owner)) && (!f.project || relatedProjectClients.has(r.id)));
+  const events = (name: Exclude<ReportModel, 'clients'>) => data[name].filter(r => {
+    const linked = byClient.get(idOf(r.data.client_id));
+    if (idOf(r.data.client_id) && !linked) return false;
+    return sourceMatches(linked) && repMatches(eventRep(r)) && (!f.project || eventProject(r) === f.project);
+  });
+  const followups = events('followups');
+  const appointments = events('appointments');
+  const visits = events('visits').filter(r => dateInRange(r.data.scheduled_datetime, f));
+  const reservations = events('reservations');
+  const periodAppointments = appointments.filter(r => dateInRange(r.data.appointment_date, f));
+  const open = followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status)));
+  const overdue = open.filter(r => r.data.whatsapp_state !== 'message_sent_waiting_response' && Number.isFinite(time(r.data.scheduled_datetime)) && time(r.data.scheduled_datetime) < now);
+  const overdueClientIds = new Set(data.followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status)) && r.data.whatsapp_state !== 'message_sent_waiting_response' && Number.isFinite(time(r.data.scheduled_datetime)) && time(r.data.scheduled_datetime) < now).map(r => idOf(r.data.client_id)));
+  const overdueClients = clients.filter(c => overdueClientIds.has(c.id));
+  // Next-action health uses ALL linked work, not the selected event period or
+  // current task assignee. A valid task owned by another rep is still an action.
+  const noActionIds = new Set(computeNoNextAction(clients, data.followups, data.appointments, riyadhDate(now)).map(r => r.clientId));
+  const noAction = clients.filter(c => noActionIds.has(c.id));
+  const completed = followups.filter(r => r.data.followup_status === 'completed' && dateInRange(r.data.actual_datetime, f));
+  const measured = completed.filter(r => Number.isFinite(time(r.data.actual_datetime)) && Number.isFinite(time(r.data.scheduled_datetime)));
+  const onTime = measured.filter(r => time(r.data.actual_datetime) <= time(r.data.scheduled_datetime));
+  const reservationPeriod = reservations.filter(r => dateInRange(r.data.reservation_date, f));
+  const confirmed = reservations.filter(r => r.data.reservation_status === 'confirmed' && (!r.data.expires_at || time(r.data.expires_at) > now) && dateInRange(r.data.confirmed_at, f));
+  const expired = reservations.filter(r => r.data.reservation_status === 'expired' || (r.data.reservation_status === 'confirmed' && Number.isFinite(time(r.data.expires_at)) && time(r.data.expires_at) <= now)).filter(r => dateInRange(r.data.expires_at, f));
+  const sold = reservations.filter(r => r.data.reservation_status === 'sold' && Number.isFinite(time(r.data.sold_at)) && dateInRange(r.data.sold_at, f));
+  const pricedSold = sold.filter(r => r.data.agreed_price !== '' && r.data.agreed_price != null && Number.isFinite(Number(r.data.agreed_price)) && Number(r.data.agreed_price) > 0);
+  const groups = (rows: AppRecord[], field: string) => {
+    const map = new Map<string, AppRecord[]>();
+    for (const r of rows) { const key = idOf(r.data[field]) || '__unknown'; const group = map.get(key); if (group) group.push(r); else map.set(key, [r]); }
+    return [...map].map(([key, rows]) => ({ key, rows })).sort((a, b) => b.rows.length - a.rows.length);
+  };
+  const repIds = new Set([...clients.map(c => idOf(c.data.client_owner)), ...visits.map(eventRep), ...confirmed.map(eventRep), ...sold.map(eventRep), ...measured.map(eventRep)]);
+  const reps = [...repIds].map(id => ({ id, clients: clients.filter(c => idOf(c.data.client_owner) === id), visits: visits.filter(r => eventRep(r) === id), confirmed: confirmed.filter(r => eventRep(r) === id), sold: sold.filter(r => eventRep(r) === id), measured: measured.filter(r => eventRep(r) === id), onTime: onTime.filter(r => eventRep(r) === id) })).sort((a, b) => b.clients.length - a.clients.length);
+  return { clients, active: clients.filter(c => !terminal.has(String(c.data.client_stage))), unassigned: clients.filter(c => !idOf(c.data.client_owner)), overdueClients, noAction, overdue, open, completed, measured, onTime, appointments: periodAppointments, visits, confirmed, expired, sold, pricedSold, soldValue: pricedSold.reduce((sum, r) => sum + Number(r.data.agreed_price), 0), drafts: reservationPeriod.filter(r => r.data.reservation_status === 'draft'), cancelled: reservationPeriod.filter(r => r.data.reservation_status === 'cancelled'), stages: groups(clients, 'client_stage'), visitResults: groups(visits, 'visit_result'), appointmentResults: groups(periodAppointments, 'appointment_status'), lostReasons: groups(clients.filter(c => c.data.client_stage === 'خاسر'), 'lost_reason'), unqualifiedReasons: groups(clients.filter(c => c.data.client_stage === 'غير مؤهل'), 'client_status'), searching: clients.filter(c => c.data.client_stage === 'طلب غير مجاب'), reps,
+    missingDates: { visits: events('visits').filter(r => !Number.isFinite(time(r.data.scheduled_datetime))).length, appointments: appointments.filter(r => !Number.isFinite(time(r.data.appointment_date))).length, completions: followups.filter(r => r.data.followup_status === 'completed' && !Number.isFinite(time(r.data.actual_datetime))).length } };
+}

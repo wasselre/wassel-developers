@@ -5,6 +5,7 @@ import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow } from './StudioMetaWorkflow';
 import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
+import { BatchPlanner } from "./BatchPlanner";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -16,6 +17,7 @@ import {
   SlidersHorizontal,
   Plus,
   ExternalLink,
+  CalendarRange,
 } from "lucide-react";
 import {
   approved,
@@ -692,6 +694,7 @@ export function ContentTable({ items }: { items: Content[] }) {
 export function ContentTasks() {
   const s = useStudio();
   const canPlan = useHas("marketing", "content.plan");
+  const [planning, setPlanning] = useState(false);
   const location = useLocation();
   const [mine, setMine] = useState(location.pathname === "/m/my-work");
   const [creating, setCreating] = useState(false);
@@ -733,9 +736,15 @@ export function ContentTasks() {
             )}
           </p>
         </div>
-        {canPlan && <PlusButton onClick={() => setCreating(true)}>
-          {s.text("محتوى جديد", "New content")}
-        </PlusButton>}
+        {canPlan && <div className="alk-actions">
+          <button className="alk-btn" onClick={() => setPlanning(true)}>
+            <CalendarRange size={15} />
+            {s.text("تخطيط دفعة", "Plan a batch")}
+          </button>
+          <PlusButton onClick={() => setCreating(true)}>
+            {s.text("محتوى جديد", "New content")}
+          </PlusButton>
+        </div>}
       </div>
       <div className="alk-kpis">
         {[
@@ -903,6 +912,7 @@ export function ContentTasks() {
         </details>
       )}
       {creating && <NewContent onClose={() => setCreating(false)} />}
+      {planning && <BatchPlanner onClose={() => setPlanning(false)} />}
     </>
   );
 }

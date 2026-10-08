@@ -11,6 +11,8 @@ import {
 import { X, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { loadDefaultWorkflowSteps, type WorkflowStepSummary } from "@/lib/access/client";
+import { createPlacedContent, loadPlacements, type Placement } from "@/lib/marketingOS/planning";
+import { PlacementPicker } from "./PlacementPicker";
 import {
   type CampaignSettings,
   type Preset,
@@ -538,9 +540,16 @@ export function NewContent({
   // free capacity unless the workflow says otherwise). Keyed by step.
   const [assignees, setAssignees] = useState<Record<string, string>>({});
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepSummary[]>([]);
+  const [catalog, setCatalog] = useState<Placement[]>([]);
+  const [placements, setPlacements] = useState<string[]>(["instagram_feed", "facebook_feed"]);
   useEffect(() => {
     void loadDefaultWorkflowSteps("marketing").then(setWorkflowSteps);
+    void loadPlacements().then(setCatalog).catch(() => setCatalog([]));
   }, []);
+  const campaignPlacements =
+    purpose !== "organic"
+      ? s.data.campaigns.find((c) => c.id === campaign)?.requirements.execution_settings?.placements ?? null
+      : null;
   const [error, setError] = useState<string | null>(null);
   const [id] = useState(() => crypto.randomUUID());
   async function submit() {
@@ -550,7 +559,8 @@ export function NewContent({
       !brief.trim() ||
       !type ||
       ((purpose === "paid" || purpose === "both") && !campaign) ||
-      ((purpose === "organic" || purpose === "both") && !channels.length)
+      ((purpose === "organic" || purpose === "both") && !channels.length && !placements.length) ||
+      (catalog.length > 0 && !placements.length)
     ) {
       setError(
         s.text(
@@ -561,7 +571,11 @@ export function NewContent({
       return;
     }
     try {
-      const r = await s.act("content_create", {
+      // Placements decide the required sizes and the publishing channels.
+      const create = catalog.length
+        ? (payload: Record<string, unknown>) => createPlacedContent({ ...payload, placements })
+        : (payload: Record<string, unknown>) => s.act("content_create", payload);
+      const r = await create({
         id,
         title,
         content_type_id: type,
@@ -704,6 +718,7 @@ export function NewContent({
                 onChange={(e) => setTarget(e.target.value)}
               />
             </Field>
+            {!catalog.length && (
             <Field label={s.text("القنوات المقصودة", "Intended channels")} full>
               <div className="alk-meta-row">
                 {[
@@ -732,7 +747,13 @@ export function NewContent({
                 ))}
               </div>
             </Field>
+            )}
           </>
+        )}
+        {catalog.length > 0 && (
+          <Field full label={s.text("المنصات والمواضع", "Platforms & placements")} hint={campaignPlacements ? s.text("المدفوع يتبع مواضع قالب الحملة.", "Paid content follows the campaign preset's placements.") : undefined}>
+            <PlacementPicker ar={s.ar} catalog={catalog} value={placements} onChange={setPlacements} allowed={campaignPlacements} />
+          </Field>
         )}
       </div>
       <div className="alk-divider" />

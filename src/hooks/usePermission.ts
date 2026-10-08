@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import {
   applyViewScopeToRecords,
@@ -49,6 +50,9 @@ export function useIsAdmin(): boolean {
  */
 export function useCanAccessPage(pageId: string): boolean {
   const { currentUserId, users, profiles, previewProfileId } = useAppStore();
+  useAccessStore((s) => s.me); // workspace roles can open pages too
+  const loadAccess = useAccessStore((s) => s.load);
+  useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
   return canAccessPage(currentUserId, users, profiles, pageId, previewProfileId);
 }
 

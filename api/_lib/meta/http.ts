@@ -5,6 +5,7 @@ import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 import { checkMetaConnection } from './connection.js';
 import { campaignRequest } from './campaigns.js';
 import { workflowService } from './workflowService.js';
+import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 
 function userDatabase(req: Request) {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
@@ -13,12 +14,15 @@ function userDatabase(req: Request) {
   return createClient(assertProjectUrl(url), key, { auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('authorization')! } } });
 }
-async function authorize(req: Request): Promise<void> {
+// Workspace permissions per request: reading the connection is for Technical or
+// campaign viewers, reading a campaign needs campaigns.view, and anything that
+// creates on Meta needs campaigns.push.
+const CONNECTION: Need[] = [['technical', 'connections.view'], ['marketing', 'campaigns.view']];
+const VIEW: Need[] = [['marketing', 'campaigns.view']];
+const PUSH: Need[] = [['marketing', 'campaigns.push']];
+async function authorize(req: Request, needs: readonly Need[] = PUSH): Promise<void> {
   await verifySupabaseJWT(req);
-  const db = userDatabase(req);
-  // The existing RPC authorizes approved marketing administrators under the caller JWT.
-  const allowed = await db.rpc('alkhoyool_instagram_authorize');
-  if (allowed.error || allowed.data !== true) throw new AuthError(403, 'Marketing administrator required.');
+  if (!(await hasAnyPermission(userDatabase(req), needs))) throw new AuthError(403, 'Workspace permission required.');
 }
 
 const defaults = { authorize, check: checkMetaConnection,
@@ -35,7 +39,7 @@ export async function metaHttp(req: Request, dependencies: Partial<typeof defaul
     || (view!==null&&!['workflow','options'].includes(view))||((view||url.searchParams.has('q'))&&!id)||(url.searchParams.has('q')&&view!=='options')
     || (id !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) return reply({ error: 'Unsupported connection request.' }, 400);
   try {
-    await deps.authorize(req);
+    await deps.authorize(req, req.method === 'POST' ? PUSH : id ? VIEW : CONNECTION);
     if (req.method === 'POST') {
       if (url.search || !req.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Unsupported campaign request.' }, 400);
       let body: Record<string, unknown>;

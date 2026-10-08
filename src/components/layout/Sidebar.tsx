@@ -54,6 +54,7 @@ import { CUSTOM_PAGES } from '@/lib/customPages';
 import { isRetiredModel, isWorkspaceHiddenModel } from '@/lib/featureFlags';
 import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
+import { useAccessStore } from '@/lib/access/useAccess';
 
 const ICON_MAP: Record<string, ComponentType<LucideProps>> = {
   users: Users,
@@ -117,6 +118,10 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const users = useAppStore((s) => s.users);
   const profiles = useAppStore((s) => s.profiles);
   const previewProfileId = useAppStore((s) => s.previewProfileId);
+  // Workspace roles also open pages; re-render once they load.
+  useAccessStore((s) => s.me);
+  const loadAccess = useAccessStore((s) => s.load);
+  useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
   const currentUser = users.find((u) => u.id === currentUserId);
   // Preview-aware: when "view app as" is active the sidebar reflects the
   // previewed profile (incl. its admin flag), not the user's own.

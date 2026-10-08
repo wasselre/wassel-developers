@@ -21,3 +21,30 @@ export const loadWorkspaceConfig = (workspaceId: string) =>
   accessRpc<WorkspaceConfig>('alk_access_workspace', { p_workspace: workspaceId });
 export const saveWorkspace = (workspaceId: string, action: SaveAction, payload: Record<string, unknown>) =>
   accessRpc<WorkspaceConfig>('alk_access_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
+
+export interface WorkflowStepSummary {
+  key: string;
+  name_en: string;
+  name_ar: string;
+  kind: 'work' | 'approval';
+  assignment: 'automatic' | 'specific' | 'pool';
+  role_name_en: string | null;
+  role_name_ar: string | null;
+}
+/** Enabled steps of a workspace's default workflow, for forms that show who does what. */
+export async function loadDefaultWorkflowSteps(kind: 'marketing'): Promise<WorkflowStepSummary[]> {
+  if (!supabase) return [];
+  const ws = await supabase.from('alk_workspaces').select('id').eq('kind', kind).maybeSingle();
+  if (ws.error || !ws.data) return [];
+  const wf = await supabase.from('alk_workflows').select('id').eq('workspace_id', ws.data.id).eq('is_default', true).maybeSingle();
+  if (wf.error || !wf.data) return [];
+  const steps = await supabase.from('alk_workflow_steps')
+    .select('position, enabled, assignment, task_type:alk_task_types(key, name_en, name_ar, kind), role:alk_workspace_roles(name_en, name_ar)')
+    .eq('workflow_id', wf.data.id).eq('enabled', true).order('position');
+  if (steps.error) return [];
+  type Row = { assignment: WorkflowStepSummary['assignment']; task_type: { key: string; name_en: string; name_ar: string; kind: 'work' | 'approval' } | null; role: { name_en: string; name_ar: string } | null };
+  return (steps.data as unknown as Row[]).filter((r) => r.task_type).map((r) => ({
+    key: r.task_type!.key, name_en: r.task_type!.name_en, name_ar: r.task_type!.name_ar, kind: r.task_type!.kind,
+    assignment: r.assignment, role_name_en: r.role?.name_en ?? null, role_name_ar: r.role?.name_ar ?? null,
+  }));
+}

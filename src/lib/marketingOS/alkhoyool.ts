@@ -328,6 +328,10 @@ export function openTask(content: Content, tasks: Task[]): Task | undefined {
   );
 }
 export function stepsFor(content: Content, versions: Version[]): Step[] {
+  // Content created on the workspace workflow carries its own step snapshot;
+  // older content keeps the path version it started with.
+  const own = content.data.alk_steps;
+  if (Array.isArray(own) && own.length) return own as Step[];
   return (
     versions.find((v) => v.id === content.workflow_version_id)?.definition
       .metadata?.steps ?? []

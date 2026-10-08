@@ -7,6 +7,7 @@ import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 import { instagramBinding as binding } from '../../../src/lib/isolation/instagramConfig.js';
 import * as provider from './provider.js';
 import { drain, service, type Job } from './runner.js';
+import { hasAnyPermission } from '../workspaceAccess.js';
 
 export function cronAuthorized(value: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret || secret.length < 32 || !value) return false;
@@ -31,8 +32,9 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       const anon=process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
       if (!url || !anon) throw new Error('Alkhoyool database settings are missing.');
       userDb=createClient(assertProjectUrl(url),anon,{auth:{persistSession:false},global:{headers:{Authorization:req.headers.get('authorization')!}}});
-      const allowed=await userDb.rpc('alkhoyool_instagram_authorize');
-      if (allowed.error || allowed.data!==true) return reply({error:'Marketing administrator required'},403);
+      // Scheduling needs publishing.schedule; the connection status is also readable by Technical.
+      const allowed=await hasAnyPermission(userDb,req.method==='GET'?[['marketing','publishing.schedule'],['technical','connections.view']]:[['marketing','publishing.schedule']]);
+      if (!allowed) return reply({error:'Workspace permission required'},403);
       if (!['GET','POST'].includes(req.method)) return reply({error:'Method not allowed'},405);
     }
     if (!runtimeReady()) return reply({ready:false,connected:false,handle:provider.INSTAGRAM.handle,error:'Instagram publishing has not been activated on this deployment.'},!cron && req.method==='GET'?200:503);

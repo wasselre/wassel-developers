@@ -10,6 +10,7 @@ import {
 } from "react";
 import { X, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { loadDefaultWorkflowSteps, type WorkflowStepSummary } from "@/lib/access/client";
 import {
   type CampaignSettings,
   type Preset,
@@ -533,11 +534,13 @@ export function NewContent({
   const [due, setDue] = useState("");
   const [target, setTarget] = useState("");
   const [channels, setChannels] = useState(["instagram", "facebook"]);
-  const [assignees, setAssignees] = useState<Record<string, string>>({
-    marketing_manager: s.userId ?? "",
-    writer: s.userId ?? "",
-    montage: s.userId ?? "",
-  });
+  // Empty = the step's own rule from the workspace workflow (automatic by
+  // free capacity unless the workflow says otherwise). Keyed by step.
+  const [assignees, setAssignees] = useState<Record<string, string>>({});
+  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepSummary[]>([]);
+  useEffect(() => {
+    void loadDefaultWorkflowSteps("marketing").then(setWorkflowSteps);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [id] = useState(() => crypto.randomUUID());
   async function submit() {
@@ -595,7 +598,7 @@ export function NewContent({
             disabled={s.busy}
             onClick={() => void submit()}
           >
-            {s.text("إنشاء وبدء الموجز", "Create & start brief")}
+            {s.text("إنشاء وجدولة المهام", "Create & schedule tasks")}
           </button>
         </>
       }
@@ -736,24 +739,28 @@ export function NewContent({
       <h3 className="alk-panel-title">
         {s.text("مسؤوليات الإنتاج", "Production owners")}
       </h3>
+      <p className="alk-muted">
+        {s.text(
+          "المواعيد تُحسب رجوعاً من تاريخ النشر. اترك الاختيار تلقائياً ليُسند لصاحب أكبر طاقة متاحة.",
+          "Deadlines are counted back from the posting date. Leave it on automatic to assign whoever has the most free capacity.",
+        )}
+      </p>
       <div className="alk-fields">
-        {[
-          [
-            "marketing_manager",
-            "الموجز والمراجعة والاعتماد",
-            "Brief, review & approval",
-          ],
-          ["writer", "الكتابة", "Writing"],
-          ["montage", "التصميم وإنتاج الفيديو", "Design & video production"],
-        ].map(([role, a, en]) => (
-          <Field label={s.text(a!, en!)} key={role}>
+        {workflowSteps.map((step) => (
+          <Field label={`${s.ar ? step.name_ar : step.name_en}${step.role_name_en ? ` · ${s.ar ? step.role_name_ar : step.role_name_en}` : ""}`} key={step.key}>
             <select
-              value={assignees[role!] ?? ""}
+              value={assignees[step.key] ?? ""}
               onChange={(e) =>
-                setAssignees({ ...assignees, [role!]: e.target.value })
+                setAssignees({ ...assignees, [step.key]: e.target.value })
               }
             >
-              <option value="">{s.text("غير مسند", "Unassigned")}</option>
+              <option value="">
+                {step.assignment === "pool"
+                  ? s.text("قائمة مفتوحة", "Open pool")
+                  : step.assignment === "specific"
+                    ? s.text("حسب المسار", "As set in the workflow")
+                    : s.text("تلقائي", "Automatic")}
+              </option>
               {s.data.people.map((p) => (
                 <option value={p.id} key={p.id}>
                   {s.personName(p.id)}

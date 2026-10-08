@@ -12,6 +12,8 @@ import type {
 } from '@/types';
 import { applyScope, buildScopeContext, recordPassesScope } from './scopeFilters';
 import { getCustomPage } from './customPages';
+import { workspacePageGrant } from './access/pages';
+import { useAccessStore } from './access/useAccess';
 
 const ALL_PERMISSIONS: ModelPermission[] = ['view', 'create', 'edit', 'delete', 'import', 'export'];
 
@@ -204,6 +206,8 @@ export function canAccessPage(
   const resolved = resolveActiveProfile(currentUserId, users, profiles, previewProfileId);
   if (!resolved) return false;
   if (resolved.profile.is_admin) return true;
+  // Workspace roles open their pages too (additive while areas move over).
+  if (!previewProfileId && workspacePageGrant(useAccessStore.getState().me, pageId)) return true;
   const explicit = resolved.profile.page_access?.[pageId];
   if (typeof explicit === 'boolean') return explicit;
   return getCustomPage(pageId)?.default_access === 'all';

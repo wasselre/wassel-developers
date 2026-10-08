@@ -3,6 +3,8 @@ import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow } from './StudioMetaWorkflow';
+import { useHas } from "@/lib/access/useAccess";
+import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -39,6 +41,7 @@ import { NewCampaign, NewContent, PresetEditor } from "./StudioForms";
 
 export function Campaigns() {
   const s = useStudio();
+  const canManageCampaigns = useHas("marketing", "campaigns.manage");
   const [creating, setCreating] = useState(false);
   const [presets, setPresets] = useState(false);
   const [editing, setEditing] = useState<Preset | null | undefined>(undefined);
@@ -68,9 +71,9 @@ export function Campaigns() {
             <SlidersHorizontal size={15} />
             {s.text("القوالب", "Presets")}
           </button>
-          <PlusButton onClick={() => setCreating(true)}>
+          {canManageCampaigns && <PlusButton onClick={() => setCreating(true)}>
             {s.text("حملة جديدة", "New campaign")}
-          </PlusButton>
+          </PlusButton>}
         </div>
       </div>
       {presets && (
@@ -688,6 +691,7 @@ export function ContentTable({ items }: { items: Content[] }) {
 }
 export function ContentTasks() {
   const s = useStudio();
+  const canPlan = useHas("marketing", "content.plan");
   const location = useLocation();
   const [mine, setMine] = useState(location.pathname === "/m/my-work");
   const [creating, setCreating] = useState(false);
@@ -711,9 +715,10 @@ export function ContentTasks() {
   );
   const stages = [
     ...new Map(
-      s.data.versions
-        .flatMap((v) => v.definition.metadata?.steps ?? [])
-        .map((x) => [x.key, x]),
+      [
+        ...s.data.content.flatMap((c) => stepsFor(c, s.data.versions)),
+        ...s.data.versions.flatMap((v) => v.definition.metadata?.steps ?? []),
+      ].map((x) => [x.key, x]),
     ).values(),
   ];
   return (
@@ -728,9 +733,9 @@ export function ContentTasks() {
             )}
           </p>
         </div>
-        <PlusButton onClick={() => setCreating(true)}>
+        {canPlan && <PlusButton onClick={() => setCreating(true)}>
           {s.text("محتوى جديد", "New content")}
-        </PlusButton>
+        </PlusButton>}
       </div>
       <div className="alk-kpis">
         {[
@@ -862,9 +867,9 @@ export function ContentTasks() {
                 )
           }
           action={
-            <PlusButton onClick={() => setCreating(true)}>
+            canPlan ? <PlusButton onClick={() => setCreating(true)}>
               {s.text("محتوى جديد", "New content")}
-            </PlusButton>
+            </PlusButton> : undefined
           }
         />
       )}
@@ -903,6 +908,10 @@ export function ContentTasks() {
 }
 export function MarketingStudioSettings() {
   const s = useStudio();
+  const canConnect = useHas("technical", "connections.manage");
+  const canSettings = useHas("marketing", "workspace.settings.manage");
+  const canMembers = useHas("marketing", "workspace.members.manage");
+  const canConfigure = canSettings || canMembers;
   const [editing, setEditing] = useState<Preset | null | undefined>(undefined);
   return (
     <>
@@ -938,34 +947,24 @@ export function MarketingStudioSettings() {
           </section>
           <section className="alk-card">
             <h3 className="alk-panel-title">
-              {s.text("مسارات إنتاج المحتوى", "Content production paths")}
+              {s.text("الفريق والأدوار ومسار الإنتاج", "Team, roles & production workflow")}
             </h3>
-            {s.data.types.map((t) => {
-              const version = s.data.versions
-                .filter((v) => v.workflow_id === t.workflow_id)
-                .sort((a, b) => b.version_no - a.version_no)[0];
-              return (
-                <div key={t.id} className="alk-comment">
-                  <strong>{s.ar ? t.label_ar : t.label_en}</strong>
-                  <p>
-                    {version?.definition.metadata?.steps
-                      ?.map((x) => (s.ar ? x.label_ar : x.label_en))
-                      .join(" → ") || s.text("لا مسار مربوط", "No path linked")}
-                  </p>
-                  <span className="alk-muted">
-                    {s.text(
-                      "السجل يحتفظ بإصدار المسار الذي بدأ به.",
-                      "Each record retains the path version it started with.",
-                    )}
-                  </span>
-                </div>
-              );
-            })}
+            {canConfigure ? (
+              <WorkspacesSettings initialKind="marketing" />
+            ) : (
+              <p className="alk-muted">
+                {s.text(
+                  "يدير مسؤولو مساحة التسويق الأعضاء والأدوار ومسار الإنتاج والطاقة اليومية.",
+                  "Marketing workspace admins manage members, roles, the production workflow and daily capacity.",
+                )}
+              </p>
+            )}
           </section>
         </div>
         <aside className="alk-stack">
-          <InstagramConnection />
-          <StudioMetaConnection />
+          {/* Connections belong to the Technical workspace. */}
+          {canConnect && <InstagramConnection />}
+          {canConnect && <StudioMetaConnection />}
           <section className="alk-card">
             <h3 className="alk-panel-title">
               {s.text("حالة الربط", "Connections")}

@@ -122,6 +122,40 @@ clock, and the sender independently validates fresh ManyChat details.
 
 ## Browser lease and cloud deployment
 
+### Scoped sender activation, 8 October 2026
+
+The owner explicitly requested normal-reply activation. The reviewed sender
+configuration is enabled; general workers and external actions stay disabled.
+`infra/manychat-replies/fly.toml` binds a dedicated Alkhoyool sender, with one
+512 MiB machine, no public service, and an allowlisted Docker build context.
+Its secrets use the independently bound Alkhoyool target and the existing
+Browserbase project and ManyChat-only Context already authorized by the owner.
+No collector, broadcasts, templates or attachments are enabled by this change.
+
+Before announcing readiness, the process obtains the shared database lease and
+performs a source-history read with the write-sealed adapter. It never fills or
+clicks the composer during this probe. Idle heartbeats are issued only while the
+lease is obtainable, so a killed process with a retained lease cannot masquerade
+as a ready sender after a restart. Graceful shutdown clears readiness. A stopped
+or ambiguous source operation needs inspection; no automatic source send retry
+is introduced. A process crash may restart the machine, but cannot reclaim the
+retained lease or repeat an attempted reply.
+
+Release order: verify source login and tests; deploy the committed capability;
+provision the dedicated app's secrets; enable only the account1569714 database
+gates with an empty outbox and free lease; deploy one sender machine; verify its
+startup source probe and fresh database heartbeat, then inspect the app composer.
+If startup fails, disable both database gates and preserve any retained lease
+for recovery. Collector activation requires the same lease protocol first.
+ManyChat cookies can still expire and require a fresh owner-provided export.
+
+The regional connection host returned by the authorized Browserbase API is
+`connect.usw2.browserbase.com` for `us-west-2`; the sender accepts that exact
+host and the original `connect.browserbase.com`, rather than any subdomain.
+
+Deployment and activation evidence are recorded on the session board after
+verification. No customer test message is implied by activating the worker.
+
 The source Context has a machine-wide local lock compatible with the collector
 and a **shared Postgres lease**. Every cloud collector/manual Context user must
 adopt `alkhoyool_manychat_browser_lease(token,action)` before concurrent activation.

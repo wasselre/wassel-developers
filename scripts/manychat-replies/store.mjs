@@ -16,6 +16,14 @@ export class ReplyStore {
     const {error,data}=await this.client.from('alkhoyool_manychat_reply_settings').update({worker_heartbeat_at:new Date().toISOString()}).eq('account_id','1569714').eq('worker_enabled',true).select('account_id');
     if(error||data?.length!==1)throw new Error('worker_disabled');
   }
+  async offline(){
+    const {error}=await this.client.from('alkhoyool_manychat_reply_settings').update({worker_heartbeat_at:null}).eq('account_id','1569714');
+    if(error)throw new Error('queue_unavailable');
+  }
+  async probeContact(){
+    const {data,error}=await this.client.from('alkhoyool_manychat_contacts').select('contact_id,whatsapp_id').eq('account_id','1569714').not('whatsapp_id','is',null).limit(1).single();
+    if(error||!/^\d+$/.test(data?.whatsapp_id||''))throw new Error('source_unavailable');return data;
+  }
   async read(requestId){
     const {data,error}=await this.client.from('alkhoyool_manychat_reply_outbox').select('*').eq('account_id','1569714').eq('request_id',requestId).single();
     if(error)throw new Error('queue_unavailable');return data;

@@ -4,6 +4,7 @@ import { jobIntent,validateDetails,validateSend,findRecordedReply,SEND_PATH } fr
 import { runReplyOnce,reconcileReply } from './runner.mjs';
 import { ReplyBrowser } from './browser.mjs';
 import { prepareReply } from './sender.mjs';
+import { probeReplySource } from './preflight.mjs';
 const job={account_id:'1569714',request_id:'10000000-0000-4000-8000-000000000001',contact_id:'123',recipient_wa_id:'966500000001',text_content:'exact text',expires_at:new Date(Date.now()+300000).toISOString()};
 const intent=jobIntent(job),now=Date.now(),details={state:true,user:{user_id:'123',wa_id:job.recipient_wa_id,ts_wa_customer_service_window_until:now/1000+3600}};
 const request={method:'POST',url:'https://app.manychat.com'+SEND_PATH+'?clear_question_context=true',body:{type:'text',user_id:'123',text:intent.text,pause_automation:true,timestamp:now/1000}};
@@ -32,6 +33,22 @@ test('runner persists attempt before source send and closes browser before lease
   const f=fixture();const result=await runReplyOnce(f.store,{}, {browserFactory:()=>f.browser,prepare:f.prepare});
   assert.equal(result.status,'confirmed');assert.deepEqual(f.calls,['acquire','durable-attempt','source-send','finish','close','release']);
 });
+test('a retained browser lease never announces worker readiness or claims a reply',async()=>{
+  const f=fixture();f.store.lease=async()=>false;let ready=0;
+  const result=await runReplyOnce(f.store,{}, {ready:async()=>{ready++;},browserFactory:()=>f.browser,prepare:f.prepare});
+  assert.equal(result.status,'browser_busy');assert.equal(ready,0);assert.deepEqual(f.calls,[]);
+});
+test('source readiness validates history without enqueue, editor fill or send',async()=>{
+  const f=fixture();f.store.probeContact=async()=>({contact_id:'123',whatsapp_id:job.recipient_wa_id});
+  const prepare=async(_page,_job,begin)=>({read:async(kind)=>{assert.equal(kind,'history');assert.throws(begin,/cannot_send/);f.calls.push('source-read');},send:()=>{throw new Error('must not send');}});
+  assert.equal((await probeReplySource(f.store,{}, {browserFactory:()=>f.browser,prepare})).status,'source_ready');
+  assert.deepEqual(f.calls,['acquire','source-read','close','release']);
+});
+test('failed readiness and uncertain browser release never free the retained lease',async()=>{
+  const f=fixture();f.store.probeContact=async()=>({contact_id:'123',whatsapp_id:job.recipient_wa_id});f.browser.close=async()=>{throw new Error('unknown');};
+  await assert.rejects(probeReplySource(f.store,{}, {browserFactory:()=>f.browser,prepare:async()=>({read:async()=>{throw new Error('source_unavailable');}})}),/lease_retained/);
+  assert.equal(f.calls.includes('release'),false);
+});
 test('uncertain source result is recorded once and never automatically retried',async()=>{
   const f=fixture({state:'uncertain'});const result=await runReplyOnce(f.store,{}, {browserFactory:()=>f.browser,prepare:f.prepare});
   assert.equal(result.status,'uncertain');assert.equal(f.calls.filter(v=>v==='source-send').length,1);
@@ -53,6 +70,18 @@ test('reconciliation exposes only source reads and cannot prepare another send',
 test('Browserbase verifies authorized project before session creation',async()=>{
   let writes=0;const browser=new ReplyBrowser({BROWSERBASE_API_KEY:'synthetic',BROWSERBASE_PROJECT_ID:'approved',MANYCHAT_BROWSERBASE_CONTEXT_ID:'synthetic-context'},async(_url,init)=>{if(init.method==='POST')writes++;return{ok:true,json:async()=>({projectId:'foreign'})};});
   await assert.rejects(browser.open(),/project_mismatch/);assert.equal(writes,0);await browser.close();
+});
+test('regional CDP host is bound to the returned region and excludes lookalike domains',async()=>{
+  for(const host of ['connect.usw2.browserbase.com','connect.usw2.browserbase.com.attacker.example']){
+    let connections=0;
+    const browser=new ReplyBrowser({BROWSERBASE_API_KEY:'synthetic',BROWSERBASE_PROJECT_ID:'approved',MANYCHAT_BROWSERBASE_CONTEXT_ID:'synthetic-region-test'},
+      async(_url,init)=>({ok:true,json:async()=>init.method==='POST'&&_url.endsWith('/sessions')?
+        {projectId:'approved',id:'synthetic',region:'us-west-2',connectUrl:'wss://'+host+'/?session=synthetic'}:{projectId:'approved',status:'COMPLETED'}}),
+      async()=>{connections++;return{contexts:()=>[{newPage:async()=>({})}],close:async()=>{}};});
+    try{if(host.endsWith('.example'))await assert.rejects(browser.open(),/connection_mismatch/);else await browser.open();}
+    finally{await browser.close();}
+    assert.equal(connections,host.endsWith('.example')?0:1);
+  }
 });
 function pageFixture({draft='',selected=true,disabled=false,duplicate=false}={}){
   const calls=[];let routeHandler,url='about:blank',value=draft,history={state:true,limiter:null,messages:[event('old')]};

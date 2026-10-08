@@ -2,7 +2,7 @@
   "application": "alkhoyool-os",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "accountId": "1569714",
-  "senderEnabled": false,
+  "senderEnabled": true,
   "authentication": "manychat-cookie-context",
   "mode": "single-contact-text-reply",
   "providerRetries": 0

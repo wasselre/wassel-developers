@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { prepareReply } from './sender.mjs';
 import { ReplyBrowser } from './browser.mjs';
-export async function runReplyOnce(store,env,{browserFactory=()=>new ReplyBrowser(env),prepare=prepareReply}={}){
+export async function runReplyOnce(store,env,{browserFactory=()=>new ReplyBrowser(env),prepare=prepareReply,ready=async()=>{}}={}){
   const token=randomUUID();
   if(!await store.lease(token,'acquire'))return {status:'browser_busy'};
   let job,browser,cleanupError;
   try{
+    // A retained lease after a killed/uncertain session must not report ready.
+    await ready();
     job=await store.claim(token);
     if(!job)return {status:'idle'};
     browser=browserFactory();const page=await browser.open();

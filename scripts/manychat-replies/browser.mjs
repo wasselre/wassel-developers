@@ -27,7 +27,8 @@ export class ReplyBrowser {
     if(this.session.projectId!==this.project){this.session=undefined;throw new Error('browser_project_mismatch');}
     writeFileSync(this.lockPath,JSON.stringify({pid:process.pid,sessionId:this.session.id,purpose:'normal-reply'}));
     const connection=new URL(this.session.connectUrl);
-    if(connection.protocol!=='wss:' || connection.hostname!=='connect.browserbase.com' || connection.port || connection.username || connection.password)throw new Error('browser_connection_mismatch');
+    const expectedHost=this.session.region==='us-west-2'?'connect.usw2.browserbase.com':'connect.browserbase.com';
+    if(connection.protocol!=='wss:' || !['connect.browserbase.com',expectedHost].includes(connection.hostname) || connection.port || connection.username || connection.password)throw new Error('browser_connection_mismatch');
     try { this.browser=await this.connectCDP(connection.href,{timeout:30000}); } catch { throw new Error('browser_unavailable'); }
     return this.browser.contexts()[0].newPage();
   }

@@ -1,0 +1,21 @@
+app = 'alkhoyool-manychat-replies'
+primary_region = 'sin'
+kill_signal = 'SIGTERM'
+kill_timeout = 300
+
+[build]
+  dockerfile = 'scripts/manychat-replies/Dockerfile'
+  ignorefile = 'infra/manychat-replies/.dockerignore'
+
+[env]
+  NODE_ENV = 'production'
+  MANYCHAT_REPLY_SENDER_ENABLED = 'true'
+  MANYCHAT_BROWSER_LEASE_PROTOCOL = 'postgres-v1'
+
+[[restart]]
+  policy = 'on-failure'
+  retries = 3
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

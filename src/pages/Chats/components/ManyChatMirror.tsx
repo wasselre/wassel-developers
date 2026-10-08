@@ -19,7 +19,7 @@ function MessageContent({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
   useEffect(() => setImageFailed(false), [media?.url]);
   const label = media?.title || (media?.type === 'image' ? isAr ? 'صورة' : 'Image' : media?.type === 'video' ? isAr ? 'فيديو' : 'Video' : media?.type === 'audio' ? isAr ? 'رسالة صوتية' : 'Audio message' : isAr ? 'ملف مرفق' : 'Attached file');
   return <>
-    {item.text_content && <div className="whitespace-pre-wrap break-words text-sm" dir="auto">{item.text_content}</div>}
+    {item.text_content && <div className="whitespace-pre-wrap break-words text-base leading-7" dir="auto">{item.text_content}</div>}
     {media && <a href={media.url} target="_blank" rel="noopener noreferrer" className="block mt-2 text-sm text-primary underline break-words">
       {media.type === 'image' && !imageFailed && <img src={media.url} referrerPolicy="no-referrer" loading="lazy" alt={label} onError={() => setImageFailed(true)} className="max-h-72 rounded-lg object-contain mb-2" />}
       {label}{media.thumbnail ? ` · ${isAr ? 'معاينة' : 'Preview'}` : ''}
@@ -145,10 +145,10 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
   };
   const visibleItems = items.filter(item => events || item.item_kind === 'message');
   const visible = contacts;
-  return <div className="flex flex-1 min-h-0 flex-col" dir={isAr ? 'rtl' : 'ltr'}>
+  return <div className={`flex flex-1 min-h-0 flex-col ${selected ? 'fixed inset-0 z-40 h-(--app-height) bg-white md:static md:z-auto md:h-auto' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
     <div className="border-b border-sand/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-sm shrink-0">
       <div className="flex items-center gap-2"><MessageCircle size={16} className="text-copper"/><strong>{isAr ? 'الرقم الموحد' : 'Unified number'}</strong><span className="text-xs text-charcoal/45">{sync ? sync.conversations_discovered.toLocaleString() : ''}</span></div>
-      <div className="flex items-center gap-2"><span className="text-[10px] text-charcoal/45" title={sync?.last_successful_at ? formatTime(sync.last_successful_at, isAr) : undefined}>{sync?.last_successful_at ? `${isAr ? 'آخر مزامنة' : 'Last sync'} ${chatListTime(sync.last_successful_at, isAr)}` : isAr ? 'لم تُفعّل المزامنة بعد' : 'Sync has not been activated'}</span><button type="button" aria-label={isAr ? 'تحديث المحادثات' : 'Refresh conversations'} onClick={() => { void refreshContacts.current(); void refreshSelectedHistory.current(); }} className="p-1.5 rounded-lg text-charcoal/50 hover:bg-cream"><RefreshCw size={14} className={loadingContacts ? 'animate-spin' : ''}/></button></div>
+      <div className="flex items-center gap-3">{selected && <label className="text-[11px] text-charcoal/50 flex items-center gap-1.5"><input type="checkbox" checked={events} onChange={e => setEvents(e.target.checked)}/>{isAr ? 'أحداث النظام' : 'System activity'}</label>}<span className="hidden sm:inline text-[10px] text-charcoal/45" title={sync?.last_successful_at ? formatTime(sync.last_successful_at, isAr) : undefined}>{sync?.last_successful_at ? `${isAr ? 'آخر مزامنة' : 'Last sync'} ${chatListTime(sync.last_successful_at, isAr)}` : isAr ? 'لم تُفعّل المزامنة بعد' : 'Sync has not been activated'}</span><button type="button" aria-label={isAr ? 'تحديث المحادثات' : 'Refresh conversations'} onClick={() => { void refreshContacts.current(); void refreshSelectedHistory.current(); }} className="p-1.5 rounded-lg text-charcoal/50 hover:bg-cream"><RefreshCw size={14} className={loadingContacts ? 'animate-spin' : ''}/></button></div>
     </div>
     {error && <div role="alert" className="px-4 py-2 bg-amber-50 text-amber-900 text-xs">{isAr ? 'تعذر تحميل المحادثات. يمكنك إعادة المحاولة.' : 'Conversations could not be loaded. You can try again.'}</div>}
     {sync && sync.state !== 'ready' && <div className="px-4 py-2 bg-sand/10 text-xs">{sync.state === 'syncing' ? isAr ? 'جارٍ تحديث المحادثات' : 'Updating conversations' : `${isAr ? 'المحادثات المتاحة' : 'Available conversations'}: ${sync.conversations_completed.toLocaleString()} / ${sync.conversations_discovered.toLocaleString()}`}</div>}
@@ -177,7 +177,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
           {!visible.length && !error && !loadingContacts && <p className="p-5 text-sm text-gray-500">{search || inboxApi ? isAr ? 'لا توجد محادثات تطابق الفلاتر' : 'No conversations match these filters' : isAr ? 'لا توجد محادثات محفوظة هنا بعد' : 'No conversations have been archived here yet'}</p>}
         </div>
       </aside>
-      <main data-manychat-contact={selected?.contact_id} className={`flex-1 min-w-0 flex-col ${selected ? 'flex' : 'hidden md:flex'}`}>
+      <main data-manychat-contact={selected?.contact_id} className={`flex-1 min-w-0 min-h-0 flex-col ${selected ? 'flex' : 'hidden md:flex'}`}>
         {selected ? <>
           {inboxApi ? <ManyChatClientPanel key={selected.contact_id} contact={selected} isAr={isAr} api={inboxApi} onUpdated={() => { const remove = removeContact.current; void inboxApi.context(selected.contact_id).then(context => { if (stateFilter !== 'all' && context.state !== stateFilter) remove(selected.contact_id); }).catch(() => {}); void refreshContacts.current(); }} onBack={() => setSelected(null)}/> : <><div className="p-3 border-b border-sand/20 flex justify-between gap-2 items-center">
             <div className="min-w-0"><button onClick={() => setSelected(null)} className="md:hidden text-sm me-3">{isAr ? 'رجوع' : 'Back'}</button><strong className="break-words">{selected.display_name}</strong></div>
@@ -188,7 +188,6 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
             <div className="flex flex-wrap gap-1 my-2">{selected.profile.tags?.map((tag, i) => <span key={i} className="px-2 py-1 rounded bg-sand/20">{tag.tag_name || tag.title || tag.name}</span>)}</div>
             <dl className="space-y-1">{selected.profile.fields?.map((field, i) => <div key={i} className="flex gap-3"><dt className="text-gray-500">{field.field?.caption || field.caption || field.title || field.name}</dt><dd className="break-words">{valueText(field.value ?? field.field_value)}</dd></div>)}</dl>
           </div>}</>}
-          <div className="px-3 py-1 border-b border-sand/10 flex justify-end shrink-0"><label className="text-[10px] text-charcoal/40 flex items-center gap-1.5"><input type="checkbox" checked={events} onChange={e => setEvents(e.target.checked)}/>{isAr ? 'أحداث النظام' : 'System activity'}</label></div>
           <div className="relative flex-1 min-h-0 flex flex-col bg-cream/25">
           <div ref={historyViewport} onScroll={scrollHistory} aria-label={isAr ? 'رسائل المحادثة' : 'Conversation messages'} className="flex-1 min-h-0 overflow-auto" style={{overflowAnchor:'none'}}>
             <div ref={historyContent} className="px-4 py-3 space-y-2">

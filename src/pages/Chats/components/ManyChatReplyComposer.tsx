@@ -59,7 +59,7 @@ function Composer({ contactId, isAr, onRecorded, mirroredEventIds = [], api = re
   useEffect(()=>{
     if(!textarea.current)return;
     textarea.current.style.height='auto';
-    textarea.current.style.height=`${Math.min(Math.max(textarea.current.scrollHeight,48),144)}px`;
+    textarea.current.style.height=`${Math.min(Math.max(textarea.current.scrollHeight,44),104)}px`;
   },[text]);
   // Acknowledged queue status is visible immediately, even if a concurrent
   // status read still sees the previous snapshot. Only source evidence is Sent.
@@ -98,27 +98,23 @@ function Composer({ contactId, isAr, onRecorded, mirroredEventIds = [], api = re
   const availability=loading?(isAr?'جارٍ التحقق من الإرسال':'Checking sending availability'):
     !context?.enabled?errorLabel('capability_disabled',isAr):!context.workerReady?errorLabel('worker_offline',isAr):
     !open?errorLabel('window_closed',isAr):isAr?'يمكنك الرد على العميل':'Ready to reply';
-  return <section className="border-t border-sand/30 bg-white p-3 md:p-4 shrink-0" dir={isAr?'rtl':'ltr'} aria-label={isAr?'الرد على محادثة الرقم الموحد':'Reply to unified number conversation'}>
-    {visibleRows.length>0&&<div className="max-h-36 overflow-y-auto space-y-2 mb-3">{visibleRows.filter(row=>row.state!=='confirmed'||!row.source_event_id||!mirroredEventIds.includes(row.source_event_id)).slice(0,3).map(row=><div key={row.request_id} data-reply-state={row.state} className={`text-xs rounded-xl border p-3 ${row.state==='uncertain'||row.state==='blocked'?'border-amber-200 bg-amber-50':'border-sand/30 bg-cream'}`}>
-      <p className="whitespace-pre-wrap break-words" dir="auto">{row.text_content}</p><p role="status" className={`mt-2 flex items-center gap-1.5 ${row.state==='uncertain'||row.state==='blocked'?'text-amber-800':'text-copper'}`}>
+  return <section className="border-t border-sand/30 bg-white p-2 md:px-3 shrink-0" dir={isAr?'rtl':'ltr'} aria-label={isAr?'الرد على محادثة الرقم الموحد':'Reply to unified number conversation'}>
+    {visibleRows.length>0&&<div className="max-h-24 overflow-y-auto space-y-2 mb-2">{visibleRows.filter(row=>row.state!=='confirmed'||!row.source_event_id||!mirroredEventIds.includes(row.source_event_id)).slice(0,3).map(row=><div key={row.request_id} data-reply-state={row.state} className={`text-xs rounded-xl border p-2 ${row.state==='uncertain'||row.state==='blocked'?'border-amber-200 bg-amber-50':'border-sand/30 bg-cream'}`}>
+      <p className="max-h-12 overflow-y-auto whitespace-pre-wrap break-words" dir="auto">{row.text_content}</p><p role="status" className={`mt-1 flex items-center gap-1.5 ${row.state==='uncertain'||row.state==='blocked'?'text-amber-800':'text-copper'}`}>
         {row.state==='confirmed'?<CheckCheck size={14}/>:row.state==='uncertain'||row.state==='blocked'?<AlertCircle size={14}/>:<Clock3 size={14}/>}{stateLabel(row.state,isAr)}</p>
       {row.state==='blocked'&&<p>{errorLabel(row.error_code,isAr)}</p>}
     </div>)}</div>}
-    <div className="rounded-2xl border border-sand/50 bg-cream/40 p-2 focus-within:border-copper/50 focus-within:ring-2 focus-within:ring-copper/10">
-      <textarea ref={textarea} aria-label={isAr?'نص الرد':'Reply text'} aria-describedby={`reply-help-${contactId}`} placeholder={isAr?'اكتب ردًا…':'Write a reply…'} value={text} onChange={event=>setText(event.target.value)} onKeyDown={onKeyDown} maxLength={4096} readOnly={locked} rows={1} className="block w-full min-w-0 border-0 bg-transparent px-2 py-3 text-sm leading-6 text-charcoal placeholder:text-charcoal/50 resize-none focus:outline-none" dir="auto" />
-      <div className="flex items-center gap-3 border-t border-sand/20 pt-2">
-        <span className="px-2 text-xs text-charcoal/60 tabular-nums" dir="ltr">{text.length}/4096</span>
-        <button type="button" onClick={()=>{if(canSend)void submit();}} disabled={!canSend} aria-label={isAr?'إرسال الرد':'Send reply'} aria-keyshortcuts="Control+Enter Meta+Enter" className="ms-auto shrink-0 min-h-11 inline-flex items-center justify-center gap-2 px-5 rounded-xl bg-copper text-white font-bold text-sm hover:bg-terracotta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper focus-visible:ring-offset-2 disabled:bg-charcoal/15 disabled:text-charcoal/60 disabled:cursor-not-allowed transition-colors">
+    <div className="flex items-end gap-2">
+      <div className="flex-1 min-w-0 rounded-xl border border-sand/50 bg-cream/40 focus-within:border-copper/50 focus-within:ring-2 focus-within:ring-copper/10"><textarea ref={textarea} aria-label={isAr?'نص الرد':'Reply text'} aria-describedby={`reply-help-${contactId}`} placeholder={isAr?'اكتب ردًا…':'Write a reply…'} value={text} onChange={event=>setText(event.target.value)} onKeyDown={onKeyDown} maxLength={4096} readOnly={locked} rows={1} className="block w-full min-w-0 border-0 bg-transparent px-3 py-2 text-base leading-6 text-charcoal placeholder:text-charcoal/50 resize-none focus:outline-none" dir="auto" /></div>
+        <button type="button" onClick={()=>{if(canSend)void submit();}} disabled={!canSend} aria-label={isAr?'إرسال الرد':'Send reply'} aria-keyshortcuts="Control+Enter Meta+Enter" className="shrink-0 min-h-11 inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-copper text-white font-bold text-sm hover:bg-terracotta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper focus-visible:ring-offset-2 disabled:bg-charcoal/15 disabled:text-charcoal/60 disabled:cursor-not-allowed transition-colors">
           {busy||pending&&pending.state!=='uncertain'?<Loader2 size={16} className="animate-spin"/>:<Send size={16} className={isAr?'rotate-180':''}/>}
           {busy?isAr?'جارٍ تسجيل الرد…':'Queuing…':pending&&pending.state!=='uncertain'?isAr?'قيد الإرسال…':'In progress…':isAr?'إرسال':'Send'}
         </button>
-      </div>
     </div>
     {busy&&<p role="status" className="mt-2 text-xs text-copper">{isAr?'جارٍ تسجيل طلب الإرسال…':'Registering your send request…'}</p>}
-    <div className="mt-2 text-xs text-charcoal/70 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span dir="ltr">{context?.phone?`+${context.phone}`:''}</span><span>{availability}</span>
+    <div className="mt-1 text-xs text-charcoal/70 flex items-start justify-between gap-3">
+      <span>{availability}</span><span id={`reply-help-${contactId}`} className="hidden lg:block text-[11px] text-charcoal/60 ms-auto">{isAr?'Enter لسطر جديد · Ctrl / ⌘ + Enter للإرسال':'Enter for a new line · Ctrl / ⌘ + Enter to send'}</span><span className="shrink-0 text-[11px] tabular-nums" dir="ltr">{text.length}/4096</span>
     </div>
-    <p id={`reply-help-${contactId}`} className="mt-1 text-[11px] text-charcoal/60">{isAr?'Enter لسطر جديد · Ctrl / ⌘ + Enter للإرسال':'Enter for a new line · Ctrl / ⌘ + Enter to send'}</p>
     {error&&<p role="alert" className="text-xs text-amber-800 mt-2">{errorLabel(error,isAr)}</p>}
     {intent&&!pending&&!busy&&<div className="flex flex-wrap gap-2 mt-2 text-xs"><button type="button" onClick={()=>void refresh.current()} className="text-copper min-h-10 px-3 border border-sand/40 rounded-lg flex items-center gap-1"><RefreshCw size={12}/>{isAr?'تحقق من حالة الطلب':'Check request status'}</button><button type="button" onClick={()=>void submit()} disabled={!available} className="text-copper min-h-10 px-3 border border-sand/40 rounded-lg disabled:opacity-40">{isAr?'أعد تسجيل الطلب نفسه':'Retry the same request'}</button></div>}
   </section>;

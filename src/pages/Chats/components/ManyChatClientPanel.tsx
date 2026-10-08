@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCheck, RotateCcw, User, X, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
+import { CheckCheck, RotateCcw, User, X, Loader2, Info, ChevronUp, ChevronDown } from 'lucide-react';
+import { appLocalStorage } from '@/lib/isolation/storage';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAppStore } from '@/stores/appStore';
 import { buildDetailedClientPrefChips, buildGeoNameMap } from '../lib/prefChips';
 import type { MirrorContact } from '@/lib/manychatMirror/client';
@@ -17,7 +19,7 @@ function Dialog({ title, onClose, children, profile = false }: { title: string; 
     return () => { if (previous?.isConnected) previous.focus(); };
   }, []);
   return createPortal(<div className={`fixed inset-0 ${profile ? 'z-40' : 'z-50'} bg-black/40 p-3 md:p-6 flex items-center justify-center`} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-    <div ref={root} role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white shadow-xl" onKeyDown={e => {
+    <div ref={root} role="dialog" aria-modal="true" aria-label={title} className={`w-full ${profile ? 'max-w-5xl' : 'max-w-lg'} max-h-[92dvh] flex flex-col rounded-2xl bg-white shadow-xl`} onKeyDown={e => {
       if (!root.current?.contains(e.target as Node)) return;
       if (e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); onClose(); }
       if (e.key === 'Tab') {
@@ -37,6 +39,20 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
   contact: MirrorContact; isAr: boolean; api: InboxApi; onUpdated: () => void; onBack: () => void;
 }) {
   const models = useAppStore(s => s.models), records = useAppStore(s => s.records);
+  const isMobile = useIsMobile();
+  // Share the current-number inbox's preference. Phone headers already use
+  // a compact layout, so a desktop choice does not hide their client identity.
+  const [headerCollapsed, setHeaderCollapsed] = useState(() => {
+    try { return appLocalStorage.getItem('wassell_chat_header_collapsed') === '1'; }
+    catch { return false; }
+  });
+  const collapsed = headerCollapsed && !isMobile;
+  const toggleHeader = () => {
+    const next = !headerCollapsed;
+    setHeaderCollapsed(next);
+    try { appLocalStorage.setItem('wassell_chat_header_collapsed', next ? '1' : '0'); }
+    catch { /* A storage restriction does not prevent collapsing this chat. */ }
+  };
   const [context, setContext] = useState<InboxContext | null>(null), [details, setDetails] = useState(false);
   const [modal, setModal] = useState<'profile' | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(false);
@@ -78,35 +94,33 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
     catch { if (alive.current) { setError(true); } }
     finally { mutating.current = false; if (alive.current) { setBusy(false); await load.current(); if (!saved && alive.current) setError(true); } }
   };
-  const actionClass = 'min-h-10 px-3 rounded-lg border border-sand/40 text-copper inline-flex items-center gap-1.5 text-xs disabled:opacity-40 hover:bg-cream';
+  const actionClass = 'min-h-11 px-2.5 rounded-lg text-copper inline-flex items-center justify-center gap-1.5 text-xs disabled:opacity-40 hover:bg-cream';
   return <>
-    <header className="p-3 border-b border-sand/30 shrink-0">
-      <div className="flex items-start gap-3">
-        <button type="button" onClick={onBack} className="md:hidden min-h-10 text-xs text-copper">{isAr ? 'رجوع' : 'Back'}</button>
-        <button type="button" disabled={!client} onClick={() => setModal('profile')} aria-label={isAr ? 'عرض ملف العميل' : 'View client profile'} className="w-10 h-10 rounded-full bg-copper/10 text-copper font-bold shrink-0 disabled:cursor-default">{name.trim().charAt(0)}</button>
+    <header className={`px-3 ${collapsed ? 'py-1' : 'py-2'} border-b border-sand/30 shrink-0`}>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onBack} className="md:hidden min-h-11 text-xs text-copper">{isAr ? 'رجوع' : 'Back'}</button>
+        {!collapsed && <button type="button" disabled={!client} onClick={() => setModal('profile')} aria-label={isAr ? 'عرض ملف العميل' : 'View client profile'} className="w-10 h-10 rounded-full bg-copper/10 text-copper font-bold shrink-0 disabled:cursor-default">{name.trim().charAt(0)}</button>}
         <div className="min-w-0 flex-1">
-          <button type="button" disabled={!client} onClick={() => setModal('profile')} className="font-bold text-copper text-start break-words disabled:text-charcoal">{name}</button>
-          <p className={`text-xs text-charcoal/60 mt-1 ${isAr ? 'text-right' : 'text-left'}`} dir="ltr">+{contact.whatsapp_id || contact.phone}</p>
-          <p className="text-[11px] text-charcoal/60 mt-1">{context ? closed ? isAr ? 'مغلقة' : 'Closed' : isAr ? 'مفتوحة' : 'Open' : isAr ? 'جارٍ تحميل بيانات العميل' : 'Loading client information'}</p>
+          <div className="flex items-center gap-2 min-w-0"><button type="button" disabled={!client} onClick={() => setModal('profile')} title={name} className="font-bold text-sm text-copper text-start truncate disabled:text-charcoal">{name}</button><span className="hidden sm:inline text-[11px] text-charcoal/60 shrink-0">{context ? closed ? isAr ? 'مغلقة' : 'Closed' : isAr ? 'مفتوحة' : 'Open' : '…'}</span></div>
+          {!collapsed && <div className="flex flex-wrap items-center gap-x-3 text-xs text-charcoal/60"><span dir="ltr">+{contact.whatsapp_id || contact.phone}</span>{client && <button type="button" onClick={() => setModal('profile')} className="hidden sm:inline-flex items-center gap-1 text-copper hover:underline"><User size={12}/>{isAr ? 'ملف العميل' : 'Client profile'}</button>}</div>}
         </div>
-        <button type="button" disabled={!context || busy || error} onClick={event => { if (event.detail > 1) return; if (context) void perform(() => api.setState(contact.contact_id, closed ? 'open' : 'closed', context.revision)); }} className={actionClass + (closed ? '' : ' bg-copper text-white hover:bg-terracotta')}>
-          {busy ? <Loader2 size={14} className="animate-spin"/> : closed ? <RotateCcw size={14}/> : <CheckCheck size={14}/>}{closed ? isAr ? 'إعادة فتح' : 'Reopen' : isAr ? 'إنهاء المحادثة' : 'Close chat'}
+        {!collapsed && <button type="button" onClick={() => setDetails(true)} aria-haspopup="dialog" aria-label={isAr ? 'بيانات العميل' : 'Client details'} title={isAr ? 'بيانات العميل' : 'Client details'} className={actionClass + ' shrink-0 min-w-11'}><Info size={18}/><span className="hidden lg:inline">{isAr ? 'بيانات العميل' : 'Client details'}</span></button>}
+        <button type="button" onClick={toggleHeader} aria-expanded={!collapsed} aria-label={collapsed ? isAr ? 'إظهار معلومات العميل' : 'Show client information' : isAr ? 'طي معلومات العميل' : 'Collapse client information'} title={collapsed ? isAr ? 'إظهار معلومات العميل' : 'Show client information' : isAr ? 'طي معلومات العميل' : 'Collapse client information'} className="hidden md:inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg text-copper hover:bg-cream">{collapsed ? <ChevronDown size={18}/> : <ChevronUp size={18}/>}</button>
+        <button type="button" aria-label={closed ? isAr ? 'إعادة فتح' : 'Reopen' : isAr ? 'إنهاء المحادثة' : 'Close chat'} disabled={!context || busy || error} onClick={event => { if (event.detail > 1) return; if (context) void perform(() => api.setState(contact.contact_id, closed ? 'open' : 'closed', context.revision)); }} className={actionClass.replace('min-h-11', collapsed ? 'min-h-8' : 'min-h-11') + ' shrink-0 border border-sand/30' + (closed ? '' : ' bg-copper text-white hover:bg-terracotta')}>
+          {busy ? <Loader2 size={14} className="animate-spin"/> : closed ? <RotateCcw size={14}/> : <CheckCheck size={14}/>}{closed ? isAr ? 'إعادة فتح' : 'Reopen' : isAr ? 'إنهاء' : 'Close'}
         </button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 mt-2">
-        {client && <button type="button" onClick={() => setModal('profile')} className={actionClass}><User size={14}/>{isAr ? 'ملف العميل' : 'Client profile'}</button>}
-        <button type="button" onClick={() => setDetails(v => !v)} aria-expanded={details} className={actionClass}>{details ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}{isAr ? 'بيانات العميل' : 'Client details'}</button>
-        {!client && context && <span className="text-xs text-charcoal/60">{isAr ? 'لا يوجد عميل مطابق للرقم' : 'No unique client matches this number'}</span>}
-      </div>
-      {chips.length > 0 && <div className="flex gap-1 overflow-x-auto md:flex-wrap mt-2">{chips.map(chip => <span key={chip.key} dir={/^\d/.test(chip.text) ? 'ltr' : 'auto'} title={chip.title ?? chip.text} className="shrink-0 rounded-lg px-2 py-1 bg-copper/10 text-copper text-[11px] max-w-60 truncate">{chip.text}</span>)}</div>}
       {error && <div role="alert" className="mt-2 text-xs text-amber-800">{isAr ? 'تعذر حفظ أو تحميل التغيير. تحقق من الحالة وحاول مجددًا.' : 'The change could not be saved or loaded. Check the current state and retry.'}<button type="button" onClick={() => void load.current()} className="underline ms-2">{isAr ? 'تحديث' : 'Refresh'}</button></div>}
     </header>
-    {details && <div className="border-b border-sand/30 p-3 max-h-36 shrink-0 overflow-auto text-xs space-y-2" aria-label={isAr ? 'تفاصيل العميل والحقول' : 'Client and contact fields'}>
+    {details && <Dialog title={isAr ? 'تفاصيل العميل والحقول' : 'Client and contact fields'} onClose={() => setDetails(false)}><div className="text-sm space-y-3" dir={isAr ? 'rtl' : 'ltr'}>
+      {chips.length > 0 && <div className="flex flex-wrap gap-1">{chips.map(chip => <span key={chip.key} dir={/^\d/.test(chip.text) ? 'ltr' : 'auto'} title={chip.title ?? chip.text} className="rounded-lg px-2 py-1 bg-copper/10 text-copper text-xs">{chip.text}</span>)}</div>}
+      {!client && context && <p className="text-charcoal/60">{isAr ? 'لا يوجد عميل مطابق للرقم' : 'No unique client matches this number'}</p>}
+      {client && <button type="button" onClick={() => { setDetails(false); setModal('profile'); }} className={actionClass}><User size={14}/>{isAr ? 'ملف العميل' : 'Client profile'}</button>}
       {client && <><strong>{isAr ? 'بيانات العميل' : 'Client record'}</strong><dl>{clientModel?.schema.sections.flatMap(section => section.fields).filter(field => client.data[field.name] != null && client.data[field.name] !== '').map(field => <div key={field.id} className="flex flex-wrap gap-2 mt-1"><dt className="text-charcoal/60">{isAr ? field.label_ar || field.name : field.label_en || field.name}</dt><dd className="break-words">{inboxValue(client.data[field.name], isAr, field, records)}</dd></div>)}</dl></>}
       <strong>{isAr ? 'بيانات ManyChat' : 'ManyChat contact'}</strong>
       <div className="flex flex-wrap gap-1">{contact.profile.tags?.map((tag, i) => <span key={i} className="rounded-full bg-cream px-2 py-1 text-copper">{tag.tag_name || tag.title || tag.name}</span>)}</div>
       <dl>{contact.profile.fields?.map((field, i) => <div key={i} className="flex flex-wrap gap-2 mt-1"><dt className="text-charcoal/60">{field.field?.caption || field.caption || field.title || field.name}</dt><dd className="break-words">{inboxValue(field.value ?? field.field_value, isAr)}</dd></div>)}</dl>
-    </div>}
+    </div></Dialog>}
     {modal === 'profile' && client && <Dialog profile title={isAr ? 'ملف العميل' : 'Client profile'} onClose={() => { setModal(null); void load.current(); }}>{profileLoading ? <p role="status">{isAr ? 'جارٍ تحميل الملف' : 'Loading profile'}</p> : <Suspense fallback={<p role="status">{isAr ? 'جارٍ تحميل الملف' : 'Loading profile'}</p>}><ClientProfile clientId={client.id} onClose={() => { setModal(null); void load.current(); }}/></Suspense>}</Dialog>}
 
   </>;

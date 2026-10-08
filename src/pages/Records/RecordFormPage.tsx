@@ -62,6 +62,7 @@ import { buildCreatePrefill, buildPrefill, findLatestMatch } from './utils/recor
 import { applyFollowupAutoStamp } from './utils/followupAutoStamp';
 import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePermission } from '@/hooks/usePermission';
 import { isButtonVisible } from '@/lib/permissions';
+import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
 
 /**
  * Drives the "new client created" popup shown after a save that auto-created a
@@ -1332,10 +1333,11 @@ function GenericRecordFormPage() {
   // When this record was opened from an embedded context — e.g. clicking a unit
   // in the Units tab on a project page, which passes `state.backTo` — the back
   // button and the post-save / delete exits return THERE instead of this model's
-  // own list. Falls back to the model list (or the Settings hub for the
-  // site_settings singleton) when there's no origin to return to.
+  // own list. Without one, it returns to the last workspace/list page the user
+  // was on (lib/navigation/returnOrigin), then the model list (or the Settings
+  // hub for the site_settings singleton).
   const backTo = (location.state as { backTo?: string } | null)?.backTo ?? null;
-  const exitTarget = backTo ?? (isSettingsOnly ? '/settings' : `/model/${model.name}`);
+  const exitTarget = backTo ?? (isSettingsOnly ? '/settings' : resolveReturnTarget(null, `/model/${model.name}`));
 
   // "Edit at source" header buttons — when this model embeds another record's
   // sections as mirrors via a single-select lookup (e.g. Our Projects mirrors

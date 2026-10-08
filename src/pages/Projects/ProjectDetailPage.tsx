@@ -20,6 +20,7 @@ import UnitsInventory from './components/UnitsInventory';
 import MatchClientModal from './components/MatchClientModal';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
 import { FilesTab, InventoryUpdateTab, CustomerDemandTab, WebsiteTab } from './components/ProjectExtraTabs';
+import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
 
 type TabKey = 'overview' | 'units' | 'payments' | 'location' | 'files' | 'inventory-update' | 'customer-demand' | 'interest' | 'website';
 
@@ -223,7 +224,7 @@ export default function ProjectDetailPage(
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={embedded ? onClose : () => navigate(navState?.from ?? listHref)}
+          onClick={embedded ? onClose : () => navigate(resolveReturnTarget(navState?.from, listHref))}
           title={
             embedded
               ? (isAr ? 'العودة إلى خيارات العميل' : 'Back to Client Options')

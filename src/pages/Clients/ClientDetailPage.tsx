@@ -15,6 +15,7 @@ import DetailHeader from './components/DetailHeader';
 import ProfileTab from './components/tabs/ProfileTab';
 import ActivityTab from './components/tabs/ActivityTab';
 import LinkedRecordsTab from './components/tabs/LinkedRecordsTab';
+import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
 
 const TABS = [
   { key: 'profile', label_ar: 'ملف العميل', label_en: 'Profile', icon: LayoutGrid },
@@ -120,7 +121,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   if (!client || !view) return <div className="p-6 text-terracotta">{isAr ? 'العميل غير موجود' : 'Client not found'}</div>;
   if (!canView) return <div className="p-6 text-terracotta">{isAr ? 'لا تملك صلاحية عرض هذا العميل' : 'You do not have permission to view this client'}</div>;
 
-  const listReturnTo = new URLSearchParams(location.search).get('returnTo') ?? '/model/clients';
+  const listReturnTo = resolveReturnTarget(new URLSearchParams(location.search).get('returnTo'), '/model/clients');
 
   // Phones for the Call History panel (every phone-type field on the client).
   const phones = phoneFieldSlugs(clientsModel)

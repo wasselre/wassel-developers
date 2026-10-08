@@ -41,6 +41,7 @@ const ChatTemplateFormPage = lazy(() => import('@/pages/Chats/ChatTemplateFormPa
 import RetiredAssistantNotice from '@/components/RetiredAssistantNotice';
 import { isRetiredModel, MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { useDeepLinkRecordPending } from '@/hooks/useDeepLinkRecord';
+import { useTrackReturnOrigin } from '@/lib/navigation/returnOrigin';
 import { Loader2 } from 'lucide-react';
 const FollowUpWorkspacePage = lazy(() => import('@/pages/Followups/FollowUpWorkspacePage'));
 const SuggestedProjectsPage = lazy(() => import('@/pages/Followups/SuggestedProjectsPage'));
@@ -293,6 +294,13 @@ function ProjectPageRedirect() {
   return <Navigate to={`/settings/website?project=${encodeURIComponent(projectId ?? '')}`} replace />;
 }
 
+/** Remembers the last workspace/list page so record pages opened without an
+ *  explicit origin can send Back there (see lib/navigation/returnOrigin). */
+function ReturnOriginTracker() {
+  useTrackReturnOrigin();
+  return null;
+}
+
 function RequireAuth({ children }: { children: ReactNode }) {
   const authReady = useAppStore((s) => s.authReady);
   const authEmail = useAppStore((s) => s.authEmail);
@@ -348,6 +356,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ReturnOriginTracker />
       {/* Outer boundary for the lazy PUBLIC routes (share / rate / public
           dashboard). Authenticated pages resolve at AppLayout's own inner
           Suspense (which keeps the shell), so this only shows for the handful

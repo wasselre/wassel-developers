@@ -2,13 +2,14 @@ import { metricDef, outcomeSummary, type Call, type MetricResult } from './callM
 import { numberText } from './labels';
 import type { Drilldown } from './CallDrilldown';
 import OutcomeCardHeader, { INBOUND_SHARE_HELP, OutcomeRateGroup, type OutcomeRate } from './OutcomeCardHeader';
+import OutcomeBreakdown from './OutcomeBreakdown';
 
 export type OutcomeSummaryProps = {
   calls: Call[]; previous?: Call[]; previousContext: string; context: string; isAr: boolean;
-  available: boolean; ringingAvailable: boolean; onDrill: (selection: Drilldown) => void;
+  available: boolean; ringingAvailable: boolean; detailsAvailable?: boolean; onDrill: (selection: Drilldown) => void;
 };
 
-export default function OutcomeSummary({ outcome, calls, previous, previousContext, context, isAr, available, ringingAvailable, onDrill }: OutcomeSummaryProps & { outcome: 'answered' | 'unanswered' }) {
+export default function OutcomeSummary({ outcome, calls, previous, previousContext, context, isAr, available, ringingAvailable, detailsAvailable = true, onDrill }: OutcomeSummaryProps & { outcome: 'answered' | 'unanswered' }) {
   const summary = outcomeSummary(calls, outcome), isAnswered = outcome === 'answered';
   const id = isAnswered ? 'answeredInbound' : 'unansweredInbound';
   const title = isAnswered ? (isAr ? 'المجابة' : 'Answered') : (isAr ? 'غير المجابة' : 'Unanswered');
@@ -33,8 +34,9 @@ export default function OutcomeSummary({ outcome, calls, previous, previousConte
     makeRate(isAnswered ? 'metric-outsideAnswerRate' : 'metric-outsideUnansweredRate', isAnswered ? 'إجمالي معدل الرد خارج ساعات العمل' : 'إجمالي معدل عدم الإجابة خارج ساعات العمل', isAnswered ? 'Total response rate outside working hours' : 'Total unanswered rate outside working hours', summary.outsideHours.rate, false, true),
     makeRate(isAnswered ? 'metric-outsideAgentAnswerRate' : 'metric-outsideAgentUnansweredRate', isAnswered ? 'معدل الإجابة بعد الرنين خارج ساعات العمل' : 'معدل عدم الإجابة بعد الرنين خارج ساعات العمل', isAnswered ? 'Answer rate after ringing outside working hours' : 'Unanswered rate after ringing outside working hours', summary.outsideHours.afterRingingRate, true, true),
   ];
-  return <article data-testid={`${outcome}-card`} className="card p-5 space-y-6 min-w-0">
+  return <article data-testid={`${outcome}-card`} className="card p-5 flex flex-col gap-6 min-w-0">
     <OutcomeCardHeader title={title} countId={`metric-${id}`} total={summary.total} rates={rates} context={context} explanation={explanation} isAr={isAr} available={available} onDrill={onDrill}/>
+    {available && <div className="flex-1 pt-5 border-t border-sand/40"><OutcomeBreakdown outcome={outcome} calls={calls} context={context} isAr={isAr} detailsAvailable={detailsAvailable} ringingAvailable={ringingAvailable} onDrill={onDrill}/></div>}
     <div data-testid={`${outcome}-outside-hours`} className="pt-5 border-t border-sand/40 space-y-4"><h4 className="text-sm font-semibold text-chocolate">{outsideTitle}</h4><OutcomeRateGroup title={`${title} · ${outsideTitle}`} countId={`${outcome}-outside_hours-count`} total={summary.outsideHours.total} rates={outsideRates} context={context} explanation={explanation} isAr={isAr} available={available} onDrill={onDrill}/></div>
     {!available && <p className="text-sm text-charcoal/50">{isAr ? 'وقت المعالجة غير متاح لصلاحياتك.' : 'Handling-time fields are unavailable under your permissions.'}</p>}
     {available && previous && <div className="pt-3 border-t border-sand/40 flex flex-wrap gap-2 items-center text-xs text-charcoal/50"><span>{isAr ? 'الفترة السابقة' : 'Previous period'}</span><button onClick={() => onDrill({ title, context: previousContext, result: outcomeSummary(previous, outcome).total, explanation })} className="font-bold text-copper underline decoration-dotted">{numberText(outcomeSummary(previous, outcome).total.value, 'count', isAr)}</button></div>}

@@ -51,3 +51,11 @@ in the mirrored message data.
 
 References: [Browserbase Context persistence](https://docs.browserbase.com/platform/browser/core-features/contexts),
 [Supabase upsert](https://supabase.com/docs/reference/javascript/upsert).
+
+Release history reconciliation: `20261006095900_client_call_history_phone_permission`
+was already applied by the client-samples owner. Its source is committed in
+`ddf3cdf44789688da0934a1f1cc6bfb0d3007447` on that owner's retained branch, which
+contains unrelated unshipped AI work. The release helper pins the exact live SQL
+digest after verifying it against that committed source, without publishing the
+other branch or replaying the migration. Any other missing history entry stops
+the release for reconciliation.

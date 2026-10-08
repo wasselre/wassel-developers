@@ -9,27 +9,24 @@ import {
   type ClientView,
   type ClientViewCtx,
 } from '@/pages/Clients/lib/clientView';
-import {
-  EMPTY_FILTERS,
-  clientMatchesFilters,
-  filtersAreEmpty,
-  type ClientFilters,
-} from '@/pages/Clients/lib/clientFilters';
-import ClientsFilterBar, { type FilterOption, type FilterOptionSources } from '@/pages/Clients/components/ClientsFilterBar';
+import type { FilterOption } from '@/pages/Clients/components/ClientsFilterBar';
+import { nextActionTypeLabel } from '@/pages/Clients/lib/lifecycleDisplay';
+import { getSalesProcessConfig } from '@/lib/salesProcess';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import { isRetiredClient } from '@/lib/clients/retirement';
 import { indexClientFollowups } from './lib/myWork';
+import { buildRelatedCountsIndex, enrichClients, type SalesClient } from './lib/salesClients';
 import {
-  buildRelatedCountsIndex,
-  enrichClients,
-  matchesSalesTab,
-  computeTabCounts,
-  SALES_TAB_ORDER,
-  SALES_TAB_LABELS,
-  type SalesClient,
-  type SalesClientTab,
-} from './lib/salesClients';
+  EMPTY_SALES_FILTERS,
+  buildSalesClientFacts,
+  factsFor,
+  nextActionKey,
+  salesClientMatches,
+  splitDistricts,
+  type SalesClientFilters,
+} from './lib/salesClientFilters';
 import MyClientCard from './components/MyClientCard';
+import SalesClientsFilterBar, { type SalesFilterOptions } from './components/SalesClientsFilterBar';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 import { useClientPagination } from '@/pages/Clients/lib/clientPagination';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
@@ -57,8 +54,8 @@ function str(v: unknown): string | null {
 
 /**
  * My Clients — the sales rep's own book of business. Reps see clients they own;
- * managers/admins see everyone and can filter by rep. Tabs slice the list by
- * sales situation (interested / serious / active / late / unqualified).
+ * managers/admins can switch to everyone's clients. One list, narrowed by the
+ * name/phone search and the field filters.
  */
 export default function MyClientsPage() {
   const navigate = useNavigate();
@@ -76,8 +73,7 @@ export default function MyClientsPage() {
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
   const ctx: ClientViewCtx = useMemo(() => ({ models, records, users, language }), [models, records, users, language]);
 
-  const [tab, setTab] = useState<SalesClientTab>('all');
-  const [filters, setFilters] = useState<ClientFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<SalesClientFilters>(EMPTY_SALES_FILTERS);
   // Scope toggle (D14): reps always see their own book; managers can switch
   // between their own clients and everyone's.
   const [scope, setScope] = useState<'mine' | 'all'>(isManager ? 'all' : 'mine');
@@ -85,7 +81,7 @@ export default function MyClientsPage() {
   const now = useClientListClock();
 
   // Scope the raw client records. Retired clients are excluded everywhere here
-  // (list, tab counts, header) — they reappear only if they message us again.
+  // (list, counts, header) — they reappear only if they message us again.
   const scopedRecords = useMemo(() => {
     if (!clientsModel) return [];
     const all = (records[clientsModel.id] ?? []).filter((r) => !isRetiredClient(r));
@@ -108,16 +104,13 @@ export default function MyClientsPage() {
     return enrichClients(views, relatedIndex, followupIndex, codeById);
   }, [clientsModel, scopedRecords, ctx, models, records, now]);
 
-  // Apply the field filters (search / stage / status / preferences / rep / …),
-  // THEN compute per-tab counts so the badges reflect the current filter context.
-  const fieldFiltered = useMemo(
-    () => sales.filter((sc) => clientMatchesFilters(sc.view, filters, now)),
-    [sales, filters, now],
-  );
-  const tabCounts = useMemo(() => computeTabCounts(fieldFiltered), [fieldFiltered]);
+  // Projects / units / ready-or-off-plan per client (Client Options,
+  // reservations, offers) — the facts the filters read beyond the view.
+  const facts = useMemo(() => buildSalesClientFacts(models, records, scopedRecords), [models, records, scopedRecords]);
 
+  // Apply the name/phone search and the field filters.
   const visible = useMemo(() => {
-    const list = fieldFiltered.filter((sc) => matchesSalesTab(sc, tab));
+    const list = sales.filter((sc) => salesClientMatches(sc, factsFor(facts, sc.view.id), filters));
     // Overdue first, then by soonest scheduled follow-up, then name.
     return list.sort((a, b) => {
       if (a.followup.late !== b.followup.late) return a.followup.late ? -1 : 1;
@@ -126,44 +119,84 @@ export default function MyClientsPage() {
       if (an !== bn) return an - bn;
       return (a.view.name ?? '').localeCompare(b.view.name ?? '', isAr ? 'ar' : 'en');
     });
-  }, [fieldFiltered, tab, isAr]);
+  }, [sales, facts, filters, isAr]);
 
-  const pagination = useClientPagination(visible, JSON.stringify([filters, tab, scope, isManager, currentUserId, language]));
+  const pagination = useClientPagination(visible, JSON.stringify([filters, scope, isManager, currentUserId, language]));
 
-  // Filter dropdown sources, derived from the scoped set.
-  const options: FilterOptionSources = useMemo(() => {
+  // Filter dropdown sources. Stage / status / preference values come from the
+  // live schema; projects, units, places and next actions from the scoped set.
+  const options: SalesFilterOptions = useMemo(() => {
+    const locale = isAr ? 'ar' : 'en';
+    const byLabel = (a: FilterOption, b: FilterOption) => a.label.localeCompare(b.label, locale);
     const toOpts = (slug: string): FilterOption[] => {
       const f = fieldBySlug(clientsModel, slug);
       return (f?.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }));
     };
-    const uniq = (vals: (string | null)[]): FilterOption[] => {
-      const set = new Set<string>();
-      vals.forEach((v) => v && set.add(v));
-      return [...set].sort((a, b) => a.localeCompare(b, isAr ? 'ar' : 'en')).map((v) => ({ value: v, label: v }));
+    const uniq = (vals: (string | null)[]): FilterOption[] =>
+      [...new Set(vals.filter((v): v is string => !!v))].map((v) => ({ value: v, label: v })).sort(byLabel);
+    const withCounts = (counts: Map<string, number>, name: (id: string) => string): FilterOption[] =>
+      [...counts.entries()].map(([value, n]) => ({ value, label: `${name(value)} (${n})` })).sort(byLabel);
+    const recordsOf = (modelName: string) => {
+      const m = models.find((x) => x.name === modelName);
+      return new Map((m ? records[m.id] ?? [] : []).map((r) => [r.id, r.data as Record<string, unknown>]));
     };
-    const projMap = new Map<string, string>();
-    const listMap = new Map<string, string>();
+
+    // Project names: the project record, else the name saved on the client's option.
+    const projectRecords = recordsOf('all_projects');
+    const optionProjectNames = new Map<string, string>();
+    sales.forEach((sc) => sc.view.preferredProjects.forEach((p) => p.name && optionProjectNames.set(p.id, p.name)));
+    const projectName = (id: string) =>
+      str(projectRecords.get(id)?.project_name) ?? optionProjectNames.get(id) ?? (isAr ? 'مشروع غير معروف' : 'Unknown project');
+
+    const unitRecords = recordsOf('units');
+    const unitProject = (id: string) => str(unitRecords.get(id)?.project_id);
+    const unitName = (id: string) => {
+      const u = unitRecords.get(id);
+      const code = str(u?.unit_code) ?? (u?.unit_number != null ? String(u.unit_number) : null) ?? (isAr ? 'وحدة' : 'Unit');
+      const project = unitProject(id);
+      return project ? `${projectName(project)} · ${code}` : code;
+    };
+
+    // With projects chosen (any / all of), list only their units — plus any
+    // unit already selected, so a selection never disappears from the list.
+    const projectCond = filters.fields.projects;
+    const unitScope = (projectCond.op === 'any' || projectCond.op === 'all') && projectCond.values.length ? new Set(projectCond.values) : null;
+    const selectedUnits = new Set(filters.fields.units.values);
+    const unitListed = (id: string) => !unitScope || selectedUnits.has(id) || unitScope.has(unitProject(id) ?? '');
+
+    const projectCounts = new Map<string, number>();
+    const unitCounts = new Map<string, number>();
+    const nextKeys = new Set<string>();
     sales.forEach((sc) => {
-      sc.view.preferredProjects.forEach((p) => projMap.set(p.id, p.name ?? p.id));
-      sc.view.preferredMarketListings.forEach((l) => listMap.set(l.id, l.name ?? l.id));
+      const f = factsFor(facts, sc.view.id);
+      f.projectIds.forEach((id) => projectCounts.set(id, (projectCounts.get(id) ?? 0) + 1));
+      f.unitIds.forEach((id) => {
+        if (unitListed(id)) unitCounts.set(id, (unitCounts.get(id) ?? 0) + 1);
+      });
+      const key = nextActionKey(sc);
+      if (key) nextKeys.add(key);
     });
-    const fromMap = (m: Map<string, string>): FilterOption[] =>
-      [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], isAr ? 'ar' : 'en')).map(([value, label]) => ({ value, label }));
+
+    // Every configured follow-up type, plus any other key present in the data.
+    const followupTypes = getSalesProcessConfig().followup_types;
+    const known = new Set(followupTypes.map((t) => t.type as string));
+    const nextActions: FilterOption[] = [
+      ...followupTypes.map((t) => ({ value: t.type as string, label: isAr ? t.label_ar : t.label_en })),
+      ...[...nextKeys].filter((k) => !known.has(k)).map((k) => ({ value: k, label: nextActionTypeLabel(k, isAr) ?? k })),
+    ];
+
     return {
-      owners: users
-        .map((u) => ({ value: u.id, label: (isAr ? u.name_ar : u.name_en) || u.email }))
-        .sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en')),
-      stages: toOpts('client_stage'),
-      statuses: toOpts('client_status'),
-      nextActions: toOpts('next_action_type'),
-      lifecycles: toOpts('lifecycle_health'),
-      unitTypes: toOpts('preferred_unit_type'),
-      cities: uniq(sales.map((sc) => sc.view.preferredCity)),
-      districts: uniq(sales.flatMap((sc) => (sc.view.preferredDistrict ? sc.view.preferredDistrict.split('، ') : []))),
-      projects: fromMap(projMap),
-      listings: fromMap(listMap),
+      stage: toOpts('client_stage'),
+      status: toOpts('client_status'),
+      nextAction: nextActions,
+      projects: withCounts(projectCounts, projectName),
+      units: withCounts(unitCounts, unitName),
+      unitType: toOpts('preferred_unit_type'),
+      readiness: toOpts('preferred_readiness'),
+      city: uniq(sales.map((sc) => sc.view.preferredCity)),
+      district: uniq(sales.flatMap((sc) => splitDistricts(sc.view.preferredDistrict))),
     };
-  }, [clientsModel, users, sales, isAr]);
+  }, [clientsModel, models, records, sales, facts, filters.fields.projects, filters.fields.units.values, isAr]);
 
   if (!initialized) {
     return <div className="p-6 text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</div>;
@@ -179,7 +212,9 @@ export default function MyClientsPage() {
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-chocolate">
           <Users size={22} className="text-copper" />
           {isAr ? 'عملائي' : 'My Clients'}
-          <span className="text-sm font-semibold text-charcoal/40">({sales.length})</span>
+          <span className="text-sm font-semibold text-charcoal/40">
+            ({visible.length === sales.length ? sales.length : `${visible.length} / ${sales.length}`})
+          </span>
         </h1>
         {isManager && (
           <div className="inline-flex rounded-lg border border-sand/50 p-0.5 text-xs font-bold">
@@ -197,40 +232,11 @@ export default function MyClientsPage() {
         )}
       </div>
 
-      {/* View tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-sand/40">
-        {SALES_TAB_ORDER.map((t) => {
-          const label = isAr ? SALES_TAB_LABELS[t].ar : SALES_TAB_LABELS[t].en;
-          const n = t === 'all' ? tabCounts.all : tabCounts[t];
-          const danger = t === 'late';
-          return (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-bold transition ${
-                tab === t ? 'border-copper text-copper' : 'border-transparent text-charcoal/50 hover:text-charcoal'
-              }`}
-            >
-              {label}
-              {n > 0 && (
-                <span className={`rounded-full px-1.5 py-0.5 text-xs font-bold ${danger ? 'bg-terracotta text-white' : 'bg-sand/60 text-charcoal'}`}>
-                  {n}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      <ClientsFilterBar
+      <SalesClientsFilterBar
         filters={filters}
-        onChange={(patch) => setFilters((f) => ({ ...f, ...patch }))}
-        onReset={() => setFilters(EMPTY_FILTERS)}
+        onChange={setFilters}
         options={options}
         isAr={isAr}
-        hasActiveFilters={!filtersAreEmpty(filters)}
-        hideOwner={!isManager}
       />
 
       <ClientPagination {...pagination} isAr={isAr} />

@@ -59,7 +59,7 @@ function Composer({ contactId, isAr, onRecorded, mirroredEventIds = [], api = re
   useEffect(()=>{
     if(!textarea.current)return;
     textarea.current.style.height='auto';
-    textarea.current.style.height=`${Math.min(Math.max(textarea.current.scrollHeight,44),104)}px`;
+    textarea.current.style.height=`${Math.min(Math.max(textarea.current.scrollHeight,40),144)}px`;
   },[text]);
   // Acknowledged queue status is visible immediately, even if a concurrent
   // status read still sees the previous snapshot. Only source evidence is Sent.
@@ -105,10 +105,10 @@ function Composer({ contactId, isAr, onRecorded, mirroredEventIds = [], api = re
       {row.state==='blocked'&&<p>{errorLabel(row.error_code,isAr)}</p>}
     </div>)}</div>}
     <div className="flex items-end gap-2">
-      <div className="flex-1 min-w-0 rounded-xl border border-sand/50 bg-cream/40 focus-within:border-copper/50 focus-within:ring-2 focus-within:ring-copper/10"><textarea ref={textarea} aria-label={isAr?'نص الرد':'Reply text'} aria-describedby={`reply-help-${contactId}`} placeholder={isAr?'اكتب ردًا…':'Write a reply…'} value={text} onChange={event=>setText(event.target.value)} onKeyDown={onKeyDown} maxLength={4096} readOnly={locked} rows={1} className="block w-full min-w-0 border-0 bg-transparent px-3 py-2 text-base leading-6 text-charcoal placeholder:text-charcoal/50 resize-none focus:outline-none" dir="auto" /></div>
-        <button type="button" onClick={()=>{if(canSend)void submit();}} disabled={!canSend} aria-label={isAr?'إرسال الرد':'Send reply'} aria-keyshortcuts="Control+Enter Meta+Enter" className="shrink-0 min-h-11 inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-copper text-white font-bold text-sm hover:bg-terracotta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper focus-visible:ring-offset-2 disabled:bg-charcoal/15 disabled:text-charcoal/60 disabled:cursor-not-allowed transition-colors">
+      <div className="flex-1 min-w-0 rounded-xl border border-sand/50 bg-cream/40 focus-within:border-copper/50 focus-within:ring-2 focus-within:ring-copper/10"><textarea ref={textarea} aria-label={isAr?'نص الرد':'Reply text'} aria-describedby={`reply-help-${contactId}`} placeholder={isAr?'اكتب ردًا…':'Write a reply…'} value={text} onChange={event=>setText(event.target.value)} onKeyDown={onKeyDown} maxLength={4096} readOnly={locked} rows={1} className="block w-full min-w-0 border-0 bg-transparent px-2 py-2 text-sm leading-relaxed text-charcoal placeholder:text-charcoal/50 resize-none focus:outline-none" dir="auto" /></div>
+        <button type="button" onClick={()=>{if(canSend)void submit();}} disabled={!canSend} aria-label={isAr?'إرسال الرد':'Send reply'} aria-keyshortcuts="Control+Enter Meta+Enter" className="shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-full bg-copper text-white font-bold text-sm hover:bg-terracotta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper focus-visible:ring-offset-2 disabled:bg-charcoal/15 disabled:text-charcoal/60 disabled:cursor-not-allowed transition-colors">
           {busy||pending&&pending.state!=='uncertain'?<Loader2 size={16} className="animate-spin"/>:<Send size={16} className={isAr?'rotate-180':''}/>}
-          {busy?isAr?'جارٍ تسجيل الرد…':'Queuing…':pending&&pending.state!=='uncertain'?isAr?'قيد الإرسال…':'In progress…':isAr?'إرسال':'Send'}
+          <span className="sr-only">{busy?isAr?'جارٍ تسجيل الرد…':'Queuing…':pending&&pending.state!=='uncertain'?isAr?'قيد الإرسال…':'In progress…':isAr?'إرسال':'Send'}</span>
         </button>
     </div>
     {busy&&<p role="status" className="mt-2 text-xs text-copper">{isAr?'جارٍ تسجيل طلب الإرسال…':'Registering your send request…'}</p>}

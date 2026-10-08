@@ -94,14 +94,14 @@ export default function ManyChatClientPanel({ contact, isAr, api, onUpdated, onB
     catch { if (alive.current) { setError(true); } }
     finally { mutating.current = false; if (alive.current) { setBusy(false); await load.current(); if (!saved && alive.current) setError(true); } }
   };
-  const actionClass = 'min-h-11 px-2.5 rounded-lg text-copper inline-flex items-center justify-center gap-1.5 text-xs disabled:opacity-40 hover:bg-cream';
+  const actionClass = 'min-h-11 md:min-h-8 px-2.5 rounded-lg text-copper inline-flex items-center justify-center gap-1.5 text-xs disabled:opacity-40 hover:bg-cream';
   return <>
-    <header className={`px-3 ${collapsed ? 'py-1' : 'py-2'} border-b border-sand/30 shrink-0`}>
+    <header className={`px-4 ${collapsed ? 'py-1' : 'py-3'} border-b border-sand/30 shrink-0`}>
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} className="md:hidden min-h-11 text-xs text-copper">{isAr ? 'رجوع' : 'Back'}</button>
         {!collapsed && <button type="button" disabled={!client} onClick={() => setModal('profile')} aria-label={isAr ? 'عرض ملف العميل' : 'View client profile'} className="w-10 h-10 rounded-full bg-copper/10 text-copper font-bold shrink-0 disabled:cursor-default">{name.trim().charAt(0)}</button>}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 min-w-0"><button type="button" disabled={!client} onClick={() => setModal('profile')} title={name} className="font-bold text-sm text-copper text-start truncate disabled:text-charcoal">{name}</button><span className="hidden sm:inline text-[11px] text-charcoal/60 shrink-0">{context ? closed ? isAr ? 'مغلقة' : 'Closed' : isAr ? 'مفتوحة' : 'Open' : '…'}</span></div>
+          <div className="flex items-center gap-2 min-w-0"><button type="button" disabled={!client} onClick={() => setModal('profile')} title={name} className="font-bold text-base text-copper text-start truncate disabled:text-charcoal">{name}</button><span className="hidden sm:inline text-[11px] text-charcoal/60 shrink-0">{context ? closed ? isAr ? 'مغلقة' : 'Closed' : isAr ? 'مفتوحة' : 'Open' : '…'}</span></div>
           {!collapsed && <div className="flex flex-wrap items-center gap-x-3 text-xs text-charcoal/60"><span dir="ltr">+{contact.whatsapp_id || contact.phone}</span>{client && <button type="button" onClick={() => setModal('profile')} className="hidden sm:inline-flex items-center gap-1 text-copper hover:underline"><User size={12}/>{isAr ? 'ملف العميل' : 'Client profile'}</button>}</div>}
         </div>
         {!collapsed && <button type="button" onClick={() => setDetails(true)} aria-haspopup="dialog" aria-label={isAr ? 'بيانات العميل' : 'Client details'} title={isAr ? 'بيانات العميل' : 'Client details'} className={actionClass + ' shrink-0 min-w-11'}><Info size={18}/><span className="hidden lg:inline">{isAr ? 'بيانات العميل' : 'Client details'}</span></button>}

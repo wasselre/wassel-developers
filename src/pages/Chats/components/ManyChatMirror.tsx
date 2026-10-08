@@ -19,7 +19,7 @@ function MessageContent({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
   useEffect(() => setImageFailed(false), [media?.url]);
   const label = media?.title || (media?.type === 'image' ? isAr ? 'صورة' : 'Image' : media?.type === 'video' ? isAr ? 'فيديو' : 'Video' : media?.type === 'audio' ? isAr ? 'رسالة صوتية' : 'Audio message' : isAr ? 'ملف مرفق' : 'Attached file');
   return <>
-    {item.text_content && <div className="whitespace-pre-wrap break-words text-base leading-7" dir="auto">{item.text_content}</div>}
+    {item.text_content && <div className="whitespace-pre-wrap break-words text-sm leading-relaxed" dir="auto">{item.text_content}</div>}
     {media && <a href={media.url} target="_blank" rel="noopener noreferrer" className="block mt-2 text-sm text-primary underline break-words">
       {media.type === 'image' && !imageFailed && <img src={media.url} referrerPolicy="no-referrer" loading="lazy" alt={label} onError={() => setImageFailed(true)} className="max-h-72 rounded-lg object-contain mb-2" />}
       {label}{media.thumbnail ? ` · ${isAr ? 'معاينة' : 'Preview'}` : ''}
@@ -153,7 +153,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
     {error && <div role="alert" className="px-4 py-2 bg-amber-50 text-amber-900 text-xs">{isAr ? 'تعذر تحميل المحادثات. يمكنك إعادة المحاولة.' : 'Conversations could not be loaded. You can try again.'}</div>}
     {sync && sync.state !== 'ready' && <div className="px-4 py-2 bg-sand/10 text-xs">{sync.state === 'syncing' ? isAr ? 'جارٍ تحديث المحادثات' : 'Updating conversations' : `${isAr ? 'المحادثات المتاحة' : 'Available conversations'}: ${sync.conversations_completed.toLocaleString()} / ${sync.conversations_discovered.toLocaleString()}`}</div>}
     <div className="flex flex-1 min-h-0">
-      <aside className={`w-full md:w-80 shrink-0 border-e border-sand/20 flex-col ${selected ? 'hidden md:flex' : 'flex'}`}>
+      <aside className={`w-full md:w-[360px] shrink-0 border-e border-sand/20 flex-col ${selected ? 'hidden md:flex' : 'flex'}`}>
         <div className="px-3 py-2 shrink-0"><div className="relative"><Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-charcoal/40"/><input aria-label={isAr ? 'بحث في جميع المحادثات' : 'Search all conversations'} placeholder={isAr ? 'ابحث بالاسم أو الرقم أو الرسالة' : 'Search name, phone or message'} value={query} onChange={e => setQuery(e.target.value)} className="w-full py-1.5 ps-8 pe-2 bg-cream/60 border-0 rounded-lg text-sm focus:ring-2 focus:ring-copper/30" /></div></div>
         {inboxApi && <div className="px-3 pb-2 space-y-1.5 border-b border-sand/10 shrink-0">
           <div role="group" aria-label={isAr ? 'نوع المحادثة' : 'Conversation type'} className="flex gap-1">{(['all','clients','other'] as const).map(kind => <button type="button" key={kind} aria-pressed={kindFilter === kind} onClick={() => setKindFilter(kind)} className={`flex-1 py-1.5 rounded-lg text-xs font-semibold ${kindFilter === kind ? 'bg-copper text-white' : 'bg-cream/60 text-charcoal/60 hover:bg-cream'}`}>{kind === 'all' ? isAr ? 'الكل' : 'All' : kind === 'clients' ? isAr ? 'العملاء' : 'Clients' : isAr ? 'أخرى' : 'Other'}</button>)}</div>
@@ -198,7 +198,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
             {visibleItems.map((item,index) => <Fragment key={`${item.channel}:${item.source_key}`}>
               {(index === 0 || chatDay(item.occurred_at,isAr) !== chatDay(visibleItems[index-1]!.occurred_at,isAr)) && <div className="text-center py-2"><span className="text-[11px] text-charcoal/50 bg-sand/20 rounded-full px-3 py-1">{chatDay(item.occurred_at,isAr)}</span></div>}
               {item.item_kind === 'system' ? <div className="text-center text-[10px] text-charcoal/40">{item.payload.sourceEventType} · {chatClock(item.occurred_at, isAr)}</div> :
-              <div className={`flex ${item.direction === 'out' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] md:max-w-[75%] rounded-2xl px-3 py-2 shadow-sm ${item.direction === 'out' ? 'bg-copper/10 rounded-ee-sm' : 'bg-white border border-sand/15 rounded-es-sm'}`}>
+              <div className={`flex ${item.direction === 'out' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[75%] sm:max-w-[65%] rounded-2xl px-3.5 py-2 shadow-sm ${item.direction === 'out' ? 'bg-copper/10 rounded-ee-sm' : 'bg-white border border-sand/15 rounded-es-sm'}`}>
                 <MessageContent item={item} isAr={isAr}/>
                 {item.payload.authorLabel && <div className="text-[10px] mt-1 text-charcoal/50">{item.payload.authorLabel}</div>}
                 <time dateTime={item.occurred_at} title={formatTime(item.occurred_at,isAr)} className="block text-[10px] mt-1 text-end text-charcoal/45" dir="auto">{chatClock(item.occurred_at, isAr)}</time>

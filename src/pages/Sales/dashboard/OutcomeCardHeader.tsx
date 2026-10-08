@@ -1,4 +1,4 @@
-import { metricDef, type MetricId, type MetricResult } from './callMetrics';
+import { type MetricDef, type MetricResult } from './callMetrics';
 import { numberText } from './labels';
 import type { Drilldown } from './CallDrilldown';
 
@@ -6,15 +6,24 @@ export const INBOUND_SHARE_HELP = {
   ar: 'النسبة من إجمالي المكالمات الواردة في الفترة والفلاتر المختارة.',
   en: 'Percentage of all inbound calls in the selected period and filters.',
 };
+export type OutcomeRate = { id: string; metric: MetricDef; result: MetricResult; available: boolean };
+type GroupProps = {
+  title: string; countId: string; total: MetricResult; context: string; explanation: string;
+  isAr: boolean; available: boolean; rates: OutcomeRate[]; onDrill: (selection: Drilldown) => void;
+};
 
-export default function OutcomeCardHeader({ title, id, total, totalShare, context, explanation, isAr, available, onDrill }: {
-  title: string; id: MetricId; total: MetricResult; totalShare: MetricResult; context: string;
-  explanation: string; isAr: boolean; available: boolean; onDrill: (selection: Drilldown) => void;
-}) {
-  const shareHelp = isAr ? INBOUND_SHARE_HELP.ar : INBOUND_SHARE_HELP.en;
-  const numberClass = 'text-3xl sm:text-4xl font-bold text-chocolate hover:text-copper underline decoration-dotted decoration-sand underline-offset-8';
-  return <div className="flex items-start justify-between gap-4">
-    <div><h3 className="text-sm font-medium text-charcoal/65 mb-3">{title}</h3>{available ? <button data-testid={`metric-${id}`} aria-label={`${title}: ${numberText(total.value, 'count', isAr)}`} className={numberClass} onClick={() => onDrill({ title, context, result: total, explanation })}>{numberText(total.value, 'count', isAr)}</button> : <span className="text-3xl text-charcoal/40">—</span>}</div>
-    <div className="text-end"><p className="text-xs text-charcoal/55 mb-3" title={shareHelp}>{isAr ? 'من كل الواردة' : 'Of all inbound calls'}</p>{available ? <button data-testid={`${id}-total-share`} aria-label={`${title} · ${isAr ? 'من كل الواردة' : 'of all inbound calls'}: ${numberText(totalShare.value, 'percent', isAr)}`} className={numberClass} onClick={() => onDrill({ title, context, result: totalShare, metric: { ...metricDef(id), unit: 'percent', arHelp: INBOUND_SHARE_HELP.ar, enHelp: INBOUND_SHARE_HELP.en }, explanation: `${explanation} ${shareHelp}` })}>{numberText(totalShare.value, 'percent', isAr)}</button> : <span className="text-3xl text-charcoal/40">—</span>}</div>
+/** Count and rates sit in one adjacent group in both desktop and mobile layouts. */
+export function OutcomeRateGroup({ title, countId, total, context, explanation, isAr, available, rates, onDrill }: GroupProps) {
+  const numberClass = 'font-bold text-chocolate hover:text-copper underline decoration-dotted decoration-sand underline-offset-8';
+  return <div className={`grid grid-cols-2 gap-x-4 gap-y-5 ${rates.length === 3 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+    <div className="min-w-0 flex flex-col items-start justify-between gap-3"><p className="text-xs text-charcoal/55">{isAr ? 'عدد المكالمات' : 'Call count'}</p>{available ? <button data-testid={countId} aria-label={`${title}: ${numberText(total.value, 'count', isAr)}`} className={`text-3xl sm:text-4xl ${numberClass}`} onClick={() => onDrill({ title, context, result: total, explanation })}>{numberText(total.value, 'count', isAr)}</button> : <span className="text-3xl text-charcoal/40">—</span>}</div>
+    {rates.map(({ id, metric, result, available: enabled }) => {
+      const label = isAr ? metric.ar : metric.en;
+      return <div key={id} className="min-w-0 flex flex-col items-start justify-between gap-3"><p className="text-xs leading-relaxed text-charcoal/55">{label}</p>{available && enabled ? <button data-testid={id} aria-label={`${label}: ${numberText(result.value, 'percent', isAr)}`} className={`text-xl sm:text-2xl ${numberClass}`} onClick={() => onDrill({ title: label, context, metric, result })}>{numberText(result.value, 'percent', isAr)}</button> : <span className="text-2xl text-charcoal/40">—</span>}</div>;
+    })}
   </div>;
+}
+
+export default function OutcomeCardHeader(props: GroupProps) {
+  return <div className="space-y-4"><h3 className="text-lg font-bold text-chocolate">{props.title}</h3><OutcomeRateGroup {...props}/></div>;
 }

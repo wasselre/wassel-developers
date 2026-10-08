@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { agentUnansweredRate, answeredBreakdown, duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
+import { agentUnansweredRate, answeredBreakdown, duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, outcomeSummary, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
 
 let sequence=0;
 const call=(data:Record<string,unknown>={})=>{
@@ -8,6 +8,56 @@ const call=(data:Record<string,unknown>={})=>{
   return readCall({id:String(++sequence),model_id:'calls',data:{call_time:'2026-10-07T10:00:00Z',direction:'inbound',maqsam_state:'serviced',maqsam_caller:'+966500000001',maqsam_handling_seconds:connected?90:['ringing','unknown','new_provider_state'].includes(String(state))?undefined:null,maqsam_ringing_seconds:connected||state==='abandoned'?4:0,...data}}as AppRecord);
 };
 describe('Calls dashboard evidence and calculations',()=>{
+  it('mirrors total, work-hours and outside-hours rates with separate exact inbound and ringing denominators',()=>{
+    const rows=[
+      call({call_time:'2026-10-07T05:00:00Z',maqsam_ringing_seconds:0}),
+      call({maqsam_handling_seconds:0,maqsam_ringing_seconds:5}),
+      call({maqsam_state:'dropped'}),
+      call({call_time:'2026-10-07T04:59:59Z'}),
+      call({maqsam_state:'abandoned',call_time:'2026-10-07T13:00:00Z'}),
+      call({maqsam_state:'dropped',call_time:'2026-10-07T14:00:00Z'}),
+      call({maqsam_state:'abandoned',call_time:'invalid'}),
+      call({maqsam_handling_seconds:undefined,call_time:'2026-10-07T14:00:00Z'}),
+      call({direction:'outbound',call_time:'2026-10-07T14:00:00Z'}),
+      call({direction:'campaign',maqsam_handling_seconds:0}),
+    ];
+    const answered=outcomeSummary(rows,'answered'), missed=outcomeSummary(rows,'unanswered');
+    expect(answered.totalShare).toMatchObject({value:25,denominator:rows.slice(0,8),matched:[rows[0],rows[3]]});
+    expect(missed.totalShare.value).toBe(62.5);
+    expect(answered.workingHours.rate).toEqual(evaluate('answerRate',rows));
+    expect(answered.workingHours.afterRingingRate).toEqual(evaluate('agentAnswerRate',rows));
+    expect(missed.workingHours.afterRingingRate).toEqual(agentUnansweredRate(rows));
+    expect(answered.outsideHours.total.calls).toEqual([rows[3]]);
+    expect(missed.outsideHours.total.calls).toEqual([rows[4],rows[5]]);
+    expect(answered.outsideHours.rate).toMatchObject({value:25,denominator:rows.slice(3,6).concat(rows[7]!),matched:[rows[3]]});
+    expect(missed.outsideHours.rate.value).toBe(50);
+    expect(answered.outsideHours.afterRingingRate).toMatchObject({denominator:[rows[3],rows[4],rows[7]],matched:[rows[3]]});
+    expect(missed.outsideHours.afterRingingRate).toMatchObject({denominator:[rows[3],rows[4],rows[7]],matched:[rows[4]]});
+    expect(answered.outsideHours.afterRingingRate.value).toBeCloseTo(100/3);
+    expect(missed.outsideHours.afterRingingRate.value).toBeCloseTo(100/3);
+    const relabelled=rows.map(c=>readCall({...c.record,data:{...c.record.data,maqsam_state:'out_of_hours'}}));
+    for(const outcome of ['answered','unanswered'] as const) {
+      const original=outcomeSummary(rows,outcome), changed=outcomeSummary(relabelled,outcome);
+      expect(changed.total.value).toBe(original.total.value);
+      expect(changed.workingHours.rate.value).toBe(original.workingHours.rate.value);
+      expect(changed.outsideHours.rate.value).toBe(original.outsideHours.rate.value);
+      expect(changed.outsideHours.afterRingingRate.value).toBe(original.outsideHours.afterRingingRate.value);
+      expect(outcomeSummary(rows.slice(0,8),outcome)).toEqual(original);
+    }
+  });
+  it('keeps missing start times in total only and empty or hidden timing summaries unavailable',()=>{
+    const missingTime=call({call_time:'invalid'});
+    const hidden=readCall(visibleCallRecord(missingTime.record,new Set(['call_time','direction','maqsam_state'])));
+    for(const outcome of ['answered','unanswered'] as const) {
+      const summary=outcomeSummary([missingTime],outcome);
+      expect(summary.workingHours.rate.value).toBeNull();
+      expect(summary.outsideHours.rate.value).toBeNull();
+      expect(summary.outsideHours.afterRingingRate.value).toBeNull();
+      expect(outcomeSummary([],outcome).totalShare.value).toBeNull();
+      expect(outcomeSummary([hidden],outcome).total.value).toBe(0);
+    }
+    expect(outcomeSummary([missingTime],'answered').total.value).toBe(1);
+  });
   it('matches the after-ringing reason to raw in-hours missed ringing evidence and puts all outside stages in one row',()=>{
     const rows=[
       call({maqsam_state:'out_of_hours',maqsam_handling_seconds:0,maqsam_ringing_seconds:5,call_time:'2026-10-07T05:00:00Z'}),

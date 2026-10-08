@@ -151,6 +151,24 @@ export const metricDef = (id: MetricId) => METRICS.find(m => m.id === id)!;
 export type MetricResult = { value: number | null; calls: Call[]; matched?: Call[]; denominator?: Call[]; distinct?: boolean };
 const count = (calls: Call[], distinct = false): MetricResult => ({ value: distinct ? new Set(calls.map(c => c.phone)).size : calls.length, calls, distinct });
 const rate = (calls: Call[], matched: Call[]): MetricResult => ({ value: calls.length ? matched.length / calls.length * 100 : null, calls, matched, denominator: calls });
+/** Mirrored card summaries use inbound denominators, with the same raw ringing
+ * cohort as the existing in-hours rates. Missing start times enter only totals. */
+export function outcomeSummary(calls: Call[], outcome: 'answered' | 'unanswered') {
+  const incoming = calls.filter(inbound), matches = outcome === 'answered' ? answered : unanswered;
+  const period = (rows: Call[]) => {
+    const ringing = rows.filter(c => answered(c) || (c.ringing !== null && c.ringing > 0));
+    const matched = rows.filter(matches);
+    return {
+      total: count(matched), rate: rate(rows, matched),
+      afterRingingRate: rate(ringing, ringing.filter(c => matches(c) && (outcome === 'answered' || (c.ringing !== null && c.ringing > 0)))),
+    };
+  };
+  return {
+    total: count(incoming.filter(matches)), totalShare: rate(incoming, incoming.filter(matches)),
+    workingHours: period(incoming.filter(duringServiceHours)),
+    outsideHours: period(incoming.filter(outsideService)),
+  };
+}
 /** Answer evidence uses positive handling only; clock groups never use provider labels. */
 export function answeredBreakdown(calls: Call[]) {
   const incoming = calls.filter(inbound), rows = incoming.filter(answered);

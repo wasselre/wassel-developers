@@ -1,0 +1,111 @@
+/**
+ * Workspaces settings — members, roles (with Own / Team / All visibility),
+ * teams, task types and workflows, capacity, and general settings for each
+ * workspace. Every write goes through alk_access_save, which re-checks the
+ * caller's permissions and refuses grants beyond what the caller holds.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { Megaphone, Handshake, Building2, Cpu, RefreshCw } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import type { SaveAction, WorkspaceConfig, WorkspaceKind } from '@/lib/access/types';
+import { Button, nameOf, useIsAr } from './ui';
+import MembersSection from './MembersSection';
+import RolesSection from './RolesSection';
+import TeamsSection from './TeamsSection';
+import WorkflowSection from './WorkflowSection';
+import CapacitySection from './CapacitySection';
+import GeneralSection from './GeneralSection';
+
+const KIND_ICON: Record<WorkspaceKind, LucideIcon> = { marketing: Megaphone, sales: Handshake, inventory: Building2, technical: Cpu };
+const SECTIONS = [
+  { id: 'members', en: 'Members', ar: 'الأعضاء' },
+  { id: 'roles', en: 'Roles', ar: 'الأدوار' },
+  { id: 'teams', en: 'Teams', ar: 'الفرق' },
+  { id: 'workflow', en: 'Task types & workflows', ar: 'أنواع المهام والمسارات' },
+  { id: 'capacity', en: 'Capacity', ar: 'الطاقة اليومية' },
+  { id: 'general', en: 'General', ar: 'عام' },
+] as const;
+type SectionId = (typeof SECTIONS)[number]['id'];
+
+export default function WorkspacesSettings({ initialKind }: { initialKind?: WorkspaceKind } = {}) {
+  const isAr = useIsAr();
+  const { me, status, error: loadError, load } = useAccessStore();
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [section, setSection] = useState<SectionId>('members');
+  const [config, setConfig] = useState<WorkspaceConfig | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { void load(); }, [load]);
+  const configurable = (me?.workspaces ?? []).filter((w) => w.can_configure);
+  useEffect(() => {
+    if (!workspaceId && configurable.length) setWorkspaceId((configurable.find((w) => w.kind === initialKind) ?? configurable[0]!).id);
+  }, [configurable, workspaceId, initialKind]);
+
+  const refresh = useCallback(async (id: string) => {
+    setError('');
+    try { setConfig(await loadWorkspaceConfig(id)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }, []);
+  useEffect(() => { if (workspaceId) { setConfig(null); void refresh(workspaceId); } }, [workspaceId, refresh]);
+
+  const save = useCallback(async (action: SaveAction, payload: Record<string, unknown>) => {
+    if (!workspaceId) return false;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      setConfig(await saveWorkspace(workspaceId, action, payload));
+      setNotice(isAr ? 'تم الحفظ.' : 'Saved.');
+      void load(true); // own permissions may have changed
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally { setBusy(false); }
+  }, [workspaceId, isAr, load]);
+
+  if (status === 'error') return <p role="alert" className="text-sm text-red-600">{loadError}</p>;
+  if (!me) return <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>;
+  if (!configurable.length) return <p className="text-sm text-charcoal/60">{isAr ? 'لا تملك صلاحية إعداد أي مساحة عمل.' : 'You cannot configure any workspace.'}</p>;
+
+  const props = config ? { config, save, busy } : null;
+  return (
+    <div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        {configurable.map((w) => {
+          const Icon = KIND_ICON[w.kind];
+          const on = w.id === workspaceId;
+          return (
+            <button key={w.id} type="button" onClick={() => setWorkspaceId(w.id)} aria-pressed={on}
+              className={`flex items-center gap-3 p-4 rounded-2xl border text-start transition ${on ? 'border-copper bg-copper/10 ring-2 ring-copper/20' : 'border-sand/60 bg-white hover:border-copper/40'}`}>
+              <Icon size={22} className={on ? 'text-copper' : 'text-charcoal/50'} />
+              <span className="font-bold text-sm text-charcoal">{nameOf(isAr, w)}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-5">
+        {SECTIONS.map((s) => (
+          <button key={s.id} role="tab" type="button" aria-selected={section === s.id} onClick={() => setSection(s.id)}
+            className={`px-3.5 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${section === s.id ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>
+            {isAr ? s.ar : s.en}
+          </button>
+        ))}
+      </div>
+
+      {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
+      {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
+      {!props ? (
+        <div className="flex items-center gap-3 text-sm text-charcoal/50">{isAr ? 'جارٍ تحميل الإعدادات…' : 'Loading settings…'}
+          {error && workspaceId && <Button tone="secondary" onClick={() => void refresh(workspaceId)}><RefreshCw size={15} />{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>}</div>
+      ) : section === 'members' ? <MembersSection {...props} />
+        : section === 'roles' ? <RolesSection {...props} />
+        : section === 'teams' ? <TeamsSection {...props} />
+        : section === 'workflow' ? <WorkflowSection {...props} />
+        : section === 'capacity' ? <CapacitySection {...props} />
+        : <GeneralSection {...props} />}
+    </div>
+  );
+}

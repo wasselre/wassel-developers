@@ -1,0 +1,87 @@
+import type { ReactNode } from 'react';
+import { useAppStore } from '@/stores/appStore';
+import type { GrantScope, WorkspaceConfig, SaveAction } from '@/lib/access/types';
+
+export const useIsAr = () => useAppStore((s) => s.language === 'ar');
+
+/** Pick the Arabic or English variant of a bilingual row. */
+export const nameOf = (isAr: boolean, row: { name_en: string; name_ar: string } | undefined) =>
+  row ? (isAr ? row.name_ar || row.name_en : row.name_en || row.name_ar) : '';
+
+export interface SectionProps {
+  config: WorkspaceConfig;
+  save: (action: SaveAction, payload: Record<string, unknown>) => Promise<boolean>;
+  busy: boolean;
+}
+
+export function Panel({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="bg-white border border-sand/60 rounded-2xl p-5 mb-5">
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="min-w-0">
+          <h3 className="text-base font-bold text-chocolate">{title}</h3>
+          {hint && <p className="text-xs text-charcoal/50 mt-1 leading-relaxed">{hint}</p>}
+        </div>
+        {actions && <div className="flex gap-2 shrink-0">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Button({ children, onClick, disabled, tone = 'primary', type = 'button', label }: {
+  children: ReactNode; onClick?: () => void; disabled?: boolean; tone?: 'primary' | 'secondary' | 'danger'; type?: 'button' | 'submit'; label?: string;
+}) {
+  const tones = {
+    primary: 'bg-copper text-white hover:bg-copper/90',
+    secondary: 'bg-white border border-sand text-charcoal hover:bg-sand/20',
+    danger: 'bg-white border border-red-200 text-red-600 hover:bg-red-50',
+  };
+  return (
+    <button type={type} aria-label={label} onClick={onClick} disabled={disabled}
+      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition disabled:opacity-50 ${tones[tone]}`}>
+      {children}
+    </button>
+  );
+}
+
+export const inputClass = 'w-full border border-sand rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-copper/30';
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">
+      {label}
+      {children}
+    </label>
+  );
+}
+
+const SCOPES: GrantScope[] = ['own', 'team', 'all'];
+export const scopeLabel = (isAr: boolean, s: GrantScope) =>
+  ({ own: isAr ? 'الخاص' : 'Own', team: isAr ? 'الفريق' : 'Team', all: isAr ? 'الكل' : 'All' })[s];
+
+/** Own / Team / All picker. Options above `max` are disabled (grant only what you hold). */
+export function ScopePicker({ value, onChange, max = 'all', disabled, label }: {
+  value: GrantScope; onChange: (s: GrantScope) => void; max?: GrantScope | 'none'; disabled?: boolean; label: string;
+}) {
+  const isAr = useIsAr();
+  const limit = max === 'none' ? 0 : SCOPES.indexOf(max) + 1;
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex border border-sand rounded-lg overflow-hidden">
+      {SCOPES.map((s, i) => {
+        const on = value === s;
+        return (
+          <button key={s} type="button" role="radio" aria-checked={on} disabled={disabled || i >= limit}
+            onClick={() => onChange(s)}
+            className={`px-2.5 py-1 text-xs border-s border-sand first:border-s-0 disabled:opacity-35 ${on ? 'bg-chocolate text-white font-bold' : 'bg-white text-charcoal/70'}`}>
+            {scopeLabel(isAr, s)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-charcoal/40 py-6 text-center">{children}</p>;
+}

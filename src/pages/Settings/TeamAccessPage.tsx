@@ -12,15 +12,19 @@
  *   jobs      — Sales jobs = `roles` domain='sales' (who work can be assigned to)
  *   marketing — the Marketing surfaces/capabilities matrix (`surface_access` +
  *               `role_capabilities`), the same editor the Marketing workspace uses
- * The engines are NOT fused — see CLAUDE.md "Marketing OS capabilities are DATA".
+ *   workspaces — the workspace access model (docs/workspaces-access.md): per
+ *               workspace members, roles with Own/Team/All visibility, teams,
+ *               task types, workflows and capacity. It replaces the tabs above
+ *               area by area as each workspace moves onto it.
  */
-import { Users, Shield, Briefcase, Megaphone, UsersRound } from 'lucide-react';
+import { Users, Shield, Briefcase, Megaphone, UsersRound, LayoutGrid } from 'lucide-react';
 import SettingsTabsShell from './components/SettingsTabsShell';
 import UsersPage from './UsersPage';
 import ProfilesPage from './ProfilesPage';
 import RolesPage from './RolesPage';
 import WhatsAppPermissionsPage from './WhatsAppPermissionsPage';
 import SettingsAccess from '@/pages/Marketing/components/SettingsAccess';
+import WorkspacesSettings from './Workspaces/WorkspacesSettings';
 import { useAppStore } from '@/stores/appStore';
 // The Marketing editor is styled by the Marketing design system, which is
 // scoped under `.mos-root` — importing it here cannot restyle the Sales app.
@@ -51,6 +55,7 @@ export default function TeamAccessPage() {
       icon={UsersRound}
       color="#4F46E5"
       tabs={[
+        { id: 'workspaces', ar: 'مساحات العمل', en: 'Workspaces', icon: LayoutGrid, render: () => <WorkspacesSettings /> },
         { id: 'people', ar: 'الأشخاص', en: 'People', icon: Users, render: () => <UsersPage /> },
         {
           id: 'access', ar: 'مستويات الوصول', en: 'Access levels', icon: Shield,

@@ -397,7 +397,7 @@ BEGIN
           SELECT jsonb_object_agg(c.key, alkhoyool_private.user_scope(w.id, me, c.key))
             FROM public.alk_permission_catalog c
            WHERE c.workspace_kind IN ('any', w.kind) AND alkhoyool_private.user_scope(w.id, me, c.key) <> 'none'), '{}'::jsonb)
-      ) ORDER BY w.kind) FROM public.alk_workspaces w), '[]'::jsonb)
+      ) ORDER BY array_position(ARRAY['marketing','sales','inventory','technical'], w.kind)) FROM public.alk_workspaces w), '[]'::jsonb)
   );
 END $$;
 
@@ -419,7 +419,7 @@ BEGIN
     'roles', coalesce((SELECT jsonb_agg(jsonb_build_object('id', r.id, 'key', r.key, 'name_en', r.name_en, 'name_ar', r.name_ar, 'description', r.description,
         'permissions', coalesce((SELECT jsonb_agg(jsonb_build_object('key', rp.permission_key, 'scope', rp.scope)) FROM public.alk_workspace_role_permissions rp WHERE rp.role_id = r.id), '[]'::jsonb),
         'member_count', (SELECT count(*) FROM public.alk_workspace_member_roles mr JOIN public.alk_workspace_members m ON m.id = mr.member_id WHERE mr.role_id = r.id AND m.status = 'active'))
-      ORDER BY r.created_at, r.name_en) FROM public.alk_workspace_roles r WHERE r.workspace_id = w.id), '[]'::jsonb),
+      ORDER BY r.created_at, coalesce(array_position(ARRAY['manager','admin','content_writer','designer','agent','editor','external_viewer','viewer'], r.key), 99), r.name_en) FROM public.alk_workspace_roles r WHERE r.workspace_id = w.id), '[]'::jsonb),
     'members', coalesce((SELECT jsonb_agg(jsonb_build_object('id', m.id, 'user_id', m.user_id, 'status', m.status, 'team_id', m.team_id,
         'name_en', u.name_en, 'name_ar', u.name_ar, 'email', u.email, 'is_active', u.is_active,
         'role_ids', coalesce((SELECT jsonb_agg(mr.role_id) FROM public.alk_workspace_member_roles mr WHERE mr.member_id = m.id), '[]'::jsonb))

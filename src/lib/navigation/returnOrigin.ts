@@ -50,6 +50,12 @@ export function getReturnOrigin(): string | null {
   return current;
 }
 
+/** Default list for client pages: the Sales workspace Clients view when the
+ *  user can open it, else the raw clients list (which every client viewer can). */
+export function clientsHomePath(canOpenSalesClients: boolean): string {
+  return canOpenSalesClients ? '/sales-workspace/clients' : '/model/clients';
+}
+
 /** The explicit origin if given, else the last workspace/list page, else `fallback`. */
 export function resolveReturnTarget(explicit: string | null | undefined, fallback: string): string {
   return explicit || getReturnOrigin() || fallback;

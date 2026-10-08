@@ -63,6 +63,7 @@ import { applyFollowupAutoStamp } from './utils/followupAutoStamp';
 import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePermission } from '@/hooks/usePermission';
 import { isButtonVisible } from '@/lib/permissions';
 import { resolveReturnTarget } from '@/lib/navigation/returnOrigin';
+import { useClientsHomePath } from '@/lib/navigation/useClientsHomePath';
 
 /**
  * Drives the "new client created" popup shown after a save that auto-created a
@@ -85,6 +86,7 @@ function GenericRecordFormPage() {
   const { modelName, recordId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const clientsHome = useClientsHomePath();
   const { t } = useTranslation();
   const {
     models,
@@ -1334,10 +1336,11 @@ function GenericRecordFormPage() {
   // in the Units tab on a project page, which passes `state.backTo` — the back
   // button and the post-save / delete exits return THERE instead of this model's
   // own list. Without one, it returns to the last workspace/list page the user
-  // was on (lib/navigation/returnOrigin), then the model list (or the Settings
-  // hub for the site_settings singleton).
+  // was on (lib/navigation/returnOrigin), then the model list (the Sales
+  // workspace Clients view for clients when accessible, or the Settings hub for
+  // the site_settings singleton).
   const backTo = (location.state as { backTo?: string } | null)?.backTo ?? null;
-  const exitTarget = backTo ?? (isSettingsOnly ? '/settings' : resolveReturnTarget(null, `/model/${model.name}`));
+  const exitTarget = backTo ?? (isSettingsOnly ? '/settings' : resolveReturnTarget(null, model.name === 'clients' ? clientsHome : `/model/${model.name}`));
 
   // "Edit at source" header buttons — when this model embeds another record's
   // sections as mirrors via a single-select lookup (e.g. Our Projects mirrors

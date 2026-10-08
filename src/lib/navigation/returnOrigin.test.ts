@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  clientsHomePath,
   getReturnOrigin,
   isRecordPagePath,
   isReturnOriginPath,
@@ -39,6 +40,11 @@ describe('record page Back origin', () => {
   it('falls back to the model list when nothing was visited first', () => {
     expect(resolveReturnTarget(null, '/model/clients')).toBe('/model/clients');
     expect(resolveReturnTarget('', '/model/clients')).toBe('/model/clients');
+  });
+
+  it('defaults client pages to the Sales workspace Clients view only when it can be opened', () => {
+    expect(clientsHomePath(true)).toBe('/sales-workspace/clients');
+    expect(clientsHomePath(false)).toBe('/model/clients');
   });
 
   it('never records public or sign-in pages', () => {

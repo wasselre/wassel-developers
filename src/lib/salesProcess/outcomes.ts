@@ -74,6 +74,9 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   // (an `unanswered_requests` record) plus a recurring search task. Neutral
   // tone on purpose: a rep must not read it as either a win or a write-off.
   { value: 'unanswered_request', label_ar: 'طلب غير مجاب', label_en: 'Unanswered Request', tone: 'neutral' },
+  // --- Level Zero (docs/level-zero.md): missed-call callbacks and promised answers ---
+  { value: 'callback_reached', label_ar: 'تم التواصل مع العميل', label_en: 'Reached the client', tone: 'positive' },
+  { value: 'answer_given', label_ar: 'تم تزويد العميل بالرد', label_en: 'Answer given', tone: 'positive' },
 ] as const;
 
 export type OutcomeValue = (typeof OUTCOME_CATALOG)[number]['value'];

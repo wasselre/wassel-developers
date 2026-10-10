@@ -307,7 +307,14 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
       <div className="grid sm:grid-cols-2 gap-3 mt-4">
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!can} checked={s.outside_hours.ack_enabled} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_enabled: e.target.checked } })} />{isAr ? 'رد آلي خارج الدوام بموعد الافتتاح التالي' : 'Outside-hours auto-reply with the next opening time'}</label>
         <Field label={isAr ? 'معاودة مكالمات خارج الدوام بعد الافتتاح بـ (دقيقة)' : 'Call back outside-hours calls after opening (minutes)'}><input type="number" min={0} max={240} className={inputClass} disabled={!can} value={s.outside_hours.call_callback_after_opening_minutes} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, call_callback_after_opening_minutes: num(e.target.value) } })} /></Field>
+        <Field label={isAr ? 'قالب الرد خارج الدوام' : 'Outside-hours reply template'}><input className={inputClass} dir="ltr" disabled={!can} value={s.outside_hours.ack_template} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_template: e.target.value } })} /></Field>
+        <Field label={isAr ? 'اعتبار الربط متوقفاً بعد (دقيقة بلا تحديث)' : 'Treat a connection as stale after (minutes without updates)'}><input type="number" min={1} max={1440} className={inputClass} disabled={!can} value={s.health.stale_minutes} onChange={(e) => setS({ ...s, health: { stale_minutes: num(e.target.value) } })} /></Field>
       </div>
+      <p className="text-xs text-charcoal/60 mt-4" role="status">
+        {s.capture.enabled
+          ? (isAr ? `تسجيل المكالمات والرسائل مفعّل منذ ${s.capture.since ? new Date(s.capture.since).toLocaleString('ar-SA', { timeZone: s.timezone }) : '—'}.` : `Contact capture is on since ${s.capture.since ? new Date(s.capture.since).toLocaleString('en-GB', { timeZone: s.timezone }) : '—'}.`)
+          : (isAr ? 'تسجيل المكالمات والرسائل وإنشاء مهام الرد متوقف حتى يُعتمد التفعيل.' : 'Contact capture and response obligations are off until activation is approved.')}
+      </p>
     </Panel>
   );
 }

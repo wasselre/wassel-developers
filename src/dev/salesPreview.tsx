@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import { SEED_MODELS } from '@/data/seedModels';
 import { installSalesPreviewRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import { installResponsePreviewRpc, type ResponseBoard } from '@/lib/levelZero/responses';
 import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
@@ -43,6 +44,26 @@ const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_
 useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, users, profiles: [profile], records, loadChatsFromHaberchat: async () => {}, subscribeToAllChats: () => {}, unsubscribeFromAllChats: () => {}, saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Synthetic preview: database writes are disabled.' }) });
 const settings: SalesSettings = { is_manager: true, agents: users.map(u => ({ user_id: u.id, role: 'agent', available: true, daily_limit: 8, project_ids: [id(u.id === id(1) ? 101 : 102)] })), mappings: [{ signal: 'ad', value: 'synthetic-ad', project_id: id(101) }], allocations: specs.map((_, i) => ({ task_id: id(301 + i), agent_id: id(1), working_day: riyadhDay(), reason: i === 2 ? 'overflow' : 'project' })), policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
 installSalesPreviewRpc(name => { if (name === 'alk_sales_settings') return settings; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
+// Level Zero response board (synthetic): one late and one running obligation, a
+// callback and a stale connection so the banner and countdowns are visible.
+const board: ResponseBoard = {
+  now: stamp(0), timezone: 'Asia/Riyadh', is_manager: true, capture_enabled: true, targets: { message_response_minutes: 5, missed_call_callback_minutes: 5 },
+  obligations: [
+    { id: id(601), channel: 'whatsapp', company_number: 'manychat:sample', customer_phone: '966500000001', client_id: id(202), client_name: names[1]!, client_stage: 'مهتم', owner_user_id: id(1),
+      first_arrival_at: stamp(-0.15), last_arrival_at: stamp(-0.1), due_at: stamp(-0.07), status: 'late_open', coverage: 'customer_service', outside_hours: false,
+      assigned_user_id: id(1), backup_user_id: id(2), messages: 3, preview: 'هل ما زالت الشقة متاحة؟ · نموذج', manychat_contact_id: '9001', exception: null, mine: true },
+    { id: id(602), channel: 'whatsapp', company_number: 'manychat:sample', customer_phone: '966500000009', client_id: null, client_name: null, client_stage: null, owner_user_id: null,
+      first_arrival_at: stamp(-0.01), last_arrival_at: stamp(-0.01), due_at: stamp(0.06), status: 'open', coverage: 'sales', outside_hours: false,
+      assigned_user_id: id(1), backup_user_id: id(2), messages: 1, preview: 'Hello, I saw your ad · sample', manychat_contact_id: '9002', exception: 'assignment_exception: Multiple clients match this phone', mine: true },
+  ],
+  late_today: [{ id: id(601), client_id: id(202), customer_phone: '966500000001', client_name: names[1]!, due_at: stamp(-0.07), responded_at: null, status: 'late_open', assigned_user_id: id(1) }],
+  missed_callbacks: [{ contact_id: id(701), task_id: id(303), client_id: id(203), customer_phone: '966500000002', client_name: names[2]!, arrived_at: stamp(-1.1), due_at: stamp(-1), sales_rep: id(1) }],
+  health: [
+    { channel_key: 'manychat_collector', label_en: 'WhatsApp (ManyChat) collector', label_ar: 'جامع رسائل واتساب (ManyChat)', enabled: true, last_ok_at: stamp(-0.5), error: null, status: 'stale', detail: {} },
+    { channel_key: 'maqsam_sync', label_en: 'Calls (Maqsam) sync', label_ar: 'مزامنة المكالمات (مقسم)', enabled: false, last_ok_at: null, error: null, status: 'off', detail: {} },
+  ],
+};
+installResponsePreviewRpc(name => { if (name === 'alk_response_board') return board; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
 function Preview() {
   const language = useAppStore(s => s.language);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);

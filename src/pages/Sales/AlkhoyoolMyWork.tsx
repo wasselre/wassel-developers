@@ -10,6 +10,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { buildFollowupTasks, buildWaitingTasks, byPriority, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
 import FollowupTaskCard from './components/FollowupTaskCard';
+import ObligationsPanel from './components/ObligationCard';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import './workQueueTabs.css';
 
@@ -61,6 +62,8 @@ export default function AlkhoyoolMyWork() {
         return <p className="alk-notice">{isAr ? 'بيانات المتابعات غير متاحة لهذا الحساب.' : 'Follow-up data is unavailable for this account.'}</p>;
     return <div className="alk-work">
     <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>
+    {/* Level Zero: customer messages waiting for a reply come first. */}
+    <ObligationsPanel isAr={isAr} all={team && canOverview} search={search} navigate={navigate} onWhatsApp={openWhatsApp}/>
     <nav className="alk-work-tabs" aria-label={isAr ? 'أقسام العمل' : 'Work categories'}>{lanes.map(l => <button type="button" key={l.id} aria-current={lane === l.id ? 'page' : undefined} className={lane === l.id ? 'active' : ''} onClick={() => setLane(l.id)}><l.icon size={17}/><span>{isAr ? l.ar : l.en}</span><b>{l.count}</b></button>)}</nav>
     <section aria-label={isAr ? lanes.find(l => l.id === lane)!.ar : lanes.find(l => l.id === lane)!.en}>
     <CollectionPager pagination={lane === 'appointments' ? appointmentPage : workPage} isAr={isAr} />

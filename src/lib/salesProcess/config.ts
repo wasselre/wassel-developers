@@ -436,6 +436,38 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       noAnswer('ownership_transfer_follow_up', 1),
     ],
   },
+  // Level Zero (docs/level-zero.md). Neither type moves the client's stage or
+  // status: callers and promised answers can belong to any stage, including
+  // closed and lost clients.
+  {
+    type: 'missed_call_callback',
+    label_ar: 'معاودة اتصال فائت',
+    label_en: 'Missed-call callback',
+    objective_ar: 'معاودة الاتصال بعميل لم يُرد على مكالمته خلال المهلة',
+    objective_en: 'Call back a customer whose call was missed, within the deadline',
+    primary_channel: 'call',
+    context_blocks: ['previous_attempts', 'latest_call_summary', 'preference_summary'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      { value: 'callback_reached', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none', note_en: 'Record any new sales outcome on the client’s own task', note_ar: 'سجّل أي نتيجة بيع جديدة على مهمة العميل نفسها' } },
+      { value: 'no_answer', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 0, note_en: 'Callback unanswered — follow up on WhatsApp', note_ar: 'لم يرد على معاودة الاتصال — متابعة عبر واتساب' } },
+      { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'missed_call_callback', use_field: 'reschedule_contact_date' } },
+    ],
+  },
+  {
+    type: 'promised_answer',
+    label_ar: 'رد موعود للعميل',
+    label_en: 'Promised answer',
+    objective_ar: 'العودة للعميل بالرد الذي وُعد به في الموعد المحدد',
+    objective_en: 'Get back to the customer with the answer you promised, on time',
+    primary_channel: 'whatsapp',
+    context_blocks: ['latest_whatsapp', 'preference_summary'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      { value: 'answer_given', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none' } },
+      { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'promised_answer', use_field: 'reschedule_contact_date' } },
+    ],
+  },
 ];
 
 // Alkhoyool uses the inherited catalog, with source-only property search removed

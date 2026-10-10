@@ -21,7 +21,10 @@ export type FollowUpTypeKey =
   | 'offer_follow_up'
   | 'reservation_payment_follow_up'
   | 'financing_follow_up'
-  | 'ownership_transfer_follow_up';
+  | 'ownership_transfer_follow_up'
+  // Level Zero response engine (docs/level-zero.md).
+  | 'missed_call_callback'
+  | 'promised_answer';
 
 export type PrimaryChannel = 'call' | 'whatsapp' | 'manual';
 

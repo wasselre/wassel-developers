@@ -163,7 +163,12 @@ export interface OpsSettings {
     call_answer_coverages: CoverageKind[];
   };
   escalation: { warn_backup_before_minutes: number; digest_every_minutes: number; supervisor_role: string; supervisor_user_id?: string; realtime_for: RealtimeFor[] };
-  outside_hours: { ack_enabled: boolean; call_callback_after_opening_minutes: number };
+  /** The acknowledgement is only queued as a held row; nothing is sent. */
+  outside_hours: { ack_enabled: boolean; ack_template: string; call_callback_after_opening_minutes: number };
+  /** A connection with no successful activity for this long is stale. */
+  health: { stale_minutes: number };
+  /** Contact capture (activation switch, off by default; see docs/level-zero.md). */
+  capture: { enabled: boolean; since: string | null };
   /** Set when stored settings no longer validate; the screen shows defaults. */
   invalid?: string;
 }

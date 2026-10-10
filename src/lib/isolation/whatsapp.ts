@@ -3,6 +3,7 @@ import { isolation, whatsapp } from '../../../config/runtimeBindings.js';
 type PairingBinding = {
   application: string; supabaseProjectRef: string; proxyOrigin: string | null;
   salesSession: string; pairingEnabled: boolean;
+  inboundEnabled?: boolean; sendingEnabled?: boolean;
 };
 
 function approved(binding: PairingBinding): boolean {
@@ -12,12 +13,30 @@ function approved(binding: PairingBinding): boolean {
     && binding.pairingEnabled === true;
 }
 
-/** Pairing only. The handler independently checks the active administrator and registry. */
+const SEGMENT = '[^/?#]+';
+
+/**
+ * Pairing, plus the messaging routes once activated. Every handler still checks
+ * the caller, the registry and the matching paired phone on its own.
+ *   inbound: the signed WAHA webhook, chat status (CRM-owned) and media download
+ *   sending: the text send route (scheduled sends stay off)
+ */
 export function whatsappPathEnabled(path: string, binding: PairingBinding = whatsapp): boolean {
-  return approved(binding) && path === '/api/whatsapp/session';
+  if (!approved(binding)) return false;
+  if (path === '/api/whatsapp/session') return true;
+  if (binding.inboundEnabled === true && (
+    path === '/api/webhook/waha'
+    || new RegExp(`^/api/haberchat/chats/${SEGMENT}$`).test(path)
+    || new RegExp(`^/api/haberchat/files/${SEGMENT}$`).test(path)
+  )) return true;
+  return binding.sendingEnabled === true && path === '/api/haberchat/messages';
 }
 
-/** Server egress may reach only this host's registered sales session lifecycle. */
+/**
+ * Server egress may reach only this host's registered session: its lifecycle
+ * and pairing, and once activated, the exact messaging routes the webhook and
+ * the send endpoint use. The relay re-checks that a send names an own session.
+ */
 export function permitsWhatsAppPairing(url: URL, method: string, binding: PairingBinding = whatsapp): boolean {
   if (!approved(binding) || !binding.proxyOrigin || url.origin !== binding.proxyOrigin
       || url.protocol !== 'https:' || url.username || url.password || url.hash) return false;
@@ -30,5 +49,11 @@ export function permitsWhatsAppPairing(url: URL, method: string, binding: Pairin
   if (url.pathname === root) return method === 'POST';
   if (url.pathname === own) return method === 'GET' || method === 'PUT';
   if (method === 'POST' && ['start', 'restart', 'stop'].some(action => url.pathname === `${own}/${action}`)) return true;
-  return method === 'POST' && url.pathname === `/waha/api/${binding.salesSession}/auth/request-code`;
+  if (method === 'POST' && url.pathname === `/waha/api/${binding.salesSession}/auth/request-code`) return true;
+  if (binding.sendingEnabled === true && method === 'POST' && url.pathname === '/waha/api/sendText') return true;
+  // LID → phone, group names and transient media for inbound messages.
+  return binding.inboundEnabled === true && method === 'GET' && (
+    new RegExp(`^/waha/api/${binding.salesSession}/(?:lids|groups)/${SEGMENT}$`).test(url.pathname)
+    || new RegExp(`^/waha/api/files/${binding.salesSession}/${SEGMENT}$`).test(url.pathname)
+  );
 }

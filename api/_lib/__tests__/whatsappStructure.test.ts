@@ -23,7 +23,7 @@ describe('independent WhatsApp structure',()=>{
  });
  it('never falls back from a selected proxy to a direct key when proxy setup is missing',()=>{expect(()=>gatewayTransport({WAHA_URL:binding.gatewayOrigin,WAHA_API_KEY:'test',WAHA_PROXY_URL:binding.proxyOrigin},binding)).toThrow(/proxy credentials/);});
  it('webhooks can target only the reviewed independent application',()=>{expect(approvedWebhookUrl('https://alkhoyool-os-wassel1.vercel.app')).toContain('/api/webhook/waha');expect(()=>approvedWebhookUrl('https://other.example.test')).toThrow();});
- it('permits reviewed pairing while inbound, immediate and scheduled sending stay inactive',()=>{expect(assertPairingEnabled).not.toThrow();expect(assertInboundEnabled).toThrow();expect(()=>assertSendingEnabled()).toThrow();expect(()=>assertSendingEnabled(true)).toThrow();});
+ it('permits reviewed pairing, inbound and immediate sending while scheduled sending stays inactive',()=>{expect(assertPairingEnabled).not.toThrow();expect(assertInboundEnabled).not.toThrow();expect(()=>assertSendingEnabled()).not.toThrow();expect(()=>assertSendingEnabled(true)).toThrow();});
  it('connected status alone does not authorize the wrong company phone',()=>{expect(pairedPhoneMatches('+966500000001','966500000001@c.us')).toBe(true);expect(()=>verifyPairedIdentity('+966500000001',{status:'WORKING',me:{id:'966500000002@c.us'}})).toThrow(/does not match/);expect(()=>verifyPairedIdentity(null,{status:'WORKING',me:{id:'966500000001@c.us'}})).toThrow();});
  it('requires independently approved matching identity for inbound sessions',async()=>{
   registry.lookup.mockResolvedValue({data:{expected_phone:'+966500000001',pairing_enabled:true,paired_phone:null,inbound_enabled:false},error:null});

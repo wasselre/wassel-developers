@@ -15,7 +15,7 @@ function request(event:string,id:string,signature=true) {
 }
 describe('WAHA webhook execution',()=>{
  beforeEach(()=>{vi.clearAllMocks();process.env.WAHA_WEBHOOK_SECRET='fixture-secret';fixture.registered.mockResolvedValue({expected_phone:'+966500000001'});fixture.upsert.mockResolvedValue({isNew:true});fixture.bump.mockResolvedValue(undefined);});
- it('retains production isolation before any signature, registry or message writes',async()=>{expect((await deployedHandler(request('message.any','guarded'))).status).toBe(503);expect(fixture.upsert).not.toHaveBeenCalled();});
+ it('deployed handler verifies the signature before any registry or message writes',async()=>{expect((await deployedHandler(request('message.any','guarded',false))).status).toBe(401);expect(fixture.registered).not.toHaveBeenCalled();expect(fixture.upsert).not.toHaveBeenCalled();});
  it('rejects invalid signatures and unapproved sessions before writes',async()=>{
   expect((await handleWahaWebhook(request('message.any','bad-signature',false))).status).toBe(401);expect(fixture.upsert).not.toHaveBeenCalled();
   fixture.registered.mockRejectedValue(new WhatsAppSetupError(403,'SESSION_NOT_APPROVED','Unapproved session'));

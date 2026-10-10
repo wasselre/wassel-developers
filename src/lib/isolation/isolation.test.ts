@@ -16,7 +16,7 @@ describe('independent foundation', () => {
     await guardedFetch(transport, 'https://alkhoyool.example')(`${origin}/rest/v1/models`);
     expect(transport).toHaveBeenCalledWith(`${origin}/rest/v1/models`, { redirect: 'manual' });
   });
-  it.each(['/api/whatsapp/ai-send','/api/marketing','/api/workflows/run','/api/internal/run-workflow-job','/api/cron/release-sweep','/api/webhook/waha','/api/anything-new'])(
+  it.each(['/api/whatsapp/ai-send','/api/marketing','/api/workflows/run','/api/internal/run-workflow-job','/api/cron/release-sweep','/api/haberchat/scheduled','/api/whatsapp/upload-url','/api/anything-new'])(
     'blocks manual, scheduled, webhook and future API capabilities: %s', (path) => expect(apiPathEnabled(path)).toBe(false),
   );
   it('keeps project caches separate, including iteration and clear', () => {

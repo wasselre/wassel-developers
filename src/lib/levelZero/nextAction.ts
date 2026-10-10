@@ -31,6 +31,9 @@ export interface SalesPolicyConfig {
   backstop_followup_type: string;
   backstop_no_show_type: string;
   backstop_max_per_tick: number;
+  /** Phase 5: overdue notices on/off (go-live switch) and the per-tick cap. */
+  overdue_notify_enabled?: boolean;
+  overdue_max_per_tick?: number;
   overdue_notify_assignee_minutes: number;
   overdue_escalate_minutes: number;
   coverage_by_role: Record<string, 'sales' | 'customer_service'>;

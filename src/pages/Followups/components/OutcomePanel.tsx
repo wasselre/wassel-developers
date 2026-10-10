@@ -12,6 +12,7 @@ import {
 } from '@/lib/salesProcess';
 import { choiceLabel } from '@/lib/salesProcess/outcomes';
 import CallEvidence from './CallEvidence';
+import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import NextActionChoice from './NextActionChoice';
 
 interface OutcomePanelProps {
@@ -73,6 +74,8 @@ const toneClasses: Record<string, string> = {
 export default function OutcomePanel(props: OutcomePanelProps) {
   const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false, taskId, onRequestReservation } = props;
   const isAr = useAppStore((s) => s.language === 'ar');
+  // Outcomes, required fields and validation follow the live catalog (seed fallback).
+  const salesProcess = useLiveSalesProcess();
   const [outcomeKey, setOutcomeKey] = useState<string | null>(
     typeof draft.call_result === 'string' && draft.followup_status === 'completed'
       ? draft.call_result
@@ -106,7 +109,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
     return m ? (s.records[m.id] ?? []).find((r) => r.id === clientId)?.data ?? null : null;
   });
 
-  const typeConfig = getFollowUpTypeConfig(typeKey);
+  const typeConfig = getFollowUpTypeConfig(typeKey, salesProcess);
   if (!typeConfig) {
     return (
       <section className="card p-5">
@@ -128,15 +131,15 @@ export default function OutcomePanel(props: OutcomePanelProps) {
     patchDraft(patch);
   };
 
-  const revealed = outcomeKey ? revealedFieldSlugs(typeKey ?? '', outcomeKey) : [];
-  const baseOutcome = outcomeKey ? getOutcomeConfig(typeKey, outcomeKey) : undefined;
+  const revealed = outcomeKey ? revealedFieldSlugs(typeKey ?? '', outcomeKey, salesProcess) : [];
+  const baseOutcome = outcomeKey ? getOutcomeConfig(typeKey, outcomeKey, salesProcess) : undefined;
   // The attempt cap now lives on the outcome (catalog max_attempts); the live
   // next action itself comes from the database (NextActionChoice).
   const reachedCap = !!baseOutcome?.max_attempts && Number(draft[baseOutcome.attempt_field ?? 'followup_number'] ?? 1) >= baseOutcome.max_attempts;
   const outcomeCfg = reachedCap && baseOutcome ? { ...baseOutcome, client_update_preview: { ...baseOutcome.client_update_preview, status: baseOutcome.on_max_attempts?.status ?? baseOutcome.client_update_preview?.status },
     next_action_preview: { ...(baseOutcome.on_max_attempts?.next_action ?? { kind: 'none' as const }), note_ar: baseOutcome.on_max_attempts?.note_ar, note_en: baseOutcome.on_max_attempts?.note_en } } : baseOutcome;
   const validation = outcomeKey
-    ? validateFollowUpCompletion({ followupType: typeKey ?? '', selectedOutcome: outcomeKey, draft, fieldLabels, clientData })
+    ? validateFollowUpCompletion({ followupType: typeKey ?? '', selectedOutcome: outcomeKey, draft, fieldLabels, clientData, config: salesProcess })
     : null;
 
   // FOLLOWUP_3: WhatsApp is a two-phase flow — SEND (an action) then RECORD the

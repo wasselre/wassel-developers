@@ -42,12 +42,16 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const clients=useApplyViewScope(cm,cm ? store.records[cm.id]??[] : []);
   const units=useApplyViewScope(um,um ? store.records[um.id]??[] : []);
   const projects=useApplyViewScope(pm,pm ? store.records[pm.id]??[] : []);
-  const canCreate=usePermission(rm?.id??'','create');
+  const canManage=usePermission(rm?.id??'','create');
   const [clientId,setClientId]=useState(initialClientId??'');
   const [unitId,setUnitId]=useState(initialUnitId??'');
   const [chosenProjectId,setChosenProjectId]=useState<string|null>(null);
   const [clientQuery,setClientQuery]=useState(''); const [unitQuery,setUnitQuery]=useState('');
   const client=clients.find(c=>c.id===clientId),unit=units.find(u=>u.id===unitId);
+  // Level Zero: from a follow-up, an agent may request a reservation for a client they own
+  // (the database checks ownership; confirming stays with permission holders).
+  const ownClient=!!followupId && !!client && linkedId(client.data.client_owner)===store.currentUserId;
+  const canCreate=canManage||ownClient;
   const project=projectForUnit(unit,projects);
   const projectId=chosenProjectId??project?.id??'';
   const [date,setDate]=useState(riyadhToday); const [days,setDays]=useState('2');
@@ -100,7 +104,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
   const setField=(key:string,value:string)=>setFields(f=>({...f,[key]:value}));
   const input=(key:string,ar:string,en:string,required=false,type='text')=> <label>{t(ar,en)}<input type={type} value={fields[key]??''} onChange={e=>setField(key,e.target.value)} required={required} maxLength={250} /></label>;
-  const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && Number(amount)>=0 && !templateLoading && (!templateId || !!savedTemplate) && !busy && (!!actions || inventory.ready);
+  const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && Number(amount)>=0 && !templateLoading && (!templateId || !!savedTemplate) && !busy && (!!actions || inventory.ready || (ownClient && !canManage));
   const create=async()=>{
     if(requestInFlight.current)return;
     if(!created && !pendingRequest.current && !canSubmit)return;
@@ -113,8 +117,14 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
         pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,template_id:templateId||undefined,...(paymentMethod?{payment_method:paymentMethod}:{}),...(followupId?{source_followup_id:followupId}:{})},template};
         doc=await (actions?.generate??generateReservation)(pendingRequest.current);setCreated(doc);
       }
-      const saved=await (actions?.preserve??saveReservationPdf)(doc);setCreated(saved);
-      store.addToast(t('تم إنشاء طلب الحجز والمستند','Reservation request and document created'),'success');
+      try{
+        const saved=await (actions?.preserve??saveReservationPdf)(doc);setCreated(saved);
+        store.addToast(t('تم إنشاء طلب الحجز والمستند','Reservation request and document created'),'success');
+      }catch(e){
+        // An agent's own request is recorded even when this account may not store files.
+        if(canManage)throw e;
+        store.addToast(t('تم تسجيل طلب الحجز. حفظ نسخة PDF يتم من حساب يملك صلاحية إدارة الحجوزات.','Reservation requested. The PDF copy is saved from an account that manages reservations.'),'success');
+      }
     }catch(e){if(e instanceof ReservationRequestRejected)pendingRequest.current=null;setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);requestInFlight.current=false;}
   };
   const previewPdf=async()=>{

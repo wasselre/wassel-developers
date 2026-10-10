@@ -152,6 +152,8 @@ export interface Closure {
 }
 export interface Absence { id?: string; user_id: string; starts_at: string; ends_at: string; cover_user_id: string | null; note: string | null }
 export type RealtimeFor = 'new_lead' | 'active_customer' | 'all';
+export type EscalationMode = 'log_only' | 'live';
+export interface QualitySettings { enabled: boolean; calls_per_week: number; conversations_per_week: number; roles: string[]; weekday: number }
 export interface OpsSettings {
   timezone: string;
   targets: {
@@ -162,13 +164,18 @@ export interface OpsSettings {
     backlog_due_after_opening_minutes: number;
     call_answer_coverages: CoverageKind[];
   };
-  escalation: { warn_backup_before_minutes: number; digest_every_minutes: number; supervisor_role: string; supervisor_user_id?: string; realtime_for: RealtimeFor[] };
+  /** mode (Phase 5): log_only records escalations without notifying anyone (baseline week); live notifies. */
+  escalation: { warn_backup_before_minutes: number; digest_every_minutes: number; supervisor_role: string; supervisor_user_id?: string; realtime_for: RealtimeFor[]; mode?: EscalationMode };
   /** The acknowledgement is only queued as a held row; nothing is sent. */
   outside_hours: { ack_enabled: boolean; ack_template: string; call_callback_after_opening_minutes: number };
   /** A connection with no successful activity for this long is stale. */
   health: { stale_minutes: number };
   /** Contact capture (activation switch, off by default; see docs/level-zero.md). */
   capture: { enabled: boolean; since: string | null };
+  /** Weekly quality reviews (Phase 5): sampled per employee holding one of the roles, on the weekday (0 = Sunday). */
+  quality?: QualitySettings;
+  /** Daily Level Zero digest to the supervisor (in-app). */
+  digest?: { daily_enabled: boolean };
   /** Set when stored settings no longer validate; the screen shows defaults. */
   invalid?: string;
 }

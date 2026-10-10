@@ -30,6 +30,7 @@ import retireLegacy from '../../supabase/migrations/20261008160000_alkhoyool_ret
 import responseMigration from '../../supabase/migrations/20261010011140_alkhoyool_level_zero_response.sql?raw';
 import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
 import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool_level_zero_journey.sql?raw';
+import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -89,6 +90,12 @@ async function boot() {
       ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[]},{"id":"type","name":"followup_type","options":[]}]}]}')`);
   for (const sql of [waStructure, salesStages, mcMirror, mcLinks, mcReplies, mcInbox, mcAutoLinks, mcPreviews, mcCollector, migration, mcNotifications, salesAccess, retireLegacy,
     coverageMigration, responseMigration, nextActionMigration, journeyMigration]) await db.exec(sql);
+  // Phase 5 widens the reservation entry checks; Projects & Inventory is not part of this preview.
+  await db.exec(`CREATE FUNCTION alkhoyool_private.reservation_document(p_request uuid,p_unit uuid,p_payload jsonb,p_template jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN NULL; END IF; RETURN NULL; END $f$;
+    CREATE FUNCTION alkhoyool_private.inventory_attach_document(p_document uuid,p_file uuid) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN; END IF; END $f$;
+    CREATE TABLE public.alkhoyool_inventory_documents(id uuid PRIMARY KEY, snapshot jsonb, transaction_id uuid);
+    CREATE TABLE public.alkhoyool_inventory_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid, transaction_id uuid, action text, before_status text, after_status text, actor_id uuid, details jsonb);`);
+  await db.exec(monitoringMigration);
   // A held automatic message (phase 4 "auto" mode): visible, never sent.
   await db.exec(`INSERT INTO alk_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
     SELECT id, 'sequence_step', 'whatsapp', 'official', '966500000001', 'weekly_check_in', '{"sequence":"unknown_interest","step":2,"day":7}', 'preview:held:1', now() + interval '7 days'

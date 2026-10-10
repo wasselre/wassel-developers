@@ -68,7 +68,25 @@ for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql']) await db.exec(file(suffix));
 // --next-action: the same scenarios on top of the Phase 3 next-action engine
 // and the Phase 4 sales journey.
-if (process.argv.includes('--next-action')) { await db.exec(file('_alkhoyool_level_zero_next_action.sql')); await db.exec(file('_alkhoyool_level_zero_journey.sql')); }
+if (process.argv.includes('--next-action') || process.argv.includes('--monitoring')) { await db.exec(file('_alkhoyool_level_zero_next_action.sql')); await db.exec(file('_alkhoyool_level_zero_journey.sql')); }
+// --monitoring: also on top of Phase 5. Its inventory and foundation fixes need
+// those functions; escalations are switched to live so the notifications below
+// are asserted as before (Phase 5 defaults to log_only: alk_escalation_log).
+if (process.argv.includes('--monitoring')) {
+  const stubs = {
+    'alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)': `CREATE FUNCTION alkhoyool_private.inventory_action(p_action text,p_unit uuid DEFAULT NULL,p_transaction uuid DEFAULT NULL,p_payload jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR (p_action='settings')) THEN RETURN NULL; END IF; RETURN NULL; END $f$`,
+    'alkhoyool_private.reservation_document(uuid,uuid,jsonb,jsonb)': `CREATE FUNCTION alkhoyool_private.reservation_document(p_request uuid,p_unit uuid,p_payload jsonb,p_template jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN NULL; END IF; RETURN NULL; END $f$`,
+    'alkhoyool_private.inventory_attach_document(uuid,uuid)': `CREATE FUNCTION alkhoyool_private.inventory_attach_document(p_document uuid,p_file uuid) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN; END IF; END $f$`,
+    'public.alkhoyool_inventory_documents': 'CREATE TABLE public.alkhoyool_inventory_documents(id uuid PRIMARY KEY, snapshot jsonb, transaction_id uuid)',
+    'public.alkhoyool_inventory_events': 'CREATE TABLE public.alkhoyool_inventory_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid, transaction_id uuid, action text, before_status text, after_status text, actor_id uuid, details jsonb)',
+  };
+  for (const [name, sql] of Object.entries(stubs)) {
+    const exists = (await db.query(name.includes('(') ? 'select to_regprocedure($1) is not null as e' : 'select to_regclass($1) is not null as e', [name])).rows[0].e;
+    if (!exists) await db.exec(sql);
+  }
+  await db.exec(file('_alkhoyool_level_zero_monitoring.sql'));
+  await db.exec(`UPDATE alk_workspaces SET settings = jsonb_set(settings, '{escalation,mode}', '"live"') WHERE kind = 'sales'`);
+}
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

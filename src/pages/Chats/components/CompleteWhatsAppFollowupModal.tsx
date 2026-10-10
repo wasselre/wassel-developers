@@ -4,6 +4,7 @@ import { X, Loader2, Clock } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord } from '@/types';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
+import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import OutcomePanel from '@/pages/Followups/components/OutcomePanel';
 import { resolveChatSuggestion, type ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
@@ -74,7 +75,8 @@ export default function CompleteWhatsAppFollowupModal({
   const [saving, setSaving] = useState(false);
 
   const typeKey = readFollowupType(followup.data);
-  const typeConfig = getFollowUpTypeConfig(typeKey);
+  const salesProcess = useLiveSalesProcess();
+  const typeConfig = getFollowUpTypeConfig(typeKey, salesProcess);
 
   // Local editable draft, seeded from the follow-up's real state. The panel then
   // shows the honest choice ("did the client reply?"): send a check-in, mark as

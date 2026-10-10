@@ -90,6 +90,10 @@ suggested message. An **automatic** mode exists in the catalog but only writes
 held rows (never sent) until messaging is activated in a reviewed change. Details:
 [docs/level-zero.md](../level-zero.md#phase-4--the-sales-journey).
 
+## Monitoring and quality (Level Zero, Phase 5)
+
+`20261010033907_alkhoyool_level_zero_monitoring.sql` (not applied) adds the **Level Zero board** (Sales Overview → Level Zero board: answer rate in covered hours, message response, speed to lead, outside-hours handling, clients without a next action, overdue work, connection health, quality reviews and held customer messages; "No data — capture off" when nothing was measured), weekly **quality reviews** for supervisors (rubric + corrections, acknowledged by the employee in My Work), a daily in-app digest, and the go-live switches (escalations `log_only` by default). It also lets agents request reservations for their own clients, lets non-owner Sales managers draft reservations, makes "switch to cash" change the reservation's payment method and makes completion buttons follow the live catalog. Details: [docs/level-zero.md](../level-zero.md#phase-5--monitoring-quality-and-proof).
+
 ## Existing clients and database rollout
 
 `20261007101311_alkhoyool_sales_process_stages.sql` is a forward migration, not

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarOff, Plus, Save, Trash2, UserX } from 'lucide-react';
 import { loadCoverage, saveCoverage } from '@/lib/access/client';
 import { scopeRank } from '@/lib/access/types';
-import type { Absence, Closure, CoverageAction, CoverageConfig, CoverageKind, OpsSettings, RealtimeFor, Shift, ShiftLevel } from '@/lib/access/types';
+import type { Absence, Closure, CoverageAction, CoverageConfig, CoverageKind, EscalationMode, OpsSettings, QualitySettings, RealtimeFor, Shift, ShiftLevel } from '@/lib/access/types';
 import { endTimeOut, isoToZoned, timeIn, zonedToIso } from '@/lib/access/zonedTime';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 
@@ -57,6 +57,7 @@ export default function CoverageSection({ config }: SectionProps) {
           <ClosuresPanel cov={cov} can={canCapacity} busy={busy} save={save} />
           <AbsencesPanel cov={cov} people={people} person={person} can={canCapacity} busy={busy} save={save} />
           <TargetsPanel cov={cov} roles={config.roles} people={people} can={canSettings} busy={busy} save={save} />
+          <QualityPanel cov={cov} roles={config.roles} can={canSettings} busy={busy} save={save} />
         </>
       )}
     </>
@@ -297,6 +298,17 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
           <option value="">{isAr ? 'قائد الفريق ثم الدور' : 'Team leader, then role'}</option>{people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
         <Field label={isAr ? 'ملخص بقية التأخيرات كل (دقيقة)' : 'Digest other late items every (minutes)'}><input type="number" min={15} max={1440} className={inputClass} disabled={!can} value={s.escalation.digest_every_minutes} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, digest_every_minutes: num(e.target.value) } })} /></Field>
       </div>
+      <div className="grid sm:grid-cols-2 gap-3 mt-4">
+        <Field label={isAr ? 'إشعارات التصعيد' : 'Escalation notifications'}>
+          <select className={inputClass} disabled={!can} value={s.escalation.mode ?? 'log_only'} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, mode: e.target.value as EscalationMode } })}>
+            <option value="log_only">{isAr ? 'تسجيل فقط — أسبوع القياس (تُسجَّل ولا يُنبَّه أحد)' : 'Log only — baseline week (recorded, nobody is notified)'}</option>
+            <option value="live">{isAr ? 'مفعّلة — تنبيه الاحتياطي والمشرف والمسؤول' : 'Live — notify backups, supervisors and assignees'}</option>
+          </select>
+        </Field>
+        <p className="text-xs text-charcoal/60 self-end" role="note">{(s.escalation.mode ?? 'log_only') === 'log_only'
+          ? (isAr ? 'تحذيرات الاحتياطي والردود المتأخرة والمهام المتأخرة تُسجَّل في لوحة المستوى صفر دون إشعارات، حتى يختار المالك التفعيل.' : 'Backup warnings, late replies and overdue tasks are recorded on the Level Zero board without notifications until the owner switches to live.')
+          : (isAr ? 'التصعيدات تصل كإشعارات داخل التطبيق.' : 'Escalations arrive as in-app notifications.')}</p>
+      </div>
       <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>
         <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'تنبيه المشرف فوراً عند التأخر في' : 'Alert the supervisor immediately for'}</legend>
         {REALTIME.map(([k, en, ar]) => {
@@ -315,6 +327,42 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
           ? (isAr ? `تسجيل المكالمات والرسائل مفعّل منذ ${s.capture.since ? new Date(s.capture.since).toLocaleString('ar-SA', { timeZone: s.timezone }) : '—'}.` : `Contact capture is on since ${s.capture.since ? new Date(s.capture.since).toLocaleString('en-GB', { timeZone: s.timezone }) : '—'}.`)
           : (isAr ? 'تسجيل المكالمات والرسائل وإنشاء مهام الرد متوقف حتى يُعتمد التفعيل.' : 'Contact capture and response obligations are off until activation is approved.')}
       </p>
+    </Panel>
+  );
+}
+
+const WEEKDAYS = DAYS;
+const QUALITY_DEFAULT: QualitySettings = { enabled: true, calls_per_week: 3, conversations_per_week: 3, roles: ['customer_service', 'agent'], weekday: 4 };
+
+/** Weekly quality reviews and the daily digest (Level Zero phase 5). */
+function QualityPanel({ cov, roles, can, busy, save }: { cov: CoverageConfig; roles: SectionProps['config']['roles']; can: boolean; busy: boolean; save: Save }) {
+  const isAr = useIsAr();
+  const [q, setQ] = useState<QualitySettings>(cov.settings.quality ?? QUALITY_DEFAULT);
+  const [daily, setDaily] = useState<boolean>(cov.settings.digest?.daily_enabled ?? true);
+  useEffect(() => { setQ(cov.settings.quality ?? QUALITY_DEFAULT); setDaily(cov.settings.digest?.daily_enabled ?? true); }, [cov.settings]);
+  const count = (v: string) => (v === '' ? 0 : Number(v));
+  const bad = [q.calls_per_week, q.conversations_per_week].some((n) => !Number.isInteger(n) || n < 0 || n > 20);
+  const { invalid: _ignored, ...settings } = cov.settings;
+  return (
+    <Panel title={isAr ? 'مراجعات الجودة والملخص اليومي' : 'Quality reviews and daily digest'}
+      hint={isAr ? 'كل أسبوع في اليوم المحدد، بعد بدء أول وردية: عيّنة من مكالمات ومحادثات كل موظف يحمل الأدوار المختارة تصل لمشرفه كمهام مراجعة. الملخص اليومي يصل للمشرف بأرقام الأمس.' : 'Each week on the chosen day, once the first shift has opened: a sample of calls and conversations of every person holding the chosen roles becomes review tasks for their supervisor. The daily digest sends the supervisor yesterday’s numbers.'}
+      actions={can ? <Button disabled={busy || bad} onClick={() => void save('ops_settings_save', { ...settings, quality: q, digest: { daily_enabled: daily } })}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!can} checked={q.enabled} onChange={(e) => setQ({ ...q, enabled: e.target.checked })} />{isAr ? 'إنشاء مراجعات الجودة أسبوعياً' : 'Create quality reviews weekly'}</label>
+        <Field label={isAr ? 'مكالمات لكل موظف أسبوعياً' : 'Calls per person per week'}><input type="number" min={0} max={20} className={inputClass} disabled={!can} value={q.calls_per_week} onChange={(e) => setQ({ ...q, calls_per_week: count(e.target.value) })} /></Field>
+        <Field label={isAr ? 'محادثات لكل موظف أسبوعياً' : 'Conversations per person per week'}><input type="number" min={0} max={20} className={inputClass} disabled={!can} value={q.conversations_per_week} onChange={(e) => setQ({ ...q, conversations_per_week: count(e.target.value) })} /></Field>
+        <Field label={isAr ? 'يوم المراجعة' : 'Review day'}><select className={inputClass} disabled={!can} value={q.weekday} onChange={(e) => setQ({ ...q, weekday: Number(e.target.value) })}>
+          {WEEKDAYS.map(([en, ar], d) => <option key={d} value={d}>{isAr ? ar : en}</option>)}</select></Field>
+      </div>
+      {bad && <p role="alert" className="text-xs text-red-700 mt-2">{isAr ? 'العدد بين 0 و20.' : 'Use a whole number from 0 to 20.'}</p>}
+      <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>
+        <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'تُراجَع أعمال من يحملون الأدوار' : 'Review the work of people holding'}</legend>
+        {roles.filter((r) => r.key).map((r) => {
+          const on = q.roles.includes(r.key!);
+          return <label key={r.id} className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={() => setQ({ ...q, roles: on ? q.roles.filter((x) => x !== r.key) : [...q.roles, r.key!] })} />{nameOf(isAr, r)}</label>;
+        })}
+      </fieldset>
+      <label className="flex items-center gap-2 text-sm mt-4"><input type="checkbox" disabled={!can} checked={daily} onChange={(e) => setDaily(e.target.checked)} />{isAr ? 'ملخص يومي للمشرف بأرقام المستوى صفر (داخل التطبيق)' : 'Daily Level Zero digest to the supervisor (in-app)'}</label>
     </Panel>
   );
 }

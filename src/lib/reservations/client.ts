@@ -15,7 +15,14 @@ export async function generateReservation(request: ReservationRequest): Promise<
     throw Error(error.message);
   }
   await refreshInventory();
-  const doc = useInventoryState.getState().documents.find(d=>d.id===(data as {document_id:string}).document_id);
+  const documentId=(data as {document_id:string}).document_id;
+  let doc = useInventoryState.getState().documents.find(d=>d.id===documentId);
+  if (!doc) {
+    // An agent drafting for an own client may not read the whole inventory
+    // snapshot; the generated document itself is readable (Level Zero phase 5).
+    const read = await supabase.rpc('alkhoyool_reservation_document_read',{p_document:documentId});
+    if (!read.error && read.data) doc = read.data as InventoryDocument;
+  }
   if (!doc) throw Error('Reservation saved; reload inventory and retry this request to recover the document.');
   return doc;
 }

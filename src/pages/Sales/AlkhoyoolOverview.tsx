@@ -2,7 +2,7 @@ import { rowsById } from '@/lib/records/largeCollections';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 import { lazy,Suspense,useEffect,useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, BarChart3 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { loadSalesSettings, salesRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
@@ -10,7 +10,9 @@ import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import type { AppRecord } from '@/types';
 import Modal from '@/components/ui/Modal';
 import { HEALTH_LABELS, incompleteSince, loadResponseBoard, unhealthy, type ResponseBoard } from '@/lib/levelZero/responses';
+import './levelZero.css';
 const ProjectAgentSettings=lazy(()=>import('@/pages/Settings/WhatsAppAiPage'));
+const LevelZeroBoard=lazy(()=>import('./LevelZeroBoard'));
 interface DrillItem { key: string; title: string; sub: string; to?: string }
 interface Card { ar: string; en: string; records: AppRecord[]; formula: string; items?: DrillItem[]; count?: number }
 const idOf = (v: unknown) => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
@@ -18,6 +20,9 @@ export default function AlkhoyoolOverview() {
     const { models, records, users, language, initialized } = useAppStore();
     const isAr = language === 'ar';
     const navigate = useNavigate();
+    // Level Zero board (phase 5) next to the team pulse; ?view=level-zero opens it.
+    const [params, setParams] = useSearchParams();
+    const view = params.get('view') === 'level-zero' ? 'level-zero' : 'pulse';
     const [settings, setSettings] = useState<SalesSettings | null>(null);
     const [error, setError] = useState('');
     const [agentOpen,setAgentOpen]=useState(false);
@@ -35,11 +40,13 @@ export default function AlkhoyoolOverview() {
     const clients = rows('clients');
     const followups = rows('followups');
     const open = followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status ?? 'open')));
+    // A quality review is about the employee, not the client: never the client's next action.
+    const clientWork = open.filter(r => idOf(r.data.followup_type) !== 'quality_review');
     const actionable = open.filter(r => r.data.whatsapp_state !== 'message_sent_waiting_response');
     const today = riyadhDay();
     const appts = rows('appointments').filter(r => !['completed', 'cancelled'].includes(String(r.data.appointment_status)));
     const unansweredChats = rows('chats').filter(r => r.data.last_message_flow === 'in' && r.data.kind !== 'group' && !!idOf(r.data.client_link) && !['resolved', 'archived'].includes(String(r.data.status)));
-    const coveredClients = new Set([...open.map(t => idOf(t.data.client_id)), ...appts.filter(a => String(a.data.appointment_date).slice(0, 10) >= today).map(a => idOf(a.data.client_id))]);
+    const coveredClients = new Set([...clientWork.map(t => idOf(t.data.client_id)), ...appts.filter(a => String(a.data.appointment_date).slice(0, 10) >= today).map(a => idOf(a.data.client_id))]);
     const followupsById = rowsById(followups);
     const noAction = clients.filter(c => !['مغلق ناجح', 'خاسر', 'غير مؤهل', 'يريد إيجار'].includes(String(c.data.client_stage)) && c.data.is_retired !== true && !coveredClients.has(c.id));
     const allocations = settings?.allocations.filter(a => a.working_day === today && (settings.policy.cancelled_tasks_count || followupsById.get(a.task_id)?.data.followup_status !== 'cancelled')) ?? [];
@@ -82,7 +89,10 @@ export default function AlkhoyoolOverview() {
         ...levelZero,
     ];
     const availableFor = (en: string) => { if (levelZero.some(c => c.en === en)) return !!board; const required = en === 'Unanswered WhatsApp conversations' ? ['chats'] : en === 'Active appointments' ? ['appointments'] : en === 'Clients without next action' ? ['clients', 'followups', 'appointments'] : ['followups']; return required.every(n => models.some(m => m.name === n)) && (en !== 'Overflow allocations' || !!settings); };
-    return <div><div className="alk-work-heading"><div><p className="alk-eyebrow">{isAr ? 'رؤية الفريق' : 'TEAM PULSE'}</p><h2>{isAr ? 'العمل واضح. الخطوة التالية معروفة.' : 'Clear work. Visible progress.'}</h2><p>{isAr ? 'افتح أي رقم لمراجعة السجلات خلفه.' : 'Open any figure to inspect the records behind it.'}</p></div><span className="alk-day">{today} · Riyadh</span></div>
+    const tabs = <nav className="lz-ranges mb-4" aria-label={isAr ? 'عرض النظرة' : 'Overview view'}>{([['pulse', 'Team pulse', 'رؤية الفريق'], ['level-zero', 'Level Zero board', 'لوحة المستوى صفر']] as const).map(([k, en, ar]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setParams(k === 'pulse' ? {} : { view: k }, { replace: true })}>{isAr ? ar : en}</button>)}</nav>;
+    if (view === 'level-zero')
+        return <div>{tabs}<Suspense fallback={<p>{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>}><LevelZeroBoard isAr={isAr} timeZone={board?.timezone ?? tz}/></Suspense></div>;
+    return <div>{tabs}<div className="alk-work-heading"><div><p className="alk-eyebrow">{isAr ? 'رؤية الفريق' : 'TEAM PULSE'}</p><h2>{isAr ? 'العمل واضح. الخطوة التالية معروفة.' : 'Clear work. Visible progress.'}</h2><p>{isAr ? 'افتح أي رقم لمراجعة السجلات خلفه.' : 'Open any figure to inspect the records behind it.'}</p></div><span className="alk-day">{today} · Riyadh</span></div>
  {banner && <p className="alk-notice" role="alert">{banner}</p>}
  {error && <p className="alk-notice">{isAr ? 'إعدادات التوزيع غير متاحة؛ بيانات التخصيص لا يمكن قياسها حالياً. ' : 'Routing settings unavailable; allocation measures cannot currently be verified. '}{error}</p>}
  {!initialized ? <p>Loading…</p> : <div className="alk-metrics">{cards.map(c => <button key={c.en} className="alk-metric" onClick={() => setDrill({ title: isAr ? c.ar : c.en, rows: c.records, items: c.items })}><strong>{availableFor(c.en) ? c.count ?? c.items?.length ?? c.records.length : '—'}</strong><span>{isAr ? c.ar : c.en} <ArrowUpRight size={13} className="inline"/></span><small>{c.formula}</small></button>)}</div>}

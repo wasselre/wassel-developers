@@ -18,7 +18,16 @@ Forward migration `20261010023419_alkhoyool_level_zero_journey.sql` (not applied
 - **Discounts.** A draft below the unit's list price needs `reservations.confirm` (the request records `list_price_at_request` and `discount_approved_by`). The existing confirmation check against the discount limit and an approved offer is unchanged.
 - **Refunds.** Only for cancelled or expired reservations with payment evidence: `request_refund` (amount > 0 and at most the reservation amount, else the agreed price) → `approve_refund` → `mark_refund_paid`; approval and payment need `reservations.confirm`. `refund_status` is `requested | approved | paid` with `refund_amount`. Cancellation itself is unchanged. Every action is in the unit's transaction history.
 - QA: `node scripts/test-journey-database.mjs` (gates, permission, discount, refund, cash/financing next steps) and `reservation-tool-preview.html` (the gate and refund cards with injected synthetic actions).
-- Known limit: production `record_save` still requires the administrator, so a Sales manager who is not a system owner cannot draft reservations through `inventory_action` (pre-existing).
+- ~~Known limit: production `record_save` still requires the administrator~~ — fixed in Phase 5 (below).
+
+## Level Zero phase 5: agents' own requests, managers' drafts, switch to cash
+
+Forward migration `20261010033907_alkhoyool_level_zero_monitoring.sql` (not applied):
+
+- **Agents (own clients).** Opened from a follow-up, the tool lets the client's owner request the reservation without `reservations.manage`: `reservation_document`, `inventory_action` (`draft_reservation` as themselves, `mark_reservation_sent`, `attach_reservation_file`, `set_payment_method` on their own drafts) and `inventory_attach_document` accept a Sales member who owns the client. Confirm, cancel, refunds, blocks and offers still need `reservations.manage` / `reservations.confirm`. When the caller cannot read the inventory snapshot, the tool reads the generated document through `alkhoyool_reservation_document_read`; if the PDF copy cannot be stored from that account, the request is still recorded and a manager saves the copy.
+- **record_save.** The foundation `record_save` (latest body) also accepts the checked inventory action for `offer_prices`, `reservations` and `followups`, so Sales managers who are not system owners can draft. Direct calls and other models are unchanged.
+- **Switch to cash.** A financing outcome with `financing_next_step = switch_to_cash` sets the client's open reservation to `payment_method = cash` (inventory event `set_payment_method`).
+- QA: `node scripts/test-level-zero-report-database.mjs` (agent own-client drafts and refusals, document generation, non-owner manager drafts with the real `record_save`, switch to cash).
 
 ## Verification and release
 

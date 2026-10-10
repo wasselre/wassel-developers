@@ -32,6 +32,8 @@ Level Zero update (Phase 3, `20261010014300`, not applied): routing uses the rol
 
 Level Zero update (Phase 4, `20261010023419`, not applied): the evening introduction call is a live-response type (whoever is on shift in the sales period, the owner first); sequence steps and appointment reminders are planned work for the owner; the no-show grace is `no_show_grace_minutes` (120; `no_show_hours` is kept but unused); the same-day confirmation call is replaced by a WhatsApp reminder task at 09:00 on the day (switchable); reservation confirmation, discounts below the list price and refund approval need the new `reservations.confirm` permission. See [Level Zero](../level-zero.md#phase-4--the-sales-journey).
 
+Level Zero update (Phase 5, `20261010033907`, not applied): escalation notifications (backup warnings, late replies, overdue notices) are only logged until the owner switches escalations to live; overdue notices are capped per tick (`overdue_max_per_tick`) and switchable (`overdue_notify_enabled`); weekly `quality_review` tasks go to supervisors and never count as a client's next action. See [Level Zero](../level-zero.md#phase-5--monitoring-quality-and-proof).
+
 These defaults are proposals where the brief left exceptions open. Availability, capacity, unknown-project behavior, cancelled accounting, hot-lead target, WhatsApp checkpoints, no-show grace and after-visit attempt cap are editable. Other outcome delays use the shipped, versioned source catalog; the former browser-only preview overrides do not change execution.
 
 ## Commercial integration contract

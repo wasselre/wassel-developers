@@ -36,6 +36,8 @@ import { supabase } from '@/lib/supabase';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
 import '@/pages/Sales/sales.css';
 import ReservationTool from '@/components/ReservationTool';
+import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
+import QualityReviewForm from '@/pages/Sales/components/QualityReviewForm';
 import SuggestedMessageCard from './components/SuggestedMessageCard';
 import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
 
@@ -79,6 +81,8 @@ export default function FollowUpWorkspacePage() {
   const [showClientModal, setShowClientModal] = useState(false);
   // "Requested reservation" after a visit opens the reservation tool on this task.
   const [showReservation, setShowReservation] = useState(false);
+  // A quality_review task is completed by the review form (Level Zero phase 5).
+  const [showQualityReview, setShowQualityReview] = useState(false);
 
   // Form-mount version snapshot for optimistic concurrency (mirrors RecordFormPage).
   const versionRef = useRef<{ id: string; version: number | null } | null>(null);
@@ -103,7 +107,7 @@ export default function FollowUpWorkspacePage() {
 
   const ctx = useMemo(() => resolveFollowupContext(draft, models, records), [draft, models, records]);
   const isBookingCall = ctx.typeKey === 'appointment_booking_call';
-  const salesConfig = undefined;
+  const salesConfig = useLiveSalesProcess();
   const typeConfig = getFollowUpTypeConfig(ctx.typeKey, salesConfig);
   const clientsModel = models.find((m) => m.name === 'clients');
   const clientRec = clientsModel && ctx.clientId
@@ -367,6 +371,14 @@ export default function FollowUpWorkspacePage() {
 
         {(isBookingCall || stage === 'confirm' || stage === 'whatsapp') && <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />}
 
+        {ctx.typeKey === 'quality_review' && (
+          <section className="card p-5" aria-label={isAr ? 'مراجعة الجودة' : 'Quality review'}>
+            <h2 className="mb-2 text-base font-bold text-chocolate">{isAr ? 'مراجعة الجودة' : 'Quality review'}</h2>
+            <p className="mb-3 text-sm text-charcoal/70">{isAr ? 'قيّم المكالمة أو المحادثة وفق المعايير الخمسة واكتب التصحيحات. حفظ المراجعة يُكمل هذه المهمة ويُبلغ الموظف.' : 'Score the call or conversation on the five points and write the corrections. Saving the review completes this task and tells the employee.'}</p>
+            <button type="button" className="rounded-xl bg-copper px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40" disabled={draft.followup_status === 'completed'} onClick={() => setShowQualityReview(true)}>{draft.followup_status === 'completed' ? (isAr ? 'تمت المراجعة' : 'Reviewed') : (isAr ? 'فتح نموذج المراجعة' : 'Open the review form')}</button>
+          </section>
+        )}
+
         {isBookingCall || stage === 'confirm' ? (
           <OutcomePanel
             uniformButtons={isBookingCall}
@@ -478,6 +490,10 @@ export default function FollowUpWorkspacePage() {
           follow-up record; closing it returns them here (no navigation). */}
       {chatThreadId && (
         <ChatThreadModal recordId={chatThreadId} onClose={() => setChatThreadId(null)} />
+      )}
+
+      {showQualityReview && (
+        <QualityReviewForm taskId={record.id} isAr={isAr} onClose={() => setShowQualityReview(false)} />
       )}
 
       {showReservation && ctx.clientId && (

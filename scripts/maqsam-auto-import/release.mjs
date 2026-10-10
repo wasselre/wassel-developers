@@ -42,10 +42,10 @@ try {
     has_function_privilege('authenticated','public.alk_maqsam_auto_stage(uuid,jsonb)','execute') browser_write,
     has_function_privilege('service_role','public.alk_maqsam_auto_stage(uuid,jsonb)','execute') service_write,
     (select not public from storage.buckets where id='call-recordings') private_audio,
-    (select count(*) from pg_trigger where tgrelid='public.records'::regclass and tgname in ('records_link_call_to_followup','records_missed_call_task')
+    (select count(*) from pg_trigger where tgrelid in ('public.records'::regclass,'public.call_logs'::regclass) and tgname in ('records_link_call_to_followup','records_missed_call_task','zz_alk_capture_call')
       and pg_get_triggerdef(oid) like '%client_link_only%') scoped_triggers`);
   assert.equal(state.anon_execute,false);assert.equal(state.browser_write,false);assert.equal(state.service_write,true);
-  assert.equal(state.private_audio,true);assert.equal(Number(state.scoped_triggers),2);
+  assert.equal(state.private_audio,true);assert.equal(Number(state.scoped_triggers),3);
   console.log('verified',JSON.stringify(state));
  };
  if(mode==='--dry-run') {

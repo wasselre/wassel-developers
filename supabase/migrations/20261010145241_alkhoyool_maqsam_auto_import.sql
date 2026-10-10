@@ -49,6 +49,9 @@ create or replace trigger records_link_call_to_followup before insert or update 
 create or replace trigger records_missed_call_task after insert or update on public.records
  for each row when (pg_catalog.current_setting('alkhoyool.maqsam_import',true) is distinct from 'client_link_only')
  execute function public.tg_records_missed_call_task();
+create or replace trigger zz_alk_capture_call after insert or update of status on public.call_logs
+ for each row when (pg_catalog.current_setting('alkhoyool.maqsam_import',true) is distinct from 'client_link_only')
+ execute function alkhoyool_private.capture_call_log();
 
 create function public.alk_maqsam_auto_claim() returns jsonb language plpgsql security invoker
 set search_path=pg_catalog,public,alkhoyool_private,pg_temp as $$
@@ -72,7 +75,7 @@ end $$;
 create function public.alk_maqsam_auto_stage(p_lease uuid,p_rows jsonb) returns void language plpgsql security invoker
 set search_path=pg_catalog,public,alkhoyool_private,pg_temp as $$
 declare d jsonb; safe jsonb; mid uuid; actor uuid; rid uuid; previous jsonb; pid text;
- clients_mid uuid; phone_fields text[]; matches jsonb; client_id text; import_context text;
+ clients_mid uuid; phone_fields text[]; matches jsonb; client_id text; import_context text; saved jsonb;
 begin
  perform 1 from alkhoyool_private.maqsam_auto_import where singleton and enabled and lease=p_lease and lease_until>now() for update;
  if not found then raise exception 'Import lease required';end if;
@@ -131,6 +134,23 @@ begin
    else
      update public.records set data=data||safe where id=rid and (data||safe) is distinct from data;
    end if;
+   -- Client Activity reads call_logs; mirror atomically without guessed agents,
+   -- fabricated pickup times, new clients, or intake/task side effects.
+   select data into saved from public.records where id=rid;
+   if exists(select 1 from public.call_logs where id=rid and provider is distinct from 'maqsam') then raise exception 'Call history identity conflict';end if;
+   insert into public.call_logs(id,channel_id,provider,direction,status,caller_number,callee_number,contact_phone,contact_id,duration_seconds,summary,sentiment,transcription,raw_event,creation_time)
+   values(rid,'8a67e98a-f4bc-4a30-8dcc-fbcdb1ac2f31','maqsam',case when saved->>'direction'='inbound' then 'inbound' else 'outbound' end,
+     saved->>'status',saved->>'maqsam_caller',saved->>'maqsam_callee',alkhoyool_private.maqsam_client_phone(saved->>'customer_phone'),
+     case when saved->>'client_link'~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (saved->>'client_link')::uuid end,
+     case when jsonb_typeof(saved->'duration_seconds')='number' then least(2147483647,greatest(0,floor((saved->>'duration_seconds')::numeric)))::integer end,
+     saved->>'ai_summary',case when saved->>'sentiment' in ('positive','neutral','negative','mixed','unknown') then saved->>'sentiment' else 'unknown' end,
+     case when nullif(saved->>'transcription_text','') is not null then jsonb_build_object('text',saved->>'transcription_text','segments',saved->'maqsam_payload'->'segments') end,
+     jsonb_build_object('maqsamId',pid,'state',saved->>'maqsam_state','type',saved->>'direction'),public.try_timestamptz(saved->>'call_time'))
+   on conflict(id) do update set direction=excluded.direction,status=excluded.status,caller_number=excluded.caller_number,callee_number=excluded.callee_number,
+     contact_phone=excluded.contact_phone,contact_id=coalesce(call_logs.contact_id,excluded.contact_id),duration_seconds=excluded.duration_seconds,
+     summary=coalesce(excluded.summary,call_logs.summary),sentiment=excluded.sentiment,transcription=coalesce(excluded.transcription,call_logs.transcription),raw_event=excluded.raw_event
+   where (call_logs.direction,call_logs.status,call_logs.caller_number,call_logs.callee_number,call_logs.contact_phone,call_logs.contact_id,call_logs.duration_seconds,call_logs.summary,call_logs.sentiment,call_logs.transcription,call_logs.raw_event)
+     is distinct from (excluded.direction,excluded.status,excluded.caller_number,excluded.callee_number,excluded.contact_phone,coalesce(call_logs.contact_id,excluded.contact_id),excluded.duration_seconds,coalesce(excluded.summary,call_logs.summary),excluded.sentiment,coalesce(excluded.transcription,call_logs.transcription),excluded.raw_event);
    insert into alkhoyool_private.maqsam_auto_items(provider_id,call_id,audio_ready)
      values(pid,rid,exists(select 1 from public.files where record_id=rid and mime_type='audio/mpeg' and status='active'))
      on conflict(provider_id) do nothing;

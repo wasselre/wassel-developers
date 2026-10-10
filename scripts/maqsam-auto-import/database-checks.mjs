@@ -14,6 +14,9 @@ create table storage.buckets(id text primary key,public boolean);
 create table files(id uuid primary key,record_id uuid,model_id uuid,uploaded_by_user_id uuid,owner_user_id uuid,original_name text,title text,mime_type text,size_bytes bigint,storage_bucket text,storage_path text,kind text,document_type text,origin text,confidentiality text,checksum_sha256 text,status text default 'active');
 create table file_links(file_id uuid,model_id uuid,record_id uuid,role text,uploaded_by_user_id uuid,confidentiality text);
 create table workflow_probe(kind text);
+create table call_logs(id uuid primary key,channel_id uuid,provider text,direction text check(direction in ('inbound','outbound')),status text,caller_number text,callee_number text,contact_phone text,contact_id uuid,duration_seconds integer,summary text,sentiment text,transcription jsonb,raw_event jsonb,creation_time timestamptz);
+create function alkhoyool_private.capture_call_log() returns trigger language plpgsql as $$begin insert into public.workflow_probe values('intake');return new;end$$;
+grant execute on function alkhoyool_private.capture_call_log() to service_role;
 create function public.tg_records_link_call_to_followup() returns trigger language plpgsql as $$begin
  if new.model_id='${mid}' and new.data->>'direction'='outbound' and new.data->>'client_link' is not null and new.data->>'linked_followup_id' is null then
  insert into workflow_probe values('followup_link');end if;return new;end$$;
@@ -81,6 +84,12 @@ await db.query('select alk_maqsam_auto_archive($1,$2,100,$3)',[next.lease,'outbo
 assert.equal((await one('select count(*)::int n from workflow_probe')).n,0);assert.notEqual((await one("select current_setting('alkhoyool.maqsam_import',true) value")).value,'client_link_only');
 await db.query("update records set data=data||'{\"notes\":\"operator edit\"}' where data->>'maqsam_call_id' in ('missed-linked','outbound-refresh')");
 assert.equal((await one('select count(*)::int n from workflow_probe')).n,2);passed('import and recording writes skip task side effects; ordinary manual workflows remain enabled');
+const mirrored=(await one("select l.* from call_logs l join records r on r.id=l.id where r.data->>'maqsam_call_id'='outbound-refresh'"));
+assert.equal(mirrored.contact_id,clientB);assert.equal(mirrored.contact_phone,'+966551234567');assert.equal(mirrored.direction,'outbound');
+assert.equal((await one('select count(*)::int n from call_logs')).n,(await one('select count(*)::int n from records where model_id=$1',[mid])).n);
+assert.equal((await one("select l.direction from call_logs l join records r on r.id=l.id where r.data->>'maqsam_call_id'='campaign-client'")).direction,'outbound');
+passed('client call history mirrors every call by stable ID, normalized phone and client, without duplicate rows');
+await db.exec('delete from workflow_probe');await db.query("update call_logs set status='missed' where id=$1",[mirrored.id]);assert.equal((await one('select count(*)::int n from workflow_probe')).n,1);passed('ordinary call-log capture still runs outside importer transactions');
 assert.equal((await one('select count(*)::int n from records where model_id=$1',[clientsMid])).n,5);passed('importing never creates client records');
 await db.exec('reset role;update ai_automation_settings set call_result_ai=true;set role service_role');await assert.rejects(()=>db.query('select alk_maqsam_auto_stage($1,$2)',[next.lease,'[]']));passed('importer refuses automatic call-result workflows');
 console.log(`${tests} Maqsam import database checks passed; synthetic data only.`);await db.close();

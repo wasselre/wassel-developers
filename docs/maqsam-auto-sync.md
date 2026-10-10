@@ -9,6 +9,9 @@ This is a separate import capability for account `alkhyool`, Supabase project
 
 - An authenticated background job checks every minute, including while the app is closed.
 - Inbound, outbound, and campaign calls enter `phone_calls`; internal calls are skipped.
+- Each call is atomically mirrored to `call_logs` with the same ID and normalized
+  customer phone, so the existing client Activity Calls tab receives new history.
+  Campaign calls retain their raw type in records and use outbound in call-log direction.
 - The Calls cards continue to calculate inbound-only metrics using raw timings.
 - Existing calls are located by provider ID; retries cannot duplicate them. Notes,
   intelligence absent from a later response, and existing private recordings are preserved.
@@ -28,7 +31,7 @@ This is a separate import capability for account `alkhyool`, Supabase project
   unlinked call can match on a later import/enrichment retry when a client has been added.
   The seven-day enrichment limit still applies; this does not backfill all historical calls.
 - No new clients, follow-ups, contact capture or sales intake are created. A transaction
-  context suppresses only the missed-call-task and inferred-follow-up triggers for import
+  context suppresses only the missed-call-task, inferred-follow-up and call-log-intake triggers for import
   and recording writes; ordinary manual call workflows remain unchanged. Existing client
   activity recalculation continues. The importer refuses call-result AI automation.
 - Discovery catches up from the latest imported call, using paginated, durable windows

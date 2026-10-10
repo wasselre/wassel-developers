@@ -174,7 +174,7 @@ function WeekPanel({ cov }: { cov: CoverageConfig }) {
 function ClosuresPanel({ cov, can, busy, save }: { cov: CoverageConfig; can: boolean; busy: boolean; save: Save }) {
   const isAr = useIsAr();
   const [edit, setEdit] = useState<Closure | null>(null);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = isoToZoned(new Date().toISOString(), cov.settings.timezone).slice(0, 10);
   const blank: Closure = { kind: 'holiday', label: '', starts_on: today, ends_on: today, coverage: null, from_time: null, to_time: null };
   return (
     <Panel title={isAr ? 'الإجازات والإغلاقات' : 'Holidays and closures'} hint={isAr ? 'تزيل الوقت من الورديات. اترك الوقت فارغاً لإغلاق اليوم كاملاً.' : 'Remove time from shifts. Leave the times empty to close the whole day.'}

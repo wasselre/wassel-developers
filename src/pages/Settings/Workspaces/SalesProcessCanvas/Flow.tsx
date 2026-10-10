@@ -4,11 +4,19 @@
  * in localStorage (try/catch — the canvas works without it) until
  * "Re-arrange". Dragging from an outcome handle onto a box re-routes that
  * outcome (the parent validates and explains refusals).
+ *
+ * Readability: a canvas opens readable (never below 0.7 on desktop, 0.55 on
+ * phones) with its trigger and first steps in view, top-aligned on the side
+ * the process starts from, instead of shrinking the whole graph; "Fit all"
+ * shows everything. Hovering a box or an outcome row highlights its lines and
+ * dims the rest. Line pills that are always shown are placed so they never
+ * overlap each other or a box (shifted up/down, else shown only on hover);
+ * below zoom 0.6 they appear only on hover or selection.
  */
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Background, Controls, MarkerType, MiniMap, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow, useStoreApi, useUpdateNodeInternals,
-  type Edge, type Node, type OnConnectEnd,
+  type Edge, type Node, type OnConnectEnd, type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { OutcomeRow, ProcessEdge, ProcessGraph, ProcessNode } from '@/lib/salesProcess/graph';
@@ -29,6 +37,8 @@ export interface FlowProps {
   search: string;
   /** Changes when "Re-arrange" is pressed. */
   arrangeToken: number;
+  /** Changes when "Fit all" is pressed. */
+  fitToken: number;
   /** Changes when the parent asks to zoom to the search hits. */
   focusToken: number;
   onNode: (n: ProcessNode) => void;
@@ -57,11 +67,51 @@ const matches = (n: ProcessNode, q: string) => {
   return text.includes(q.toLowerCase());
 };
 
-export default function Flow(props: FlowProps) {
-  return <ReactFlowProvider><FlowInner {...props} /></ReactFlowProvider>;
+export const MIN_OPEN_ZOOM = { desktop: 0.7, phone: 0.55 } as const;
+/** The first view of a canvas: the whole graph when it fits at a readable
+ *  zoom, else a readable zoom with the trigger at the top of the side the
+ *  process starts from (left in English, right in Arabic). */
+export function initialViewport(nodes: Array<{ kind?: string; type?: string; position: { x: number; y: number }; width?: number; height?: number }>,
+  size: { w: number; h: number }, isAr: boolean): Viewport {
+  const phone = size.w < 640;
+  const minOpen = phone ? MIN_OPEN_ZOOM.phone : MIN_OPEN_ZOOM.desktop;
+  const pad = phone ? 12 : 24;
+  if (!nodes.length) return { x: 0, y: 0, zoom: 1 };
+  const minX = Math.min(...nodes.map((n) => n.position.x)); const minY = Math.min(...nodes.map((n) => n.position.y));
+  const maxX = Math.max(...nodes.map((n) => n.position.x + (n.width ?? 0))); const maxY = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 0)));
+  const bw = Math.max(1, maxX - minX); const bh = Math.max(1, maxY - minY);
+  const fit = Math.min((size.w - 2 * pad) / bw, (size.h - 2 * pad) / bh);
+  if (fit >= minOpen) {
+    const zoom = Math.min(1, fit);
+    return { x: (size.w - bw * zoom) / 2 - minX * zoom, y: Math.max(pad, (size.h - bh * zoom) / 2) - minY * zoom, zoom };
+  }
+  const zoom = phone ? 0.6 : 0.85;
+  const trigger = nodes.find((n) => (n.kind ?? n.type) === 'trigger') ?? nodes[0]!;
+  const x = isAr ? size.w - pad - (trigger.position.x + (trigger.width ?? 0)) * zoom : pad - trigger.position.x * zoom;
+  return { x, y: pad - minY * zoom, zoom };
 }
 
-function FlowInner(p: FlowProps) {
+export default function Flow(props: FlowProps) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const read = () => { if (el.clientWidth && el.clientHeight) setSize((s) => (s && s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight })); };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={wrap} style={{ position: 'absolute', inset: 0 }}>
+      {size && <ReactFlowProvider><FlowInner {...props} size={size} /></ReactFlowProvider>}
+    </div>
+  );
+}
+
+function FlowInner(p: FlowProps & { size: { w: number; h: number } }) {
   const rf = useReactFlow();
   const storeApi = useStoreApi();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -70,6 +120,25 @@ function FlowInner(p: FlowProps) {
   const q = p.search.trim();
   const hits = useMemo(() => new Set(p.graph.nodes.filter((n) => matches(n, q)).map((n) => n.id)), [p.graph, q]);
   const hasOut = useMemo(() => new Set(p.graph.edges.map((e) => e.source)), [p.graph]);
+  const [hover, setHover] = useState<{ node: string; handle?: string } | null>(null);
+  const [layoutTick, setLayoutTick] = useState(0);
+
+  // What is in focus (hover first, then the selection): its lines are
+  // highlighted, everything else is dimmed.
+  const focus = useMemo(() => {
+    const f = hover ?? (p.selectedNode ? { node: p.selectedNode } : null);
+    if (!f && !p.selectedEdge) return null;
+    const edges = new Set<string>(); const nodes = new Set<string>();
+    for (const e of p.graph.edges) {
+      const fromRow = (r: ProcessEdge['ref']) => r.kind === 'outcome' && f?.handle && `${r.system ? 's' : 'o'}:${r.value}` === f.handle;
+      const on = e.id === p.selectedEdge || (f && (f.handle
+        ? e.source === f.node && (e.sourceHandle === f.handle || (e.refs ?? [e.ref]).some(fromRow))
+        : e.source === f.node || e.target === f.node));
+      if (on) { edges.add(e.id); nodes.add(e.source); nodes.add(e.target); }
+    }
+    if (f) nodes.add(f.node);
+    return { edges, nodes };
+  }, [hover, p.selectedNode, p.selectedEdge, p.graph]);
 
   const build = useCallback((): Node[] => p.graph.nodes.map((n) => ({
     id: n.id,
@@ -83,9 +152,11 @@ function FlowInner(p: FlowProps) {
     data: {
       node: n, isAr: p.isAr, readOnly: p.readOnly, problems: p.problems.get(n.id) ?? 0, problemRows: p.problemRows.get(n.id) ?? [],
       selected: p.selectedNode === n.id, dimmed: !!q && !hits.has(n.id), hit: !!q && hits.has(n.id), hasOut: hasOut.has(n.id),
+      faint: !!focus && !focus.nodes.has(n.id), hoverRow: hover?.node === n.id ? hover.handle ?? null : null,
       onRow: (row: OutcomeRow) => p.onRow(n, row), onMore: () => p.onMore(n),
+      onRowHover: (handle: string | null) => setHover(handle ? { node: n.id, handle } : { node: n.id }),
     } satisfies FlowNodeData,
-  })), [p, q, hits, hasOut]);
+  })), [p, q, hits, hasOut, focus, hover]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(build());
   useEffect(() => {
@@ -97,39 +168,91 @@ function FlowInner(p: FlowProps) {
       });
     });
   }, [build, setNodes]);
+
+  // The first view (computed from the known box sizes, so it does not wait for
+  // the browser to measure anything), again after "Re-arrange" and when the
+  // surface is resized before the person has panned or zoomed.
+  const touched = useRef(false);
+  const openView = useCallback(() => initialViewport(build(), p.size, p.isAr), [build, p.size, p.isAr]);
+  const [defaultViewport] = useState<Viewport>(() => openView());
   useEffect(() => {
-    // "Re-arrange": the computed layout again, then fit it on screen.
     if (!p.arrangeToken) return;
     setNodes(build());
-    window.setTimeout(() => rf.fitView({ padding: 0.12, duration: 300 }), 50);
+    touched.current = false;
+    void rf.setViewport(initialViewport(p.graph.nodes.map((n) => ({ ...n, type: n.kind })), p.size, p.isAr), { duration: 250 });
+    setLayoutTick((t) => t + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.arrangeToken]);
-  // Fit the whole process once the surface has its final size (and when it
-  // changes, e.g. a phone rotating), until the person pans or zooms.
-  const touched = useRef(false);
+  const firstSize = useRef(p.size);
   useEffect(() => {
-    const el = storeApi.getState().domNode;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let t = 0;
-    const ro = new ResizeObserver(() => {
-      window.clearTimeout(t);
-      t = window.setTimeout(() => { if (!touched.current) void rf.fitView({ padding: 0.12, maxZoom: 1 }); }, 120);
-    });
-    ro.observe(el);
-    return () => { ro.disconnect(); window.clearTimeout(t); };
-  }, [rf, storeApi]);
+    if (firstSize.current === p.size || touched.current) return;
+    void rf.setViewport(openView());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.size]);
+  useEffect(() => {
+    if (!p.fitToken) return;
+    touched.current = true;
+    void rf.fitView({ padding: 0.06, duration: 300, minZoom: 0.1, maxZoom: 1 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.fitToken]);
   useEffect(() => {
     if (!p.focusToken || !hits.size) return;
-    rf.fitView({ nodes: [...hits].map((id) => ({ id })), padding: 0.4, duration: 300, maxZoom: 1.1 });
+    touched.current = true;
+    void rf.fitView({ nodes: [...hits].map((id) => ({ id })), padding: 0.4, duration: 300, maxZoom: 1.1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.focusToken]);
 
-  const edges: Edge[] = useMemo(() => p.graph.edges.map((e) => ({
-    id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle ?? 'in', type: 'labelled',
-    markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: p.problemEdges.has(e.id) ? '#DC2626' : e.style === 'dotted' ? '#7C3AED' : e.style === 'dashed' ? '#8A8F96' : '#B8734F' },
-    data: { edge: e, isAr: p.isAr, problem: p.problemEdges.has(e.id), selected: p.selectedEdge === e.id, dimmed: !!q && !(hits.has(e.source) || hits.has(e.target)), onPick: p.onEdge } satisfies FlowEdgeData,
-    zIndex: p.selectedEdge === e.id ? 5 : 0,
-  })), [p.graph, p.isAr, p.problemEdges, p.selectedEdge, p.onEdge, q, hits]);
+  // Placement of the pills that are always shown: none may overlap another
+  // pill or a box. Overlaps do not depend on the zoom (pills scale with the
+  // canvas), so this runs when the layout changes, not on every pan or zoom.
+  const [offsets, setOffsets] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    const run = () => {
+      const st = storeApi.getState();
+      const dom = st.domNode;
+      if (!dom) return;
+      const zoom = st.transform[2] || 1;
+      const boxes = [...dom.querySelectorAll('.react-flow__node')].map((n) => n.getBoundingClientRect());
+      const pills = [...dom.querySelectorAll<HTMLElement>('.spc-edge-label[data-permanent="true"]')]
+        .map((el) => ({ id: el.dataset.edge!, dy: Number(el.dataset.dy || 0), r: el.getBoundingClientRect() }))
+        .filter((x) => x.r.width > 0)
+        .map((x) => ({ id: x.id, top: x.r.top - x.dy * zoom, left: x.r.left, w: x.r.width, h: x.r.height }))
+        .sort((a, b) => a.top - b.top || a.left - b.left);
+      const hit = (a: { left: number; top: number; w: number; h: number }, b: DOMRect | { left: number; top: number; right: number; bottom: number }) =>
+        a.left < b.right - 1 && b.left < a.left + a.w - 1 && a.top < b.bottom - 1 && b.top < a.top + a.h - 1;
+      const placed: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+      const next: Record<string, number | null> = {};
+      for (const pl of pills) {
+        const step = pl.h + 4;
+        let found: number | null = null;
+        for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+          const cand = { left: pl.left, top: pl.top + k * step, w: pl.w, h: pl.h };
+          if (boxes.some((b) => hit(cand, b)) || placed.some((b) => hit(cand, b))) continue;
+          found = (k * step) / zoom;
+          placed.push({ left: cand.left, top: cand.top, right: cand.left + cand.w, bottom: cand.top + cand.h });
+          break;
+        }
+        next[pl.id] = found;
+      }
+      setOffsets((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+    };
+    const timers = [250, 700, 1500].map((ms) => window.setTimeout(run, ms));
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [p.graph, layoutTick, storeApi]);
+
+  const edges: Edge[] = useMemo(() => p.graph.edges.map((e) => {
+    const lit = !!focus?.edges.has(e.id);
+    return {
+      id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle ?? 'in', type: 'labelled',
+      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: p.problemEdges.has(e.id) ? '#DC2626' : e.style === 'dotted' ? '#7C3AED' : e.style === 'dashed' ? '#8A8F96' : '#B8734F' },
+      data: {
+        edge: e, isAr: p.isAr, problem: p.problemEdges.has(e.id), selected: p.selectedEdge === e.id, lit,
+        dimmed: (!!q && !(hits.has(e.source) || hits.has(e.target))) || (!!focus && !lit),
+        permanent: !e.quiet && offsets[e.id] !== null, dy: offsets[e.id] ?? 0, onPick: p.onEdge,
+      } satisfies FlowEdgeData,
+      zIndex: lit || p.selectedEdge === e.id ? 5 : 0,
+    };
+  }), [p.graph, p.isAr, p.problemEdges, p.selectedEdge, p.onEdge, q, hits, focus, offsets]);
 
   // Some environments (headless browsers) do not measure handles on mount;
   // backfill missing handle bounds from the DOM (as the Workflow canvas does).
@@ -184,21 +307,23 @@ function FlowInner(p: FlowProps) {
     <ReactFlow
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onNodesChange={onNodesChange}
-      onNodeDragStop={(_e, n) => { saved.current = { ...saved.current, [n.id]: n.position }; writePositions(p.storageKey, saved.current); }}
+      onNodeDragStop={(_e, n) => { saved.current = { ...saved.current, [n.id]: n.position }; writePositions(p.storageKey, saved.current); setLayoutTick((t) => t + 1); }}
       onNodeClick={(_e, n) => p.onNode((n.data as FlowNodeData).node)}
       onEdgeClick={(_e, e) => p.onEdge((e.data as FlowEdgeData).edge)}
+      onNodeMouseEnter={(_e, n) => setHover((h) => (h?.node === n.id ? h : { node: n.id }))}
+      onNodeMouseLeave={() => setHover(null)}
       onConnectEnd={onConnectEnd}
       onMoveStart={(e) => { if (e) touched.current = true; }}
       nodesConnectable={!p.readOnly}
       connectionRadius={36}
-      fitView fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
-      minZoom={0.15} maxZoom={1.6}
+      defaultViewport={defaultViewport}
+      minZoom={0.1} maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
       deleteKeyCode={null}
       elevateEdgesOnSelect
     >
       <Background gap={20} size={1} color="rgba(74,78,84,0.12)" />
-      <Controls showInteractive={false} position={p.isAr ? 'bottom-right' : 'bottom-left'} />
+      <Controls showInteractive={false} showFitView={false} position={p.isAr ? 'bottom-right' : 'bottom-left'} />
       <MiniMap pannable zoomable position={p.isAr ? 'bottom-left' : 'bottom-right'} className="hidden sm:block" nodeStrokeWidth={2}
         nodeColor={(n) => ({ trigger: '#C7D2FE', task: '#F3D9C6', event: '#BAE6FD', sequence: '#DDD6FE', end: '#D1D5DB', goto: '#F5E6CC', service: '#99F6E4', wait: '#E5E7EB', process: '#F3D9C6' } as Record<string, string>)[n.type ?? ''] ?? '#E5E7EB'} />
     </ReactFlow>

@@ -25,19 +25,24 @@ export interface FlowNodeData extends Record<string, unknown> {
   dimmed: boolean;
   hit: boolean;
   hasOut: boolean;
+  /** Something else is hovered or selected: this box is not connected to it. */
+  faint: boolean;
+  /** The hovered outcome row of this box. */
+  hoverRow: string | null;
   onRow?: (row: OutcomeRow) => void;
   onMore?: () => void;
+  onRowHover?: (handle: string | null) => void;
 }
 type P = NodeProps & { data: FlowNodeData };
 
 const T = (isAr: boolean, en: string, ar: string) => (isAr ? ar : en);
 const sidePos = (isAr: boolean) => ({ input: isAr ? Position.Right : Position.Left, output: isAr ? Position.Left : Position.Right });
-const cls = (d: FlowNodeData, extra = '') => `spc-node ${extra} ${d.selected ? 'is-selected' : ''} ${d.dimmed ? 'is-dimmed' : ''} ${d.hit ? 'is-hit' : ''} ${d.problems ? 'has-problem' : ''}`;
+const cls = (d: FlowNodeData, extra = '') => `spc-node ${extra} ${d.selected ? 'is-selected' : ''} ${d.dimmed ? 'is-dimmed' : ''} ${d.faint && !d.dimmed ? 'is-faint' : ''} ${d.hit ? 'is-hit' : ''} ${d.problems ? 'has-problem' : ''}`;
 
 function ProblemBadge({ n, isAr }: { n: number; isAr: boolean }) {
   if (!n) return null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-red-600 text-white text-xs font-bold px-2 py-0.5 shrink-0" title={T(isAr, `${n} problem(s)`, `${n} مشكلة`)}>
+    <span className="inline-flex items-center gap-1 rounded-full bg-red-600 text-white text-[13px] font-bold px-2 py-0.5 shrink-0" title={T(isAr, `${n} problem(s)`, `${n} مشكلة`)}>
       <TriangleAlert size={12} />{n}
     </span>
   );
@@ -51,7 +56,7 @@ function Shell({ d, accent, icon, title, sub, lines, children, extra = '' }: {
     <div className={cls(d, extra)} style={{ borderTop: `5px solid ${accent}` }} title={[title, sub, ...(lines ?? [])].filter(Boolean).join('\n')}>
       {d.node.kind !== 'trigger' && <Handle type="target" position={input} id={IN_HANDLE} isConnectable={false} />}
       <div className="px-3 pt-2">
-        <div className="flex items-center gap-2 font-bold text-[13px] leading-[18px]">
+        <div className="flex items-center gap-2 font-bold text-[14px] leading-[18px]">
           <span style={{ color: accent }} className="shrink-0">{icon}</span>
           <span className="truncate">{title}</span>
           <ProblemBadge n={d.problems} isAr={d.isAr} />
@@ -76,11 +81,11 @@ export const TaskNode = memo(function TaskNode({ data: d }: P) {
     <div className={cls(d, 'spc-task')} style={{ borderTop: '5px solid #B8734F' }}>
       <Handle type="target" position={input} id={IN_HANDLE} isConnectable={false} style={{ top: TASK_HEADER / 2 }} />
       <div className="px-3 pt-1.5 overflow-hidden" style={{ height: TASK_HEADER - 5 }} title={t.objective}>
-        <div className="flex items-center gap-2 font-bold text-[13px] leading-[18px]">
+        <div className="flex items-center gap-2 font-bold text-[14px] leading-[18px]">
           <span className="text-copper shrink-0">{channelIcon(t.channel)}</span>
           <span className="truncate">{t.label}</span>
-          {t.inactive && <span className="text-xs font-semibold rounded-full bg-charcoal/10 px-2 shrink-0">{T(d.isAr, 'off', 'متوقف')}</span>}
-          {t.keepDue && <span className="text-xs font-semibold rounded-full bg-indigo-50 text-indigo-700 px-2 shrink-0" title={T(d.isAr, 'The due time is a promise and never moves', 'الموعد وعد للعميل ولا يُنقل')}>{T(d.isAr, 'promise', 'وعد')}</span>}
+          {t.inactive && <span className="text-[13px] font-semibold rounded-full bg-charcoal/10 px-2 shrink-0">{T(d.isAr, 'off', 'متوقف')}</span>}
+          {t.keepDue && <span className="text-[13px] font-semibold rounded-full bg-indigo-50 text-indigo-700 px-2 shrink-0" title={T(d.isAr, 'The due time is a promise and never moves', 'الموعد وعد للعميل ولا يُنقل')}>{T(d.isAr, 'promise', 'وعد')}</span>}
           <ProblemBadge n={d.problems} isAr={d.isAr} />
         </div>
         <div className="spc-line text-charcoal/60">{T(d.isAr, 'Who: ', 'من: ')}{t.roles || T(d.isAr, 'no responsible role', 'بلا دور مسؤول')}</div>
@@ -88,11 +93,12 @@ export const TaskNode = memo(function TaskNode({ data: d }: P) {
       </div>
       {t.lines.map((l, i) => <div key={i} className="spc-line px-3 text-charcoal/80" style={{ height: LINE_HEIGHT }}>{l}</div>)}
       {rows.map((r) => (
-        <div key={r.handleId} className={`spc-row ${r.system ? 'is-system' : ''} ${r.deadEnd ? 'is-dead' : ''} ${d.problemRows.includes(r.handleId) ? 'has-problem' : ''}`}
+        <div key={r.handleId} className={`spc-row ${r.system ? 'is-system' : ''} ${r.deadEnd ? 'is-dead' : ''} ${r.loop ? 'is-loop' : ''} ${d.hoverRow === r.handleId ? 'is-hover' : ''} ${d.problemRows.includes(r.handleId) ? 'has-problem' : ''}`}
           style={{ height: ROW_HEIGHT }} title={r.summary} role="button" tabIndex={0} data-row={r.handleId}
+          onMouseEnter={() => d.onRowHover?.(r.handleId)} onMouseLeave={() => d.onRowHover?.(null)}
           onClick={(e) => { e.stopPropagation(); d.onRow?.(r); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); d.onRow?.(r); } }}>
           <span className="spc-row-label">{r.label}{r.system ? T(d.isAr, ' (engine)', ' (النظام)') : ''}</span>
-          <span className="spc-row-target">{r.target}</span>
+          <span className="spc-row-target">{r.loop ? <span className="spc-loop">{r.target}</span> : r.target}</span>
           <Handle type="source" position={output} id={r.handleId} isConnectable={!d.readOnly && !r.terminal} />
         </div>
       ))}
@@ -161,20 +167,21 @@ export const ProcessBox = memo(function ProcessBox({ data: d }: P) {
   return (
     <div className={cls(d)} style={{ borderTop: `5px solid ${accent}` }} title={x.trigger}>
       <Handle type="target" position={input} id={IN_HANDLE} isConnectable={false} />
-      <div className="p-3 h-full flex flex-col gap-0.5">
+      <div className="px-3 py-2.5 h-full flex flex-col">
         <div className="flex items-center gap-2 font-bold text-[13px]">
-          <span className="w-6 h-6 rounded-full text-white text-xs flex items-center justify-center shrink-0" style={{ background: accent }}>{x.order}</span>
+          <span className="w-6 h-6 rounded-full text-white text-[13px] flex items-center justify-center shrink-0" style={{ background: accent }}>{x.order}</span>
           <span className="truncate">{x.label}</span>
           <ProblemBadge n={d.problems} isAr={d.isAr} />
         </div>
-        <div className="text-xs text-charcoal/65 leading-4 line-clamp-2" style={{ minHeight: 32 }}><Zap size={11} className="inline me-1" />{x.trigger}</div>
-        <div className="text-xs font-semibold text-copper">{x.tasks} {T(d.isAr, x.tasks === 1 ? 'task' : 'tasks', 'مهام')}</div>
+        <div className="text-[13px] text-charcoal/65 leading-4 line-clamp-2" style={{ minHeight: 32 }}><Zap size={11} className="inline me-1" />{x.trigger}</div>
+        <div className="text-[13px] font-semibold text-copper">{x.tasks} {T(d.isAr, x.tasks === 1 ? 'task' : 'tasks', 'مهام')}</div>
         {x.lines.map((l, i) => <div key={i} className="spc-line text-charcoal/80">{l}</div>)}
       </div>
       <Handle type="source" position={output} id={OUT_HANDLE} isConnectable={false} />
       <Handle type="source" position={Position.Bottom} id="bottom-out" isConnectable={false} style={{ left: '35%' }} />
+      <Handle type="target" position={Position.Top} id="top-in" isConnectable={false} style={{ left: '35%' }} />
       <Handle type="target" position={Position.Bottom} id="bottom-in" isConnectable={false} style={{ left: '65%' }} />
-      <Handle type="source" position={Position.Top} id="top-out" isConnectable={false} />
+      <Handle type="source" position={Position.Top} id="top-out" isConnectable={false} style={{ left: '65%' }} />
     </div>
   );
 });

@@ -45,8 +45,12 @@ export interface OutcomeRow {
   secondary: boolean;
   terminal: boolean;
   handleId: string;
-  /** "→ WhatsApp follow-up", "→ Lost", "waits for the appointment", "no next step". */
+  /** The next step in words: "→ WhatsApp Follow-up · +2 days at 10:00", "→ Lost",
+   *  "↻ again next shift · up to 2×, then → …" (a loop back into the same task),
+   *  "waits for the appointment", "no next step". */
   target: string;
+  /** The outcome creates the same task again: shown in the row, no line drawn. */
+  loop: boolean;
   /** "If Interested → WhatsApp follow-up in 2 days at 10:00, assigned to the owner." */
   summary: string;
   deadEnd: boolean;
@@ -78,6 +82,10 @@ export interface ProcessEdge {
   /** Words for hover/drawer. */
   sentence: string;
   ref: EdgeRef;
+  /** The pill is shown only on hover/selection (the outcome row already says it). */
+  quiet?: boolean;
+  /** Several outcomes of one task that lead to the same box share one line. */
+  refs?: EdgeRef[];
 }
 export interface ProcessGraph { process: ProcessKey | 'overview'; nodes: ProcessNode[]; edges: ProcessEdge[]; width: number; height: number }
 
@@ -99,16 +107,17 @@ export const MORE_HANDLE = 'more';
 export const IN_HANDLE = 'in';
 export const OUT_HANDLE = 'out';
 
-export const TASK_WIDTH = 312;
-export const SIDE_WIDTH = 248;
+export const TASK_WIDTH = 380;
+export const SIDE_WIDTH = 260;
 export const SERVICE_WIDTH = 272;
 export const COLUMN_GAP = 150;
 export const NODE_GAP = 34;
 export const TASK_HEADER = 66;
 export const ROW_HEIGHT = 30;
 export const LINE_HEIGHT = 18;
-export const PROCESS_WIDTH = 232;
-export const PROCESS_HEIGHT = 156;
+export const PROCESS_WIDTH = 270;
+export const PROCESS_HEIGHT = 176;
+export const SERVICE_BOX_WIDTH = 225;
 
 /** Box height of a task node: fixed row heights keep the layout exact. */
 export function taskHeight(rows: number, hasMore: boolean, lines = 0): number {
@@ -401,19 +410,33 @@ function taskNode(x: Ctx, t: FollowUpTypeConfig) {
   } satisfies TaskNodeData));
 }
 
+/** Whether an action creates the same task again (a retry or checkpoint loop). */
+const loopsBack = (a: NextActionPreview | null | undefined, type: string) =>
+  !!a && (a.kind === 'create_followup' || a.kind === 'schedule_recontact' || (!a.kind && !!a.create_followup_type)) && a.create_followup_type === type;
+
 function outcomeRow(x: Ctx, t: FollowUpTypeConfig, o: FollowUpOutcomeConfig, system: boolean): OutcomeRow {
   const label = outcomeLabel(o.value, x.lang);
   const na = o.next_action_preview;
   const status = o.client_update_preview?.status;
-  let target: string; let summary: string; let deadEnd = false;
+  let target: string; let summary: string; let deadEnd = false; let loop = false;
   const resolved = o.is_terminal ? null : resolveTargetLabel(x, na);
+  const exceptions = na?.variants?.length ? L(x.lang, ` · ${na.variants.length} exception${na.variants.length > 1 ? 's' : ''}`, ` · ${na.variants.length} استثناء`) : '';
   if (o.is_terminal) {
     const stage = o.client_update_preview?.stage;
     target = `→ ${stage ? stageLabelOf(x.c, x.lang, stage) : status ? statusLabel(status, x.lang) : L(x.lang, 'Closed', 'مغلق')}`;
     summary = L(x.lang, `If ${label} → the follow-up ends${stage ? ` (stage ${stageLabelOf(x.c, x.lang, stage)})` : ''}; every open task of the client closes.`,
       `إذا ${label} ← تنتهي المتابعة${stage ? ` (المرحلة ${stageLabelOf(x.c, x.lang, stage)})` : ''}؛ تُغلق كل مهام العميل المفتوحة.`);
+  } else if (resolved && loopsBack(na, t.type)) {
+    loop = true;
+    const om = o.on_max_attempts;
+    const atMax = o.max_attempts && om ? (om.next_action ? resolveTargetLabel(x, om.next_action) : om.status ? statusLabel(om.status, x.lang) : null) : null;
+    target = L(x.lang, '↻ again ', '↻ مجدداً ') + lineLabel(x, na!)
+      + (o.max_attempts ? L(x.lang, ` · up to ${o.max_attempts}×`, ` · حتى ${o.max_attempts} مرات`) : '')
+      + (atMax ? L(x.lang, `, then → ${atMax}`, `، ثم ← ${atMax}`) : '') + exceptions;
+    summary = L(x.lang, `If ${label} → the same task again: ${actionSentence(x, na!, resolved)}.`, `إذا ${label} ← المهمة نفسها مجدداً: ${actionSentence(x, na!, resolved)}.`);
   } else if (resolved) {
-    target = `→ ${resolved}`;
+    const timing = na!.kind === 'create_followup' || na!.kind === 'schedule_recontact' || !na!.kind ? lineLabel(x, na!) : '';
+    target = `→ ${resolved}${timing ? ` · ${timing}` : ''}${exceptions}`;
     summary = L(x.lang, `If ${label} → ${actionSentence(x, na!, resolved)}.`, `إذا ${label} ← ${actionSentence(x, na!, resolved)}.`);
   } else if (o.waiting) {
     target = reservationOutcome(o) ? L(x.lang, 'waits for the reservation request', 'ينتظر طلب الحجز') : WAIT_WORDS[o.waiting][x.lang === 'ar' ? 1 : 0];
@@ -426,8 +449,7 @@ function outcomeRow(x: Ctx, t: FollowUpTypeConfig, o: FollowUpOutcomeConfig, sys
   if (o.max_attempts) summary += L(x.lang, ` Up to ${o.max_attempts} times in a row.`, ` حتى ${o.max_attempts} مرات متتالية.`);
   if (na?.variants?.length) summary += L(x.lang, ` ${na.variants.length} exception(s).`, ` ${na.variants.length} استثناء.`);
   if (status && !o.is_terminal) summary += L(x.lang, ` Client status: ${statusLabel(status, x.lang)}.`, ` حالة العميل: ${status}.`);
-  void t;
-  return { value: o.value, label, system, secondary: !!o.secondary || system, terminal: !!o.is_terminal, handleId: outcomeHandle(o.value, system), target, summary, deadEnd };
+  return { value: o.value, label, system, secondary: !!o.secondary || system, terminal: !!o.is_terminal, handleId: outcomeHandle(o.value, system), target, loop, summary, deadEnd };
 }
 function resolveTargetLabel(x: Ctx, a: NextActionPreview | undefined): string | null {
   if (!a) return null;
@@ -455,14 +477,16 @@ function outcomeEdges(x: Ctx, t: FollowUpTypeConfig) {
     if (o.is_terminal) {
       const p = o.client_update_preview;
       const end = endNode(x, p?.stage ? endStageId(p.stage) : p?.status ? endStatusId(p.status) : 'end:closed');
-      edge(x, { id: id('primary'), source: src, sourceHandle: handle, target: end, style: 'solid', labelAt: 'source',
+      edge(x, { id: id('primary'), source: src, sourceHandle: handle, target: end, style: 'solid', labelAt: 'source', quiet: true,
         label: p?.status ? statusLabel(p.status, x.lang) : L(x.lang, 'closes', 'إغلاق'),
         sentence: L(x.lang, `If ${label} → the follow-up ends; every open task of the client closes.`, `إذا ${label} ← تنتهي المتابعة؛ تُغلق كل مهام العميل المفتوحة.`), ref: ref('primary') });
       continue;
     }
     const r = resolveAction(x, na);
-    if (r) {
-      edge(x, { id: id('primary'), source: src, sourceHandle: handle, target: r.node, style: 'solid', labelAt: 'source', label: lineLabel(x, na!), badge: cap,
+    if (r && r.node === src) {
+      // A retry or checkpoint loop: the row says "↻ again …"; no line back into the box.
+    } else if (r) {
+      edge(x, { id: id('primary'), source: src, sourceHandle: handle, target: r.node, style: 'solid', labelAt: 'source', label: lineLabel(x, na!), badge: cap, quiet: true,
         sentence: L(x.lang, `If ${label} → ${actionSentence(x, na!, r.label)}.`, `إذا ${label} ← ${actionSentence(x, na!, r.label)}.`), ref: ref('primary') });
     } else if (o.waiting) {
       const target = reservationOutcome(o) ? gotoNode(x, 'reservation', '@reservation', L(x.lang, 'The reservation request (draft)', 'طلب الحجز (مسودة)'))
@@ -470,14 +494,14 @@ function outcomeEdges(x: Ctx, t: FollowUpTypeConfig) {
           : x.def.key === 'incoming_message' && o.waiting === 'existing_work' ? endNode(x, endStatusId('__answered'))
             : x.def.key === 'missed_call' && o.waiting === 'existing_work' ? endNode(x, endStatusId('__reached'))
               : waitNode(x, o.waiting);
-      edge(x, { id: id('primary'), source: src, sourceHandle: handle, target, style: 'dashed', labelAt: 'source', badge: cap,
+      edge(x, { id: id('primary'), source: src, sourceHandle: handle, target, style: 'dashed', labelAt: 'source', badge: cap, quiet: true,
         label: reservationOutcome(o) ? L(x.lang, 'the reservation tool records it', 'تسجله أداة الحجز') : L(x.lang, 'waits', 'ينتظر'),
         sentence: L(x.lang, `If ${label} → no new task; ${WAIT_WORDS[o.waiting][0]}.`, `إذا ${label} ← لا مهمة جديدة؛ ${WAIT_WORDS[o.waiting][1]}.`), ref: ref('primary') });
     }
     (na?.variants ?? []).forEach((v, i) => {
       const eff = effectiveVariant(na!, v);
       const rv = resolveAction(x, eff);
-      if (!rv) return;
+      if (!rv || rv.node === src) return;
       const cond = describeCondition(v.when, x.c, x.lang, x.roles);
       edge(x, { id: id({ variant: i }), source: src, sourceHandle: handle, target: rv.node, style: 'dotted', label: `${cond} · ${shortAction(x, eff)}`,
         sentence: L(x.lang, `If ${label}, ${cond} → ${actionSentence(x, eff, rv.label)}.`, `إذا ${label}، ${cond} ← ${actionSentence(x, eff, rv.label)}.`), ref: ref({ variant: i }) });
@@ -487,13 +511,13 @@ function outcomeEdges(x: Ctx, t: FollowUpTypeConfig) {
       const after = L(x.lang, `after ${o.max_attempts}×`, `بعد ${o.max_attempts} مرات`);
       if (om.next_action) {
         const rm = resolveAction(x, om.next_action);
-        if (rm) edge(x, { id: id('max'), source: src, sourceHandle: handle, target: rm.node, style: 'dashed', label: `${after} · ${shortAction(x, om.next_action)}`,
+        if (rm && rm.node !== src) edge(x, { id: id('max'), source: src, sourceHandle: handle, target: rm.node, style: 'dashed', label: `${after} · ${shortAction(x, om.next_action)}`,
           sentence: L(x.lang, `After ${o.max_attempts} times ${label} in a row → ${actionSentence(x, om.next_action, rm.label)}${om.status ? ` (status ${statusLabel(om.status, 'en')})` : ''}.`,
             `بعد ${o.max_attempts} مرات ${label} متتالية ← ${actionSentence(x, om.next_action, rm.label)}${om.status ? ` (الحالة ${om.status})` : ''}.`), ref: ref('max') });
         (om.next_action.variants ?? []).forEach((v, i) => {
           const eff = effectiveVariant(om.next_action!, v);
           const rv = resolveAction(x, eff);
-          if (!rv) return;
+          if (!rv || rv.node === src) return;
           const cond = describeCondition(v.when, x.c, x.lang, x.roles);
           edge(x, { id: id({ maxVariant: i }), source: src, sourceHandle: handle, target: rv.node, style: 'dotted', label: `${after}, ${cond} · ${shortAction(x, eff)}`,
             sentence: L(x.lang, `After ${o.max_attempts} times, ${cond} → ${actionSentence(x, eff, rv.label)}.`, `بعد ${o.max_attempts} مرات، ${cond} ← ${actionSentence(x, eff, rv.label)}.`), ref: ref({ maxVariant: i }) });
@@ -750,6 +774,33 @@ function buildService(x: Ctx) {
   info(x, 'done', ack, done, L(x.lang, 'I have read this', 'اطلعت على هذا'));
 }
 
+// ---------------------------------------------------------------- bundling
+/** Outcomes of one task that lead to the same box with the same timing (or
+ *  to the same ending) share one line, labelled with all their names
+ *  ("Not interested · Wants rent"). The line starts at the first outcome's
+ *  handle; every row keeps its own handle for dragging. */
+export function bundleEdges(edges: ProcessEdge[], lang: Lang): ProcessEdge[] {
+  const out: ProcessEdge[] = [];
+  const groups = new Map<string, ProcessEdge>();
+  for (const e of edges) {
+    if (e.ref.kind !== 'outcome' || e.ref.part !== 'primary') { out.push(e); continue; }
+    const toEnd = e.target.startsWith('end:');
+    const key = `${e.source}→${e.target}|${e.style}|${toEnd ? '' : e.label}|${e.badge ?? ''}`;
+    const g = groups.get(key);
+    if (!g) { const first = { ...e, refs: [e.ref] }; groups.set(key, first); out.push(first); continue; }
+    g.refs!.push(e.ref);
+    if (toEnd) g.label = `${g.label} · ${e.label}`;
+    g.sentence = `${g.sentence} ${e.sentence}`;
+  }
+  for (const e of out) {
+    if (e.refs && e.refs.length > 1 && !e.target.startsWith('end:')) {
+      const names = e.refs.map((r) => (r.kind === 'outcome' ? outcomeLabel(r.value, lang) : '')).join(' · ');
+      e.label = `${names} · ${e.label}`;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- layout
 const KIND_RANK: Record<NodeKind, number> = { trigger: 0, event: 1, service: 2, task: 3, sequence: 4, wait: 5, goto: 6, end: 7, missing: 8, process: 9 };
 const TERMINAL_KINDS = new Set<NodeKind>(['goto', 'end', 'missing']);
@@ -826,9 +877,10 @@ export function processToGraph(key: ProcessKey, catalog: Catalog, settings: Serv
   const x = context(key, catalog, settings, taskTypes, roles, lang, opts);
   if (x.def.kind === 'journey') buildJourney(x); else buildService(x);
   const nodes = [...x.nodes.values()];
-  const { width, height } = layoutGraph(nodes, x.edges);
+  const edges = bundleEdges(x.edges, lang);
+  const { width, height } = layoutGraph(nodes, edges);
   if (lang === 'ar') mirror(nodes, width);
-  return { process: key, nodes, edges: x.edges, width, height };
+  return { process: key, nodes, edges, width, height };
 }
 
 /** Short lines for a process box on the overview map: its first timings. */
@@ -867,32 +919,47 @@ export function processSummary(key: ProcessKey, catalog: Catalog, settings: Serv
   return lines.slice(0, 3);
 }
 
-/** The map of the ten processes: the journey left to right with its exits, the service processes below. */
+/** The map of the ten processes, compact enough to read without zooming:
+ *  the journey as two rows of three (1 2 3 / 4 5 6), the service processes in
+ *  a row below. Each box lists its exits; the lines between boxes show their
+ *  words on hover. */
+export const OVERVIEW_GAP = 40;
+export const OVERVIEW_ROW_GAP = 30;
 export function overviewGraph(catalog: Catalog, settings: ServiceSettings, lang: Lang): ProcessGraph {
   const nodes: ProcessNode[] = [];
   const edges: ProcessEdge[] = [];
-  const gap = 84;
-  const rowGap = 150;
+  const W = PROCESS_WIDTH; const H = PROCESS_HEIGHT; const gap = OVERVIEW_GAP; const rowGap = OVERVIEW_ROW_GAP;
+  const sw = SERVICE_BOX_WIDTH;
+  const place = (p: ProcessDef) => {
+    if (p.kind === 'journey') { const i = p.order - 1; return { x: (i % 3) * (W + gap), y: Math.floor(i / 3) * (H + rowGap), w: W }; }
+    return { x: (p.order - 7) * (sw + gap), y: 2 * (H + rowGap), w: sw };
+  };
+  const pos = new Map(PROCESSES.map((p) => [p.key, place(p)]));
   for (const p of PROCESSES) {
-    const row = p.kind === 'journey' ? 0 : 1;
-    const i = p.kind === 'journey' ? p.order - 1 : p.order - 7;
+    const at = pos.get(p.key)!;
     const tasks = p.task_types.filter((t) => catalog.followup_types.some((y) => y.type === t)).length;
-    nodes.push({ id: processNodeId(p.key), kind: 'process', column: i, width: PROCESS_WIDTH, height: PROCESS_HEIGHT,
-      position: { x: i * (PROCESS_WIDTH + gap) + (row ? (PROCESS_WIDTH + gap) : 0), y: row * (PROCESS_HEIGHT + rowGap) },
+    const exits = p.exits.map((e) => `→ ${getProcess(e.to)!.order} ${L(lang, e.en, e.ar)}`);
+    nodes.push({ id: processNodeId(p.key), kind: 'process', column: 0, width: at.w, height: H, position: { x: at.x, y: at.y },
       data: { process: p.key, kind: p.kind, order: p.order, label: L(lang, p.name_en, p.name_ar), trigger: L(lang, p.trigger_en, p.trigger_ar), tasks,
-        lines: processSummary(p.key, catalog, settings, lang) } satisfies ProcessNodeData });
+        lines: [...processSummary(p.key, catalog, settings, lang).slice(0, Math.max(1, 3 - exits.length)), ...exits].slice(0, 4) } satisfies ProcessNodeData });
+  }
+  for (const p of PROCESSES) {
+    const from = pos.get(p.key)!;
     for (const e of p.exits) {
-      // Forward along the journey: side to side. Back (or from a service
-      // process): underneath, so the lines never lie on top of each other.
-      const back = p.kind === 'service' || getProcess(e.to)!.order < p.order;
-      edges.push({ id: `e:x:${p.key}:${e.to}`, source: processNodeId(p.key), sourceHandle: p.kind === 'service' ? 'top-out' : back ? 'bottom-out' : OUT_HANDLE,
-        targetHandle: back ? 'bottom-in' : undefined, target: processNodeId(e.to), style: p.kind === 'service' ? 'dotted' : e.via === 'event' ? 'dashed' : 'solid',
-        label: L(lang, e.en, e.ar), labelAt: 'middle', sentence: L(lang, `${p.name_en} → ${getProcess(e.to)!.name_en}: ${e.en}`, `${p.name_ar} ← ${getProcess(e.to)!.name_ar}: ${e.ar}`), ref: { kind: 'info' } });
+      const to = pos.get(e.to)!;
+      // Side to side along a row when the target is to the right; otherwise
+      // through the top and bottom of the boxes, so lines never share a path.
+      const sameRowForward = from.y === to.y && to.x > from.x && p.kind === 'journey';
+      const down = to.y > from.y;
+      edges.push({ id: `e:x:${p.key}:${e.to}`, source: processNodeId(p.key), target: processNodeId(e.to), quiet: true,
+        sourceHandle: sameRowForward ? OUT_HANDLE : down ? 'bottom-out' : 'top-out', targetHandle: sameRowForward ? undefined : down ? 'top-in' : 'bottom-in',
+        style: p.kind === 'service' ? 'dotted' : e.via === 'event' ? 'dashed' : 'solid', label: L(lang, e.en, e.ar), labelAt: 'middle',
+        sentence: L(lang, `${p.name_en} → ${getProcess(e.to)!.name_en}: ${e.en}`, `${p.name_ar} ← ${getProcess(e.to)!.name_ar}: ${e.ar}`), ref: { kind: 'info' } });
     }
   }
-  const width = 6 * PROCESS_WIDTH + 5 * gap;
+  const width = Math.max(3 * W + 2 * gap, 4 * sw + 3 * gap);
   if (lang === 'ar') mirror(nodes, width);
-  return { process: 'overview', nodes, edges, width, height: 2 * PROCESS_HEIGHT + rowGap };
+  return { process: 'overview', nodes, edges, width, height: 3 * H + 2 * rowGap };
 }
 
 /** The node a catalog problem belongs to (for red badges). */

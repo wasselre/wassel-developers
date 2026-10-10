@@ -70,16 +70,16 @@ describe('process canvases (graph derivation)', () => {
     }
   });
 
-  it('every outcome has exactly one primary line, or an explicit "no next step"', () => {
+  it('every outcome has exactly one primary line (possibly shared), a "↻ again" row, or an explicit "no next step"', () => {
     for (const p of PROCESSES) {
       const g = graph(p.key);
       for (const type of p.task_types) {
         const t = catalog.followup_types.find((x) => x.type === type)!;
         const node = g.nodes.find((n) => n.id === taskId(type))!.data as TaskNodeData;
         for (const o of [...t.allowed_outcomes.map((x) => [x, false] as const), ...(t.system_outcomes ?? []).map((x) => [x, true] as const)]) {
-          const primary = g.edges.filter((e) => e.ref.kind === 'outcome' && e.ref.type === type && e.ref.value === o[0].value && e.ref.system === o[1] && e.ref.part === 'primary');
+          const primary = g.edges.filter((e) => (e.refs ?? [e.ref]).some((r) => r.kind === 'outcome' && r.type === type && r.value === o[0].value && r.system === o[1] && r.part === 'primary'));
           const row = node.rows.find((r) => r.value === o[0].value && r.system === o[1])!;
-          expect(primary.length + (row.deadEnd ? 1 : 0), `${type}.${o[0].value}`).toBe(1);
+          expect(primary.length + (row.deadEnd ? 1 : 0) + (row.loop ? 1 : 0), `${type}.${o[0].value}`).toBe(1);
           expect(row.summary).toMatch(/^If /);
         }
       }
@@ -99,14 +99,12 @@ describe('process canvases (graph derivation)', () => {
   it('labels lines in plain words: timing, caps, variants, waiting and the appointment', () => {
     const g1 = graph('lead_to_appointment');
     const line = (type: string, value: string, part = 'primary') => g1.edges.find((e) => e.id === `e:${type}:o:${value}:${part}`)!;
-    expect(line('appointment_booking_call', 'interested').label).toBe('+2 days at 10:00');
+    expect(line('appointment_booking_call', 'interested')).toMatchObject({ label: '+2 days at 10:00', quiet: true });
     expect(line('appointment_booking_call', 'interested', 'v0')).toMatchObject({ style: 'dotted' });
     expect(line('appointment_booking_call', 'interested', 'v0').label).toMatch(/^if recorded by Customer service \(not the owner\) · Evening introduction call next opening \(sales hours\)/);
-    expect(line('appointment_booking_call', 'no_answer')).toMatchObject({ label: 'next shift → on shift', badge: 'up to 2×', target: taskId('appointment_booking_call') });
     expect(line('appointment_booking_call', 'no_answer', 'max')).toMatchObject({ style: 'dashed', target: 'seq:unknown_interest' });
     expect(line('appointment_booking_call', 'no_answer', 'max').label).toMatch(/^after 2× · /);
     expect(line('appointment_booking_call', 'appointment_booked').target).toBe('goto:appointment_visit:@appointment');
-    expect(line('appointment_booking_call', 'recontact_later').label).toMatch(/^on chosen date/);
     expect(line('appointment_booking_call', 'interested').sentence).toBe('If Interested → WhatsApp Follow-up +2 days at 10:00, assigned to the owner.');
     const g2 = graph('appointment_visit');
     expect(g2.edges.find((e) => e.id === 'e:appointment_confirmation_call:o:attendance_confirmed:primary')).toMatchObject({ style: 'dashed', target: 'wait:appointment' });
@@ -114,10 +112,43 @@ describe('process canvases (graph derivation)', () => {
     expect(g2.edges.find((e) => e.id === 'e:r:same_day_call')).toMatchObject({ faded: true });
     expect(g2.edges.find((e) => e.id === 'e:i:noshow')!.label).toBe('not visited 120 min after');
     const g3 = graph('after_visit');
-    expect(g3.edges.find((e) => e.id === 'e:follow_up_call_after_visit:o:interested:v1')!.label).toMatch(/^if reason = Family Discussion · After-Visit Follow-up \+3 days/);
     expect(g3.edges.find((e) => e.id === 'e:follow_up_call_after_visit:o:reservation_requested:primary')!.target).toBe('goto:reservation:@reservation');
     const ar = graph('lead_to_appointment', 'ar');
     expect(ar.edges.find((e) => e.id === 'e:appointment_booking_call:o:interested:primary')!.label).toBe('+2 يوم الساعة 10:00');
+  });
+
+  it('a retry or checkpoint loop is folded into its row: no line back into the same box', () => {
+    for (const p of PROCESSES) for (const e of graph(p.key).edges) expect(e.source === e.target, e.id).toBe(false);
+    const g = graph('lead_to_appointment');
+    const rows = (g.nodes.find((n) => n.id === taskId('appointment_booking_call'))!.data as TaskNodeData).rows;
+    expect(rows.find((r) => r.value === 'no_answer')).toMatchObject({ loop: true,
+      target: '↻ again next shift → on shift · up to 2×, then → Never reached: introduction, then weekly WhatsApp · 3 exceptions' });
+    expect(rows.find((r) => r.value === 'recontact_later')).toMatchObject({ loop: true, target: '↻ again on chosen date → on shift' });
+    expect(rows.find((r) => r.value === 'interested')).toMatchObject({ loop: false, target: '→ WhatsApp Follow-up · +2 days at 10:00 · 1 exception' });
+    expect(g.edges.some((e) => e.id === 'e:appointment_booking_call:o:no_answer:primary')).toBe(false);
+    // The "then" part of a capped loop still draws its one dashed line.
+    expect(g.edges.find((e) => e.id === 'e:appointment_booking_call:o:no_answer:max')).toMatchObject({ style: 'dashed', target: 'seq:unknown_interest' });
+    // Checkpoint loops: financing, transfer, reservation documents.
+    for (const [key, type] of [['financing', 'financing_follow_up'], ['ownership_transfer', 'ownership_transfer_follow_up'], ['reservation', 'reservation_document_follow_up']] as const) {
+      const r = (graph(key).nodes.find((n) => n.id === taskId(type))!.data as TaskNodeData).rows;
+      expect(r.find((x) => x.value === 'no_answer')!.loop, type).toBe(true);
+    }
+  });
+
+  it('outcomes of one task that lead to the same box share one line (bundled); every outcome keeps its row and handle', () => {
+    const g = graph('lead_to_appointment');
+    const toUnqualified = g.edges.filter((e) => e.source === taskId('appointment_booking_call') && e.target === 'end:stage:غير مؤهل');
+    expect(toUnqualified).toHaveLength(1);
+    expect(toUnqualified[0]!.refs!.map((r) => (r.kind === 'outcome' ? r.value : ''))).toEqual(['not_interested', 'invalid_number', 'duplicate']);
+    expect(toUnqualified[0]!.label).toBe('Not interested · Invalid number · Duplicate');
+    const node = g.nodes.find((n) => n.id === taskId('appointment_booking_call'))!.data as TaskNodeData;
+    expect(node.rows.map((r) => r.handleId)).toContain('o:duplicate');
+    // No two primary lines left with the same source, target and timing.
+    for (const p of PROCESSES) {
+      const keys = graph(p.key).edges.filter((e) => e.ref.kind === 'outcome' && e.ref.part === 'primary')
+        .map((e) => `${e.source}|${e.target}|${e.style}|${e.target.startsWith('end:') ? '' : e.label}|${e.badge ?? ''}`);
+      expect(new Set(keys).size, p.key).toBe(keys.length);
+    }
   });
 
   it('service processes show their settings on the boxes', () => {

@@ -1,11 +1,13 @@
 /**
- * A line of a process canvas with its plain-words pill ("+2 days at 10:00",
- * "if reason = Family discussion · …", "after 2× · …"). Solid = the next
- * step, dashed = after the cap / waiting / switched off, dotted = an
- * exception. A line back into the same task is drawn as a small loop.
+ * A line of a process canvas with its plain-words pill ("if reason = Family
+ * discussion · …", "after 2× · …"). Solid = the next step, dashed = after the
+ * cap / waiting / switched off, dotted = an exception. Lines of outcome rows
+ * are "quiet": the row already says where it leads, so their pill appears on
+ * hover or selection only. Other pills are always shown at zoom ≥ 0.6, moved
+ * up or down by the placement pass in Flow.tsx so they never overlap.
  */
 import { memo } from 'react';
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position, type EdgeProps } from '@xyflow/react';
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position, useStore, type EdgeProps } from '@xyflow/react';
 import type { ProcessEdge } from '@/lib/salesProcess/graph';
 
 export interface FlowEdgeData extends Record<string, unknown> {
@@ -13,43 +15,45 @@ export interface FlowEdgeData extends Record<string, unknown> {
   isAr: boolean;
   problem: boolean;
   selected: boolean;
+  /** Part of the hovered / selected box or row. */
+  lit: boolean;
   dimmed: boolean;
+  /** The pill is shown without hovering (placed without overlaps). */
+  permanent: boolean;
+  /** Vertical shift of the pill (flow units) from the placement pass. */
+  dy: number;
   onPick: (e: ProcessEdge) => void;
 }
 
 const DASH = { solid: undefined, dashed: '7 5', dotted: '2 5' } as const;
 const COLOR = { solid: '#B8734F', dashed: '#8A8F96', dotted: '#7C3AED' } as const;
+export const LABEL_MIN_ZOOM = 0.6;
 
-function LabelledEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, data }: EdgeProps & { data: FlowEdgeData }) {
+function LabelledEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, data }: EdgeProps & { data: FlowEdgeData }) {
   const e = data.edge;
+  const readable = useStore((s) => s.transform[2] >= LABEL_MIN_ZOOM);
   const dir = sourcePosition === Position.Left ? -1 : 1;
-  let path: string; let lx: number; let ly: number; let anchor: 'start' | 'center' = 'center';
-  if (source === target) {
-    // A loop next to the outcome row, back into the same task.
-    path = `M ${sourceX} ${sourceY} C ${sourceX + dir * 58} ${sourceY - 6}, ${sourceX + dir * 58} ${sourceY + 26}, ${sourceX + dir * 8} ${sourceY + 18}`;
-    lx = sourceX + dir * 62; ly = sourceY + 6; anchor = 'start';
-  } else {
-    [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, curvature: 0.3 });
-    if (e.labelAt === 'source') { lx = sourceX + dir * 14; ly = sourceY; anchor = 'start'; }
-  }
+  const [path, mx, my] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, curvature: 0.3 });
+  const anchor: 'start' | 'center' = e.labelAt === 'source' ? 'start' : 'center';
+  const lx = anchor === 'start' ? sourceX + dir * 14 : mx;
+  const ly = anchor === 'start' ? sourceY : my;
   const color = data.problem ? '#DC2626' : COLOR[e.style];
+  const show = data.lit || data.selected || (data.permanent && readable && !data.dimmed);
   const transform = anchor === 'start'
-    ? `translate(${dir === 1 ? '0' : '-100%'}, -50%) translate(${lx}px, ${ly}px)`
-    : `translate(-50%, -50%) translate(${lx}px, ${ly}px)`;
+    ? `translate(${dir === 1 ? '0' : '-100%'}, -50%) translate(${lx}px, ${ly + data.dy}px)`
+    : `translate(-50%, -50%) translate(${lx}px, ${ly + data.dy}px)`;
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={18}
-        style={{ stroke: color, strokeDasharray: DASH[e.style], opacity: data.dimmed ? 0.18 : e.faded ? 0.45 : 1, strokeWidth: data.selected ? 2.8 : 1.8 }} />
-      {/* Lines of collapsed outcomes share the "More outcomes" handle: their
-          pills would sit on top of each other, so only hovering tells them. */}
-      {e.sourceHandle !== 'more' && <EdgeLabelRenderer>
-        <div className={`spc-edge-label nodrag nopan is-${e.style} ${e.faded ? 'is-faded' : ''} ${data.problem ? 'is-problem' : ''} ${data.selected ? 'is-selected' : ''}`}
-          style={{ transform, opacity: data.dimmed ? 0.25 : undefined, zIndex: data.selected ? 10 : 1 }}
-          title={e.sentence} role="button" tabIndex={0} data-edge={e.id}
+        style={{ stroke: color, strokeDasharray: DASH[e.style], opacity: data.dimmed ? 0.12 : e.faded ? 0.45 : 1, strokeWidth: data.lit || data.selected ? 2.8 : 1.8 }} />
+      <EdgeLabelRenderer>
+        <div className={`spc-edge-label nodrag nopan is-${e.style} ${e.faded ? 'is-faded' : ''} ${data.problem ? 'is-problem' : ''} ${data.selected || data.lit ? 'is-selected' : ''}`}
+          style={{ transform, visibility: show ? 'visible' : 'hidden', pointerEvents: show ? 'all' : 'none', zIndex: data.lit || data.selected ? 10 : 1 }}
+          title={e.sentence} role="button" tabIndex={show ? 0 : -1} data-edge={e.id} data-permanent={!e.quiet} data-dy={data.dy}
           onClick={(ev) => { ev.stopPropagation(); data.onPick(e); }} onKeyDown={(ev) => { if (ev.key === 'Enter') data.onPick(e); }}>
           {e.label}{e.badge && <span className="spc-edge-badge">{e.badge}</span>}
         </div>
-      </EdgeLabelRenderer>}
+      </EdgeLabelRenderer>
     </>
   );
 }

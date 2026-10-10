@@ -9,7 +9,7 @@
  * stores that own them. The table editors stay available as "List view".
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { History, Info, LayoutGrid, Lock, RotateCcw, Save, Search, TriangleAlert, Undo2, Workflow } from 'lucide-react';
+import { History, Info, LayoutGrid, Lock, Maximize, RotateCcw, Save, Search, TriangleAlert, Undo2, Workflow } from 'lucide-react';
 import type { SalesProcessConfig } from '@/lib/salesProcess/types';
 import type { CoverageConfig, WorkspaceConfig } from '@/lib/access/types';
 import { loadCoverage, saveCoverage } from '@/lib/access/client';
@@ -48,6 +48,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
   const [search, setSearch] = useState('');
   const [focusToken, setFocusToken] = useState(0);
   const [arrangeToken, setArrangeToken] = useState(0);
+  const [fitToken, setFitToken] = useState(0);
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   const [saving, setSaving] = useState<null | 'ask' | 'busy'>(null);
   const [note, setNote] = useState('');
@@ -252,6 +253,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
         </button>
         <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'legend' ? null : 'legend')}><Info size={14} />{T(isAr, 'Legend', 'دليل الرموز')}</button>
         {canManage && <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setPanel(panel === 'versions' ? null : 'versions')}><History size={14} />{T(isAr, 'Versions', 'الإصدارات')}</button>}
+        <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => setFitToken((n) => n + 1)}><Maximize size={14} />{T(isAr, 'Fit all', 'إظهار الكل')}</button>
         {view !== 'overview' && <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70 hover:text-chocolate" onClick={() => { clearPositions(`${STORAGE}.${view}.${lang}`); setArrangeToken((n) => n + 1); }}><LayoutGrid size={14} />{T(isAr, 'Re-arrange', 'إعادة الترتيب')}</button>}
       </div>
 
@@ -292,7 +294,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
       <div className="spc-wrap" dir="ltr">
         <Flow key={`${view}:${lang}`} graph={graph} storageKey={`${STORAGE}.${view}.${lang}`} isAr={isAr} readOnly={!canManage || view === 'overview'}
           problems={nodeProblems} problemRows={rowProblems} problemEdges={edgeProblems} selectedNode={selNode} selectedEdge={selEdge} search={search}
-          arrangeToken={arrangeToken} focusToken={focusToken}
+          arrangeToken={arrangeToken} fitToken={fitToken} focusToken={focusToken}
           onNode={pickNode} onEdge={pickEdge} onRow={pickRow} onMore={toggleMore} onDrop={drop} />
         {sel && view !== 'overview' && (
           <Drawer sel={sel} process={view} catalog={draft} settings={settings} roles={roles} activeTypes={activeTypes} isAr={isAr} canManage={canManage}

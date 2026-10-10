@@ -37,6 +37,25 @@ Provider status is account state, not proof this particular iframe has audio.
 Network/status errors keep the phone mounted so a recovery does not sever a call.
 The ordinary Maqsam link remains a fallback if mobile cookies/audio block embedding.
 
+The owner's physical iPhone PWA test on 2026-10-10 failed embedded login with
+Maqsam's explicit cookie-blocked message. Browser framing support alone did not
+prove an iPhone Home Screen session. iPhone/iPad therefore prepare a fresh
+authenticated login, then show an explicit second-tap link opening the phone in a
+separate browser window. This is a browser fallback, not in-app iPhone audio or
+native/background answering. Existing embedded sessions are never replaced by
+this device detection. Desktop/Android retain the embedded flow.
+
+The fallback reuses the authenticated voice-session endpoint and owner mapping;
+it never reuses the earlier iframe token. The short-lived URL stays in memory,
+is erased after opening/cancellation/account changes, and expires conservatively
+before the provider's one-minute deadline. Expiry is checked again on tap because
+backgrounded web apps can suspend timers. A delayed response after logout or
+cancel cannot open another account's phone. No browser privacy setting changes,
+cookie proxies, passwords, automatic retries, provider routing changes, or new
+server credentials are involved. Maqsam would need to support an appropriate
+embedded-authentication mechanism to restore in-app iPhone use; see WebKit's
+https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/.
+
 The additive migration `20261010175946_alkhoyool_maqsam_voice_receiving.sql` seeds
 only the requested owner's mapping (app `r.abanumay@wassel.re`, provider
 `r.abanumay@alkhoyool.com`) **disabled**. Browsers cannot change mappings or mint

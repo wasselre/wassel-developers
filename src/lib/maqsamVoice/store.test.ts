@@ -1,12 +1,15 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 vi.mock('./client',()=>({voiceEnabled:()=>true,voiceRequest:vi.fn(),validVoiceUrl:vi.fn(()=>true)}));
 vi.mock('@/stores/appStore',()=>({useAppStore:{getState:vi.fn(()=>({currentUserId:'owner'}))}}));
+vi.mock('./external',()=>({prefersExternalPhone:vi.fn(()=>false),prepareExternalPhone:vi.fn()}));
 import {voiceRequest,validVoiceUrl} from './client';
 import {useAppStore} from '@/stores/appStore';
 import {openVoicePhone,refreshVoiceStatus,useVoicePhone} from './store';
+import {prefersExternalPhone,prepareExternalPhone} from './external';
 const status={email:'agent@example.test',active:true,incomingEnabled:true,state:'Available'};
-beforeEach(()=>{vi.clearAllMocks();useVoicePhone.getState().reset();vi.mocked(useAppStore.getState).mockReturnValue({currentUserId:'owner'} as never);vi.mocked(validVoiceUrl).mockReturnValue(true);vi.mocked(voiceRequest).mockResolvedValue({url:'receiving-url',status,expiresIn:60});});
+beforeEach(()=>{vi.clearAllMocks();vi.mocked(prefersExternalPhone).mockReturnValue(false);useVoicePhone.getState().reset();vi.mocked(useAppStore.getState).mockReturnValue({currentUserId:'owner'} as never);vi.mocked(validVoiceUrl).mockReturnValue(true);vi.mocked(voiceRequest).mockResolvedValue({url:'receiving-url',status,expiresIn:60});});
 describe('persistent receiving phone',()=>{
+ it('uses a separate authenticated login on iOS, but never replaces an existing iframe',async()=>{vi.mocked(prefersExternalPhone).mockReturnValue(true);await openVoicePhone();expect(prepareExternalPhone).toHaveBeenCalledTimes(1);expect(voiceRequest).not.toHaveBeenCalled();expect(useVoicePhone.getState().url).toBeNull();useVoicePhone.getState().set({owner:'owner',url:'existing-phone',minimized:true});await openVoicePhone();expect(prepareExternalPhone).toHaveBeenCalledTimes(1);expect(useVoicePhone.getState()).toMatchObject({url:'existing-phone',minimized:false});});
  it('coalesces rapid opening requests and keeps the existing phone on expansion',async()=>{let resolve!:(v:unknown)=>void;vi.mocked(voiceRequest).mockImplementation(()=>new Promise(r=>{resolve=r;}));const first=openVoicePhone();await openVoicePhone();expect(voiceRequest).toHaveBeenCalledTimes(1);resolve({url:'receiving-url',status});await first;useVoicePhone.getState().set({minimized:true});await openVoicePhone();expect(voiceRequest).toHaveBeenCalledTimes(1);expect(useVoicePhone.getState()).toMatchObject({url:'receiving-url',minimized:false});});
  it('discards a delayed login when disconnected or switched to another user',async()=>{let resolve!:(v:unknown)=>void;vi.mocked(voiceRequest).mockImplementation(()=>new Promise(r=>{resolve=r;}));let pending=openVoicePhone();useVoicePhone.getState().reset();resolve({url:'stale-url',status});await pending;expect(useVoicePhone.getState().url).toBeNull();pending=openVoicePhone();vi.mocked(useAppStore.getState).mockReturnValue({currentUserId:'another'} as never);resolve({url:'stale-url',status});await pending;expect(useVoicePhone.getState().url).toBeNull();});
  it('rejects a redirected or auto-dial session address',async()=>{vi.mocked(validVoiceUrl).mockReturnValue(false);await openVoicePhone();expect(useVoicePhone.getState()).toMatchObject({url:null,loading:false,error:'Invalid receiving phone address'});});

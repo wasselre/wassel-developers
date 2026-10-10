@@ -4,6 +4,7 @@ import {PhoneIncoming,Minus,Maximize2,X,RefreshCw,ExternalLink} from 'lucide-rea
 import {useAppStore} from '@/stores/appStore';
 import {voiceEnabled} from '@/lib/maqsamVoice/client';
 import {openVoicePhone,refreshVoiceStatus,useVoicePhone} from '@/lib/maqsamVoice/store';
+import {externalPhoneIsCurrent,prefersExternalPhone,prepareExternalPhone,useExternalPhone} from '@/lib/maqsamVoice/external';
 import binding from '../../config/maqsam-voice.json';
 const messages:Record<string,string>={
  'Voice receiving is not activated':'استقبال المكالمات داخل التطبيق غير مفعّل بعد',
@@ -11,19 +12,34 @@ const messages:Record<string,string>={
  'Your Maqsam agent is inactive':'حسابك في مقسم غير نشط',
  'Incoming calls are disabled for your Maqsam agent':'استقبال المكالمات غير مفعّل لحسابك في مقسم',
  'Wait 20 seconds before reconnecting the phone':'انتظر ٢٠ ثانية قبل إعادة فتح الهاتف',
+ 'Receiving phone login expired':'انتهت صلاحية رابط الدخول؛ جهّز رابطاً جديداً',
 };
+function ExternalPhoneDialog(){
+ const user=useAppStore(s=>s.currentUserId),isAr=useAppStore(s=>s.language==='ar'),state=useExternalPhone();
+ useEffect(()=>{if(!state.url)return;const expire=()=>{if(!externalPhoneIsCurrent())state.set({url:null,expiresAt:0,error:'Receiving phone login expired'});};const timer=setTimeout(expire,Math.max(0,state.expiresAt-Date.now()));document.addEventListener('visibilitychange',expire);return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire);};},[state.url,state.expiresAt]);
+ if(!user||state.owner!==user)return null;
+ return createPortal(<aside aria-label={isAr?'فتح هاتف الاستقبال في المتصفح':'Open receiving phone in browser'} dir={isAr?'rtl':'ltr'} className="fixed bottom-3 inset-x-3 sm:inset-x-auto sm:left-5 sm:w-[390px] z-[110] rounded-2xl border border-copper/25 bg-white shadow-2xl p-4" style={{bottom:'max(12px, env(safe-area-inset-bottom, 0px))'}}>
+  <div className="flex justify-between items-center gap-3"><h3 className="font-semibold text-copper">{isAr?'هاتف الاستقبال في المتصفح':'Receiving phone in browser'}</h3><button type="button" aria-label={isAr?'إغلاق رابط الهاتف':'Close phone login'} onClick={()=>state.reset()}><X size={18}/></button></div>
+  <p className="mt-3 text-sm">{isAr?'سيفتح هاتف مقسم في نافذة منفصلة. اسمح بالميكروفون واختر «متاح» هناك.':'Maqsam opens in a separate window. Allow the microphone and select Available there.'}</p>
+  {state.loading&&<p role="status" className="mt-3">{isAr?'جارٍ تجهيز الدخول الآمن…':'Preparing secure login…'}</p>}
+  {state.error&&<><p role="status" className="mt-3">{isAr?(messages[state.error]??'تعذر تجهيز الدخول؛ أعد المحاولة'):state.error}</p><button type="button" className="border rounded-lg px-3 py-2 mt-3" onClick={()=>void prepareExternalPhone()}>{isAr?'تجهيز رابط جديد':'Prepare a new login'}</button></>}
+  {state.url&&<a href={state.url} target="_blank" rel="noopener noreferrer" className="mt-3 rounded-xl bg-copper text-white px-4 py-2 inline-flex gap-2 items-center" onClick={e=>{if(!externalPhoneIsCurrent()){e.preventDefault();state.set({url:null,expiresAt:0,error:'Receiving phone login expired'});return;}const generation=state.generation;setTimeout(()=>{if(useExternalPhone.getState().generation===generation)state.reset();},0);}}><ExternalLink size={17}/>{isAr?'فتح هاتف الاستقبال الآن':'Open receiving phone now'}</a>}
+ </aside>,document.body);
+}
 export function MaqsamVoiceControl(){
- const user=useAppStore(s=>s.currentUserId),isAr=useAppStore(s=>s.language==='ar'),state=useVoicePhone();
+ const user=useAppStore(s=>s.currentUserId),isAr=useAppStore(s=>s.language==='ar'),state=useVoicePhone(),external=useExternalPhone(),browser=prefersExternalPhone();
  if(!user||!voiceEnabled())return null;
  return <section className="mt-6 rounded-2xl border border-copper/20 bg-white p-5" dir={isAr?'rtl':'ltr'}><h3 className="font-semibold text-copper">{isAr?'هاتف استقبال المكالمات':'Incoming call phone'}</h3>
-  <button type="button" onClick={()=>void openVoicePhone()} disabled={state.loading} className="mt-3 rounded-xl bg-copper text-white px-4 py-2 inline-flex gap-2 items-center"><PhoneIncoming size={17}/>{state.loading?(isAr?'جارٍ فتح الهاتف…':'Opening phone…'):(isAr?'فتح هاتف الاستقبال':'Open receiving phone')}</button>
+  {browser&&<p className="mt-2 text-sm text-charcoal/70">{isAr?'على iPhone وiPad يفتح هاتف مقسم في المتصفح لتجنب مشكلة تسجيل الدخول داخل التطبيق.':'On iPhone and iPad, Maqsam opens in the browser to avoid the embedded login problem.'}</p>}
+  <button type="button" onClick={()=>void openVoicePhone()} disabled={state.loading||external.loading} className="mt-3 rounded-xl bg-copper text-white px-4 py-2 inline-flex gap-2 items-center"><PhoneIncoming size={17}/>{state.loading||external.loading?(isAr?'جارٍ فتح الهاتف…':'Opening phone…'):browser?(isAr?'فتح هاتف الاستقبال في المتصفح':'Open receiving phone in browser'):(isAr?'فتح هاتف الاستقبال':'Open receiving phone')}</button>
   {state.owner===user&&state.error&&<p role="status" className="mt-3 text-sm">{isAr?(messages[state.error]??'تعذر فتح هاتف الاستقبال؛ أعد المحاولة'):state.error}</p>}
  </section>;
 }
-export default function MaqsamVoicePhone(){
+export default function MaqsamVoicePhone(){return <><ExternalPhoneDialog/><ReceivingPhonePanel/></>;}
+function ReceivingPhonePanel(){
  const user=useAppStore(s=>s.currentUserId),isAr=useAppStore(s=>s.language==='ar'),state=useVoicePhone();
  const [confirm,setConfirm]=useState(false),[online,setOnline]=useState(navigator.onLine);
- useEffect(()=>{useVoicePhone.getState().reset();setConfirm(false);if(user&&voiceEnabled())void refreshVoiceStatus();return()=>useVoicePhone.getState().reset();},[user]);
+ useEffect(()=>{useVoicePhone.getState().reset();useExternalPhone.getState().reset();setConfirm(false);if(user&&voiceEnabled())void refreshVoiceStatus();return()=>{useVoicePhone.getState().reset();useExternalPhone.getState().reset();};},[user]);
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
  useEffect(()=>{if(!state.url)return;const refresh=()=>{if(navigator.onLine&&document.visibilityState==='visible')void refreshVoiceStatus();};const timer=setInterval(refresh,20000);document.addEventListener('visibilitychange',refresh);const unload=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',unload);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('beforeunload',unload);};},[state.url]);
  if(!voiceEnabled()||!user||state.owner!==user)return null;

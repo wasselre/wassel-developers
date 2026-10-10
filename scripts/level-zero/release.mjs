@@ -1,0 +1,138 @@
+// Level Zero migration release: rehearse all five migrations in one rolled-back
+// transaction, then apply one version per transaction (with its
+// schema_migrations row), then verify. Requires the release lock owned by this
+// worktree. Never `supabase db push`: live history deliberately differs.
+// Usage: node scripts/level-zero/release.mjs --dry-run | --apply | --verify
+// Env: ALKHOYOOL_DB_PASSWORD (read from the foundation env file, never printed),
+//      ALKHOYOOL_PG_MODULE (absolute path to a pg package), ALKHOYOOL_PG_CA (CA bundle).
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const mode = process.argv[2];
+assert.ok(['--dry-run', '--apply', '--verify'].includes(mode), 'Use --dry-run, --apply or --verify');
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const root = realpathSync(git('rev-parse', '--show-toplevel'));
+const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
+assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
+assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.externalActionsEnabled, false); assert.equal(binding.workersEnabled, false);
+const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
+assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
+
+const FILES = [
+  '20261010005256_alkhoyool_level_zero_coverage.sql',
+  '20261010011140_alkhoyool_level_zero_response.sql',
+  '20261010014300_alkhoyool_level_zero_next_action.sql',
+  '20261010023419_alkhoyool_level_zero_journey.sql',
+  '20261010033907_alkhoyool_level_zero_monitoring.sql',
+];
+// Live history reviewed before: applied without a file on main / deliberately unapplied.
+const LIVE_ONLY = new Set(['20261006095900']);
+const DEFERRED = new Set(['20261006060144']);
+
+const migrations = FILES.map((file) => {
+  const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
+  // Each file is wrapped in one top-level BEGIN; … COMMIT; — the release controls the transaction.
+  const lines = sql.split(/\r?\n/);
+  const begin = lines.findIndex((l) => /^BEGIN;\s*$/.test(l));
+  const commit = lines.findLastIndex((l) => /^COMMIT;\s*$/.test(l));
+  assert.ok(begin >= 0 && commit > begin, `${file}: expected one top-level BEGIN/COMMIT`);
+  assert.equal(lines.filter((l) => /^(BEGIN|COMMIT);\s*$/.test(l)).length, 2, `${file}: nested top-level transaction control`);
+  const body = lines.filter((_, i) => i !== begin && i !== commit).join('\n');
+  return { file, version: file.slice(0, 14), name: file.slice(15, -4), sql, body };
+});
+
+const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
+const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+assert.ok(password, 'Database password missing');
+const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
+const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pg = createRequire(import.meta.url)(pgDir);
+const client = new pg.Client({
+  host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
+  user: `postgres.${binding.supabaseProjectRef}`, password,
+  ssl: { ca: readFileSync(caPath, 'utf8'), rejectUnauthorized: true },
+  keepAlive: true, keepAliveInitialDelayMillis: 10000,
+});
+await client.connect();
+const q = async (text, values) => (await client.query(text, values)).rows;
+const guard = `SET LOCAL statement_timeout='120s'; SET LOCAL lock_timeout='15s'; SET LOCAL idle_in_transaction_session_timeout='180s';`;
+
+try {
+  const history = await q(`SELECT version, name, md5(array_to_string(statements,'')) AS digest FROM supabase_migrations.schema_migrations ORDER BY version`);
+  const local = new Set(readdirSync(join(root, 'supabase/migrations')).filter((p) => p.endsWith('.sql')).map((p) => p.slice(0, 14)));
+  for (const row of history) assert.ok(local.has(row.version) || LIVE_ONLY.has(row.version), 'Live migration missing from source: ' + row.version);
+  for (const v of local) {
+    const applied = history.some((r) => r.version === v);
+    if (!applied) assert.ok(DEFERRED.has(v) || FILES.some((f) => f.startsWith(v)), 'Unexpected pending migration ' + v);
+  }
+  const appliedOf = (m) => history.find((r) => r.version === m.version);
+
+  if (mode === '--dry-run') {
+    for (const m of migrations) assert.equal(appliedOf(m), undefined, `${m.version} already applied; never replay it`);
+    const started = Date.now();
+    await client.query('BEGIN');
+    try {
+      await client.query(guard);
+      for (const m of migrations) {
+        const t = Date.now();
+        await client.query(m.body);
+        await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+        console.log(`dry-run ok ${m.version} ${m.name} (${Date.now() - t} ms)`);
+      }
+      const checks = await q(`SELECT
+        (SELECT count(*) FROM public.alk_shifts) AS shifts,
+        (SELECT settings->'capture'->>'enabled' FROM public.alk_workspaces WHERE kind='sales') AS capture_enabled,
+        (SELECT settings->'escalation'->>'mode' FROM public.alk_workspaces WHERE kind='sales') AS escalation_mode,
+        (SELECT count(*) FROM public.alk_customer_outbox) AS outbox,
+        (SELECT count(*) FROM pg_proc WHERE proname='alk_ops_tick') AS tick_fn`);
+      console.log('dry-run state', JSON.stringify(checks[0]));
+    } finally {
+      await client.query('ROLLBACK');
+    }
+    console.log(`rolled back after ${Date.now() - started} ms`);
+  } else if (mode === '--apply') {
+    for (const m of migrations) {
+      if (appliedOf(m)) { console.log(`skip ${m.version} (already applied)`); continue; }
+      const t = Date.now();
+      await client.query('BEGIN');
+      try {
+        await client.query(guard);
+        await client.query(m.body);
+        await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+        await client.query(`INSERT INTO supabase_migrations.schema_migrations(version, name, statements) VALUES ($1, $2, ARRAY[$3])`, [m.version, m.name, m.sql]);
+        await client.query('COMMIT');
+        console.log(`applied ${m.version} ${m.name} (${Date.now() - t} ms) md5 ${createHash('md5').update(m.sql).digest('hex')}`);
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw new Error(`${m.version} failed and was rolled back: ${e.message}`);
+      }
+    }
+    await client.query(`NOTIFY pgrst, 'reload schema'`);
+  } else {
+    for (const m of migrations) {
+      const row = appliedOf(m);
+      assert.ok(row, `${m.version} not applied`);
+      assert.equal(row.digest, createHash('md5').update(m.sql).digest('hex'), `${m.version} statement digest differs`);
+    }
+    const state = await q(`SELECT
+      (SELECT count(*) FROM public.alk_shifts) AS shifts,
+      (SELECT settings->'capture'->>'enabled' FROM public.alk_workspaces WHERE kind='sales') AS capture_enabled,
+      (SELECT settings->'escalation'->>'mode' FROM public.alk_workspaces WHERE kind='sales') AS escalation_mode,
+      (SELECT count(*) FROM public.alk_customer_outbox) AS outbox,
+      (SELECT has_function_privilege('anon','public.alk_coverage_save(uuid,text,jsonb)','EXECUTE')) AS anon_can_save,
+      (SELECT has_function_privilege('authenticated','public.alk_ops_tick(timestamptz)','EXECUTE')) AS authenticated_can_tick,
+      (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'alk\\_%' AND NOT c.relrowsecurity) AS alk_tables_without_rls`);
+    console.log('verified', JSON.stringify(state[0]));
+    const s = state[0];
+    assert.equal(s.capture_enabled, 'false'); assert.equal(s.anon_can_save, false); assert.equal(s.authenticated_can_tick, false);
+    assert.equal(Number(s.alk_tables_without_rls), 0);
+  }
+} finally {
+  await client.end();
+}

@@ -66,7 +66,7 @@ try{
    writeFileSync(secretFile,`MAQSAM_INCOMING_ENABLED=true\nMAQSAM_INCOMING_WEBHOOK_SECRET=${webhook}\nMAQSAM_INCOMING_SCHEDULER_SECRET=${scheduler}\nVAPID_PUBLIC_KEY=${publicKey}\nVAPID_PRIVATE_KEY=${privateKey}\nVAPID_SUBJECT=mailto:r.abanumay@wassel.re\n`,{mode:0o600});
    try{
     // No secret is passed as a command argument or printed to logs.
-    const result=execFileSync('npx.cmd',['supabase','secrets','set','--project-ref',binding.supabaseProjectRef,'--env-file',secretFile],{encoding:'utf8'});assert.match(result,/Finished supabase secrets set|Secrets updated|updated successfully/i);
+    const result=execFileSync('cmd.exe',['/d','/s','/c',`npx supabase secrets set --project-ref ${binding.supabaseProjectRef} --env-file "${secretFile}"`],{encoding:'utf8',windowsHide:true});assert.match(result,/Finished supabase secrets set|Secrets updated|updated successfully/i);
     await db.query('begin');try{
      await db.query('select vault.create_secret($1,$2,$3)',[webhook,'maqsam_incoming_webhook_secret','Independent incoming-call webhook authentication']);
      await db.query('select vault.create_secret($1,$2,$3)',[scheduler,'maqsam_incoming_scheduler_secret','Independent incoming-call scheduler authentication']);await db.query('commit');

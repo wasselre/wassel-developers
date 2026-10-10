@@ -3,7 +3,7 @@ import { isolation, whatsapp } from '../../../config/runtimeBindings.js';
 type PairingBinding = {
   application: string; supabaseProjectRef: string; proxyOrigin: string | null;
   salesSession: string; pairingEnabled: boolean;
-  inboundEnabled?: boolean; sendingEnabled?: boolean;
+  inboundEnabled?: boolean; sendingEnabled?: boolean; mediaSendingEnabled?: boolean;
 };
 
 function approved(binding: PairingBinding): boolean {
@@ -19,7 +19,8 @@ const SEGMENT = '[^/?#]+';
  * Pairing, plus the messaging routes once activated. Every handler still checks
  * the caller, the registry and the matching paired phone on its own.
  *   inbound: the signed WAHA webhook, chat status (CRM-owned) and media download
- *   sending: the text send route (scheduled sends stay off)
+ *   sending: the send route (scheduled sends stay off)
+ *   media:   the signed upload for composer attachments and template uploads
  */
 export function whatsappPathEnabled(path: string, binding: PairingBinding = whatsapp): boolean {
   if (!approved(binding)) return false;
@@ -29,7 +30,9 @@ export function whatsappPathEnabled(path: string, binding: PairingBinding = what
     || new RegExp(`^/api/haberchat/chats/${SEGMENT}$`).test(path)
     || new RegExp(`^/api/haberchat/files/${SEGMENT}$`).test(path)
   )) return true;
-  return binding.sendingEnabled === true && path === '/api/haberchat/messages';
+  if (binding.sendingEnabled !== true) return false;
+  if (path === '/api/haberchat/messages') return true;
+  return binding.mediaSendingEnabled === true && (path === '/api/whatsapp/upload-url' || path === '/api/haberchat/files');
 }
 
 /**
@@ -51,6 +54,8 @@ export function permitsWhatsAppPairing(url: URL, method: string, binding: Pairin
   if (method === 'POST' && ['start', 'restart', 'stop'].some(action => url.pathname === `${own}/${action}`)) return true;
   if (method === 'POST' && url.pathname === `/waha/api/${binding.salesSession}/auth/request-code`) return true;
   if (binding.sendingEnabled === true && method === 'POST' && url.pathname === '/waha/api/sendText') return true;
+  if (binding.sendingEnabled === true && binding.mediaSendingEnabled === true && method === 'POST'
+      && /^\/waha\/api\/send(?:Image|File|Video|Voice)$/.test(url.pathname)) return true;
   // LID → phone, group names and transient media for inbound messages.
   return binding.inboundEnabled === true && method === 'GET' && (
     new RegExp(`^/waha/api/${binding.salesSession}/(?:lids|groups)/${SEGMENT}$`).test(url.pathname)

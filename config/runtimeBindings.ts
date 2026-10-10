@@ -37,6 +37,7 @@ export const whatsapp = {
   "pairingEnabled": true,
   "inboundEnabled": true,
   "sendingEnabled": true,
+  "mediaSendingEnabled": true,
   "scheduledSendingEnabled": false,
   "aiRepliesEnabled": false,
   "portalRelayEnabled": false,

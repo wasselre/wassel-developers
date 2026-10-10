@@ -4,18 +4,24 @@ import { permitsWhatsAppPairing, whatsappPathEnabled } from './whatsapp';
 import { guardedFetch } from './network';
 
 const origin = 'https://alkhoyool-34-18-30-200.sslip.io';
-const paused = { ...whatsapp, inboundEnabled: false, sendingEnabled: false };
+const paused = { ...whatsapp, inboundEnabled: false, sendingEnabled: false, mediaSendingEnabled: false };
+const textOnly = { ...whatsapp, mediaSendingEnabled: false };
 describe('reviewed Alkhoyool pairing and messaging capability', () => {
   it('opens the session handler, and messaging routes only once activated', () => {
     expect(whatsappPathEnabled('/api/whatsapp/session')).toBe(true);
-    for (const path of ['/api/webhook/waha', '/api/haberchat/messages', '/api/haberchat/chats/966500000001%40c.us', '/api/haberchat/files/wf_alkhoyool_sales%2Fa.jpg']) {
+    for (const path of ['/api/webhook/waha', '/api/haberchat/messages', '/api/haberchat/chats/966500000001%40c.us', '/api/haberchat/files/wf_alkhoyool_sales%2Fa.jpg',
+      '/api/whatsapp/upload-url', '/api/haberchat/files']) {
       expect(whatsappPathEnabled(path)).toBe(true);
       expect(whatsappPathEnabled(path, paused)).toBe(false);
     }
     expect(whatsappPathEnabled('/api/haberchat/messages', { ...whatsapp, sendingEnabled: false })).toBe(false);
     expect(whatsappPathEnabled('/api/webhook/waha', { ...whatsapp, inboundEnabled: false })).toBe(false);
-    for (const path of ['/api/whatsapp/ai-send', '/api/haberchat/send-message', '/api/haberchat/scheduled', '/api/haberchat/files',
-      '/api/haberchat/chats', '/api/haberchat/chats/a/b', '/api/whatsapp/upload-url', '/api/cron/whatsapp']) {
+    for (const path of ['/api/whatsapp/upload-url', '/api/haberchat/files']) {
+      expect(whatsappPathEnabled(path, textOnly)).toBe(false);
+      expect(whatsappPathEnabled(path, { ...whatsapp, sendingEnabled: false })).toBe(false);
+    }
+    for (const path of ['/api/whatsapp/ai-send', '/api/haberchat/send-message', '/api/haberchat/scheduled', '/api/whatsapp/send-media-batch',
+      '/api/haberchat/chats', '/api/haberchat/chats/a/b', '/api/cron/whatsapp']) {
       expect(whatsappPathEnabled(path)).toBe(false);
     }
     expect(whatsappPathEnabled('/api/webhook/waha', { ...whatsapp, pairingEnabled: false })).toBe(false);
@@ -32,9 +38,9 @@ describe('reviewed Alkhoyool pairing and messaging capability', () => {
       ['GET', '/sessions?all=true'],
     ]) expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method)).toBe(true);
   });
-  it('allows text sends and inbound lookups for the own session once activated', () => {
+  it('allows text and media sends and inbound lookups for the own session once activated', () => {
     for (const [method, path] of [
-      ['POST', '/sendText'], ['GET', '/alkhoyool_sales/lids/123%40lid'], ['GET', '/alkhoyool_sales/groups/120363%40g.us'],
+      ['POST', '/sendText'], ['POST', '/sendImage'], ['POST', '/sendFile'], ['POST', '/sendVideo'], ['POST', '/sendVoice'], ['GET', '/alkhoyool_sales/lids/123%40lid'], ['GET', '/alkhoyool_sales/groups/120363%40g.us'],
       ['GET', '/files/alkhoyool_sales/3EB0.jpeg'],
     ]) {
       const url = new URL(origin + '/waha/api' + path);
@@ -42,9 +48,13 @@ describe('reviewed Alkhoyool pairing and messaging capability', () => {
       expect(permitsWhatsAppPairing(url, method, paused)).toBe(false);
     }
   });
-  it('denies media and scheduled sends, deletion, other sessions, origins and credential tricks', () => {
+  it('keeps media sends behind their own flag', () => {
+    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sendImage'), 'POST', textOnly)).toBe(false);
+    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sendText'), 'POST', textOnly)).toBe(true);
+  });
+  it('denies other send routes, deletion, other sessions, origins and credential tricks', () => {
     for (const [method, url] of [
-      ['POST', origin + '/waha/api/sendImage'], ['POST', origin + '/waha/api/sendFile'], ['GET', origin + '/waha/api/sendText'],
+      ['POST', origin + '/waha/api/sendLocation'], ['POST', origin + '/waha/api/sendLinkPreview'], ['GET', origin + '/waha/api/sendImage'], ['GET', origin + '/waha/api/sendText'],
       ['POST', origin + '/waha/api/sendText?session=alkhoyool_sales'],
       ['GET', origin + '/waha/api/files/alkhoyool_other/a.jpeg'], ['GET', origin + '/waha/api/alkhoyool_other/lids/1%40lid'],
       ['GET', origin + '/waha/api/alkhoyool_sales/chats/966500000001%40c.us/messages'],
@@ -62,6 +72,6 @@ describe('reviewed Alkhoyool pairing and messaging capability', () => {
     const fetch = guardedFetch(transport, 'https://alkhoyool.example', permitsWhatsAppPairing);
     await fetch(origin + '/waha/api/sessions');
     expect(transport).toHaveBeenCalledWith(origin + '/waha/api/sessions', { redirect: 'manual' });
-    await expect(fetch(origin + '/waha/api/sendImage', { method: 'POST' })).rejects.toThrow('disabled');
+    await expect(fetch(origin + '/waha/api/sendLocation', { method: 'POST' })).rejects.toThrow('disabled');
   });
 });

@@ -13,6 +13,7 @@ export interface Dependencies {
   now?:()=>number;
 }
 const validId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
+const allowedOrigins=new Set(['https://alkhoyool.wassel.re','https://alkhoyool-os.vercel.app','https://alkhoyool-os-wassel1.vercel.app']);
 /** Server-configured mapping, chosen only after observing the real account callback. */
 export function mappedCallId(body:Record<string,unknown>,path:string[]|undefined):string|null {
  if(!Array.isArray(path)||!path.length||path.length>5||path.some(key=>typeof key!=='string'||!/^[A-Za-z0-9_]{1,40}$/.test(key)||['__proto__','prototype','constructor'].includes(key)))return null;
@@ -23,7 +24,11 @@ export function mappedCallId(body:Record<string,unknown>,path:string[]|undefined
 }
 export function createHandler(d:Dependencies) {
  return async(req:Request)=>{
-  const reply=(status:number,body:unknown)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
+  const origin=req.headers.get('origin');
+  const cors:Record<string,string>=origin&&allowedOrigins.has(origin)?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization, content-type','Access-Control-Max-Age':'600',Vary:'Origin'}:{};
+  const reply=(status:number,body:unknown)=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...cors}});
+  if(origin&&!allowedOrigins.has(origin))return reply(403,{error:'Unapproved app origin'});
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
   if(req.method!=='POST')return reply(405,{error:'POST required'});
   if(!d.enabled||d.projectUrl!=='https://bcarvwvdwybriatohjoz.supabase.co')return reply(503,{error:'Incoming call alerts are not activated'});
   if(Number(req.headers.get('content-length'))>4096)return reply(413,{error:'Request too large'});

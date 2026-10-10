@@ -1,7 +1,10 @@
 # Incoming Maqsam alerts
 
-Prepared locally; incoming capability configuration is disabled, no recipient is
-selected, and this migration does not install a scheduler or change Maqsam routing.
+The incoming capability is enabled in app configuration for the explicitly
+authorized release. The migration starts with routing disabled and no recipient;
+deployment selects the approved owner account explicitly. Deployment is separate
+from proof of real callback intake or physical phone receipt. No Maqsam voice
+routing is changed by the application release.
 This is an alert companion to Maqsam, not a replacement voice endpoint. Open Maqsam
 opens its existing dialer; Silence only mutes this app's alert, never rejects the call.
 
@@ -79,7 +82,10 @@ custom webhook/scheduler authentication and verifies device JWTs itself.
 Use a narrow 10-second reconciliation job against this exact Edge function to
 refresh live call states and drain short-lived delivery retries; do not enable the
 general worker or old coupled telephony migration. The supplied scheduler SQL is
-review-only and is not executed by the migration.
+executed only in the authorized activation release, after independent secret
+provisioning. It invokes the function only while calls or delivery retries need
+work. The additive scheduler migration installs pg_cron and pg_net only; it does
+not enable jobs or the earlier history importer.
 
 On EACH physical iPhone and Galaxy: install/open the home-screen app, Enable this
 device, Test ringing while open, then Test phone notification while locked. Verify

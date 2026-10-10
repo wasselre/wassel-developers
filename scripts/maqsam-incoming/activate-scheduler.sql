@@ -9,6 +9,8 @@ select cron.schedule('alkhoyool-maqsam-incoming-alerts','10 seconds',$job$
  select net.http_post(url:='https://bcarvwvdwybriatohjoz.supabase.co/functions/v1/maqsam-incoming-alerts',
  headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||(select decrypted_secret from vault.decrypted_secrets where name='maqsam_incoming_scheduler_secret')),
  body:='{"action":"reconcile"}'::jsonb,timeout_milliseconds:=55000)
- where exists(select 1 from public.alk_maqsam_incoming_settings where singleton and enabled);
+ where exists(select 1 from public.alk_maqsam_incoming_settings where singleton and enabled)
+ and (exists(select 1 from public.alk_maqsam_incoming_calls where state='ringing')
+   or exists(select 1 from alkhoyool_private.maqsam_incoming_deliveries where status in ('pending','failed','sending') and expires_at>clock_timestamp()));
 $job$);
 commit;

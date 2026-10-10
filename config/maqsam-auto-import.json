@@ -8,5 +8,5 @@
   "recordingBucket": "call-recordings",
   "recordingMaxBytes": 26214400,
   "schedule": "* * * * *",
-  "enabled": false
+  "enabled": true
 }

@@ -21,6 +21,7 @@ function RoutedWorkspacePanel() {
 function WorkspacePanel() {
   const isAr = useAppStore(s => s.language === 'ar');
   const enabled = maqsamEnabled();
+  if (!enabled) return null;
   return <section className="alk-panel maqsam-workspace" aria-label={isAr ? 'مقسم' : 'Maqsam'}>
     <div className="maqsam-workspace-copy"><h2><Phone size={18}/>{isAr ? 'مقسم' : 'Maqsam'}<span className="alk-chip">{enabled ? (isAr ? 'الربط مفعّل' : 'Integration enabled') : (isAr ? 'الربط غير مفعّل' : 'Not activated')}</span></h2>
       <p>{enabled ? (isAr ? 'افتح هاتف الاستقبال للعمل على مكالماتك أثناء التنقل في التطبيق.' : 'Open the receiving phone to handle calls while moving through the app.') : (isAr ? 'المكالمات مستمرة عبر مقسم كالمعتاد. الاتصال والاستقبال والتسجيلات والمزامنة داخل التطبيق غير مفعّلة حالياً.' : 'Calls continue through Maqsam as usual. Calling, ringing, recordings and sync inside the app are currently disabled.')}</p>

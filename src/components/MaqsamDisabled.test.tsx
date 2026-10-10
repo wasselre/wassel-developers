@@ -17,11 +17,9 @@ describe('inactive Maqsam deployment', () => {
     expect(html).not.toContain('<button');
     expect(openMaqsamDialer).not.toHaveBeenCalled();
   });
-  it('shows setup in Sales with all three app capabilities disabled', () => {
+  it('hides the inactive Maqsam workspace section', () => {
     const html = renderToStaticMarkup(<MaqsamWorkspacePanel/>);
-    expect(html).toContain('Not activated');
-    expect(html.match(/disabled=""/g)).toHaveLength(3);
-    expect(html).toContain('Open Maqsam');
+    expect(html).toBe('');
     expect(html).not.toContain('<iframe');
     expect(openMaqsamDialer).not.toHaveBeenCalled();
   });
@@ -36,9 +34,8 @@ describe('inactive Maqsam deployment', () => {
     expect(html).not.toContain('maqsam-workspace');
     expect(html).not.toContain('Not activated');
   });
-  it('retains the workspace banner on other Sales sections', () => {
+  it('omits the inactive workspace banner on other Sales sections', () => {
     const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/overview']}><MaqsamWorkspacePanel/></MemoryRouter>);
-    expect(html).toContain('maqsam-workspace');
-    expect(html).toContain('Not activated');
+    expect(html).toBe('');
   });
 });

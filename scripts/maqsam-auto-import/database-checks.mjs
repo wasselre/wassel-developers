@@ -3,19 +3,33 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const db=new PGlite();
 const mid='1ef36cc7-a5bb-4fdc-b3ef-9fc965c2b2d4',actor='00000000-0000-4000-8000-000000000001',existing='00000000-0000-4000-8000-000000000002';
+const clientsMid='2e86f197-385f-4853-908f-b4cb7237f7d8';
 await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
 create schema alkhoyool_private;create schema storage;
-create table models(id uuid primary key,name text);create table users(id uuid primary key,is_active boolean,profile_id uuid);
+create table models(id uuid primary key,name text,schema jsonb);create table users(id uuid primary key,is_active boolean,profile_id uuid);
 create table records(id uuid primary key,model_id uuid,data jsonb,created_by_user_id uuid);
 create table ai_automation_settings(call_result_ai boolean);
 create function public.try_timestamptz(t text) returns timestamptz language plpgsql as $$begin return t::timestamptz;exception when others then return null;end$$;
 create table storage.buckets(id text primary key,public boolean);
 create table files(id uuid primary key,record_id uuid,model_id uuid,uploaded_by_user_id uuid,owner_user_id uuid,original_name text,title text,mime_type text,size_bytes bigint,storage_bucket text,storage_path text,kind text,document_type text,origin text,confidentiality text,checksum_sha256 text,status text default 'active');
 create table file_links(file_id uuid,model_id uuid,record_id uuid,role text,uploaded_by_user_id uuid,confidentiality text);
+create table workflow_probe(kind text);
+create function public.tg_records_link_call_to_followup() returns trigger language plpgsql as $$begin
+ if new.model_id='${mid}' and new.data->>'direction'='outbound' and new.data->>'client_link' is not null and new.data->>'linked_followup_id' is null then
+ insert into workflow_probe values('followup_link');end if;return new;end$$;
+create function public.tg_records_missed_call_task() returns trigger language plpgsql as $$begin
+ if new.model_id='${mid}' and new.data->>'direction'='inbound' and new.data->>'status' in ('missed','no_answer') then
+ insert into workflow_probe values('missed_task');end if;return new;end$$;
 grant usage on schema storage to service_role;grant all on all tables in schema public,storage to service_role;
-insert into models values('${mid}','phone_calls');insert into users values('${actor}',true,'ed8349bc-e083-46cb-9bcb-34727fb7fb78');
+insert into models values('${mid}','phone_calls','{}'),('${clientsMid}','clients','{"sections":[{"fields":[{"name":"phone_number","type":"phone"},{"name":"alternate_phone","type":"phone"},{"name":"notes","type":"textarea"}]}]}');insert into users values('${actor}',true,'ed8349bc-e083-46cb-9bcb-34727fb7fb78');
 insert into storage.buckets values('call-recordings',false);insert into ai_automation_settings values(false);
 insert into records values('${existing}','${mid}','{"provider":"maqsam","maqsam_call_id":"old","direction":"inbound","call_time":"2026-10-07T07:25:10.000Z","status":"completed","ai_summary":"existing summary","notes":"operator note","client_link":null}','${actor}');`);
+// Use the real application's SQL canonicalizer, rather than a test imitation.
+const foundation=readFileSync(new URL('../../supabase/migrations/20261005155112_alkhoyool_foundation_06.sql',import.meta.url),'utf8');
+for(const name of ['phone_strip_trunk_zero','phone_normalize']) {
+ const definition=foundation.match(new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\([\\s\\S]*?\\$function\\$;`))?.[0];
+ assert.ok(definition,`canonicalizer ${name} exists`);await db.exec(definition);
+}
 await db.exec(readFileSync(new URL('../../supabase/migrations/20261010145241_alkhoyool_maqsam_auto_import.sql',import.meta.url),'utf8'));
 const one=async(sql,args=[]) => (await db.query(sql,args)).rows[0];
 let tests=0;const passed=(name)=>{tests++;console.log('PASS '+name);};
@@ -27,7 +41,7 @@ assert.equal(claim.page,1);assert.equal(claim.start,Date.parse('2026-10-07T06:25
 const row={provider:'maqsam',maqsam_call_id:'old',direction:'inbound',call_time:'2026-10-07T07:25:10.000Z',status:'completed',maqsam_state:'serviced',maqsam_handling_seconds:30,maqsam_payload:{id:'old'},client_link:existing,notes:'overwrite attempt'};
 const stage=rows=>db.query('select alk_maqsam_auto_stage($1,$2::jsonb)',[claim.lease,JSON.stringify(rows)]);
 await stage([row]);let record=await one('select id,data from records where data->>\'maqsam_call_id\'=\'old\'');
-assert.equal(record.id,existing);assert.equal(record.data.ai_summary,'existing summary');assert.equal(record.data.notes,'operator note');assert.equal(record.data.client_link,null);passed('updates original record without erasing notes, intelligence, or linking leads');
+assert.equal(record.id,existing);assert.equal(record.data.ai_summary,'existing summary');assert.equal(record.data.notes,'operator note');assert.equal(record.data.client_link,null);passed('preserves notes and intelligence; provider-supplied client IDs are ignored');
 await stage([{...row,maqsam_call_id:'new',ai_summary:'new summary'}]);await stage([{...row,maqsam_call_id:'new'}]);assert.equal((await one('select count(*)::int n from records')).n,2);passed('replayed page produces no duplicates');
 await assert.rejects(()=>stage([{...row,maqsam_call_id:'must-rollback'},{...row,maqsam_call_id:'old',direction:'outbound'}]));assert.equal((await one('select count(*)::int n from records')).n,2);passed('identity collision rolls back the whole batch');
 await stage([{...row,status:'active',maqsam_state:'in_progress'}]);assert.equal((await one('select data->>\'status\' s from records where id=$1',[existing])).s,'completed');passed('terminal state cannot regress to ringing');
@@ -39,5 +53,34 @@ await assert.rejects(()=>db.query('select alk_maqsam_auto_archive($1,$2,100,null
 await db.query('select alk_maqsam_auto_archive($1,$2,100,$3)',[resumed.lease,'new','a'.repeat(64)]);await db.query('select alk_maqsam_auto_archive($1,$2,100,$3)',[resumed.lease,'new','a'.repeat(64)]);
 assert.equal((await one('select count(*)::int n from files')).n,1);assert.equal((await one('select count(*)::int n from file_links')).n,1);assert.equal((await one('select confidentiality c,storage_bucket b from files')).c,'restricted');assert.equal((await one('select data->>\'maqsam_recording_status\' s from records where data->>\'maqsam_call_id\'=\'new\'')).s,'ready');passed('private recording attachment is idempotent and belongs only to its call');
 await db.query('select alk_maqsam_auto_checkpoint($1,3,true,null,true)',[resumed.lease]);const next=(await one('select alk_maqsam_auto_claim() c')).c;assert.equal(next.start,claim.end-3600);assert.equal(next.page,1);passed('completed window advances with overlap for provider delays');
-await db.exec('reset role;update ai_automation_settings set call_result_ai=true;set role service_role');await assert.rejects(()=>db.query('select alk_maqsam_auto_stage($1,$2)',[next.lease,'[]']));passed('detached importer refuses automatic call-result workflows');
+const clientA='00000000-0000-4000-8000-000000000011',clientB='00000000-0000-4000-8000-000000000012',clientC='00000000-0000-4000-8000-000000000013';
+const client=async(id,data)=>db.query('insert into records(id,model_id,data,created_by_user_id) values($1,$2,$3,$4)',[id,clientsMid,JSON.stringify(data),actor]);
+await client(clientA,{phone_number:'0501234567',alternate_phone:'+966 05 0123 4567',notes:'0509999999'});
+await client(clientB,{phone_number:'0551234567',alternate_phone:'+971501234567'});
+await client(clientC,{phone_number:'0591234567',is_retired:true});
+const receive=rows=>db.query('select alk_maqsam_auto_stage($1,$2::jsonb)',[next.lease,JSON.stringify(rows)]);
+const linked=async(id)=>(await one("select data->>'client_link' client from records where model_id=$1 and data->>'maqsam_call_id'=$2",[mid,id])).client;
+const incoming=(id,phone,extra={})=>({...row,maqsam_call_id:id,customer_phone:phone,...extra});
+await receive(['+966501234567','00966501234567','966501234567','050 123-4567','501234567','٠٥٠١٢٣٤٥٦٧'].map((p,i)=>incoming(`format-${i}`,p)));
+for(let i=0;i<6;i++)assert.equal(await linked(`format-${i}`),clientA);
+passed('local, international and Arabic formats match; duplicate fields on one client remain unique');
+await receive([incoming('alternate','+971 50 123 4567'),incoming('bare-international','971501234567')]);assert.equal(await linked('alternate'),clientB);assert.equal(await linked('bare-international'),clientB);passed('additional phone fields and bare international provider numbers match with country codes intact');
+await receive([incoming('retired','0591234567')]);assert.equal(await linked('retired'),clientC);assert.equal((await one('select data from records where id=$1',[clientC])).data.is_retired,true);passed('retired clients can receive history without changing retirement');
+await receive([incoming('outbound-client','0551234567',{direction:'outbound'}),incoming('campaign-client','0551234567',{direction:'campaign'})]);
+assert.equal(await linked('outbound-client'),clientB);assert.equal(await linked('campaign-client'),clientB);passed('outbound and campaign records use their customer-side phone too');
+await receive(['0507777777','0509999999','1234','501234568','+4420501234567','0501234567 ext 12','+96+6501234567'].map((p,i)=>incoming(`unknown-${i}`,p)));
+for(let i=0;i<7;i++)assert.equal(await linked(`unknown-${i}`),null);passed('unknown, notes-only, short, suffix-only, different-country and malformed numbers stay unlinked');
+await client('00000000-0000-4000-8000-000000000014',{phone_number:'+966501234567'});
+await receive([incoming('ambiguous','0501234567'),incoming('format-0','0501234567')]);assert.equal(await linked('ambiguous'),null);assert.equal(await linked('format-0'),clientA);passed('multiple matching clients stay unlinked; existing association is preserved');
+await receive([incoming('manual','0551234567')]);await db.query("update records set data=data||jsonb_build_object('client_link',$2::text,'linked_followup_id',$3::text,'notes','manual note') where data->>'maqsam_call_id'=$1",['manual',clientC,existing]);
+await receive([incoming('manual','0551234567')]);assert.equal(await linked('manual'),clientC);const manual=(await one("select data from records where data->>'maqsam_call_id'='manual'")).data;assert.equal(manual.linked_followup_id,existing);assert.equal(manual.notes,'manual note');passed('manual client and follow-up links survive provider refresh');
+await receive([incoming('delayed-client','0507777777')]);assert.equal(await linked('delayed-client'),null);
+await client('00000000-0000-4000-8000-000000000015',{phone_number:'0507777777'});await receive([incoming('delayed-client','0507777777')]);assert.equal(await linked('delayed-client'),'00000000-0000-4000-8000-000000000015');passed('a later refresh links an existing unlinked call after the client appears');
+await db.exec('delete from workflow_probe');await receive([incoming('missed-linked','0551234567',{status:'missed'}),incoming('outbound-refresh','0551234567',{direction:'outbound'})]);
+await db.query('select alk_maqsam_auto_archive($1,$2,100,$3)',[next.lease,'outbound-refresh','b'.repeat(64)]);
+assert.equal((await one('select count(*)::int n from workflow_probe')).n,0);assert.notEqual((await one("select current_setting('alkhoyool.maqsam_import',true) value")).value,'client_link_only');
+await db.query("update records set data=data||'{\"notes\":\"operator edit\"}' where data->>'maqsam_call_id' in ('missed-linked','outbound-refresh')");
+assert.equal((await one('select count(*)::int n from workflow_probe')).n,2);passed('import and recording writes skip task side effects; ordinary manual workflows remain enabled');
+assert.equal((await one('select count(*)::int n from records where model_id=$1',[clientsMid])).n,5);passed('importing never creates client records');
+await db.exec('reset role;update ai_automation_settings set call_result_ai=true;set role service_role');await assert.rejects(()=>db.query('select alk_maqsam_auto_stage($1,$2)',[next.lease,'[]']));passed('importer refuses automatic call-result workflows');
 console.log(`${tests} Maqsam import database checks passed; synthetic data only.`);await db.close();

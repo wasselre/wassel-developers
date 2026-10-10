@@ -10,7 +10,7 @@ function fixture(overrides:Partial<ImportDependencies>={}){
  const handle=createImportHandler(deps),request=(token=secret)=>new Request('https://bcarvwvdwybriatohjoz.supabase.co/functions/v1/maqsam-auto-import',{method:'POST',headers:{authorization:`Bearer ${token}`},body:'{"phone":"ignored","account":"ignored"}'});
  return {deps,handle,request};
 }
-describe('Standalone automatic Maqsam import',()=>{
+describe('Automatic Maqsam import',()=>{
  it('rejects browser/session tokens before claiming or reading the provider',async()=>{
   const {deps,handle,request}=fixture();expect((await handle(request('user-jwt'))).status).toBe(401);expect(deps.claim).not.toHaveBeenCalled();expect(deps.provider.list).not.toHaveBeenCalled();
  });
@@ -43,6 +43,13 @@ describe('Standalone automatic Maqsam import',()=>{
  });
  it('preserves raw null, missing and zero timing semantics, summaries and transcript',()=>{
   const mapped=callData({...call(),handlingTime:null,ringingTime:undefined,waitingTime:0});expect(mapped.maqsam_handling_seconds).toBeNull();expect(mapped).not.toHaveProperty('maqsam_ringing_seconds');expect(mapped.maqsam_waiting_seconds).toBe(0);expect(mapped.ai_summary).toBe('ملخص');expect(mapped.transcription_text).toBe('agent: Hello');expect(mapped).not.toHaveProperty('agent_name');expect(mapped).not.toHaveProperty('client_link');
+ });
+ it('uses the inbound caller and outbound/campaign callee for trusted client matching',()=>{
+  for(const type of ['inbound','outbound','campaign']) {
+   const mapped=callData({...call(),type,callerNumber:'+966501234567',calleeNumber:'+966551234567',client_link:'untrusted-client-id'});
+   expect(mapped.customer_phone).toBe(type==='inbound'?'+966501234567':'+966551234567');
+   expect(mapped).not.toHaveProperty('client_link');
+  }
  });
  it('only performs GET reads to the exact account, rejecting redirects and oversized audio',async()=>{
   const transport=vi.fn(async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));const provider=createProvider('https://api.mq.maqsam.com','key','secret',transport);

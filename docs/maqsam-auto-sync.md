@@ -1,4 +1,4 @@
-# Automatic standalone Maqsam Calls import
+# Automatic Maqsam Calls import with client matching
 
 This is a separate import capability for account `alkhyool`, Supabase project
 `bcarvwvdwybriatohjoz`. It reads Calls API v3 and private MP3 recordings from
@@ -15,8 +15,22 @@ This is a separate import capability for account `alkhyool`, Supabase project
 - Actual provider ringing/wait/hold/handling, summaries in both languages, transcripts,
   speaker segments, sentiment, tags and raw payloads are retained. Missing timings are
   omitted rather than fabricated as zero. No app user is guessed from an agent name.
-- No client, lead, follow-up, contact capture or sales intake is invoked. The SQL rejects
-  conflicting existing call links and refuses call-result AI automation while importing.
+- Each received call searches existing clients by its customer-side phone: caller for
+  inbound; callee for outbound/campaign. The match compares complete normalized numbers,
+  accepting Saudi local/international formats, Maqsam's bare country-code numbers and
+  Arabic digits, across every configured `phone` field. A page resolves clients in one
+  scan; it does not fetch a limited UI list.
+- Exactly one matching client sets `phone_calls.data.client_link`, making the call part
+  of that client's existing record relationships. Multiple phone fields on the same client
+  count as one match. No match, multiple clients sharing a number, short/malformed numbers
+  and suffix-only matches stay unlinked. Retired clients still match without being reopened.
+- Existing client and follow-up associations are preserved, including manual links. An
+  unlinked call can match on a later import/enrichment retry when a client has been added.
+  The seven-day enrichment limit still applies; this does not backfill all historical calls.
+- No new clients, follow-ups, contact capture or sales intake are created. A transaction
+  context suppresses only the missed-call-task and inferred-follow-up triggers for import
+  and recording writes; ordinary manual call workflows remain unchanged. Existing client
+  activity recalculation continues. The importer refuses call-result AI automation.
 - Discovery catches up from the latest imported call, using paginated, durable windows
   with one-hour overlap. Each run has a 45-second budget. Saved pages advance the cursor;
   failed pages replay. An expiring database lease excludes overlapping scheduled runs.
@@ -39,7 +53,8 @@ the embedded receiver, workers, and unrelated integrations remain disabled.
    `docs/session-process.md`. Rebase on fresh main, inspect live migration history,
    run full checks, and test this migration in a rolled-back transaction on the bound
    project before applying exactly `20261010145241` once.
-2. Verify the call model, private bucket, detached-call triggers, service RPC grants,
+2. Verify the call/client models and phone schema, canonical phone functions, private
+   bucket, exact two trigger definitions/context guard, service RPC grants,
    owner account and current `call_result_ai=false`. Check existing audio hashes/links.
 3. Provision independently issued `MAQSAM_AUTO_IMPORT_ACCESS_KEY_ID`,
    `MAQSAM_AUTO_IMPORT_ACCESS_SECRET`, and a fresh random >=32-character
@@ -60,8 +75,10 @@ the embedded receiver, workers, and unrelated integrations remain disabled.
    this import's named job and database switch.
 6. Enable the Edge runtime and `alkhoyool_private.maqsam_auto_import.enabled`.
    Verify a scheduled invocation, completed catchup, provider parity, no duplicate IDs,
-   zero new client/follow-up links, private playback, and denial for anonymous/browser
-   tokens. Record deployment version, migration digest, job ID and first automatic run.
+   correct unique client matches (and ambiguous/no-match cases), preserved manual links,
+   no new client/task records or inferred follow-up links, private playback, and denial
+   for anonymous/browser tokens. Record deployment version, migration digest, job ID
+   and first automatic run.
    Publish the reviewed source through the authorized release workflow.
 7. Disable the database/runtime switch or unschedule only this named job to pause.
    Keep imported records and recordings; a code rollback does not remove data.
@@ -74,5 +91,7 @@ the embedded receiver, workers, and unrelated integrations remain disabled.
 
 The tests exercise scheduler authentication, exact project/network scope, pagination,
 failed-page replay, independent enrichment retry, private audio, raw timing semantics,
-SQL permission boundaries, collisions, idempotence, and preservation of operator edits.
+SQL permission boundaries, collisions, idempotence, exact client phone matching,
+ambiguous/no-match handling, schema-driven additional phones, preservation of operator
+links/edits, delayed client matching, and scoped trigger suppression/restoration.
 Synthetic checks establish implementation behavior, not live automatic syncing.

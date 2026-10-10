@@ -13,7 +13,7 @@ begin
    raise exception 'Private recording bucket required';
  end if;
  if exists(select 1 from public.ai_automation_settings where call_result_ai) then
-   raise exception 'Detached call import requires call-result workflows off';
+   raise exception 'Call import requires call-result workflows off';
  end if;
 end $$;
 -- Replace only our named job. Preserve every other job, token and setting.

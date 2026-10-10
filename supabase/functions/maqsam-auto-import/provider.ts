@@ -10,7 +10,7 @@ export function parseCall(raw: unknown): ProviderCall {
 const str = (v: unknown) => typeof v === 'string' ? v : '';
 const seconds = (v: unknown) => v === null ? null : typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
 const formatted = (v: unknown) => v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v);
-/** Exact raw timings and intelligence; never guess app agents or create customer links. */
+/** Exact raw timings and intelligence; client IDs are resolved by the trusted database stage. */
 export function callData(call: ProviderCall): Record<string, unknown> {
   const summaries = call.summary && typeof call.summary === 'object' ? call.summary as Record<string, unknown> : {};
   const segments = Array.isArray(call.segments) ? call.segments : [];

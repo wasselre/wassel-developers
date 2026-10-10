@@ -19,6 +19,9 @@ import './reservationTool.css';
 
 export interface ReservationToolProps {
   unitId?: string; clientId?: string; onClose:()=>void;
+  /** Level Zero: opened from a follow-up ("Requested reservation"). The draft
+   *  reservation completes that task (docs/level-zero.md, Phase 4). */
+  followupId?: string;
   /** Explicit dependency injection for disposable local QA; production uses real RPCs. */
   actions?: {generate:(r:ReservationRequest)=>Promise<InventoryDocument>;preserve:(d:InventoryDocument)=>Promise<InventoryDocument>};
 }
@@ -29,7 +32,7 @@ function fitPreview(frame:HTMLIFrameElement){
   body.style.setProperty('zoom',String(frame.clientWidth/794));
   frame.style.height=`${Math.ceil(body.firstElementChild?.getBoundingClientRect().height??1123)}px`;
 }
-export default function ReservationTool({unitId: initialUnitId,clientId:initialClientId,onClose,actions:propActions}:ReservationToolProps) {
+export default function ReservationTool({unitId: initialUnitId,clientId:initialClientId,onClose,actions:propActions,followupId}:ReservationToolProps) {
   const contextActions=useContext(ReservationActionsContext);
   const actions=propActions??contextActions;
   const store = useAppStore(); const isAr=store.language==='ar';
@@ -49,6 +52,8 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const projectId=chosenProjectId??project?.id??'';
   const [date,setDate]=useState(riyadhToday); const [days,setDays]=useState('2');
   const price=String(unit?.data.total_price??''); const [amount,setAmount]=useState('20000');
+  // Cash buyers skip financing after confirmation; it can also be set later in the unit's reservation card.
+  const [paymentMethod,setPaymentMethod]=useState<''|'cash'|'financing'>('');
   const [fields,setFields]=useState<Record<string,string>>({...RESERVATION_BANK});
   const [clause4,setClause4]=useState(PHOTO_TERMS[3]); const [clause5,setClause5]=useState(PHOTO_TERMS[4]);
   const [templates,setTemplates]=useState<DocumentTemplateBinding[]>([]); const [templateId,setTemplateId]=useState('');
@@ -105,7 +110,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
       if(!doc){
         const document_fields=Object.fromEntries(['client_id_number','client_email','client_phone','bank_name','bank_account_name','bank_iban'].map(k=>[k,(fields[k]??'').trim()]));
         // Keep the same immutable request after an ambiguous RPC/network failure.
-        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,template_id:templateId||undefined},template};
+        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,template_id:templateId||undefined,...(paymentMethod?{payment_method:paymentMethod}:{}),...(followupId?{source_followup_id:followupId}:{})},template};
         doc=await (actions?.generate??generateReservation)(pendingRequest.current);setCreated(doc);
       }
       const saved=await (actions?.preserve??saveReservationPdf)(doc);setCreated(saved);
@@ -143,11 +148,12 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
             <div className="reservation-pair">{input('client_phone','رقم الجوال','Phone',true,'tel')}{input('client_email','الإيميل','Email',false,'email')}</div>
             {unit && <section className="reservation-unit-facts" aria-label={t('بيانات الوحدة','Unit details')}><h4>{t('بيانات الوحدة','Unit details')}</h4><dl>{facts.map(([ar,en,value])=><div key={en}><dt>{t(ar,en)}</dt><dd>{value||'—'}</dd></div>)}</dl></section>}
             <div className="reservation-pair"><label>{t('مدة الحجز (أيام)','Reservation duration (days)')}<input required type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)}/></label><label>{t('رسوم الحجز شاملة الضريبة','Reservation fee including tax')}<input required type="number" min={0} step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
+            <label>{t('طريقة الدفع','Payment method')}<select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as ''|'cash'|'financing')}><option value="">{t('تُحدد لاحقاً','Decide later')}</option><option value="cash">{t('نقداً (بدون تمويل)','Cash (no financing)')}</option><option value="financing">{t('تمويل بنكي','Bank financing')}</option></select></label>
             <label>{t('قالب المستند','Document template')}<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{t('النموذج المصور المرفق','Provided photographed form')}</option>{templates.map(v=><option key={v.id} value={v.id}>{isAr?v.label_ar:v.label_en}</option>)}</select></label>
             {!templateId && <details><summary>{t('نص النموذج','Form text')}</summary><p>{t('الأجزاء غير الواضحة محفوظة باللون الأحمر كما في النص المعتمد.','The unclear parts are retained in red as requested.')}</p><label>{t('البند 4','Clause 4')}<textarea required value={clause4} onChange={e=>setClause4(e.target.value)}/></label><label>{t('البند 5','Clause 5')}<textarea required value={clause5} onChange={e=>setClause5(e.target.value)}/></label></details>}
             <details open><summary>{t('بيانات البنك في النموذج','Bank details in the form')}</summary>{input('bank_name','اسم البنك','Bank name',!templateId)}{input('bank_account_name','اسم الحساب','Account name',!templateId)}{input('bank_iban','الآيبان','IBAN',!templateId)}</details>
           </fieldset>
-          <p className="reservation-note">{t('إنشاء المستند يحدّث مرحلة وحالة العميل والوحدة إلى طلب حجز. تأكيد الحجز يتم يدوياً من إجراءات الوحدة.','Creating the document updates the client and unit stages and statuses to Requested reservation. Confirm it manually from the unit actions.')}</p>
+          <p className="reservation-note">{t('إنشاء المستند يحدّث مرحلة وحالة العميل والوحدة إلى طلب حجز. تأكيد الحجز يتم يدوياً من إجراءات الوحدة بعد الإرسال وإرفاق النموذج الموقّع وإثبات الدفع.','Creating the document updates the client and unit stages and statuses to Requested reservation. It is confirmed manually from the unit actions once it was sent and the signed form and payment evidence are attached.')}{followupId?t(' طلب الحجز يُكمل المتابعة المفتوحة.',' The request completes the open follow-up.'):''}</p>
           <div className="reservation-actions">
             {!created && <Button type="button" variant="secondary" disabled={busy||templateLoading} onClick={()=>void previewPdf()}><Download size={15}/>{t('تحميل المعاينة','Download preview')}</Button>}
             {!created && <Button type="submit" disabled={busy || (!canSubmit && !pendingRequest.current)}>{busy?t('جارٍ الإنشاء…','Creating…'):pendingRequest.current?t('إعادة محاولة الطلب نفسه','Retry the same request'):t('إنشاء طلب الحجز وPDF','Create reservation & PDF')}</Button>}

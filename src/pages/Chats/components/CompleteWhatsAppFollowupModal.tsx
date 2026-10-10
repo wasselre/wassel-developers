@@ -7,6 +7,7 @@ import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import OutcomePanel from '@/pages/Followups/components/OutcomePanel';
 import { resolveChatSuggestion, type ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
+import { salesRpc } from '@/lib/alkhoyoolSales/client';
 
 /**
  * "Complete WhatsApp Follow-Up" — shown when the rep clicks Done/Resolve on a
@@ -91,35 +92,14 @@ export default function CompleteWhatsAppFollowupModal({
   // state (arms the 24h escalation) and DO NOT resolve the chat — the rep is
   // still waiting, so the conversation stays open. Mirrors the Workspace's
   // handleWhatsAppSent(null).
+  // Level Zero: the waiting state is server-owned (alk_sales_record_save
+  // refuses whatsapp_state changes), so this uses the same checked engine
+  // action as the Follow-up Workspace; the engine sets the 24h / day-5 timers.
   const doMarkWaiting = async () => {
-    const now = new Date();
-    const attempt = typeof draft.whatsapp_attempt_number === 'number' && draft.whatsapp_attempt_number > 0 ? draft.whatsapp_attempt_number : 1;
-    const firstSent = typeof draft.first_whatsapp_sent_at === 'string' && draft.first_whatsapp_sent_at ? draft.first_whatsapp_sent_at : now.toISOString();
-    const day5 = new Date(new Date(firstSent).getTime() + 5 * 24 * 3600 * 1000);
-    const deadline = attempt >= 2 ? (day5.getTime() > now.getTime() + 60_000 ? day5 : new Date(now.getTime() + 60_000)) : new Date(now.getTime() + 24 * 3600 * 1000);
-    const finalData: Record<string, unknown> = {
-      ...draft,
-      whatsapp_state: 'message_sent_waiting_response',
-      sent_at: now.toISOString(),
-      first_whatsapp_sent_at: firstSent,
-      whatsapp_attempt_number: attempt,
-      completed_by_chat_id: chatRecordId,
-      sent_by_user: currentUserId ?? (draft.sent_by_user as string) ?? null,
-      followup_status: 'in_progress',
-      scheduled_datetime: deadline.toISOString(),
-      fired_at: null,
-      source_followup_id: followup.id,
-    };
     setSaving(true);
     try {
-      const res = await saveRecord({ ...followup, data: finalData, updated_at: now.toISOString() }, { expectedVersion: followup.version ?? null });
-      if (res.status === 'conflict') {
-        addToast(isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة.' : 'This follow-up was edited elsewhere — open the task.', 'error');
-        return;
-      }
-      addToast(res.status === 'queued'
-        ? (isAr ? 'حُفظ الانتظار محلياً؛ التذكير التلقائي ينتظر المزامنة.' : 'Waiting saved locally; automated reminders await sync.')
-        : (isAr ? 'بانتظار رد العميل' : 'Marked as waiting for reply'), res.status === 'queued' ? 'info' : 'success');
+      await salesRpc('alk_sales_mark_waiting', { p_task: followup.id, p_chat: chatRecordId });
+      addToast(isAr ? 'بانتظار رد العميل' : 'Marked as waiting for reply', 'success');
       onClose(); // deliberately NOT resolving the chat
     } catch (error) { addToast(error instanceof Error ? error.message : String(error), 'error'); }
     finally { setSaving(false); }
@@ -235,6 +215,8 @@ export default function CompleteWhatsAppFollowupModal({
               onMarkWaiting={doMarkWaiting}
               onComplete={doComplete}
               saving={saving}
+              // Level Zero: show the engine's "Next: …" line and allow changing it with a reason.
+              taskId={followup.id}
             />
           ) : (
             <p className="text-sm text-terracotta">{isAr ? 'نوع المتابعة غير معروف.' : 'Unknown follow-up type.'}</p>

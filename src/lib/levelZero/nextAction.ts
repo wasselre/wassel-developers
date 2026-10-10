@@ -19,6 +19,8 @@ export interface SalesPolicyConfig {
   whatsapp_escalation_days: number;
   after_visit_attempt_cap: number;
   no_show_hours: number;
+  /** Phase 4: minutes after the appointment time before it counts as a no-show. */
+  no_show_grace_minutes: number;
   unknown_project: 'any_available' | 'manager_queue';
   cancelled_tasks_count: boolean;
   default_contact_time: string;
@@ -56,9 +58,18 @@ export interface CatalogVersion {
   restored_from: number | null;
 }
 
-/** What the engine will create when the task is completed with an outcome. */
+/** What the engine will create when the task is completed with an outcome.
+ *  Sequences (Phase 4): 'sequence' starts one, 'sequence_step' is its next
+ *  step, 'sequence_end' ends it in its end status. */
 export interface NextActionResult {
-  kind: 'followup' | 'none';
+  kind: 'followup' | 'none' | 'sequence' | 'sequence_step' | 'sequence_end';
+  sequence?: string;
+  sequence_label_en?: string;
+  sequence_label_ar?: string;
+  step_days?: number[];
+  step?: number;
+  steps?: number;
+  end_status?: string;
   type: string | null;
   type_label_en: string | null;
   type_label_ar: string | null;
@@ -132,6 +143,22 @@ export async function saveSalesTiming(policy: Partial<SalesPolicyConfig>): Promi
 export const previewNextAction = (taskId: string, outcome: string, fields: Record<string, unknown> = {}) =>
   rpc<NextActionResult>('alk_sales_next_action_preview', { p_task: taskId, p_outcome: outcome, p_fields: fields });
 
+/** A customer message the engine would send in "auto" mode: held, never sent
+ *  until messaging is activated (docs/level-zero.md, Phase 4). */
+export interface HeldMessage {
+  id: string;
+  kind: 'outside_hours_ack' | 'sequence_step' | 'appointment_reminder';
+  status: 'held_capability_off' | 'cancelled';
+  template: string;
+  client_id: string | null;
+  client_name: string | null;
+  scheduled_for: string | null;
+  created_at: string;
+  payload: Record<string, unknown>;
+  cancel_reason: string | null;
+}
+export const listHeldMessages = (limit = 50) => rpc<{ held: number; items: HeldMessage[] }>('alk_sales_held_messages', { p_limit: limit });
+
 // ---------------------------------------------------------------- pure helpers
 
 export const DELAY_UNITS: DelayUnit[] = ['minutes', 'hours', 'days', 'at_time', 'next_open', 'next_period'];
@@ -169,8 +196,11 @@ export function unitLabel(unit: DelayUnit, isAr: boolean): string {
 }
 
 /** "in 2 days at 10:00", "now", "at the next shift period" … */
-export function describeDelay(a: Pick<NextActionPreview, 'delay' | 'delay_days' | 'at_time' | 'use_field'> | null | undefined, isAr: boolean, defaultTime?: string): string {
-  if (a?.use_field) return isAr ? 'في الموعد الذي يحدده الموظف' : 'at the time the employee picks';
+export function describeDelay(a: Pick<NextActionPreview, 'delay' | 'delay_days' | 'at_time' | 'use_field' | 'delay_ref'> | null | undefined, isAr: boolean, defaultTime?: string): string {
+  if (a?.use_field && !a.delay) return isAr ? 'في الموعد الذي يحدده الموظف' : 'at the time the employee picks';
+  if (a?.delay_ref === 'reservation.followup_days') return isAr ? 'بعد مدة متابعة الحجز (إعدادات الحجز أدناه)' : 'after the reservation follow-up interval (reservation settings below)';
+  if (a?.delay_ref === 'financing.checkpoint_days') return isAr ? 'بعد مدة متابعة التمويل لحالته (إعدادات التمويل أدناه)' : 'after the financing checkpoint of its status (financing settings below)';
+  if (a?.use_field) return (isAr ? 'في الموعد الذي يحدده الموظف، وإلا ' : 'at the time the employee picks, else ') + describeDelay({ ...a, use_field: undefined }, isAr, defaultTime);
   const d = actionDelay(a);
   const time = a?.at_time ?? defaultTime;
   if (d.unit === 'next_open') return isAr ? 'عند أول فتح (فوراً إن كان الدوام قائماً)' : 'at the next opening (now if on shift)';
@@ -188,10 +218,19 @@ export function describeDelay(a: Pick<NextActionPreview, 'delay' | 'delay_days' 
   return isAr ? `بعد ${n} ${word}${at}` : `in ${n} ${word}${at}`;
 }
 
+/** Whether an action leaves the client a next step (the database's
+ *  sales_action_yields2): a task, an appointment or a sequence. */
+export function actionYields(a: NextActionPreview | null | undefined): boolean {
+  if (!a) return false;
+  if (a.kind === 'book_appointment' || a.kind === 'continue_sequence') return true;
+  if (a.kind === 'start_sequence') return !!a.sequence;
+  return !!a.create_followup_type && a.kind !== 'none';
+}
+
 /** The checks the database repeats on save, for immediate feedback. */
 export function outcomeProblem(o: FollowUpOutcomeConfig, isAr: boolean): string | null {
   if (o.is_terminal) return null;
-  const yields = (a: NextActionPreview | null | undefined) => !!a && ((!!a.create_followup_type && a.kind !== 'none') || a.kind === 'book_appointment');
+  const yields = actionYields;
   if (!yields(o.next_action_preview) && !o.waiting) {
     return isAr ? 'نتيجة غير نهائية بلا إجراء تالٍ: اختر مهمة تالية أو حالة انتظار.' : 'Not a closing outcome, yet nothing follows: choose a next task or what it waits on.';
   }

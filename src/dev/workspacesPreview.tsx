@@ -29,6 +29,7 @@ import salesAccess from '../../supabase/migrations/20261008150000_alkhoyool_sale
 import retireLegacy from '../../supabase/migrations/20261008160000_alkhoyool_retire_legacy_access.sql?raw';
 import responseMigration from '../../supabase/migrations/20261010011140_alkhoyool_level_zero_response.sql?raw';
 import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
+import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool_level_zero_journey.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -87,7 +88,11 @@ async function boot() {
     INSERT INTO models(name, schema) VALUES ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
       ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[]},{"id":"type","name":"followup_type","options":[]}]}]}')`);
   for (const sql of [waStructure, salesStages, mcMirror, mcLinks, mcReplies, mcInbox, mcAutoLinks, mcPreviews, mcCollector, migration, mcNotifications, salesAccess, retireLegacy,
-    coverageMigration, responseMigration, nextActionMigration]) await db.exec(sql);
+    coverageMigration, responseMigration, nextActionMigration, journeyMigration]) await db.exec(sql);
+  // A held automatic message (phase 4 "auto" mode): visible, never sent.
+  await db.exec(`INSERT INTO alk_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
+    SELECT id, 'sequence_step', 'whatsapp', 'official', '966500000001', 'weekly_check_in', '{"sequence":"unknown_interest","step":2,"day":7}', 'preview:held:1', now() + interval '7 days'
+    FROM alk_workspaces WHERE kind = 'sales'`);
   await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${id(1)}',false);`);
   const call = async (sql: string, args: unknown[]) => Object.values((await db.query<Record<string, unknown>>(sql, args)).rows[0] ?? {})[0];
   // Seed a few memberships through the real RPC so the audit trail is realistic.
@@ -114,6 +119,7 @@ async function boot() {
     alk_sales_catalog_versions: (a) => call('select public.alk_sales_catalog_versions($1)', [a.p_limit ?? 30]),
     alk_sales_catalog_restore: (a) => call('select public.alk_sales_catalog_restore($1,$2)', [a.p_version, a.p_note]),
     alk_sales_timing_save: (a) => call('select public.alk_sales_timing_save($1)', [JSON.stringify(a.p_policy)]),
+    alk_sales_held_messages: (a) => call('select public.alk_sales_held_messages($1)', [a.p_limit ?? 50]),
   };
   installNextActionPreviewRpc(async (name, args) => {
     const fn = sales[name];

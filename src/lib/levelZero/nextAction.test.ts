@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SALES_PROCESS, getOutcomeConfig } from '@/lib/salesProcess';
-import { actionDelay, describeDelay, formatDue, fromZonedInput, outcomeProblem, withDelay, zonedInput } from './nextAction';
+import { actionDelay, actionYields, describeDelay, formatDue, fromZonedInput, outcomeProblem, withDelay, zonedInput } from './nextAction';
 
 describe('next-action helpers', () => {
   it('reads legacy delay_days and replaces it when a unit is set', () => {
@@ -29,8 +29,20 @@ describe('next-action helpers', () => {
     expect(outcomeProblem({ ...interested, next_action_preview: { kind: 'none' } }, false)).toMatch(/nothing follows/);
     expect(outcomeProblem({ ...interested, next_action_preview: { kind: 'none' }, waiting: 'appointment' }, false)).toBeNull();
     const noAnswer = getOutcomeConfig('appointment_booking_call', 'no_answer')!;
-    expect(noAnswer.max_attempts).toBe(10);
+    // Level Zero phase 4: two unanswered calls, then the unknown-interest sequence (was 10).
+    expect(noAnswer.max_attempts).toBe(2);
+    expect(noAnswer.on_max_attempts?.next_action).toMatchObject({ kind: 'start_sequence', sequence: 'unknown_interest' });
     expect(outcomeProblem({ ...noAnswer, on_max_attempts: { next_action: null } }, false)).toMatch(/maximum attempts/);
+    expect(outcomeProblem({ ...noAnswer, on_max_attempts: { next_action: { kind: 'start_sequence' } } }, false)).toMatch(/maximum attempts/);
+  });
+
+  it('phase 4: sequences, continuing a step and catalog-setting delays count as next actions', () => {
+    expect(actionYields({ kind: 'start_sequence', sequence: 'interested_silent' })).toBe(true);
+    expect(actionYields({ kind: 'start_sequence' })).toBe(false);
+    expect(actionYields({ kind: 'continue_sequence' })).toBe(true);
+    expect(describeDelay({ delay_ref: 'reservation.followup_days' }, false)).toMatch(/reservation follow-up interval/);
+    expect(describeDelay({ use_field: 'reschedule_contact_date', delay: { value: 0, unit: 'next_period' } }, false))
+      .toBe('at the time the employee picks, else in the next shift period');
   });
 
   it('converts between instants and workspace wall-clock time', () => {

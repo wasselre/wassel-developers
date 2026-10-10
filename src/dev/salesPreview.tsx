@@ -29,7 +29,7 @@ function row(name: string, n: number, data: Record<string, unknown>) {
 }
 row('all_projects', 101, { project_name: 'Lavender Residences · نموذج', name_ar: 'مساكن لافندر' });
 row('all_projects', 102, { project_name: 'Harvest District · نموذج', name_ar: 'حي حصاد' });
-const names = ['عبدالله · نموذج', 'نورة · نموذج', 'خالد · نموذج', 'سارة · نموذج', 'عمر · نموذج', 'ريم · نموذج'];
+const names = ['عبدالله · نموذج', 'نورة · نموذج', 'خالد · نموذج', 'سارة · نموذج', 'عمر · نموذج', 'ريم · نموذج', 'منيرة · نموذج'];
 names.forEach((name, i) => row('clients', 201 + i, { client_name: name, phone_number: `+96650000000${i}`, client_owner: id(1), main_project_id: id(101), project_interest_state: i === 5 ? 'ambiguous' : 'explicit', client_stage: i === 3 ? 'موعد زيارة' : i === 4 ? 'زيارة' : 'تواصل واتساب', client_status: 'مهتم', preferred_unit_type: ['شقة'], preferred_bedrooms: { min: 3, max: 4 }, budget: { min: 1000000, max: 1500000 }, original_campaign_id: 'synthetic-campaign', initial_action: 'call' }));
 const specs = [
   { type: 'appointment_booking_call', at: 0, extras: { first_call: true } },
@@ -38,6 +38,9 @@ const specs = [
   { type: 'same_day_appointment_confirmation', at: 0, extras: { appointment_id: id(401) } },
   { type: 'follow_up_call_after_visit', at: -30, extras: {} },
   { type: 'whatsapp_follow_up', at: 20, extras: { whatsapp_state: 'message_sent_waiting_response' } },
+  // Level Zero phase 4: a sequence step (task mode) with its suggested message.
+  { type: 'whatsapp_follow_up', at: 2, extras: { sequence_run_id: id(950), sequence_key: 'unknown_interest', sequence_step: 2, sequence_steps: 5, sequence_day: 7, suggested_template: 'weekly_check_in',
+    suggested_message_ar: 'السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟', suggested_message_en: 'Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property?' } },
 ];
 specs.forEach((s, i) => row('followups', 301 + i, { client_id: id(201 + i), client_name: names[i], client_phone: `+96650000000${i}`, sales_rep: id(1), followup_type: [s.type], followup_status: i === 5 ? 'in_progress' : 'open', scheduled_datetime: stamp(s.at), followup_number: 1, sales_event_key: i === 0 ? `initial:${id(201)}` : `synthetic:${i}`, ...s.extras }));
 row('appointments', 401, { client_id: id(204), appointment_date: stamp(4), appointment_status: 'confirmed', sales_rep: id(1) });

@@ -37,6 +37,7 @@ const REQUIRE_FIELD: Record<Exclude<keyof OutcomeRequires, 'client_request_ready
   new_appointment_datetime: 'new_appointment_datetime',
   lost_reason: 'lost_reason',
   outcome_notes: 'outcome_notes',
+  reservation_id: 'reservation_id',
 };
 
 /** Mirror of fieldVisibility's "meaningful value" test (kept local to avoid coupling). */
@@ -86,6 +87,10 @@ export function revealedFieldSlugs(
   if (!outcome) return [];
   const set = new Set<string>(requiredFieldSlugs(outcome));
   set.add('outcome_notes');
+  // An optional time the employee may pick (e.g. no message sent → the next
+  // WhatsApp date; without it the catalog delay applies).
+  if (outcome.next_action_preview?.use_field) set.add(outcome.next_action_preview.use_field);
+  if (outcome.choice?.field) set.add(outcome.choice.field);
   set.add(type?.primary_channel === 'whatsapp' ? 'completed_by_chat_id' : 'completed_by_call_id');
   return [...set];
 }
@@ -176,6 +181,17 @@ export function validateFollowUpCompletion(input: ValidateFollowUpCompletionInpu
           message_en: `Fill the client's preferences first — the request is built from them: ${gapListText(gaps, false)}`,
         });
       }
+    }
+  }
+
+  // A choice recorded with the outcome (Level Zero Phase 4): required ones
+  // must be made, and only the listed values are accepted.
+  if (outcome.choice) {
+    const v = input.draft[outcome.choice.field];
+    if (outcome.choice.required && !hasValue(v)) {
+      hardErrors.push({ field: outcome.choice.field, message_ar: 'اختر الخطوة التالية', message_en: 'Choose the next step' });
+    } else if (hasValue(v) && !outcome.choice.options.includes(String(v))) {
+      hardErrors.push({ field: outcome.choice.field, message_ar: 'اختيار غير صالح', message_en: 'Not one of the allowed choices' });
     }
   }
 

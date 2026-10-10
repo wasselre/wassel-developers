@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, CalendarPlus, Loader2, MessageCircle, Clock } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, CalendarPlus, Loader2, MessageCircle, Clock, FileSignature } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel } from '@/types';
 import {
@@ -10,6 +10,7 @@ import {
   revealedFieldSlugs,
   validateFollowUpCompletion,
 } from '@/lib/salesProcess';
+import { choiceLabel } from '@/lib/salesProcess/outcomes';
 import CallEvidence from './CallEvidence';
 import NextActionChoice from './NextActionChoice';
 
@@ -44,6 +45,9 @@ interface OutcomePanelProps {
    *  the employee change it with a reason). Without it the database still
    *  applies its default. */
   taskId?: string;
+  /** "Requested reservation": open the reservation tool for this client and
+   *  task. The draft reservation is the request and completes the task. */
+  onRequestReservation?: () => void;
 }
 
 // datetime-local <-> ISO helpers (local wall-clock <-> UTC ISO).
@@ -67,13 +71,15 @@ const toneClasses: Record<string, string> = {
 };
 
 export default function OutcomePanel(props: OutcomePanelProps) {
-  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false, taskId } = props;
+  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false, taskId, onRequestReservation } = props;
   const isAr = useAppStore((s) => s.language === 'ar');
   const [outcomeKey, setOutcomeKey] = useState<string | null>(
     typeof draft.call_result === 'string' && draft.followup_status === 'completed'
       ? draft.call_result
       : suggestedOutcome ?? null,
   );
+  // Secondary outcomes (e.g. wants rent, invalid number) sit behind "More".
+  const [showMore, setShowMore] = useState(false);
   // FOLLOWUP_3 correction: in the open phase the rep chooses between SENDING a
   // WhatsApp (→ waiting state) or RECORDING a reply the client already sent.
   // recordMode = chose "Record customer response" → show the outcome buttons
@@ -137,7 +143,12 @@ export default function OutcomePanel(props: OutcomePanelProps) {
   // reply (the outcome). Sending puts the follow-up into a waiting state; show
   // the Send button until then, and the response-outcome buttons only once a
   // reply is awaited. Non-WhatsApp types are unaffected.
-  const isWhatsapp = typeConfig.primary_channel === 'whatsapp';
+  // The send → wait → reply flow belongs to the WhatsApp follow-up itself;
+  // other WhatsApp-channel tasks (appointment reminders, promised answers)
+  // record their outcome directly.
+  const isWhatsapp = typeConfig.primary_channel === 'whatsapp' && typeConfig.type === 'whatsapp_follow_up';
+  const choice = outcomeCfg?.choice;
+  const sequenceStep = typeof draft.sequence_step === 'number' ? draft.sequence_step : null;
   const isCompleted = draft.followup_status === 'completed';
   const waState = typeof draft.whatsapp_state === 'string' ? draft.whatsapp_state : undefined;
   // Three WhatsApp phases (the task is a reply-checkpoint — the first project was
@@ -219,7 +230,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               className="flex flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-charcoal/25 px-3 py-2.5 text-sm font-bold text-charcoal/70 transition hover:bg-charcoal/5 disabled:opacity-40"
             >
               <AlertCircle size={16} /> {isAr ? 'لم تُرسل رسالة' : 'No message sent'}
-              <span className="text-[10px] font-normal text-charcoal/50">{isAr ? 'سبب + تاريخ' : 'reason + date'}</span>
+              <span className="text-[10px] font-normal text-charcoal/50">{isAr ? 'سبب (التاريخ اختياري)' : 'reason, date optional'}</span>
             </button>
             {/* The client already replied — record the response outcome */}
             <button
@@ -290,9 +301,13 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               </button>
             </div>
           )}
-          {outcomeKey === 'no_message_sent' ? (
+          {outcomeKey === 'no_message_sent' && isWhatsapp ? (
             <div className="mb-1 flex items-center justify-between gap-2 rounded-xl border border-charcoal/20 bg-charcoal/5 px-3 py-2.5">
-              <span className="text-sm font-bold text-charcoal">{isAr ? 'لم تُرسل رسالة — اكتب السبب وحدّد موعد المتابعة القادم' : 'No message sent — write the reason and set the next follow-up date'}</span>
+              <span className="text-sm font-bold text-charcoal">
+                {sequenceStep
+                  ? (isAr ? 'لم تُرسل رسالة — اكتب السبب؛ تستمر السلسلة بخطوتها التالية' : 'No message sent — write the reason; the sequence continues with its next step')
+                  : (isAr ? 'لم تُرسل رسالة — اكتب السبب؛ اختر موعد المتابعة القادم أو اتركه للفترة التالية' : 'No message sent — write the reason; pick the next date or leave it for the next shift period')}
+              </span>
               <button type="button" onClick={() => { setOutcomeKey(null); patchDraft({ call_result: null }); }} className="shrink-0 text-xs font-semibold text-copper hover:underline">
                 {isAr ? 'رجوع' : 'Back'}
               </button>
@@ -301,30 +316,43 @@ export default function OutcomePanel(props: OutcomePanelProps) {
         // The first config outcome is the primary success path (e.g. حجز موعد for
         // a booking call) — render it as a prominent filled button; the rest as pills.
         // no_message_sent is a PRE-reply action (offered on the choice screen), never a response button.
-        const selectable = typeConfig.allowed_outcomes.filter((o) => o.value !== 'no_message_sent');
+        const selectable = typeConfig.allowed_outcomes.filter((o) => !(isWhatsapp && o.value === 'no_message_sent'));
+        // Main outcomes first; secondary ones (catalog `secondary`) behind
+        // "More outcomes" unless one of them is selected or suggested.
+        const extra = selectable.filter((o) => o.secondary);
+        const moreOpen = showMore || extra.some((o) => o.value === outcomeKey || o.value === suggestedOutcome);
+        const visible = selectable.filter((o) => !o.secondary || moreOpen);
         // With a suggestion in play the AI's answer takes the primary slot; the
         // configured success path is still offered, just as a pill like the rest.
-        const ordered = suggestedOutcome && selectable.some((o) => o.value === suggestedOutcome)
+        const ordered = suggestedOutcome && visible.some((o) => o.value === suggestedOutcome)
           ? [
-              ...selectable.filter((o) => o.value === suggestedOutcome),
-              ...selectable.filter((o) => o.value !== suggestedOutcome),
+              ...visible.filter((o) => o.value === suggestedOutcome),
+              ...visible.filter((o) => o.value !== suggestedOutcome),
             ]
-          : selectable;
+          : visible;
         const [primary, ...secondary] = ordered;
+        const moreToggle = extra.length > 0 && (
+          <button type="button" onClick={() => setShowMore((v) => !v)} className="text-xs font-semibold text-copper hover:underline" aria-expanded={moreOpen}>
+            {moreOpen ? (isAr ? 'إخفاء النتائج الأخرى' : 'Fewer outcomes') : (isAr ? `نتائج أخرى (${extra.length})` : `More outcomes (${extra.length})`)}
+          </button>
+        );
         if (uniformButtons) return (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" role="group" aria-label={isAr ? 'نتيجة المكالمة' : 'Call result'}>
-            {ordered.map(o => {
-              const meta = getOutcome(o.value);
-              const on = outcomeKey === o.value;
-              return <button
-                key={o.value}
-                type="button"
-                aria-pressed={on}
-                disabled={readOnly}
-                onClick={() => selectOutcome(o.value)}
-                className={`flex min-h-12 items-center justify-center rounded-xl border px-4 py-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-40 ${on ? 'border-copper bg-copper text-white' : 'border-sand bg-white text-chocolate hover:border-copper hover:bg-copper/5'}`}
-              >{isAr ? meta?.label_ar ?? o.value : meta?.label_en ?? o.value}</button>;
-            })}
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" role="group" aria-label={isAr ? 'نتيجة المكالمة' : 'Call result'}>
+              {ordered.map(o => {
+                const meta = getOutcome(o.value);
+                const on = outcomeKey === o.value;
+                return <button
+                  key={o.value}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={readOnly}
+                  onClick={() => selectOutcome(o.value)}
+                  className={`flex min-h-12 items-center justify-center rounded-xl border px-4 py-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-40 ${on ? 'border-copper bg-copper text-white' : o.secondary ? 'border-sand/70 bg-cream text-charcoal/70 hover:border-copper' : 'border-sand bg-white text-chocolate hover:border-copper hover:bg-copper/5'}`}
+                >{isAr ? meta?.label_ar ?? o.value : meta?.label_en ?? o.value}</button>;
+              })}
+            </div>
+            {moreToggle}
           </div>
         );
         const fill: Record<string, string> = { positive: '#10B981', neutral: '#C09B5F', negative: '#8E4E3A' };
@@ -367,6 +395,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
                 })}
               </div>
             )}
+            {moreToggle}
           </div>
         );
       })()}
@@ -390,7 +419,44 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               {draft.appointment_id ? (isAr ? 'الموعد مرتبط ✓' : 'Appointment linked ✓') : (isAr ? 'لا يوجد موعد مرتبط' : 'No appointment linked')}
             </p>
           )}
-          {revealed.includes('reschedule_contact_date') && dt('reschedule_contact_date', isAr ? 'موعد إعادة التواصل' : 'Recontact date')}
+          {choice && (
+            <label className="block text-sm">
+              <span className="mb-1 block text-[#8E4E3A]">
+                {choice.field === 'financing_next_step' ? (isAr ? 'الخطوة التالية' : 'Next step') : (isAr ? 'السبب (يحدد الإجراء التالي)' : 'Reason (picks the next action)')}
+                {choice.required ? ' *' : ''}
+              </span>
+              <select
+                disabled={readOnly}
+                value={(draft[choice.field] as string) ?? ''}
+                onChange={(e) => patchDraft({ [choice.field]: e.target.value || null })}
+                className="form-input"
+                aria-label={choice.field}
+              >
+                <option value="">{choice.required ? (isAr ? '— اختر —' : '— choose —') : (isAr ? '— بدون سبب محدد —' : '— no specific reason —')}</option>
+                {choice.options.map((o) => <option key={o} value={o}>{choiceLabel(o, isAr)}</option>)}
+              </select>
+            </label>
+          )}
+          {outcomeKey === 'reservation_requested' && (
+            <div className="rounded-xl border border-sand p-3 text-sm">
+              {draft.reservation_id ? (
+                <span className="inline-flex items-center gap-1 text-[#10B981]"><CheckCircle2 size={15} /> {isAr ? 'طلب الحجز مرتبط' : 'Reservation request linked'}</span>
+              ) : (
+                <>
+                  <p className="mb-2 text-xs text-charcoal/70">{isAr
+                    ? 'مسودة الحجز هي طلب الحجز: أنشئها من أداة الحجز، وستُكمَل هذه المهمة تلقائياً وتبدأ متابعة مستندات الحجز.'
+                    : 'The draft reservation is the request: create it in the reservation tool and this task is completed automatically, with document follow-ups.'}</p>
+                  <button type="button" onClick={() => onRequestReservation?.()} disabled={readOnly || !onRequestReservation}
+                    className="inline-flex items-center gap-2 rounded-xl bg-copper px-3 py-2 text-sm font-semibold text-white transition hover:bg-terracotta disabled:opacity-40">
+                    <FileSignature size={16} /> {isAr ? 'فتح أداة الحجز' : 'Open the reservation tool'}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {revealed.includes('reschedule_contact_date') && dt('reschedule_contact_date', outcomeCfg?.requires?.reschedule_contact_date
+            ? (isAr ? 'موعد إعادة التواصل' : 'Recontact date')
+            : (isAr ? 'موعد المتابعة القادم (اختياري)' : 'Next follow-up date (optional)'))}
           {revealed.includes('new_appointment_datetime') && dt('new_appointment_datetime', isAr ? 'موعد الزيارة الجديد' : 'New appointment time')}
           {revealed.includes('lost_reason') && (
             <label className="block text-sm">
@@ -448,7 +514,8 @@ export default function OutcomePanel(props: OutcomePanelProps) {
           )}
 
           {taskId && outcomeKey && !isCompleted && (
-            <NextActionChoice taskId={taskId} outcomeKey={outcomeKey} draft={draft} patchDraft={patchDraft} readOnly={readOnly} isAr={isAr} />
+            <NextActionChoice taskId={taskId} outcomeKey={outcomeKey} draft={draft} patchDraft={patchDraft} readOnly={readOnly} isAr={isAr}
+              extraFields={choice ? { [choice.field]: draft[choice.field] ?? null } : undefined} />
           )}
 
           {validation?.hardErrors.map((e, i) => (

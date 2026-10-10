@@ -35,6 +35,8 @@ import { salesRpc } from '@/lib/alkhoyoolSales/client';
 import { supabase } from '@/lib/supabase';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
 import '@/pages/Sales/sales.css';
+import ReservationTool from '@/components/ReservationTool';
+import SuggestedMessageCard from './components/SuggestedMessageCard';
 import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
 
 /**
@@ -75,6 +77,8 @@ export default function FollowUpWorkspacePage() {
   const [showChatModal, setShowChatModal] = useState(false);
   const [chatThreadId, setChatThreadId] = useState<string | null>(null);
   const [showClientModal, setShowClientModal] = useState(false);
+  // "Requested reservation" after a visit opens the reservation tool on this task.
+  const [showReservation, setShowReservation] = useState(false);
 
   // Form-mount version snapshot for optimistic concurrency (mirrors RecordFormPage).
   const versionRef = useRef<{ id: string; version: number | null } | null>(null);
@@ -264,6 +268,20 @@ export default function FollowUpWorkspacePage() {
   // 24h escalation), keeping any existing chat link as evidence.
   const handleMarkWaiting = () => handleWhatsAppSent(null);
 
+  // The reservation tool closed: the draft reservation (if one was created)
+  // completed this task in the database. Reload it and go back when done.
+  const afterReservationTool = async () => {
+    setShowReservation(false);
+    if (!supabase) return;
+    const { data: fresh } = await supabase.from('records').select('*').eq('id', record.id).single();
+    if (!fresh) return;
+    useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh as AppRecord : r) } }));
+    if ((fresh.data as Record<string, unknown>).followup_status === 'completed') {
+      addToast(isAr ? 'تم تسجيل طلب الحجز وإكمال المتابعة' : 'Reservation requested; the follow-up is completed', 'success');
+      navigate(backTarget);
+    }
+  };
+
   return (
     <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px] pb-28 sm:pb-28' : 'max-w-[1500px]'} p-4 sm:p-6`}>
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
@@ -347,6 +365,8 @@ export default function FollowUpWorkspacePage() {
 
         {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} onSelectionChange={onBookingSelectionChange}/>}
 
+        {(isBookingCall || stage === 'confirm' || stage === 'whatsapp') && <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />}
+
         {isBookingCall || stage === 'confirm' ? (
           <OutcomePanel
             uniformButtons={isBookingCall}
@@ -363,6 +383,7 @@ export default function FollowUpWorkspacePage() {
             onComplete={handleComplete}
             saving={saving}
             taskId={record.id}
+            onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
           />
         ) : null}
       </div>
@@ -457,6 +478,10 @@ export default function FollowUpWorkspacePage() {
           follow-up record; closing it returns them here (no navigation). */}
       {chatThreadId && (
         <ChatThreadModal recordId={chatThreadId} onClose={() => setChatThreadId(null)} />
+      )}
+
+      {showReservation && ctx.clientId && (
+        <ReservationTool clientId={ctx.clientId} followupId={record.id} onClose={() => void afterReservationTool()} />
       )}
 
       {showScript && <ScriptModal typeConfig={typeConfig} onClose={() => setShowScript(false)} />}

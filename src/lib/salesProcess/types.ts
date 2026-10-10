@@ -28,7 +28,9 @@ export type FollowUpTypeKey =
   // Level Zero next-action engine (docs/level-zero.md, Phase 3).
   | 'evening_intro_call'
   | 'reservation_document_follow_up'
-  | 'quality_review';
+  | 'quality_review'
+  // Level Zero sales journey (docs/level-zero.md, Phase 4).
+  | 'appointment_reminder';
 
 export type PrimaryChannel = 'call' | 'whatsapp' | 'manual';
 
@@ -83,6 +85,8 @@ export interface OutcomeRequires {
    * validator checks it against `clientData`.
    */
   client_request_ready?: boolean;
+  /** A requested reservation (draft) of this client is linked. */
+  reservation_id?: boolean;
 }
 
 /**
@@ -103,6 +107,10 @@ export type NextActionKind =
   | 'book_appointment'
   | 'schedule_recontact'
   | 'create_offer'
+  /** Start a catalog sequence (`sequence`), e.g. weekly WhatsApp steps. */
+  | 'start_sequence'
+  /** A sequence step was resolved without a reply: the next step follows. */
+  | 'continue_sequence'
   | 'none';
 
 /** Delay units the next-action engine resolves inside the assignee's covered
@@ -118,12 +126,21 @@ export interface NextActionDelay {
  *  `role:<workspace role key>`. */
 export type NextActionAssignee = 'owner' | 'responder' | `role:${string}`;
 
-/** A condition on the completed task's own fields (no-answer variants). */
+/** A condition for a variant (every given part must hold): a field of the
+ *  completed task, the client's stage or status, or who recorded the outcome
+ *  (a Sales role key; whether that person is the client's owner). */
 export interface NextActionCondition {
-  field: string;
+  field?: string;
   equals?: string;
   present?: boolean;
+  client_stage?: ClientStageValue;
+  client_status?: string;
+  recorded_by_role?: string;
+  recorded_by_owner?: boolean;
 }
+
+/** Catalog settings a delay in days can come from (one knob for many actions). */
+export type DelayRef = 'reservation.followup_days' | 'financing.checkpoint_days';
 
 /** Preview of the next task the workflow will create (human-facing). */
 export interface NextActionPreview {
@@ -147,6 +164,12 @@ export interface NextActionPreview {
   carry?: string[];
   /** Constant fields stamped on the next task. */
   set?: Record<string, string | number | boolean>;
+  /** start_sequence: the catalog sequence key. */
+  sequence?: string;
+  /** The delay in days comes from a catalog setting instead of `delay`. */
+  delay_ref?: DelayRef;
+  /** Variants only: the client status this variant records instead. */
+  client_status?: string;
   note_ar?: string;
   note_en?: string;
 }
@@ -189,6 +212,19 @@ export interface FollowUpOutcomeConfig {
   waiting?: OutcomeWaiting;
   /** Status written on the linked appointment (confirmation outcomes). */
   appointment_status?: 'confirmed' | 'rescheduled' | 'cancelled';
+  /** Shown under "More outcomes" instead of as a main button. */
+  secondary?: boolean;
+  /** A choice recorded with the outcome (e.g. why the client is interested,
+   *  or the next step after a bank rejection). Variants read its field. */
+  choice?: OutcomeChoice;
+}
+
+export interface OutcomeChoice {
+  /** Task field the choice is stored in. */
+  field: string;
+  /** Allowed values (labels: OUTCOME_CATALOG or CHOICE_LABELS in outcomes.ts). */
+  options: string[];
+  required?: boolean;
 }
 
 export interface ScriptConfig {
@@ -255,6 +291,8 @@ export interface MilestoneTask extends Omit<NextActionPreview, 'kind' | 'variant
   not_before_now?: boolean;
   /** Stamp the record id on the task under this field. */
   link?: 'appointment_id' | 'visit';
+  /** Only when the event record matches (e.g. the reservation's payment method). */
+  when?: Pick<NextActionCondition, 'field' | 'equals' | 'present'>;
 }
 
 export interface MilestoneConfig {
@@ -263,18 +301,77 @@ export interface MilestoneConfig {
   /** Open tasks of these types are cancelled ('all' = every open task). */
   supersedes?: FollowUpTypeKey[] | 'all';
   creates?: MilestoneTask[];
+  /** The event ends the client's running sequence (remaining steps cancelled). */
+  ends_sequences?: boolean;
 }
 
 export type MilestoneKey =
   | 'appointment_booked' | 'appointment_no_show' | 'appointment_cancelled' | 'visit_recorded' | 'offer_issued'
-  | 'reservation_created' | 'reservation_closed' | 'financing_started' | 'financing_completed'
+  | 'reservation_created' | 'reservation_sent' | 'reservation_confirmed' | 'reservation_closed' | 'financing_started' | 'financing_completed'
   | 'transfer_started' | 'transfer_completed' | 'customer_reply';
+
+/** How an automated step is carried out: a task for the owner with the
+ *  suggested message (the only active mode), or a held automatic message that
+ *  is never sent until messaging is activated (docs/level-zero.md, Phase 4). */
+export type StepMode = 'task' | 'auto';
+
+export interface SequenceStep {
+  /** Days after the sequence started (0 = at once). */
+  day: number;
+  channel: 'whatsapp';
+  mode: StepMode;
+  template_key: string;
+  /** HH:MM in the workspace timezone (default: config.default_contact_time). */
+  at_time?: string;
+  message_ar?: string;
+  message_en?: string;
+}
+
+export interface SequenceConfig {
+  label_en: string;
+  label_ar: string;
+  /** Task type of the steps a person does (default whatsapp_follow_up). */
+  task_type?: FollowUpTypeKey;
+  steps: SequenceStep[];
+  /** Client status once the last step passes without a reply. */
+  end_status: string;
+  /** Days after the last step before the sequence ends if nobody acted on it. */
+  end_after_days?: number;
+}
+
+export interface AppointmentReminder {
+  key: string;
+  type: FollowUpTypeKey;
+  /** Relative to the appointment (e.g. -1 day at 10:00, the same day at 09:00). */
+  delay?: NextActionDelay;
+  delay_days?: number;
+  at_time?: string;
+  enabled: boolean;
+  mode?: StepMode;
+  channel?: 'whatsapp' | 'call';
+  template_key?: string;
+  message_ar?: string;
+  message_en?: string;
+}
+
+export interface FinancingStatusConfig {
+  client_status?: string;
+  checkpoint_days?: number;
+}
 
 export interface SalesProcessConfig {
   stages: SalesStageConfig[];
   followup_types: FollowUpTypeConfig[];
   /** Record events → superseded and created tasks (docs/level-zero.md). */
   milestones?: Partial<Record<MilestoneKey, MilestoneConfig>>;
+  /** Timed outreach sequences (Phase 4): unknown interest, interested and silent. */
+  sequences?: Record<string, SequenceConfig>;
+  /** Reminders (calls and WhatsApp) created when an appointment is booked. */
+  appointment?: { reminders: AppointmentReminder[] };
+  /** Requested reservation: document checkpoints every N days while waiting. */
+  reservation?: { followup_days: number };
+  /** Financing: a checkpoint after every status, with per-status overrides. */
+  financing?: { checkpoint_days: number; statuses: Record<string, FinancingStatusConfig> };
 }
 
 /**

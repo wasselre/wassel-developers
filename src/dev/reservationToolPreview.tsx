@@ -8,6 +8,7 @@ import type {AppRecord,User,Profile} from '@/types';
 import SalesToolsMenu from '@/pages/Sales/components/SalesToolsMenu';
 import CommercialPanel from '@/pages/ProjectsInventory/CommercialPanel';
 import {ReservationActionsContext} from '@/components/ReservationTool';
+import {ReservationGateActionsContext,type ReservationGateActions} from '@/pages/ProjectsInventory/ReservationGates';
 import {useInventoryState,type InventoryDocument} from '@/lib/inventory/client';
 import {buildPhotoReservationPdf} from '@/lib/reservations/pdf';
 import {clientDocumentFields,unitDocumentFields,projectForUnit,reservationExpiry,riyadhToday} from '@/lib/reservations/form';
@@ -31,7 +32,28 @@ const records=Object.fromEntries(models.map(m=>[m.id,[] as AppRecord[]]));
 const project2=row(204,'all_projects',{project_name:'مشروع آخر'});
 const unit2=row(205,'units',{unit_number:'22',unit_model:'C',unit_type:'فيلا',unit_area:300,total_price:1200000,unit_status:'available',project_id:project2.id});
 const extraClients=Array.from({length:60},(_,i)=>row(600+i,'clients',{client_name:`عميل تجربة ${i+1}`,phone_number:`050${String(i+1).padStart(7,'0')}`}));
-for(const r of [client,project,unit,project2,unit2,...extraClients])records[r.model_id]!.push(r);
+// Level Zero phase 4: a requested reservation on the second unit shows the
+// confirmation gates (sent → signed form + payment evidence → confirm).
+const gatedClient=row(206,'clients',{client_name:'عميل الحجز التجريبي',phone_number:'0500000099',client_stage:'طلب حجز'});
+const gated=row(207,'reservations',{reservation_status:'draft',unit_id:unit2.id,client_id:gatedClient.id,agreed_price:1200000,reservation_amount:20000,payment_status:'pending',expires_at:new Date(Date.now()+2*86400000).toISOString()});
+const refunded=row(208,'reservations',{reservation_status:'cancelled',unit_id:unit2.id,client_id:gatedClient.id,agreed_price:1200000,reservation_amount:20000,payment_status:'paid',payment_evidence_file_id:id(901),expires_at:new Date(Date.now()+86400000).toISOString()});
+for(const r of [client,project,unit,project2,unit2,gatedClient,gated,refunded,...extraClients])records[r.model_id]!.push(r);
+const gateFiles=[{id:id(901),name:'نموذج الحجز الموقّع.pdf'},{id:id(902),name:'إيصال التحويل.pdf'}];
+const gateActions:ReservationGateActions={
+ listFiles:async()=>gateFiles,
+ run:async(action,txId,payload={})=>{
+  const st=useAppStore.getState();const rm=m('reservations').id;const now=new Date().toISOString();
+  const current=(st.records[rm]??[]).find(r=>r.id===txId)!;const d={...current.data};
+  if(action==='mark_reservation_sent')Object.assign(d,{sent_at:now,sent_channel:payload.channel});
+  else if(action==='attach_reservation_file')Object.assign(d,{[`${payload.kind}_file_id`]:payload.file_id,[`${payload.kind}_at`]:now});
+  else if(action==='set_payment_method')d.payment_method=payload.payment_method;
+  else if(action==='confirm_reservation'){if(!d.sent_at||!d.signed_document_file_id||!d.payment_evidence_file_id)throw Error('The reservation cannot be confirmed yet');d.reservation_status='confirmed';}
+  else if(action==='request_refund')Object.assign(d,{refund_status:'requested',refund_amount:payload.refund_amount});
+  else if(action==='approve_refund')d.refund_status='approved';
+  else if(action==='mark_refund_paid')d.refund_status='paid';
+  useAppStore.setState(s=>({records:{...s.records,[rm]:(s.records[rm]??[]).map(r=>r.id===txId?{...r,data:d,version:(r.version??1)+1}:r)}}));
+ },
+};
 useAppStore.setState({initialized:true,models,records,users:[user],profiles:[profile],currentUserId:user.id,language:'ar'});
 useInventoryState.setState({ready:true,loading:false,error:null,documents:[],events:[],discountLimit:0,serverTime:at});
 function Preview(){
@@ -55,7 +77,10 @@ function Preview(){
  })[0];
  const currentClient=store.records[client.model_id]?.[0] ?? client;
  const currentUnit=store.records[unit.model_id]?.[0] ?? unit;
- return <HashRouter><ReservationActionsContext.Provider value={actions}><main style={{padding:24,maxWidth:1000,margin:'auto'}}><p>Disposable local QA · synthetic records · no live database</p><button onClick={()=>store.setLanguage(store.language==='ar'?'en':'ar')}>{store.language==='ar'?'EN':'AR'}</button><header style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><h1>Sales workspace</h1><SalesToolsMenu/></header><label><input type="checkbox" data-fail-storage checked={storageFail} onChange={e=>setStorageFail(e.target.checked)}/>Simulate first PDF storage failure</label><p>Generation calls: {counts.generate}; PDF attempts: {counts.preserve}; Client stage: {String(currentClient.data.client_stage)}; Client status: {String(currentClient.data.client_status ?? '—')}; Unit stage: {String(currentUnit.data.unit_stage ?? '—')}; Unit status: {String(currentUnit.data.unit_status)}</p>{output && <a href={output} download="reservation-qa-generated.pdf">Download QA generated PDF</a>}<CommercialPanel unit={currentUnit} isAr={store.language==='ar'}/></main></ReservationActionsContext.Provider></HashRouter>;
+ const currentUnit2=(store.records[unit2.model_id]??[]).find(u=>u.id===unit2.id) ?? unit2;
+ const admin=store.profiles[0]?.is_admin!==false;
+ const gatesPanel=<section style={{marginTop:32}}><h2>Reservation gates (Level Zero phase 4) · unit 22</h2><label><input type="checkbox" checked={admin} onChange={e=>useAppStore.setState(s=>({profiles:s.profiles.map(p=>({...p,is_admin:e.target.checked}))}))}/> Preview as someone who may confirm reservations</label><ReservationGateActionsContext.Provider value={gateActions}><CommercialPanel unit={currentUnit2} isAr={store.language==='ar'}/></ReservationGateActionsContext.Provider></section>;
+ return <HashRouter><ReservationActionsContext.Provider value={actions}><main style={{padding:24,maxWidth:1000,margin:'auto'}}><p>Disposable local QA · synthetic records · no live database</p><button onClick={()=>store.setLanguage(store.language==='ar'?'en':'ar')}>{store.language==='ar'?'EN':'AR'}</button><header style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><h1>Sales workspace</h1><SalesToolsMenu/></header><label><input type="checkbox" data-fail-storage checked={storageFail} onChange={e=>setStorageFail(e.target.checked)}/>Simulate first PDF storage failure</label><p>Generation calls: {counts.generate}; PDF attempts: {counts.preserve}; Client stage: {String(currentClient.data.client_stage)}; Client status: {String(currentClient.data.client_status ?? '—')}; Unit stage: {String(currentUnit.data.unit_stage ?? '—')}; Unit status: {String(currentUnit.data.unit_status)}</p>{output && <a href={output} download="reservation-qa-generated.pdf">Download QA generated PDF</a>}<CommercialPanel unit={currentUnit} isAr={store.language==='ar'}/>{gatesPanel}</main></ReservationActionsContext.Provider></HashRouter>;
 }
 const rootEl=document.getElementById('root')!;
 const old=(rootEl as HTMLElement & {__qaRoot?:{unmount:()=>void}}).__qaRoot;old?.unmount();

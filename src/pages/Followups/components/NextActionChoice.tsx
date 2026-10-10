@@ -19,11 +19,13 @@ interface Props {
   patchDraft: (patch: Record<string, unknown>) => void;
   readOnly: boolean;
   isAr: boolean;
+  /** Outcome choices the engine reads (e.g. the reason for interest). */
+  extraFields?: Record<string, unknown>;
 }
 
 type Override = { type: string; due_at: string };
 
-export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft, readOnly, isAr }: Props) {
+export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft, readOnly, isAr, extraFields }: Props) {
   const [result, setResult] = useState<NextActionResult | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -32,16 +34,17 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
   const reschedule = draft.reschedule_contact_date ?? null;
   const newAppointment = draft.new_appointment_datetime ?? null;
   const override = (draft.override_next_action && typeof draft.override_next_action === 'object' ? draft.override_next_action : null) as Override | null;
+  const extraKey = JSON.stringify(extraFields ?? {});
 
   useEffect(() => {
     let live = true;
     setLoading(true); setFailed(false);
-    previewNextAction(taskId, outcomeKey, { reschedule_contact_date: reschedule, new_appointment_datetime: newAppointment })
+    previewNextAction(taskId, outcomeKey, { reschedule_contact_date: reschedule, new_appointment_datetime: newAppointment, ...(JSON.parse(extraKey) as Record<string, unknown>) })
       .then((r) => { if (live) setResult(r); })
       .catch(() => { if (live) { setResult(null); setFailed(true); } })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [taskId, outcomeKey, reschedule, newAppointment]);
+  }, [taskId, outcomeKey, reschedule, newAppointment, extraKey]);
   useEffect(() => { void loadSalesCatalog().then(setCatalog).catch(() => setCatalog(null)); }, []);
   // A different outcome means a different default: drop an earlier change.
   useEffect(() => {
@@ -83,7 +86,21 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
     <div className="rounded-xl border border-copper/30 bg-cream p-3 text-sm text-charcoal" data-testid="next-action">
       <div className="flex flex-wrap items-center gap-2">
         <CalendarClock size={16} className="text-copper shrink-0" />
-        {result.kind === 'followup' && !override ? (
+        {(result.kind === 'sequence' || result.kind === 'sequence_step' || result.kind === 'sequence_end') && !override ? (
+          <span className="flex-1 min-w-0" data-testid="next-action-sequence">
+            <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>
+            {result.kind === 'sequence' && (isAr
+              ? `سلسلة «${result.sequence_label_ar ?? result.sequence}» — واتساب في الأيام ${(result.step_days ?? []).join('، ')}، ثم «${result.end_status ?? ''}» إن لم يرد`
+              : `the “${result.sequence_label_en ?? result.sequence}” sequence — WhatsApp on days ${(result.step_days ?? []).join(', ')}, then “${result.end_status ?? ''}” without a reply`)}
+            {result.kind === 'sequence_step' && (isAr
+              ? `خطوة السلسلة ${result.step} من ${result.steps}`
+              : `sequence step ${result.step} of ${result.steps}`)}
+            {result.kind === 'sequence_end' && (isAr
+              ? `تنتهي السلسلة ويصبح العميل «${result.end_status ?? ''}»؛ تتوقف المتابعة`
+              : `the sequence ends and the client becomes “${result.end_status ?? ''}”; outreach stops`)}
+            {result.due_at && result.kind !== 'sequence_end' && <> · {typeName(result.type)} · {formatDue(result.due_at, tz, isAr)}{isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}</>}
+          </span>
+        ) : result.kind === 'followup' && !override ? (
           <span className="flex-1 min-w-0">
             <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>{typeName(result.type)} · {formatDue(result.due_at, tz, isAr)}
             {isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}
@@ -92,7 +109,7 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
         ) : override ? (
           <span className="flex-1 min-w-0">
             <strong>{isAr ? 'التالي (معدّل): ' : 'Next (changed): '}</strong>{typeName(override.type)} · {formatDue(override.due_at, tz, isAr)}
-            <span className="block text-xs text-charcoal/55">{isAr ? 'الافتراضي: ' : 'Default: '}{result.kind === 'followup' ? `${typeName(result.type)} · ${formatDue(result.due_at, tz, isAr)}` : (isAr ? 'لا مهمة' : 'no task')}</span>
+            <span className="block text-xs text-charcoal/55">{isAr ? 'الافتراضي: ' : 'Default: '}{result.kind === 'followup' ? `${typeName(result.type)} · ${formatDue(result.due_at, tz, isAr)}` : result.kind === 'none' ? (isAr ? 'لا مهمة' : 'no task') : (isAr ? 'سلسلة متابعة' : 'a follow-up sequence')}</span>
           </span>
         ) : (
           <span className="flex-1 min-w-0">{(result.waiting && waitingText[result.waiting]?.[isAr ? 1 : 0]) ?? (isAr ? 'لا مهمة تالية.' : 'No next task.')}</span>

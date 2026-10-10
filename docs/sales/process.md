@@ -63,6 +63,33 @@ a WhatsApp follow-up instead of no task. The completion screen shows the next
 action and lets the employee change it with a reason. Details, defaults and
 every intentional change: [docs/level-zero.md](../level-zero.md#phase-3--the-configurable-next-action-engine).
 
+## The sales journey (Level Zero, Phase 4)
+
+`20261010023419_alkhoyool_level_zero_journey.sql` (not applied) configures the
+owner's journey in the same catalog. Stages are unchanged; one client **status**
+is added: **Unresponsive / غير متجاوب**.
+
+| Situation | What happens (catalog defaults, all editable) |
+| --- | --- |
+| Qualification call | Main outcomes Interested / Appointment booked / Contact later / No answer / Not interested (lost reason required); Wants rent, Invalid number and Duplicate stay as closing “more outcomes”. |
+| Customer service records Interested (and is not the owner) | Evening introduction call by the salesperson in the first sales period the same day; then WhatsApp the next day. |
+| A salesperson records Interested | WhatsApp after 2 days, inside the owner's shift. |
+| No answer | The same call in the next shift period; after 2 unanswered calls an introduction message, then WhatsApp on days 7, 14, 21, 28 (sequence `unknown_interest`), then **Unresponsive**. |
+| An interested client stops answering | WhatsApp on days 0, 3, 7, 14, 21, 28 (sequence `interested_silent`), then **Unresponsive**. |
+| The customer replies (WhatsApp or an answered call) | Remaining steps are cancelled; the reply task is created; an Unresponsive client returns to normal handling with the same owner. Appointments, reservations, financing, a closing outcome and the completed sale also end a sequence. |
+| WhatsApp conversation closed as Interested | WhatsApp after 5 days. “No message sent” needs a reason and still leaves a next action (the chosen date, else the next shift period). |
+| Appointment booked | Project, time and salesperson are required. Day-before confirmation call (as before) and a WhatsApp reminder at 09:00 on the day (task); the same-day call is off by default. Moving the appointment replaces them; cancelling removes them. No visit within 120 minutes → no-show and a recovery call for the owner in their next period. |
+| Visit | Walk-in visits (without an appointment) are allowed; a second visit by the same client to the same project on the same day is refused. |
+| After the visit | Interested (an optional reason picks the next action; default WhatsApp after 2 days), Requested reservation (the reservation tool, opened from the task, creates the draft that completes the task), Not interested. |
+| Requested reservation | Document follow-up every day while waiting. Confirmation needs: form sent, signed form and payment evidence attached, and the **Confirm reservations** permission (Sales manager). A price below the unit's list price needs the same permission. Refunds (cancelled/expired reservations with payment evidence): requested → approved → paid. |
+| Confirmed reservation | Cash: straight to the ownership-transfer follow-up. Financing: a financing checkpoint; every financing status (documents, bank, valuation, approval, cheques, contract, rejected, valuation below price) creates the next one (3 days by default, per-status overrides). A rejection or a low valuation needs an explicit next step: another bank, switch to cash, or cancel. |
+| Sale | Only the explicit **Sale completed** outcome closes it and cancels every open task, sequence and held message. Payment alone never closes. |
+
+Sequence steps and reminders run in **task** mode: a task for the owner with the
+suggested message. An **automatic** mode exists in the catalog but only writes
+held rows (never sent) until messaging is activated in a reviewed change. Details:
+[docs/level-zero.md](../level-zero.md#phase-4--the-sales-journey).
+
 ## Existing clients and database rollout
 
 `20261007101311_alkhoyool_sales_process_stages.sql` is a forward migration, not

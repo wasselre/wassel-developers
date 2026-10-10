@@ -30,6 +30,8 @@ The authoritative completion/lifecycle path is the checked database RPC and reco
 
 Level Zero update (Phase 3, `20261010014300`, not applied): routing uses the roles of each follow-up's own task type; live-response work (new-lead booking calls, missed-call callbacks) goes to whoever is on shift; planned work is moved into the assignee's next covered period (original due kept on the task); absent people's tasks go to their cover; the working day uses the workspace timezone; retrying unassigned work keeps the task's own due time. Outcome delays, caps and supersede rules are now the live, editable catalog, and the timings moved to Settings → Workspaces → Sales. See [Level Zero](../level-zero.md).
 
+Level Zero update (Phase 4, `20261010023419`, not applied): the evening introduction call is a live-response type (whoever is on shift in the sales period, the owner first); sequence steps and appointment reminders are planned work for the owner; the no-show grace is `no_show_grace_minutes` (120; `no_show_hours` is kept but unused); the same-day confirmation call is replaced by a WhatsApp reminder task at 09:00 on the day (switchable); reservation confirmation, discounts below the list price and refund approval need the new `reservations.confirm` permission. See [Level Zero](../level-zero.md#phase-4--the-sales-journey).
+
 These defaults are proposals where the brief left exceptions open. Availability, capacity, unknown-project behavior, cancelled accounting, hot-lead target, WhatsApp checkpoints, no-show grace and after-visit attempt cap are editable. Other outcome delays use the shipped, versioned source catalog; the former browser-only preview overrides do not change execution.
 
 ## Commercial integration contract

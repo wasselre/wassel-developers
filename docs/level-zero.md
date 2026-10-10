@@ -205,8 +205,8 @@ Kept in the trigger on purpose: which record changes are events and the stage/st
 
 ### Known limits
 
-- The next-action line is shown on the follow-up page; the WhatsApp completion modal and the AI call-result popup still complete without it (the database applies the default).
-- A changed next action whose type already has an open task for the client reuses that task (as the engine always did); the event records the choice.
+- The next-action line is shown on the follow-up page and (since Phase 4) in the WhatsApp completion modal; the AI call-result popup still completes without it (the database applies the default).
+- ~~A changed next action whose type already has an open task reuses that task at its old time~~ — fixed in Phase 4: that task is moved to the chosen time (event `reused_open_task`).
 - Record events are editable only through the catalog API (the editor shows them read-only); stages are read-only.
 - Deactivating a task type the catalog uses blocks catalog saves until it is reactivated or removed from the catalog; allocation meanwhile uses the `followup` type's roles.
 - The backstop and overdue queries scan follow-ups each run; fine at current volume, worth an index on `data->>'client_id'` at scale.
@@ -215,3 +215,100 @@ Kept in the trigger on purpose: which record changes are events and the stage/st
 ### Tests
 
 `node scripts/test-next-action-database.mjs` (PGlite, real migrations, synthetic data; 16 checks): every follow-up type registered with roles; delay units inside coverage (minutes, hours, days, next_open, next_period, at_time, forced coverage, closures, configurable contact time); timings validation, permissions and the legacy save; live response to people on shift (customer service not owner); the Friday-morning follow-up moved into the owner's shift; absence cover; the booking-call cap and variants; after-visit cap and WhatsApp silence; a changed next action (reason and note required, honoured, preview equals default); validator rejections (dead end, unknown type, delay, unit, key, cap, role, inactive type, milestone, timings); scenario 15 (delay 2 → 3 days; responder assignee and hours); supersede rules from the catalog; versions and restore; scenario 16 backstop (grace, once, no-show); overdue escalation (deduplicated, deadline unchanged); the ops tick. The existing suites also run on top of Phase 3: `node scripts/test-sales-database.mjs --level-zero` (45) and `node scripts/test-response-database.mjs --next-action` (18). Helpers: `src/lib/levelZero/nextAction.test.ts`, `src/lib/salesProcess/process.test.ts`. Browser: `workspaces-preview.html` (real migrations in the browser: Sales → Task types & workflows) and `sales-preview.html` (follow-up completion, synthetic next action).
+
+## Phase 4 — the sales journey
+
+Migration `20261010023419_alkhoyool_level_zero_journey.sql` (not applied). The owner's journey is catalog configuration on top of Phase 3, plus a few records (sequence runs, reservation gates, refund fields). Every timing, person and role still comes from the catalog, `alk_sales_policy.config` and the workspace settings and shifts. **No customer-facing message is sent**: sequence steps and reminders are tasks for a person ("task" mode, the only active mode); "auto" mode only writes held rows to `alk_customer_outbox` (`held_capability_off`).
+
+### Where it is configured (Settings → Team → Workspaces → Sales → Task types & workflows)
+
+| Panel | What | Stored in |
+| --- | --- | --- |
+| Outcomes & next actions | Per outcome: next task **or sequence**, delay, assignee, cap and what happens at the cap (also a sequence); **exceptions** (variants) with a condition on a task field, the client stage, or who recorded it (a Sales role, and whether that person is the owner) — each may set its own next action and client status; “Under More outcomes” (secondary); the outcome's **choice** (e.g. interest reason) shown | `catalog.followup_types[].allowed_outcomes[]` (`next_action_preview.variants`, `secondary`, `choice`) |
+| Sequences | Steps (day, time, task/automatic mode, template key, Arabic/English suggested message), task type of the steps, end status, end after N days | `catalog.sequences` |
+| Appointment reminders | Day-before call, same-day call, WhatsApp on the day: on/off, timing relative to the appointment day, channel, mode, template and message | `catalog.appointment.reminders` |
+| Reservation and financing checkpoints | Reservation document follow-up every N days; financing checkpoint days (default and per status) and the client status per financing status | `catalog.reservation`, `catalog.financing` |
+| Sales timings | `no_show_grace_minutes` (replaces the 24 h no-show) and the live-response list (now includes the evening introduction call) | `alk_sales_policy.config` |
+| Held automatic messages | What "auto" mode would send (managers; read-only; nothing is sent) | `alk_customer_outbox` via `alk_sales_held_messages()` |
+| Roles (existing screen) | New permission **Confirm reservations, approve discounts and refunds** (`reservations.confirm`), seeded to the Sales Manager role | `alk_permission_catalog` |
+
+`alk_sales_catalog_save` validates all of it (`sales_catalog_validate`, extended): unknown keys, sequence steps (whole days 0–365, increasing, `channel` whatsapp, `mode` task|auto, template keys, messages ≤ 1000), referenced sequences exist, reminders (keys unique, `days`/`at_time` units only, an automatic reminder is a WhatsApp message with a template), reservation/financing days in range and only known financing statuses, choices (field, 1–12 options, required flag), variant conditions (known fields/stages/roles), milestone `when` (event-record fields only) and `ends_sequences`. A non-closing outcome must still yield a next task, an appointment, **a sequence**, or a waiting state.
+
+### Catalog shape (additions; `src/lib/salesProcess/types.ts`)
+
+- Next-action kinds `start_sequence` (`sequence: <key>`) and `continue_sequence`; `delay_ref` (`reservation.followup_days` | `financing.checkpoint_days`) takes the delay from a catalog setting; a variant may set `client_status`.
+- Variant `when`: `field` + `equals` | `present`, `client_stage`, `client_status`, `recorded_by_role`, `recorded_by_owner` (all given parts must hold). The recorder is the completing person (`completed_by_user`, stamped by the guard when missing).
+- Outcome `secondary`, `choice {field, options, required}`; requires `reservation_id`.
+- Milestones `reservation_sent`, `reservation_confirmed` (creates with `when` on the event record, e.g. `payment_method`), `ends_sequences`.
+- `sequences{key: {label_en, label_ar, task_type, steps[{day, channel, mode, template_key, at_time?, message_ar?, message_en?}], end_status, end_after_days}}`, `appointment.reminders[]`, `reservation.followup_days`, `financing{checkpoint_days, statuses{status: {client_status?, checkpoint_days?}}}`.
+
+### The journey (seeded defaults)
+
+| Situation | Behaviour |
+| --- | --- |
+| Qualification (`appointment_booking_call`) | Main: Interested, Appointment booked, Contact later, No answer, Not interested (lost reason required). Secondary closing: Wants rent, Invalid number, Duplicate. |
+| Interested by customer service, not the owner | Variant `{recorded_by_role: customer_service, recorded_by_owner: false}` → `evening_intro_call`, `next_open` in **sales** coverage (the first sales period; scenario 9: Tuesday 11:00 → 16:00). The intro call is a live-response type: the owner when on shift, else whoever is on shift (owner unchanged). Intro outcomes → WhatsApp +1 day. |
+| Interested by a salesperson | WhatsApp after 2 days, moved into the owner's shift. |
+| No answer | Same call at `next_period` (coverage any). `max_attempts` 2 → sequence `unknown_interest` (introduction day 0, then days 7, 14, 21, 28) → status **غير متجاوب / Unresponsive**. Variants: campaign leads and calls escalated from WhatsApp silence → WhatsApp next day; an **interested** client → sequence `interested_silent` (days 0, 3, 7, 14, 21, 28). |
+| WhatsApp | Closed conversation Interested → WhatsApp after 5 days. **No message sent** needs a note; next WhatsApp on the chosen date, else `next_period`; on a sequence step the sequence continues. |
+| After visit (`follow_up_call_after_visit`) | Main: **Interested** with optional `interest_reason` (still interested → WhatsApp +2 days; needs financing info → after-visit call +2 days; family discussion → +3 days; requested another visit → booking call; visited another project → after-visit call +1 day, at-risk status), **Requested reservation** (`reservation_id` required; completed by the reservation tool), **Not interested** (lost). Secondary: no answer (cap 3 → WhatsApp), contact later, request offer, invalid number. The old outcome values stay in `OUTCOME_CATALOG` for history but are no longer offered here. |
+| Appointments | People's appointments (`alk_sales_record_save`) need client, project, time and salesperson (default: the owner). Reminders from `appointment.reminders`: day-before confirmation call (owner's shift, on), same-day call (off), WhatsApp reminder task at 09:00 on the day (exact workspace time; only when before the appointment). Moving the appointment cancels its reminder tasks/held messages (`appointment_booked:moved`) and creates new ones; cancel, no-show and the visit remove them. |
+| No-show | `alk_sales_sweep`: not visited `no_show_grace_minutes` (120) after the appointment → no-show → `no_show_recovery_call` at the owner's `next_period`. |
+| Visits | Walk-ins (no appointment) allowed; the same client cannot have two visits to the same project on one day (workspace timezone). A visit completes the nearest open appointment, the same project first. |
+| Reservations | See [reservation-tool.md](reservation-tool.md): sent → signed form + payment evidence → confirmation with `reservations.confirm`; document checkpoints every `reservation.followup_days`; discounts below list need `reservations.confirm`; refunds requested → approved → paid. Confirmation: cash → ownership-transfer follow-up; financing → financing checkpoint; no method → reservation follow-up (as before). |
+| Financing | Every `financing_status` (documents_required, bank_submitted, valuation, approval, checks, contract, rejected, valuation_below_price) supersedes the open checkpoint and creates the next `financing_follow_up` after `financing.checkpoint_days` (3; rejected and valuation below price: 1), with the client status from `financing.statuses`. Outcomes `financing_rejected` / `valuation_below_price` require `financing_next_step`: other bank → financing continues; switch to cash → ownership transfer; cancel → reservation follow-up to cancel and refund. |
+| Completion | `sale_completed` (explicit, with notes) is closing: every open task, the running sequence and held messages are cancelled. Payment received → the next ownership checkpoint, never closure. |
+
+### Sequences (`alk_sales_sequence_runs`)
+
+One running sequence per client; `definition` is the catalog sequence at start. A step in task mode is a `whatsapp_follow_up` (or the sequence's task type) for the owner with `sequence_run_id`, `sequence_step`, `suggested_template`, `suggested_message_ar/en` (shown on the follow-up page with a copy button). Due: anchor date + day at the step time (default contact time), inside the owner's coverage; day 0 = now (or the owner's next opening).
+
+- **Next step**: when the step task is resolved without a reply (the WhatsApp sweep's `no_response`, or *No message sent*) the next step is created (future-dated). A step nobody did is cancelled (`sequence_step_missed`) by `alk_ops_tick` when the next step is due; a step sent and waiting for a reply is left to the sweep.
+- **End**: after the last step (resolved, or `end_after_days` after it) the client gets `end_status` (Unresponsive; the previous status is kept in `dormant_previous_status`), open step tasks are cancelled and outreach stops. The invariant backstop skips clients in a sequence end status and clients with a running sequence.
+- **Cancel**: a customer reply (WhatsApp intake or answered inbound call in `alk_sales_intake`, and any captured `alk_contacts` row that is an inbound message or an answered call, inbound or outbound), another outcome recorded on a step, a changed next action, milestones with `ends_sequences` (appointment, visit, reservation, financing, transfer, customer reply) and closing outcomes. The reply task is created as usual.
+- **Reactivation**: a reply from an Unresponsive client restores the previous status (`reactivated_at`, event `reactivated`), keeps the owner, and the reply task and (with capture on) the Phase 2 response obligation follow.
+- **Auto mode**: each step is a held `alk_customer_outbox` row (`kind` `sequence_step`, `scheduled_for`, payload with the message); the next step fires at once; the run ends at `last step + end_after_days`. Status is only `held_capability_off` or `cancelled` — the table has no sent state.
+
+Every automatic step is logged in `alk_next_action_events` (kinds `sequence`, `reactivated`, `reminder`) and in the run's `events`.
+
+### Fixes
+
+- Phase 3 gap: a changed next action whose type already has an open task now moves that task to the chosen time (`override_applied_from`, `original_due_at`, event `reused_open_task`).
+- The WhatsApp completion modal (chat Done / task bar) shows the "Next: …" line with change-with-reason, and its "Waiting for reply" uses the checked engine action (`alk_sales_mark_waiting`) — the old direct save was refused by `alk_sales_record_save`.
+- WhatsApp-channel tasks other than the WhatsApp follow-up (promised answers, appointment reminders) record their outcome directly instead of the send → wait flow.
+
+### Intentional behaviour changes
+
+1. Booking-call no answer: retried in the next shift period (was next day) and capped at **2** (was 10), then the unknown-interest sequence (was WhatsApp next day). Interested clients go to the interested-silent sequence on the first no-answer.
+2. Booking-call Interested → WhatsApp after **2** days (was 1); customer service → evening introduction call.
+3. `evening_intro_call` is added to `live_response_types`.
+4. Same-day confirmation call is off by default; a WhatsApp reminder task at 09:00 on the appointment day is added; the day-before call stays.
+5. No-show after **120 minutes** (`no_show_grace_minutes`; was `no_show_hours` 24).
+6. No-show recovery at the owner's next period (was "now" moved into coverage).
+7. People's appointments require a project and get a salesperson; the quick appointment form always requires the project.
+8. Same-day duplicate visits to the same project are refused.
+9. After-visit outcomes replaced by Interested (+ reason) / Requested reservation / Not interested; old values history-only.
+10. A requested reservation is followed by `reservation_document_follow_up` (was `reservation_payment_follow_up`); confirmation needs sent + signed form + payment evidence + `reservations.confirm`; confirmation no longer adds the legacy local reservation follow-up record; cash buyers go to the ownership transfer at confirmation.
+11. Every financing status change creates a checkpoint (was: only the first record), with per-status client statuses for approval, cheques, contract, rejected and valuation below price.
+12. "No message sent" no longer requires a date.
+13. Discounts below the list price on a reservation draft need `reservations.confirm`.
+
+### Not activated
+
+Nothing new is scheduled or sent. `alk_ops_tick` (now also running `sales_sequence_tick`) is still unscheduled, so missed steps and the end-after-days transition only happen when it runs; steps resolved by people or by the sweep still advance. No sender reads `alk_customer_outbox`.
+
+**Activating automatic messages** (each a reviewed capability change, after Phases 0–4 are applied): (1) build a sender for `alk_customer_outbox` rows of kind `sequence_step` / `appointment_reminder` on the reviewed ManyChat sender (`manychat-api-bdb3cf98`), sending only rows whose `scheduled_for` has passed and whose run/appointment is still active, and adding a `sent` status in a forward migration; (2) add it to the isolation allowlist and schedule it; (3) approved templates per `template_key`; (4) only then switch steps or reminders to "Automatic" in Settings. Until then "Automatic" rows stay held.
+
+### Known limits / risks
+
+- The completion page computes the default next action from the code seed for the buttons and from the live catalog for "Next: …"; if an admin edits outcome sets heavily, the buttons follow the shipped seed (as in Phase 3).
+- A Sales manager who is not a system owner cannot draft reservations through `inventory_action` in production, because the foundation `record_save` still requires the administrator (pre-existing); confirming, marking sent, attaching and refunds do not use `record_save`.
+- Agents need `reservations.manage` to open the reservation tool from a follow-up (not seeded for the Agent role).
+- Attached files are checked for existence in `files`, not for being linked to the reservation (the UI only offers the reservation's own files).
+- "Switch to cash" from a financing problem creates the ownership-transfer follow-up but does not change the reservation's `payment_method`.
+- When the tick is not scheduled, an unanswered step that nobody marks as sent stays open (overdue escalation applies once the tick runs).
+- The financing checkpoint after a follow-up outcome uses the client's latest financing record's status.
+
+### Tests
+
+`node scripts/test-journey-database.mjs` (PGlite; loads Sales, Inventory, reservation documents and entry controls, workspaces and Level Zero phases 0–4; synthetic data; 22 checks): seed, permission, options and timings; scenario 9 (CS → evening intro 16:00; salesperson → WhatsApp +2 days in shift; CS owner); no answer → next period; no answer ×2 → unknown_interest steps on days 0/7/14/21/28 (sent → sweep, then missed steps) → Unresponsive, backstop skips; day-40 message through the real ManyChat capture → previous status, same owner, reply task, obligation; scenario 10 (interested-silent, reply on day 8 cancels the rest); answered call ends a sequence; scenario 12 reminders (day-before call, WhatsApp 09:00, reschedule replaces, cancel removes, auto mode → held row) and no-show after 120 minutes → recovery in the next period; appointment requirements; walk-in + duplicate guard; after-visit outcomes and the reservation tool completing the task; scenario 13 gates (sent, signed, payment, permission; manager confirms; cash skips financing; financing buyers get a checkpoint); discount control; refunds; scenario 14 and every financing status → next checkpoint, per-status override, required choice, switch to cash; sale completed cancels everything; auto mode only held rows (never sent); the Phase 3 gap fix; "No message sent"; validator rejections; the ops tick. The Phase 4 migration is also loaded by `node scripts/test-sales-database.mjs --level-zero` (45) and `node scripts/test-response-database.mjs --next-action` (18). Browser: `workspaces-preview.html` (real migrations: Sequences, Appointment reminders, Reservation and financing checkpoints, exceptions, held messages; save and validator errors), `reservation-tool-preview.html` (gate and refund cards), `sales-preview.html` (after-visit outcomes with reason and the reservation tool, the sequence step's suggested message, qualification "More outcomes").

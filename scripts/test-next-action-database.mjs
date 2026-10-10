@@ -133,7 +133,9 @@ await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] 
   await cover('closure_save', { label: 'Synthetic closure', kind: 'closure', starts_on: '2027-01-05' });
 }
 await reset();
-const SEED = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
+// The catalog this migration seeded (config/sales-catalog.json moved on with
+// phase 4; scripts/test-journey-database.mjs checks the current seed).
+const SEED = JSON.parse(file('_alkhoyool_level_zero_next_action.sql').match(/SET catalog = \$catalog\$([\s\S]*?)\$catalog\$/)[1]);
 
 await test('migration: live catalog equals the generated seed; every follow-up type is a Sales task type with seeded roles', async () => {
   assert.deepEqual(await scalar('select catalog from alk_sales_policy'), SEED);

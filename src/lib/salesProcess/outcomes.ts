@@ -79,7 +79,27 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   { value: 'answer_given', label_ar: 'تم تزويد العميل بالرد', label_en: 'Answer given', tone: 'positive' },
   // --- Level Zero next-action engine (Phase 3): quality reviews ---
   { value: 'review_completed', label_ar: 'تمت المراجعة', label_en: 'Review completed', tone: 'positive' },
+  // --- Level Zero sales journey (Phase 4): requested reservation after a
+  // visit, bank outcomes that need a next-step choice, appointment reminders ---
+  { value: 'reservation_requested', label_ar: 'طلب حجز', label_en: 'Requested reservation', tone: 'positive' },
+  { value: 'financing_rejected', label_ar: 'رفض البنك التمويل', label_en: 'Bank rejected the financing', tone: 'negative' },
+  { value: 'valuation_below_price', label_ar: 'التقييم أقل من السعر', label_en: 'Valuation below the price', tone: 'negative' },
+  { value: 'reminder_sent', label_ar: 'تم إرسال التذكير', label_en: 'Reminder sent', tone: 'positive' },
 ] as const;
+
+/** Labels of outcome choices that are not outcomes themselves (a choice's
+ *  options may also be outcome values, labelled by OUTCOME_CATALOG). */
+export const CHOICE_LABELS: Record<string, { label_ar: string; label_en: string }> = {
+  other_bank: { label_ar: 'التقديم لبنك آخر', label_en: 'Try another bank' },
+  switch_to_cash: { label_ar: 'التحول إلى الدفع النقدي', label_en: 'Switch to cash' },
+  cancel: { label_ar: 'إلغاء الشراء', label_en: 'Cancel the purchase' },
+};
+
+/** Label of a choice option (an outcome value or a CHOICE_LABELS key). */
+export function choiceLabel(value: string, isAr: boolean): string {
+  const c = CHOICE_LABELS[value] ?? OUTCOME_CATALOG.find((o) => o.value === value);
+  return c ? (isAr ? c.label_ar : c.label_en) : value;
+}
 
 export type OutcomeValue = (typeof OUTCOME_CATALOG)[number]['value'];
 

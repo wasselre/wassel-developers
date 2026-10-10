@@ -34,10 +34,14 @@ interface QuickAppointmentModalProps {
   /** Confirmed task choice in the catalogue's master project identity. */
   initialProjectId?: string | null;
   initialUnitIds?: string[];
+  /** Kept for callers; the project is now always required. */
   requireProject?: boolean;
 }
 
-export default function QuickAppointmentModal({ clientId, phone, salesRep, followupId, onClose, onSaved, pickClient = false, initialProjectId, initialUnitIds = [], requireProject = false }: QuickAppointmentModalProps) {
+export default function QuickAppointmentModal({ clientId, phone, salesRep, followupId, onClose, onSaved, pickClient = false, initialProjectId, initialUnitIds = [] }: QuickAppointmentModalProps) {
+  // Level Zero phase 4: every appointment needs its project (the database
+  // refuses one without it), so the project is always required here.
+  const requireProject = true;
   const { models, records, saveRecord, addToast, language } = useAppStore();
   const isAr = language === 'ar';
   const apptModel = models.find((m) => m.name === 'appointments');

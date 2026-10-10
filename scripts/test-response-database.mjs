@@ -66,8 +66,9 @@ for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyoo
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
 for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql']) await db.exec(file(suffix));
-// --next-action: the same scenarios on top of the Phase 3 next-action engine.
-if (process.argv.includes('--next-action')) await db.exec(file('_alkhoyool_level_zero_next_action.sql'));
+// --next-action: the same scenarios on top of the Phase 3 next-action engine
+// and the Phase 4 sales journey.
+if (process.argv.includes('--next-action')) { await db.exec(file('_alkhoyool_level_zero_next_action.sql')); await db.exec(file('_alkhoyool_level_zero_journey.sql')); }
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

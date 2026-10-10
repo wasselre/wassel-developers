@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { History, RotateCcw, Save, Undo2 } from 'lucide-react';
-import { getOutcome } from '@/lib/salesProcess/outcomes';
+import { choiceLabel, getOutcome } from '@/lib/salesProcess/outcomes';
 import { channelLabel } from '@/lib/salesProcess/config';
 import type { DelayUnit, FollowUpOutcomeConfig, FollowUpTypeConfig, NextActionPreview, OutcomeWaiting, SalesProcessConfig } from '@/lib/salesProcess/types';
 import {
@@ -14,11 +14,15 @@ import {
   saveSalesCatalog, saveSalesTiming, unitLabel, withDelay, type CatalogVersion, type SalesCatalogState, type SalesPolicyConfig,
 } from '@/lib/levelZero/nextAction';
 import { Button, Field, Panel, inputClass, useIsAr } from './ui';
+import {
+  AppointmentRemindersPanel, CheckpointsPanel, HeldMessagesPanel, NextPicker, SequencesPanel, VariantsEditor, applyNext, nextValue, seqName,
+} from './SalesJourneyPanels';
 
 const REQUIRE_LABEL: Record<string, [string, string]> = {
   actual_datetime: ['Completion time', 'وقت الإكمال'], appointment_id: ['Appointment', 'الموعد'], appointment_created: ['New appointment', 'موعد جديد'],
   visit: ['Visit', 'الزيارة'], reschedule_contact_date: ['Recontact date', 'موعد إعادة التواصل'], new_appointment_datetime: ['New appointment time', 'وقت الموعد الجديد'],
   lost_reason: ['Lost reason', 'سبب الخسارة'], outcome_notes: ['Notes', 'ملاحظات'], client_request_ready: ['Client preferences', 'تفضيلات العميل'],
+  reservation_id: ['Requested reservation', 'طلب الحجز'],
 };
 const WAITING: Array<{ value: OutcomeWaiting; en: string; ar: string }> = [
   { value: 'appointment', en: 'The appointment', ar: 'الموعد' },
@@ -64,6 +68,23 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
   const problems = current.allowed_outcomes.map((o) => outcomeProblem(o, isAr)).filter(Boolean);
+  const patchCatalog = (fn: (c: SalesProcessConfig) => SalesProcessConfig) => { setNotice(''); setDraft(fn(structuredClone(draft))); };
+  // One save bar for the outcomes and the journey panels below (same catalog).
+  const saveBar = canManage ? (
+    <div className="flex flex-wrap items-end justify-end gap-2 mt-4 border-t border-sand/40 pt-4">
+      <Field label={isAr ? 'سبب التعديل (يظهر في السجل)' : 'Why (shown in the history)'}>
+        <input className={`${inputClass} sm:w-80`} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={isAr ? 'مثال: متابعة واتساب بعد 3 أيام' : 'e.g. WhatsApp after 3 days'} />
+      </Field>
+      <Button tone="secondary" disabled={!dirty || busy} onClick={() => { setDraft(structuredClone(state.catalog)); setError(''); }}><Undo2 size={15} />{isAr ? 'تراجع' : 'Discard'}</Button>
+      <Button disabled={!dirty || busy} onClick={() => void save()}><Save size={15} />{busy ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ الدليل' : 'Save catalog')}</Button>
+    </div>
+  ) : null;
+  const messages = (
+    <>
+      {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mt-4 whitespace-pre-wrap">{error.replace(/; /g, '\n')}</p>}
+      {notice && <p role="status" className="text-sm text-copper mt-4">{notice}</p>}
+    </>
+  );
 
   return (
     <>
@@ -98,21 +119,16 @@ export default function SalesNextActions({ selectedType, onSelectType, onTypes }
           </p>
         )}
         {problems.length > 0 && <p role="alert" className="text-xs text-red-600 mt-3">{problems[0]}</p>}
-        {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mt-4 whitespace-pre-wrap">{error.replace(/; /g, '\n')}</p>}
-        {notice && <p role="status" className="text-sm text-copper mt-4">{notice}</p>}
-        {canManage && (
-          <div className="flex flex-wrap items-end justify-end gap-2 mt-4 border-t border-sand/40 pt-4">
-            <Field label={isAr ? 'سبب التعديل (يظهر في السجل)' : 'Why (shown in the history)'}>
-              <input className={`${inputClass} sm:w-80`} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={isAr ? 'مثال: متابعة واتساب بعد 3 أيام' : 'e.g. WhatsApp after 3 days'} />
-            </Field>
-            <Button tone="secondary" disabled={!dirty || busy} onClick={() => { setDraft(structuredClone(state.catalog)); setError(''); }}><Undo2 size={15} />{isAr ? 'تراجع' : 'Discard'}</Button>
-            <Button disabled={!dirty || busy} onClick={() => void save()}><Save size={15} />{busy ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ الدليل' : 'Save catalog')}</Button>
-          </div>
-        )}
+        {messages}
+        {saveBar}
       </Panel>
+      <SequencesPanel catalog={draft} patch={patchCatalog} isAr={isAr} canManage={canManage} saveBar={<>{messages}{saveBar}</>} />
+      <AppointmentRemindersPanel catalog={draft} patch={patchCatalog} isAr={isAr} canManage={canManage} defaultTime={state.config.default_contact_time} saveBar={<>{messages}{saveBar}</>} />
+      <CheckpointsPanel catalog={draft} patch={patchCatalog} isAr={isAr} canManage={canManage} saveBar={<>{messages}{saveBar}</>} />
       <Milestones catalog={draft} isAr={isAr} config={state.config} />
       <Timings state={state} isAr={isAr} onSaved={adopt} />
       {canManage && <Versions state={state} isAr={isAr} onRestored={adopt} />}
+      {canManage && <HeldMessagesPanel isAr={isAr} />}
     </>
   );
 }
@@ -130,11 +146,12 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
     o.client_update_preview?.status && (isAr ? `الحالة: ${o.client_update_preview.status}` : `Status: ${o.client_update_preview.status}`)].filter(Boolean).join(' · ');
   const setAction = (fn: (a: NextActionPreview) => NextActionPreview) => onChange((x) => ({ ...x, next_action_preview: fn(x.next_action_preview ?? { kind: 'none' }) }));
   const setType = (key: string) => onChange((x) => {
-    const a: NextActionPreview = { ...(x.next_action_preview ?? { kind: 'none' }) };
-    if (!key) { delete a.create_followup_type; return { ...x, next_action_preview: { ...a, kind: a.kind === 'book_appointment' ? a.kind : 'none' } }; }
+    const a = applyNext({ ...(x.next_action_preview ?? { kind: 'none' }) } as NextActionPreview, key);
+    if (!key) return { ...x, next_action_preview: a };
     const { waiting: _w, ...rest } = x; void _w;
-    return { ...rest, next_action_preview: { ...a, kind: a.kind === 'schedule_recontact' ? a.kind : 'create_followup', create_followup_type: key as NextActionPreview['create_followup_type'] } };
+    return { ...rest, next_action_preview: a };
   });
+  const startsSequence = na.kind === 'start_sequence';
   const roleOptions = [{ value: 'owner', label: isAr ? 'مالك العميل' : 'Client owner' }, { value: 'responder', label: isAr ? 'من أكمل المهمة' : 'Whoever completed it' },
     ...state.roles.map((r) => ({ value: `role:${r.key}`, label: (isAr ? 'دور: ' : 'Role: ') + (isAr ? r.name_ar : r.name_en) }))];
   const dis = !canManage;
@@ -144,22 +161,31 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
         <strong className="text-sm text-chocolate">{label ? (isAr ? label.label_ar : label.label_en) : o.value}</strong>
         <code className="text-[11px] text-charcoal/40">{o.value}</code>
         {o.is_terminal && <span className="text-[11px] font-bold rounded-full bg-chocolate text-white px-2 py-0.5">{isAr ? 'نهائية' : 'Closing'}</span>}
+        <label className="flex items-center gap-1 text-[11px] text-charcoal/60 ms-auto">
+          <input type="checkbox" disabled={!canManage} checked={!!o.secondary} onChange={(e) => onChange((x) => { const y = { ...x }; if (e.target.checked) y.secondary = true; else delete y.secondary; return y; })} />
+          {isAr ? 'تحت «نتائج أخرى»' : 'Under “More outcomes”'}
+        </label>
         {effect && <span className="text-xs text-charcoal/60">{effect}</span>}
       </div>
       {requires.length > 0 && <p className="text-[11px] text-charcoal/50 mb-2">{isAr ? 'مطلوب: ' : 'Requires: '}{requires.join('، ')}</p>}
+      {o.choice && (
+        <p className="text-[11px] text-charcoal/60 mb-2" data-testid="outcome-choice">
+          {isAr ? 'اختيار مع النتيجة' : 'Choice with the outcome'} (<code>{o.choice.field}</code>{o.choice.required ? (isAr ? '، مطلوب' : ', required') : ''}): {o.choice.options.map((x) => choiceLabel(x, isAr)).join(' · ')}
+          <span className="block text-charcoal/45">{isAr ? 'الاستثناءات أدناه تختار الإجراء التالي حسب هذا الاختيار.' : 'The exceptions below pick the next action from this choice.'}</span>
+        </p>
+      )}
       {o.is_terminal ? (
         <p className="text-xs text-charcoal/55">{isAr ? 'تُغلق كل مهام العميل المفتوحة؛ لا إجراء تالٍ.' : 'Closes every open task of the client; no next action.'}</p>
       ) : na.kind === 'book_appointment' ? (
         <p className="text-xs text-charcoal/55">{isAr ? 'تحجز موعداً؛ تأكيدات الموعد تأتي من «أحداث السجلات» أدناه.' : 'Books an appointment; its confirmations come from the record events below.'}</p>
       ) : (
         <div className="grid sm:grid-cols-6 gap-2 items-end">
-          <Field label={isAr ? 'المهمة التالية' : 'Next task'}>
-            <select className={inputClass} disabled={dis} value={na.create_followup_type ?? ''} onChange={(e) => setType(e.target.value)}>
-              <option value="">{isAr ? '— لا شيء —' : '— none —'}</option>
-              {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
-            </select>
+          <Field label={isAr ? 'الإجراء التالي' : 'Next'}>
+            <NextPicker catalog={catalog} isAr={isAr} disabled={dis} value={nextValue(na)} onChange={setType} ariaLabel={isAr ? 'الإجراء التالي' : 'Next'} />
           </Field>
-          {na.create_followup_type ? (na.use_field ? (
+          {startsSequence ? (
+            <p className="sm:col-span-3 text-xs text-charcoal/60">{isAr ? 'تبدأ سلسلة المتابعة؛ خطواتها في «سلاسل المتابعة» أدناه.' : 'Starts the sequence; its steps are in “Sequences” below.'}</p>
+          ) : na.create_followup_type ? (na.use_field && !na.delay ? (
             <p className="sm:col-span-3 text-xs text-charcoal/60">{isAr ? 'الموعد يحدده الموظف عند الإكمال.' : 'The employee picks the time when completing.'}</p>
           ) : (
             <DelayFields action={na} isAr={isAr} disabled={dis} defaultTime={state.config.default_contact_time} onChange={(a) => setAction(() => a)} />
@@ -187,11 +213,13 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
           )}
         </div>
       )}
-      {!o.is_terminal && na.create_followup_type && (
+      {!o.is_terminal && (na.create_followup_type || startsSequence) && (
         <p className="text-[11px] text-charcoal/50 mt-2">
-          {isAr ? 'التالي: ' : 'Next: '}{typeLabel(isAr, types.find((t) => t.type === na.create_followup_type), na.create_followup_type)} {describeDelay(na, isAr, state.config.default_contact_time)}
-          {na.variants?.length ? (isAr ? ` · ${na.variants.length} استثناءات (مثل عملاء الحملات)` : ` · ${na.variants.length} variants (e.g. campaign leads)`) : ''}
+          {isAr ? 'التالي: ' : 'Next: '}{startsSequence ? `${isAr ? 'سلسلة' : 'sequence'} «${seqName(catalog, isAr, na.sequence)}»` : `${typeLabel(isAr, types.find((t) => t.type === na.create_followup_type), na.create_followup_type)} ${describeDelay(na, isAr, state.config.default_contact_time)}`}
         </p>
+      )}
+      {!o.is_terminal && na.kind !== 'book_appointment' && (na.create_followup_type || startsSequence || (na.variants?.length ?? 0) > 0) && (
+        <VariantsEditor action={na} catalog={catalog} state={state} isAr={isAr} disabled={dis} onChange={(a) => onChange((x) => ({ ...x, next_action_preview: a }))} />
       )}
       {!o.is_terminal && na.kind !== 'book_appointment' && (
         <div className="grid sm:grid-cols-6 gap-2 items-end mt-2">
@@ -209,14 +237,11 @@ function OutcomeRow({ outcome: o, catalog, state, isAr, canManage, onChange }: {
           </Field>
           {o.max_attempts ? (
             <>
-              <Field label={isAr ? 'عند الحد: المهمة التالية' : 'At the cap: next task'}>
-                <select className={inputClass} disabled={dis} value={o.on_max_attempts?.next_action?.create_followup_type ?? ''}
-                  onChange={(e) => onChange((x) => ({ ...x, on_max_attempts: { ...x.on_max_attempts, next_action: e.target.value ? { ...(x.on_max_attempts?.next_action ?? { delay: actionDelay(x.next_action_preview) }), kind: 'create_followup', create_followup_type: e.target.value as NextActionPreview['create_followup_type'] } : null } }))}>
-                  <option value="">{isAr ? '— لا شيء —' : '— none —'}</option>
-                  {types.map((t) => <option key={t.type} value={t.type}>{typeLabel(isAr, t)}</option>)}
-                </select>
+              <Field label={isAr ? 'عند الحد: الإجراء التالي' : 'At the cap: next'}>
+                <NextPicker catalog={catalog} isAr={isAr} disabled={dis} value={nextValue(o.on_max_attempts?.next_action)}
+                  onChange={(v) => onChange((x) => ({ ...x, on_max_attempts: { ...x.on_max_attempts, next_action: v ? applyNext({ ...(x.on_max_attempts?.next_action ?? { kind: 'create_followup', delay: actionDelay(x.next_action_preview) }) } as NextActionPreview, v) : null } }))} />
               </Field>
-              {o.on_max_attempts?.next_action?.create_followup_type && (
+              {o.on_max_attempts?.next_action?.create_followup_type && o.on_max_attempts.next_action.kind !== 'start_sequence' && (
                 <DelayFields action={o.on_max_attempts.next_action} isAr={isAr} disabled={dis} defaultTime={state.config.default_contact_time}
                   onChange={(a) => onChange((x) => ({ ...x, on_max_attempts: { ...x.on_max_attempts, next_action: a } }))} />
               )}
@@ -282,7 +307,8 @@ const NUMBER_FIELDS: Array<{ key: keyof SalesPolicyConfig; en: string; ar: strin
   { key: 'hot_lead_minutes', en: 'First-contact target (minutes)', ar: 'هدف التواصل الأول (دقائق)', min: 1, max: 120 },
   { key: 'whatsapp_wait_hours', en: 'WhatsApp first wait (hours)', ar: 'انتظار واتساب الأول (ساعات)', min: 1, max: 168 },
   { key: 'whatsapp_escalation_days', en: 'WhatsApp escalation (days)', ar: 'تصعيد واتساب (أيام)', min: 2, max: 30 },
-  { key: 'no_show_hours', en: 'No-show grace (hours)', ar: 'مهلة عدم الحضور (ساعات)', min: 1, max: 168 },
+  // Level Zero phase 4: minutes (default 120); the legacy no_show_hours key is kept but unused.
+  { key: 'no_show_grace_minutes', en: 'No-show after the appointment (minutes)', ar: 'عدم الحضور بعد الموعد (دقائق)', min: 10, max: 10080 },
   { key: 'backstop_grace_minutes', en: 'No-next-action grace (minutes)', ar: 'مهلة العميل بلا إجراء تالٍ (دقائق)', min: 5, max: 1440 },
   { key: 'backstop_max_per_tick', en: 'Backstop tasks per run (max)', ar: 'أقصى مهام احتياطية في كل دورة', min: 1, max: 500 },
   { key: 'overdue_notify_assignee_minutes', en: 'Overdue: tell the assignee after (minutes)', ar: 'تأخر: تنبيه المسؤول بعد (دقائق)', min: 0, max: 1440 },

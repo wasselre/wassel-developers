@@ -32,6 +32,8 @@ import { RECORD_DOC_STARTERS } from "@/lib/documents/recordDocTemplates";
 import { useApplyViewScope } from "@/hooks/usePermission";
 import RecordFilesPanel from "@/pages/Records/components/RecordFilesPanel";
 import ReservationTool from "@/components/ReservationTool";
+import ReservationGates from "./ReservationGates";
+import { useHas } from "@/lib/access/useAccess";
 
 export default function CommercialPanel({
   unit,
@@ -105,6 +107,8 @@ export default function CommercialPanel({
       store.previewProfileId,
     ) === "editable";
   const open = isOpenForSale(unit);
+  // Level Zero phase 4: confirming, discounts and refunds need reservations.confirm.
+  const holdsConfirm = useHas("sales", "reservations.confirm");
   const admin =
     !!store.currentUserId &&
     isAdmin(
@@ -158,6 +162,14 @@ export default function CommercialPanel({
       reject_offer: ["رفض العرض", "Reject offer"],
       confirm_reservation: ["تأكيد الحجز", "Confirm reservation"],
       cancel_reservation: ["إلغاء الحجز", "Cancel reservation"],
+      mark_reservation_sent: ["إرسال نموذج الحجز", "Reservation form sent"],
+      attach_reservation_file: ["إرفاق مستند الحجز", "Reservation document attached"],
+      set_payment_method: ["تحديد طريقة الدفع", "Payment method set"],
+      request_refund: ["طلب استرداد", "Refund requested"],
+      approve_refund: ["اعتماد الاسترداد", "Refund approved"],
+      mark_refund_paid: ["دفع الاسترداد", "Refund paid"],
+      cash: ["نقداً", "Cash"],
+      financing: ["تمويل", "Financing"],
       sell: ["تسجيل البيع", "Record sale"],
       block: ["إيقاف الوحدة", "Block unit"],
       unblock: ["إتاحة الوحدة", "Unblock unit"],
@@ -613,12 +625,6 @@ export default function CommercialPanel({
                       {txt("تعديل المسودة", "Edit draft")}
                     </button>
                     )}
-                    {canUnit &&
-                      btn(
-                        txt("تأكيد الحجز", "Confirm Reservation"),
-                        "confirm_reservation",
-                        r.id,
-                      )}
                   </>
                 )}
                 {["draft", "confirmed"].includes(
@@ -635,6 +641,14 @@ export default function CommercialPanel({
                   btn(txt("تسجيل البيع", "Mark as Sold"), "sell", r.id)}
               </div>
             )}
+            <ReservationGates
+              reservation={r}
+              isAr={isAr}
+              canAct={can(rm, "edit") && canUnit && inventory.ready}
+              canConfirm={admin || holdsConfirm}
+              busy={busy}
+              run={(action, id, payload) => run(action, id, payload)}
+            />
             <RecordFilesPanel modelId={r.model_id} recordId={r.id} />
           </article>
         ))}

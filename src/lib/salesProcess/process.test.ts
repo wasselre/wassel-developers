@@ -36,18 +36,43 @@ describe('sales process recipe', () => {
   });
   it('Level Zero phase 3: caps, variants and supersede rules are catalog data', () => {
     const booking = getOutcomeConfig('appointment_booking_call', 'no_answer')!;
-    expect(booking.max_attempts).toBe(10);
-    expect(booking.on_max_attempts?.next_action?.create_followup_type).toBe('whatsapp_follow_up');
-    expect(booking.next_action_preview?.variants?.map(v => v.when.field)).toEqual(['campaign_day', 'escalation_reason']);
+    // Level Zero phase 4 (intentional): two unanswered calls, then the
+    // unknown-interest sequence; interested clients go to their own sequence.
+    expect(booking.max_attempts).toBe(2);
+    expect(booking.on_max_attempts?.next_action).toMatchObject({ kind: 'start_sequence', sequence: 'unknown_interest' });
+    expect(booking.next_action_preview?.variants?.map(v => v.when.field ?? v.when.client_stage)).toEqual(['campaign_day', 'escalation_reason', 'مهتم']);
     expect(getOutcomeConfig('follow_up_call_after_visit', 'no_answer')?.max_attempts).toBe(3);
     const wa = DEFAULT_SALES_PROCESS.followup_types.find(t => t.type === 'whatsapp_follow_up')!;
     expect(wa.system_outcomes?.[0]?.value).toBe('no_response');
     expect(wa.allowed_outcomes.some(o => o.value === 'no_response')).toBe(false);
-    expect(DEFAULT_SALES_PROCESS.milestones?.appointment_booked?.creates?.map(c => c.type)).toEqual(['appointment_confirmation_call', 'same_day_appointment_confirmation']);
+    // Phase 4 (intentional): appointment calls and the WhatsApp reminder come
+    // from catalog.appointment.reminders (the same-day call is off by default).
+    expect(DEFAULT_SALES_PROCESS.milestones?.appointment_booked?.creates).toEqual([]);
+    expect(DEFAULT_SALES_PROCESS.appointment?.reminders.map(r => [r.type, r.enabled])).toEqual([
+      ['appointment_confirmation_call', true], ['same_day_appointment_confirmation', false], ['appointment_reminder', true]]);
     expect(DEFAULT_SALES_PROCESS.milestones?.transfer_completed?.supersedes).toBe('all');
     for (const t of DEFAULT_SALES_PROCESS.followup_types)
       for (const o of t.allowed_outcomes)
-        if (!o.is_terminal) expect(Boolean(o.next_action_preview?.create_followup_type || o.next_action_preview?.kind === 'book_appointment' || o.waiting), `${t.type}.${o.value}`).toBe(true);
+        if (!o.is_terminal) expect(Boolean(o.next_action_preview?.create_followup_type || o.next_action_preview?.kind === 'book_appointment' || o.next_action_preview?.kind === 'start_sequence' || o.waiting), `${t.type}.${o.value}`).toBe(true);
+  });
+  it('Level Zero phase 4: qualification and after-visit outcomes, sequences and reservation/financing settings', () => {
+    const booking = DEFAULT_SALES_PROCESS.followup_types.find(t => t.type === 'appointment_booking_call')!.allowed_outcomes;
+    expect(booking.filter(o => !o.secondary).map(o => o.value)).toEqual(['interested', 'appointment_booked', 'recontact_later', 'no_answer', 'not_interested']);
+    const interested = getOutcomeConfig('appointment_booking_call', 'interested')!;
+    expect(interested.next_action_preview?.delay).toEqual({ value: 2, unit: 'days' });
+    expect(interested.next_action_preview?.variants?.[0]).toMatchObject({ when: { recorded_by_role: 'customer_service', recorded_by_owner: false }, create_followup_type: 'evening_intro_call' });
+    const afterVisit = DEFAULT_SALES_PROCESS.followup_types.find(t => t.type === 'follow_up_call_after_visit')!.allowed_outcomes;
+    expect(afterVisit.filter(o => !o.secondary).map(o => o.value)).toEqual(['interested', 'reservation_requested', 'not_interested']);
+    expect(getOutcomeConfig('follow_up_call_after_visit', 'interested')?.choice?.options).toContain('family_discussion');
+    expect(DEFAULT_SALES_PROCESS.sequences?.unknown_interest.steps.map(s => s.day)).toEqual([0, 7, 14, 21, 28]);
+    expect(DEFAULT_SALES_PROCESS.sequences?.interested_silent.steps.map(s => s.day)).toEqual([0, 3, 7, 14, 21, 28]);
+    expect(Object.values(DEFAULT_SALES_PROCESS.sequences ?? {}).every(s => s.steps.every(x => x.mode === 'task'))).toBe(true);
+    expect(DEFAULT_SALES_PROCESS.financing?.checkpoint_days).toBe(3);
+    expect(DEFAULT_SALES_PROCESS.reservation?.followup_days).toBe(1);
+    const rejected = getOutcomeConfig('financing_follow_up', 'financing_rejected')!;
+    expect(rejected.choice).toMatchObject({ field: 'financing_next_step', required: true });
+    expect(validateFollowUpCompletion({ followupType: 'financing_follow_up', selectedOutcome: 'financing_rejected', draft: { actual_datetime: '2027-01-04T10:00:00Z' } }).hardErrors.map(e => e.field)).toEqual(['financing_next_step']);
+    expect(validateFollowUpCompletion({ followupType: 'whatsapp_follow_up', selectedOutcome: 'no_message_sent', draft: { actual_datetime: '2027-01-04T10:00:00Z', outcome_notes: 'Travelling' } }).ok).toBe(true);
   });
   it('a changed next action needs a type, a time and a reason (a note for other)', () => {
     const base = { followupType: 'whatsapp_follow_up', selectedOutcome: 'interested' };

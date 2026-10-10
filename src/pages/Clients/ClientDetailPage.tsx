@@ -1,11 +1,12 @@
 import '@/pages/Sales/sales.css';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, LayoutGrid, Clock, Link2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanViewRecord, useCanEditRecord } from '@/hooks/usePermission';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
-import RecordFormPage from '@/pages/Records/RecordFormPage';
+// The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
+const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { resolveClientView, isGenericMode, allFields, nonEmptyString, type ClientViewCtx } from './lib/clientView';
 import { profileDestination, type ProfileTabKey } from './lib/profileNavigation';
@@ -114,7 +115,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             {isAr ? 'العودة إلى ملف العميل' : 'Back to client workspace'}
           </button>
         </div>
-        <RecordFormPage />
+        <Suspense fallback={null}><RecordFormPage /></Suspense>
       </div>
     );
   }

@@ -64,11 +64,17 @@ const CompetitorWatchPage = lazy(() => import('@/pages/CompetitorWatch/Competito
 // A second workspace, not a page inside the Sales one: it mounts OUTSIDE
 // AppLayout with its own shell, rail and visual system, under /m. The switcher
 // in each shell's header is how you move between the two.
-import MarketingWorkspace, { RequireMarketingWorkspace } from '@/pages/Marketing/MarketingWorkspace';
-import StudioWorkspace from '@/pages/Marketing/StudioWorkspace';
-import { Campaigns,CampaignDetail,ContentTasks,MarketingStudioSettings } from '@/pages/Marketing/StudioPages';
-import { ContentDetail } from '@/pages/Marketing/StudioContent';
-import { OrganicPublishing } from '@/pages/Marketing/StudioPublishing';
+// Lazy like every other page: its code (studio, settings, marketingOS client,
+// drag-and-drop) stays out of the bundle every Sales user downloads.
+const MarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace'));
+const RequireMarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace').then((m) => ({ default: m.RequireMarketingWorkspace })));
+const StudioWorkspace = lazy(() => import('@/pages/Marketing/StudioWorkspace'));
+const Campaigns = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.Campaigns })));
+const CampaignDetail = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.CampaignDetail })));
+const ContentTasks = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.ContentTasks })));
+const MarketingStudioSettings = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.MarketingStudioSettings })));
+const ContentDetail = lazy(() => import('@/pages/Marketing/StudioContent').then((m) => ({ default: m.ContentDetail })));
+const OrganicPublishing = lazy(() => import('@/pages/Marketing/StudioPublishing').then((m) => ({ default: m.OrganicPublishing })));
 const MarketingOverviewPage = lazy(() => import('@/pages/Marketing/OverviewPage'));
 const MarketingMonthPage = lazy(() => import('@/pages/Marketing/MonthPage'));
 const MarketingWorkPage = lazy(() => import('@/pages/Marketing/WorkPage'));
@@ -91,7 +97,8 @@ const MarketingShootsPage = lazy(() => import('@/pages/Marketing/ShootsPage'));
 const MarketingAnalyticsPage = lazy(() => import('@/pages/Marketing/AnalyticsPage'));
 const MarketingOrganicPulsePage = lazy(() => import('@/pages/Marketing/OrganicPulsePage'));
 const MarketingPublishingBoardPage = lazy(() => import('@/pages/Marketing/PublishingBoardPage'));
-import MarketingSettingsPage, { SettingsSectionPage } from '@/pages/Marketing/SettingsPage';
+const MarketingSettingsPage = lazy(() => import('@/pages/Marketing/SettingsPage'));
+const SettingsSectionPage = lazy(() => import('@/pages/Marketing/SettingsPage').then((m) => ({ default: m.SettingsSectionPage })));
 // Post Creative Director settings screens (2026-09-02). Static segments, so
 // React Router ranks them above the generic /m/settings/:section route; each
 // wrapper reads the workspace capabilities and passes the manage gates down.

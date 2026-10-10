@@ -1,0 +1,12 @@
+{
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "account": "alkhyool",
+  "apiOrigin": "https://api.mq.maqsam.com",
+  "functionName": "maqsam-auto-import",
+  "modelName": "phone_calls",
+  "recordingBucket": "call-recordings",
+  "recordingMaxBytes": 26214400,
+  "schedule": "* * * * *",
+  "enabled": false
+}

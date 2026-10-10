@@ -1311,7 +1311,12 @@ async function supabaseLoad<T>(
   return bulkLoads(requestKey, async () => {
     try {
       return await readKeysetRows<T>(async ({ after, through, limit }) => {
-        const { data, error } = await bulkReadBudget(async () => {
+        // A table's first page goes out at once: the ~20 small boot tables are
+        // a single page each, and queuing them behind the records walk held
+        // the chrome (and the records head page itself) back 2–3 round trips.
+        // Only the follow-on pages of large tables share the bulk budget.
+        const run = after ? bulkReadBudget : <R,>(read: () => Promise<R>) => read();
+        const { data, error } = await run(async () => {
           let q = supabase!.from(table).select('*').order(idCol, { ascending: true }).limit(limit);
           if (after) q = q.gt(idCol, after);
           if (through) q = q.lte(idCol, through);

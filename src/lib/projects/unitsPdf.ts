@@ -15,8 +15,6 @@
  * PDF says exactly what the on-screen inventory says (localized labels, the
  * derived price/m², stored rollups). Nothing is recomputed or guessed here.
  */
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 import { signViewUrls } from '@/lib/files/client';
 import { isFileIdValue } from '@/pages/Records/components/useFileRowMap';
 import type { ProjectView } from '@/lib/projects/projectView';
@@ -26,6 +24,14 @@ import {
   resolveUnitPaymentPlans, type PaymentPlanRow,
 } from '@/lib/projects/paymentPlans';
 import { resolveProjectDelivery } from '@/lib/projectMessage/delivery';
+
+/** jsPDF + html2canvas are ~600 KB. Pages that only offer a PDF button (client
+ *  options, units, unit drawer) import this module; the libraries load on the
+ *  first PDF actually built. */
+async function loadPdfLibs() {
+  const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
+  return { jsPDF, html2canvas };
+}
 
 const BRAND = {
   chocolate: '#4C3C70',
@@ -164,6 +170,7 @@ export async function paginateTableHtml(html: string, orientation: 'portrait' | 
   }
 }
 export async function rasterizeToPdf(html: string, orientation: 'portrait' | 'landscape'): Promise<Blob> {
+  const { jsPDF, html2canvas } = await loadPdfLibs();
   const { container, doc, frame } = pdfContainer();
   container.innerHTML = html;
   try {
@@ -221,6 +228,7 @@ export async function rasterizeSectionsToPdf(
   const present = sections.filter((s): s is string => typeof s === 'string' && s.trim().length > 0);
   if (present.length === 0) throw new Error('rasterizeSectionsToPdf: nothing to render');
 
+  const { jsPDF, html2canvas } = await loadPdfLibs();
   const pdf = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
   const pageW = orientation === 'landscape' ? 297 : 210;
   const pageH = orientation === 'landscape' ? 210 : 297;

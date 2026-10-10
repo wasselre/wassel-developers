@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { normalizePhone } from '@/lib/phone';
 import { resolveClientLink, phoneFieldSlugs } from '@/lib/haberchat/normalize';
-import StartChatModal from './StartChatModal';
-import ChatThreadModal from './ChatThreadModal';
+// Mounted on every page (AppLayout): the composer and thread modals — and the
+// chat UI, maps and form fields they pull in — load when first opened.
+const StartChatModal = lazy(() => import('./StartChatModal'));
+const ChatThreadModal = lazy(() => import('./ChatThreadModal'));
 import GlobalManyChatPopup from './GlobalManyChatPopup';
 import { recordToPickedClient, resolveClientSlugs, type PickedClient } from './ClientPicker';
 
@@ -48,6 +50,7 @@ export default function GlobalChatComposer() {
   return (
     <>
       <GlobalManyChatPopup />
+      <Suspense fallback={null}>
       {target && (
         <StartChatModal
           onClose={closeChatComposer}
@@ -59,6 +62,7 @@ export default function GlobalChatComposer() {
       {threadId && (
         <ChatThreadModal recordId={threadId} onClose={() => setThreadId(null)} />
       )}
+      </Suspense>
     </>
   );
 }

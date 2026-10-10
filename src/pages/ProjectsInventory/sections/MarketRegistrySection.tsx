@@ -3,10 +3,12 @@
  * (ProjectsListPage: search, grid/list/map, filters, bulk select, position
  * badges) with a small sub-toggle to the read-only Sourcing Opportunities view.
  * Sourcing is a VIEW here, not a top-level sidebar destination (spec §3).
+ * It lists the office directory, so it is hidden while offices are archived.
  */
 import { useState } from 'react';
 import { Building2, Compass } from 'lucide-react';
 import ProjectsListPage from '@/pages/Projects/ProjectsListPage';
+import { OFFICES_ARCHIVED } from '@/lib/featureFlags';
 import SourcingView from './SourcingView';
 
 type RegView = 'projects' | 'sourcing';
@@ -25,6 +27,8 @@ export default function MarketRegistrySection({ isAr }: { isAr: boolean }) {
       {isAr ? ar : en}
     </button>
   );
+
+  if (OFFICES_ARCHIVED) return <ProjectsListPage />;
 
   return (
     <div className="space-y-3">

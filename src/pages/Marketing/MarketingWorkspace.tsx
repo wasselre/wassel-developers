@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useGuardReady } from '@/components/guards/useGuardReady';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import {
@@ -236,7 +237,7 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
  */
 export function RequireMarketingWorkspace({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const initialized = useAppStore((s) => s.initialized);
+  const initialized = useGuardReady();
   const addToast = useAppStore((s) => s.addToast);
   const isAr = useAppStore((s) => s.language) === 'ar';
   const allowed = useCanAccessPage('marketing_management');

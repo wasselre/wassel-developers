@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useIsAdmin } from '@/hooks/usePermission';
+import { useGuardReady } from './useGuardReady';
 import { getCurrentAal, isAuthAvailable } from '@/lib/auth';
 import { requiresMfaChallenge } from '@/lib/authAssurance';
 
@@ -24,7 +25,7 @@ import { requiresMfaChallenge } from '@/lib/authAssurance';
 export default function RequireAdmin({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const location = useLocation();
-  const initialized = useAppStore((s) => s.initialized);
+  const initialized = useGuardReady();
   const addToast = useAppStore((s) => s.addToast);
   const isAdmin = useIsAdmin();
   const toastedRef = useRef(false);

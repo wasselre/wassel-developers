@@ -99,9 +99,11 @@ export default function InventoryHome() {
   const [discountError, setDiscountError] = useState<string | null>(null);
   useEffect(() => {
     void refreshInventory();
+    // Record changes already arrive through realtime; this poll only catches
+    // hold expiries and other users' inventory events/documents.
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshInventory();
-    }, 60000);
+    }, 5 * 60000);
     return () => window.clearInterval(interval);
   }, []);
   const views = useMemo(

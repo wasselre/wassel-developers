@@ -22,6 +22,7 @@ import type { AppRecord } from '@/types';
 import { fetchLineStatus, fetchOutreach, type LineStatus, type OutreachRow } from '@/lib/officeOutreach/client';
 import { describeAsk, formatAmountAr } from '@/lib/officeOutreach/message';
 import { gapListText, requestPreferenceGaps } from '@/lib/clients/requestReadiness';
+import { OFFICES_ARCHIVED } from '@/lib/featureFlags';
 import {
   clientOf, daysSince, firstId, isOpenRequest, ownerIdOf, requestFacts,
 } from './requestData';
@@ -110,6 +111,7 @@ export default function UnansweredRequestsSection() {
   }, [tasksModel, records]);
 
   const refreshLine = useCallback(async () => {
+    if (OFFICES_ARCHIVED) return;
     const res = await fetchLineStatus();
     if (res.error !== null) { console.error('[requests] line status failed:', res.error); setLineError(res.error); return; }
     setLineError(null);
@@ -118,6 +120,7 @@ export default function UnansweredRequestsSection() {
 
   const requestIdsKey = allRequests.map((r) => r.id).join(',');
   const refreshOutreach = useCallback(async () => {
+    if (OFFICES_ARCHIVED) return;
     const ids = requestIdsKey ? requestIdsKey.split(',') : [];
     const res = await fetchOutreach(ids);
     if (res.error !== null) { console.error('[requests] outreach load failed:', res.error); return; }
@@ -211,7 +214,7 @@ export default function UnansweredRequestsSection() {
               ))}
             </div>
           )}
-          {isManager && (
+          {isManager && !OFFICES_ARCHIVED && (
             <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={() => setSettingsOpen(true)}>
               <Settings2 size={14} /> {t('إعدادات الإرسال', 'Sending settings')}
             </Button>

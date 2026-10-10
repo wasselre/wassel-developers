@@ -43,6 +43,14 @@ export const useInventoryState = create<InventoryState>(() => ({
   discountLimit: 0,
   serverTime: null,
 }));
+/** Models the snapshot replaces wholesale in the store. */
+const SNAPSHOT_MODELS = [
+  "units",
+  "all_projects",
+  "our_projects",
+  "offer_prices",
+  "reservations",
+];
 let pending: Promise<void> | null = null;
 export function refreshInventory(): Promise<void> {
   if (pending) return pending;
@@ -54,8 +62,10 @@ export function refreshInventory(): Promise<void> {
         p_action: "refresh",
       });
       if (expired.error) throw expired.error;
+      // Clients and follow-ups are not in this snapshot: the store already
+      // holds them from boot and realtime keeps them current.
       const { data, error } = await supabase.rpc(
-        "alkhoyool_inventory_snapshot",
+        "alkhoyool_inventory_snapshot_lean",
       );
       if (error) throw error;
       const snapshot = data as {
@@ -68,20 +78,10 @@ export function refreshInventory(): Promise<void> {
       const grouped: Record<string, AppRecord[]> = {};
       for (const model of useAppStore
         .getState()
-        .models.filter((m) =>
-          [
-            "units",
-            "all_projects",
-            "our_projects",
-            "clients",
-            "offer_prices",
-            "reservations",
-            "followups",
-          ].includes(m.name),
-        ))
+        .models.filter((m) => SNAPSHOT_MODELS.includes(m.name)))
         grouped[model.id] = [];
       for (const row of snapshot.records)
-        (grouped[row.model_id] ??= []).push(row);
+        grouped[row.model_id]?.push(row);
       useAppStore.setState((s) => ({ records: { ...s.records, ...grouped } }));
       useInventoryState.setState({
         ready: true,

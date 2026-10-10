@@ -18,6 +18,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useRecordDraft } from '@/hooks/useRecordDraft';
 import { preferencesDirty, saveClientPreferences } from '@/lib/clients/preferences';
 import { gapListText, requestPreferenceGaps } from '@/lib/clients/requestReadiness';
+import { OFFICES_ARCHIVED } from '@/lib/featureFlags';
 import type { AppRecord } from '@/types';
 import {
   cancelOutreach, enqueueOutreach, fetchCandidates, fetchOutreach, outreachErrorText, skipReasonText,
@@ -112,6 +113,7 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
   const eligible = (c: OutreachCandidate) => !c.do_not_contact && !c.in_this_request && (!c.recently_contacted || c.replied_before);
 
   const loadCandidates = useCallback(async () => {
+    if (OFFICES_ARCHIVED) return;
     setCandidates(null);
     const res = await fetchCandidates(requestId, includeCity);
     if (res.error !== null) {
@@ -129,6 +131,7 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
   }, [requestId, includeCity, isAr]);
 
   const loadOutreach = useCallback(async () => {
+    if (OFFICES_ARCHIVED) return;
     const res = await fetchOutreach([requestId]);
     if (res.error !== null) { console.error('[request] outreach failed:', res.error); addToast(outreachErrorText(res.error, isAr), 'error'); return; }
     setOutreach(res.data);
@@ -292,7 +295,7 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
           </section>
 
           {/* 2 — offices */}
-          {isOpenRequest(request) && (
+          {!OFFICES_ARCHIVED && isOpenRequest(request) && (
             <section className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-bold text-chocolate"><Building2 size={15} className="text-copper" />{t('إرسال الطلب للمكاتب العقارية', 'Send the request to real-estate offices')}</h3>
@@ -433,39 +436,41 @@ export default function RequestDetailModal({ requestId, line, onClose, onOutreac
           )}
 
           {/* 4 — offerings */}
-          <section className="space-y-2">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-chocolate">{t('العروض من المكاتب', 'Offerings from offices')}</h3>
-              {(canCreateUnit || canCreateProject) && (
-                <button type="button" onClick={() => setOfferFor({ officeId: null, officeName: null })}
-                  className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline">
-                  <Plus size={12} /> {t('إضافة عرض من مكتب', 'Add an office offering')}
-                </button>
-              )}
-            </div>
-            {offerings.length === 0 ? (
-              <div className="text-xs text-charcoal/50">{t('لم يُضف أي عرض بعد.', 'No offerings yet.')}</div>
-            ) : (
-              <div className="divide-y divide-sand/40 rounded-lg border border-sand/60 bg-white">
-                {offerings.map((o) => {
-                  const od = o.record.data as Record<string, unknown>;
-                  const title = o.kind === 'project'
-                    ? String(od.project_name ?? t('مشروع', 'Project'))
-                    : [od.unit_code, od.unit_type].filter((x) => typeof x === 'string' && x).join(' · ') || t('وحدة', 'Unit');
-                  return (
-                    <button key={o.record.id} type="button" onClick={() => openRecord(`/model/${o.kind === 'project' ? 'all_projects' : 'units'}/${o.record.id}`)}
-                      className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-cream">
-                      <span className="rounded-sm bg-cream px-1.5 text-[11px] font-semibold text-charcoal/70">
-                        {o.kind === 'project' ? t('مشروع', 'Project') : od.unit_source === 'office' ? t('وحدة مكتب', 'Office unit') : t('وحدة', 'Unit')}
-                      </span>
-                      <span className="flex-1 truncate font-semibold text-charcoal">{title}</span>
-                      {typeof od.total_price === 'number' && <span className="text-xs text-charcoal/60">{od.total_price.toLocaleString('en-US')} {t('ر.س', 'SAR')}</span>}
-                    </button>
-                  );
-                })}
+          {!OFFICES_ARCHIVED && (
+            <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-chocolate">{t('العروض من المكاتب', 'Offerings from offices')}</h3>
+                {(canCreateUnit || canCreateProject) && (
+                  <button type="button" onClick={() => setOfferFor({ officeId: null, officeName: null })}
+                    className="ms-auto inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline">
+                    <Plus size={12} /> {t('إضافة عرض من مكتب', 'Add an office offering')}
+                  </button>
+                )}
               </div>
-            )}
-          </section>
+              {offerings.length === 0 ? (
+                <div className="text-xs text-charcoal/50">{t('لم يُضف أي عرض بعد.', 'No offerings yet.')}</div>
+              ) : (
+                <div className="divide-y divide-sand/40 rounded-lg border border-sand/60 bg-white">
+                  {offerings.map((o) => {
+                    const od = o.record.data as Record<string, unknown>;
+                    const title = o.kind === 'project'
+                      ? String(od.project_name ?? t('مشروع', 'Project'))
+                      : [od.unit_code, od.unit_type].filter((x) => typeof x === 'string' && x).join(' · ') || t('وحدة', 'Unit');
+                    return (
+                      <button key={o.record.id} type="button" onClick={() => openRecord(`/model/${o.kind === 'project' ? 'all_projects' : 'units'}/${o.record.id}`)}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-cream">
+                        <span className="rounded-sm bg-cream px-1.5 text-[11px] font-semibold text-charcoal/70">
+                          {o.kind === 'project' ? t('مشروع', 'Project') : od.unit_source === 'office' ? t('وحدة مكتب', 'Office unit') : t('وحدة', 'Unit')}
+                        </span>
+                        <span className="flex-1 truncate font-semibold text-charcoal">{title}</span>
+                        {typeof od.total_price === 'number' && <span className="text-xs text-charcoal/60">{od.total_price.toLocaleString('en-US')} {t('ر.س', 'SAR')}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* 5 — history */}
           {updates.length > 0 && (

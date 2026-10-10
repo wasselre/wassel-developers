@@ -16,14 +16,14 @@ function client(pages:Array<{data:unknown[];count?:number|null;error?:unknown}>)
   return {value:{from}as unknown as SupabaseClient,from,cursors};
 }
 it('loads beyond the default 1000-row cap using advancing ID pages',async()=>{
-  const rows=Array.from({length:1293},(_,i)=>({id:String(i).padStart(5,'0'),model_id:'calls',data:{}}));
-  const mock=client([{data:rows.slice(0,500),count:1293},{data:rows.slice(500,1000)},{data:rows.slice(1000)}]);
+  const rows=Array.from({length:2293},(_,i)=>({id:String(i).padStart(5,'0'),model_id:'calls',data:{}}));
+  const mock=client([{data:rows.slice(0,1000),count:2293},{data:rows.slice(1000,2000)},{data:rows.slice(2000)}]);
   expect(await loadCalls(mock.value,model,new AbortController().signal)).toEqual(rows);
-  expect(mock.cursors).toEqual(['00499','00999']);
+  expect(mock.cursors).toEqual(['00999','01999']);
   expect(mock.from.mock.calls.every(args=>args[0]==='records')).toBe(true);
 });
 it('fails rather than displaying incomplete values after a later page fails',async()=>{
-  const mock=client([{data:Array.from({length:500},(_,i)=>({id:String(i)})),count:800},{data:[],error:Error('page denied')}]);
+  const mock=client([{data:Array.from({length:1000},(_,i)=>({id:String(i)})),count:1800},{data:[],error:Error('page denied')}]);
   await expect(loadCalls(mock.value,model,new AbortController().signal)).rejects.toThrow('page denied');
 });
 it('detects a history changing size while loading',async()=>{

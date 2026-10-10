@@ -1,5 +1,5 @@
 import { appLocalStorage } from '../../lib/isolation/storage';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -10,13 +10,14 @@ import Modal from '@/components/ui/Modal';
 import TableView from './components/TableView';
 import CardView from './components/CardView';
 import MapsView from './components/MapsView';
-import ImportModal from './components/ImportModal';
+// Excel (ExcelJS + SheetJS) is ~1.4 MB: load it only when the user imports or exports.
+const ImportModal = lazy(() => import('./components/ImportModal'));
+const loadExcel = () => import('@/lib/excelUtils');
 import BulkEditModal from './components/BulkEditModal';
 import ViewSelector from './components/ViewSelector';
 import ViewEditor from './components/ViewEditor';
 import AdvancedFilterPanel from './components/AdvancedFilterPanel';
 import { PageSizeSelector, PageNavigator } from './components/PaginationControls';
-import { exportToExcel, exportTemplate } from '@/lib/excelUtils';
 import { applyConditions } from '@/lib/dashboardUtils';
 import { buildRecordSearchText, buildExpandedFieldSearchText, normalizeForSearch } from '@/lib/recordSearch';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
@@ -439,7 +440,7 @@ export default function RecordListPage() {
   const handleBulkExport = () => {
     if (!model || selectedIds.size === 0) return;
     const selectedRecords = modelRecords.filter((r) => selectedIds.has(r.id));
-    void exportToExcel(model, selectedRecords, language, records, models);
+    void loadExcel().then((x) => x.exportToExcel(model, selectedRecords, language, records, models));
   };
 
   // Shared view-mode toggle, used both inline (table/cards) and floating
@@ -500,7 +501,7 @@ export default function RecordListPage() {
             </div>
             <div className="flex items-center gap-2">
               {perms.has('export') && (
-                <Button variant="ghost" onClick={() => void exportToExcel(model, modelRecords, language, records, models)}>
+                <Button variant="ghost" onClick={() => void loadExcel().then((x) => x.exportToExcel(model, modelRecords, language, records, models))}>
                   <Download size={16} />
                   {isAr ? 'تصدير' : 'Export'}
                 </Button>
@@ -509,7 +510,7 @@ export default function RecordListPage() {
                 <Button
                   variant="ghost"
                   onClick={() => {
-                    void exportTemplate(model, language, models).catch((e) => {
+                    void loadExcel().then((x) => x.exportTemplate(model, language, models)).catch((e) => {
                       console.error('[exportTemplate]', e);
                       addToast(isAr ? 'تعذّر تنزيل القالب' : 'Could not download template', 'error');
                     });
@@ -863,12 +864,14 @@ export default function RecordListPage() {
       </Modal>
 
       {/* Import modal */}
-      {model && (
-        <ImportModal
-          open={showImport}
-          onClose={() => setShowImport(false)}
-          model={model}
-        />
+      {model && showImport && (
+        <Suspense fallback={null}>
+          <ImportModal
+            open={showImport}
+            onClose={() => setShowImport(false)}
+            model={model}
+          />
+        </Suspense>
       )}
 
       {/* Bulk edit modal */}

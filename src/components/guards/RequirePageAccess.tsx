@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
+import { useGuardReady } from './useGuardReady';
 
 /**
  * Gate for custom (non-model) pages whose access is controlled per-profile
@@ -16,7 +17,7 @@ import { useCanAccessPage } from '@/hooks/usePermission';
  * navigation/UX gate only.
  *
  * Not allowed → access-denied toast + redirect home. Renders null until the
- * store has initialized so we don't flash one path then redirect.
+ * access data is ready (`useGuardReady`) so we don't flash one path then redirect.
  */
 export default function RequirePageAccess({
   pageId,
@@ -26,7 +27,7 @@ export default function RequirePageAccess({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const initialized = useAppStore((s) => s.initialized);
+  const initialized = useGuardReady();
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanAccessPage(pageId);
   const toastedRef = useRef(false);

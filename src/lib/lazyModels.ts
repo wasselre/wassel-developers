@@ -49,11 +49,6 @@ export const LAZY_MODEL_NAMES = new Set<string>([]);
  *  count), so it dominates the "blank then everything appears" boot window. */
 export const BOOT_DEFERRED_MODEL_NAMES = new Set<string>([
   'units',
-  // The office directory (19,291 rows, imported 2026-06-24) was 60% of the
-  // main boot payload — every start-up waited for it although only the
-  // Sourcing view reads it from the store (office outreach queries the server).
-  // Deferred 2026-10-04.
-  'real_estate_offices',
   // Archived modules (ARCHIVED_MODULE_MODELS) that no screen reads from the
   // store — 3.7 MB of the main boot payload between them. Deferred 2026-10-04
   // after an audit of every store reader. NOT deferred, because a briefly

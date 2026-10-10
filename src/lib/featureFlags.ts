@@ -83,6 +83,12 @@ export const ARCHIVED_MODULE_MODELS = [
   // advertiser record" link (both check `isRetiredModel('advertisers')`), so
   // those chats fall into «أخرى». Restore = remove this line.
   'advertisers',
+  // 2026-10-10 (owner request: "we don't need this module, it is Wassel's").
+  // The real-estate office directory and the office outreach built on it are
+  // inherited from Wassel; Alkhoyool never had office rows. Archiving hides
+  // the model, the Sourcing view and every office part of the unanswered
+  // requests tab (see `OFFICES_ARCHIVED`). Restore = remove this line.
+  'real_estate_offices',
 ] as const;
 
 /**
@@ -92,6 +98,9 @@ export const ARCHIVED_MODULE_MODELS = [
  * there is deliberately no second switch.
  */
 export const MARKET_LISTINGS_ARCHIVED = (ARCHIVED_MODULE_MODELS as readonly string[]).includes('market_listings');
+
+/** True while the office directory and office outreach are archived (entry above). */
+export const OFFICES_ARCHIVED = (ARCHIVED_MODULE_MODELS as readonly string[]).includes('real_estate_offices');
 
 /** True when `name` is a retired broad-assistant model AND the narrowing flag is on. */
 export function isRetiredAssistantModel(name: string | null | undefined): boolean {
@@ -148,8 +157,6 @@ export const WORKSPACE_HIDDEN_MODEL_NAMES = [
   'all_projects', 'our_projects', 'targeted_projects',
   // D41 — geography lookups feeding Project Finder.
   'countries', 'regions', 'cities', 'districts',
-  // D46 — hidden now; activated later with the unanswered-requests feature (D38).
-  'real_estate_offices',
   // 2026-10-04 (operator request) — the last three rows under «لوحة المعلومات».
   // lead_portals is reached from Settings (its card), unanswered_requests from
   // the Sales Workspace «الطلبات غير المجابة» tab (hiding it also empties the

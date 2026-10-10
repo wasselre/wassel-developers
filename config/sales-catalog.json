@@ -51,7 +51,8 @@
       "order": 4,
       "color": "#C09B5F",
       "followup_types": [
-        "reservation_document_follow_up"
+        "reservation_document_follow_up",
+        "cancelled_reservation_follow_up"
       ]
     },
     {
@@ -61,7 +62,8 @@
       "order": 5,
       "color": "#10B981",
       "followup_types": [
-        "reservation_document_follow_up"
+        "reservation_document_follow_up",
+        "cancelled_reservation_follow_up"
       ]
     },
     {
@@ -1585,6 +1587,114 @@
           "waiting": "appointment"
         }
       ]
+    },
+    {
+      "type": "cancelled_reservation_follow_up",
+      "label_ar": "متابعة حجز ملغي",
+      "label_en": "Cancelled reservation follow-up",
+      "objective_ar": "معرفة رغبة العميل بعد إلغاء الحجز أو انتهائه: وحدة أخرى أو لاحقاً أو لا",
+      "objective_en": "Find out what the client wants after the reservation was cancelled or expired: another unit, later, or no",
+      "primary_channel": "call",
+      "stage": "حجز",
+      "context_blocks": [
+        "previous_attempts",
+        "latest_call_summary",
+        "preference_summary"
+      ],
+      "preference_summary_fields": [
+        "budget",
+        "preferred_unit_type"
+      ],
+      "allowed_outcomes": [
+        {
+          "value": "wants_another_unit",
+          "requires": {
+            "actual_datetime": true,
+            "reservation_id": true
+          },
+          "waiting": "existing_work",
+          "next_action_preview": {
+            "kind": "none",
+            "note_en": "Open the reservation tool: the new draft reservation is the request and creates the document checkpoints",
+            "note_ar": "افتح أداة الحجز: مسودة الحجز الجديدة هي الطلب وتنشئ متابعات المستندات"
+          }
+        },
+        {
+          "value": "interested_later",
+          "requires": {
+            "actual_datetime": true
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay": {
+              "value": 2,
+              "unit": "days"
+            },
+            "note_en": "Keep in touch on WhatsApp",
+            "note_ar": "متابعة عبر واتساب"
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "خاسر",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "cancelled_reservation_follow_up",
+            "delay_days": 1
+          },
+          "max_attempts": 3,
+          "on_max_attempts": {
+            "next_action": {
+              "kind": "create_followup",
+              "create_followup_type": "whatsapp_follow_up",
+              "delay": {
+                "value": 1,
+                "unit": "days"
+              }
+            },
+            "note_en": "Three unanswered calls — continue on WhatsApp",
+            "note_ar": "ثلاث مكالمات بلا رد — المتابعة عبر واتساب"
+          },
+          "secondary": true
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "cancelled_reservation_follow_up",
+            "use_field": "reschedule_contact_date"
+          },
+          "secondary": true
+        }
+      ]
     }
   ],
   "milestones": {
@@ -1744,13 +1854,17 @@
       "label_en": "Reservation cancelled or expired",
       "label_ar": "إلغاء الحجز أو انتهاؤه",
       "supersedes": [
-        "reservation_document_follow_up"
+        "reservation_document_follow_up",
+        "financing_follow_up"
       ],
       "creates": [
         {
-          "type": "follow_up_call_after_visit",
+          "type": "cancelled_reservation_follow_up",
           "key": "closed",
-          "delay_days": 1
+          "delay": {
+            "value": 1,
+            "unit": "days"
+          }
         }
       ]
     },

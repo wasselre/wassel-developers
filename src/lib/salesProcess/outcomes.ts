@@ -85,6 +85,9 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   { value: 'financing_rejected', label_ar: 'رفض البنك التمويل', label_en: 'Bank rejected the financing', tone: 'negative' },
   { value: 'valuation_below_price', label_ar: 'التقييم أقل من السعر', label_en: 'Valuation below the price', tone: 'negative' },
   { value: 'reminder_sent', label_ar: 'تم إرسال التذكير', label_en: 'Reminder sent', tone: 'positive' },
+  // --- Cancelled or expired reservation follow-up (owner decision, 2026-10-10) ---
+  { value: 'wants_another_unit', label_ar: 'يريد وحدة أخرى', label_en: 'Wants another unit', tone: 'positive' },
+  { value: 'interested_later', label_ar: 'مهتم لاحقاً', label_en: 'Interested later', tone: 'neutral' },
 ] as const;
 
 /** Labels of outcome choices that are not outcomes themselves (a choice's

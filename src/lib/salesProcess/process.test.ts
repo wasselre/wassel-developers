@@ -23,10 +23,23 @@ describe('sales process recipe', () => {
     for (const word of ['offer_follow_up', 'reservation_payment_follow_up', 'request_offer', 'create_offer', 'offer_issued', 'offer_details', 'offer_readiness'])
       expect(json.includes(`"${word}"`), word).toBe(false);
     // Its places are taken by the reservation document follow-up.
-    expect(DEFAULT_SALES_PROCESS.stages.find(s => s.value === 'حجز')?.followup_types).toEqual(['reservation_document_follow_up']);
+    expect(DEFAULT_SALES_PROCESS.stages.find(s => s.value === 'حجز')?.followup_types).toEqual(['reservation_document_follow_up', 'cancelled_reservation_follow_up']);
     expect(DEFAULT_SALES_PROCESS.milestones?.reservation_confirmed?.creates?.map(c => c.type)).toEqual(['financing_follow_up', 'ownership_transfer_follow_up', 'reservation_document_follow_up']);
     expect(getOutcomeConfig('financing_follow_up', 'financing_rejected')?.next_action_preview?.variants?.[1]).toMatchObject({ when: { equals: 'cancel' }, create_followup_type: 'reservation_document_follow_up' });
-    expect(DEFAULT_SALES_PROCESS.milestones?.reservation_closed?.creates).toEqual([{ type: 'follow_up_call_after_visit', key: 'closed', delay_days: 1 }]);
+  });
+  it('a cancelled or expired reservation stays in the reservation process: the owner calls the next day (never the after-visit call)', () => {
+    const ms = DEFAULT_SALES_PROCESS.milestones?.reservation_closed;
+    expect(ms?.creates).toEqual([{ type: 'cancelled_reservation_follow_up', key: 'closed', delay: { value: 1, unit: 'days' } }]);
+    expect(JSON.stringify(ms)).not.toContain('follow_up_call_after_visit');
+    const t = DEFAULT_SALES_PROCESS.followup_types.find(x => x.type === 'cancelled_reservation_follow_up')!;
+    expect(t.label_ar).toBe('متابعة حجز ملغي');
+    expect(t.allowed_outcomes.map(o => o.value)).toEqual(['wants_another_unit', 'interested_later', 'not_interested', 'no_answer', 'recontact_later']);
+    expect(getOutcomeConfig('cancelled_reservation_follow_up', 'wants_another_unit')).toMatchObject({ requires: { reservation_id: true }, waiting: 'existing_work' });
+    expect(getOutcomeConfig('cancelled_reservation_follow_up', 'interested_later')?.next_action_preview).toMatchObject({ create_followup_type: 'whatsapp_follow_up', delay: { value: 2, unit: 'days' } });
+    expect(getOutcomeConfig('cancelled_reservation_follow_up', 'not_interested')).toMatchObject({ is_terminal: true, requires: { lost_reason: true }, client_update_preview: { stage: 'خاسر' } });
+    expect(getOutcomeConfig('cancelled_reservation_follow_up', 'no_answer')).toMatchObject({ max_attempts: 3, on_max_attempts: { next_action: { create_followup_type: 'whatsapp_follow_up' } } });
+    // Nothing in the stage list moves a cancelled client back to the visit.
+    for (const o of t.allowed_outcomes) expect(o.client_update_preview?.stage === 'زيارة').toBe(false);
   });
   it('Level Zero callbacks and promised answers never move the client and end in normal follow-up', () => {
     for (const type of ['missed_call_callback', 'promised_answer'])

@@ -31,7 +31,9 @@ export type FollowUpTypeKey =
   | 'reservation_document_follow_up'
   | 'quality_review'
   // Level Zero sales journey (docs/level-zero.md, Phase 4).
-  | 'appointment_reminder';
+  | 'appointment_reminder'
+  // A cancelled or expired reservation (docs/level-zero.md, reservation cancellation).
+  | 'cancelled_reservation_follow_up';
 
 export type PrimaryChannel = 'call' | 'whatsapp' | 'manual';
 

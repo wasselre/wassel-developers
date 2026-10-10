@@ -70,7 +70,7 @@ describe('sales process registry', () => {
     expect(exits.lead_to_appointment).toEqual(['appointment_visit']);
     expect(exits.appointment_visit).toEqual(['after_visit', 'lead_to_appointment']);
     expect(exits.after_visit).toEqual(['lead_to_appointment', 'reservation']);
-    expect(exits.reservation).toEqual(['after_visit', 'financing', 'ownership_transfer']);
+    expect(exits.reservation).toEqual(['financing', 'lead_to_appointment', 'ownership_transfer']);
     expect(exits.financing).toEqual(['ownership_transfer', 'reservation']);
   });
 });

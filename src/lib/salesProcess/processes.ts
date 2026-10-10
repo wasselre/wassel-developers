@@ -89,17 +89,20 @@ export const PROCESSES: readonly ProcessDef[] = [
   {
     key: 'reservation', kind: 'journey', order: 4,
     name_en: 'Reservation', name_ar: 'الحجز',
-    purpose_en: 'Collect the signed form and payment evidence and confirm the reservation.',
-    purpose_ar: 'جمع النموذج الموقّع وإثبات الدفع وتأكيد الحجز.',
+    purpose_en: 'Collect the signed form and payment evidence and confirm the reservation; follow up a cancelled or expired one.',
+    purpose_ar: 'جمع النموذج الموقّع وإثبات الدفع وتأكيد الحجز، ومتابعة الحجز الملغي أو المنتهي.',
     trigger_en: 'A reservation is requested (draft)', trigger_ar: 'طلب حجز (مسودة)',
     trigger_milestone: 'reservation_created',
-    task_types: ['reservation_document_follow_up'],
+    // A cancelled or expired reservation stays here (owner decision,
+    // 2026-10-10): status «حجز ملغي» / «حجز منتهي» and a follow-up call the
+    // next day — never back to the after-visit call.
+    task_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'],
     milestones: ['reservation_created', 'reservation_sent', 'reservation_confirmed', 'reservation_closed'],
     sequences: [],
     exits: [
       { to: 'financing', via: 'catalog', en: 'Confirmed, with financing', ar: 'تأكيد مع تمويل' },
       { to: 'ownership_transfer', via: 'catalog', en: 'Confirmed, cash', ar: 'تأكيد نقدي' },
-      { to: 'after_visit', via: 'catalog', en: 'Cancelled or expired', ar: 'إلغاء أو انتهاء' },
+      { to: 'lead_to_appointment', via: 'catalog', en: 'Cancelled — interested later (WhatsApp follow-up)', ar: 'ملغي — مهتم لاحقاً (متابعة واتساب)' },
     ],
   },
   {

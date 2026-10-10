@@ -93,7 +93,8 @@ for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyoo
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
 for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql']) await load(suffix);
+  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql',
+  '_alkhoyool_sales_schedules_service_rules.sql']) await load(suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -161,14 +162,19 @@ await access('member_save', { user_id: U.yusuf, role_ids: [await role('agent')] 
 await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] });
 await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] });
 {
-  const shifts = (await scalar('select public.alk_coverage_workspace($1)', [SALES])).shifts;
-  const cs = shifts.find((s) => s.coverage === 'customer_service');
-  const evening = shifts.find((s) => s.coverage === 'sales');
-  // Customer service Sun–Thu 08–16 (Ahmed, manager backup); sales every evening 16–22 (Yusuf).
-  await cover('shift_save', { ...cs, members: [{ user_id: U.ahmed, level: 'primary' }, { user_id: U.manager, level: 'backup' }] });
-  await cover('shift_save', { ...evening, days: [0, 1, 2, 3, 4, 5, 6], members: [{ user_id: U.yusuf }, { user_id: U.manager, level: 'backup' }] });
+  // Working schedules (20261010173856) replace the shifts: the role defaults
+  // give customer service Sun–Thu 08–16 (Ahmed) and the agents every evening
+  // 16–22 (Yusuf); Nora and Salma are off duty, the manager is the backup.
+  const always = { days: [0, 1, 2, 3, 4, 5, 6], start_time: '00:00', end_time: '24:00' };
+  await cover('member_schedule_save', { user_id: U.nora, mode: 'off', ...always });
+  await cover('member_schedule_save', { user_id: U.salma, mode: 'off', ...always });
+  await cover('member_schedule_save', { user_id: U.manager, role_id: await role('customer_service'), level: 'backup', days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00' });
+  await cover('member_schedule_save', { user_id: U.manager, role_id: await role('agent'), level: 'backup', ...always, start_time: '16:00', end_time: '22:00' });
 }
 await reset();
+// These Phase 5 checks measure the Phase 0 targets: the service rules are
+// switched off (their own board cards are tested in test-service-rules-database).
+await q(`update alk_service_rules set enabled = false where workspace_id = $1`, [SALES]);
 // Capture on since Sunday; the log is then rewritten to a synthetic history:
 // on Sun 00:00, off Tue 00:00, on again Wed 00:00 (Riyadh).
 await q(`update alk_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', $2::text)) where id=$1`, [SALES, riyadh('2026-01-04T00:00')]);
@@ -513,8 +519,11 @@ await test('readiness (manager only): what activation would touch, the switches 
   assert.equal(r.shifts_without_primary, 0);
   assert.ok(r.held_outbox_total >= 1);
   assert.ok(r.escalations_logged >= 1);
+  // A coverage role with hours but nobody holding it (20261010173856: schedules replace shifts).
   await as(U.owner);
-  await cover('shift_save', { coverage: 'sales', name_en: 'Unstaffed', days: [5], start_time: '10:00', end_time: '12:00', members: [] });
+  await access('role_save', { name_en: 'Unstaffed', name_ar: 'بلا موظفين', permissions: [] });
+  await cover('role_schedule_save', { role_id: await scalar(`select id from alk_workspace_roles where workspace_id=$1 and name_en='Unstaffed'`, [SALES]),
+    coverage: 'sales', level: 'primary', ranges: [{ days: [5], start_time: '10:00', end_time: '12:00' }] });
   await reset();
   assert.equal((await asUser(U.manager, () => scalar('select public.alk_level_zero_readiness()'))).shifts_without_primary, 1);
 });

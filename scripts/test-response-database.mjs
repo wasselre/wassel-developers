@@ -89,6 +89,15 @@ if (process.argv.includes('--monitoring')) {
 }
 // The catalog cleanup (20261010145632) follows the Level Zero chain.
 if (process.argv.includes('--next-action') || process.argv.includes('--monitoring')) await db.exec(file('_alkhoyool_sales_remove_offers_and_payment_followup.sql'));
+// Then the working schedules and service rules (20261010173856). Shifts are
+// replaced by schedules (set up equivalently below); the service rules are
+// switched off so these Phase 2 checks exercise the fallback to the Phase 0
+// targets (the rules themselves: test-service-rules-database).
+const SCHEDULES = process.argv.includes('--next-action') || process.argv.includes('--monitoring');
+if (SCHEDULES) {
+  await db.exec(file('_alkhoyool_sales_schedules_service_rules.sql'));
+  await db.exec(`UPDATE alk_service_rules SET enabled = false`);
+}
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -148,7 +157,7 @@ await access('member_save', { user_id: U.manager, role_ids: [await role('manager
 await access('member_save', { user_id: U.ahmed, role_ids: [await role('customer_service')] });
 await access('member_save', { user_id: U.yusuf, role_ids: [await role('agent')] });
 await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] });
-{
+if (!SCHEDULES) {
   const shifts = (await scalar('select public.alk_coverage_workspace($1)', [SALES])).shifts;
   const cs = shifts.find((s) => s.coverage === 'customer_service');
   const evening = shifts.find((s) => s.coverage === 'sales');
@@ -157,6 +166,16 @@ await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] }
   await cover('shift_save', { ...evening, days: [0, 1, 2, 3, 4], members: [{ user_id: U.yusuf }, { user_id: U.manager, level: 'backup' }] });
   await cover('shift_save', { coverage: 'sales', name_en: 'Sales weekend', days: [5, 6], start_time: '16:00', end_time: '22:00', sort: 3,
     members: [{ user_id: U.nora }, { user_id: U.manager, level: 'backup' }] });
+} else {
+  // The same staffing as working schedules: customer service (Ahmed) by its
+  // role default; Yusuf's own evenings Sun–Thu, Nora's Fri–Sat; the manager
+  // backs up customer service and the evenings.
+  await cover('member_schedule_save', { user_id: U.yusuf, days: [0, 1, 2, 3, 4], start_time: '16:00', end_time: '22:00' });
+  await cover('member_schedule_save', { user_id: U.nora, days: [5, 6], start_time: '16:00', end_time: '22:00' });
+  await cover('member_schedule_save', { user_id: U.manager, role_id: await role('customer_service'), level: 'backup', days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00' });
+  await cover('member_schedule_save', { user_id: U.manager, role_id: await role('agent'), level: 'backup', days: [0, 1, 2, 3, 4, 5, 6], start_time: '16:00', end_time: '22:00' });
+}
+{
   // Ahmed is away Monday 08:00–10:00 with nobody covering.
   await cover('absence_save', { user_id: U.ahmed, starts_at: riyadh('2027-01-04T08:00'), ends_at: riyadh('2027-01-04T10:00') });
   // Tuesday is closed (synthetic holiday).

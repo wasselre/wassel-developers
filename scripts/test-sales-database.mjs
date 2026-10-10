@@ -53,7 +53,10 @@ for(const suffix of ['_alkhoyool_workspaces_access.sql',...(LEVEL_ZERO?['_alkhoy
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${manager}')`);
 // Phase 5 retires the legacy administrator profile and agent/manager column paths.
 await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_retire_legacy_access.sql')),'utf8'));
-if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoyool_level_zero_response.sql','_alkhoyool_level_zero_next_action.sql','_alkhoyool_level_zero_journey.sql','_alkhoyool_sales_remove_offers_and_payment_followup.sql'])await db.exec(migrationFile(suffix));
+if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoyool_level_zero_response.sql','_alkhoyool_level_zero_next_action.sql','_alkhoyool_level_zero_journey.sql','_alkhoyool_sales_remove_offers_and_payment_followup.sql','_alkhoyool_sales_schedules_service_rules.sql'])await db.exec(migrationFile(suffix));
+// The allocation scenarios below run at the real current time; the service rules (20261010173856) would re-time
+// new leads by the time of day, so they are switched off here (they are tested in test-service-rules-database).
+if(LEVEL_ZERO)await db.exec('UPDATE alk_service_rules SET enabled=false');
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);

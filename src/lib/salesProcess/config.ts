@@ -163,8 +163,8 @@ const STAGES: SalesStageConfig[] = [
   { value: 'مهتم', label_ar: 'مهتم', label_en: 'Interested', order: 1, color: '#C09B5F', followup_types: ['appointment_booking_call', 'whatsapp_follow_up'] },
   { value: 'موعد زيارة', label_ar: 'تم حجز موعد', label_en: 'Appointment Booked', order: 2, color: '#10B981', followup_types: ['appointment_confirmation_call', 'same_day_appointment_confirmation', 'no_show_recovery_call', 'appointment_reminder'] },
   { value: 'زيارة', label_ar: 'زار المشروع', label_en: 'Visited', order: 3, color: '#10B981', followup_types: ['follow_up_call_after_visit'] },
-  { value: 'طلب حجز', label_ar: 'طلب حجز', label_en: 'Requested Reservation', order: 4, color: '#C09B5F', followup_types: ['reservation_document_follow_up'] },
-  { value: 'حجز', label_ar: 'حجز', label_en: 'Reservation', order: 5, color: '#10B981', followup_types: ['reservation_document_follow_up'] },
+  { value: 'طلب حجز', label_ar: 'طلب حجز', label_en: 'Requested Reservation', order: 4, color: '#C09B5F', followup_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'] },
+  { value: 'حجز', label_ar: 'حجز', label_en: 'Reservation', order: 5, color: '#10B981', followup_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'] },
   { value: 'تمويل', label_ar: 'تمويل', label_en: 'Financing', order: 6, color: '#C09B5F', followup_types: ['financing_follow_up'] },
   { value: 'الإفراغ', label_ar: 'الإفراغ', label_en: 'Ownership Transfer', order: 7, color: '#C09B5F', followup_types: ['ownership_transfer_follow_up'] },
   { value: 'مغلق ناجح', label_ar: 'مغلق ناجح', label_en: 'Closed Won', order: 8, color: '#10B981', followup_types: [] },
@@ -583,6 +583,48 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { value: 'no_message_sent', requires: { ...REQ_ACTUAL, outcome_notes: true }, next_action_preview: { kind: 'none', note_en: 'No reminder sent; the appointment stays', note_ar: 'لم يُرسل تذكير؛ يبقى الموعد قائماً' }, waiting: 'appointment' },
     ],
   },
+  {
+    // A cancelled or expired reservation (owner decision, 2026-10-10): the
+    // client stays in the reservation stage (status «حجز ملغي» / «حجز منتهي»)
+    // and the owner calls the next day. Created by the reservation_closed
+    // milestone; the after-visit call is no longer used for this.
+    type: 'cancelled_reservation_follow_up',
+    label_ar: 'متابعة حجز ملغي',
+    label_en: 'Cancelled reservation follow-up',
+    objective_ar: 'معرفة رغبة العميل بعد إلغاء الحجز أو انتهائه: وحدة أخرى أو لاحقاً أو لا',
+    objective_en: 'Find out what the client wants after the reservation was cancelled or expired: another unit, later, or no',
+    primary_channel: 'call',
+    stage: 'حجز',
+    context_blocks: ['previous_attempts', 'latest_call_summary', 'preference_summary'],
+    preference_summary_fields: ['budget', 'preferred_unit_type'],
+    allowed_outcomes: [
+      {
+        // Recorded by the reservation tool itself: the new draft reservation is
+        // the request and completes this task (like "Requested reservation").
+        value: 'wants_another_unit',
+        requires: { ...REQ_ACTUAL, reservation_id: true },
+        waiting: 'existing_work',
+        next_action_preview: { kind: 'none', note_en: 'Open the reservation tool: the new draft reservation is the request and creates the document checkpoints', note_ar: 'افتح أداة الحجز: مسودة الحجز الجديدة هي الطلب وتنشئ متابعات المستندات' },
+      },
+      {
+        value: 'interested_later',
+        requires: { ...REQ_ACTUAL },
+        next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 2, unit: 'days' },
+          note_en: 'Keep in touch on WhatsApp', note_ar: 'متابعة عبر واتساب' },
+      },
+      notInterested('خاسر'),
+      {
+        ...noAnswer('cancelled_reservation_follow_up', 1),
+        max_attempts: 3,
+        on_max_attempts: {
+          next_action: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 1, unit: 'days' } },
+          note_en: 'Three unanswered calls — continue on WhatsApp', note_ar: 'ثلاث مكالمات بلا رد — المتابعة عبر واتساب',
+        },
+        secondary: true,
+      },
+      { ...recontactLater('cancelled_reservation_follow_up'), secondary: true },
+    ],
+  },
 ];
 
 // Alkhoyool uses the inherited catalog, with source-only property search removed
@@ -708,9 +750,11 @@ const MILESTONES: Partial<Record<MilestoneKey, MilestoneConfig>> = {
   },
   reservation_closed: {
     label_en: 'Reservation cancelled or expired', label_ar: 'إلغاء الحجز أو انتهاؤه',
-    supersedes: ['reservation_document_follow_up'],
-    // Back to the after-visit decision (Reservation → After the visit).
-    creates: [{ type: 'follow_up_call_after_visit', key: 'closed', delay_days: 1 }],
+    supersedes: ['reservation_document_follow_up', 'financing_follow_up'],
+    // The client stays in the reservation stage (status «حجز ملغي» / «حجز
+    // منتهي»); the owner calls the next day at the contact time, inside their
+    // schedule. Never the after-visit call (owner decision, 2026-10-10).
+    creates: [{ type: 'cancelled_reservation_follow_up', key: 'closed', delay: { value: 1, unit: 'days' } }],
   },
   financing_started: {
     label_en: 'Financing started or updated', label_ar: 'بدء التمويل أو تحديثه',

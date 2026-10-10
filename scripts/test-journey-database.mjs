@@ -104,6 +104,8 @@ if (process.argv.includes('--monitoring')) {
 // payment follow-up retired. Its "before" catalog is kept to check the edit.
 const BEFORE_CLEANUP = await (async () => (await db.query('select catalog from alk_sales_policy')).rows[0].catalog)();
 await load('_alkhoyool_sales_remove_offers_and_payment_followup.sql');
+// Working schedules and service rules (20261010173856) ship with the journey.
+await load('_alkhoyool_sales_schedules_service_rules.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -158,14 +160,17 @@ await access('member_save', { user_id: U.yusuf, role_ids: [await role('agent')] 
 await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] });
 await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] });
 {
-  const shifts = (await scalar('select public.alk_coverage_workspace($1)', [SALES])).shifts;
-  const cs = shifts.find((s) => s.coverage === 'customer_service');
-  const evening = shifts.find((s) => s.coverage === 'sales');
-  // Customer service Sun–Thu 08–16 (Ahmed); sales every evening 16–22 (Yusuf).
-  await cover('shift_save', { ...cs, members: [{ user_id: U.ahmed, level: 'primary' }, { user_id: U.manager, level: 'backup' }] });
-  await cover('shift_save', { ...evening, days: [0, 1, 2, 3, 4, 5, 6], members: [{ user_id: U.yusuf }, { user_id: U.manager, level: 'backup' }] });
-  // Salma has no shift: her planned work falls in the sales coverage (config
-  // default_coverage), i.e. the evening period; dates below are exact.
+  // Working schedules (20261010173856) replace the shifts. The role defaults
+  // already give customer service Sun–Thu 08–16 (Ahmed) and the agents every
+  // evening 16–22 (Yusuf); Nora and Salma are not on duty (as before, when
+  // they had no shift) and the manager is the backup in both.
+  const always = { days: [0, 1, 2, 3, 4, 5, 6], start_time: '00:00', end_time: '24:00' };
+  await cover('member_schedule_save', { user_id: U.nora, mode: 'off', ...always });
+  await cover('member_schedule_save', { user_id: U.salma, mode: 'off', ...always });
+  await cover('member_schedule_save', { user_id: U.manager, role_id: await role('customer_service'), level: 'backup', days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00' });
+  await cover('member_schedule_save', { user_id: U.manager, role_id: await role('agent'), level: 'backup', ...always, start_time: '16:00', end_time: '22:00' });
+  // Salma is off duty: her planned work falls in the sales coverage (her
+  // role's coverage), i.e. the evening period; dates below are exact.
 }
 await reset();
 // Nora prepares reservations (reservations.manage) but cannot confirm them.
@@ -183,7 +188,8 @@ await test('migration: live catalog equals the generated seed and validates; new
   assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
   // The phase 4 seed, then the cleanup of 20261010145632 (price offers removed,
   // the reservation payment follow-up retired) on top of it.
-  assert.deepEqual((await q(`select note from alk_sales_policy_versions order by id desc limit 2`)).map((r) => r.note), [
+  assert.deepEqual((await q(`select note from alk_sales_policy_versions order by id desc limit 3`)).map((r) => r.note), [
+    'Cancelled or expired reservation: stays in the reservation stage, cancelled-reservation follow-up the next day (migration 20261010173856)',
     'Price offers removed and the reservation payment follow-up retired (migration 20261010145632)',
     'Level Zero phase 4 sales journey (migration 20261010023419)']);
   const roles = await q(`select r.key from alk_task_types tt join alk_task_type_roles ttr on ttr.task_type_id=tt.id join alk_workspace_roles r on r.id=ttr.role_id
@@ -217,8 +223,9 @@ await test('catalog cleanup 20261010145632: offers and the payment follow-up are
   assert.deepEqual(await q(`select key, active from alk_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') order by key`, [SALES]),
     [{ key: 'offer_follow_up', active: false }, { key: 'reservation_payment_follow_up', active: false }]);
   const cat = await scalar('select catalog from alk_sales_policy');
-  assert.deepEqual(cat.stages.find((x) => x.value === 'حجز').followup_types, ['reservation_document_follow_up']);
-  assert.deepEqual(cat.milestones.reservation_closed.creates, [{ type: 'follow_up_call_after_visit', key: 'closed', delay_days: 1 }]);
+  assert.deepEqual(cat.stages.find((x) => x.value === 'حجز').followup_types, ['reservation_document_follow_up', 'cancelled_reservation_follow_up']);
+  // 20261010173856: a closed reservation creates the cancelled-reservation follow-up (no after-visit call).
+  assert.deepEqual(cat.milestones.reservation_closed.creates, [{ type: 'cancelled_reservation_follow_up', key: 'closed', delay: { value: 1, unit: 'days' } }]);
   // The validator no longer accepts the offer vocabulary.
   const withOffer = structuredClone(cat);
   withOffer.milestones.offer_issued = { label_en: 'Offer', label_ar: 'عرض', supersedes: [] };
@@ -234,13 +241,16 @@ await test('catalog cleanup 20261010145632: offers and the payment follow-up are
   assert.equal((await data(c)).client_status, 'تم إرسال عرض السعر');
   // Issuing a legacy offer through the inventory action no longer files a follow-up.
   assert.match(await scalar(`select pg_get_functiondef('alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure)`), /kind='offer' AND false THEN/);
-  // A closed reservation leads back to the after-visit call the next day.
+  // A closed reservation keeps the client in the reservation stage and gives
+  // the owner the cancelled-reservation follow-up (20261010173856), never the after-visit call.
   const c2 = await client({ client_owner: U.yusuf, client_stage: 'طلب حجز' });
   await insert('reservations', { client_id: c2, reservation_status: 'cancelled', expires_at: future(5) });
   await db.exec("select set_config('alkhoyool.inventory_action','off',false)");
   const open = await openOf(c2);
-  assert.deepEqual(open.map(typeOf), ['follow_up_call_after_visit']);
+  assert.deepEqual(open.map(typeOf), ['cancelled_reservation_follow_up']);
   assert.equal(open[0].data.next_action_rule, 'milestone:reservation_closed:closed');
+  assert.equal((await data(c2)).client_stage, 'طلب حجز');
+  assert.equal((await data(c2)).client_status, 'حجز ملغي');
 });
 
 await test('catalog cleanup 20261010145632 preserves other live edits (its cleanup step re-run on an edited pre-cleanup catalog)', async () => {
@@ -634,7 +644,7 @@ await test('refunds: only with payment evidence; requested → approved → paid
   await inv(U.nora, 'attach_reservation_file', u, tx, { kind: 'payment_evidence', file_id: await fileRow() });
   await assert.rejects(inv(U.nora, 'request_refund', u, tx, { refund_amount: 20000 }), /cancelled or expired/);
   await inv(U.nora, 'cancel_reservation', u, tx);
-  assert.equal((await data(c)).client_status, 'تم إلغاء الحجز', 'cancellation keeps its existing behaviour');
+  assert.equal((await data(c)).client_status, 'حجز ملغي', 'cancelled reservation status (20261010173856)');
   await assert.rejects(inv(U.nora, 'request_refund', u, tx, { refund_amount: 25000 }), /at most 20000/);
   await inv(U.nora, 'request_refund', u, tx, { refund_amount: 20000, notes: 'Synthetic refund' });
   assert.equal((await data(tx)).refund_status, 'requested');

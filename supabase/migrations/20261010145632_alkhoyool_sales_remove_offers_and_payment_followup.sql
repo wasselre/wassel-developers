@@ -7,9 +7,9 @@
 --   (reservation_document_follow_up) replaces it wherever it was referenced
 --   (stages, supersede lists, the confirmed-without-a-payment-method task and
 --   the financing "cancel the purchase" step). Production has no such tasks.
--- * A cancelled or expired reservation (milestone reservation_closed) leads
---   back to the after-visit call the next day when the live catalog has no
---   task of its own there (process "Reservation" → "After the visit").
+-- * (A cancelled or expired reservation is handled by 20261010173856: the
+--   client stays in the reservation stage and gets a cancelled-reservation
+--   follow-up. This migration no longer adds an after-visit call there.)
 -- Every other live edit is preserved: the catalog is edited in place, never
 -- replaced by the seed. The result must pass the editor's validator.
 -- Both task types are deactivated (history keeps its rows and labels), the
@@ -74,16 +74,11 @@ BEGIN
     END LOOP;
     c := jsonb_set(c, '{stages}', stages);
   END IF;
-  -- 5. Milestones: no offer_issued, no offer supersedes; a closed reservation
-  --    leads back to the after-visit call when it creates nothing of its own.
+  -- 5. Milestones: no offer_issued, no offer supersedes.
   IF jsonb_typeof(c->'milestones') = 'object' THEN
     FOR m IN SELECT key, value FROM jsonb_each(c->'milestones') WHERE key <> 'offer_issued' LOOP
       o := m.value;
       IF jsonb_typeof(o) = 'object' AND o ? 'supersedes' THEN o := jsonb_set(o, '{supersedes}', alkhoyool_private.sales_types_without_offers(o->'supersedes')); END IF;
-      IF m.key = 'reservation_closed' AND jsonb_typeof(o) = 'object' AND coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(o->'creates') = 'array' THEN o->'creates' END), 0) = 0
-         AND EXISTS (SELECT 1 FROM jsonb_array_elements(c->'followup_types') x WHERE x->>'type' = 'follow_up_call_after_visit') THEN
-        o := o || '{"creates":[{"type":"follow_up_call_after_visit","key":"closed","delay_days":1}]}'::jsonb;
-      END IF;
       ms := ms || jsonb_build_object(m.key, o);
     END LOOP;
     c := jsonb_set(c, '{milestones}', ms);

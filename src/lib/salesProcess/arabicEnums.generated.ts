@@ -75,6 +75,10 @@ export const CLIENT_STATUS_VALUES = [
   'توقيع العقد',
   'رفض التمويل',
   'التقييم أقل من السعر',
+  // Cancelled / expired reservation (20261010173856): the client stays in the
+  // reservation stage with one of these statuses.
+  'حجز ملغي',
+  'حجز منتهي',
 ] as const;
 
 export type ClientStatusValue = (typeof CLIENT_STATUS_VALUES)[number];

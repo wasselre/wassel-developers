@@ -489,7 +489,10 @@ function outcomeEdges(x: Ctx, t: FollowUpTypeConfig) {
       edge(x, { id: id('primary'), source: src, sourceHandle: handle, target: r.node, style: 'solid', labelAt: 'source', label: lineLabel(x, na!), badge: cap, quiet: true,
         sentence: L(x.lang, `If ${label} → ${actionSentence(x, na!, r.label)}.`, `إذا ${label} ← ${actionSentence(x, na!, r.label)}.`), ref: ref('primary') });
     } else if (o.waiting) {
-      const target = reservationOutcome(o) ? gotoNode(x, 'reservation', '@reservation', L(x.lang, 'The reservation request (draft)', 'طلب الحجز (مسودة)'))
+      // Inside the Reservation process a new request starts it again (its own
+      // trigger); elsewhere it leads to the Reservation process.
+      const target = reservationOutcome(o) && x.def.key === 'reservation' && x.c.milestones?.reservation_created ? eventId('reservation_created')
+        : reservationOutcome(o) ? gotoNode(x, 'reservation', '@reservation', L(x.lang, 'The reservation request (draft)', 'طلب الحجز (مسودة)'))
         : x.def.key === 'quality_review' && o.waiting === 'existing_work' ? serviceId('form')
           : x.def.key === 'incoming_message' && o.waiting === 'existing_work' ? endNode(x, endStatusId('__answered'))
             : x.def.key === 'missed_call' && o.waiting === 'existing_work' ? endNode(x, endStatusId('__reached'))

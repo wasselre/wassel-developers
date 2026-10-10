@@ -18,7 +18,7 @@ export type FollowUpTypeKey =
   | 'same_day_appointment_confirmation'
   | 'no_show_recovery_call'
   | 'follow_up_call_after_visit'
-  // Retired 2026-10-10 (migration 20261010145632): kept for historical tasks only.
+  // Retired 2026-10-10 (migration 20261010200000): kept for historical tasks only.
   | 'offer_follow_up'
   | 'reservation_payment_follow_up'
   | 'financing_follow_up'

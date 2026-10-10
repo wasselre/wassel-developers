@@ -1,6 +1,6 @@
 -- Sales operating rules (owner decisions, 2026-10-10), forward-only. Builds
 -- on the Level Zero migrations (20261010005256 … 20261010033907) and the
--- catalog cleanup 20261010145632; see docs/level-zero.md (sections
+-- catalog cleanup 20261010200000; see docs/level-zero.md (sections
 -- "Working schedules", "Service rules", "Routing", "Call-button tap",
 -- "ManyChat: the customer asks for a salesperson", "Reservation cancelled or
 -- expired").
@@ -1785,7 +1785,7 @@ BEGIN
     IF cardinality(errs) > 0 THEN RAISE EXCEPTION 'The sales catalog with the cancelled-reservation follow-up is invalid: %', array_to_string(errs, '; '); END IF;
     UPDATE public.alk_sales_policy SET catalog = edited WHERE id;
     INSERT INTO public.alk_sales_policy_versions(catalog, saved_by, note)
-    VALUES (edited, NULL, 'Cancelled or expired reservation: stays in the reservation stage, cancelled-reservation follow-up the next day (migration 20261010173856)');
+    VALUES (edited, NULL, 'Cancelled or expired reservation: stays in the reservation stage, cancelled-reservation follow-up the next day (migration 20261010200100)');
   END IF;
 END $catalog$;
 
@@ -1862,7 +1862,7 @@ BEGIN
     VALUES (ws, n->>'key', n->>'label_en', n->>'label_ar', n->>'what', n->>'channel', n->>'lines', '{}', n->'hours', (n->>'target_minutes')::int, (n->>'target_pct')::int,
       n->>'responsible', n->>'clock_start', n->'clock_signal', n->>'done_by', n->'outside', n->'apology', true, (n->>'sort')::int);
   END LOOP;
-  PERFORM alkhoyool_private.sr_snapshot(ws, NULL, 'Seeded service rules (migration 20261010173856)');
+  PERFORM alkhoyool_private.sr_snapshot(ws, NULL, 'Seeded service rules (migration 20261010200100)');
 END $rules$;
 
 -- ================================================================ grants

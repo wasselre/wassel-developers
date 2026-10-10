@@ -54,7 +54,7 @@ await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${manager}')`);
 // Phase 5 retires the legacy administrator profile and agent/manager column paths.
 await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_retire_legacy_access.sql')),'utf8'));
 if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoyool_level_zero_response.sql','_alkhoyool_level_zero_next_action.sql','_alkhoyool_level_zero_journey.sql','_alkhoyool_sales_remove_offers_and_payment_followup.sql','_alkhoyool_sales_schedules_service_rules.sql'])await db.exec(migrationFile(suffix));
-// The allocation scenarios below run at the real current time; the service rules (20261010173856) would re-time
+// The allocation scenarios below run at the real current time; the service rules (20261010200100) would re-time
 // new leads by the time of day, so they are switched off here (they are tested in test-service-rules-database).
 if(LEVEL_ZERO)await db.exec('UPDATE alk_service_rules SET enabled=false');
 // Before the working schedules the seeded shifts had nobody on them; keep that (the roles' hours stay, every member is off duty)
@@ -198,7 +198,7 @@ await test('quotation issuance preserves appointment confirmation tasks and acce
  await insert('offer_prices',{client_id:cid,offer_status:'sent'});assert.equal((await data(cid)).client_stage,before);
  // Level Zero phase 4: the same-day call is off by default (a WhatsApp reminder on the day replaces it, when it falls before the visit).
  assert.equal((await taskFor(cid)).filter(t=>t.data.followup_status==='open'&&['appointment_confirmation_call','same_day_appointment_confirmation'].includes(t.data.followup_type[0])).length,LEVEL_ZERO?1:2);
- // Price offers left the sales journey (20261010145632): an offer record creates no task on the Level Zero engine.
+ // Price offers left the sales journey (20261010200000): an offer record creates no task on the Level Zero engine.
  if(LEVEL_ZERO){assert.equal((await taskFor(cid)).filter(t=>t.data.followup_type[0]==='offer_follow_up').length,0);return;}
  const t=(await taskFor(cid)).find(t=>t.data.followup_status==='open'&&t.data.followup_type[0]==='offer_follow_up');await complete(t,'offer_accepted');assert.equal((await data(cid)).client_stage,before);assert.equal((await data(cid)).client_status,'تم قبول العرض');
 });

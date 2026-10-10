@@ -18,7 +18,7 @@ describe('sales process recipe', () => {
     ]) expect(getOutcomeConfig(type, outcome)?.client_update_preview?.stage).toBeUndefined();
     expect(getOutcomeConfig('appointment_confirmation_call','appointment_cancelled_lost')).toBeUndefined();
   });
-  it('price offers and the reservation payment follow-up are retired (owner decision, migration 20261010145632)', () => {
+  it('price offers and the reservation payment follow-up are retired (owner decision, migration 20261010200000)', () => {
     const json = JSON.stringify(DEFAULT_SALES_PROCESS);
     for (const word of ['offer_follow_up', 'reservation_payment_follow_up', 'request_offer', 'create_offer', 'offer_issued', 'offer_details', 'offer_readiness'])
       expect(json.includes(`"${word}"`), word).toBe(false);

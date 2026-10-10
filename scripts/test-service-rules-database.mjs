@@ -1,5 +1,5 @@
 // Local PGlite checks for the Sales operating rules (owner decisions,
-// 2026-10-10; migration 20261010173856): working schedules per role with
+// 2026-10-10; migration 20261010200100): working schedules per role with
 // per-person overrides driving who is on duty, the editable service rules and
 // their due-time maths, the WhatsApp clock that starts when the customer asks
 // for a salesperson, the Call-button tap and the first-call measurement, the
@@ -701,7 +701,7 @@ await test('catalog: the type, stages, milestone and task type are in the live c
   assert.ok(cat.stages.find((s) => s.value === 'حجز').followup_types.includes('cancelled_reservation_follow_up'));
   assert.ok(!JSON.stringify(cat.milestones.reservation_closed).includes('follow_up_call_after_visit'));
   assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
-  assert.equal(await scalar(`select count(*)::int from alk_sales_policy_versions where note like '%20261010173856%'`), 1);
+  assert.equal(await scalar(`select count(*)::int from alk_sales_policy_versions where note like '%20261010200100%'`), 1);
   assert.deepEqual(await q(`select tt.active, array_agg(r.key order by r.key) roles from alk_task_types tt join alk_task_type_roles ttr on ttr.task_type_id=tt.id
     join alk_workspace_roles r on r.id=ttr.role_id where tt.workspace_id=$1 and tt.key='cancelled_reservation_follow_up' group by tt.active`, [SALES]), [{ active: true, roles: ['agent', 'manager'] }]);
   const fn = (c) => scalar('select alkhoyool_private.sales_catalog_with_cancelled_followup($1)', [JSON.stringify(c)]);

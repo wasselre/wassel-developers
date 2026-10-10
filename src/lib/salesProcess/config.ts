@@ -435,7 +435,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
   },
   // Price offers are no longer part of the sales journey (owner decision,
   // 2026-10-10): offer_follow_up and reservation_payment_follow_up are retired
-  // (migration 20261010145632). Their keys stay in FollowUpTypeKey and their
+  // (migration 20261010200000). Their keys stay in FollowUpTypeKey and their
   // outcome values in OUTCOME_CATALOG for historical records only.
   {
     type: 'financing_follow_up',

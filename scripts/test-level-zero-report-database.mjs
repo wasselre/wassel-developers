@@ -162,7 +162,7 @@ await access('member_save', { user_id: U.yusuf, role_ids: [await role('agent')] 
 await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] });
 await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] });
 {
-  // Working schedules (20261010173856) replace the shifts: the role defaults
+  // Working schedules (20261010200100) replace the shifts: the role defaults
   // give customer service Sun–Thu 08–16 (Ahmed) and the agents every evening
   // 16–22 (Yusuf); Nora and Salma are off duty, the manager is the backup.
   const always = { days: [0, 1, 2, 3, 4, 5, 6], start_time: '00:00', end_time: '24:00' };
@@ -519,7 +519,7 @@ await test('readiness (manager only): what activation would touch, the switches 
   assert.equal(r.shifts_without_primary, 0);
   assert.ok(r.held_outbox_total >= 1);
   assert.ok(r.escalations_logged >= 1);
-  // A coverage role with hours but nobody holding it (20261010173856: schedules replace shifts).
+  // A coverage role with hours but nobody holding it (20261010200100: schedules replace shifts).
   await as(U.owner);
   await access('role_save', { name_en: 'Unstaffed', name_ar: 'بلا موظفين', permissions: [] });
   await cover('role_schedule_save', { role_id: await scalar(`select id from alk_workspace_roles where workspace_id=$1 and name_en='Unstaffed'`, [SALES]),

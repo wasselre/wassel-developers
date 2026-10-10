@@ -1,7 +1,7 @@
 /**
  * The browser twin of the database catalog validator
  * (alkhoyool_private.sales_catalog_validate and its helpers, migrations
- * 20261010023419 + 20261010145632). The canvas runs it on every edit for live
+ * 20261010023419 + 20261010200000). The canvas runs it on every edit for live
  * feedback (problems panel, red badges); the database still validates every
  * save and its messages are shown when a save fails. Each problem says where
  * it is (task type / outcome / milestone / sequence / reminder) so the canvas

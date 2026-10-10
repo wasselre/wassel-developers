@@ -87,9 +87,9 @@ if (process.argv.includes('--monitoring')) {
   await db.exec(file('_alkhoyool_level_zero_monitoring.sql'));
   await db.exec(`UPDATE alk_workspaces SET settings = jsonb_set(settings, '{escalation,mode}', '"live"') WHERE kind = 'sales'`);
 }
-// The catalog cleanup (20261010145632) follows the Level Zero chain.
+// The catalog cleanup (20261010200000) follows the Level Zero chain.
 if (process.argv.includes('--next-action') || process.argv.includes('--monitoring')) await db.exec(file('_alkhoyool_sales_remove_offers_and_payment_followup.sql'));
-// Then the working schedules and service rules (20261010173856). Shifts are
+// Then the working schedules and service rules (20261010200100). Shifts are
 // replaced by schedules (set up equivalently below); the service rules are
 // switched off so these Phase 2 checks exercise the fallback to the Phase 0
 // targets (the rules themselves: test-service-rules-database).
@@ -424,8 +424,10 @@ await test('"No reply needed" requires a reason (and a note for other); only the
   await assert.rejects(noReply('because', null), /Choose why/);
   await as(U.ahmed);
   await assert.rejects(noReply('other', '  '), /note is required/);
-  await as(U.nora);
-  await assert.rejects(noReply('thanks_or_emoji', null), /Unknown obligation|Only the assignee/);
+  // Someone who is never responsible: the on-duty check uses the real clock,
+  // so a shift member (e.g. Nora on Fri–Sat evenings) would pass at those times.
+  await as(U.outsider);
+  await assert.rejects(noReply('thanks_or_emoji', null), /Unknown obligation|Only the assignee|Sales membership required/);
   await as(U.ahmed);
   const done = await noReply('thanks_or_emoji', null);
   assert.equal(done.status, 'no_reply_needed');

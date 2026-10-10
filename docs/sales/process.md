@@ -94,7 +94,7 @@ held rows (never sent) until messaging is activated in a reviewed change. Detail
 
 ## Price offers removed and the payment follow-up retired (2026-10-10)
 
-`20261010145632_alkhoyool_sales_remove_offers_and_payment_followup.sql` (not
+`20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql` (not
 applied) edits the live catalog in place, keeping every other live edit:
 
 - **No price offers in the journey.** The `offer_follow_up` task type, every
@@ -107,7 +107,7 @@ applied) edits the live catalog in place, keeping every other live edit:
   Requested reservation and Reservation stages, the supersede lists, the task
   for a confirmation without a payment method, and the financing "cancel the
   purchase" step. Production had no such tasks.
-- (Superseded by `20261010173856`: a cancelled or expired reservation no longer
+- (Superseded by `20261010200100`: a cancelled or expired reservation no longer
   leads back to the after-visit call — see below.)
 - Both task types are deactivated (history keeps its rows and labels).
 
@@ -189,7 +189,7 @@ branches onto the released catalog and forward migration.
 
 ## Reservation cancelled or expired (2026-10-10)
 
-`20261010173856_alkhoyool_sales_schedules_service_rules.sql` (not applied):
+`20261010200100_alkhoyool_sales_schedules_service_rules.sql` (not applied):
 
 - The client **stays in the reservation stage** (the stage never moves back; a
   client already in Financing keeps that stage) with the status **«حجز ملغي»
@@ -208,7 +208,7 @@ branches onto the released catalog and forward migration.
   **Not interested** (Lost, lost reason required), **No answer** (again the next
   day, up to 3 times, then WhatsApp the next day), **Contact later** (on the
   chosen date).
-- The after-visit call that `20261010145632` used to create here is gone (that
+- The after-visit call that `20261010200000` used to create here is gone (that
   unapplied migration was edited; the live catalog is edited in place with a
   version row). The financing "Cancel the purchase" step still creates the
   reservation-documents follow-up to cancel and refund; the cancellation then

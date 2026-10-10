@@ -12,7 +12,7 @@ Migration `20261010005256_alkhoyool_level_zero_coverage.sql`.
 
 | Setting | Stored in | Permission |
 |---|---|---|
-| Shifts: coverage kind (`customer_service` / `sales`), days, start–end, people as primary or backup | `alk_shifts`, `alk_shift_members` | `workspace.capacity.manage` (replaced by working schedules in `20261010173856`, see “Operating rules” below) |
+| Shifts: coverage kind (`customer_service` / `sales`), days, start–end, people as primary or backup | `alk_shifts`, `alk_shift_members` | `workspace.capacity.manage` (replaced by working schedules in `20261010200100`, see “Operating rules” below) |
 | Holidays and exceptional closures (whole day or a time range, all coverage or one kind, date ranges) | `alk_workspace_closures` | `workspace.capacity.manage` |
 | Absences with an optional cover | `alk_member_absences` | `workspace.capacity.manage` |
 | Timezone, response targets, escalation, outside-hours behaviour | `alk_workspaces.settings` (`timezone`, `targets`, `escalation`, `outside_hours`) | `workspace.settings.manage` |
@@ -429,11 +429,11 @@ Every catalog task type, milestone and sequence belongs to exactly one process (
 
 ### Tests
 
-`src/lib/salesProcess/processes.test.ts` (registry coverage, exits), `graph.test.ts` (every process derives in both languages; one primary line (possibly shared), a "↻ again" row or an explicit "no next step" per outcome; no line back into its own box; bundled lines; declared exits ⇔ "go to" boxes; plain-word labels; deterministic, non-overlapping layout; immutable edits and byte-identical no-ops; drag validation; service settings), `catalogValidate.test.ts`. Browser: `workspaces-preview.html` → Sales → Task types & workflows (real migrations in the browser, including `20261010145632`; `window.previewAs(n)` to view as another person, `window.previewSql(sql)` for synthetic setup).
+`src/lib/salesProcess/processes.test.ts` (registry coverage, exits), `graph.test.ts` (every process derives in both languages; one primary line (possibly shared), a "↻ again" row or an explicit "no next step" per outcome; no line back into its own box; bundled lines; declared exits ⇔ "go to" boxes; plain-word labels; deterministic, non-overlapping layout; immutable edits and byte-identical no-ops; drag validation; service settings), `catalogValidate.test.ts`. Browser: `workspaces-preview.html` → Sales → Task types & workflows (real migrations in the browser, including `20261010200000`; `window.previewAs(n)` to view as another person, `window.previewSql(sql)` for synthetic setup).
 
 ## Operating rules: working schedules, service rules, call taps (2026-10-10)
 
-Migration `20261010173856_alkhoyool_sales_schedules_service_rules.sql` (not applied; ships with `20261010145632` in one release, after the five Level Zero migrations). Everything is edited in Settings → Team → Workspaces → Sales; nothing is hard-coded. Nothing is sent, scheduled or activated.
+Migration `20261010200100_alkhoyool_sales_schedules_service_rules.sql` (not applied; ships with `20261010200000` in one release, after the five Level Zero migrations). Everything is edited in Settings → Team → Workspaces → Sales; nothing is hard-coded. Nothing is sent, scheduled or activated.
 
 ### Working schedules (who is on duty)
 
@@ -507,7 +507,7 @@ Every missed call on an official line inserts one `alk_customer_outbox` row of k
 
 ### Not activated
 
-Capture stays off, `alk_ops_tick` unscheduled, no sender. The release must apply `20261010145632` and `20261010173856` after the five Level Zero migrations (one version per apply; `scripts/level-zero/release.mjs` lists only the five and needs the two added). After applying: check Roles (the default weeks), Members (overrides), Coverage (the week), Service rules (configure the ManyChat tag), then readiness.
+Capture stays off, `alk_ops_tick` unscheduled, no sender. The release must apply `20261010200000` and `20261010200100` after the five Level Zero migrations (one version per apply; `scripts/level-zero/release.mjs` lists only the five and needs the two added). After applying: check Roles (the default weeks), Members (overrides), Coverage (the week), Service rules (configure the ManyChat tag), then readiness.
 
 ### Tests
 

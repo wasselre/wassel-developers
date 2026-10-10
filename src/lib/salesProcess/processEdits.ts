@@ -362,7 +362,7 @@ export function validateDrop(c: Catalog, source: OutcomeRef, targetNode: string,
  *  that owns it today: `ops` = alk_workspaces.settings (alk_coverage_save
  *  ops_settings_save), `policy` = alk_sales_policy.config (alk_sales_timing_save),
  *  `rule` = the enabled service rule of a kind (alk_coverage_save
- *  service_rule_save, 20261010173856; path = [what, ...keys]). */
+ *  service_rule_save, 20261010200100; path = [what, ...keys]). */
 export interface ServiceSettings { ops: OpsSettings | null; policy: SalesPolicyConfig | null; rules?: ServiceRule[] | null }
 export type SettingKind = 'number' | 'boolean' | 'role' | 'realtime' | 'mode' | 'type' | 'weekday' | 'roles' | 'text' | 'live' | 'time';
 export interface SettingDef { id: string; store: 'ops' | 'policy' | 'rule'; path: string[]; kind: SettingKind; min?: number; max?: number; en: string; ar: string; liveType?: string }
@@ -405,7 +405,7 @@ export const SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   D('quality_conversations', 'ops', ['quality', 'conversations_per_week'], 'number', 'Conversations per person per week', 'محادثات لكل موظف أسبوعياً', 0, 20),
   D('quality_weekday', 'ops', ['quality', 'weekday'], 'weekday', 'Review day', 'يوم المراجعة'),
   D('quality_roles', 'ops', ['quality', 'roles'], 'roles', 'Review people holding', 'مراجعة أعمال من يحملون'),
-  // Service rules (20261010173856): what the service processes run on once a rule is on.
+  // Service rules (20261010200100): what the service processes run on once a rule is on.
   D('rule_reply_minutes', 'rule', ['message_reply', 'target_minutes'], 'number', 'Reply on the official WhatsApp within (minutes)', 'الرد على واتساب الرسمي خلال (دقيقة)', 1, 1440),
   D('rule_reply_after_open', 'rule', ['message_reply', 'outside', 'after_open_minutes'], 'number', 'Outside its hours: due after the next opening (minutes)', 'خارج أوقاتها: تُستحق بعد الافتتاح بـ (دقيقة)', 0, 240),
   D('rule_callback_minutes', 'rule', ['missed_call_callback', 'target_minutes'], 'number', 'Call back a missed call within (minutes)', 'معاودة الاتصال الفائت خلال (دقيقة)', 1, 1440),

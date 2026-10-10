@@ -24,12 +24,11 @@ const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.rele
 assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
 assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 
+// Pending reviewed versions of this release, in apply order. Earlier releases
+// (the five Level Zero migrations, 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261010005256_alkhoyool_level_zero_coverage.sql',
-  '20261010011140_alkhoyool_level_zero_response.sql',
-  '20261010014300_alkhoyool_level_zero_next_action.sql',
-  '20261010023419_alkhoyool_level_zero_journey.sql',
-  '20261010033907_alkhoyool_level_zero_monitoring.sql',
+  '20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql',
+  '20261010200100_alkhoyool_sales_schedules_service_rules.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);

@@ -181,7 +181,7 @@ export interface OpsSettings {
 }
 export interface CoverageWindow { shift_id?: string; coverage: CoverageKind; starts_at: string; ends_at: string }
 
-// ---------------------------------------------------------------- working schedules (20261010173856)
+// ---------------------------------------------------------------- working schedules (20261010200100)
 /** The coverage a role gives while on duty ('none' = never counted, e.g. the manager). */
 export type RoleCoverage = CoverageKind | 'none';
 export interface ScheduleRange { id?: string; days: number[]; start_time: string; end_time: string; sort?: number }
@@ -198,7 +198,7 @@ export interface MemberProfile { user_id: string; work_whatsapp: string | null }
 export interface DutyWindow { user_id: string; role_id: string; coverage: CoverageKind; level: ShiftLevel; source: 'role_default' | 'personal' | 'role_on_day'; starts_at: string; ends_at: string }
 export interface RoleHoursWindow { role_id: string; coverage: CoverageKind; starts_at: string; ends_at: string }
 
-// ---------------------------------------------------------------- service rules (20261010173856)
+// ---------------------------------------------------------------- service rules (20261010200100)
 export type ServiceWhat = 'message_reply' | 'new_lead_first_call' | 'missed_call_callback' | 'inbound_call_answer';
 export interface RuleHours { days: number[]; start: string; end: string }
 export interface ClockSignal { kind: 'none' | 'tag' | 'event'; value: string; event_type: string; field: string; human_session_hours: number }

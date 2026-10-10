@@ -7,7 +7,7 @@
 --   (reservation_document_follow_up) replaces it wherever it was referenced
 --   (stages, supersede lists, the confirmed-without-a-payment-method task and
 --   the financing "cancel the purchase" step). Production has no such tasks.
--- * (A cancelled or expired reservation is handled by 20261010173856: the
+-- * (A cancelled or expired reservation is handled by 20261010200100: the
 --   client stays in the reservation stage and gets a cancelled-reservation
 --   follow-up. This migration no longer adds an after-visit call there.)
 -- Every other live edit is preserved: the catalog is edited in place, never
@@ -151,7 +151,7 @@ BEGIN
   IF cardinality(errs) > 0 THEN RAISE EXCEPTION 'The cleaned sales catalog is invalid: %', array_to_string(errs, '; '); END IF;
   IF cleaned IS DISTINCT FROM live THEN
     INSERT INTO public.alk_sales_policy_versions(catalog, saved_by, note)
-    VALUES (cleaned, NULL, 'Price offers removed and the reservation payment follow-up retired (migration 20261010145632)');
+    VALUES (cleaned, NULL, 'Price offers removed and the reservation payment follow-up retired (migration 20261010200000)');
   END IF;
 END $cleanup$;
 

@@ -31,8 +31,8 @@ import responseMigration from '../../supabase/migrations/20261010011140_alkhoyoo
 import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
 import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool_level_zero_journey.sql?raw';
 import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
-import cleanupMigration from '../../supabase/migrations/20261010145632_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
-import rulesMigration from '../../supabase/migrations/20261010173856_alkhoyool_sales_schedules_service_rules.sql?raw';
+import cleanupMigration from '../../supabase/migrations/20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
+import rulesMigration from '../../supabase/migrations/20261010200100_alkhoyool_sales_schedules_service_rules.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';

@@ -23,7 +23,7 @@ export interface HealthRow { channel_key: string; label_en: string; label_ar: st
 export interface AlertRow { id: number; kind: string; severity: string; created_at: string; detail: Record<string, unknown> }
 export interface OutboxItem { id: string; kind: string; template: string; customer_phone: string; client_id: string | null; scheduled_for: string | null; created_at: string; status: string }
 
-/** One service rule's card (20261010173856): on time vs its target, inside/outside its hours, misses per person, how it was measured. */
+/** One service rule's card (20261010200100): on time vs its target, inside/outside its hours, misses per person, how it was measured. */
 export interface ServiceRuleItem {
   id?: string; task_id?: string | null; contact_id?: string; client_id: string | null; client_name?: string | null; customer_phone?: string | null;
   at: string; first_arrival_at?: string; due_at?: string | null; scheduled_at?: string | null; done_at?: string | null;
@@ -54,7 +54,7 @@ export interface LevelZeroReport {
   health: { channels: HealthRow[]; alerts: AlertRow[] };
   quality: { required: number; done: number; open_corrections: number; pending: QualityPending[]; corrections: QualityCorrection[] };
   outbox: { held: number; cancelled: number; by_kind: Record<string, number>; items: OutboxItem[] } | null;
-  /** One card per service rule (absent before 20261010173856). */
+  /** One card per service rule (absent before 20261010200100). */
   service_rules?: ServiceRuleCard[];
 }
 
@@ -88,7 +88,7 @@ export interface Readiness {
   tick: { pg_cron_installed: boolean; scheduled: boolean; job: { schedule?: string; active?: boolean; error?: string } | null };
   backstop: { enabled: boolean; clients: number; per_tick: number; minutes_to_clear: number; grace_minutes: number };
   overdue: { enabled: boolean; would_notify_assignee: number; would_escalate: number; assignees: number; per_tick: number };
-  /** Coverage roles with a working schedule: their holders and whether any is primary (shifts before 20261010173856). */
+  /** Coverage roles with a working schedule: their holders and whether any is primary (shifts before 20261010200100). */
   shifts: Array<{ id: string; name_en: string; name_ar: string; coverage: string; primaries: number; members: number; ranges?: number }>;
   shifts_without_primary: number;
   on_duty_now?: number;

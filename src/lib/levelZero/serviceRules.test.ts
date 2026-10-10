@@ -4,7 +4,7 @@ import { describeRule, previewDue, previewLine, ruleProblems, signalConfigured }
 import { getSetting, setSetting, changedRules, ruleOf, type ServiceSettings } from '@/lib/salesProcess/processEdits';
 
 const base = { lines: 'official' as const, official_numbers: [], enabled: true, sort: 1, apology: {}, clock_signal: {} };
-// The owner's seeds (migration 20261010173856).
+// The owner's seeds (migration 20261010200100).
 const firstCall: ServiceRule = { ...base, key: 'new_lead_first_call', label_en: 'First call to a new lead', label_ar: 'أول اتصال بالعميل الجديد', what: 'new_lead_first_call', channel: 'call',
   hours: [{ days: [0, 1, 2, 3, 4], start: '08:00', end: '22:00' }, { days: [5, 6], start: '16:00', end: '22:00' }], target_minutes: 5, target_pct: 95, responsible: 'on_duty',
   clock_start: 'lead_arrival', done_by: 'call_tap', outside: { mode: 'window', not_before: '12:00', due_by: '13:00', after_open_minutes: 5 } };

@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff, Loader2, Share, Smartphone, ShieldAlert } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import MaqsamIncomingSettings from './MaqsamIncomingSettings';
+import {MaqsamVoiceControl} from './MaqsamVoicePhone';
 import { useAppStore } from '@/stores/appStore';
 import {
   disablePush,
@@ -324,6 +325,7 @@ export default function NotificationSettings() {
         </div>
       )}
       <MaqsamIncomingSettings />
+      <MaqsamVoiceControl />
     </div>
   );
 }

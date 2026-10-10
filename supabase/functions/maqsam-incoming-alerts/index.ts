@@ -1,4 +1,6 @@
 import config from '../../../config/maqsam-incoming.json' with {type:'json'};
+import voiceConfig from '../../../config/maqsam-voice.json' with {type:'json'};
+import {createVoiceProvider} from './voice.ts';
 import webpush from 'npm:web-push@3.6.7';
 import {getServiceClient} from '../_shared/supabase.ts';
 import {createProvider} from '../maqsam-auto-import/provider.ts';
@@ -6,6 +8,7 @@ import {createHandler,type Delivery} from './handler.ts';
 const client=()=>getServiceClient('edge:maqsam-incoming-alerts');
 async function rpc<T>(name:string,args:Record<string,unknown>={}):Promise<T>{const {data,error}=await client().rpc(name,args);if(error)throw new Error('Call alert database operation failed');return data as T;}
 const provider=()=>createProvider('https://api.mq.maqsam.com',Deno.env.get('MAQSAM_AUTO_IMPORT_ACCESS_KEY_ID')??'',Deno.env.get('MAQSAM_AUTO_IMPORT_ACCESS_SECRET')??'');
+const voice=()=>createVoiceProvider(voiceConfig.apiOrigin,voiceConfig.portalOrigin,Deno.env.get('MAQSAM_AUTO_IMPORT_ACCESS_KEY_ID')??'',Deno.env.get('MAQSAM_AUTO_IMPORT_ACCESS_SECRET')??'');
 const publicKey=Deno.env.get('VAPID_PUBLIC_KEY')??'';
 const privateKey=Deno.env.get('VAPID_PRIVATE_KEY')??'';
 const subject=Deno.env.get('VAPID_SUBJECT')??'';
@@ -34,4 +37,9 @@ Deno.serve(createHandler({
  },
  async deviceUser(token){const {data,error}=await client().auth.getUser(token);if(error||!data.user)return null;const result=await client().from('users').select('id').eq('auth_uid',data.user.id).eq('is_active',true).maybeSingle();return result.error?null:result.data?.id??null;},
  test:(user,endpoint)=>rpc('alk_maqsam_incoming_test',{p_user:user,p_endpoint:endpoint}),
+ voiceEnabled:voiceConfig.enabled&&Deno.env.get('MAQSAM_VOICE_ENABLED')==='true',
+ voiceContext:user=>rpc('alk_maqsam_voice_context',{p_user:user}),
+ voiceClaim:user=>rpc('alk_maqsam_voice_claim_session',{p_user:user}),
+ voiceStatus:email=>voice().status(email),
+ voiceSession:email=>voice().session(email),
 }));

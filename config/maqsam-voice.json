@@ -1,0 +1,8 @@
+{
+  "application": "alkhoyool-os",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "functionName": "maqsam-incoming-alerts",
+  "portalOrigin": "https://portal.mq.maqsam.com",
+  "apiOrigin": "https://api.mq.maqsam.com",
+  "enabled": true
+}

@@ -1,0 +1,11 @@
+import {describe,it,expect,vi} from 'vitest';
+import {createVoiceProvider} from './voice';
+const agent={email:'agent@example.test',active:true,incomingEnabled:true,state:{state:'Available'}};
+function setup(responses:unknown[]){const transport=vi.fn(async()=>Response.json(responses.shift()));return {transport,p:createVoiceProvider('https://api.mq.maqsam.com','https://portal.mq.maqsam.com','key','secret',transport)};}
+describe('receiving-only Maqsam provider',()=>{
+ it('looks up the exact mapped agent across paginated results',async()=>{const {p,transport}=setup([{message:Array.from({length:100},(_,i)=>({...agent,email:`other${i}@example.test`}))},{message:[agent]}]);expect(await p.status(agent.email)).toEqual({email:agent.email,active:true,incomingEnabled:true,state:'Available'});expect(transport).toHaveBeenNthCalledWith(2,'https://api.mq.maqsam.com/v1/agents/page/2',expect.objectContaining({method:'GET',redirect:'error'}));});
+ it('rejects duplicate identities and an absent agent',async()=>{await expect(setup([{message:[agent,agent]}]).p.status(agent.email)).rejects.toThrow('uniquely');await expect(setup([{message:[]}]).p.status(agent.email)).rejects.toThrow('uniquely');});
+ it('does not infer incoming or active permissions from truthy strings',async()=>{expect(await setup([{message:[{...agent,active:'true',incomingEnabled:'true'}]}]).p.status(agent.email)).toMatchObject({active:false,incomingEnabled:false});});
+ it('opens only the idle receiving dialer, with no number or auto-dial instructions',async()=>{const {p,transport}=setup([{result:{token:'short-lived token'}}]);const url=new URL(await p.session(agent.email));expect(url.origin).toBe('https://portal.mq.maqsam.com');expect(url.searchParams.get('continue_path')).toBe('/phone/dialer');expect(url.hash).toBe('');expect(transport).toHaveBeenCalledWith('https://api.mq.maqsam.com/v2/token',expect.objectContaining({method:'POST',body:'UserEmail=agent%40example.test',redirect:'error'}));});
+ it('fails closed on malformed pages/tokens and wrong account origins',async()=>{await expect(setup([{message:{}}]).p.status(agent.email)).rejects.toThrow('Invalid');await expect(setup([{result:{token:null}}]).p.session(agent.email)).rejects.toThrow('login');expect(()=>createVoiceProvider('https://other.example','https://portal.mq.maqsam.com','key','secret')).toThrow('configuration');});
+});

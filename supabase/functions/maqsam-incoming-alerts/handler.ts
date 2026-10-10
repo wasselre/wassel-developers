@@ -1,4 +1,5 @@
 import { type ProviderCall } from '../maqsam-auto-import/provider.ts';
+import {VoiceError,type VoiceStatus} from './voice.ts';
 export type Delivery = {id:string;lease:string;endpoint:string;p256dh:string;auth:string;payload:Record<string,unknown>;expires_at:string};
 export interface Dependencies {
   enabled:boolean;projectUrl:string;webhookSecret:string;schedulerSecret:string;publicKey:string;callIdPath?:string[];
@@ -10,6 +11,11 @@ export interface Dependencies {
   send(job:Delivery,ttl:number):Promise<void>;
   deviceUser(token:string):Promise<string|null>;
   test(user:string,endpoint:string):Promise<void>;
+  voiceEnabled?:boolean;
+  voiceContext?(user:string):Promise<{email:string;enabled:boolean}|null>;
+  voiceClaim?(user:string):Promise<void>;
+  voiceStatus?(email:string):Promise<VoiceStatus>;
+  voiceSession?(email:string):Promise<string>;
   now?:()=>number;
 }
 const validId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -37,6 +43,17 @@ export function createHandler(d:Dependencies) {
   const bearer=req.headers.get('authorization')??'';
   const matches=(secret:string)=>secret.length>=32&&bearer===`Bearer ${secret}`;
   try {
+   if(body.action==='voice-status'||body.action==='voice-session'){
+    if(!d.voiceEnabled||!d.voiceContext||!d.voiceClaim||!d.voiceStatus||!d.voiceSession)return reply(503,{error:'Voice receiving is not activated'});
+    if(Object.keys(body).some(key=>key!=='action'))return reply(400,{error:'Voice receiving takes no caller-selected agent or number'});
+    const user=await d.deviceUser(bearer.replace(/^Bearer /,''));if(!user)return reply(401,{error:'Sign in required'});
+    const context=await d.voiceContext(user);if(!context?.enabled)return reply(409,{error:'Your Maqsam receiving phone is not configured'});
+    const status=await d.voiceStatus(context.email);
+    if(body.action==='voice-status')return reply(200,status);
+    if(!status.active||!status.incomingEnabled)return reply(409,{error:!status.active?'Your Maqsam agent is inactive':'Incoming calls are disabled for your Maqsam agent'});
+    try{await d.voiceClaim(user);}catch{return reply(429,{error:'Wait 20 seconds before reconnecting the phone'});}
+    return reply(200,{url:await d.voiceSession(context.email),status,expiresIn:60});
+   }
    if(body.action==='device-status'||body.action==='test') {
     const user=await d.deviceUser(bearer.replace(/^Bearer /,''));
     if(!user)return reply(401,{error:'Sign in required'});
@@ -62,6 +79,6 @@ export function createHandler(d:Dependencies) {
     catch(e){const status=(e as {statusCode?:number}).statusCode;const expired=(e as {expired?:boolean}).expired===true;await d.finish(job,expired?'expired':status===404||status===410?'gone':'failed');if(!expired)failed++;}
    }));
    return reply(200,{acceptedByPushService:accepted,failed});
-  } catch{return reply(500,{error:'Call alert processing failed'});}
+  } catch(e){return e instanceof VoiceError?reply(e.status,{error:e.message}):reply(500,{error:'Call alert processing failed'});}
  };
 }

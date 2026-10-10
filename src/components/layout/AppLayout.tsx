@@ -9,6 +9,7 @@ import SalesNotifications from '@/components/SalesNotifications';
 import WhatsAppOwnerAlerts from '@/components/WhatsAppOwnerAlerts';
 import PushAutoPrompt from '@/components/PushAutoPrompt';
 import MaqsamIncomingAlerts from '@/components/MaqsamIncomingAlerts';
+import MaqsamVoicePhone from '@/components/MaqsamVoicePhone';
 import CallResultConfirmHost from '@/pages/Followups/components/CallResultConfirmHost';
 import { useAppStore } from '@/stores/appStore';
 import { ensurePushSubscription } from '@/lib/push/client';
@@ -105,6 +106,7 @@ export default function AppLayout() {
           phone/laptop. Renders nothing. */}
       <PushAutoPrompt />
       <MaqsamIncomingAlerts />
+      <MaqsamVoicePhone />
       {/* Full-page "confirm what happened on that call" popup. Realtime-driven,
           scoped to this rep by RLS, and self-minimising when they are mid-task.
           Renders nothing until a suggestion is ready. */}

@@ -1,0 +1,19 @@
+import binding from '../../../config/maqsam-voice.json';
+import {supabase} from '@/lib/supabase';
+export interface VoiceStatus {email:string;active:boolean;incomingEnabled:boolean;state:string}
+export interface VoiceSession {url:string;status:VoiceStatus;expiresIn:number}
+type Action='voice-status'|'voice-session';
+let preview:((action:Action)=>Promise<unknown>)|null=null;
+export function installVoicePreview(value:(action:Action)=>Promise<unknown>){if(!import.meta.env.DEV)throw new Error('Development preview only');preview=value;}
+export const voiceEnabled=()=>binding.enabled;
+export function validVoiceUrl(value:string){
+ if(import.meta.env.DEV&&preview){try{const url=new URL(value);if(url.origin===window.location.origin&&url.pathname==='/maqsam-incoming-preview.html'&&url.search==='?voice=1'&&!url.hash)return true;}catch{/* Continue with production binding validation. */}}
+ try{const url=new URL(value);return url.origin===binding.portalOrigin&&!url.username&&!url.password&&url.pathname==='/autologin'&&!!url.searchParams.get('auth_token')&&url.searchParams.get('continue_path')==='/phone/dialer'&&!url.hash&&[...url.searchParams.keys()].every(key=>['auth_token','continue_path'].includes(key));}catch{return false;}
+}
+export async function voiceRequest<T>(action:Action):Promise<T>{
+ if(import.meta.env.DEV&&preview)return preview(action) as Promise<T>;
+ if(!binding.enabled||!supabase)throw new Error('Voice receiving is not activated');
+ const {data:{session}}=await supabase.auth.getSession();if(!session)throw new Error('Sign in again');
+ const result=await fetch(`https://${binding.supabaseProjectRef}.supabase.co/functions/v1/${binding.functionName}`,{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({action}),signal:AbortSignal.timeout(55000)});
+ const body=await result.json();if(!result.ok)throw new Error(body.error??'Receiving phone unavailable');return body;
+}

@@ -2774,6 +2774,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
+    // Guarded pages render once users and access are loaded, before this point,
+    // and may already have put rows in `records` (the inventory snapshot after
+    // it expires holds, a save the user clicked). Those rows are newer than the
+    // wave-1 snapshot, which was requested first: keep them instead of resetting
+    // to the older copy. Live updates only start below, so nothing else would
+    // bring them back.
+    {
+      const early = get().records;
+      for (const [modelId, rows] of Object.entries(early)) {
+        const boot = migratedRecords[modelId];
+        if (!boot || rows.length === 0 || rows === boot) continue;
+        const byId = new Map(boot.map((r) => [r.id, r] as const));
+        let changed = false;
+        for (const row of rows) {
+          const known = byId.get(row.id);
+          if (known && (row.version ?? 0) <= (known.version ?? 0)) continue;
+          byId.set(row.id, row);
+          changed = true;
+        }
+        if (changed) migratedRecords = { ...migratedRecords, [modelId]: [...byId.values()] };
+      }
+    }
+
     set({
       models,
       groups,

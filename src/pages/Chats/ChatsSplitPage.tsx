@@ -3,7 +3,6 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import ChatList from './components/ChatList';
 import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
-import WhatsAppReadiness from './components/WhatsAppReadiness';
 import { useIsAdmin } from '@/hooks/usePermission';
 import ManyChatMirror from './components/ManyChatMirror';
 import WhatsAppSourceTabs from './components/WhatsAppSourceTabs';
@@ -63,7 +62,6 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
       : `-mx-4 -mt-6 ${nativeRecordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] md:rounded-2xl md:border md:border-sand/20`} flex flex-col overflow-hidden bg-white`}>
       {canManage && <WhatsAppSourceTabs unified={manychat} isAr={isAr} onChange={unified => navigate(unified ? `${chatsBase}?source=unified` : chatsBase)} />}
       {manychat ? <ManyChatMirror isAr={isAr} /> : <>
-      <WhatsAppReadiness isAr={isAr} canManage={canManage} />
       <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Left: list. Hidden on mobile when a chat is selected. */}
       <div

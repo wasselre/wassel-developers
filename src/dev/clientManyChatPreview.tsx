@@ -5,6 +5,8 @@ import ClientManyChatModal from '@/pages/Clients/components/ClientManyChatModal'
 import type { ClientConversation, ClientHistoryApi } from '@/lib/manychatClientHistory/client';
 import type { MirrorItem } from '@/lib/manychatMirror/client';
 
+if (!import.meta.env.DEV) throw new Error('Local preview only');
+
 // Local preview with synthetic data only: one client with two linked
 // conversations (one long enough to page), one with none, one that fails.
 const ids = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003'];

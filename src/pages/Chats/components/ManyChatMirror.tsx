@@ -252,7 +252,7 @@ export default function ManyChatMirror({ isAr, api = defaultApi, inbox, replyApi
             api={replyApi}
             mirroredEventIds={items.flatMap(item => typeof item.payload.sourceEventId === 'string' ? [item.payload.sourceEventId] : [])}
             onRecorded={() => { void refreshSelectedHistory.current(); void refreshContacts.current(); }} />
-        </> : <div className="m-auto text-charcoal/35 flex flex-col items-center gap-3 text-sm"><MessageCircle size={38} strokeWidth={1.5}/><span>{isAr ? 'اختر محادثة لبدء الرد' : 'Choose a chat to reply'}</span></div>}
+        </> : <div className="m-auto text-charcoal/35 flex flex-col items-center gap-3 text-sm"><MessageCircle size={38} strokeWidth={1.5}/><span>{isAr ? 'اختر محادثة' : 'Choose a conversation'}</span></div>}
       </main>
     </div>
   </div>;

@@ -9,9 +9,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BellRing, Clock, MessageCircle, MessageSquareOff, Timer } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { openManyChatPopup } from '@/lib/manychatPopup';
+import { MANYCHAT_CONVERSATION_ACCOUNT, manychatConversationUrl } from '@/lib/manychatConversation';
 import { isoToZoned, zonedToIso } from '@/lib/access/zonedTime';
 import {
-  NO_REPLY_REASONS, byUrgency, countdown, inboxUrl, isLate, loadResponseBoard, markNoReplyNeeded, noReplyError, promiseAnswer, promiseError,
+  NO_REPLY_REASONS, byUrgency, countdown, isLate, loadResponseBoard, markNoReplyNeeded, noReplyError, promiseAnswer, promiseError,
   type NoReplyReason, type Obligation, type ResponseBoard,
 } from '@/lib/levelZero/responses';
 
@@ -83,7 +85,7 @@ interface CardProps {
 
 const COVERAGE: Record<string, [string, string]> = { customer_service: ['Customer service', 'خدمة العملاء'], sales: ['Sales', 'المبيعات'] };
 
-export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssignee, navigate, onWhatsApp, onDone }: CardProps) {
+export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssignee, onWhatsApp, onDone }: CardProps) {
   const users = useAppStore((s) => s.users);
   const [mode, setMode] = useState<'none' | 'no_reply' | 'promise'>('none');
   const [reason, setReason] = useState<NoReplyReason | ''>('');
@@ -100,7 +102,9 @@ export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssigne
     return u ? (isAr ? u.name_ar : u.name_en) : (isAr ? 'غير معيّن' : 'Unassigned');
   };
   const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short' }) : '');
-  const conversation = o.client_id ? () => onWhatsApp(o.client_id!, o.customer_phone) : inboxUrl(o.manychat_contact_id) ? () => navigate(inboxUrl(o.manychat_contact_id)!) : null;
+  const conversation = o.manychat_contact_id && manychatConversationUrl(MANYCHAT_CONVERSATION_ACCOUNT, o.manychat_contact_id)
+    ? () => openManyChatPopup(o.manychat_contact_id!, o.client_name || o.customer_phone, o.client_id)
+    : o.client_id ? () => onWhatsApp(o.client_id!, o.customer_phone) : null;
 
   const submit = async () => {
     const dueIso = zonedToIso(due, timeZone);

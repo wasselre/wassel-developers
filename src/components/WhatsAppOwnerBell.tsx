@@ -8,7 +8,7 @@ import { useAppStore } from '@/stores/appStore';
 import { chatData, chatDisplayName, chatUrl, isOwnedWaiting } from './whatsappOwner';
 import type { AppRecord } from '@/types';
 import { useManyChatNotifications } from '@/lib/manychatNotifications/store';
-import { unifiedChatUrl } from '@/lib/manychatNotifications/feed';
+import { openManyChatPopup } from '@/lib/manychatPopup';
 import { lastMessageText } from '@/lib/manychatInbox/presentation';
 
 /**
@@ -121,7 +121,7 @@ export default function WhatsAppOwnerBell() {
 
   const openChat = (rec: AppRecord): void => {
     const contact = rec.data.manychat_contact_id;
-    if (typeof contact === 'string') { setOpen(false); navigate(unifiedChatUrl(contact)); return; }
+    if (typeof contact === 'string') { setOpen(false); openManyChatPopup(contact, String(rec.data.phone ?? '')); return; }
     const d = chatData(rec);
     if (d.wid) markChatAsRead(d.wid);
     setOpen(false);

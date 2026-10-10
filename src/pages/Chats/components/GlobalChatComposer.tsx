@@ -4,6 +4,7 @@ import { normalizePhone } from '@/lib/phone';
 import { resolveClientLink, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import StartChatModal from './StartChatModal';
 import ChatThreadModal from './ChatThreadModal';
+import GlobalManyChatPopup from './GlobalManyChatPopup';
 import { recordToPickedClient, resolveClientSlugs, type PickedClient } from './ClientPicker';
 
 /**
@@ -46,6 +47,7 @@ export default function GlobalChatComposer() {
 
   return (
     <>
+      <GlobalManyChatPopup />
       {target && (
         <StartChatModal
           onClose={closeChatComposer}

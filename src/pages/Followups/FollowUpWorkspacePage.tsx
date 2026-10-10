@@ -336,6 +336,7 @@ export default function FollowUpWorkspacePage() {
               appointmentId={(draft.appointment_id as string) ?? null}
               onWhatsApp={openWhatsApp}
               onViewClient={() => setShowClient360(true)}
+              taskId={record.id}
             />
             {!isBookingCall && (isAr ? typeConfig?.script?.ar : typeConfig?.script?.en)?.length ? (
               <button

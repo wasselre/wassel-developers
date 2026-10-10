@@ -130,7 +130,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
               )
             )
           ) : (
-            <PhoneCallButton phone={task.phone} isAr={isAr} className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-40" />
+            <PhoneCallButton phone={task.phone} isAr={isAr} taskId={task.followupId} className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-40" />
           )}
         </div>
 

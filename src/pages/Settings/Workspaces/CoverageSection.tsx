@@ -1,16 +1,20 @@
 /**
- * Coverage — when the workspace is staffed and by whom (Level Zero). Shifts
- * per coverage kind with primary/backup people, holidays and closures,
- * absences with a cover, and the response targets and escalation rules.
- * Writes go through alk_coverage_save; see docs/level-zero.md.
+ * Coverage — when the workspace is staffed and by whom (Level Zero). The week
+ * view comes from the working schedules (role defaults in Roles, people's
+ * overrides in Members); then the service rules, holidays and closures,
+ * absences with a cover, escalation and quality. Writes go through
+ * alk_coverage_save; see docs/level-zero.md.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarOff, Plus, Save, Trash2, UserX } from 'lucide-react';
+import { CalendarOff, Save, Trash2, UserX } from 'lucide-react';
 import { loadCoverage, saveCoverage } from '@/lib/access/client';
 import { scopeRank } from '@/lib/access/types';
-import type { Absence, Closure, CoverageAction, CoverageConfig, CoverageKind, EscalationMode, OpsSettings, QualitySettings, RealtimeFor, Shift, ShiftLevel } from '@/lib/access/types';
+import type { Absence, Closure, CoverageAction, CoverageConfig, CoverageKind, EscalationMode, OpsSettings, QualitySettings, RealtimeFor } from '@/lib/access/types';
 import { endTimeOut, isoToZoned, timeIn, zonedToIso } from '@/lib/access/zonedTime';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import { WeekPanel } from './SchedulePanels';
+import ServiceRulesPanel from './ServiceRulesSection';
+import { daysLabel } from '@/lib/levelZero/schedules';
 
 const DAYS: Array<[string, string]> = [['Sun', 'الأحد'], ['Mon', 'الإثنين'], ['Tue', 'الثلاثاء'], ['Wed', 'الأربعاء'], ['Thu', 'الخميس'], ['Fri', 'الجمعة'], ['Sat', 'السبت']];
 const KINDS: Record<CoverageKind, [string, string]> = { customer_service: ['Customer service', 'خدمة العملاء'], sales: ['Sales', 'المبيعات'] };
@@ -46,18 +50,22 @@ export default function CoverageSection({ config }: SectionProps) {
   return (
     <>
       <p className="text-sm text-charcoal/60 mb-4">{isAr
-        ? 'الورديات تحدد متى تكون المساحة مغطاة ومن يرد. كل المواعيد والمهل والتنبيهات تُحسب منها، لا من ساعات ثابتة.'
-        : 'Shifts say when the workspace is covered and who answers. Deadlines, routing and alerts are computed from them, never from fixed hours.'}</p>
+        ? 'جداول العمل (أسبوع كل دور في تبويب الأدوار، واستثناءات كل شخص في تبويب الأعضاء) تحدد من على رأس الدوام، وقواعد الخدمة تحدد المهل والمعايير. لا ساعات ثابتة في البرنامج.'
+        : 'Working schedules (each role’s week in Roles, each person’s overrides in Members) say who is on duty; the service rules set deadlines and standards. No hours are fixed in the code.'}</p>
       {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
       {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
       {!cov ? <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : (
         <>
-          <ShiftsPanel cov={cov} people={people} can={canCapacity} busy={busy} save={save} />
-          <WeekPanel cov={cov} />
+          <WeekPanel cov={cov} people={config.members} />
+          <ServiceRulesPanel cov={cov} roles={config.roles} can={canSettings} busy={busy} save={save} />
           <ClosuresPanel cov={cov} can={canCapacity} busy={busy} save={save} />
           <AbsencesPanel cov={cov} people={people} person={person} can={canCapacity} busy={busy} save={save} />
           <TargetsPanel cov={cov} roles={config.roles} people={people} can={canSettings} busy={busy} save={save} />
           <QualityPanel cov={cov} roles={config.roles} can={canSettings} busy={busy} save={save} />
+          {cov.legacy_shifts.length > 0 && <details className="text-xs text-charcoal/60 mb-5">
+            <summary className="cursor-pointer">{isAr ? 'الورديات السابقة (للاطلاع؛ استُبدلت بجداول العمل)' : 'Earlier shifts (history; replaced by working schedules)'}</summary>
+            <ul className="mt-2 grid gap-1">{cov.legacy_shifts.map((s) => <li key={s.id}>{nameOf(isAr, s)} · {kindLabel(isAr, s.coverage)} · {daysLabel(s.days, isAr)} <span dir="ltr">{timeIn(s.start_time)}–{timeIn(s.end_time) === '00:00' ? '24:00' : timeIn(s.end_time)}</span> · {s.members.length} {isAr ? 'أشخاص' : 'people'}</li>)}</ul>
+          </details>}
         </>
       )}
     </>
@@ -67,118 +75,13 @@ export default function CoverageSection({ config }: SectionProps) {
 type Save = (action: CoverageAction, payload: Record<string, unknown>) => Promise<boolean>;
 type People = SectionProps['config']['members'];
 
-function ShiftsPanel({ cov, people, can, busy, save }: { cov: CoverageConfig; people: People; can: boolean; busy: boolean; save: Save }) {
-  const isAr = useIsAr();
-  const [edit, setEdit] = useState<Shift | null>(null);
-  const blank: Shift = { coverage: 'sales', name_en: '', name_ar: '', days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00', active: true, sort: cov.shifts.length + 1, members: [] };
-  const open = (s: Shift) => setEdit({ ...s, start_time: timeIn(s.start_time), end_time: timeIn(s.end_time) });
-  const submit = async () => {
-    if (!edit) return;
-    const ok = await save('shift_save', { ...edit, end_time: endTimeOut(edit.end_time) });
-    if (ok) setEdit(null);
-  };
-  return (
-    <Panel title={isAr ? 'الورديات' : 'Shifts'}
-      hint={isAr ? 'الأساسي يرد أولاً، والاحتياطي يُنبَّه قبل انتهاء المهلة. الوردية لا تتجاوز منتصف الليل.' : 'Primaries answer first; the backup is warned before a deadline. A shift ends by midnight.'}
-      actions={can ? <Button tone="secondary" onClick={() => setEdit(blank)}><Plus size={15} />{isAr ? 'وردية' : 'Shift'}</Button> : undefined}>
-      {!cov.shifts.length ? <Empty>{isAr ? 'لا توجد ورديات — المساحة غير مغطاة في أي وقت.' : 'No shifts — the workspace is never covered.'}</Empty> : (
-        <ul className="grid gap-2">
-          {cov.shifts.map((s) => (
-            <li key={s.id} className={`flex flex-wrap items-center justify-between gap-2 border border-sand/50 rounded-xl px-3 py-2 ${s.active ? '' : 'opacity-50'}`}>
-              <div className="min-w-0">
-                <p className="font-semibold text-sm text-charcoal">{nameOf(isAr, s)} <span className="text-xs text-charcoal/50">· {kindLabel(isAr, s.coverage)}</span></p>
-                <p className="text-xs text-charcoal/60">{s.days.map((d) => DAYS[d]![isAr ? 1 : 0]).join(isAr ? '، ' : ', ')} · <span dir="ltr">{timeIn(s.start_time)}–{timeIn(s.end_time) === '00:00' ? '24:00' : timeIn(s.end_time)}</span></p>
-                <p className="text-xs text-charcoal/60">{s.members.length
-                  ? s.members.map((m) => `${nameOf(isAr, people.find((p) => p.user_id === m.user_id)) || '—'}${m.level === 'backup' ? (isAr ? ' (احتياطي)' : ' (backup)') : ''}`).join(isAr ? '، ' : ', ')
-                  : <span className="text-amber-700">{isAr ? 'لم يُعيَّن أحد' : 'Nobody assigned'}</span>}</p>
-              </div>
-              {can && <div className="flex gap-2">
-                <Button tone="secondary" onClick={() => open(s)}>{isAr ? 'تعديل' : 'Edit'}</Button>
-                <Button tone="danger" label={isAr ? 'حذف' : 'Delete'} disabled={busy} onClick={() => { if (window.confirm(isAr ? 'حذف هذه الوردية؟' : 'Delete this shift?')) void save('shift_delete', { id: s.id }); }}><Trash2 size={15} /></Button>
-              </div>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {edit && (
-        <div className="mt-4 border-t border-sand/50 pt-4 grid gap-3">
-          <div className="grid sm:grid-cols-3 gap-3">
-            <Field label={isAr ? 'التغطية' : 'Coverage'}>
-              <select className={inputClass} value={edit.coverage} onChange={(e) => setEdit({ ...edit, coverage: e.target.value as CoverageKind })}>
-                {(Object.keys(KINDS) as CoverageKind[]).map((k) => <option key={k} value={k}>{kindLabel(isAr, k)}</option>)}
-              </select>
-            </Field>
-            <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={edit.name_en} onChange={(e) => setEdit({ ...edit, name_en: e.target.value })} /></Field>
-            <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}><input className={inputClass} dir="rtl" value={edit.name_ar} onChange={(e) => setEdit({ ...edit, name_ar: e.target.value })} /></Field>
-          </div>
-          <fieldset className="flex flex-wrap gap-2" aria-label={isAr ? 'الأيام' : 'Days'}>
-            {DAYS.map(([en, ar], d) => {
-              const on = edit.days.includes(d);
-              return <button key={d} type="button" aria-pressed={on} onClick={() => setEdit({ ...edit, days: on ? edit.days.filter((x) => x !== d) : [...edit.days, d].sort() })}
-                className={`px-3 py-1.5 rounded-lg text-xs border ${on ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/70'}`}>{isAr ? ar : en}</button>;
-            })}
-          </fieldset>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Field label={isAr ? 'من' : 'From'}><input type="time" className={inputClass} value={edit.start_time} onChange={(e) => setEdit({ ...edit, start_time: e.target.value })} /></Field>
-            <Field label={isAr ? 'إلى (00:00 = منتصف الليل)' : 'To (00:00 = midnight)'}><input type="time" className={inputClass} value={edit.end_time} onChange={(e) => setEdit({ ...edit, end_time: e.target.value })} /></Field>
-            <label className="flex items-center gap-2 text-sm mt-5"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />{isAr ? 'مفعّلة' : 'Active'}</label>
-          </div>
-          <div className="grid gap-2">
-            <p className="text-xs font-semibold text-charcoal/70">{isAr ? 'الأشخاص' : 'People'}</p>
-            {edit.members.map((m, i) => (
-              <div key={i} className="grid grid-cols-[1fr_140px_auto] gap-2">
-                <select aria-label={isAr ? 'الشخص' : 'Person'} className={inputClass} value={m.user_id} onChange={(e) => setEdit({ ...edit, members: edit.members.map((x, j) => (j === i ? { ...x, user_id: e.target.value } : x)) })}>
-                  {people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}
-                </select>
-                <select aria-label={isAr ? 'الدور في الوردية' : 'Shift level'} className={inputClass} value={m.level} onChange={(e) => setEdit({ ...edit, members: edit.members.map((x, j) => (j === i ? { ...x, level: e.target.value as ShiftLevel } : x)) })}>
-                  <option value="primary">{isAr ? 'أساسي' : 'Primary'}</option>
-                  <option value="backup">{isAr ? 'احتياطي' : 'Backup'}</option>
-                </select>
-                <Button tone="danger" label={isAr ? 'إزالة' : 'Remove'} onClick={() => setEdit({ ...edit, members: edit.members.filter((_, j) => j !== i) })}><Trash2 size={15} /></Button>
-              </div>
-            ))}
-            <div><Button tone="secondary" disabled={!people.length} onClick={() => setEdit({ ...edit, members: [...edit.members, { user_id: people[0]!.user_id, level: 'primary' }] })}><Plus size={15} />{isAr ? 'إضافة شخص' : 'Add person'}</Button></div>
-          </div>
-          <div className="flex gap-2 justify-end">
-            <Button tone="secondary" onClick={() => setEdit(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
-            <Button disabled={busy || !edit.name_en.trim() || !edit.days.length} onClick={() => void submit()}><Save size={15} />{isAr ? 'حفظ الوردية' : 'Save shift'}</Button>
-          </div>
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function WeekPanel({ cov }: { cov: CoverageConfig }) {
-  const isAr = useIsAr();
-  const tz = cov.settings.timezone;
-  const shiftName = (id?: string) => nameOf(isAr, cov.shifts.find((s) => s.id === id));
-  const fmtDay = new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'short' });
-  const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const byDay = new Map<string, typeof cov.week>();
-  for (const w of cov.week) { const k = fmtDay.format(new Date(w.starts_at)); byDay.set(k, [...(byDay.get(k) ?? []), w]); }
-  return (
-    <Panel title={isAr ? 'التغطية في الأيام السبعة القادمة' : 'Coverage over the next seven days'} hint={isAr ? `محسوبة من الورديات والإجازات بتوقيت ${tz}.` : `Computed from shifts and closures, ${tz} time.`}>
-      {!byDay.size ? <Empty>{isAr ? 'لا توجد تغطية في الأيام القادمة.' : 'No coverage in the coming days.'}</Empty> : (
-        <ul className="grid gap-1 text-sm">
-          {[...byDay].map(([day, ws]) => (
-            <li key={day} className="flex flex-wrap gap-x-3"><span className="font-semibold w-36">{day}</span>
-              {ws.map((w, i) => <span key={i} className="text-charcoal/70">{shiftName(w.shift_id)} <span dir="ltr">{fmtTime.format(new Date(w.starts_at))}–{fmtTime.format(new Date(w.ends_at)).replace(/^00:00$/, '24:00')}</span></span>)}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
-  );
-}
-
 function ClosuresPanel({ cov, can, busy, save }: { cov: CoverageConfig; can: boolean; busy: boolean; save: Save }) {
   const isAr = useIsAr();
   const [edit, setEdit] = useState<Closure | null>(null);
   const today = isoToZoned(new Date().toISOString(), cov.settings.timezone).slice(0, 10);
   const blank: Closure = { kind: 'holiday', label: '', starts_on: today, ends_on: today, coverage: null, from_time: null, to_time: null };
   return (
-    <Panel title={isAr ? 'الإجازات والإغلاقات' : 'Holidays and closures'} hint={isAr ? 'تزيل الوقت من الورديات. اترك الوقت فارغاً لإغلاق اليوم كاملاً.' : 'Remove time from shifts. Leave the times empty to close the whole day.'}
+    <Panel title={isAr ? 'الإجازات والإغلاقات' : 'Holidays and closures'} hint={isAr ? 'تزيل الوقت من جداول العمل وأوقات قواعد الخدمة. اترك الوقت فارغاً لإغلاق اليوم كاملاً.' : 'Remove time from working schedules and service-rule hours. Leave the times empty to close the whole day.'}
       actions={can ? <Button tone="secondary" onClick={() => setEdit(blank)}><CalendarOff size={15} />{isAr ? 'إضافة' : 'Add'}</Button> : undefined}>
       {!cov.closures.length ? <Empty>{isAr ? 'لا توجد إجازات قادمة.' : 'No upcoming closures.'}</Empty> : (
         <ul className="divide-y divide-sand/40 text-sm">
@@ -226,7 +129,7 @@ function AbsencesPanel({ cov, people, person, can, busy, save }: { cov: Coverage
     if (await save('absence_save', { id: edit.id, user_id: edit.user_id, cover_user_id: edit.cover_user_id, note: edit.note, starts_at, ends_at })) setEdit(null);
   };
   return (
-    <Panel title={isAr ? 'الغياب والتغطية المؤقتة' : 'Absences and cover'} hint={isAr ? 'وقت الغائب في الورديات ينتقل لمن يغطيه، ويبقى العملاء باسم مسؤولهم.' : 'The absent person’s shift time goes to their cover; clients keep their owner.'}
+    <Panel title={isAr ? 'الغياب والتغطية المؤقتة' : 'Absences and cover'} hint={isAr ? 'وقت الغائب في جدوله ينتقل لمن يغطيه، ويبقى العملاء باسم مسؤولهم.' : 'The absent person’s duty time goes to their cover; clients keep their owner.'}
       actions={can ? <Button tone="secondary" disabled={!people.length} onClick={() => setEdit({ user_id: people[0]!.user_id, cover_user_id: null, note: null, from: isoToZoned(new Date().toISOString(), tz).slice(0, 11) + '00:00', to: isoToZoned(new Date(Date.now() + 86400_000).toISOString(), tz).slice(0, 11) + '00:00' })}><UserX size={15} />{isAr ? 'تسجيل غياب' : 'Add absence'}</Button> : undefined}>
       {!cov.absences.length ? <Empty>{isAr ? 'لا يوجد غياب مسجل.' : 'No absences recorded.'}</Empty> : (
         <ul className="divide-y divide-sand/40 text-sm">
@@ -273,23 +176,29 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
   const num = (v: string) => (v === '' ? 0 : Number(v));
   const { invalid: _ignored, ...payload } = s;
   return (
-    <Panel title={isAr ? 'أهداف الاستجابة والتصعيد' : 'Response targets and escalation'}
+    <Panel title={isAr ? 'التصعيد والرد خارج الدوام' : 'Escalation and outside-hours reply'}
       hint={isAr ? 'تُستخدم في المهل والتقارير. رسالة "خارج الدوام" تُعدّ هنا، وإرسالها للعملاء يبقى متوقفاً حتى يُعتمد التفعيل.' : 'Used for deadlines and reports. The outside-hours reply is configured here; sending it to customers stays off until activation is approved.'}
       actions={can ? <Button disabled={busy} onClick={() => void save('ops_settings_save', payload)}><Save size={15} />{isAr ? 'حفظ' : 'Save'}</Button> : undefined}>
       {s.invalid && <p role="alert" className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">{isAr ? 'الإعدادات المحفوظة لم تعد صالحة، وتظهر القيم الافتراضية: ' : 'Saved settings are no longer valid; defaults are shown: '}{s.invalid}</p>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {TARGETS.map(([k, en, ar, min, max]) => (
-          <Field key={k} label={isAr ? ar : en}><input type="number" min={min} max={max} className={inputClass} disabled={!can} value={s.targets[k]} onChange={(e) => setS({ ...s, targets: { ...s.targets, [k]: num(e.target.value) } })} /></Field>
-        ))}
         <Field label={isAr ? 'المنطقة الزمنية' : 'Timezone'}><input className={inputClass} dir="ltr" disabled={!can} value={s.timezone} onChange={(e) => setS({ ...s, timezone: e.target.value })} /></Field>
       </div>
-      <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>
-        <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'نسبة الرد تحتسب خلال ورديات' : 'Call answer rate counts calls during'}</legend>
-        {(Object.keys(KINDS) as CoverageKind[]).map((k) => {
-          const on = s.targets.call_answer_coverages.includes(k);
-          return <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={() => setS({ ...s, targets: { ...s.targets, call_answer_coverages: on ? s.targets.call_answer_coverages.filter((x) => x !== k) : [...s.targets.call_answer_coverages, k] } })} />{kindLabel(isAr, k)}</label>;
-        })}
-      </fieldset>
+      <details className="mt-4 border border-sand/40 rounded-xl px-3 py-2">
+        <summary className="text-xs font-semibold text-charcoal/70 cursor-pointer">{isAr ? 'الأهداف السابقة — تُطبَّق فقط عند إيقاف قاعدة الخدمة المقابلة' : 'Earlier targets — used only when the matching service rule is switched off'}</summary>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
+          {TARGETS.map(([k, en, ar, min, max]) => (
+            <Field key={k} label={isAr ? ar : en}><input type="number" min={min} max={max} className={inputClass} disabled={!can} value={s.targets[k]} onChange={(e) => setS({ ...s, targets: { ...s.targets, [k]: num(e.target.value) } })} /></Field>
+          ))}
+          <Field label={isAr ? 'معاودة مكالمات خارج الدوام بعد الافتتاح بـ (دقيقة)' : 'Call back outside-hours calls after opening (minutes)'}><input type="number" min={0} max={240} className={inputClass} disabled={!can} value={s.outside_hours.call_callback_after_opening_minutes} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, call_callback_after_opening_minutes: num(e.target.value) } })} /></Field>
+        </div>
+        <fieldset className="mt-3 flex flex-wrap gap-4 text-sm" disabled={!can}>
+          <legend className="text-xs font-semibold text-charcoal/70 mb-1">{isAr ? 'لوحة المكالمات: نسبة الرد خلال تغطية' : 'Calls dashboard: answer rate during'}</legend>
+          {(Object.keys(KINDS) as CoverageKind[]).map((k) => {
+            const on = s.targets.call_answer_coverages.includes(k);
+            return <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={() => setS({ ...s, targets: { ...s.targets, call_answer_coverages: on ? s.targets.call_answer_coverages.filter((x) => x !== k) : [...s.targets.call_answer_coverages, k] } })} />{kindLabel(isAr, k)}</label>;
+          })}
+        </fieldset>
+      </details>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
         <Field label={isAr ? 'تنبيه الاحتياطي قبل المهلة (دقيقة)' : 'Warn backup before deadline (minutes)'}><input type="number" min={0} max={60} className={inputClass} disabled={!can} value={s.escalation.warn_backup_before_minutes} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, warn_backup_before_minutes: num(e.target.value) } })} /></Field>
         <Field label={isAr ? 'دور المشرف' : 'Supervisor role'}><select className={inputClass} disabled={!can} value={s.escalation.supervisor_role} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_role: e.target.value } })}>
@@ -318,7 +227,6 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
       </fieldset>
       <div className="grid sm:grid-cols-2 gap-3 mt-4">
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!can} checked={s.outside_hours.ack_enabled} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_enabled: e.target.checked } })} />{isAr ? 'رد آلي خارج الدوام بموعد الافتتاح التالي' : 'Outside-hours auto-reply with the next opening time'}</label>
-        <Field label={isAr ? 'معاودة مكالمات خارج الدوام بعد الافتتاح بـ (دقيقة)' : 'Call back outside-hours calls after opening (minutes)'}><input type="number" min={0} max={240} className={inputClass} disabled={!can} value={s.outside_hours.call_callback_after_opening_minutes} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, call_callback_after_opening_minutes: num(e.target.value) } })} /></Field>
         <Field label={isAr ? 'قالب الرد خارج الدوام' : 'Outside-hours reply template'}><input className={inputClass} dir="ltr" disabled={!can} value={s.outside_hours.ack_template} onChange={(e) => setS({ ...s, outside_hours: { ...s.outside_hours, ack_template: e.target.value } })} /></Field>
         <Field label={isAr ? 'اعتبار الربط متوقفاً بعد (دقيقة بلا تحديث)' : 'Treat a connection as stale after (minutes without updates)'}><input type="number" min={1} max={1440} className={inputClass} disabled={!can} value={s.health.stale_minutes} onChange={(e) => setS({ ...s, health: { stale_minutes: num(e.target.value) } })} /></Field>
       </div>

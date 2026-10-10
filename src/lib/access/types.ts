@@ -180,5 +180,51 @@ export interface OpsSettings {
   invalid?: string;
 }
 export interface CoverageWindow { shift_id?: string; coverage: CoverageKind; starts_at: string; ends_at: string }
-export interface CoverageConfig { settings: OpsSettings; shifts: Shift[]; closures: Closure[]; absences: Absence[]; week: CoverageWindow[] }
-export type CoverageAction = 'ops_settings_save' | 'shift_save' | 'shift_delete' | 'closure_save' | 'closure_delete' | 'absence_save' | 'absence_delete';
+
+// ---------------------------------------------------------------- working schedules (20261010173856)
+/** The coverage a role gives while on duty ('none' = never counted, e.g. the manager). */
+export type RoleCoverage = CoverageKind | 'none';
+export interface ScheduleRange { id?: string; days: number[]; start_time: string; end_time: string; sort?: number }
+export interface RoleSchedule {
+  role_id: string; key: string | null; name_en: string; name_ar: string;
+  coverage: RoleCoverage; level: ShiftLevel; schedules: ScheduleRange[]; holders: number;
+}
+/** A person's override: own hours (role_id null), another role on these days (role_id set) or time off. */
+export interface MemberSchedule {
+  id?: string; user_id: string; role_id: string | null; mode: 'work' | 'off'; level: ShiftLevel | null;
+  days: number[]; start_time: string; end_time: string; valid_from: string | null; valid_to: string | null; note: string | null; sort?: number;
+}
+export interface MemberProfile { user_id: string; work_whatsapp: string | null }
+export interface DutyWindow { user_id: string; role_id: string; coverage: CoverageKind; level: ShiftLevel; source: 'role_default' | 'personal' | 'role_on_day'; starts_at: string; ends_at: string }
+export interface RoleHoursWindow { role_id: string; coverage: CoverageKind; starts_at: string; ends_at: string }
+
+// ---------------------------------------------------------------- service rules (20261010173856)
+export type ServiceWhat = 'message_reply' | 'new_lead_first_call' | 'missed_call_callback' | 'inbound_call_answer';
+export interface RuleHours { days: number[]; start: string; end: string }
+export interface ClockSignal { kind: 'none' | 'tag' | 'event'; value: string; event_type: string; field: string; human_session_hours: number }
+export interface OutsideHandling { mode: 'next_open' | 'window' | 'not_measured'; after_open_minutes: number; not_before?: string; due_by?: string }
+export interface Apology { enabled: boolean; template_key: string; message_ar: string; message_en: string }
+export interface ServiceRule {
+  id?: string; key: string; label_en: string; label_ar: string; what: ServiceWhat; channel: 'whatsapp' | 'call'; lines: 'official';
+  official_numbers: string[]; hours: RuleHours[]; target_minutes: number | null; target_pct: number;
+  /** 'on_duty' or 'role:<key>'. */
+  responsible: string;
+  clock_start: 'first_message' | 'salesperson_requested' | 'lead_arrival' | 'missed_call' | 'call_arrival';
+  clock_signal: ClockSignal | Record<string, never>;
+  done_by: 'human_reply' | 'call_tap' | 'human_answer';
+  outside: OutsideHandling; apology: Apology | Record<string, never>; enabled: boolean; sort: number;
+  signal_seen_at?: string | null; signal_configured?: boolean; updated_at?: string;
+}
+export interface ServiceRuleVersion { id: number; saved_at: string; saved_by: string | null; note: string | null }
+
+export interface CoverageConfig {
+  settings: OpsSettings; closures: Closure[]; absences: Absence[]; week: CoverageWindow[];
+  roles: RoleSchedule[]; member_schedules: MemberSchedule[]; member_profiles: MemberProfile[];
+  service_rules: ServiceRule[]; service_rule_versions: ServiceRuleVersion[];
+  /** Who is on duty in the next seven days, and each coverage role's own hours. */
+  duty: DutyWindow[]; role_hours: RoleHoursWindow[]; week_from: string;
+  /** Shifts before working schedules replaced them (read-only history). */
+  legacy_shifts: Shift[];
+}
+export type CoverageAction = 'ops_settings_save' | 'closure_save' | 'closure_delete' | 'absence_save' | 'absence_delete'
+  | 'role_schedule_save' | 'member_schedule_save' | 'member_schedule_delete' | 'member_profile_save' | 'service_rule_save';

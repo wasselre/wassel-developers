@@ -12,13 +12,26 @@ import Modal from '@/components/ui/Modal';
 import { HEALTH_LABELS } from '@/lib/levelZero/responses';
 import {
   RANGES, captureBanner, customRange, loadLevelZeroReport, meets, minutesLabel, pctLabel, rangeFor, zonedDate,
-  type LevelZeroReport, type RangeKey, type UserRef,
+  type LevelZeroReport, type RangeKey, type ServiceRuleCard, type UserRef,
 } from '@/lib/levelZero/report';
+import { hoursLabel } from '@/lib/levelZero/serviceRules';
 import QualityReviewForm from './components/QualityReviewForm';
 import LevelZeroReadiness from './components/LevelZeroReadiness';
 import './levelZero.css';
 
-type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox';
+type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox' | `rule:${string}`;
+// The Phase 5 cards an enabled service rule replaces on the board (the rule card measures the same work by the rule).
+const REPLACED_BY: Record<ServiceRuleCard['what'], CardKey[]> = {
+  message_reply: ['messages'], new_lead_first_call: ['speed'], missed_call_callback: [], inbound_call_answer: ['calls'],
+};
+const BASIS_LABEL: Record<string, [string, string]> = {
+  salesperson_requested: ['clock from the salesperson request', 'المهلة من طلب الموظف'], human_conversation: ['in a conversation with a person', 'في محادثة مع شخص'],
+  first_message: ['clock from the first message', 'المهلة من أول رسالة'], first_message_fallback: ['first message — signal not set or not seen', 'أول رسالة — الإشارة غير مضبوطة أو لم تصل'],
+  tap: ['Call-button tap', 'زر الاتصال'], result_time: ['result time (no tap)', 'وقت النتيجة (بلا ضغط)'], outbound_call: ['an outbound call', 'مكالمة صادرة'],
+};
+const RESULT_LABEL: Record<string, [string, string]> = {
+  on_time: ['On time', 'في الوقت'], late: ['Late', 'متأخر'], pending: ['Pending', 'قيد الانتظار'], missed: ['Missed', 'فائتة'], missing_evidence: ['Answered, no evidence of who', 'مُجابة بلا دليل على المجيب'],
+};
 interface Card { key: CardKey; en: string; ar: string; actual: string; measured: boolean; standard: string; ok: boolean | null; facts: Array<{ label: string; bad?: boolean }> }
 
 export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isAr: boolean; timeZone?: string }) {
@@ -48,7 +61,28 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
   const n = (v: number | null | undefined) => (v ?? 0).toLocaleString(isAr ? 'ar-SA' : 'en-GB');
   const t = (en: string, ar: string) => (isAr ? ar : en);
 
-  const cards: Card[] = report ? [
+  const rules = (report?.service_rules ?? []).filter((r) => r.enabled);
+  const replaced = new Set(rules.flatMap((r) => REPLACED_BY[r.what]));
+  const ruleCards: Card[] = rules.map((r) => ({
+    key: `rule:${r.key}` as CardKey, en: r.label_en, ar: r.label_ar,
+    actual: pctLabel(r.pct_on_time, r.measured, isAr), measured: r.measured,
+    standard: r.target_minutes != null
+      ? t(`Standard: ${r.target_pct}% within ${r.target_minutes} min · ${hoursLabel(r.hours, false)}`, `المعيار: ${r.target_pct}٪ خلال ${r.target_minutes} دقيقة · ${hoursLabel(r.hours, true)}`)
+      : t(`Standard: ≥ ${r.target_pct}% answered by a person · ${hoursLabel(r.hours, false)}`, `المعيار: ≥ ${r.target_pct}٪ يرد عليها شخص · ${hoursLabel(r.hours, true)}`),
+    ok: r.meets,
+    facts: [
+      { label: t(`${n(r.on_time)}/${n(r.total - r.pending)} on time`, `${n(r.on_time)}/${n(r.total - r.pending)} في الوقت`) },
+      { label: t(`Late ${n(r.late)}`, `متأخرة ${n(r.late)}`), bad: r.late > 0 },
+      ...(r.pending ? [{ label: t(`Pending ${n(r.pending)}`, `قيد الانتظار ${n(r.pending)}`) }] : []),
+      r.outside.excluded ? { label: t(`Outside its hours ${n(r.outside.total)} (excluded)`, `خارج أوقاتها ${n(r.outside.total)} (مستبعدة)`) }
+        : { label: t(`In hours ${n(r.inside.on_time)}/${n(r.inside.total)} · outside ${n(r.outside.on_time ?? 0)}/${n(r.outside.total)}`, `داخل الأوقات ${n(r.inside.on_time)}/${n(r.inside.total)} · خارجها ${n(r.outside.on_time ?? 0)}/${n(r.outside.total)}`) },
+      ...(r.basis?.first_message_fallback ? [{ label: t(`${n(r.basis.first_message_fallback)} timed from the first message (signal not set/seen)`, `${n(r.basis.first_message_fallback)} محسوبة من أول رسالة (الإشارة غير مضبوطة/لم تصل)`), bad: true }] : []),
+      ...(r.basis?.result_time ? [{ label: t(`${n(r.basis.result_time)} measured by result time (no tap)`, `${n(r.basis.result_time)} بوقت النتيجة (بلا ضغط زر الاتصال)`), bad: true }] : []),
+      ...(r.apologies_held ? [{ label: t(`Apologies held ${n(r.apologies_held)} (not sent)`, `اعتذارات محجوزة ${n(r.apologies_held)} (لم تُرسل)`) }] : []),
+      ...(r.awaiting_signal ? [{ label: t(`${n(r.awaiting_signal)} messages with the bot, no salesperson asked`, `${n(r.awaiting_signal)} رسالة مع البوت دون طلب موظف`) }] : []),
+    ],
+  }));
+  const cards: Card[] = report ? [...ruleCards, ...([
     { key: 'calls', en: 'Inbound answer rate (covered hours)', ar: 'نسبة الرد على المكالمات الواردة (أوقات التغطية)',
       actual: pctLabel(report.calls.rate_pct, report.calls.measured, isAr), measured: report.calls.measured,
       standard: t(`Standard ≥ ${report.calls.target_pct}% human-answered; callbacks do not count`, `المعيار ≥ ${report.calls.target_pct}٪ رد بشري؛ معاودة الاتصال لا تُحتسب`),
@@ -104,7 +138,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
     ...(report.outbox ? [{ key: 'outbox' as const, en: 'Customer messages held (not sent)', ar: 'رسائل للعملاء محجوزة (لم تُرسل)',
       actual: n(report.outbox.held), measured: true, standard: t('What would have been sent; sending is off', 'ما كان سيُرسل؛ الإرسال متوقف'), ok: null,
       facts: Object.entries(report.outbox.by_kind).map(([k, v]) => ({ label: `${k} ${n(v)}` })) }] : []),
-  ] : [];
+  ] as Card[]).filter((c) => !replaced.has(c.key))] : [];
 
   const banner = report ? captureBanner(report.capture, isAr) : null;
   const pill = (c: Card) => (!c.measured ? <span className="lz-pill lz-none">{t('No data', 'لا بيانات')}</span>
@@ -117,6 +151,21 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
   const drillBody = (key: CardKey): ReactNode => {
     if (!report) return null;
     const empty = <p>{t('Nothing behind this figure.', 'لا توجد عناصر لهذا الرقم.')}</p>;
+    if (key.startsWith('rule:')) {
+      const r = report.service_rules?.find((x) => `rule:${x.key}` === key);
+      if (!r) return empty;
+      return <>
+        {r.basis && <p className="text-xs mb-2">{Object.entries(r.basis).filter(([, v]) => v > 0).map(([k, v]) => `${BASIS_LABEL[k]?.[isAr ? 1 : 0] ?? k}: ${n(v)}`).join(' · ') || ''}</p>}
+        {r.signal && r.signal.clock_start === 'salesperson_requested' && <p className="text-xs mb-2">{!r.signal.configured
+          ? t('The “asks for a salesperson” signal is not set: the clock starts at the first message (flagged).', 'إشارة «طلب موظف» غير مضبوطة: المهلة من أول رسالة (مُعلَّمة).')
+          : !r.signal.seen_at ? t('The signal is set but has not arrived from ManyChat yet.', 'الإشارة مضبوطة ولم تصل من ManyChat بعد.') : t(`Signal arriving since ${when(r.signal.seen_at)}.`, `الإشارة تصل منذ ${when(r.signal.seen_at)}.`)}</p>}
+        {!!r.by_person.length && <table className="lz-table mb-3"><thead><tr><th>{t('Person', 'الشخص')}</th><th>{t('Total', 'الإجمالي')}</th><th>{t('Misses', 'المتأخرة')}</th></tr></thead>
+          <tbody>{r.by_person.map((g) => <tr key={g.user_id ?? 'none'}><td>{person(g.user)}</td><td>{n(g.total)}</td><td>{n(g.misses)}</td></tr>)}</tbody></table>}
+        {r.items.length ? r.items.map((i, k) => <Row key={(i.id ?? i.task_id ?? i.contact_id ?? '') + k} title={i.client_name ?? i.customer_phone ?? '—'}
+          sub={`${RESULT_LABEL[i.result]?.[isAr ? 1 : 0] ?? i.result} · ${when(i.at)}${i.due_at ? ` · ${t('due', 'المستحق')} ${when(i.due_at)}` : ''}${i.done_at ? ` · ${t('done', 'تم')} ${when(i.done_at)}` : ''}${i.basis ? ` · ${BASIS_LABEL[i.basis]?.[isAr ? 1 : 0] ?? i.basis}` : ''} · ${i.inside ? t('in hours', 'داخل الأوقات') : t('outside hours', 'خارج الأوقات')}${i.assigned !== undefined ? ` · ${person(i.assigned)}` : ''}`}
+          to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty}
+      </>;
+    }
     const KIND: Record<string, [string, string]> = { missed: ['Missed', 'فائتة'], abandoned: ['Abandoned', 'متروكة'], missing_evidence: ['Answered, no evidence of who', 'مُجابة بلا دليل على المجيب'], open: ['Open', 'مفتوحة'], late_open: ['Late, unanswered', 'متأخرة بلا رد'], late_responded: ['Answered late', 'رُد متأخراً'] };
     switch (key) {
       case 'calls': return report.calls.items.length ? report.calls.items.map((i) => <Row key={i.id} title={i.client_name ?? i.customer_phone ?? '—'} sub={`${KIND[i.kind]![isAr ? 1 : 0]} · ${when(i.arrived_at)}${i.callback ? ` · ${t('callback', 'معاودة')}: ${i.callback}` : ''}`} to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty;
@@ -175,7 +224,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
         <button type="button" className="alk-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>
         {readiness && <div className="mt-4"><LevelZeroReadiness isAr={isAr} onChanged={() => void load()} /></div>}
       </section>}
-      {drill && report && <Modal open onClose={() => setDrill(null)} title={(() => { const c = cards.find((x) => x.key === drill)!; return isAr ? c.ar : c.en; })()} maxWidth="max-w-3xl">
+      {drill && report && <Modal open onClose={() => setDrill(null)} title={(() => { const c = cards.find((x) => x.key === drill); return c ? (isAr ? c.ar : c.en) : ''; })()} maxWidth="max-w-3xl">
         <div className="lz-scope lz-list" dir={isAr ? 'rtl' : 'ltr'}>{drillBody(drill)}</div>
       </Modal>}
       {review && <QualityReviewForm assignmentId={review} isAr={isAr} timeZone={tz} onClose={() => setReview(null)} onSaved={() => void load()} />}

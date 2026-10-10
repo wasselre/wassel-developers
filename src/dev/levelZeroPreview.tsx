@@ -33,6 +33,8 @@ import responseMigration from '../../supabase/migrations/20261010011140_alkhoyoo
 import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
 import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool_level_zero_journey.sql?raw';
 import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
+import cleanupMigration from '../../supabase/migrations/20261010145632_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
+import rulesMigration from '../../supabase/migrations/20261010173856_alkhoyool_sales_schedules_service_rules.sql?raw';
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
 import '@/index.css';
@@ -98,12 +100,13 @@ async function boot() {
   for (const sql of [waStructure, salesStages, mcMirror, mcLinks, mcReplies, mcInbox, mcAutoLinks, mcPreviews, mcCollector, migration, mcNotifications, salesAccess, retireLegacy,
     coverageMigration, responseMigration, nextActionMigration, journeyMigration]) await db.exec(sql);
   // The inventory/reservation functions phase 5 widens (Projects & Inventory is not part of this preview).
-  await db.exec(`CREATE OR REPLACE FUNCTION alkhoyool_private.inventory_action(p_action text,p_unit uuid DEFAULT NULL,p_transaction uuid DEFAULT NULL,p_payload jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR (p_action='settings')) THEN RETURN NULL; END IF; RETURN NULL; END $f$;
-    CREATE FUNCTION alkhoyool_private.reservation_document(p_request uuid,p_unit uuid,p_payload jsonb,p_template jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN NULL; END IF; RETURN NULL; END $f$;
+  await db.exec(`CREATE FUNCTION alkhoyool_private.reservation_document(p_request uuid,p_unit uuid,p_payload jsonb,p_template jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN NULL; END IF; RETURN NULL; END $f$;
     CREATE FUNCTION alkhoyool_private.inventory_attach_document(p_document uuid,p_file uuid) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN; END IF; END $f$;
     CREATE TABLE IF NOT EXISTS public.alkhoyool_inventory_documents(id uuid PRIMARY KEY, snapshot jsonb, transaction_id uuid);
     CREATE TABLE IF NOT EXISTS public.alkhoyool_inventory_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid, transaction_id uuid, action text, before_status text, after_status text, actor_id uuid, details jsonb);`);
   await db.exec(monitoringMigration);
+  await db.exec(cleanupMigration);
+  await db.exec(rulesMigration);
 
   const call = async (sql: string, args: unknown[] = []) => Object.values((await db.query<Record<string, unknown>>(sql, args)).rows[0] ?? {})[0];
   const as = (n: number) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${id(n)}',false);`);
@@ -114,11 +117,13 @@ async function boot() {
   for (const [n, key] of [[5, 'customer_service'], [6, 'agent'], [3, 'agent'], [2, 'manager']] as const) {
     await call('select public.alk_access_save($1,$2,$3)', [sl, 'member_save', JSON.stringify({ user_id: id(n), role_ids: [await sRole(key)] })]);
   }
-  const cov = await call('select public.alk_coverage_workspace($1)', [sl]) as { shifts: Array<Record<string, unknown> & { coverage: string }>; settings: Record<string, unknown> };
-  for (const s of cov.shifts) {
-    const members = s.coverage === 'customer_service' ? [{ user_id: id(5), level: 'primary' }, { user_id: id(2), level: 'backup' }] : [{ user_id: id(6), level: 'primary' }, { user_id: id(2), level: 'backup' }];
-    await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'shift_save', JSON.stringify({ ...s, days: [0, 1, 2, 3, 4, 5, 6], members })]);
-  }
+  const cov = await call('select public.alk_coverage_workspace($1)', [sl]) as { settings: Record<string, unknown> };
+  // Working schedules: the roles' default weeks staff customer service (5) and
+  // the evenings (6 and 3); 3 is off, the manager backs up both.
+  const always = { days: [0, 1, 2, 3, 4, 5, 6], start_time: '00:00', end_time: '24:00' };
+  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(3), mode: 'off', ...always })]);
+  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(2), role_id: await sRole('customer_service'), level: 'backup', days: [0, 1, 2, 3, 4], start_time: '08:00', end_time: '16:00' })]);
+  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(2), role_id: await sRole('agent'), level: 'backup', ...always, start_time: '16:00', end_time: '22:00' })]);
   // Reviews are generated today in the preview (the default day is Thursday).
   const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
   await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'ops_settings_save', JSON.stringify({ ...cov.settings, quality: { enabled: true, calls_per_week: 3, conversations_per_week: 3, roles: ['customer_service', 'agent'], weekday } })]);

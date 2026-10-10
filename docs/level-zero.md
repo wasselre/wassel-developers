@@ -12,7 +12,7 @@ Migration `20261010005256_alkhoyool_level_zero_coverage.sql`.
 
 | Setting | Stored in | Permission |
 |---|---|---|
-| Shifts: coverage kind (`customer_service` / `sales`), days, start–end, people as primary or backup | `alk_shifts`, `alk_shift_members` | `workspace.capacity.manage` |
+| Shifts: coverage kind (`customer_service` / `sales`), days, start–end, people as primary or backup | `alk_shifts`, `alk_shift_members` | `workspace.capacity.manage` (replaced by working schedules in `20261010173856`, see “Operating rules” below) |
 | Holidays and exceptional closures (whole day or a time range, all coverage or one kind, date ranges) | `alk_workspace_closures` | `workspace.capacity.manage` |
 | Absences with an optional cover | `alk_member_absences` | `workspace.capacity.manage` |
 | Timezone, response targets, escalation, outside-hours behaviour | `alk_workspaces.settings` (`timezone`, `targets`, `escalation`, `outside_hours`) | `workspace.settings.manage` |
@@ -398,7 +398,7 @@ Settings → Team → Workspaces → Sales → **Task types & workflows** opens 
 | 1 | Lead to appointment | New lead (WhatsApp / call / ad): the intake creates the booking call | `appointment_booking_call`, `evening_intro_call`, `whatsapp_follow_up`; sequences `unknown_interest`, `interested_silent`; milestone `customer_reply` | Appointment booked → 2 |
 | 2 | Appointment & visit | `appointment_booked` (with the reminders) | `appointment_confirmation_call`, `appointment_reminder`, `same_day_appointment_confirmation`, `no_show_recovery_call`; `appointment_no_show`, `appointment_cancelled` | Visit recorded → 3; cancelled (rebook) → 1 |
 | 3 | After the visit | `visit_recorded` (walk-ins too) | `follow_up_call_after_visit` | Requested reservation → 4; WhatsApp follow-up / another visit → 1 |
-| 4 | Reservation | `reservation_created` (draft) | `reservation_document_follow_up`; `reservation_sent`, `reservation_confirmed`, `reservation_closed` | Confirmed with financing → 5; cash → 6; cancelled/expired → 3 |
+| 4 | Reservation | `reservation_created` (draft) | `reservation_document_follow_up`, `cancelled_reservation_follow_up`; `reservation_sent`, `reservation_confirmed`, `reservation_closed` | Confirmed with financing → 5; cash → 6; cancelled — interested later → 1 (a cancelled/expired reservation stays here) |
 | 5 | Financing | `financing_started` (every status) | `financing_follow_up`; `financing_completed` | Completed or switch to cash → 6; cancel the purchase → 4 (cancel and refund the reservation) |
 | 6 | Ownership transfer & closing | `transfer_started` (also reached from financing completed and a cash confirmation) | `ownership_transfer_follow_up`; `transfer_completed` | Sale completed → Closed won |
 | 7 | Incoming message response | A customer message on a connected number | steps from the operating settings; `promised_answer` | — |
@@ -430,3 +430,85 @@ Every catalog task type, milestone and sequence belongs to exactly one process (
 ### Tests
 
 `src/lib/salesProcess/processes.test.ts` (registry coverage, exits), `graph.test.ts` (every process derives in both languages; one primary line (possibly shared), a "↻ again" row or an explicit "no next step" per outcome; no line back into its own box; bundled lines; declared exits ⇔ "go to" boxes; plain-word labels; deterministic, non-overlapping layout; immutable edits and byte-identical no-ops; drag validation; service settings), `catalogValidate.test.ts`. Browser: `workspaces-preview.html` → Sales → Task types & workflows (real migrations in the browser, including `20261010145632`; `window.previewAs(n)` to view as another person, `window.previewSql(sql)` for synthetic setup).
+
+## Operating rules: working schedules, service rules, call taps (2026-10-10)
+
+Migration `20261010173856_alkhoyool_sales_schedules_service_rules.sql` (not applied; ships with `20261010145632` in one release, after the five Level Zero migrations). Everything is edited in Settings → Team → Workspaces → Sales; nothing is hard-coded. Nothing is sent, scheduled or activated.
+
+### Working schedules (who is on duty)
+
+Schedules replace "shifts with member lists" as the source of who is on duty.
+
+| What | Stored in | Edited in | Permission |
+| --- | --- | --- | --- |
+| A role's coverage (`customer_service` / `sales` / `none`) and level (primary / backup) | `alk_role_coverage` | Roles → the role → **Default working schedule** | `workspace.capacity.manage` |
+| A role's default week (several day/hour ranges, up to 24:00) | `alk_role_schedules` | same panel | `workspace.capacity.manage` |
+| A person's overrides: **own days and hours** (replace their roles' week on the days the override is valid), **works another role on these days** (e.g. a salesperson covers Customer service on Thursday 08–16), **time off**; recurring, or dated with valid from/to; optional level | `alk_member_schedules` | Members → the calendar button → **schedule and number** | `workspace.capacity.manage` |
+| Holidays/closures, absences with a cover | unchanged | Coverage | `workspace.capacity.manage` |
+
+Rules: only explicit roles of active members of active accounts count (never the workspace's default role). A dated own-hours override wins over a recurring one on its days. Time off is cut out of the person's windows. Closures cut every window of their coverage (or all). An absent person is replaced by their cover. Seeded: Customer service Sun–Thu 08:00–16:00, Agent every day 16:00–22:00, Manager no coverage (backup level). The migration copies the active seeded shifts into the role schedules (customer-service shifts → Customer service, sales shifts → Agent) and every shift member into a "works <role> on these days" override with their level; production shifts had no members. `alk_shifts` / `alk_shift_members` stay as read-only history (Coverage → "Earlier shifts"); `shift_save` / `shift_delete` refuse with directions.
+
+Functions (same signatures as Phase 0/3): `ws_duty(ws, from, to)` (new: every duty window, per role and per person, with its source `role` / `role_default` / `personal` / `role_on_day`); `ws_windows` = the coverage roles' own hours plus people's personal and other-role windows (so `ws_covered`, `ws_next_open`, `ws_period_after`, `ws_add_covered` follow); `ws_on_shift` = people on duty at a time (primaries first, then by membership age; absences → cover); `sales_windows` (a person's planned-work time) = their own duty windows, else their roles' coverage, else `config.default_coverage`. Coverage → **The week: who is on duty when** shows the next seven days per coverage kind: the roles' hours, each person on duty with their times (own hours / other role / backup / covering), holidays and absences.
+
+### Service rules
+
+`alk_service_rules` (one row per rule; at most one enabled rule per kind), saved through `alk_coverage_save('service_rule_save', rule)` with `workspace.settings.manage`: validated by `sr_normalize`, audited in `alk_access_audit`, and every save writes a snapshot to `alk_service_rule_versions`. Coverage → **Service rules** edits them (name, on/off, day/hour ranges, minutes, %, responsible, clock start and the ManyChat signal, outside-hours handling, official call numbers, the held apology) and shows the owner's examples computed from the rule.
+
+| Rule (seed) | Hours | Target | Responsible | Clock starts | Done when | Outside the hours |
+| --- | --- | --- | --- | --- | --- | --- |
+| Reply on the official WhatsApp (`message_reply`) | every day 08:00–21:00 | 5 min, 95% | Customer service (the rule's hours decide, not the role's schedule) | the customer asks for a salesperson | a person replies (bot/flow never) | measured: due 15 min after the next opening (22:00 → 08:15) |
+| First call to a new lead (`new_lead_first_call`) | Sun–Thu 08:00–22:00, Fri–Sat 16:00–22:00 | 5 min, 95% | whoever is on duty | the lead arrives | the Call-button tap (else the result time, flagged) | next working day: scheduled not before 12:00, due 13:00 — or 5 min after that day's opening if later (Sun 02:00 → 12:00/13:00; Thu 23:00 → Fri 16:05; Fri 10:00 → Fri 16:05; Sun 07:30 → 12:00/13:00) |
+| Call back a missed call (`missed_call_callback`) | as above | 5 min, 95% | whoever is on duty | the call is missed | the Call-button tap (else an outbound call, else the result time) | the same window; plus a WhatsApp apology held for every missed call |
+| Inbound calls answered (`inbound_call_answer`) | Sun–Thu 08:00–16:00 | ≥ 95% answered by a person | Customer service | the call comes in | a person answers | not measured (listed as excluded) |
+
+Inside the hours a deadline counts minutes of the rule's hours (it pauses at closing). Closures for every coverage, or for the coverage of the responsible role, close the rule's hours too. Personal numbers are never in scope; calls can be limited to listed official numbers (empty = every company line).
+
+What reads the rules: `response_due` (message deadlines), `callback_due`, `response_route` and `response_eligible` (who answers; the escalation tick keeps a holder of the responsible role instead of reassigning at a schedule change — only that condition of `response_tick` is replaced in place), `capture_call` (callback timing, apology), and a new `BEFORE INSERT` trigger `ab_alk_service_task_timing` on `records` that times every new lead's first call (`initial:<client>` booking call) and every missed-call callback (`scheduled_datetime` = when it may be done, `service_due_at` = the deadline, `service_inside_hours`, `service_rule`). A time a person chose (`due_explicit`) is never re-timed. **Fallback:** with a rule switched off (or missing) the Phase 0 targets apply exactly as before; they stay editable under Coverage → "Earlier targets".
+
+### Routing
+
+Each rule's **responsible** is `on_duty` or `role:<key>`. Messages: a holder of the responsible role (the client's owner when they hold it, else one on duty, else any holder; absent → cover); the backup is another holder, else someone on duty; nobody holds the role → the Phase 2 on-duty routing. Calls (rules 2 and 3): `on_duty` keeps the live-response allocation (whoever is on duty and holds a role of the task type, `alk_task_type_roles`, editable in Task types & workflows; customer service never becomes the owner); a role makes trigger `zzz_alk_service_task_assign` hand the allocated task to a holder of that role (on duty first; the owner is unchanged; `routing_reason = service_rule_role:<key>`).
+
+### Call-button tap
+
+`public.alk_followup_call_tap(task)` (assignee, Sales managers and holders of `followups.assign`): the first tap is `call_started_at` (+ `call_started_by`, kept), every tap is appended to `call_taps` (server time; a repeat within 2 s by the same person is the same tap; at most 50); closed tasks are left unchanged. The Call button on the follow-up page and on My Work task cards (`PhoneCallButton` with `taskId`) logs the tap first and opens `tel:` when the request returns or after 700 ms, whichever is first (`src/lib/levelZero/callTap.ts`). Rule 2 measures the first tap against `service_due_at`; without a tap the result time is used and the board flags it "result time".
+
+### ManyChat: the customer asks for a salesperson
+
+**Finding.** The mirror stores, per contact, the profile snapshot (`alkhoyool_manychat_contacts.profile`: tags and custom fields, not time-stamped) and, as `alkhoyool_manychat_items` with `item_kind = 'system'`, ManyChat's non-message events with their source type (`payload.sourceEventType`, e.g. `tag_added`, and `payload.model`, e.g. `{tag_id}`), time-stamped and live. Messages carry `msgin_*` / `msgout_*` types; a person's live-chat reply is `msgout_lc_*` (`bot = false`, a sender), flows and broadcasts are automated. The thread's live-chat status and assigned agent exist only in the collector's private `conversations.jsonl` (`last_lc_event`, channel states) and are **not published** to the database. So the reliable, time-stamped signal available today is a **tag added by the ManyChat flow** (or another system event), not the live-chat switch.
+
+**Implementation.** The rule's `clock_signal`: `kind` `tag` (the tag's name or ID; event type `tag_added`) or `event` (any `sourceEventType`, optionally a `field` of the event model with a `value`), plus `human_session_hours` (24). The mirror trigger now also reads system items (`capture_manychat_signal`): a matching event marks the rule's `signal_seen_at` and opens the obligation of the messages waiting since the last person's reply, with the clock at the request (`clock_basis = salesperson_requested`); a request captured before the message is kept (`alk_response_signals`) and starts the clock of the next message. While a person is already talking with the customer (a person's reply within `human_session_hours`), a new message starts the clock at once (`human_conversation`). Messages in a bot conversation without a request wait (`alk_contacts.detail.awaiting_signal`), counted on the board. **Until the signal is configured and has been seen once**, the first message starts the clock (`first_message_fallback`), shown on the board and in readiness. Bot and flow messages never satisfy an obligation. Changing the signal resets "seen".
+
+**What must be configured in ManyChat (owner):** in the flow where the customer chooses to talk to a salesperson (the "talk to sales" button / live-chat handover step), add an action **Add tag** with a dedicated tag, e.g. `طلب موظف مبيعات` / `Sales request`, and keep it on the contact. Then in Settings → Workspaces → Sales → Coverage → Service rules → Reply on the official WhatsApp → Signal = "A tag the flow adds", Tag = that name (or its numeric ID). The collector already archives and publishes `tag_added` events; nothing else changes. (If ManyChat later exposes a live-chat-opened event in the mirror, choose "Another ManyChat event" with its type.)
+
+### Missed-call apology (held)
+
+Every missed call on an official line inserts one `alk_customer_outbox` row of kind `missed_call_apology` (`status = held_capability_off`, `template` = the rule's template key, payload with the Arabic/English text and the call), deduplicated per call. There is no sender and no "sent" status. **Activation path** (each a reviewed capability change, owner approval first): (1) a sender for `alk_customer_outbox` kinds `missed_call_apology` (with the sequence/reminder kinds) built on the reviewed ManyChat sender, sending only rows still relevant, adding a `sent` status in a forward migration; (2) an approved WhatsApp template per `template` key (outside the 24-hour window a template is required); (3) isolation allowlist and schedule; (4) only then is the held row sent.
+
+### Personal / work numbers
+
+`alk_member_profiles.work_whatsapp` per Sales member (Members → schedule and number; `workspace.members.manage`), validated as a KSA mobile and stored as `9665XXXXXXXX`. Stored only: calls on such a number are not captured and no rule or standard applies.
+
+### The board and readiness
+
+`alk_level_zero_report` now also returns `service_rules` (`lz_service_rules`; the Phase 5 report is kept as `lz_report_core`): per rule the total, on time, late, pending, % on time vs its target (Meets / Below), the inside/outside-hours split, misses per person, how the time was measured (clock basis; tap / outbound call / result time) and the items behind it; "No data — capture off" is preserved (unmeasured time gives no percentage). The board shows one card per enabled rule; an enabled rule replaces the Phase 5 card for the same work (inbound answer rate, message response, speed to lead). Readiness lists the coverage roles with their holders (`shifts`, `shifts_without_primary` = roles with hours and no primary holder), `on_duty_now`, and each rule (on/off, responsible staffed, signal configured/seen).
+
+### Intentional behaviour changes
+
+1. Who is on duty comes from role schedules and personal overrides; every holder of a coverage role is on duty in its hours unless an override says otherwise (shifts no longer list people).
+2. `shift_save` / `shift_delete` are refused; the Coverage tab no longer edits shifts.
+3. Official-WhatsApp messages are owned by Customer service in 08–21 every day (Phase 2: whoever was on shift), with deadlines from the rule's hours; outside, 15 minutes after opening (was 5).
+4. The WhatsApp clock starts at the salesperson request once the signal is configured and seen; until then the first message (flagged).
+5. A new lead or a missed-call callback outside the rule's hours is scheduled on the next working day not before 12:00 and due 13:00 (or opening + 5) — no night or morning calls; before, a night lead's first call was due at arrival.
+6. A held apology row is written for every missed call (never sent).
+7. Calls on members' personal numbers are not captured.
+8. A cancelled/expired reservation keeps the stage with «حجز ملغي» / «حجز منتهي» and creates `cancelled_reservation_follow_up` the next day; no after-visit call; the reservation closing also cancels the open financing checkpoint.
+9. The calls dashboard's "working hours configured" flag reads the role schedules.
+
+### Not activated
+
+Capture stays off, `alk_ops_tick` unscheduled, no sender. The release must apply `20261010145632` and `20261010173856` after the five Level Zero migrations (one version per apply; `scripts/level-zero/release.mjs` lists only the five and needs the two added). After applying: check Roles (the default weeks), Members (overrides), Coverage (the week), Service rules (configure the ManyChat tag), then readiness.
+
+### Tests
+
+`node scripts/test-service-rules-database.mjs` (PGlite, real migrations, synthetic data; 14 checks): seeds; schedules driving `ws_on_shift` (role defaults, own hours, a salesperson covering Customer service on Thursday, dated override, time off, backups, holidays, absences, settings permissions); every rule's due-time maths (the four night-lead examples, the missed-call window, WhatsApp 22:00 → 08:15, covered minutes, holidays); rule edits changing due times with no code change, validation, versions, audit and permission; new-lead timing through the intake (never before 12:00); missed calls (timing, one held apology per call, no sent state, switch off) and personal numbers (validation, permission, not captured); the WhatsApp clock (fallback, configured-not-seen, tag by name or ID, waiting messages, bot replies never satisfy, person's reply, human conversation, request before the message, outside hours, no reassignment of an eligible holder); the call tap (permission, idempotent first tap, server time, closed tasks) and rule-2 measurement from the tap with the result-time fallback; inbound answers counted only in Customer-service hours; callbacks from the tap; reservation cancel/expire (stage kept, statuses, next-day follow-up, financing kept, no after-visit call) and every outcome; the catalog edit (idempotent, keeps live edits, validated, versioned); routing by a role; readiness. Updated suites: journey (± `--monitoring`), report, response `--next-action` / `--monitoring` and sales `--level-zero` load this migration (schedules replace shift setups; the report, response and legacy sales suites switch the rules off to keep asserting the Phase 0 targets). Unit tests: `src/lib/levelZero/schedules.test.ts`, `serviceRules.test.ts` (the same examples computed client-side), `callTap.test.ts`. Browser: `workspaces-preview.html` (role schedule, person override and number, the week, the rule editor, the Reservation canvas), `sales-preview.html` (Call taps logged on My Work and the follow-up page), `level-zero-preview.html` (rule cards).

@@ -3,6 +3,7 @@ import { Plus, Save, Trash2, ExternalLink } from 'lucide-react';
 import type { CatalogEntry, GrantScope, RolePermission, Scope } from '@/lib/access/types';
 import { scopeRank } from '@/lib/access/types';
 import { Button, Field, Panel, ScopePicker, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import { RoleSchedulePanel } from './SchedulePanels';
 
 interface Draft { id: string | null; name_en: string; name_ar: string; description: string; permissions: Record<string, GrantScope> }
 const blank: Draft = { id: null, name_en: '', name_ar: '', description: '', permissions: {} };
@@ -114,6 +115,10 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
           <p className="text-xs text-terracotta">{isAr ? 'رؤية «الفريق» تعمل بعد إنشاء الفرق في تبويب الفرق.' : '"Team" visibility takes effect once teams exist (Teams tab).'}</p>
         )}
       </Panel>
+      {/* Sales: the role's default working week (who is on duty, docs/level-zero.md). */}
+      {draft.id && config.workspace.kind === 'sales' && (
+        <div className="lg:col-start-2"><RoleSchedulePanel workspaceId={config.workspace.id} roleId={draft.id} config={config} /></div>
+      )}
     </div>
   );
 }

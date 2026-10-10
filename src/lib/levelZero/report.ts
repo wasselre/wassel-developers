@@ -23,6 +23,23 @@ export interface HealthRow { channel_key: string; label_en: string; label_ar: st
 export interface AlertRow { id: number; kind: string; severity: string; created_at: string; detail: Record<string, unknown> }
 export interface OutboxItem { id: string; kind: string; template: string; customer_phone: string; client_id: string | null; scheduled_for: string | null; created_at: string; status: string }
 
+/** One service rule's card (20261010173856): on time vs its target, inside/outside its hours, misses per person, how it was measured. */
+export interface ServiceRuleItem {
+  id?: string; task_id?: string | null; contact_id?: string; client_id: string | null; client_name?: string | null; customer_phone?: string | null;
+  at: string; first_arrival_at?: string; due_at?: string | null; scheduled_at?: string | null; done_at?: string | null;
+  result: 'on_time' | 'late' | 'pending' | 'missed' | 'missing_evidence'; inside: boolean; basis?: string | null; assigned?: UserRef | null;
+}
+export interface ServiceRuleCard {
+  key: string; label_en: string; label_ar: string; what: 'message_reply' | 'new_lead_first_call' | 'missed_call_callback' | 'inbound_call_answer';
+  enabled: boolean; measured: boolean; target_minutes: number | null; target_pct: number; responsible: string;
+  hours: Array<{ days: number[]; start: string; end: string }>; outside_rule: { mode: string; after_open_minutes?: number; not_before?: string; due_by?: string };
+  total: number; on_time: number; late: number; pending: number; pct_on_time: number | null; meets: boolean | null; median_minutes?: number | null;
+  inside: { total: number; on_time: number; pct?: number | null }; outside: { total: number; on_time?: number; pct?: number | null; excluded?: boolean; answered?: number };
+  basis?: Record<string, number>; by_person: Array<{ user: UserRef | null; user_id: string | null; total: number; misses: number }>; items: ServiceRuleItem[];
+  answered?: number; missed?: number; missing_evidence?: number; apologies_held?: number; awaiting_signal?: number;
+  signal?: { clock_start: string; configured: boolean; seen_at: string | null; kind?: string; value?: string; event_type?: string };
+}
+
 export interface LevelZeroReport {
   from: string; to: string; now: string; timezone: string; is_manager: boolean;
   targets: { message_response_minutes: number; first_call_minutes: number; inbound_answer_rate_pct: number; call_answer_coverages: string[] };
@@ -37,6 +54,8 @@ export interface LevelZeroReport {
   health: { channels: HealthRow[]; alerts: AlertRow[] };
   quality: { required: number; done: number; open_corrections: number; pending: QualityPending[]; corrections: QualityCorrection[] };
   outbox: { held: number; cancelled: number; by_kind: Record<string, number>; items: OutboxItem[] } | null;
+  /** One card per service rule (absent before 20261010173856). */
+  service_rules?: ServiceRuleCard[];
 }
 
 export const RUBRIC = [
@@ -69,8 +88,12 @@ export interface Readiness {
   tick: { pg_cron_installed: boolean; scheduled: boolean; job: { schedule?: string; active?: boolean; error?: string } | null };
   backstop: { enabled: boolean; clients: number; per_tick: number; minutes_to_clear: number; grace_minutes: number };
   overdue: { enabled: boolean; would_notify_assignee: number; would_escalate: number; assignees: number; per_tick: number };
-  shifts: Array<{ id: string; name_en: string; name_ar: string; coverage: string; primaries: number; members: number }>;
+  /** Coverage roles with a working schedule: their holders and whether any is primary (shifts before 20261010173856). */
+  shifts: Array<{ id: string; name_en: string; name_ar: string; coverage: string; primaries: number; members: number; ranges?: number }>;
   shifts_without_primary: number;
+  on_duty_now?: number;
+  service_rules?: Array<{ key: string; label_en: string; label_ar: string; what: string; enabled: boolean; target_minutes: number | null; target_pct: number;
+    responsible: string; responsible_staffed: boolean; signal: { clock_start: string; configured: boolean; seen_at: string | null } | null }>;
   closures: Array<{ label: string; starts_on: string; ends_on: string; coverage: string | null }>;
   held_outbox: Record<string, number>; held_outbox_total: number;
   escalations_logged: number;

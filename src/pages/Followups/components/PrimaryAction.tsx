@@ -19,10 +19,12 @@ interface PrimaryActionProps {
   onViewClient: () => void;
   /** Booking calls offer only WhatsApp and the device's native phone app. */
   nativeCall?: boolean;
+  /** The follow-up: tapping Call is logged on it before the phone app opens. */
+  taskId?: string | null;
 }
 
 /** Outreach uses the task's dialer mode and the existing WhatsApp popup. */
-export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient, nativeCall = false }: PrimaryActionProps) {
+export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient, nativeCall = false, taskId = null }: PrimaryActionProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
@@ -64,19 +66,19 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
       <div className="flex flex-wrap gap-2">
         {nativeCall ? (
           <>
-            {callHref ? <a href={callHref} className={copyBtn}><Phone size={18} />{isAr ? 'اتصال' : 'Call'}</a>
+            {callHref ? <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn} taskId={taskId} />
               : <button type="button" disabled className={copyBtn}><Phone size={18} />{isAr ? 'اتصال' : 'Call'}</button>}
             {whatsappButton(isAr ? 'واتساب' : 'WhatsApp')}
           </>
         ) : channel === 'whatsapp' ? (
           <>
             {whatsappButton(isAr ? 'فتح محادثة واتساب' : 'Open WhatsApp')}
-            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn}/>
+            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn} taskId={taskId}/>
             {copyButton()}
           </>
         ) : (
           <>
-            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn}/>
+            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn} taskId={taskId}/>
             {copyButton()}
             {whatsappButton(isAr ? 'واتساب' : 'WhatsApp')}
           </>

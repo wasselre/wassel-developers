@@ -7,6 +7,7 @@ import { installSalesPreviewRpc, type SalesSettings } from '@/lib/alkhoyoolSales
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import { installResponsePreviewRpc, type ResponseBoard } from '@/lib/levelZero/responses';
 import { installNextActionPreviewRpc, actionDelay } from '@/lib/levelZero/nextAction';
+import { installCallTapPreviewRpc } from '@/lib/levelZero/callTap';
 import { DEFAULT_SALES_PROCESS, getOutcomeConfig } from '@/lib/salesProcess';
 import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
@@ -88,6 +89,19 @@ installNextActionPreviewRpc((name, args) => {
   return { kind: next ? 'followup' : 'none', type: next, type_label_en: t?.label_en ?? null, type_label_ar: t?.label_ar ?? null, due_at: next ? due.toISOString() : null, explicit: false,
     assignee: 'owner', person_user_id: id(1), person_name_en: users[0]!.name_en, person_name_ar: users[0]!.name_ar, covering_for: null, capped, attempt: Number(task.data.followup_number ?? 1),
     max_attempts: o?.max_attempts ?? null, stage: null, status: null, terminal: !!o?.is_terminal, waiting: o?.waiting ?? null, rule: 'synthetic', note_en: null, note_ar: null, timezone: 'Asia/Riyadh' };
+});
+// The Call-button tap (synthetic): recorded on the task like alk_followup_call_tap
+// (first tap kept, every tap listed); window.__callTaps shows what was logged.
+const taps: Array<{ task: string; at: string }> = [];
+(window as unknown as { __callTaps: typeof taps }).__callTaps = taps;
+installCallTapPreviewRpc((name, args) => {
+  if (name !== 'alk_followup_call_tap') throw new Error('Synthetic preview: writes and integrations are disabled.');
+  const task = Object.values(records).flat().find(r => r.id === args.p_task);
+  if (!task) throw new Error('Unknown task');
+  const at = new Date().toISOString();
+  taps.push({ task: String(args.p_task), at });
+  task.data = { ...task.data, call_started_at: task.data.call_started_at ?? at, call_taps: [...((task.data.call_taps as unknown[]) ?? []), { at, by: id(1) }] };
+  return { logged: true, call_started_at: task.data.call_started_at, taps: (task.data.call_taps as unknown[]).length };
 });
 function Preview() {
   const language = useAppStore(s => s.language);

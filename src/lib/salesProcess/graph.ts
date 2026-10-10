@@ -13,7 +13,7 @@ import type {
 } from './types';
 import { choiceLabel, getOutcome } from './outcomes';
 import { PROCESSES, getProcess, processOfMilestone, processOfSequence, processOfTaskType, type ProcessDef, type ProcessKey } from './processes';
-import { actionDelay, effectiveVariant, getSetting, partKey, type ActionPart, type ServiceSettings } from './processEdits';
+import { actionDelay, effectiveVariant, getSetting, partKey, ruleOf, type ActionPart, type ServiceSettings } from './processEdits';
 
 type Catalog = SalesProcessConfig;
 export type Lang = 'en' | 'ar';
@@ -658,14 +658,27 @@ function buildService(x: Ctx) {
   };
 
   if (def.key === 'incoming_message') {
-    trigger(L(x.lang, 'WhatsApp or any connected line (when capture is on)', 'واتساب أو أي خط مرتبط (عند تفعيل التسجيل)'));
+    const rule = ruleOf(x.settings, 'message_reply');
+    const hoursWords = (r: NonNullable<typeof rule>) => r.hours.map((h) => `${h.days.length === 7 ? L(x.lang, 'every day', 'كل الأيام') : h.days.map((d) => (x.lang === 'ar' ? weekdayName(d, x.lang) : weekdayName(d, x.lang).slice(0, 3))).join(x.lang === 'ar' ? '، ' : ' ')} ${h.start}–${h.end}`).join(L(x.lang, '; ', '؛ '));
+    trigger(rule ? L(x.lang, 'A customer writes on the official WhatsApp (when capture is on)', 'رسالة عميل على واتساب الرسمي (عند تفعيل التسجيل)')
+      : L(x.lang, 'WhatsApp or any connected line (when capture is on)', 'واتساب أو أي خط مرتبط (عند تفعيل التسجيل)'));
     const realtime = (s('realtime_for') as string[] | undefined) ?? [];
     const rtWords: Record<string, [string, string]> = { new_lead: ['new leads', 'العملاء الجدد'], active_customer: ['active customers', 'العملاء النشطون'], all: ['everything', 'الكل'] };
-    const assign = service(x, 'assign', L(x.lang, 'Assign to the on-shift responder', 'الإسناد لمن على رأس الدوام'), [
-      { label: L(x.lang, 'Who', 'من'), value: L(x.lang, 'The owner if on shift, else the first primary', 'المالك إن كان في دوامه، وإلا أول أساسي') },
-      { label: L(x.lang, 'Shifts', 'الورديات'), value: L(x.lang, 'Coverage tab', 'تبويب التغطية') }], []);
-    const clock = service(x, 'clock', L(x.lang, 'Response clock', 'مهلة الرد'), [
-      { label: L(x.lang, 'Reply within', 'الرد خلال'), value: fmt(s('message_response_minutes'), min) }], ['message_response_minutes']);
+    const assign = rule
+      ? service(x, 'assign', L(x.lang, 'Responsible (service rule)', 'المسؤول (قاعدة الخدمة)'), [
+        { label: L(x.lang, 'Who', 'من'), value: rule.responsible.startsWith('role:') ? `${role(rule.responsible.slice(5))} · ${L(x.lang, 'in the rule’s hours', 'في أوقات القاعدة')}` : L(x.lang, 'whoever is on duty', 'من على رأس الدوام') },
+        { label: L(x.lang, 'Hours', 'الأوقات'), value: hoursWords(rule) },
+        { label: L(x.lang, 'Clock starts', 'تبدأ المهلة'), value: rule.clock_start === 'salesperson_requested' ? L(x.lang, 'when the customer asks for a salesperson', 'عند طلب العميل موظفاً') : L(x.lang, 'at the first message', 'عند أول رسالة') }], [])
+      : service(x, 'assign', L(x.lang, 'Assign to the on-shift responder', 'الإسناد لمن على رأس الدوام'), [
+        { label: L(x.lang, 'Who', 'من'), value: L(x.lang, 'The owner if on shift, else the first primary', 'المالك إن كان في دوامه، وإلا أول أساسي') },
+        { label: L(x.lang, 'Schedules', 'الجداول'), value: L(x.lang, 'Roles and Members tabs', 'تبويبا الأدوار والأعضاء') }], []);
+    const clock = rule
+      ? service(x, 'clock', L(x.lang, 'Response clock', 'مهلة الرد'), [
+        { label: L(x.lang, 'Reply within', 'الرد خلال'), value: fmt(s('rule_reply_minutes'), min) },
+        { label: L(x.lang, 'Target', 'المستهدف'), value: `${rule.target_pct}%` },
+        { label: L(x.lang, 'Counts', 'يُحتسب'), value: L(x.lang, 'a person’s reply (never a bot)', 'رد شخص (لا البوت)') }], ['rule_reply_minutes'])
+      : service(x, 'clock', L(x.lang, 'Response clock', 'مهلة الرد'), [
+        { label: L(x.lang, 'Reply within', 'الرد خلال'), value: fmt(s('message_response_minutes'), min) }], ['message_response_minutes']);
     const backup = service(x, 'backup', L(x.lang, 'Warn the backup', 'تنبيه الاحتياطي'), [
       { label: L(x.lang, 'Before the deadline', 'قبل المهلة'), value: fmt(s('warn_backup_before_minutes'), min) }], ['warn_backup_before_minutes']);
     const late = service(x, 'late', L(x.lang, 'Late → supervisor', 'تأخر ← المشرف'), [
@@ -678,10 +691,11 @@ function buildService(x: Ctx) {
       { label: L(x.lang, 'Reply', 'رد'), value: L(x.lang, 'a person’s message or an answered call', 'رسالة من شخص أو مكالمة مُجابة') },
       { label: L(x.lang, 'No reply needed', 'لا حاجة للرد'), value: L(x.lang, 'with a reason', 'مع السبب') },
       { label: L(x.lang, 'I’ll get back by…', 'سأعود إليك…'), value: L(x.lang, 'a promised-answer task', 'مهمة رد موعود') }], []);
+    const afterOpen = rule ? 'rule_reply_after_open' : 'backlog_due_after_opening_minutes';
     const outside = service(x, 'outside', L(x.lang, 'Outside hours', 'خارج الدوام'), [
       { label: L(x.lang, 'Acknowledgement', 'رد تلقائي'), value: `${onOff(s('ack_enabled'))} · ${L(x.lang, 'held, never sent', 'محجوز، لا يُرسل')}` },
-      { label: L(x.lang, 'Due at', 'تُستحق عند'), value: L(x.lang, `opening + ${fmt(s('backlog_due_after_opening_minutes'), ' min')}`, `الافتتاح + ${fmt(s('backlog_due_after_opening_minutes'), ' دقيقة')}`) }],
-    ['ack_enabled', 'ack_template', 'backlog_due_after_opening_minutes']);
+      { label: L(x.lang, 'Due at', 'تُستحق عند'), value: L(x.lang, `opening + ${fmt(s(afterOpen), ' min')}`, `الافتتاح + ${fmt(s(afterOpen), ' دقيقة')}`) }],
+    ['ack_enabled', 'ack_template', afterOpen]);
     const returning = service(x, 'returning', L(x.lang, 'Unresponsive or Lost client writes', 'عميل غير متجاوب أو خاسر يكتب'), [
       { label: L(x.lang, 'Goes to', 'يذهب إلى'), value: L(x.lang, 'the client’s owner (status reopened)', 'مالك العميل (تُعاد الحالة)') }], []);
     typeNodes();
@@ -690,7 +704,7 @@ function buildService(x: Ctx) {
     end('__answered', 'Answered', 'تمت الإجابة', 'won', 'The client keeps their own follow-up', 'يبقى للعميل متابعته');
     info(x, 'in', TRIGGER_ID, assign, L(x.lang, 'in hours', 'خلال الدوام'));
     info(x, 'out', TRIGGER_ID, outside, L(x.lang, 'outside hours', 'خارج الدوام'), 'dashed');
-    info(x, 'opening', outside, assign, L(x.lang, 'at opening + ' + fmt(s('backlog_due_after_opening_minutes'), ' min'), 'عند الافتتاح + ' + fmt(s('backlog_due_after_opening_minutes'), ' دقيقة')), 'dashed');
+    info(x, 'opening', outside, assign, L(x.lang, 'at opening + ' + fmt(s(afterOpen), ' min'), 'عند الافتتاح + ' + fmt(s(afterOpen), ' دقيقة')), 'dashed');
     info(x, 'returning', TRIGGER_ID, returning, L(x.lang, 'if Unresponsive or Lost', 'إذا كان غير متجاوب أو خاسراً'), 'dotted');
     info(x, 'clock', assign, clock, L(x.lang, 'deadline starts', 'تبدأ المهلة'));
     info(x, 'backup', clock, backup, L(x.lang, `${fmt(s('warn_backup_before_minutes'))} min before`, `قبل ${fmt(s('warn_backup_before_minutes'))} دقيقة`), 'dashed');
@@ -699,6 +713,33 @@ function buildService(x: Ctx) {
     info(x, 'replied', outcomes, replied, L(x.lang, 'reply', 'رد'));
     info(x, 'no_reply', outcomes, noReply, L(x.lang, 'no reply needed', 'لا حاجة للرد'));
     if (x.nodes.has(taskId('promised_answer'))) info(x, 'promise', outcomes, taskId('promised_answer'), L(x.lang, 'on the promised time', 'في الموعد الموعود'));
+    typeEdges();
+    return;
+  }
+  const cbRule = def.key === 'missed_call' ? ruleOf(x.settings, 'missed_call_callback') : undefined;
+  if (def.key === 'missed_call' && cbRule) {
+    trigger(L(x.lang, 'A call nobody answered on the official line (when capture is on)', 'مكالمة لم يرد عليها أحد على الخط الرسمي (عند تفعيل التسجيل)'));
+    const due = service(x, 'due', L(x.lang, 'Callback task due (service rule)', 'استحقاق مهمة المعاودة (قاعدة الخدمة)'), [
+      { label: L(x.lang, 'Within', 'خلال'), value: L(x.lang, `${fmt(s('rule_callback_minutes'), ' min')} of the rule’s hours`, `${fmt(s('rule_callback_minutes'), ' دقيقة')} من أوقات القاعدة`) },
+      { label: L(x.lang, 'Measured from', 'يُقاس من'), value: L(x.lang, 'the Call-button tap', 'الضغط على زر الاتصال') },
+      { label: L(x.lang, 'Who', 'من'), value: cbRule.responsible.startsWith('role:') ? role(cbRule.responsible.slice(5)) : L(x.lang, 'whoever is on duty', 'من على رأس الدوام') }],
+    ['rule_callback_minutes', 'missed_call_live']);
+    const outside = service(x, 'outside', L(x.lang, 'Outside hours', 'خارج الدوام'), cbRule.outside.mode === 'window' ? [
+      { label: L(x.lang, 'Next working day', 'يوم العمل التالي'), value: L(x.lang, `not before ${fmt(s('rule_callback_not_before'))}`, `ليس قبل ${fmt(s('rule_callback_not_before'))}`) },
+      { label: L(x.lang, 'Due', 'تُستحق'), value: L(x.lang, `by ${fmt(s('rule_callback_due_by'))} or opening + ${fmt(s('rule_callback_after_open'), ' min')}`, `قبل ${fmt(s('rule_callback_due_by'))} أو الافتتاح + ${fmt(s('rule_callback_after_open'), ' دقيقة')}`) }]
+      : [{ label: L(x.lang, 'Due at', 'تُستحق عند'), value: L(x.lang, `opening + ${fmt(s('rule_callback_after_open'), ' min')}`, `الافتتاح + ${fmt(s('rule_callback_after_open'), ' دقيقة')}`) }],
+    ['rule_callback_not_before', 'rule_callback_due_by', 'rule_callback_after_open']);
+    const apology = service(x, 'apology', L(x.lang, 'Apology WhatsApp', 'اعتذار واتساب'), [
+      { label: L(x.lang, 'Every missed call', 'كل مكالمة فائتة'), value: `${onOff(s('rule_apology'))} · ${L(x.lang, 'held, never sent', 'محجوز، لا يُرسل')}` }], ['rule_apology']);
+    typeNodes();
+    end('__reached', 'Reached', 'تم الوصول', 'won', 'The client’s own follow-up continues', 'تستمر متابعة العميل');
+    info(x, 'in', TRIGGER_ID, due, L(x.lang, 'in hours', 'خلال الأوقات'));
+    info(x, 'out', TRIGGER_ID, outside, L(x.lang, 'outside hours', 'خارج الأوقات'), 'dashed');
+    info(x, 'apology', TRIGGER_ID, apology, L(x.lang, 'always', 'دائماً'), 'dotted');
+    if (x.nodes.has(taskId('missed_call_callback'))) {
+      info(x, 'task', due, taskId('missed_call_callback'), L(x.lang, `in ${fmt(s('rule_callback_minutes'), ' min')}`, `خلال ${fmt(s('rule_callback_minutes'), ' دقيقة')}`));
+      info(x, 'task_out', outside, taskId('missed_call_callback'), L(x.lang, 'next working day', 'يوم العمل التالي'), 'dashed');
+    }
     typeEdges();
     return;
   }
@@ -890,7 +931,12 @@ export function processToGraph(key: ProcessKey, catalog: Catalog, settings: Serv
 export function processSummary(key: ProcessKey, catalog: Catalog, settings: ServiceSettings, lang: Lang): string[] {
   const def = getProcess(key)!;
   const s = (id: string) => getSetting(settings, id);
-  if (def.key === 'incoming_message') return [L(lang, `Reply within ${fmt(s('message_response_minutes'), ' min')}`, `الرد خلال ${fmt(s('message_response_minutes'), ' دقيقة')}`),
+  const reply = ruleOf(settings, 'message_reply') ? 'rule_reply_minutes' : 'message_response_minutes';
+  const cbRule = ruleOf(settings, 'missed_call_callback');
+  if (def.key === 'missed_call' && cbRule) return [L(lang, `Call back within ${fmt(s('rule_callback_minutes'), ' min')} (from the Call tap)`, `المعاودة خلال ${fmt(s('rule_callback_minutes'), ' دقيقة')} (من زر الاتصال)`),
+    cbRule.outside.mode === 'window' ? L(lang, `Outside hours: next working day ${fmt(s('rule_callback_not_before'))}–${fmt(s('rule_callback_due_by'))}`, `خارج الأوقات: يوم العمل التالي ${fmt(s('rule_callback_not_before'))}–${fmt(s('rule_callback_due_by'))}`)
+      : L(lang, `Outside hours: opening + ${fmt(s('rule_callback_after_open'), ' min')}`, `خارج الأوقات: الافتتاح + ${fmt(s('rule_callback_after_open'), ' دقيقة')}`)];
+  if (def.key === 'incoming_message') return [L(lang, `Reply within ${fmt(s(reply), ' min')}`, `الرد خلال ${fmt(s(reply), ' دقيقة')}`),
     L(lang, `Backup warned ${fmt(s('warn_backup_before_minutes'), ' min')} before`, `تنبيه الاحتياطي قبل ${fmt(s('warn_backup_before_minutes'), ' دقيقة')}`)];
   if (def.key === 'missed_call') return [L(lang, `Call back within ${fmt(s('missed_call_callback_minutes'), ' min')}`, `المعاودة خلال ${fmt(s('missed_call_callback_minutes'), ' دقيقة')}`),
     L(lang, `Outside hours: opening + ${fmt(s('call_callback_after_opening_minutes'), ' min')}`, `خارج الدوام: الافتتاح + ${fmt(s('call_callback_after_opening_minutes'), ' دقيقة')}`)];

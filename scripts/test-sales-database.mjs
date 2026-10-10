@@ -57,6 +57,11 @@ if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoy
 // The allocation scenarios below run at the real current time; the service rules (20261010173856) would re-time
 // new leads by the time of day, so they are switched off here (they are tested in test-service-rules-database).
 if(LEVEL_ZERO)await db.exec('UPDATE alk_service_rules SET enabled=false');
+// Before the working schedules the seeded shifts had nobody on them; keep that (the roles' hours stay, every member is off duty)
+// so allocation here never depends on the time of day the suite runs.
+const offDuty=async()=>{if(LEVEL_ZERO)await db.exec(`INSERT INTO alk_member_schedules(workspace_id,user_id,mode,days,start_time,end_time,note)
+ SELECT m.workspace_id,m.user_id,'off','{0,1,2,3,4,5,6}','00:00','24:00','test: off duty' FROM alk_workspace_members m
+ WHERE NOT EXISTS(SELECT 1 FROM alk_member_schedules s WHERE s.user_id=m.user_id AND s.workspace_id=m.workspace_id AND s.note='test: off duty')`);};
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);
@@ -67,6 +72,7 @@ const intake=async(key,source,data)=>scalar('select public.alk_sales_intake($1,$
 const taskFor=async(cid)=> (await q("select r.* from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'client_id'=$1 order by r.created_at,r.id",[cid]));
 const complete=async(task,outcome,fields={})=>q("update records set data=data||$2::jsonb where id=$1",[task.id,JSON.stringify({...fields,call_result:outcome,actual_datetime:new Date().toISOString(),followup_status:'completed'})]);
 const data=async(id)=>scalar('select data from records where id=$1',[id]);
+await offDuty();
 await test('project-specific least-loaded assignment and stable tie',async()=>{const c=await intake('form:1','lead_form',{phone:'0500000001',form_id:'form-a'});assert.equal((await taskFor(c))[0].data.sales_rep,agentA);});
 await test('completed work still counts; completion creates inherited next action',async()=>{const c=await intake('form:2','lead_form',{phone:'0500000002',form_id:'form-a'});const t=(await taskFor(c))[0];assert.equal(t.data.sales_rep,agentB);await complete(t,'interested');assert.equal((await data(c)).client_status,'مهتم');assert.equal((await taskFor(c)).filter(t=>t.data.followup_status==='open')[0].data.followup_type[0],'whatsapp_follow_up');assert.equal(await scalar('select count(*)::int from alk_sales_allocations where task_id=$1',[t.id]),1);});
 await test('owner continuity below capacity',async()=>{const c=await intake('form:3','lead_form',{phone:'0500000003',form_id:'form-a'});const owner=(await data(c)).client_owner;const next=await scalar('select alkhoyool_private.sales_task($1,$2,now()+interval \'30 day\',$3)',[c,'appointment_booking_call','continuity:3']);assert.equal((await data(next)).sales_rep,owner);});

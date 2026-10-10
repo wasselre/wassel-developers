@@ -440,7 +440,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               </select>
             </label>
           )}
-          {outcomeKey === 'reservation_requested' && (
+          {(outcomeKey === 'reservation_requested' || !!outcomeCfg?.requires?.reservation_id) && (
             <div className="rounded-xl border border-sand p-3 text-sm">
               {draft.reservation_id ? (
                 <span className="inline-flex items-center gap-1 text-[#10B981]"><CheckCircle2 size={15} /> {isAr ? 'طلب الحجز مرتبط' : 'Reservation request linked'}</span>

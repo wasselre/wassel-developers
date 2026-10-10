@@ -1,11 +1,15 @@
 import { useState } from 'react';
-import { UserPlus, UserMinus } from 'lucide-react';
+import { CalendarClock, UserPlus, UserMinus } from 'lucide-react';
 import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import { MemberSchedulePanel } from './SchedulePanels';
 
 export default function MembersSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
   const [adding, setAdding] = useState('');
+  // Sales: a person's own schedule, another role on certain days, time off and their work number.
+  const [schedule, setSchedule] = useState<string | null>(null);
+  const schedules = config.workspace.kind === 'sales';
   const canManage = scopeRank(config.my_permissions['workspace.members.manage']) > 0;
   const active = config.members.filter((m) => m.status !== 'removed');
   const removed = config.members.filter((m) => m.status === 'removed');
@@ -32,8 +36,8 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
       <Panel title={isAr ? 'الأعضاء' : 'Members'}
         hint={isAr ? 'الشخص يمكن أن يحمل أكثر من دور، وتجتمع صلاحياتها.' : 'A person can hold several roles; their permissions add up.'}
         actions={canManage ? (
-          <div className="flex gap-2">
-            <select aria-label={isAr ? 'إضافة عضو' : 'Add member'} className={inputClass} value={adding} onChange={(e) => setAdding(e.target.value)}>
+          <div className="flex gap-2 min-w-0 max-w-full">
+            <select aria-label={isAr ? 'إضافة عضو' : 'Add member'} className={`${inputClass} min-w-0`} value={adding} onChange={(e) => setAdding(e.target.value)}>
               <option value="">{isAr ? 'اختر شخصاً…' : 'Choose a person…'}</option>
               {candidates.map((p) => <option key={p.id} value={p.id}>{nameOf(isAr, p)} · {p.email}</option>)}
             </select>
@@ -79,7 +83,8 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
                         </select>
                       </td>
                     )}
-                    <td className="text-end">
+                    <td className="text-end whitespace-nowrap">
+                      {schedules && <span className="me-2 inline-block"><Button tone="secondary" label={isAr ? 'الجدول والرقم' : 'Schedule and number'} onClick={() => setSchedule(schedule === m.user_id ? null : m.user_id)}><CalendarClock size={15} /></Button></span>}
                       {canManage && <Button tone="danger" disabled={busy} label={isAr ? 'إزالة من المساحة' : 'Remove from workspace'}
                         onClick={() => { if (window.confirm(isAr ? 'إزالة هذا الشخص من المساحة بالكامل؟' : 'Remove this person from the workspace entirely?')) void save('member_remove', { user_id: m.user_id }); }}><UserMinus size={15} /></Button>}
                     </td>
@@ -90,6 +95,9 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
           </div>
         )}
       </Panel>
+      {schedules && schedule && active.some((m) => m.user_id === schedule) && (
+        <MemberSchedulePanel key={schedule} workspaceId={config.workspace.id} userId={schedule} config={config} onClose={() => setSchedule(null)} />
+      )}
       {removed.length > 0 && (
         <Panel title={isAr ? 'تمت إزالتهم' : 'Removed'} hint={isAr ? 'لا يحملون أي دور هنا، ولا حتى الدور الافتراضي.' : 'They hold no role here, not even the default role.'}>
           <ul className="grid gap-2">

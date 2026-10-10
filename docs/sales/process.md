@@ -26,7 +26,7 @@ are activities, not stages. Price offers are no longer part of the sales journey
 | First recorded visit | Visited | Visited; after-visit task |
 | Agent creates a draft reservation | Requested reservation | Reservation created; reservation documents follow-up |
 | Agent manually confirms the reservation | Reservation | Reserved; financing checkpoint (financing), ownership-transfer follow-up (cash), or the documents follow-up asking for the payment method |
-| The reservation is cancelled or expires | (unchanged) | Reservation cancelled/expired; after-visit call the next day |
+| The reservation is cancelled or expires | (unchanged — stays in the reservation stage) | «حجز ملغي» Cancelled reservation / «حجز منتهي» Expired reservation; the owner's cancelled-reservation follow-up the next day |
 | Agent creates a financing record | Financing | Financing started or the bank/valuation status; financing follow-up |
 | Financing completed, or agent starts ownership transfer | Ownership transfer | Transfer follow-up |
 | Agent records Sale completed in transfer follow-up | Closed won | Transfer completed; open follow-ups retired |
@@ -107,9 +107,8 @@ applied) edits the live catalog in place, keeping every other live edit:
   Requested reservation and Reservation stages, the supersede lists, the task
   for a confirmation without a payment method, and the financing "cancel the
   purchase" step. Production had no such tasks.
-- **A cancelled or expired reservation** leads back to the after-visit call the
-  next day (Reservation → After the visit), when the live catalog has no task of
-  its own there.
+- (Superseded by `20261010173856`: a cancelled or expired reservation no longer
+  leads back to the after-visit call — see below.)
 - Both task types are deactivated (history keeps its rows and labels).
 
 ## Process canvases
@@ -187,3 +186,36 @@ The booking-call, client-profile and dashboard sessions retain their own UI
 files. Their existing components consume the shared sales catalog; this change
 does not modify their reserved files. Future integration should rebase their
 branches onto the released catalog and forward migration.
+
+## Reservation cancelled or expired (2026-10-10)
+
+`20261010173856_alkhoyool_sales_schedules_service_rules.sql` (not applied):
+
+- The client **stays in the reservation stage** (the stage never moves back; a
+  client already in Financing keeps that stage) with the status **«حجز ملغي»
+  Cancelled reservation** or **«حجز منتهي» Expired reservation** (new options of
+  the client status list; the older «تم إلغاء الحجز» / «انتهت مدة الحجز» stay
+  for history). Another active reservation of the same client keeps its status,
+  as before.
+- The `reservation_closed` record event cancels the open reservation-documents
+  and financing checkpoints and creates **«متابعة حجز ملغي» Cancelled reservation
+  follow-up** (`cancelled_reservation_follow_up`) for the owner **the next day**
+  at the contact time (`default_contact_time`), moved into the owner's working
+  schedule. Routable by Agent and Manager.
+- Outcomes: **Wants another unit** (opens the reservation tool; the new draft is
+  the request, completes the task and starts the document checkpoints),
+  **Interested later** (WhatsApp follow-up after 2 days, catalog delay),
+  **Not interested** (Lost, lost reason required), **No answer** (again the next
+  day, up to 3 times, then WhatsApp the next day), **Contact later** (on the
+  chosen date).
+- The after-visit call that `20261010145632` used to create here is gone (that
+  unapplied migration was edited; the live catalog is edited in place with a
+  version row). The financing "Cancel the purchase" step still creates the
+  reservation-documents follow-up to cancel and refund; the cancellation then
+  creates the new follow-up.
+- Process canvas: the Reservation process owns the new type; its exits are
+  Financing, Ownership transfer and Lead to appointment (Interested later →
+  WhatsApp follow-up). No exit to After the visit.
+
+See also docs/level-zero.md for the working schedules and service rules that
+ship in the same migration.

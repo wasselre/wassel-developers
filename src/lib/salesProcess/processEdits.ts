@@ -11,7 +11,7 @@ import type {
   AppointmentReminder, FollowUpOutcomeConfig, MilestoneKey, NextActionAssignee, NextActionDelay, NextActionPreview, OutcomeWaiting,
   SalesProcessConfig, SequenceConfig, SequenceStep,
 } from './types';
-import type { OpsSettings, QualitySettings } from '@/lib/access/types';
+import type { OpsSettings, QualitySettings, ServiceRule } from '@/lib/access/types';
 import type { SalesPolicyConfig } from '@/lib/levelZero/nextAction';
 
 type Catalog = SalesProcessConfig;
@@ -360,10 +360,20 @@ export function validateDrop(c: Catalog, source: OutcomeRef, targetNode: string,
 // ---------------------------------------------------------------- service settings
 /** Operating settings the service processes show and edit, each in the store
  *  that owns it today: `ops` = alk_workspaces.settings (alk_coverage_save
- *  ops_settings_save), `policy` = alk_sales_policy.config (alk_sales_timing_save). */
-export interface ServiceSettings { ops: OpsSettings | null; policy: SalesPolicyConfig | null }
-export type SettingKind = 'number' | 'boolean' | 'role' | 'realtime' | 'mode' | 'type' | 'weekday' | 'roles' | 'text' | 'live';
-export interface SettingDef { id: string; store: 'ops' | 'policy'; path: string[]; kind: SettingKind; min?: number; max?: number; en: string; ar: string; liveType?: string }
+ *  ops_settings_save), `policy` = alk_sales_policy.config (alk_sales_timing_save),
+ *  `rule` = the enabled service rule of a kind (alk_coverage_save
+ *  service_rule_save, 20261010173856; path = [what, ...keys]). */
+export interface ServiceSettings { ops: OpsSettings | null; policy: SalesPolicyConfig | null; rules?: ServiceRule[] | null }
+export type SettingKind = 'number' | 'boolean' | 'role' | 'realtime' | 'mode' | 'type' | 'weekday' | 'roles' | 'text' | 'live' | 'time';
+export interface SettingDef { id: string; store: 'ops' | 'policy' | 'rule'; path: string[]; kind: SettingKind; min?: number; max?: number; en: string; ar: string; liveType?: string }
+
+/** The enabled rule of a kind in the draft settings (undefined when none is loaded or it is off). */
+export const ruleOf = (s: ServiceSettings, what: string) => (s.rules ?? []).find((r) => r.what === what && r.enabled);
+/** Rules whose draft differs from what was loaded (saved one by one). */
+export function changedRules(saved: ServiceRule[] | null | undefined, draft: ServiceRule[] | null | undefined): ServiceRule[] {
+  if (!saved || !draft) return [];
+  return draft.filter((r) => !same(saved.find((x) => x.key === r.key), r));
+}
 
 const D = (id: string, store: SettingDef['store'], path: string[], kind: SettingKind, en: string, ar: string, min?: number, max?: number, liveType?: string): SettingDef =>
   ({ id, store, path, kind, en, ar, min, max, liveType });
@@ -395,6 +405,14 @@ export const SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   D('quality_conversations', 'ops', ['quality', 'conversations_per_week'], 'number', 'Conversations per person per week', 'محادثات لكل موظف أسبوعياً', 0, 20),
   D('quality_weekday', 'ops', ['quality', 'weekday'], 'weekday', 'Review day', 'يوم المراجعة'),
   D('quality_roles', 'ops', ['quality', 'roles'], 'roles', 'Review people holding', 'مراجعة أعمال من يحملون'),
+  // Service rules (20261010173856): what the service processes run on once a rule is on.
+  D('rule_reply_minutes', 'rule', ['message_reply', 'target_minutes'], 'number', 'Reply on the official WhatsApp within (minutes)', 'الرد على واتساب الرسمي خلال (دقيقة)', 1, 1440),
+  D('rule_reply_after_open', 'rule', ['message_reply', 'outside', 'after_open_minutes'], 'number', 'Outside its hours: due after the next opening (minutes)', 'خارج أوقاتها: تُستحق بعد الافتتاح بـ (دقيقة)', 0, 240),
+  D('rule_callback_minutes', 'rule', ['missed_call_callback', 'target_minutes'], 'number', 'Call back a missed call within (minutes)', 'معاودة الاتصال الفائت خلال (دقيقة)', 1, 1440),
+  D('rule_callback_not_before', 'rule', ['missed_call_callback', 'outside', 'not_before'], 'time', 'Outside its hours: not before', 'خارج أوقاتها: ليس قبل'),
+  D('rule_callback_due_by', 'rule', ['missed_call_callback', 'outside', 'due_by'], 'time', 'Outside its hours: due by', 'خارج أوقاتها: تُستحق قبل'),
+  D('rule_callback_after_open', 'rule', ['missed_call_callback', 'outside', 'after_open_minutes'], 'number', '…or minutes after that day’s opening, if later', '…أو دقائق بعد بدء دوام ذلك اليوم إن كان أبعد', 0, 240),
+  D('rule_apology', 'rule', ['missed_call_callback', 'apology', 'enabled'], 'boolean', 'WhatsApp apology for every missed call (held, never sent)', 'اعتذار واتساب لكل مكالمة فائتة (محجوز، لا يُرسل)'),
 ].map((d) => [d.id, d]));
 
 export const QUALITY_DEFAULT: QualitySettings = { enabled: true, calls_per_week: 3, conversations_per_week: 3, roles: ['customer_service', 'agent'], weekday: 4 };
@@ -404,6 +422,11 @@ const POLICY_DEFAULTS: Partial<SalesPolicyConfig> = { overdue_notify_enabled: tr
 export function getSetting(s: ServiceSettings, id: string): unknown {
   const def = SETTINGS[id];
   if (!def) return undefined;
+  if (def.store === 'rule') {
+    let v: unknown = ruleOf(s, def.path[0]!);
+    for (const k of def.path.slice(1)) v = (v as Record<string, unknown> | undefined)?.[k];
+    return v;
+  }
   const root = def.store === 'ops' ? s.ops : s.policy;
   if (!root) return undefined;
   if (def.kind === 'live') return ((root as SalesPolicyConfig).live_response_types ?? []).includes(def.liveType!);
@@ -419,6 +442,16 @@ export function getSetting(s: ServiceSettings, id: string): unknown {
 export function setSetting(s: ServiceSettings, id: string, value: unknown): ServiceSettings {
   const def = SETTINGS[id];
   if (!def || same(getSetting(s, id), value)) return s;
+  if (def.store === 'rule') {
+    const rule = ruleOf(s, def.path[0]!);
+    if (!rule) return s;
+    const keys = def.path.slice(1);
+    const next = structuredClone(rule) as unknown as Record<string, unknown>;
+    let at = next;
+    for (const k of keys.slice(0, -1)) { at[k] = { ...((at[k] as Record<string, unknown>) ?? {}) }; at = at[k] as Record<string, unknown>; }
+    at[keys[keys.length - 1]!] = value;
+    return { ...s, rules: (s.rules ?? []).map((r) => (r.key === rule.key ? next as unknown as ServiceRule : r)) };
+  }
   if (def.store === 'policy') {
     if (!s.policy) return s;
     if (def.kind === 'live') {

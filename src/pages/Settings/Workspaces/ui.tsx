@@ -17,12 +17,12 @@ export interface SectionProps {
 export function Panel({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="bg-white border border-sand/60 rounded-2xl p-5 mb-5">
-      <div className="flex items-start justify-between gap-3 mb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div className="min-w-0">
           <h3 className="text-base font-bold text-chocolate">{title}</h3>
           {hint && <p className="text-xs text-charcoal/50 mt-1 leading-relaxed">{hint}</p>}
         </div>
-        {actions && <div className="flex gap-2 shrink-0">{actions}</div>}
+        {actions && <div className="flex flex-wrap gap-2 shrink-0 max-w-full">{actions}</div>}
       </div>
       {children}
     </section>

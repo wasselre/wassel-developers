@@ -21,7 +21,7 @@ import {
   overviewGraph, problemNode, processToGraph, type GraphRole, type GraphTaskType, type OutcomeRow, type ProcessEdge, type ProcessNode, type GotoNodeData,
   type EndNodeData, type LinesNodeData, type ProcessNodeData,
 } from '@/lib/salesProcess/graph';
-import { canonicalJson, changedPolicy, validateDrop, type ServiceSettings } from '@/lib/salesProcess/processEdits';
+import { canonicalJson, changedPolicy, changedRules, validateDrop, type ServiceSettings } from '@/lib/salesProcess/processEdits';
 import { validateCatalog, type CatalogProblem } from '@/lib/salesProcess/catalogValidate';
 import { Button, Field, inputClass, nameOf } from '../ui';
 import Flow, { clearPositions } from './Flow';
@@ -65,7 +65,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
   useEffect(() => {
     let live = true;
     loadSalesCatalog(true).then((s) => live && adoptCatalog(s)).catch((e) => live && setLoadError(e instanceof Error ? e.message : String(e)));
-    loadCoverage(ws).then((c) => { if (!live) return; setCov(c); setSettings((cur) => ({ ...cur, ops: structuredClone(c.settings) })); }).catch(() => { /* service boxes show "—" */ });
+    loadCoverage(ws).then((c) => { if (!live) return; setCov(c); setSettings((cur) => ({ ...cur, ops: structuredClone(c.settings), rules: structuredClone(c.service_rules ?? []) })); }).catch(() => { /* service boxes show "—" */ });
     return () => { live = false; };
   }, [ws, adoptCatalog]);
 
@@ -84,7 +84,10 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
   const policyChanges = useMemo(() => changedPolicy(state?.config ?? null, settings.policy), [state, settings.policy]);
   const policyDirty = Object.keys(policyChanges).length > 0;
   const opsDirty = !!cov && !!settings.ops && canonicalJson(settings.ops) !== canonicalJson(cov.settings);
-  const dirty = catalogDirty || policyDirty || opsDirty;
+  // Service rules edited on the service boxes (saved one rule at a time, versioned).
+  const ruleChanges = useMemo(() => changedRules(cov?.service_rules, settings.rules), [cov, settings.rules]);
+  const rulesDirty = ruleChanges.length > 0;
+  const dirty = catalogDirty || policyDirty || opsDirty || rulesDirty;
 
   const problems: CatalogProblem[] = useMemo(() => {
     if (!draft || !state) return [];
@@ -168,7 +171,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
   const discard = () => {
     if (!state) return;
     setDraft(structuredClone(state.catalog));
-    setSettings({ ops: cov ? structuredClone(cov.settings) : null, policy: structuredClone(state.config) });
+    setSettings({ ops: cov ? structuredClone(cov.settings) : null, policy: structuredClone(state.config), rules: cov ? structuredClone(cov.service_rules ?? []) : null });
     setSaveErrors([]); setNotice(T(isAr, 'Changes discarded.', 'تم التراجع عن التغييرات.'));
   };
   const save = async () => {
@@ -188,6 +191,15 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
         const c = await saveCoverage(ws, 'ops_settings_save', payload);
         setCov(c); setSettings((cur) => ({ ...cur, ops: structuredClone(c.settings) }));
         done.push(T(isAr, 'operating settings', 'إعدادات التشغيل'));
+      }
+      if (rulesDirty) {
+        let c = cov;
+        for (const r of ruleChanges) {
+          const { signal_seen_at: _s, signal_configured: _c, updated_at: _u, id: _id, ...rule } = r; void _s; void _c; void _u; void _id;
+          c = await saveCoverage(ws, 'service_rule_save', { ...rule, note: note.trim() || null });
+        }
+        if (c) { setCov(c); setSettings((cur) => ({ ...cur, rules: structuredClone(c!.service_rules) })); }
+        done.push(T(isAr, 'service rules', 'قواعد الخدمة'));
       }
       setNote(''); setSaving(null);
       setNotice(T(isAr, `Saved: ${done.join('، ')}. New tasks use it at once.`, `تم الحفظ: ${done.join('، ')}. تطبّق على المهام الجديدة فوراً.`));
@@ -318,6 +330,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
               {catalogDirty && <li>{T(isAr, 'Catalog (a new version you can restore)', 'الدليل (إصدار جديد يمكن استعادته)')}</li>}
               {policyDirty && <li>{T(isAr, 'Sales timings: ', 'توقيتات المبيعات: ')}{Object.keys(policyChanges).join(', ')}</li>}
               {opsDirty && <li>{T(isAr, 'Operating settings (Coverage)', 'إعدادات التشغيل (التغطية)')}</li>}
+              {rulesDirty && <li>{T(isAr, 'Service rules: ', 'قواعد الخدمة: ')}{ruleChanges.map((r) => (isAr ? r.label_ar : r.label_en)).join(isAr ? '، ' : ', ')}</li>}
             </ul>
             <Field label={T(isAr, 'Why (shown in the history)', 'السبب (يظهر في السجل)')}>
               <textarea className={inputClass} rows={2} maxLength={500} value={note} autoFocus onChange={(e) => setNote(e.target.value)}

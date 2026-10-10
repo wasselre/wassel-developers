@@ -539,6 +539,7 @@ function ServiceEditor(p: DrawerProps & { data: ServiceNodeData }) {
           <Field key={id} label={label}><input type="number" className={inputClass} disabled={dis} min={def.min} max={def.max} value={Number(v)}
             onChange={(e) => set(id, e.target.value === '' ? def.min ?? 0 : Math.round(Number(e.target.value)))} /></Field>
         );
+        if (def.kind === 'time') return <Field key={id} label={label}><input type="time" className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)} /></Field>;
         if (def.kind === 'text') return <Field key={id} label={label}><input className={inputClass} dir="ltr" disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)} /></Field>;
         if (def.kind === 'role') return (
           <Field key={id} label={label}><select className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>

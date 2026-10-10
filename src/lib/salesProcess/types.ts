@@ -24,7 +24,11 @@ export type FollowUpTypeKey =
   | 'ownership_transfer_follow_up'
   // Level Zero response engine (docs/level-zero.md).
   | 'missed_call_callback'
-  | 'promised_answer';
+  | 'promised_answer'
+  // Level Zero next-action engine (docs/level-zero.md, Phase 3).
+  | 'evening_intro_call'
+  | 'reservation_document_follow_up'
+  | 'quality_review';
 
 export type PrimaryChannel = 'call' | 'whatsapp' | 'manual';
 
@@ -101,17 +105,62 @@ export type NextActionKind =
   | 'create_offer'
   | 'none';
 
+/** Delay units the next-action engine resolves inside the assignee's covered
+ *  time (docs/level-zero.md, Phase 3). */
+export type DelayUnit = 'minutes' | 'hours' | 'days' | 'next_period' | 'next_open' | 'at_time';
+
+export interface NextActionDelay {
+  value: number;
+  unit: DelayUnit;
+}
+
+/** owner (the client's owner), responder (whoever completed the task) or
+ *  `role:<workspace role key>`. */
+export type NextActionAssignee = 'owner' | 'responder' | `role:${string}`;
+
+/** A condition on the completed task's own fields (no-answer variants). */
+export interface NextActionCondition {
+  field: string;
+  equals?: string;
+  present?: boolean;
+}
+
 /** Preview of the next task the workflow will create (human-facing). */
 export interface NextActionPreview {
   kind: NextActionKind;
   create_followup_type?: FollowUpTypeKey;
-  /** Default delay (days) from now/actual_datetime for the next task. */
+  /** Legacy delay in days (still honoured when `delay` is absent). */
   delay_days?: number;
+  /** Delay with a unit, resolved inside the assignee's covered time. */
+  delay?: NextActionDelay;
+  /** HH:MM in the workspace timezone (default: config.default_contact_time). */
+  at_time?: string;
+  /** Resolve the delay in this coverage instead of the assignee's own shifts. */
+  coverage?: 'sales' | 'customer_service' | 'any';
+  assignee?: NextActionAssignee;
+  priority?: 'low' | 'normal' | 'high';
   /** Follow-up field whose value becomes the next task's scheduled_datetime. */
   use_field?: 'reschedule_contact_date' | 'new_appointment_datetime';
+  /** First matching variant replaces the action (e.g. campaign leads). */
+  variants?: Array<Omit<NextActionPreview, 'kind' | 'variants'> & { kind?: NextActionKind; when: NextActionCondition }>;
+  /** Fields copied from the completed task onto the next one. */
+  carry?: string[];
+  /** Constant fields stamped on the next task. */
+  set?: Record<string, string | number | boolean>;
   note_ar?: string;
   note_en?: string;
 }
+
+/** What happens once `max_attempts` is reached. */
+export interface OnMaxAttempts {
+  status?: ClientStatusValue;
+  next_action?: NextActionPreview | null;
+  note_ar?: string;
+  note_en?: string;
+}
+
+/** Why a non-terminal outcome with no next task is not a dead end. */
+export type OutcomeWaiting = 'appointment' | 'existing_work' | 'customer_reply';
 
 export interface FollowUpOutcomeConfig {
   /** The call_result value stored on the follow-up. Must be in OUTCOME_CATALOG. */
@@ -129,6 +178,17 @@ export interface FollowUpOutcomeConfig {
   next_action_preview?: NextActionPreview;
   /** Terminal = closes the follow-up with no further action (lost / done). */
   is_terminal?: boolean;
+  /** Attempts of this outcome in a row before `on_max_attempts` applies. */
+  max_attempts?: number;
+  on_max_attempts?: OnMaxAttempts;
+  /** Task field that counts attempts (default followup_number). */
+  attempt_field?: string;
+  /** Open tasks of these types are cancelled when this outcome is recorded. */
+  supersedes?: FollowUpTypeKey[];
+  /** Non-terminal outcomes without a next task must say what they wait on. */
+  waiting?: OutcomeWaiting;
+  /** Status written on the linked appointment (confirmation outcomes). */
+  appointment_status?: 'confirmed' | 'rescheduled' | 'cancelled';
 }
 
 export interface ScriptConfig {
@@ -150,6 +210,10 @@ export interface FollowUpTypeConfig {
   preference_summary_fields: string[];
   /** Outcomes (with required-fields + previews) valid for THIS type only. */
   allowed_outcomes: FollowUpOutcomeConfig[];
+  /** Outcomes only the engine records (e.g. WhatsApp no-response). */
+  system_outcomes?: FollowUpOutcomeConfig[];
+  /** The due time is a promise to the customer: never moved into coverage. */
+  keep_due?: boolean;
   script?: ScriptConfig;
 }
 
@@ -176,9 +240,41 @@ export interface SalesStageConfig {
   is_suspended?: boolean;
 }
 
+/** A task the engine creates when a record event happens (milestone). */
+export interface MilestoneTask extends Omit<NextActionPreview, 'kind' | 'variants' | 'create_followup_type'> {
+  type: FollowUpTypeKey;
+  /** Suffix of the idempotency key (keeps one task per event and key). */
+  key?: string;
+  /** Only while the client's stage order is below this. */
+  only_before_stage_order?: number;
+  /** Only when the record is created (not on later status changes). */
+  only_on_insert?: boolean;
+  /** Only when the anchor (e.g. the appointment) is still in the future. */
+  only_if_future?: boolean;
+  /** Never earlier than now. */
+  not_before_now?: boolean;
+  /** Stamp the record id on the task under this field. */
+  link?: 'appointment_id' | 'visit';
+}
+
+export interface MilestoneConfig {
+  label_en: string;
+  label_ar: string;
+  /** Open tasks of these types are cancelled ('all' = every open task). */
+  supersedes?: FollowUpTypeKey[] | 'all';
+  creates?: MilestoneTask[];
+}
+
+export type MilestoneKey =
+  | 'appointment_booked' | 'appointment_no_show' | 'appointment_cancelled' | 'visit_recorded' | 'offer_issued'
+  | 'reservation_created' | 'reservation_closed' | 'financing_started' | 'financing_completed'
+  | 'transfer_started' | 'transfer_completed' | 'customer_reply';
+
 export interface SalesProcessConfig {
   stages: SalesStageConfig[];
   followup_types: FollowUpTypeConfig[];
+  /** Record events → superseded and created tasks (docs/level-zero.md). */
+  milestones?: Partial<Record<MilestoneKey, MilestoneConfig>>;
 }
 
 /**

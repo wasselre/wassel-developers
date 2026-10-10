@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ListChecks, Plus, Save, Trash2 } from 'lucide-react';
 import type { Assignment, DurationUnit, TaskKind, TaskType, Workflow, WorkflowStep } from '@/lib/access/types';
 import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import SalesNextActions from './SalesNextActions';
 
 type TaskDraft = Omit<TaskType, 'id'> & { id: string | null };
 const newTask = (): TaskDraft => ({ id: null, key: '', name_en: '', name_ar: '', kind: 'work', duration_value: 1, duration_unit: 'days', active: true, sort: 0, role_ids: [] });
@@ -11,15 +12,25 @@ const slug = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').r
 export default function WorkflowSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
   const canManage = scopeRank(config.my_permissions['workspace.settings.manage']) > 0;
+  // Sales: each follow-up type's outcomes and next actions (Level Zero, Phase 3).
+  const sales = config.workspace.kind === 'sales';
+  const [outcomesType, setOutcomesType] = useState<string | null>(null);
+  const [catalogTypes, setCatalogTypes] = useState<string[]>([]);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const openOutcomes = useCallback((key: string) => {
+    setOutcomesType(key);
+    editorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, []);
   return (
     <>
-      <TaskTypes config={config} save={save} busy={busy} canManage={canManage} isAr={isAr} />
+      <TaskTypes config={config} save={save} busy={busy} canManage={canManage} isAr={isAr} outcomeTypes={sales ? catalogTypes : []} onOutcomes={openOutcomes} />
+      {sales && <div ref={editorRef}><SalesNextActions selectedType={outcomesType} onSelectType={setOutcomesType} onTypes={setCatalogTypes} /></div>}
       <Workflows config={config} save={save} busy={busy} canManage={canManage} isAr={isAr} />
     </>
   );
 }
 
-function TaskTypes({ config, save, busy, canManage, isAr }: SectionProps & { canManage: boolean; isAr: boolean }) {
+function TaskTypes({ config, save, busy, canManage, isAr, outcomeTypes, onOutcomes }: SectionProps & { canManage: boolean; isAr: boolean; outcomeTypes: string[]; onOutcomes: (key: string) => void }) {
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const kindLabel = (k: TaskKind) => (k === 'work' ? (isAr ? 'عمل' : 'Work') : (isAr ? 'اعتماد' : 'Approval'));
   const submit = async () => {
@@ -43,9 +54,10 @@ function TaskTypes({ config, save, busy, canManage, isAr }: SectionProps & { can
                   {' · '}{t.role_ids.map((id) => nameOf(isAr, config.roles.find((r) => r.id === id))).join('، ') || (isAr ? 'بدون دور مسؤول' : 'no responsible role')}
                 </p>
               </div>
-              {canManage && <div className="flex gap-2">
-                <Button tone="secondary" onClick={() => setDraft({ ...t })}>{isAr ? 'تعديل' : 'Edit'}</Button>
-                <Button tone="danger" disabled={busy} label={isAr ? 'حذف' : 'Delete'} onClick={() => { if (window.confirm(isAr ? 'حذف نوع المهمة؟' : 'Delete this task type?')) void save('task_type_delete', { id: t.id }); }}><Trash2 size={15} /></Button>
+              {(canManage || outcomeTypes.includes(t.key)) && <div className="flex gap-2">
+                {outcomeTypes.includes(t.key) && <Button tone="secondary" onClick={() => onOutcomes(t.key)}><ListChecks size={15} />{isAr ? 'النتائج' : 'Outcomes'}</Button>}
+                {canManage && <Button tone="secondary" onClick={() => setDraft({ ...t })}>{isAr ? 'تعديل' : 'Edit'}</Button>}
+                {canManage && <Button tone="danger" disabled={busy} label={isAr ? 'حذف' : 'Delete'} onClick={() => { if (window.confirm(isAr ? 'حذف نوع المهمة؟' : 'Delete this task type?')) void save('task_type_delete', { id: t.id }); }}><Trash2 size={15} /></Button>}
               </div>}
             </li>
           ))}

@@ -77,6 +77,8 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   // --- Level Zero (docs/level-zero.md): missed-call callbacks and promised answers ---
   { value: 'callback_reached', label_ar: 'تم التواصل مع العميل', label_en: 'Reached the client', tone: 'positive' },
   { value: 'answer_given', label_ar: 'تم تزويد العميل بالرد', label_en: 'Answer given', tone: 'positive' },
+  // --- Level Zero next-action engine (Phase 3): quality reviews ---
+  { value: 'review_completed', label_ar: 'تمت المراجعة', label_en: 'Review completed', tone: 'positive' },
 ] as const;
 
 export type OutcomeValue = (typeof OUTCOME_CATALOG)[number]['value'];

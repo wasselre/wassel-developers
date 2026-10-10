@@ -28,6 +28,8 @@ The authoritative completion/lifecycle path is the checked database RPC and reco
 | Appointments | Day-before and same-day confirmation; changed dates retire old confirmation work. Configurable no-show grace (default 24h); recovery and after-visit work follow the source lifecycle. |
 | Imported tasks | Preserve history and assignees. Bootstrap allocation rows from stored allocation day, otherwise scheduled/creation date; label those `legacy_estimated`. Unsupported external-sourcing work remains for deliberate manager review/cancellation. |
 
+Level Zero update (Phase 3, `20261010014300`, not applied): routing uses the roles of each follow-up's own task type; live-response work (new-lead booking calls, missed-call callbacks) goes to whoever is on shift; planned work is moved into the assignee's next covered period (original due kept on the task); absent people's tasks go to their cover; the working day uses the workspace timezone; retrying unassigned work keeps the task's own due time. Outcome delays, caps and supersede rules are now the live, editable catalog, and the timings moved to Settings → Workspaces → Sales. See [Level Zero](../level-zero.md).
+
 These defaults are proposals where the brief left exceptions open. Availability, capacity, unknown-project behavior, cancelled accounting, hot-lead target, WhatsApp checkpoints, no-show grace and after-visit attempt cap are editable. Other outcome delays use the shipped, versioned source catalog; the former browser-only preview overrides do not change execution.
 
 ## Commercial integration contract

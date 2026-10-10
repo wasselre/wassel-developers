@@ -46,7 +46,14 @@ for (const fileName of files) {
 const installed = history.find(h => h.version === version || h.name === name);
 assert.equal(!!installed,mode === '--verify',installed ? 'Already installed; do not reapply' : 'Migration absent');
 const schemaCheck = `DO $check$ BEGIN
- IF (SELECT catalog FROM alk_sales_policy WHERE id) IS DISTINCT FROM ${literal(readFileSync(resolve(root,'config/sales-catalog.json'),'utf8'))}::jsonb THEN RAISE EXCEPTION 'Sales catalog differs'; END IF;
+ -- The catalog is edited live (Settings → Workspaces → Sales, Level Zero phase 3):
+ -- the check is that the live catalog validates. config/sales-catalog.json is
+ -- only the seed; before the validator exists the live catalog must equal it.
+ IF to_regprocedure('alkhoyool_private.sales_catalog_validate(jsonb)') IS NOT NULL THEN
+  IF cardinality(alkhoyool_private.sales_catalog_validate((SELECT catalog FROM alk_sales_policy WHERE id)))>0 THEN
+   RAISE EXCEPTION 'Live sales catalog does not validate: %',array_to_string(alkhoyool_private.sales_catalog_validate((SELECT catalog FROM alk_sales_policy WHERE id)),'; ');
+  END IF;
+ ELSIF (SELECT catalog FROM alk_sales_policy WHERE id) IS DISTINCT FROM ${literal(readFileSync(resolve(root,'config/sales-catalog.json'),'utf8'))}::jsonb THEN RAISE EXCEPTION 'Sales catalog differs'; END IF;
  IF (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.records'::regclass AND tgname='zz_alk_sales_effects') IS DISTINCT FROM 'O' THEN RAISE EXCEPTION 'Sales effects disabled'; END IF;
  IF (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.records'::regclass AND tgname='records_supersede_followups') IS DISTINCT FROM 'D' THEN RAISE EXCEPTION 'Inherited supersede is active'; END IF;
  IF has_function_privilege('anon','alkhoyool_private.sales_stage_order(text)','EXECUTE') OR has_function_privilege('authenticated','alkhoyool_private.sales_stage_order(text)','EXECUTE') THEN RAISE EXCEPTION 'Private helper exposed'; END IF;

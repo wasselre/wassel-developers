@@ -202,7 +202,34 @@
           "next_action_preview": {
             "kind": "create_followup",
             "create_followup_type": "appointment_booking_call",
-            "delay_days": 1
+            "delay_days": 1,
+            "variants": [
+              {
+                "when": {
+                  "field": "campaign_day",
+                  "present": true
+                },
+                "create_followup_type": "whatsapp_follow_up"
+              },
+              {
+                "when": {
+                  "field": "escalation_reason",
+                  "equals": "whatsapp_no_response_5d"
+                },
+                "create_followup_type": "whatsapp_follow_up"
+              }
+            ]
+          },
+          "max_attempts": 10,
+          "on_max_attempts": {
+            "status": "لا يوجد رد",
+            "next_action": {
+              "kind": "create_followup",
+              "create_followup_type": "whatsapp_follow_up",
+              "delay_days": 1
+            },
+            "note_en": "No answer after the maximum attempts — continue on WhatsApp",
+            "note_ar": "لا يوجد رد بعد الحد الأقصى من المحاولات — المتابعة عبر واتساب"
           }
         },
         {
@@ -399,6 +426,31 @@
             "note_ar": "لم تُرسل رسالة — جدولة متابعة واتساب في التاريخ المحدد"
           }
         }
+      ],
+      "system_outcomes": [
+        {
+          "value": "no_response",
+          "attempt_field": "whatsapp_attempt_number",
+          "max_attempts": 2,
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay_days": 0,
+            "carry": [
+              "first_whatsapp_sent_at"
+            ]
+          },
+          "on_max_attempts": {
+            "next_action": {
+              "kind": "create_followup",
+              "create_followup_type": "appointment_booking_call",
+              "delay_days": 0,
+              "set": {
+                "escalation_reason": "whatsapp_no_response_5d"
+              }
+            }
+          }
+        }
       ]
     },
     {
@@ -443,7 +495,9 @@
           },
           "next_action_preview": {
             "kind": "none"
-          }
+          },
+          "waiting": "appointment",
+          "appointment_status": "confirmed"
         },
         {
           "value": "no_answer",
@@ -451,6 +505,7 @@
             "actual_datetime": true,
             "appointment_id": true
           },
+          "waiting": "appointment",
           "next_action_preview": {
             "kind": "none",
             "note_en": "Keep the appointment and same-day confirmation. Reminder delivery requires the messaging capability.",
@@ -472,7 +527,8 @@
             "use_field": "new_appointment_datetime",
             "note_en": "Update appointment + new confirmations",
             "note_ar": "تحديث الموعد + متابعات تأكيد جديدة"
-          }
+          },
+          "appointment_status": "rescheduled"
         },
         {
           "value": "appointment_cancelled_rebook",
@@ -484,6 +540,7 @@
           "client_update_preview": {
             "status": "تم إلغاء الموعد"
           },
+          "appointment_status": "cancelled",
           "next_action_preview": {
             "kind": "create_followup",
             "create_followup_type": "appointment_booking_call",
@@ -547,7 +604,9 @@
           },
           "next_action_preview": {
             "kind": "none"
-          }
+          },
+          "waiting": "appointment",
+          "appointment_status": "confirmed"
         },
         {
           "value": "no_answer",
@@ -562,7 +621,8 @@
             "kind": "none",
             "note_en": "Same-day — keep appointment, flag risk",
             "note_ar": "نفس اليوم — إبقاء الموعد مع الإشارة للخطورة"
-          }
+          },
+          "waiting": "appointment"
         },
         {
           "value": "rescheduled",
@@ -577,7 +637,8 @@
           "next_action_preview": {
             "kind": "book_appointment",
             "use_field": "new_appointment_datetime"
-          }
+          },
+          "appointment_status": "rescheduled"
         },
         {
           "value": "appointment_cancelled_rebook",
@@ -593,7 +654,8 @@
             "kind": "create_followup",
             "create_followup_type": "appointment_booking_call",
             "delay_days": 0
-          }
+          },
+          "appointment_status": "cancelled"
         }
       ]
     },
@@ -627,7 +689,8 @@
           "next_action_preview": {
             "kind": "book_appointment",
             "use_field": "new_appointment_datetime"
-          }
+          },
+          "appointment_status": "rescheduled"
         },
         {
           "value": "still_interested",
@@ -859,6 +922,20 @@
             "kind": "create_followup",
             "create_followup_type": "follow_up_call_after_visit",
             "delay_days": 1
+          },
+          "max_attempts": 3,
+          "on_max_attempts": {
+            "status": "تعذّر التواصل بعد الزيارة",
+            "next_action": {
+              "kind": "create_followup",
+              "create_followup_type": "whatsapp_follow_up",
+              "delay": {
+                "value": 2,
+                "unit": "days"
+              }
+            },
+            "note_en": "After-visit calls stop at the attempt limit — continue on WhatsApp",
+            "note_ar": "تتوقف مكالمات ما بعد الزيارة عند الحد — المتابعة عبر واتساب"
           }
         }
       ]
@@ -1224,7 +1301,8 @@
             "kind": "none",
             "note_en": "Record any new sales outcome on the client’s own task",
             "note_ar": "سجّل أي نتيجة بيع جديدة على مهمة العميل نفسها"
-          }
+          },
+          "waiting": "existing_work"
         },
         {
           "value": "no_answer",
@@ -1260,6 +1338,7 @@
       "objective_ar": "العودة للعميل بالرد الذي وُعد به في الموعد المحدد",
       "objective_en": "Get back to the customer with the answer you promised, on time",
       "primary_channel": "whatsapp",
+      "keep_due": true,
       "context_blocks": [
         "latest_whatsapp",
         "preference_summary"
@@ -1273,7 +1352,8 @@
           },
           "next_action_preview": {
             "kind": "none"
-          }
+          },
+          "waiting": "existing_work"
         },
         {
           "value": "recontact_later",
@@ -1288,6 +1368,390 @@
           }
         }
       ]
+    },
+    {
+      "type": "evening_intro_call",
+      "label_ar": "مكالمة تعريف مسائية",
+      "label_en": "Evening introduction call",
+      "objective_ar": "تعريف العميل بمسؤول المبيعات بعد اهتمامه، في أول فترة مبيعات",
+      "objective_en": "Introduce the salesperson to an interested customer in the first sales period",
+      "primary_channel": "call",
+      "stage": "مهتم",
+      "context_blocks": [
+        "lead_source",
+        "preferred_project",
+        "latest_call_summary"
+      ],
+      "preference_summary_fields": [
+        "budget",
+        "preferred_unit_type",
+        "preferred_area"
+      ],
+      "allowed_outcomes": [
+        {
+          "value": "appointment_booked",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_created": true
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "note_en": "Create appointment → confirmation follow-ups",
+            "note_ar": "إنشاء موعد → متابعات تأكيد"
+          }
+        },
+        {
+          "value": "interested",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "مهتم",
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay_days": 1,
+            "note_en": "No answer — WhatsApp the next day",
+            "note_ar": "لا يوجد رد — متابعة واتساب في اليوم التالي"
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "evening_intro_call",
+            "use_field": "reschedule_contact_date"
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        }
+      ]
+    },
+    {
+      "type": "reservation_document_follow_up",
+      "label_ar": "متابعة مستندات الحجز",
+      "label_en": "Reservation documents follow-up",
+      "objective_ar": "الحصول على نموذج الحجز الموقّع وإثبات الدفع",
+      "objective_en": "Collect the signed reservation form and the payment evidence",
+      "primary_channel": "call",
+      "stage": "طلب حجز",
+      "context_blocks": [
+        "offer_details"
+      ],
+      "preference_summary_fields": [],
+      "allowed_outcomes": [
+        {
+          "value": "documents_pending",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "بانتظار دفعة الحجز"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "reservation_document_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "payment_received",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "تم استلام دفعة الحجز"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "reservation_payment_follow_up",
+            "delay_days": 1,
+            "note_en": "Documents in — confirm the reservation manually",
+            "note_ar": "وصلت المستندات — أكّد الحجز يدوياً"
+          }
+        },
+        {
+          "value": "no_answer",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "status": "لا يوجد رد",
+            "note_en": "No answer — schedule retry",
+            "note_ar": "لا يوجد رد — جدولة محاولة"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "reservation_document_follow_up",
+            "delay_days": 1
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "reservation_document_follow_up",
+            "use_field": "reschedule_contact_date"
+          }
+        }
+      ]
+    },
+    {
+      "type": "quality_review",
+      "label_ar": "مراجعة الجودة",
+      "label_en": "Quality review",
+      "objective_ar": "مراجعة مكالمة أو محادثة وفق معايير الجودة وتسجيل التصحيحات",
+      "objective_en": "Review a call or conversation against the quality rubric and record corrections",
+      "primary_channel": "manual",
+      "context_blocks": [
+        "latest_call_summary",
+        "latest_whatsapp"
+      ],
+      "preference_summary_fields": [],
+      "allowed_outcomes": [
+        {
+          "value": "review_completed",
+          "requires": {
+            "actual_datetime": true,
+            "outcome_notes": true
+          },
+          "next_action_preview": {
+            "kind": "none",
+            "note_en": "The review is recorded; the client keeps their own follow-up",
+            "note_ar": "تم تسجيل المراجعة؛ يبقى للعميل متابعته الخاصة"
+          },
+          "waiting": "existing_work"
+        }
+      ]
     }
-  ]
+  ],
+  "milestones": {
+    "appointment_booked": {
+      "label_en": "Appointment booked or moved",
+      "label_ar": "حجز موعد أو تغييره",
+      "supersedes": [
+        "appointment_booking_call",
+        "whatsapp_follow_up",
+        "no_show_recovery_call",
+        "appointment_confirmation_call",
+        "same_day_appointment_confirmation"
+      ],
+      "creates": [
+        {
+          "type": "appointment_confirmation_call",
+          "key": "before",
+          "delay": {
+            "value": -1,
+            "unit": "at_time"
+          },
+          "only_if_future": true,
+          "not_before_now": true,
+          "link": "appointment_id"
+        },
+        {
+          "type": "same_day_appointment_confirmation",
+          "key": "same",
+          "delay": {
+            "value": 0,
+            "unit": "at_time"
+          },
+          "only_if_future": true,
+          "not_before_now": true,
+          "link": "appointment_id"
+        }
+      ]
+    },
+    "appointment_no_show": {
+      "label_en": "Appointment missed",
+      "label_ar": "لم يحضر الموعد",
+      "supersedes": [
+        "appointment_confirmation_call",
+        "same_day_appointment_confirmation"
+      ],
+      "creates": [
+        {
+          "type": "no_show_recovery_call",
+          "delay_days": 0,
+          "link": "appointment_id"
+        }
+      ]
+    },
+    "appointment_cancelled": {
+      "label_en": "Appointment cancelled",
+      "label_ar": "إلغاء الموعد",
+      "supersedes": [
+        "appointment_confirmation_call",
+        "same_day_appointment_confirmation",
+        "no_show_recovery_call"
+      ],
+      "creates": [
+        {
+          "type": "appointment_booking_call",
+          "delay_days": 0
+        }
+      ]
+    },
+    "visit_recorded": {
+      "label_en": "Visit recorded",
+      "label_ar": "تسجيل زيارة",
+      "supersedes": [
+        "appointment_booking_call",
+        "whatsapp_follow_up",
+        "no_show_recovery_call",
+        "appointment_confirmation_call",
+        "same_day_appointment_confirmation"
+      ],
+      "creates": [
+        {
+          "type": "follow_up_call_after_visit",
+          "delay_days": 1,
+          "only_before_stage_order": 4,
+          "link": "visit"
+        }
+      ]
+    },
+    "offer_issued": {
+      "label_en": "Price offer issued",
+      "label_ar": "إصدار عرض سعر",
+      "supersedes": [
+        "offer_follow_up"
+      ],
+      "creates": [
+        {
+          "type": "offer_follow_up",
+          "delay_days": 1,
+          "only_before_stage_order": 4
+        }
+      ]
+    },
+    "reservation_created": {
+      "label_en": "Reservation requested or confirmed",
+      "label_ar": "طلب حجز أو تأكيده",
+      "supersedes": [
+        "appointment_booking_call",
+        "whatsapp_follow_up",
+        "no_show_recovery_call",
+        "appointment_confirmation_call",
+        "same_day_appointment_confirmation",
+        "follow_up_call_after_visit",
+        "offer_follow_up",
+        "reservation_payment_follow_up"
+      ],
+      "creates": [
+        {
+          "type": "reservation_payment_follow_up",
+          "delay_days": 1,
+          "only_before_stage_order": 6
+        }
+      ]
+    },
+    "reservation_closed": {
+      "label_en": "Reservation cancelled or expired",
+      "label_ar": "إلغاء الحجز أو انتهاؤه",
+      "supersedes": [
+        "reservation_payment_follow_up"
+      ]
+    },
+    "financing_started": {
+      "label_en": "Financing started or updated",
+      "label_ar": "بدء التمويل أو تحديثه",
+      "supersedes": [
+        "appointment_booking_call",
+        "whatsapp_follow_up",
+        "follow_up_call_after_visit",
+        "offer_follow_up",
+        "reservation_payment_follow_up"
+      ],
+      "creates": [
+        {
+          "type": "financing_follow_up",
+          "delay_days": 1,
+          "only_on_insert": true,
+          "only_before_stage_order": 7
+        }
+      ]
+    },
+    "financing_completed": {
+      "label_en": "Financing completed",
+      "label_ar": "اكتمال التمويل",
+      "supersedes": [
+        "financing_follow_up",
+        "reservation_payment_follow_up",
+        "offer_follow_up"
+      ],
+      "creates": [
+        {
+          "type": "ownership_transfer_follow_up",
+          "delay_days": 0
+        }
+      ]
+    },
+    "transfer_started": {
+      "label_en": "Ownership transfer started",
+      "label_ar": "بدء الإفراغ",
+      "supersedes": [
+        "financing_follow_up",
+        "reservation_payment_follow_up",
+        "offer_follow_up"
+      ],
+      "creates": [
+        {
+          "type": "ownership_transfer_follow_up",
+          "delay_days": 1,
+          "only_on_insert": true
+        }
+      ]
+    },
+    "transfer_completed": {
+      "label_en": "Ownership transfer completed",
+      "label_ar": "اكتمال الإفراغ",
+      "supersedes": "all"
+    },
+    "customer_reply": {
+      "label_en": "Customer replied on WhatsApp",
+      "label_ar": "رد العميل عبر واتساب",
+      "supersedes": []
+    }
+  }
 }

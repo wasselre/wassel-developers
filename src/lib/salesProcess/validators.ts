@@ -179,6 +179,23 @@ export function validateFollowUpCompletion(input: ValidateFollowUpCompletionInpu
     }
   }
 
+  // A changed next action needs its type, time and the reason (the database
+  // guard repeats this; docs/level-zero.md, Phase 3).
+  const override = input.draft.override_next_action as { type?: unknown; due_at?: unknown } | null | undefined;
+  if (override && typeof override === 'object') {
+    if (outcome.is_terminal) {
+      hardErrors.push({ field: 'override_next_action', message_ar: 'نتيجة إغلاق لا إجراء تالٍ لها لتغييره', message_en: 'A closing outcome has no next action to change' });
+    } else if (!hasValue(override.type) || !hasValue(override.due_at) || Number.isNaN(Date.parse(String(override.due_at)))) {
+      hardErrors.push({ field: 'override_next_action', message_ar: 'اختر نوع المهمة التالية ووقتها', message_en: 'Choose the next task type and time' });
+    }
+    const reason = input.draft.override_reason;
+    if (!hasValue(reason)) {
+      hardErrors.push({ field: 'override_reason', message_ar: 'اختر سبب تغيير الإجراء التالي', message_en: 'Choose why the next action was changed' });
+    } else if (reason === 'other' && !hasValue(input.draft.override_note)) {
+      hardErrors.push({ field: 'override_note', message_ar: 'الملاحظة مطلوبة عند اختيار «أخرى»', message_en: 'A note is required when the reason is "other"' });
+    }
+  }
+
   // Missing EVIDENCE (a linked call or WhatsApp conversation) is deliberately
   // NOT warned about — see the note on FollowUpOutcomeConfig in types.ts.
 

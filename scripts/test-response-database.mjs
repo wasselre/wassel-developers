@@ -66,6 +66,8 @@ for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyoo
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
 for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql']) await db.exec(file(suffix));
+// --next-action: the same scenarios on top of the Phase 3 next-action engine.
+if (process.argv.includes('--next-action')) await db.exec(file('_alkhoyool_level_zero_next_action.sql'));
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -471,9 +473,16 @@ await test('connection health: stale collector raises one alert and one supervis
   assert.equal(await scalar('select count(*)::int from alk_channel_health'), 0);
 });
 
-await test('catalog and model: new follow-up types match the generated catalog; options appended', async () => {
+await test('catalog and model: new follow-up types are in the live catalog with the generated outcomes; options appended', async () => {
   const live = await scalar('select catalog from alk_sales_policy');
-  assert.deepEqual(live, JSON.parse(readFileSync('config/sales-catalog.json', 'utf8')));
+  const seed = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
+  // The whole generated catalog (which has grown since) is applied and checked
+  // by the Phase 3 migration: scripts/test-next-action-database.mjs.
+  for (const type of ['missed_call_callback', 'promised_answer']) {
+    const a = live.followup_types.find((t) => t.type === type);
+    const b = seed.followup_types.find((t) => t.type === type);
+    assert.deepEqual(a.allowed_outcomes.map((o) => [o.value, o.next_action_preview]), b.allowed_outcomes.map((o) => [o.value, o.next_action_preview]), type);
+  }
   const fields = (await scalar(`select schema from models where name='followups'`)).sections[0].fields;
   assert.ok(fields.find((f) => f.name === 'call_result').options.some((o) => o.value === 'callback_reached'));
   assert.equal(fields.find((f) => f.name === 'call_result').options[0].id, 'o1', 'existing option ids kept');

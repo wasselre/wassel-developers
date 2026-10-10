@@ -1,17 +1,34 @@
 /**
- * Local preview of the Workspaces settings. Runs the real access migration in
- * an in-browser PGlite database with synthetic people, so every screen talks
- * to the actual RPCs and guards. Nothing leaves the browser.
+ * Local preview of the Workspaces settings. Runs the real access, Sales and
+ * Level Zero migrations in an in-browser PGlite database with synthetic
+ * people, so every screen (including the Sales outcomes editor and timings)
+ * talks to the actual RPCs and guards. Nothing leaves the browser.
  */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { PGlite } from '@electric-sql/pglite';
 import { useAppStore } from '@/stores/appStore';
 import { installAccessPreviewRpc } from '@/lib/access/client';
+import { installNextActionPreviewRpc } from '@/lib/levelZero/nextAction';
 import { useAccessStore } from '@/lib/access/useAccess';
 import WorkspacesSettings from '@/pages/Settings/Workspaces/WorkspacesSettings';
 import migration from '../../supabase/migrations/20261008120000_alkhoyool_workspaces_access.sql?raw';
 import coverageMigration from '../../supabase/migrations/20261010005256_alkhoyool_level_zero_coverage.sql?raw';
+import salesModel from '../../supabase/migrations/20261005211355_alkhoyool_sales_operating_model.sql?raw';
+import salesStages from '../../supabase/migrations/20261007101311_alkhoyool_sales_process_stages.sql?raw';
+import waStructure from '../../supabase/migrations/20261006084359_alkhoyool_whatsapp_connection_structure.sql?raw';
+import mcMirror from '../../supabase/migrations/20261007145622_alkhoyool_manychat_read_mirror.sql?raw';
+import mcLinks from '../../supabase/migrations/20261007154008_alkhoyool_manychat_client_links.sql?raw';
+import mcReplies from '../../supabase/migrations/20261007160012_alkhoyool_manychat_replies.sql?raw';
+import mcInbox from '../../supabase/migrations/20261007165234_alkhoyool_manychat_inbox.sql?raw';
+import mcAutoLinks from '../../supabase/migrations/20261007172251_alkhoyool_manychat_automatic_links.sql?raw';
+import mcPreviews from '../../supabase/migrations/20261008064741_alkhoyool_manychat_inbox_previews.sql?raw';
+import mcCollector from '../../supabase/migrations/20261008101611_alkhoyool_manychat_cloud_collector.sql?raw';
+import mcNotifications from '../../supabase/migrations/20261008120148_alkhoyool_manychat_notifications.sql?raw';
+import salesAccess from '../../supabase/migrations/20261008150000_alkhoyool_sales_inventory_access.sql?raw';
+import retireLegacy from '../../supabase/migrations/20261008160000_alkhoyool_retire_legacy_access.sql?raw';
+import responseMigration from '../../supabase/migrations/20261010011140_alkhoyool_level_zero_response.sql?raw';
+import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -35,17 +52,42 @@ async function boot() {
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
     CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
     CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text NOT NULL, name_en text NOT NULL, email text NOT NULL UNIQUE,
-      auth_uid uuid, is_active boolean DEFAULT true, profile_id uuid REFERENCES profiles);
+      auth_uid uuid, is_active boolean DEFAULT true, profile_id uuid REFERENCES profiles, preferred_language text);
     CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
       $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
     CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
-    CREATE FUNCTION public.alk_sales_sweep(p_now timestamptz DEFAULT now()) RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$;
+    -- Foundation tables the Sales and Level Zero migrations build on (shapes as in production).
+    CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE, schema jsonb NOT NULL DEFAULT '{"sections":[]}');
+    CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid NOT NULL REFERENCES models, data jsonb NOT NULL,
+      created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
+    ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE models ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON records, models, users, profiles TO authenticated;
+    CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+      SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
+      FROM (SELECT regexp_replace(coalesce(p, ''), '[^0-9]', '', 'g') AS d) y $$;
+    CREATE TABLE public.workflows(trigger_model_id uuid, is_active boolean); CREATE TABLE public.workflow_capture_models(model_id uuid, enabled boolean);
+    CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, workspace text NOT NULL DEFAULT 'marketing',
+      kind text NOT NULL, title_ar text NOT NULL, title_en text, body_ar text, body_en text, url text, read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), dedupe_key text);
+    CREATE UNIQUE INDEX notifications_dedupe_idx ON public.notifications(dedupe_key) WHERE dedupe_key IS NOT NULL;
+    CREATE TABLE public.system_alerts(id bigserial PRIMARY KEY, kind text NOT NULL, severity text NOT NULL DEFAULT 'warning', detail jsonb NOT NULL DEFAULT '{}',
+      created_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz);
+    CREATE TABLE public.call_logs(id uuid PRIMARY KEY, workspace_id uuid, channel_id uuid NOT NULL, direction text NOT NULL, status text NOT NULL, caller_number text,
+      callee_number text, contact_phone text, contact_id uuid, agent_user_id uuid, agent_name text, ai_agent_id uuid, pickup_time timestamptz, hangup_time timestamptz,
+      duration_seconds integer, recording_url text, summary text, sentiment text, transcription jsonb, evaluation_criteria_result jsonb, raw_event jsonb NOT NULL DEFAULT '{}',
+      creation_time timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), dtmf_digit text, dtmf_label text,
+      provider text NOT NULL DEFAULT 'hatif');
+    CREATE TABLE public.push_outbox(id bigserial PRIMARY KEY, user_id uuid, kind text, title text, body text, url text, tag text, dedupe_key text);
+    CREATE TABLE public.push_builtin_settings(id int PRIMARY KEY CHECK (id = 1), whatsapp_inbound_enabled boolean DEFAULT false);
     INSERT INTO profiles VALUES ('ed8349bc-e083-46cb-9bcb-34727fb7fb78', true), ('${id(100)}', false);`);
   for (const [n, en, ar, owner] of PEOPLE) {
     await db.query('insert into users values($1,$2,$3,$4,$1,true,$5)', [id(n), ar, en, `person${n}@example.invalid`, owner ? 'ed8349bc-e083-46cb-9bcb-34727fb7fb78' : id(100)]);
   }
-  await db.exec(migration);
-  await db.exec(coverageMigration);
+  await db.exec(salesModel);
+  await db.exec(`INSERT INTO models(name) VALUES('appointments'),('visits'),('offer_prices'),('reservations'),('financing'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects'),('units');
+    INSERT INTO models(name, schema) VALUES ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
+      ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[]},{"id":"type","name":"followup_type","options":[]}]}]}')`);
+  for (const sql of [waStructure, salesStages, mcMirror, mcLinks, mcReplies, mcInbox, mcAutoLinks, mcPreviews, mcCollector, migration, mcNotifications, salesAccess, retireLegacy,
+    coverageMigration, responseMigration, nextActionMigration]) await db.exec(sql);
   await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${id(1)}',false);`);
   const call = async (sql: string, args: unknown[]) => Object.values((await db.query<Record<string, unknown>>(sql, args)).rows[0] ?? {})[0];
   // Seed a few memberships through the real RPC so the audit trail is realistic.
@@ -66,6 +108,18 @@ async function boot() {
     await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'shift_save', JSON.stringify({ ...s, members })]);
   }
   await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'absence_save', JSON.stringify({ user_id: id(5), starts_at: new Date(Date.now() + 86400_000).toISOString(), ends_at: new Date(Date.now() + 2 * 86400_000).toISOString(), cover_user_id: id(6), note: 'Leave (sample)' })]);
+  const sales: Record<string, (a: Record<string, unknown>) => Promise<unknown>> = {
+    alk_sales_catalog: () => call('select public.alk_sales_catalog()', []),
+    alk_sales_catalog_save: (a) => call('select public.alk_sales_catalog_save($1,$2)', [JSON.stringify(a.p_catalog), a.p_note]),
+    alk_sales_catalog_versions: (a) => call('select public.alk_sales_catalog_versions($1)', [a.p_limit ?? 30]),
+    alk_sales_catalog_restore: (a) => call('select public.alk_sales_catalog_restore($1,$2)', [a.p_version, a.p_note]),
+    alk_sales_timing_save: (a) => call('select public.alk_sales_timing_save($1)', [JSON.stringify(a.p_policy)]),
+  };
+  installNextActionPreviewRpc(async (name, args) => {
+    const fn = sales[name];
+    if (!fn) throw new Error('Synthetic preview: ' + name + ' is not available');
+    return fn(args);
+  });
   installAccessPreviewRpc(async (name, args) => {
     if (name === 'alk_access_me') return call('select public.alk_access_me()', []);
     if (name === 'alk_access_workspace') return call('select public.alk_access_workspace($1)', [args.p_workspace]);

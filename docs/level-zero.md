@@ -115,8 +115,103 @@ A settings save that omits `health` or `capture` keeps the stored values.
 - ManyChat replies are attributed by the agent's label only (`responder_label`); ManyChat users are not mapped to app users, so `responded_by` is empty for WhatsApp replies.
 - The official WhatsApp line is identified as `manychat:<account>`, not by its phone number.
 - WhatsApp gateway lines have no heartbeat yet, so they report `ok`/`off` from the registry only.
-- Callback and promise tasks are allocated by the existing sales routing (Phase 3 moves allocation to shifts); a promise is then given to the responder.
+- Callback and promise tasks are allocated by the sales routing (with Phase 3, callbacks go to whoever is on shift); a promise is then given to the responder.
 
 ### Tests
 
 `node scripts/test-response-database.mjs` (PGlite; loads the real Sales, ManyChat, workspace, coverage and response migrations; synthetic data only): plan scenarios 1–4, 7 and 8, idempotent and failure-safe capture, Lost clients, "no reply needed" validation, promises, visibility, health alerts and catalog consistency. Helpers: `src/lib/levelZero/responses.test.ts`.
+
+## Phase 3 — the configurable next-action engine
+
+Migration `20261010014300_alkhoyool_level_zero_next_action.sql` (not applied). Every next step, delay, cap, variant and supersede rule now comes from the catalog (`alk_sales_policy.catalog`), every timing from `alk_sales_policy.config`, and every hour, timezone and person from the Phase 0 workspace settings and shifts. `src/lib/salesProcess/config.ts` stays the seed: `node scripts/generate-sales-catalog.mjs` writes `config/sales-catalog.json`, which the migration applies once; after that the live catalog is edited in the app.
+
+### Where it is configured (Settings → Team → Workspaces → Sales → **Task types & workflows**)
+
+| What | Stored in | Who edits |
+|---|---|---|
+| Every sales follow-up type is a task type with responsible roles (who may be routed it) | `alk_task_types` + `alk_task_type_roles` | `workspace.settings.manage` (existing task-type editor) |
+| Per type: outcomes, required fields, stage/status effect (read-only), closing flag, next task, delay (value + unit), time of day, assignee, priority, max attempts and what happens at the cap | `alk_sales_policy.catalog` | `workspace.settings.manage` — **Outcomes** button / "Outcomes & next actions" panel |
+| What record events cancel and create (appointment, visit, offer, reservation, financing, transfer, customer reply) | `catalog.milestones` | shown read-only; editable through `alk_sales_catalog_save` |
+| Sales timings (moved from the Sales settings page) | `alk_sales_policy.config` | "Sales timings & exceptions" panel (`alk_sales_timing_save`) |
+| Catalog history and restore | `alk_sales_policy_versions` | "Catalog versions" panel |
+
+Seeded roles: appointment booking calls, missed-call callbacks and inbound responses → Customer service + Agent; quality reviews → Manager; every other (planned) follow-up → Agent. New follow-up types: `evening_intro_call`, `reservation_document_follow_up`, `quality_review` (plus the `inbound_response` task type). Nothing creates the new types yet: the journey that uses them is Phase 4/5 configuration.
+
+### Catalog shape (additions; `src/lib/salesProcess/types.ts`)
+
+`next_action_preview`: `{kind, create_followup_type, delay: {value, unit}, at_time, coverage, assignee, priority, use_field, variants, carry, set, note_*}`.
+
+| Unit | Meaning (always inside the assignee's covered time) |
+|---|---|
+| `minutes`, `hours` | covered time added to now (pauses outside the assignee's shifts) |
+| `days` | today + N at `at_time` (default `config.default_contact_time`), moved to the assignee's next opening; `0` = now |
+| `at_time` | today + N (default 0) at `at_time`; already passed today → tomorrow |
+| `next_open` | now if the assignee is on shift, else their next opening |
+| `next_period` | the start of the assignee's next period after the current one |
+
+Legacy `delay_days: N` is read as `{value: N, unit: days}`. "The assignee's covered time" = the shifts they are on; without shifts, the coverage their role maps to (`config.coverage_by_role`, else `config.default_coverage`); `coverage` on the action forces one. Without any coverage configured the plain time is used.
+
+`assignee`: `owner` (default), `responder` (whoever completed the task) or `role:<key>` (someone holding that Sales role, on shift first). `variants`: the first whose `when: {field, equals | present}` matches the completed task replaces the action. Outcomes add `max_attempts` + `on_max_attempts {status, next_action}`, `attempt_field` (default `followup_number`), `supersedes`, `waiting` (`appointment` / `existing_work` / `customer_reply` — why a non-closing outcome creates no task) and `appointment_status`. Types add `system_outcomes` (recorded only by the engine) and `keep_due` (a promise: never moved).
+
+### Behaviour
+
+| Rule | How it works |
+|---|---|
+| Next step | `sales_next_action(task data, client, now)` resolves the outcome (variants, cap, assignee, due). The guard stamps `default_next_action {kind, type, due_at, assignee, rule}` on every completed task (including SQL completions such as the WhatsApp sweep); the effects trigger creates the task with `next_action_rule` and `due_explicit`. |
+| Changing the next action | The completion screen shows **"Next: <type> <when>, assigned to <person>"** (`alk_sales_next_action_preview`, the same SQL). The employee may change type and time; then `override_reason` (`customer_request`, `better_time`, `waiting_on_customer`, `manager_instruction`, `other` + note) is required. Stored on the completed task with `override_note`, `override_by`, `override_at`; the guard rejects a missing reason, unknown or inactive types, times outside the coming year and changes to closing outcomes; the engine creates the chosen task at the chosen time (never moved) and logs an `override` event. |
+| Allocation by role | Routable people hold a role responsible for the task's own type; an unregistered or inactive type falls back to the old `followup` type. |
+| Live response | Types in `config.live_response_types` (default: missed-call callback; appointment booking call while the client is still in the first stage) go to whoever is on shift at the due time (primaries before backups, owner first if on shift); outside coverage, to whoever opens next. Nobody staffed → the usual routing. Only people routable for the `followup` type become owners, so customer service answers without owning clients. |
+| Planned follow-ups | Stay with the owner (owner / project / overflow tiers as before) and are moved into the assignee's next covered period, recording `original_due_at` and `due_adjusted_rule`. Times a person chose (recontact dates, changed next actions, a scheduled first call) and promises (`keep_due`) are never moved. |
+| Absence cover | A task due while its assignee is absent goes to the absence's `cover_user_id` (`routing_reason = absence_cover`, `covering_for`, `coverage = true`); the owner and allocation day are unchanged. |
+| Caps | Booking-call no answer: 10 in a row, then WhatsApp the next day (status لا يوجد رد) — previously uncapped. After-visit no answer: 3, then WhatsApp after 2 days (status تعذّر التواصل بعد الزيارة). WhatsApp silence: `no_response` (system outcome) → second WhatsApp, then a booking call with `escalation_reason`. |
+| Supersede | `catalog.milestones.<event>.supersedes` (types or `"all"`) and an outcome's `supersedes`; every cancellation is logged (`alk_next_action_events`, kind `superseded`). A customer's WhatsApp reply cancels the types in `milestones.customer_reply.supersedes` (empty until the Phase 4 sequences exist). |
+| Invariant backstop | In `alk_ops_tick`: an active (stage with follow-up types, not suspended), non-retired client with no open task and no appointment still inside its no-show grace, quiet for `config.backstop_grace_minutes` (60), gets `config.backstop_followup_type` (WhatsApp follow-up), or `backstop_no_show_type` after a no-show, for the owner; at most `backstop_max_per_tick` (25) per run; logged as a `backstop` event. Switch: `backstop_enabled`. |
+| Overdue escalation | In `alk_ops_tick`: open tasks keep their due time; the assignee is notified after `overdue_notify_assignee_minutes` (30) and the supervisor (`ws_supervisor`) after `overdue_escalate_minutes` (240), each once per task and due time (notification `dedupe_key`), logged as events. Tasks waiting for a WhatsApp reply are left to the sweep. |
+| Dashboards | `alk_next_action_board()`: clients without a next action now and past the grace, overdue counts (notified / escalated), backstop tasks today. Managers see the team; others their own overdue work. |
+
+Kept in the trigger on purpose: which record changes are events and the stage/status each sets (the lifecycle, read-only in the editor), the rule that never moves a client back a stage, completing the appointment when a visit is recorded, the WhatsApp waiting-state machinery (`sales_wait`, `sales_sweep`; its timers were already settings), and the intake's first task. An outcome that cancels an appointment does not also get the milestone's booking call (it creates its own).
+
+### Saving the catalog
+
+`alk_sales_catalog_save(p_catalog, p_note)` requires `workspace.settings.manage` in Sales. The validator (`sales_catalog_validate`) rejects unknown keys, unknown stages and follow-up types, follow-up types that are not active Sales task types, delays out of range (minutes 0–1440, hours 0–168, days and times of day 0–365; milestone tasks may be up to 30 days before their anchor), bad assignees, a non-closing outcome that yields no next task, waiting state or appointment (also at its cap), and timings that would lose their follow-up types. Each save writes a version and an `alk_access_audit` row (`sales_catalog_save` with the changed types and note). `alk_sales_catalog_versions()` lists versions; `alk_sales_catalog_restore(id, note)` validates and saves an old version as a new one. `alk_sales_catalog()` returns the catalog, timings, task types and roles (Sales members). `scripts/sales-process/release.mjs` now checks that the live catalog **validates** (equality with the file only before this migration exists).
+
+### New timings (`alk_sales_policy.config`, validated by `sales_policy_normalize`)
+
+| Key | Default |
+|---|---|
+| `default_contact_time` | `10:00` (replaces the fixed 10:00) |
+| `live_response_types` / `live_response_new_only` | missed-call callback, booking call / booking call |
+| `backstop_enabled`, `backstop_grace_minutes`, `backstop_followup_type`, `backstop_no_show_type`, `backstop_max_per_tick` | true, 60, `whatsapp_follow_up`, `no_show_recovery_call`, 25 |
+| `overdue_notify_assignee_minutes`, `overdue_escalate_minutes` | 30, 240 |
+| `coverage_by_role`, `default_coverage` | `{customer_service: customer_service}`, `sales` |
+
+`alk_sales_settings_save` (legacy page) merges its policy over the stored one and validates through the same normalizer; `after_visit_attempt_cap` is kept for compatibility but the cap now lives on the outcome.
+
+### Intentional behaviour changes
+
+1. Planned follow-ups are due inside the assignee's coverage (e.g. "tomorrow 10:00" for an evening salesperson is tomorrow 16:00); the original time is kept on the task.
+2. New-client booking calls and missed-call callbacks go to whoever is on shift (customer service included); customer service never becomes the owner.
+3. People are routed per task type's roles (customer service can receive booking calls and callbacks).
+4. Absent assignees' tasks go to their cover.
+5. Booking-call no answer is capped at 10; the after-visit cap now ends in a WhatsApp follow-up instead of no task.
+6. The allocation day uses the workspace timezone; retrying unassigned work uses the task's own due time instead of 10:00.
+7. An answered inbound call keeps the first task with whoever answered when they hold a role for booking calls (before: only legacy "agent" rows).
+8. Offer supersedes are logged with the reason `offer_issued` (was `offer_created`); all supersedes are logged.
+9. The legacy settings save no longer requires every timing key (missing keys keep their stored values).
+
+### Not activated
+
+`alk_ops_tick` is still not scheduled, so the backstop and overdue escalation do not run. Before scheduling it, check `alk_next_action_board()` (`stranded_past_grace` and overdue counts): the backstop creates at most `backstop_max_per_tick` tasks per minute for historical clients without work, and the first overdue run notifies every assignee with overdue work (consider cleaning old tasks first, or `backstop_enabled = false`). No customer-facing message is sent.
+
+### Known limits
+
+- The next-action line is shown on the follow-up page; the WhatsApp completion modal and the AI call-result popup still complete without it (the database applies the default).
+- A changed next action whose type already has an open task for the client reuses that task (as the engine always did); the event records the choice.
+- Record events are editable only through the catalog API (the editor shows them read-only); stages are read-only.
+- Deactivating a task type the catalog uses blocks catalog saves until it is reactivated or removed from the catalog; allocation meanwhile uses the `followup` type's roles.
+- The backstop and overdue queries scan follow-ups each run; fine at current volume, worth an index on `data->>'client_id'` at scale.
+- `inbound_response` is registered for configuration; Phase 2 response routing still uses shifts.
+
+### Tests
+
+`node scripts/test-next-action-database.mjs` (PGlite, real migrations, synthetic data; 16 checks): every follow-up type registered with roles; delay units inside coverage (minutes, hours, days, next_open, next_period, at_time, forced coverage, closures, configurable contact time); timings validation, permissions and the legacy save; live response to people on shift (customer service not owner); the Friday-morning follow-up moved into the owner's shift; absence cover; the booking-call cap and variants; after-visit cap and WhatsApp silence; a changed next action (reason and note required, honoured, preview equals default); validator rejections (dead end, unknown type, delay, unit, key, cap, role, inactive type, milestone, timings); scenario 15 (delay 2 → 3 days; responder assignee and hours); supersede rules from the catalog; versions and restore; scenario 16 backstop (grace, once, no-show); overdue escalation (deduplicated, deadline unchanged); the ops tick. The existing suites also run on top of Phase 3: `node scripts/test-sales-database.mjs --level-zero` (45) and `node scripts/test-response-database.mjs --next-action` (18). Helpers: `src/lib/levelZero/nextAction.test.ts`, `src/lib/salesProcess/process.test.ts`. Browser: `workspaces-preview.html` (real migrations in the browser: Sales → Task types & workflows) and `sales-preview.html` (follow-up completion, synthetic next action).

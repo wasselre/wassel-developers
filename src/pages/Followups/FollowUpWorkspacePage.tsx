@@ -362,6 +362,7 @@ export default function FollowUpWorkspacePage() {
             onMarkWaiting={handleMarkWaiting}
             onComplete={handleComplete}
             saving={saving}
+            taskId={record.id}
           />
         ) : null}
       </div>

@@ -1,5 +1,4 @@
-import { loadSalesSettings, type SalesSettings } from '@/lib/alkhoyoolSales/client';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, CalendarPlus, Loader2, MessageCircle, Clock } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel } from '@/types';
@@ -12,6 +11,7 @@ import {
   validateFollowUpCompletion,
 } from '@/lib/salesProcess';
 import CallEvidence from './CallEvidence';
+import NextActionChoice from './NextActionChoice';
 
 interface OutcomePanelProps {
   /** Equal-size, brand-colored choices for the simplified booking call. */
@@ -40,6 +40,10 @@ interface OutcomePanelProps {
    * recommendation the assistant never made.
    */
   suggestedOutcome?: string | null;
+  /** The follow-up being completed: shows the engine's next action (and lets
+   *  the employee change it with a reason). Without it the database still
+   *  applies its default. */
+  taskId?: string;
 }
 
 // datetime-local <-> ISO helpers (local wall-clock <-> UTC ISO).
@@ -63,9 +67,7 @@ const toneClasses: Record<string, string> = {
 };
 
 export default function OutcomePanel(props: OutcomePanelProps) {
-  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false } = props;
-  const [policy, setPolicy] = useState<SalesSettings['policy'] | null>(null);
-  useEffect(() => { void loadSalesSettings().then(s => setPolicy(s.policy)).catch(() => {}); }, []);
+  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false, taskId } = props;
   const isAr = useAppStore((s) => s.language === 'ar');
   const [outcomeKey, setOutcomeKey] = useState<string | null>(
     typeof draft.call_result === 'string' && draft.followup_status === 'completed'
@@ -122,9 +124,11 @@ export default function OutcomePanel(props: OutcomePanelProps) {
 
   const revealed = outcomeKey ? revealedFieldSlugs(typeKey ?? '', outcomeKey) : [];
   const baseOutcome = outcomeKey ? getOutcomeConfig(typeKey, outcomeKey) : undefined;
-  const reachedCap = outcomeKey === 'no_answer' && typeKey === 'follow_up_call_after_visit' && Number(draft.followup_number ?? 1) >= (policy?.after_visit_attempt_cap ?? 3);
-  const escalationRetry = outcomeKey === 'no_answer' && draft.escalation_reason === 'whatsapp_no_response_5d';
-  const outcomeCfg = reachedCap && baseOutcome ? { ...baseOutcome, client_update_preview: { stage: undefined, status: 'تعذّر التواصل بعد الزيارة' }, next_action_preview: { kind: 'none' as const, note_ar: 'توقف محاولات ما بعد الزيارة عند الحد المضبوط.', note_en: 'After-visit retries stop at the configured attempt limit.' } } : escalationRetry && baseOutcome ? { ...baseOutcome, next_action_preview: { kind: 'followup' as const, note_ar: 'متابعة واتساب في اليوم التالي.', note_en: 'WhatsApp follow-up the next day.' } } : baseOutcome;
+  // The attempt cap now lives on the outcome (catalog max_attempts); the live
+  // next action itself comes from the database (NextActionChoice).
+  const reachedCap = !!baseOutcome?.max_attempts && Number(draft[baseOutcome.attempt_field ?? 'followup_number'] ?? 1) >= baseOutcome.max_attempts;
+  const outcomeCfg = reachedCap && baseOutcome ? { ...baseOutcome, client_update_preview: { ...baseOutcome.client_update_preview, status: baseOutcome.on_max_attempts?.status ?? baseOutcome.client_update_preview?.status },
+    next_action_preview: { ...(baseOutcome.on_max_attempts?.next_action ?? { kind: 'none' as const }), note_ar: baseOutcome.on_max_attempts?.note_ar, note_en: baseOutcome.on_max_attempts?.note_en } } : baseOutcome;
   const validation = outcomeKey
     ? validateFollowUpCompletion({ followupType: typeKey ?? '', selectedOutcome: outcomeKey, draft, fieldLabels, clientData })
     : null;
@@ -437,10 +441,14 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               {outcomeCfg?.client_update_preview?.status && (
                 <span>{isAr ? `تحديث الحالة إلى «${outcomeCfg.client_update_preview.status}». ` : `set status "${outcomeCfg.client_update_preview.status}". `}</span>
               )}
-              {outcomeCfg?.next_action_preview && (outcomeCfg.next_action_preview.kind !== 'none' || reachedCap) && (
+              {!taskId && outcomeCfg?.next_action_preview && (outcomeCfg.next_action_preview.kind !== 'none' || reachedCap) && (
                 <span>{isAr ? (outcomeCfg.next_action_preview.note_ar ?? 'إنشاء الإجراء التالي.') : (outcomeCfg.next_action_preview.note_en ?? 'create the next action.')}</span>
               )}
             </div>
+          )}
+
+          {taskId && outcomeKey && !isCompleted && (
+            <NextActionChoice taskId={taskId} outcomeKey={outcomeKey} draft={draft} patchDraft={patchDraft} readOnly={readOnly} isAr={isAr} />
           )}
 
           {validation?.hardErrors.map((e, i) => (

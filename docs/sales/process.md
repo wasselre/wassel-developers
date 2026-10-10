@@ -48,6 +48,21 @@ and server-owned `sales_milestones`, so a cash sale does not imply a visit,
 appointment or financing. Transfer creation time is not used as closing time.
 Historical clients without a dated closing event have no time-to-close estimate.
 
+## Next actions are configured, not coded (Level Zero, Phase 3)
+
+Since `20261010014300_alkhoyool_level_zero_next_action.sql` the stages and statuses
+above are unchanged, but what each outcome and record event creates next, when,
+for whom, how often it may repeat and what it cancels is read from the live
+catalog and timings, edited in Settings → Team → Workspaces → Sales → Task types
+& workflows (validated, versioned, restorable). Delays are resolved inside the
+assignee's shifts; planned work stays with the owner and is moved into their
+next covered period; new-lead booking calls and missed-call callbacks go to
+whoever is on shift; an absent person's work goes to their cover. Booking-call
+no answers are capped at 10 (then WhatsApp), and the after-visit cap now ends in
+a WhatsApp follow-up instead of no task. The completion screen shows the next
+action and lets the employee change it with a reason. Details, defaults and
+every intentional change: [docs/level-zero.md](../level-zero.md#phase-3--the-configurable-next-action-engine).
+
 ## Existing clients and database rollout
 
 `20261007101311_alkhoyool_sales_process_stages.sql` is a forward migration, not

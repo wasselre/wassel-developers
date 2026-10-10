@@ -13,6 +13,8 @@ import type {
   FollowUpOutcomeConfig,
   SalesStageConfig,
   FollowUpTypeKey,
+  MilestoneConfig,
+  MilestoneKey,
 } from './types';
 import type { OutcomeValue } from './outcomes';
 import type { ClientStageValue, ClientStatusValue } from './arabicEnums.generated';
@@ -277,10 +279,11 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       en: ['Confirm the appointment date and time', 'Confirm the project name and location', 'Do you need directions?'],
     },
     allowed_outcomes: [
-      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' } },
+      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' }, waiting: 'appointment', appointment_status: 'confirmed' },
       {
         value: 'no_answer',
         requires: { ...REQ_ACTUAL, appointment_id: true },
+        waiting: 'appointment',
         client_update_preview: { status: 'لا يوجد رد' },
         next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_confirmation_call', delay_days: 0, note_en: 'WhatsApp reminder + retry if not same-day', note_ar: 'تذكير واتساب + إعادة محاولة إن لم يكن نفس اليوم' },
       },
@@ -289,11 +292,13 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
         requires: { ...REQ_ACTUAL, appointment_id: true, new_appointment_datetime: true },
         client_update_preview: { status: 'تمت إعادة الجدولة' },
         next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime', note_en: 'Update appointment + new confirmations', note_ar: 'تحديث الموعد + متابعات تأكيد جديدة' },
+        appointment_status: 'rescheduled',
       },
       {
         value: 'appointment_cancelled_rebook',
         requires: { ...REQ_ACTUAL, appointment_id: true, outcome_notes: true },
         client_update_preview: { status: 'تم إلغاء الموعد' },
+        appointment_status: 'cancelled',
         next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 },
       },
       recontactLater('appointment_confirmation_call'),
@@ -312,10 +317,10 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     context_blocks: ['appointment', 'project_location', 'appointment_status', 'sales_rep'],
     preference_summary_fields: [],
     allowed_outcomes: [
-      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' } },
-      { value: 'no_answer', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'لا يوجد رد' }, next_action_preview: { kind: 'none', note_en: 'Same-day — keep appointment, flag risk', note_ar: 'نفس اليوم — إبقاء الموعد مع الإشارة للخطورة' } },
-      { value: 'rescheduled', requires: { ...REQ_ACTUAL, appointment_id: true, new_appointment_datetime: true }, client_update_preview: { status: 'تمت إعادة الجدولة' }, next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime' } },
-      { value: 'appointment_cancelled_rebook', requires: { ...REQ_ACTUAL, appointment_id: true, outcome_notes: true }, client_update_preview: { status: 'تم إلغاء الموعد' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 } },
+      { value: 'attendance_confirmed', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'تم تأكيد الحضور' }, next_action_preview: { kind: 'none' }, waiting: 'appointment', appointment_status: 'confirmed' },
+      { value: 'no_answer', requires: { ...REQ_ACTUAL, appointment_id: true }, client_update_preview: { status: 'لا يوجد رد' }, next_action_preview: { kind: 'none', note_en: 'Same-day — keep appointment, flag risk', note_ar: 'نفس اليوم — إبقاء الموعد مع الإشارة للخطورة' }, waiting: 'appointment' },
+      { value: 'rescheduled', requires: { ...REQ_ACTUAL, appointment_id: true, new_appointment_datetime: true }, client_update_preview: { status: 'تمت إعادة الجدولة' }, next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime' }, appointment_status: 'rescheduled' },
+      { value: 'appointment_cancelled_rebook', requires: { ...REQ_ACTUAL, appointment_id: true, outcome_notes: true }, client_update_preview: { status: 'تم إلغاء الموعد' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 }, appointment_status: 'cancelled' },
     ],
   },
   {
@@ -329,7 +334,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     context_blocks: ['missed_appointment_date', 'appointment', 'previous_confirmations', 'reschedule_suggestion'],
     preference_summary_fields: ['budget'],
     allowed_outcomes: [
-      { value: 'rescheduled', requires: { ...REQ_ACTUAL, new_appointment_datetime: true }, client_update_preview: { status: 'تمت إعادة الجدولة' }, next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime' } },
+      { value: 'rescheduled', requires: { ...REQ_ACTUAL, new_appointment_datetime: true }, client_update_preview: { status: 'تمت إعادة الجدولة' }, next_action_preview: { kind: 'book_appointment', use_field: 'new_appointment_datetime' }, appointment_status: 'rescheduled' },
       { value: 'still_interested', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0 } },
       notInterested('غير مؤهل'),
       noAnswer('no_show_recovery_call', 1),
@@ -449,7 +454,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     context_blocks: ['previous_attempts', 'latest_call_summary', 'preference_summary'],
     preference_summary_fields: [],
     allowed_outcomes: [
-      { value: 'callback_reached', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none', note_en: 'Record any new sales outcome on the client’s own task', note_ar: 'سجّل أي نتيجة بيع جديدة على مهمة العميل نفسها' } },
+      { value: 'callback_reached', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none', note_en: 'Record any new sales outcome on the client’s own task', note_ar: 'سجّل أي نتيجة بيع جديدة على مهمة العميل نفسها' }, waiting: 'existing_work' },
       { value: 'no_answer', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 0, note_en: 'Callback unanswered — follow up on WhatsApp', note_ar: 'لم يرد على معاودة الاتصال — متابعة عبر واتساب' } },
       { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'missed_call_callback', use_field: 'reschedule_contact_date' } },
     ],
@@ -461,11 +466,64 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     objective_ar: 'العودة للعميل بالرد الذي وُعد به في الموعد المحدد',
     objective_en: 'Get back to the customer with the answer you promised, on time',
     primary_channel: 'whatsapp',
+    // A promise to the customer: its time is never moved into coverage.
+    keep_due: true,
     context_blocks: ['latest_whatsapp', 'preference_summary'],
     preference_summary_fields: [],
     allowed_outcomes: [
-      { value: 'answer_given', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none' } },
+      { value: 'answer_given', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none' }, waiting: 'existing_work' },
       { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'promised_answer', use_field: 'reschedule_contact_date' } },
+    ],
+  },
+  // Level Zero next-action engine (Phase 3). Registered as Sales task types so
+  // their roles and outcomes are configured in Settings → Workspaces → Sales;
+  // the journey that creates them is configured in Phase 4.
+  {
+    type: 'evening_intro_call',
+    label_ar: 'مكالمة تعريف مسائية',
+    label_en: 'Evening introduction call',
+    objective_ar: 'تعريف العميل بمسؤول المبيعات بعد اهتمامه، في أول فترة مبيعات',
+    objective_en: 'Introduce the salesperson to an interested customer in the first sales period',
+    primary_channel: 'call',
+    stage: 'مهتم',
+    context_blocks: ['lead_source', 'preferred_project', 'latest_call_summary'],
+    preference_summary_fields: ['budget', 'preferred_unit_type', 'preferred_area'],
+    allowed_outcomes: [
+      APPOINTMENT_BOOKED,
+      { value: 'interested', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'مهتم', status: 'مهتم' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 1 } },
+      { value: 'no_answer', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'لا يوجد رد' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 1, note_en: 'No answer — WhatsApp the next day', note_ar: 'لا يوجد رد — متابعة واتساب في اليوم التالي' } },
+      recontactLater('evening_intro_call'),
+      notInterested('غير مؤهل'),
+    ],
+  },
+  {
+    type: 'reservation_document_follow_up',
+    label_ar: 'متابعة مستندات الحجز',
+    label_en: 'Reservation documents follow-up',
+    objective_ar: 'الحصول على نموذج الحجز الموقّع وإثبات الدفع',
+    objective_en: 'Collect the signed reservation form and the payment evidence',
+    primary_channel: 'call',
+    stage: 'طلب حجز',
+    context_blocks: ['offer_details'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      { value: 'documents_pending', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'بانتظار دفعة الحجز' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'reservation_document_follow_up', delay_days: 1 } },
+      { value: 'payment_received', requires: { ...REQ_ACTUAL }, client_update_preview: { status: 'تم استلام دفعة الحجز' }, next_action_preview: { kind: 'create_followup', create_followup_type: 'reservation_payment_follow_up', delay_days: 1, note_en: 'Documents in — confirm the reservation manually', note_ar: 'وصلت المستندات — أكّد الحجز يدوياً' } },
+      noAnswer('reservation_document_follow_up', 1),
+      recontactLater('reservation_document_follow_up'),
+    ],
+  },
+  {
+    type: 'quality_review',
+    label_ar: 'مراجعة الجودة',
+    label_en: 'Quality review',
+    objective_ar: 'مراجعة مكالمة أو محادثة وفق معايير الجودة وتسجيل التصحيحات',
+    objective_en: 'Review a call or conversation against the quality rubric and record corrections',
+    primary_channel: 'manual',
+    context_blocks: ['latest_call_summary', 'latest_whatsapp'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      { value: 'review_completed', requires: { ...REQ_ACTUAL, outcome_notes: true }, next_action_preview: { kind: 'none', note_en: 'The review is recorded; the client keeps their own follow-up', note_ar: 'تم تسجيل المراجعة؛ يبقى للعميل متابعته الخاصة' }, waiting: 'existing_work' },
     ],
   },
 ];
@@ -484,12 +542,124 @@ for (const type of FOLLOWUP_TYPES) {
       outcome.client_update_preview = undefined;
       outcome.next_action_preview = { kind: 'none', note_en: 'Keep the appointment and same-day confirmation. Reminder delivery requires the messaging capability.', note_ar: 'الإبقاء على الموعد وتأكيد نفس اليوم. إرسال التذكير يتطلب تفعيل الرسائل.' };
     }
+    // Level Zero Phase 3: the special no-answer branches that used to live in
+    // the database trigger are now data here (and editable in settings).
+    if (type.type === 'appointment_booking_call' && outcome.value === 'no_answer') {
+      // Campaign-day leads and calls escalated from WhatsApp silence go back to WhatsApp.
+      outcome.next_action_preview = {
+        ...outcome.next_action_preview!,
+        variants: [
+          { when: { field: 'campaign_day', present: true }, create_followup_type: 'whatsapp_follow_up' },
+          { when: { field: 'escalation_reason', equals: 'whatsapp_no_response_5d' }, create_followup_type: 'whatsapp_follow_up' },
+        ],
+      };
+      // Wassel's cap: after 10 unanswered booking calls in a row, continue on WhatsApp.
+      outcome.max_attempts = 10;
+      outcome.on_max_attempts = {
+        status: 'لا يوجد رد',
+        next_action: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 1 },
+        note_en: 'No answer after the maximum attempts — continue on WhatsApp', note_ar: 'لا يوجد رد بعد الحد الأقصى من المحاولات — المتابعة عبر واتساب',
+      };
+    }
+    if (type.type === 'follow_up_call_after_visit' && outcome.value === 'no_answer') {
+      // Was config.after_visit_attempt_cap with no next task; the client now
+      // keeps a next action (Level Zero invariant): WhatsApp after two days.
+      outcome.max_attempts = 3;
+      outcome.on_max_attempts = {
+        status: 'تعذّر التواصل بعد الزيارة',
+        next_action: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 2, unit: 'days' } },
+        note_en: 'After-visit calls stop at the attempt limit — continue on WhatsApp', note_ar: 'تتوقف مكالمات ما بعد الزيارة عند الحد — المتابعة عبر واتساب',
+      };
+    }
+  }
+  // WhatsApp silence: the sweep records `no_response` when the wait expires.
+  // First silence → another WhatsApp attempt; second → a booking call.
+  if (type.type === 'whatsapp_follow_up') {
+    type.system_outcomes = [{
+      value: 'no_response',
+      attempt_field: 'whatsapp_attempt_number',
+      max_attempts: 2,
+      next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 0, carry: ['first_whatsapp_sent_at'] },
+      on_max_attempts: {
+        next_action: { kind: 'create_followup', create_followup_type: 'appointment_booking_call', delay_days: 0, set: { escalation_reason: 'whatsapp_no_response_5d' } },
+      },
+    }];
   }
 }
+
+// What record events (appointments, visits, offers, reservations, financing,
+// transfer, customer replies) cancel and create. Stage/status moves for these
+// events stay in the database engine; the tasks, their timing and what they
+// supersede are data. A task without `at_time` uses config.default_contact_time.
+const ACQUISITION: FollowUpTypeKey[] = ['appointment_booking_call', 'whatsapp_follow_up', 'no_show_recovery_call', 'appointment_confirmation_call', 'same_day_appointment_confirmation'];
+const MILESTONES: Partial<Record<MilestoneKey, MilestoneConfig>> = {
+  appointment_booked: {
+    label_en: 'Appointment booked or moved', label_ar: 'حجز موعد أو تغييره',
+    supersedes: ACQUISITION,
+    creates: [
+      { type: 'appointment_confirmation_call', key: 'before', delay: { value: -1, unit: 'at_time' }, only_if_future: true, not_before_now: true, link: 'appointment_id' },
+      { type: 'same_day_appointment_confirmation', key: 'same', delay: { value: 0, unit: 'at_time' }, only_if_future: true, not_before_now: true, link: 'appointment_id' },
+    ],
+  },
+  appointment_no_show: {
+    label_en: 'Appointment missed', label_ar: 'لم يحضر الموعد',
+    supersedes: ['appointment_confirmation_call', 'same_day_appointment_confirmation'],
+    creates: [{ type: 'no_show_recovery_call', delay_days: 0, link: 'appointment_id' }],
+  },
+  appointment_cancelled: {
+    label_en: 'Appointment cancelled', label_ar: 'إلغاء الموعد',
+    supersedes: ['appointment_confirmation_call', 'same_day_appointment_confirmation', 'no_show_recovery_call'],
+    creates: [{ type: 'appointment_booking_call', delay_days: 0 }],
+  },
+  visit_recorded: {
+    label_en: 'Visit recorded', label_ar: 'تسجيل زيارة',
+    supersedes: ACQUISITION,
+    creates: [{ type: 'follow_up_call_after_visit', delay_days: 1, only_before_stage_order: 4, link: 'visit' }],
+  },
+  offer_issued: {
+    label_en: 'Price offer issued', label_ar: 'إصدار عرض سعر',
+    supersedes: ['offer_follow_up'],
+    creates: [{ type: 'offer_follow_up', delay_days: 1, only_before_stage_order: 4 }],
+  },
+  reservation_created: {
+    label_en: 'Reservation requested or confirmed', label_ar: 'طلب حجز أو تأكيده',
+    supersedes: [...ACQUISITION, 'follow_up_call_after_visit', 'offer_follow_up', 'reservation_payment_follow_up'],
+    creates: [{ type: 'reservation_payment_follow_up', delay_days: 1, only_before_stage_order: 6 }],
+  },
+  reservation_closed: {
+    label_en: 'Reservation cancelled or expired', label_ar: 'إلغاء الحجز أو انتهاؤه',
+    supersedes: ['reservation_payment_follow_up'],
+  },
+  financing_started: {
+    label_en: 'Financing started or updated', label_ar: 'بدء التمويل أو تحديثه',
+    supersedes: ['appointment_booking_call', 'whatsapp_follow_up', 'follow_up_call_after_visit', 'offer_follow_up', 'reservation_payment_follow_up'],
+    creates: [{ type: 'financing_follow_up', delay_days: 1, only_on_insert: true, only_before_stage_order: 7 }],
+  },
+  financing_completed: {
+    label_en: 'Financing completed', label_ar: 'اكتمال التمويل',
+    supersedes: ['financing_follow_up', 'reservation_payment_follow_up', 'offer_follow_up'],
+    creates: [{ type: 'ownership_transfer_follow_up', delay_days: 0 }],
+  },
+  transfer_started: {
+    label_en: 'Ownership transfer started', label_ar: 'بدء الإفراغ',
+    supersedes: ['financing_follow_up', 'reservation_payment_follow_up', 'offer_follow_up'],
+    creates: [{ type: 'ownership_transfer_follow_up', delay_days: 1, only_on_insert: true }],
+  },
+  transfer_completed: {
+    label_en: 'Ownership transfer completed', label_ar: 'اكتمال الإفراغ',
+    supersedes: 'all',
+  },
+  customer_reply: {
+    label_en: 'Customer replied on WhatsApp', label_ar: 'رد العميل عبر واتساب',
+    // Sequence steps (Phase 4) are listed here so a reply ends them.
+    supersedes: [],
+  },
+};
 
 export const DEFAULT_SALES_PROCESS: SalesProcessConfig = {
   stages: STAGES,
   followup_types: FOLLOWUP_TYPES,
+  milestones: MILESTONES,
 };
 
 // ── accessors ────────────────────────────────────────────────────────────────

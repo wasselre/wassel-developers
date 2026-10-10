@@ -6,6 +6,8 @@ import { SEED_MODELS } from '@/data/seedModels';
 import { installSalesPreviewRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import { installResponsePreviewRpc, type ResponseBoard } from '@/lib/levelZero/responses';
+import { installNextActionPreviewRpc, actionDelay } from '@/lib/levelZero/nextAction';
+import { DEFAULT_SALES_PROCESS, getOutcomeConfig } from '@/lib/salesProcess';
 import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
@@ -64,6 +66,26 @@ const board: ResponseBoard = {
   ],
 };
 installResponsePreviewRpc(name => { if (name === 'alk_response_board') return board; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
+// Level Zero next action (synthetic): the database computes this from the live
+// catalog and coverage; the preview approximates it from the seed catalog.
+installNextActionPreviewRpc((name, args) => {
+  if (name === 'alk_sales_catalog') return { catalog: DEFAULT_SALES_PROCESS, config: { default_contact_time: '10:00' }, timezone: 'Asia/Riyadh', can_manage: false, current_version: 1,
+    task_types: DEFAULT_SALES_PROCESS.followup_types.map(t => ({ key: t.type, name_en: t.label_en, name_ar: t.label_ar, active: true })), roles: [] };
+  if (name !== 'alk_sales_next_action_preview') throw new Error('Synthetic preview: writes and integrations are disabled.');
+  const task = Object.values(records).flat().find(r => r.id === args.p_task)!;
+  const type = (task.data.followup_type as string[])[0]!;
+  const o = getOutcomeConfig(type, String(args.p_outcome));
+  const capped = !!o?.max_attempts && Number(task.data.followup_number ?? 1) >= o.max_attempts;
+  const na = capped ? o?.on_max_attempts?.next_action ?? null : o?.next_action_preview ?? null;
+  const next = na?.create_followup_type ?? null;
+  const d = actionDelay(na);
+  const due = new Date(now + (d.unit === 'hours' ? d.value * 3600_000 : d.unit === 'minutes' ? d.value * 60_000 : d.value * 86400_000));
+  if (d.unit === 'days' && d.value > 0) due.setUTCHours(13, 0, 0, 0);
+  const t = DEFAULT_SALES_PROCESS.followup_types.find(x => x.type === next);
+  return { kind: next ? 'followup' : 'none', type: next, type_label_en: t?.label_en ?? null, type_label_ar: t?.label_ar ?? null, due_at: next ? due.toISOString() : null, explicit: false,
+    assignee: 'owner', person_user_id: id(1), person_name_en: users[0]!.name_en, person_name_ar: users[0]!.name_ar, covering_for: null, capped, attempt: Number(task.data.followup_number ?? 1),
+    max_attempts: o?.max_attempts ?? null, stage: null, status: null, terminal: !!o?.is_terminal, waiting: o?.waiting ?? null, rule: 'synthetic', note_en: null, note_ar: null, timezone: 'Asia/Riyadh' };
+});
 function Preview() {
   const language = useAppStore(s => s.language);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);

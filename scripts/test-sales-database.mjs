@@ -1,13 +1,17 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync,readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
+// --level-zero: run the same scenarios on top of the Level Zero migrations
+// (coverage, response engine, next-action engine) to prove the journey is
+// unchanged by the catalog-driven engine (docs/level-zero.md, Phase 3).
+const LEVEL_ZERO=process.argv.includes('--level-zero');
 const db=new PGlite();
 await db.exec(`
 CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
 CREATE SCHEMA auth;CREATE SCHEMA alkhoyool_private;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY,is_admin boolean DEFAULT false);
-CREATE TABLE public.users(id uuid PRIMARY KEY,auth_uid uuid,is_active boolean DEFAULT true,profile_id uuid REFERENCES profiles);
+CREATE TABLE public.users(id uuid PRIMARY KEY,auth_uid uuid,is_active boolean DEFAULT true,profile_id uuid REFERENCES profiles,name_ar text NOT NULL DEFAULT '',name_en text NOT NULL DEFAULT '',email text,preferred_language text);
 CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text UNIQUE,schema jsonb NOT NULL DEFAULT '{"sections":[]}');
 CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),model_id uuid NOT NULL REFERENCES models,data jsonb NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),created_by_user_id uuid,version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY;ALTER TABLE models ENABLE ROW LEVEL SECURITY;ALTER TABLE users ENABLE ROW LEVEL SECURITY;ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
@@ -18,6 +22,15 @@ CREATE TABLE public.workflows(trigger_model_id uuid,is_active boolean);CREATE TA
 CREATE FUNCTION public.test_version() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.version:=OLD.version+1;RETURN NEW;END $$;
 CREATE TRIGGER records_bump_version BEFORE UPDATE ON records FOR EACH ROW EXECUTE FUNCTION test_version();
 `);
+const migrationFile=suffix=>readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith(suffix)),'utf8');
+if(LEVEL_ZERO)await db.exec(`
+CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid NOT NULL,workspace text NOT NULL DEFAULT 'marketing' CHECK(workspace IN ('marketing','sales','system')),kind text NOT NULL,title_ar text NOT NULL,title_en text,body_ar text,body_en text,url text,read_at timestamptz,created_at timestamptz NOT NULL DEFAULT now(),dedupe_key text);
+CREATE UNIQUE INDEX notifications_dedupe_idx ON public.notifications(dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE TABLE public.system_alerts(id bigserial PRIMARY KEY,kind text NOT NULL,severity text NOT NULL DEFAULT 'warning',detail jsonb NOT NULL DEFAULT '{}',created_at timestamptz NOT NULL DEFAULT now(),resolved_at timestamptz);
+CREATE TABLE public.call_logs(id uuid PRIMARY KEY,workspace_id uuid,channel_id uuid NOT NULL,direction text NOT NULL,status text NOT NULL,caller_number text,callee_number text,contact_phone text,contact_id uuid,agent_user_id uuid,agent_name text,ai_agent_id uuid,pickup_time timestamptz,hangup_time timestamptz,duration_seconds integer,recording_url text,summary text,sentiment text,transcription jsonb,evaluation_criteria_result jsonb,raw_event jsonb NOT NULL DEFAULT '{}',creation_time timestamptz NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),dtmf_digit text,dtmf_label text,provider text NOT NULL DEFAULT 'hatif');
+CREATE TABLE public.push_outbox(id bigserial PRIMARY KEY,user_id uuid,kind text,title text,body text,url text,tag text,dedupe_key text);
+CREATE UNIQUE INDEX push_outbox_dedupe ON public.push_outbox(dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE TABLE public.push_builtin_settings(id int PRIMARY KEY CHECK(id=1),whatsapp_inbound_enabled boolean DEFAULT false);`);
 const migration=readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_sales_operating_model.sql'));
 await db.exec(readFileSync('supabase/migrations/'+migration,'utf8'));
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -35,10 +48,12 @@ await db.exec(readFileSync('supabase/migrations/'+processMigration,'utf8'));
 // Workspace access: Sales runs on workspace roles, visibility and capacity. The
 // synthetic administrator profile maps to a system owner as in production.
 await db.exec(`CREATE OR REPLACE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid=auth.uid() AND is_active) $$`);
-for(const suffix of ['_alkhoyool_workspaces_access.sql','_alkhoyool_sales_inventory_access.sql'])await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith(suffix)),'utf8'));
+if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_whatsapp_connection_structure.sql','_alkhoyool_manychat_read_mirror.sql','_alkhoyool_manychat_client_links.sql','_alkhoyool_manychat_replies.sql','_alkhoyool_manychat_inbox.sql','_alkhoyool_manychat_automatic_links.sql','_alkhoyool_manychat_inbox_previews.sql','_alkhoyool_manychat_cloud_collector.sql'])await db.exec(migrationFile(suffix));
+for(const suffix of ['_alkhoyool_workspaces_access.sql',...(LEVEL_ZERO?['_alkhoyool_manychat_notifications.sql']:[]),'_alkhoyool_sales_inventory_access.sql'])await db.exec(migrationFile(suffix));
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${manager}')`);
 // Phase 5 retires the legacy administrator profile and agent/manager column paths.
 await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_retire_legacy_access.sql')),'utf8'));
+if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoyool_level_zero_response.sql','_alkhoyool_level_zero_next_action.sql'])await db.exec(migrationFile(suffix));
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);
@@ -239,5 +254,5 @@ await test('workspace roles: removing a legacy agent row removes the membership'
  assert.equal(await scalar('select status from alk_workspace_members where workspace_id=$1 and user_id=$2',[ws,agentB]),'removed');
  assert.equal(await scalar('select count(*)::int from alk_workspace_member_roles mr join alk_workspace_members m on m.id=mr.member_id where m.workspace_id=$1 and m.user_id=$2',[ws,agentB]),0);
 });
-console.log(`\n${passed} database scenarios passed. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
+console.log(`\n${passed} database scenarios passed${LEVEL_ZERO?" on the Level Zero engine":""}. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
 await db.close();

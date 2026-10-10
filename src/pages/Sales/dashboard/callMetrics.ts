@@ -87,10 +87,30 @@ export const unanswered = (c: Call) => inbound(c)
   ? Object.prototype.hasOwnProperty.call(c.record.data, 'maqsam_handling_seconds') && (c.record.data.maqsam_handling_seconds === null || c.handling === 0)
   : providerUnanswered(c);
 const finished = (c: Call) => answered(c) || unanswered(c);
+/** Used only until the configured coverage has loaded, or when none is configured. */
 export const SERVICE_HOURS = { start: 8, end: 16 } as const;
-/** Call-start time in Riyadh; no browser timezone or inferred historical shifts. */
+export type ServiceWindow = { start: number; end: number };
+let serviceWindows: ServiceWindow[] | null = null;
+/** Working hours from Settings → Workspaces → Sales → Coverage (shifts minus closures).
+ *  `null` falls back to the legacy 8 AM–4 PM Riyadh window. */
+export function setServiceWindows(windows: ServiceWindow[] | null) {
+  serviceWindows = windows ? [...windows].sort((a, b) => a.start - b.start) : null;
+}
+export const usingConfiguredHours = () => serviceWindows !== null;
+/** Call-start time inside a configured window; no browser timezone or inferred historical shifts. */
 export function duringServiceHours(c: Call): boolean {
   if (c.at === null) return false;
+  if (serviceWindows) {
+    let lo = 0, hi = serviceWindows.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1, w = serviceWindows[mid]!;
+      if (c.at < w.start) hi = mid - 1;
+      else if (c.at >= w.end) lo = mid + 1;
+      else return true;
+    }
+    // Overlapping windows (two shifts at once) are rare; fall back to a scan.
+    return serviceWindows.some((w) => c.at! >= w.start && c.at! < w.end);
+  }
   const d = new Date(c.at + RIYADH_OFFSET);
   const minute = d.getUTCHours() * 60 + d.getUTCMinutes();
   return minute >= SERVICE_HOURS.start * 60 && minute < SERVICE_HOURS.end * 60;
@@ -118,12 +138,12 @@ export const METRICS: MetricDef[] = [
   def('uniqueCallers','المتصلون الفريدون','Unique callers','volume','count','أرقام هاتف مختلفة في المكالمات الواردة؛ لا تعتمد على ربط العملاء.','Distinct incoming phone numbers; no lead association is required.'),
   def('answeredInbound','الواردة المجابة','Answered inbound','volume','count','الواردة ذات وقت معالجة مسجل أكبر من صفر، دون الاعتماد على تصنيف الحالة.','Inbound calls with recorded handling time greater than zero, independent of outcome labels.'),
   def('unansweredInbound','الواردة غير المجابة','Unanswered inbound','volume','count','الواردة ذات وقت معالجة مسجل يساوي صفرًا أو خالٍ في المصدر. حقول التوقيت غير المتاحة لا تُعتبر عدم إجابة.','Inbound calls with handling time recorded as zero or null in the source. Unavailable timing fields do not establish an unanswered call.'),
-  def('answerRate','إجمالي معدل الرد أثناء ساعات العمل','Total response rate during working hours','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة التي بدأت من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض. لا تُستبعد أي حالة حسب تصنيف مقسم.','Inbound calls with handling time > 0 ÷ all inbound calls starting 8 AM–4 PM Riyadh time. No exclusions based on Maqsam outcome labels.'),
+  def('answerRate','إجمالي معدل الرد أثناء ساعات العمل','Total response rate during working hours','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة التي بدأت خلال ساعات العمل المحددة في إعدادات التغطية. لا تُستبعد أي حالة حسب تصنيف مقسم.','Inbound calls with handling time > 0 ÷ all inbound calls starting during the working hours set in Coverage settings. No exclusions based on Maqsam outcome labels.'),
   def('agentAnswerRate','إجمالي معدل الإجابة بعد الرنين أثناء ساعات العمل','Total answer rate after ringing during working hours','service','percent','الواردة ذات معالجة أكبر من صفر ÷ الواردة ذات رنين أكبر من صفر أو معالجة أكبر من صفر، أثناء الدوام. يعتمد على التوقيت المسجل فقط.','Inbound calls with handling time > 0 ÷ inbound calls with positive ringing or handling time during staffed hours. Uses recorded timing only.'),
-  def('providerAnswerRate','معدل الرد حسب تصنيف مقسم','Provider-labelled answer rate','service','percent','الحساب السابق: الواردة المجابة ÷ الواردة المنتهية باستثناء ما صنّفه مقسم خارج الدوام، دون تطبيق نافذة ٨ صباحًا–٤ عصرًا.','Previous calculation: answered ÷ finished inbound, excluding provider-labelled outside-hours calls, without the 8 AM–4 PM window.'),
+  def('providerAnswerRate','معدل الرد حسب تصنيف مقسم','Provider-labelled answer rate','service','percent','الحساب السابق: الواردة المجابة ÷ الواردة المنتهية باستثناء ما صنّفه مقسم خارج الدوام، دون تطبيق نافذة ساعات العمل.','Previous calculation: answered ÷ finished inbound, excluding provider-labelled outside-hours calls, without the working-hours window.'),
   def('answerRateAll','معدل الرد لكل الواردة','All-hours answer rate','service','percent','الواردة ذات معالجة أكبر من صفر ÷ كل الواردة، بما فيها خارج الدوام، دون تصنيف الحالة.','Inbound calls with handling time > 0 ÷ all inbound calls, including outside hours, independent of outcome labels.'),
   def('outboundRate','معدل اتصال الصادرة','Outbound connection rate','service','percent','الصادرة المتصلة ÷ محاولات الصادرة المنتهية.','Connected outbound ÷ finished outbound attempts.'),
-  def('abandonRate','معدل التخلي أثناء الدوام','Staffed-hours abandonment rate','service','percent','المتروكة بعد التوجيه ÷ كل الواردة من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض.','Recorded abandoned outcomes ÷ all inbound calls starting 8 AM–4 PM Riyadh time.'),
+  def('abandonRate','معدل التخلي أثناء الدوام','Staffed-hours abandonment rate','service','percent','المتروكة بعد التوجيه ÷ كل الواردة خلال ساعات العمل المحددة.','Recorded abandoned outcomes ÷ all inbound calls starting during configured working hours.'),
   def('avgWait','متوسط الانتظار','Average queue wait','time','seconds','متوسط الانتظار للواردة ذات وقت انتظار مسجل؛ القيم المفقودة مستبعدة.','Mean inbound queue wait where a value exists; missing values are excluded.'),
   def('p95Wait','الانتظار عند المئين ٩٥','95th-percentile wait','time','seconds','٩٥٪ من أوقات الانتظار المسجلة لا تتجاوز هذه القيمة.','95% of recorded queue waits are at or below this value (nearest rank).'),
   def('avgAnsweredWait','انتظار المكالمات المجابة','Answered-call queue wait','time','seconds','متوسط انتظار الواردة المجابة ذات وقت انتظار مسجل.','Mean queue wait for answered incoming calls with timing data.'),
@@ -131,12 +151,12 @@ export const METRICS: MetricDef[] = [
   def('avgHold','متوسط التعليق','Average hold time','time','seconds','متوسط التعليق للمكالمات المتصلة ذات وقت تعليق مسجل.','Mean hold time for connected calls with a recorded hold value.'),
   def('avgRing','متوسط الرنين','Average ringing time','time','seconds','متوسط أوقات الرنين المسجلة.','Mean of available provider ringing times.'),
   def('repeatCallers','المتصلون المتكررون','Repeat callers','volume','count','أرقام اتصلت واردًا مرتين أو أكثر في النطاق المحدد.','Incoming phone numbers appearing at least twice within the selected range.'),
-  def('outOfHours','الاتصالات خارج ساعات العمل','Outside working hours','volume','count','الواردة التي بدأت قبل ٨ صباحًا أو من ٤ عصرًا بتوقيت الرياض، حسب وقت بدء المكالمة الفعلي فقط.','Inbound calls starting before 8 AM or at/after 4 PM Riyadh time, using actual call-start timestamps only.'),
+  def('outOfHours','الاتصالات خارج ساعات العمل','Outside working hours','volume','count','الواردة التي بدأت خارج ساعات العمل المحددة، حسب وقت بدء المكالمة الفعلي فقط.','Inbound calls starting outside the configured working hours, using actual call-start timestamps only.'),
   def('providerOutOfHours','خارج الدوام حسب مقسم','Provider-labelled outside hours','volume','count','الواردة التي صنّفها مقسم out_of_hours، بغض النظر عن وقت بدايتها.','Incoming calls labelled out_of_hours by the provider, regardless of start time.'),
-  def('hoursMismatch','خارج نافذة الدوام دون تصنيف مغلق','Outside window without closed label','volume','count','الواردة المنتهية التي بدأت خارج ٨ صباحًا–٤ عصرًا ولم يصنّفها مقسم خارج الدوام. لا يثبت ذلك إعدادات التوجيه التاريخية.','Finished inbound calls starting outside 8 AM–4 PM without a provider closed label. Historical routing settings are not verified.'),
+  def('hoursMismatch','خارج نافذة الدوام دون تصنيف مغلق','Outside window without closed label','volume','count','الواردة المنتهية التي بدأت خارج ساعات العمل المحددة ولم يصنّفها مقسم خارج الدوام. لا يثبت ذلك إعدادات التوجيه التاريخية.','Finished inbound calls starting outside configured working hours without a provider closed label. Historical routing settings are not verified.'),
   def('missingAgents','مكالمات بلا بيانات موظف','Calls without agent metadata','volume','count','المكالمات التي لا تتضمن بيانات موظف متاحة؛ لا يعني ذلك أنها لم تصل إلى موظف.','Calls with no available agent metadata; this does not mean they did not reach an agent.'),
   def('abandoned','المتروكة في الانتظار','Abandoned calls','volume','count','الواردة التي انتهت بحالة abandoned في مقسم.','Incoming calls labelled abandoned by the provider.'),
-  def('inHoursAbandoned','المتروكة أثناء الدوام','Staffed-hours abandoned calls','volume','count','الواردة من ٨ صباحًا–٤ عصرًا التي انتهت بعد التوجيه دون إجابة؛ يشمل انقطاع المتصل أو انتهاء مهلة الرد.','Inbound calls starting 8 AM–4 PM that ended unanswered after routing; includes caller hangups and answer timeouts.'),
+  def('inHoursAbandoned','المتروكة أثناء الدوام','Staffed-hours abandoned calls','volume','count','الواردة خلال ساعات العمل التي انتهت بعد التوجيه دون إجابة؛ يشمل انقطاع المتصل أو انتهاء مهلة الرد.','Inbound calls starting during working hours that ended unanswered after routing; includes caller hangups and answer timeouts.'),
   def('longAbandoned','انتظار دقيقة دون إجابة أثناء الدوام','Unanswered after 60s wait','volume','count','المتروكة أثناء الدوام ذات انتظار مسجل لا يقل عن ٦٠ ثانية. القيم المفقودة مستبعدة.','Staffed-hours abandoned calls with recorded queue waits of at least 60 seconds. Missing waits are excluded.'),
   def('dropped','المنقطعة في القائمة الآلية','IVR drops','volume','count','الواردة التي قطعها المتصل داخل القائمة الآلية قبل التوجيه لموظف، حسب تصنيف مقسم.','Incoming calls dropped inside the automated menu before agent routing, as classified by the provider.'),
   def('callbacks','متصلون بحاجة لإعادة اتصال','Callers needing a callback','volume','count','أرقام ذات اتصال وارد غير مجاب، دون اتصال ناجح لاحق في السجل المتاح.','Numbers with unanswered incoming calls and no later successful call in available history.'),

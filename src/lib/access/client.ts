@@ -48,3 +48,8 @@ export async function loadDefaultWorkflowSteps(kind: 'marketing'): Promise<Workf
     assignment: r.assignment, role_name_en: r.role?.name_en ?? null, role_name_ar: r.role?.name_ar ?? null,
   }));
 }
+
+export const loadCoverage = (workspaceId: string) =>
+  accessRpc<import('./types').CoverageConfig>('alk_coverage_workspace', { p_workspace: workspaceId });
+export const saveCoverage = (workspaceId: string, action: import('./types').CoverageAction, payload: Record<string, unknown>) =>
+  accessRpc<import('./types').CoverageConfig>('alk_coverage_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });

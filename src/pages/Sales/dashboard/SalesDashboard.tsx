@@ -10,7 +10,7 @@ import CallDrilldown, { type Drilldown } from './CallDrilldown';
 import UnansweredCard from './UnansweredCard';
 import AnsweredCard from './AnsweredCard';
 import { loadCalls } from './loadCalls';
-import { autoInterval, EMPTY_FILTERS, evaluate, filterCalls, heatCell, inbound, inRange, makeRange, metricDef, METRICS, outbound, precedingRange, presetRange, readCall, visibleCallRecord, type Call, type Filters, type MetricId, type Preset } from './callMetrics';
+import { autoInterval, EMPTY_FILTERS, evaluate, setServiceWindows, filterCalls, heatCell, inbound, inRange, makeRange, metricDef, METRICS, outbound, precedingRange, presetRange, readCall, visibleCallRecord, type Call, type Filters, type MetricId, type Preset } from './callMetrics';
 import { DAYS, directionLabel, numberText, sentimentLabel, stateLabel, timeText } from './labels';
 
 const PRESETS: Array<[Preset, string, string]> = [
@@ -43,6 +43,25 @@ export default function SalesDashboard() {
     });
     return () => controller.abort();
   }, [model, canView, authUid, identity, refresh]);
+  // Working hours come from the Sales coverage settings. Until they load (or
+  // when none are configured) the legacy 8 AM–4 PM window applies.
+  const [hoursVersion, setHoursVersion] = useState(0);
+  useEffect(() => {
+    if (!loaded || !supabase) return;
+    let live = true;
+    const times = loaded.rows.map(r => Date.parse(String(r.data.call_time ?? ''))).filter(Number.isFinite);
+    const to = Date.now() + 86400_000, from = Math.max(times.length ? Math.min(...times) : to - 31 * 86400_000, to - 799 * 86400_000);
+    void (async () => {
+      const coverage = await supabase.from('alk_workspaces').select('settings').eq('kind', 'sales').maybeSingle();
+      const kinds = (coverage.data?.settings as { targets?: { call_answer_coverages?: string[] } } | undefined)?.targets?.call_answer_coverages ?? null;
+      const res = await supabase.rpc('alk_coverage_windows', { p_kind: 'sales', p_coverages: kinds, p_from: new Date(from).toISOString(), p_to: new Date(to).toISOString() });
+      if (!live) return;
+      const data = res.data as { configured?: boolean; windows?: Array<{ starts_at: string; ends_at: string }> } | null;
+      setServiceWindows(!res.error && data?.configured ? (data.windows ?? []).map(w => ({ start: Date.parse(w.starts_at), end: Date.parse(w.ends_at) })) : null);
+      setHoursVersion(v => v + 1);
+    })().catch(() => { /* keep the legacy window; the dashboard still works */ });
+    return () => { live = false; };
+  }, [loaded]);
   const scoped = useApplyViewScope(model, loaded?.owner === identity ? loaded.rows : EMPTY_RECORDS);
   const visibleFields = useMemo(() => new Set(model?.schema.sections.flatMap(s => s.fields).filter(f => fieldPermission(f) !== 'hidden').map(f => f.name) ?? []), [model, fieldPermission]);
   const calls = useMemo(() => {
@@ -54,7 +73,7 @@ export default function SalesDashboard() {
     <header><h2 className="text-2xl font-bold text-chocolate">{isAr ? 'لوحة المبيعات وخدمة العملاء' : 'Sales & Customer Service Dashboard'}</h2><p className="text-sm text-charcoal/55 mt-2">{isAr ? 'مؤشرات العمل حسب القسم، مع إمكانية الرجوع إلى السجلات الداعمة.' : 'Performance by section, with the supporting records behind each value.'}</p></header>
     <section aria-label={isAr ? 'قسم المكالمات' : 'Calls section'} className="border border-sand/50 rounded-2xl bg-cream/30 p-3 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex gap-3 items-center"><span className="rounded-xl bg-copper/10 text-copper p-3"><Phone size={23}/></span><div><h2 className="text-xl font-bold text-chocolate">{isAr ? 'المكالمات' : 'Calls'}</h2><p className="text-xs text-charcoal/55 mt-1">{isAr ? 'الحجم، جودة الرد، الانتظار، وأداء الموظفين' : 'Volume, response quality, waiting time, and agent performance'}</p></div></div><button onClick={() => setRefresh(n => n+1)} disabled={loading || !canView} className="flex gap-2 items-center rounded-xl border border-sand/50 bg-white px-3 py-2 text-sm disabled:opacity-40"><RefreshCw size={15} className={loading?'animate-spin':''}/>{isAr ? 'تحديث المكالمات' : 'Refresh calls'}</button></div>
-      {!model ? <p>{isAr ? 'نموذج المكالمات غير متاح.' : 'The Calls model is unavailable.'}</p> : !canView ? <p>{isAr ? 'ليس لديك صلاحية عرض المكالمات.' : 'You do not have permission to view Calls.'}</p> : !hasCore ? <p>{isAr ? 'تحتاج صلاحية عرض الوقت والاتجاه والتوقيت أو الحالة لحساب مؤشرات المكالمات.' : 'Call time, direction, and timing or outcome access is required to calculate call metrics.'}</p> : loading ? <p className="py-16 text-center text-charcoal/50" role="status">{isAr ? 'جارٍ تحميل سجل المكالمات الكامل…' : 'Loading complete call history…'}</p> : error ? <div role="alert" className="p-5 rounded-xl bg-red-50 text-red-800"><p className="font-bold">{isAr ? 'تعذر تحميل سجل كامل. أعد المحاولة.' : 'A complete call history could not be loaded. Please refresh.'}</p><p className="text-sm mt-2">{error}</p></div> : !loaded || loaded.owner !== identity ? <p>{isAr ? 'سجّل الدخول لتحميل المكالمات.' : 'Sign in to load Calls.'}</p> : <CallsSection key={identity} calls={calls} loadedAt={loaded.at} isAr={isAr} userId={userId ?? ''} visibleFields={visibleFields}/>
+      {!model ? <p>{isAr ? 'نموذج المكالمات غير متاح.' : 'The Calls model is unavailable.'}</p> : !canView ? <p>{isAr ? 'ليس لديك صلاحية عرض المكالمات.' : 'You do not have permission to view Calls.'}</p> : !hasCore ? <p>{isAr ? 'تحتاج صلاحية عرض الوقت والاتجاه والتوقيت أو الحالة لحساب مؤشرات المكالمات.' : 'Call time, direction, and timing or outcome access is required to calculate call metrics.'}</p> : loading ? <p className="py-16 text-center text-charcoal/50" role="status">{isAr ? 'جارٍ تحميل سجل المكالمات الكامل…' : 'Loading complete call history…'}</p> : error ? <div role="alert" className="p-5 rounded-xl bg-red-50 text-red-800"><p className="font-bold">{isAr ? 'تعذر تحميل سجل كامل. أعد المحاولة.' : 'A complete call history could not be loaded. Please refresh.'}</p><p className="text-sm mt-2">{error}</p></div> : !loaded || loaded.owner !== identity ? <p>{isAr ? 'سجّل الدخول لتحميل المكالمات.' : 'Sign in to load Calls.'}</p> : <CallsSection key={`${identity}:${hoursVersion}`} calls={calls} loadedAt={loaded.at} isAr={isAr} userId={userId ?? ''} visibleFields={visibleFields}/>
       }
     </section>
   </div>;

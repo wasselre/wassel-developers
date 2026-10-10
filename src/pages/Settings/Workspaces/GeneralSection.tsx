@@ -9,6 +9,8 @@ const ACTIONS: Record<string, [string, string]> = {
   settings_save: ['Settings saved', 'حُفظت الإعدادات'], task_type_save: ['Task type saved', 'حُفظ نوع مهمة'], task_type_delete: ['Task type deleted', 'حُذف نوع مهمة'],
   workflow_save: ['Workflow saved', 'حُفظ مسار'], workflow_delete: ['Workflow deleted', 'حُذف مسار'], capacity_save: ['Capacity saved', 'حُفظت الطاقة'],
   owner_add: ['System owner added', 'أضيف مالك للنظام'], owner_remove: ['System owner removed', 'أزيل مالك للنظام'],
+  ops_settings_save: ['Response targets saved', 'حُفظت أهداف الاستجابة'], shift_save: ['Shift saved', 'حُفظت وردية'], shift_delete: ['Shift deleted', 'حُذفت وردية'],
+  closure_save: ['Closure saved', 'حُفظ إغلاق'], closure_delete: ['Closure deleted', 'حُذف إغلاق'], absence_save: ['Absence saved', 'حُفظ غياب'], absence_delete: ['Absence deleted', 'حُذف غياب'],
 };
 
 export default function GeneralSection({ config, save, busy }: SectionProps) {

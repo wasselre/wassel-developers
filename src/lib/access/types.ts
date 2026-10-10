@@ -122,3 +122,51 @@ export type SaveAction =
 const RANK: Record<Scope, number> = { none: 0, own: 1, team: 2, all: 3 };
 export const scopeRank = (s: Scope | undefined) => RANK[s ?? 'none'];
 export const atLeast = (have: Scope | undefined, need: Scope) => scopeRank(have) >= RANK[need];
+
+// ---------------------------------------------------------------- coverage (Level Zero)
+export type CoverageKind = 'customer_service' | 'sales';
+export type ShiftLevel = 'primary' | 'backup';
+export interface ShiftMember { user_id: string; level: ShiftLevel; sort?: number }
+export interface Shift {
+  id?: string;
+  coverage: CoverageKind;
+  name_en: string;
+  name_ar: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  days: number[];
+  start_time: string;
+  end_time: string;
+  active: boolean;
+  sort: number;
+  members: ShiftMember[];
+}
+export interface Closure {
+  id?: string;
+  kind: 'holiday' | 'closure';
+  label: string;
+  starts_on: string;
+  ends_on: string;
+  coverage: CoverageKind | null;
+  from_time: string | null;
+  to_time: string | null;
+}
+export interface Absence { id?: string; user_id: string; starts_at: string; ends_at: string; cover_user_id: string | null; note: string | null }
+export type RealtimeFor = 'new_lead' | 'active_customer' | 'all';
+export interface OpsSettings {
+  timezone: string;
+  targets: {
+    message_response_minutes: number;
+    first_call_minutes: number;
+    missed_call_callback_minutes: number;
+    inbound_answer_rate_pct: number;
+    backlog_due_after_opening_minutes: number;
+    call_answer_coverages: CoverageKind[];
+  };
+  escalation: { warn_backup_before_minutes: number; digest_every_minutes: number; supervisor_role: string; supervisor_user_id?: string; realtime_for: RealtimeFor[] };
+  outside_hours: { ack_enabled: boolean; call_callback_after_opening_minutes: number };
+  /** Set when stored settings no longer validate; the screen shows defaults. */
+  invalid?: string;
+}
+export interface CoverageWindow { shift_id?: string; coverage: CoverageKind; starts_at: string; ends_at: string }
+export interface CoverageConfig { settings: OpsSettings; shifts: Shift[]; closures: Closure[]; absences: Absence[]; week: CoverageWindow[] }
+export type CoverageAction = 'ops_settings_save' | 'shift_save' | 'shift_delete' | 'closure_save' | 'closure_delete' | 'absence_save' | 'absence_delete';

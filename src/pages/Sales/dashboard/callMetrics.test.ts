@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRecord } from '@/types';
-import { agentUnansweredRate, answeredBreakdown, duringServiceHours, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, outcomeSummary, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
+import { agentUnansweredRate, answeredBreakdown, duringServiceHours, setServiceWindows, evaluate, filterCalls, EMPTY_FILTERS, heatCell, inRange, makeBins, makeRange, outcomeSummary, phoneKey, precedingRange, presetRange, readCall, unansweredBreakdown, visibleCallRecord } from './callMetrics';
 
 let sequence=0;
 const call=(data:Record<string,unknown>={})=>{
@@ -209,6 +209,14 @@ describe('Calls dashboard evidence and calculations',()=>{
     const rate=evaluate('answerRate',rows);
     expect(rate).toMatchObject({value:100,calls:[rows[1],rows[2]],matched:[rows[1],rows[2]],denominator:[rows[1],rows[2]]});
     expect(evaluate('providerAnswerRate',rows).calls).toEqual(rows);
+  });
+  it('uses the configured coverage windows when they are loaded',()=>{
+    const rows=['2026-10-09T09:00:00Z','2026-10-09T13:30:00Z','2026-10-09T19:30:00Z','2026-10-09T20:00:00Z'].map(call_time=>call({call_time}));
+    // Friday: no customer service; sales 16:00–22:00 Riyadh (13:00–19:00Z) plus a second evening window.
+    setServiceWindows([{start:Date.parse('2026-10-09T19:30:00Z'),end:Date.parse('2026-10-09T19:45:00Z')},{start:Date.parse('2026-10-09T13:00:00Z'),end:Date.parse('2026-10-09T19:00:00Z')}]);
+    try { expect(rows.map(duringServiceHours)).toEqual([false,true,true,false]); }
+    finally { setServiceWindows(null); }
+    expect(duringServiceHours(rows[0]!)).toBe(true);
   });
   it('keeps agent-stage and staffed rates distinct, with exact clickable evidence cohorts',()=>{
     const rows=[call(),call({maqsam_state:'abandoned'}),call({maqsam_state:'dropped'}),call({maqsam_state:'out_of_hours'}),call({call_time:'2026-10-07T13:00:00Z'}),call({maqsam_state:'abandoned',call_time:'2026-10-07T14:00:00Z'}),call({direction:'outbound'}),call({maqsam_state:'ringing'})];

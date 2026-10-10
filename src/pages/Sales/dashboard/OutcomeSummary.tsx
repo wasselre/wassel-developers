@@ -17,7 +17,7 @@ export default function OutcomeSummary({ outcome, calls, previous, previousConte
   const evidence = isAnswered
     ? { ar: 'الواردة ذات وقت معالجة مسجل أكبر من صفر.', en: 'Inbound calls with positive recorded handling time.' }
     : { ar: 'الواردة ذات وقت معالجة مسجل يساوي صفرًا أو خالٍ في المصدر.', en: 'Inbound calls with handling time recorded as zero or null in the source.' };
-  const clock = { ar: 'ساعات العمل من ٨ صباحًا إلى ما قبل ٤ عصرًا بتوقيت الرياض، حسب بداية المكالمة. خارج ساعات العمل: قبل ٨ صباحًا أو من ٤ عصرًا. الوقت غير المتاح يدخل في الإجمالي فقط. لا يعتمد على تصنيف مقسم.', en: 'Working hours are 8 AM inclusive to 4 PM exclusive Riyadh, based on call start. Outside hours: before 8 AM or at/after 4 PM. Missing start times enter only the overall total. Provider labels do not determine hours.' };
+  const clock = { ar: 'ساعات العمل هي ورديات التغطية في إعدادات مساحة المبيعات ناقص الإجازات والإغلاقات، حسب بداية المكالمة. الوقت غير المتاح يدخل في الإجمالي فقط. لا يعتمد على تصنيف مقسم.', en: 'Working hours are the Sales coverage shifts minus holidays and closures (Settings → Workspaces), based on call start. Missing start times enter only the overall total. Provider labels do not determine hours.' };
   const explanation = `${isAr ? evidence.ar : evidence.en} ${isAr ? clock.ar : clock.en}`;
   const makeRate = (key: string, ar: string, en: string, result: MetricResult, ringing = false, outside = false): OutcomeRate => {
     const cohort = outside ? { ar: 'الواردة خارج ساعات العمل', en: 'inbound calls outside working hours' } : { ar: 'الواردة أثناء ساعات العمل', en: 'inbound calls during working hours' };

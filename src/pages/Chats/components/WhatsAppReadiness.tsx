@@ -1,12 +1,15 @@
 import { Link } from 'react-router-dom';
 import { MessageCircle } from 'lucide-react';
 import { whatsappReadiness as state } from '@/lib/whatsappReadiness';
+import { useAppStore } from '@/stores/appStore';
 
 export default function WhatsAppReadiness({ isAr, canManage = false }: { isAr: boolean; canManage?: boolean }) {
+  // Name the company line by its role (whatsapp_numbers), not a fixed «sales».
+  const operations = useAppStore((s) => s.waDevices.some((d) => d.is_active && d.is_operations && d.phone === state.phone));
   return <aside className="shrink-0 border-b border-sand bg-cream px-4 py-3 text-sm" role="status" dir={isAr ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <MessageCircle size={17} className="text-copper" />
-      <strong>{isAr ? 'واتساب المبيعات' : 'Sales WhatsApp'}</strong>
+      <strong>{operations ? (isAr ? 'واتساب العمليات' : 'Operations WhatsApp') : (isAr ? 'واتساب المبيعات' : 'Sales WhatsApp')}</strong>
       <span dir="ltr">{state.phone}</span>
       <span className="rounded-full bg-white px-2 py-1 text-xs text-copper">{state.primaryRegistered
         ? (isAr ? 'مسجل في تطبيق الشركة' : 'Registered in the business app')

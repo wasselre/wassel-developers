@@ -45,6 +45,22 @@ export function lineLabel(d: WhatsAppNumber, isAr: boolean): string {
   return (isAr ? d.friendly_name_ar : d.friendly_name_en) || d.friendly_name_ar || d.friendly_name_en || d.phone;
 }
 
+/**
+ * An internal OPERATIONS conversation: every number it has messages on is an
+ * active operations line. Such a chat is never a lead, so the inbox neither
+ * matches it to a client by phone nor offers client/sales actions. A contact
+ * who also wrote to a sales number stays a normal (client) conversation.
+ */
+export function isOperationsChat(
+  data: Record<string, unknown> | null | undefined,
+  waDevices: WhatsAppNumber[] | null | undefined,
+): boolean {
+  const ops = new Set((waDevices ?? []).filter((d) => d.is_active && d.is_operations).map((d) => d.device_id));
+  if (ops.size === 0) return false;
+  const lines = chatLines(data);
+  return lines.length > 0 && lines.every((l) => ops.has(l));
+}
+
 /** Active numbers in switcher order: sales, operations, then the rest by name. */
 export function switcherLines(waDevices: WhatsAppNumber[] | null | undefined): WhatsAppNumber[] {
   const rank = (d: WhatsAppNumber) => (d.is_default ? 0 : d.is_operations ? 1 : 2);

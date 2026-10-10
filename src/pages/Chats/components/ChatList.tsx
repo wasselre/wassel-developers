@@ -11,7 +11,7 @@ import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChi
 import { matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
-import { chatLineRows, lineLabel, switcherLines, type ChatLineRow } from '../lib/chatLines';
+import { chatLineRows, isOperationsChat, lineLabel, switcherLines, type ChatLineRow } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
 import type { AppRecord } from '@/types';
 
@@ -30,7 +30,7 @@ import type { AppRecord } from '@/types';
  * (unit type · area · location).
  */
 
-type ChatTab = 'all' | 'clients' | 'advertisers' | 'other';
+type ChatTab = 'all' | 'clients' | 'advertisers' | 'operations' | 'other';
 type ClientFilter = 'open' | 'waiting' | 'closed';
 
 // `/model/chats` and `/model/chats/:recordId` are separate route entries, so
@@ -150,23 +150,26 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     const slugs = phoneFieldSlugs(clientsModel);
     if (clientRecords.length === 0 || slugs.length === 0) return map;
     for (const chat of chatRecords) {
+      if (isOperationsChat(chat.data as Record<string, unknown>, waDevices)) continue;
       const phone = (chat.data as Record<string, unknown>).phone as string | null | undefined;
       const match = matchRecordByPhone(phone, clientRecords, slugs);
       if (match) map.set(chat.id, match);
     }
     return map;
-  }, [chatRecords, clientRecords, clientsModel]);
+  }, [chatRecords, clientRecords, clientsModel, waDevices]);
 
   /** The linked LIVE client for a chat: stored link (if live) else live phone
    *  match. A dangling client_link (deleted client) falls through to the match. */
   const clientOf = useCallback((chat: AppRecord): AppRecord | null => {
+    // Internal operations conversations are never leads (see isOperationsChat).
+    if (isOperationsChat(chat.data as Record<string, unknown>, waDevices)) return null;
     const link = (chat.data as Record<string, unknown>).client_link;
     if (typeof link === 'string' && link) {
       const stored = clientsById.get(link);
       if (stored) return stored;
     }
     return clientByChatId.get(chat.id) ?? null;
-  }, [clientsById, clientByChatId]);
+  }, [clientsById, clientByChatId, waDevices]);
 
   // chat id → matched advertiser record, computed live by phone (same
   // digits-suffix match as the client linker). Nothing is stored on the
@@ -308,22 +311,30 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     () => searched.filter((r) => advertiserOf(r) !== null),
     [searched, advertiserOf],
   );
+  // Internal operations-line conversations get their own tab.
+  const hasOperationsLine = useMemo(() => waDevices.some((d) => d.is_active && d.is_operations), [waDevices]);
+  const operationsChats = useMemo(
+    () => searched.filter((r) => isOperationsChat(r.data as Record<string, unknown>, waDevices)),
+    [searched, waDevices],
+  );
   // A chat can be both a client and an advertiser, so tab counts overlap
-  // by design — "Other" is strictly neither.
+  // by design — "Other" is strictly none of client, advertiser or operations.
   const otherChats = useMemo(
-    () => searched.filter((r) => clientOf(r) === null && advertiserOf(r) === null),
-    [searched, clientOf, advertiserOf],
+    () => searched.filter((r) => clientOf(r) === null && advertiserOf(r) === null
+      && !isOperationsChat(r.data as Record<string, unknown>, waDevices)),
+    [searched, clientOf, advertiserOf, waDevices],
   );
 
   const visible = useMemo(() => {
     if (tab === 'advertisers' && advertisersModel) return advertiserChats;
     if (tab === 'other') return otherChats;
+    if (tab === 'operations') return operationsChats;
     if (tab !== 'clients') return searched;
     if (clientFilter === 'closed') return clientChats.filter((r) => isClosedChat(r.data as Record<string, unknown>));
     if (clientFilter === 'waiting') return clientChats.filter((r) => isWaitingChat(r));
     // Open = needs us: not closed and not parked with the customer.
     return clientChats.filter((r) => !isClosedChat(r.data as Record<string, unknown>) && !isWaitingChat(r));
-  }, [searched, clientChats, advertiserChats, otherChats, tab, clientFilter, isWaitingChat]);
+  }, [searched, clientChats, advertiserChats, otherChats, operationsChats, tab, clientFilter, isWaitingChat]);
 
   // The rows actually shown: each conversation once per number, newest first.
   const visibleRows = useMemo(() => {
@@ -350,6 +361,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     { id: 'all', label: isAr ? 'الكل' : 'All', count: countRows(searched) },
     { id: 'clients', label: isAr ? 'العملاء' : 'Clients', count: countRows(clientChats) },
     ...(advertisersModel ? [{ id: 'advertisers' as const, label: isAr ? 'المعلنون' : 'Advertisers', count: countRows(advertiserChats) }] : []),
+    ...(hasOperationsLine ? [{ id: 'operations' as const, label: isAr ? 'العمليات' : 'Operations', count: countRows(operationsChats) }] : []),
     { id: 'other', label: isAr ? 'أخرى' : 'Other', count: countRows(otherChats) },
   ];
 

@@ -46,7 +46,7 @@ import { buildDetailedClientPrefChips, buildGeoNameMap, type ClientPrefDetailChi
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { resolveConversationIdentity, conversationIdentityMessage } from '../lib/conversationIdentity';
-import { chatLineRows, lineMessageFilter, switcherLines } from '../lib/chatLines';
+import { chatLineRows, isOperationsChat, lineMessageFilter, switcherLines } from '../lib/chatLines';
 
 /** Full-screen spinner shown while a lazy overlay chunk loads. */
 function OverlayFallback() {
@@ -155,9 +155,15 @@ export default function ChatDetail({ recordId, line = null }: {
   // downstream keys off the resolved id, so the linked-client header, the
   // client URL, and the active WhatsApp follow-up all light up from the live
   // match too. `records.clients` is already in the store — no round-trip.
+  // An internal operations conversation (the open per-number chat is the
+  // operations line, or every line of the contact is) is never a lead: no
+  // client match, main project, agent review or client intake.
+  const operationsChat = openLine
+    ? switcher.some((d) => d.device_id === openLine.group && d.is_operations)
+    : isOperationsChat(data, waDevices);
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
   const linkedClient = useMemo<AppRecord | null>(() => {
-    if (!clientsModel) return null;
+    if (!clientsModel || operationsChat) return null;
     const clientRecords = records[clientsModel.id] ?? [];
     if (storedClientLinkId) {
       const stored = clientRecords.find((r) => r.id === storedClientLinkId);
@@ -165,7 +171,7 @@ export default function ChatDetail({ recordId, line = null }: {
     }
     if (!phone) return null;
     return matchRecordByPhone(phone, clientRecords, phoneFieldSlugs(clientsModel));
-  }, [clientsModel, records, storedClientLinkId, phone]);
+  }, [clientsModel, records, storedClientLinkId, phone, operationsChat]);
   const clientLinkId = linkedClient?.id ?? null;
   const canEditClient = useCanEditRecord(clientsModel, linkedClient);
   const linkedClientData = linkedClient ? (linkedClient.data as Record<string, unknown>) : null;
@@ -495,7 +501,7 @@ export default function ChatDetail({ recordId, line = null }: {
     onBookAppointment: () => setShowBookAppointment(true),
     onRecordVisit: () => setShowRecordVisit(true),
     onAgentReview: () => setShowAgentReview(true),
-    onLeadIntake: () => setShowLeadIntake(true),
+    onLeadIntake: operationsChat ? null : () => setShowLeadIntake(true),
     onContactIntake: () => setShowContactIntake(true),
     onOfficerIntake: () => setShowOfficerIntake(true),
   };
@@ -978,7 +984,8 @@ function CrmActions({
   onBookAppointment: () => void;
   onRecordVisit: () => void;
   onAgentReview: () => void;
-  onLeadIntake: () => void;
+  /** Null on an internal operations conversation: it is never a lead. */
+  onLeadIntake: (() => void) | null;
   onContactIntake: () => void;
   onOfficerIntake: () => void;
   layout: 'inline' | 'sheet';
@@ -1069,14 +1076,14 @@ function CrmActions({
         </>
       ) : (
         <>
-          <button
+          {onLeadIntake && <button
             onClick={run(onLeadIntake)}
             className={`inline-flex items-center gap-1.5 rounded-full border border-copper/40 bg-copper/10 ${pad} font-medium text-copper transition-colors hover:bg-copper/20`}
             title={isAr ? 'إنشاء عميل من هذا الرقم وبدء المتابعة' : 'Create a client from this phone and start the follow-up'}
           >
             <UserPlus size={12} />
             {isAr ? 'إضافة كعميل' : 'Add as a client'}
-          </button>
+          </button>}
           {!matchedContact && (
             <button
               onClick={run(onContactIntake)}

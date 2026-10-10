@@ -39,6 +39,8 @@ export interface FlowProps {
   arrangeToken: number;
   /** Changes when "Fit all" is pressed. */
   fitToken: number;
+  /** Show the minimap (off by default: it covers boxes on smaller screens). */
+  showMap?: boolean;
   /** Changes when the parent asks to zoom to the search hits. */
   focusToken: number;
   onNode: (n: ProcessNode) => void;
@@ -324,8 +326,8 @@ function FlowInner(p: FlowProps & { size: { w: number; h: number } }) {
     >
       <Background gap={20} size={1} color="rgba(74,78,84,0.12)" />
       <Controls showInteractive={false} showFitView={false} position={p.isAr ? 'bottom-right' : 'bottom-left'} />
-      <MiniMap pannable zoomable position={p.isAr ? 'bottom-left' : 'bottom-right'} className="hidden sm:block" nodeStrokeWidth={2}
-        nodeColor={(n) => ({ trigger: '#C7D2FE', task: '#F3D9C6', event: '#BAE6FD', sequence: '#DDD6FE', end: '#D1D5DB', goto: '#F5E6CC', service: '#99F6E4', wait: '#E5E7EB', process: '#F3D9C6' } as Record<string, string>)[n.type ?? ''] ?? '#E5E7EB'} />
+      {p.showMap && <MiniMap pannable zoomable position={p.isAr ? 'bottom-left' : 'bottom-right'} className="hidden sm:block" style={{ width: 160, height: 100 }} nodeStrokeWidth={2}
+        nodeColor={(n) => ({ trigger: '#C7D2FE', task: '#F3D9C6', event: '#BAE6FD', sequence: '#DDD6FE', end: '#D1D5DB', goto: '#F5E6CC', service: '#99F6E4', wait: '#E5E7EB', process: '#F3D9C6' } as Record<string, string>)[n.type ?? ''] ?? '#E5E7EB'} />}
     </ReactFlow>
   );
 }

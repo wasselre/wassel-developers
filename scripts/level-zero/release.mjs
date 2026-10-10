@@ -25,10 +25,10 @@ assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Re
 assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 
 // Pending reviewed versions of this release, in apply order. Earlier releases
-// (the five Level Zero migrations, 2026-10-10) are verified as already applied.
+// (the five Level Zero migrations, 20261010200000 and 20261010200100, all
+// 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql',
-  '20261010200100_alkhoyool_sales_schedules_service_rules.sql',
+  '20261010200200_alkhoyool_sales_duty_roster.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -89,7 +89,10 @@ try {
         (SELECT settings->'capture'->>'enabled' FROM public.alk_workspaces WHERE kind='sales') AS capture_enabled,
         (SELECT settings->'escalation'->>'mode' FROM public.alk_workspaces WHERE kind='sales') AS escalation_mode,
         (SELECT count(*) FROM public.alk_customer_outbox) AS outbox,
-        (SELECT count(*) FROM pg_proc WHERE proname='alk_ops_tick') AS tick_fn`);
+        (SELECT count(*) FROM pg_proc WHERE proname='alk_ops_tick') AS tick_fn,
+        (SELECT jsonb_object_agg(what, responsible) FROM public.alk_service_rules) AS rule_duties,
+        (SELECT count(*) FROM public.alk_role_schedules WHERE duties = '{}') AS blocks_without_duties,
+        (SELECT to_jsonb(s) - 'recipient_id' FROM public.alk_maqsam_incoming_settings s) AS incoming_alerts`);
       console.log('dry-run state', JSON.stringify(checks[0]));
     } finally {
       await client.query('ROLLBACK');

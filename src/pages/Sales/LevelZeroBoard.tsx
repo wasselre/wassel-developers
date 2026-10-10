@@ -15,6 +15,8 @@ import {
   type LevelZeroReport, type RangeKey, type ServiceRuleCard, type UserRef,
 } from '@/lib/levelZero/report';
 import { hoursLabel } from '@/lib/levelZero/serviceRules';
+import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
+import type { DutyKey } from '@/lib/access/types';
 import QualityReviewForm from './components/QualityReviewForm';
 import LevelZeroReadiness from './components/LevelZeroReadiness';
 import './levelZero.css';
@@ -62,13 +64,15 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
   const t = (en: string, ar: string) => (isAr ? ar : en);
 
   const rules = (report?.service_rules ?? []).filter((r) => r.enabled);
+  const dutyWords = (d: string | undefined) => (d && DUTY_KEYS.includes(d as DutyKey) ? dutyLabel(d as DutyKey, isAr) : null);
   const replaced = new Set(rules.flatMap((r) => REPLACED_BY[r.what]));
   const ruleCards: Card[] = rules.map((r) => ({
     key: `rule:${r.key}` as CardKey, en: r.label_en, ar: r.label_ar,
     actual: pctLabel(r.pct_on_time, r.measured, isAr), measured: r.measured,
-    standard: r.target_minutes != null
+    standard: (r.target_minutes != null
       ? t(`Standard: ${r.target_pct}% within ${r.target_minutes} min · ${hoursLabel(r.hours, false)}`, `المعيار: ${r.target_pct}٪ خلال ${r.target_minutes} دقيقة · ${hoursLabel(r.hours, true)}`)
-      : t(`Standard: ≥ ${r.target_pct}% answered by a person · ${hoursLabel(r.hours, false)}`, `المعيار: ≥ ${r.target_pct}٪ يرد عليها شخص · ${hoursLabel(r.hours, true)}`),
+      : t(`Standard: ≥ ${r.target_pct}% answered by a person · ${hoursLabel(r.hours, false)}`, `المعيار: ≥ ${r.target_pct}٪ يرد عليها شخص · ${hoursLabel(r.hours, true)}`))
+      + (dutyWords(r.duty) ? t(` · duty: ${dutyWords(r.duty)}`, ` · المهمة: ${dutyWords(r.duty)}`) : ''),
     ok: r.meets,
     facts: [
       { label: t(`${n(r.on_time)}/${n(r.total - r.pending)} on time`, `${n(r.on_time)}/${n(r.total - r.pending)} في الوقت`) },
@@ -80,6 +84,10 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
       ...(r.basis?.result_time ? [{ label: t(`${n(r.basis.result_time)} measured by result time (no tap)`, `${n(r.basis.result_time)} بوقت النتيجة (بلا ضغط زر الاتصال)`), bad: true }] : []),
       ...(r.apologies_held ? [{ label: t(`Apologies held ${n(r.apologies_held)} (not sent)`, `اعتذارات محجوزة ${n(r.apologies_held)} (لم تُرسل)`) }] : []),
       ...(r.awaiting_signal ? [{ label: t(`${n(r.awaiting_signal)} messages with the bot, no salesperson asked`, `${n(r.awaiting_signal)} رسالة مع البوت دون طلب موظف`) }] : []),
+      ...(r.by_kind ? [{ label: t(`Ads ${n(r.by_kind.ad)} · broadcast replies ${n(r.by_kind.broadcast)}`, `إعلانات ${n(r.by_kind.ad)} · ردود بث ${n(r.by_kind.broadcast)}`) }] : []),
+      ...(r.not_measured !== undefined ? [{ label: t(`Other new leads not measured: ${n(r.not_measured)}`, `عملاء جدد آخرون غير مقيسين: ${n(r.not_measured)}`) }] : []),
+      ...(r.by_person.some((p) => p.misses > 0) ? [{ label: t(`Misses: ${r.by_person.filter((p) => p.misses > 0).map((p) => `${person(p.user)} ${n(p.misses)}`).join(', ')}`,
+        `التأخير: ${r.by_person.filter((p) => p.misses > 0).map((p) => `${person(p.user)} ${n(p.misses)}`).join('، ')}`), bad: true }] : []),
     ],
   }));
   const cards: Card[] = report ? [...ruleCards, ...([
@@ -159,11 +167,16 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
         {r.signal && r.signal.clock_start === 'salesperson_requested' && <p className="text-xs mb-2">{!r.signal.configured
           ? t('The “asks for a salesperson” signal is not set: the clock starts at the first message (flagged).', 'إشارة «طلب موظف» غير مضبوطة: المهلة من أول رسالة (مُعلَّمة).')
           : !r.signal.seen_at ? t('The signal is set but has not arrived from ManyChat yet.', 'الإشارة مضبوطة ولم تصل من ManyChat بعد.') : t(`Signal arriving since ${when(r.signal.seen_at)}.`, `الإشارة تصل منذ ${when(r.signal.seen_at)}.`)}</p>}
-        {!!r.by_person.length && <table className="lz-table mb-3"><thead><tr><th>{t('Person', 'الشخص')}</th><th>{t('Total', 'الإجمالي')}</th><th>{t('Misses', 'المتأخرة')}</th></tr></thead>
+        {dutyWords(r.duty) && <p className="text-xs mb-2">{t(`Responsible: whoever holds “${dutyWords(r.duty)}” (the owner first, then the least busy). A miss counts against the holder when the deadline passed.`, `المسؤول: من يتولى «${dutyWords(r.duty)}» (المالك أولاً ثم الأقل انشغالاً). التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.`)}</p>}
+        {!!r.by_person.length && <table className="lz-table mb-3"><thead><tr><th>{t('Duty holder', 'المناوب')}</th><th>{t('Total', 'الإجمالي')}</th><th>{t('Misses', 'المتأخرة')}</th></tr></thead>
           <tbody>{r.by_person.map((g) => <tr key={g.user_id ?? 'none'}><td>{person(g.user)}</td><td>{n(g.total)}</td><td>{n(g.misses)}</td></tr>)}</tbody></table>}
         {r.items.length ? r.items.map((i, k) => <Row key={(i.id ?? i.task_id ?? i.contact_id ?? '') + k} title={i.client_name ?? i.customer_phone ?? '—'}
           sub={`${RESULT_LABEL[i.result]?.[isAr ? 1 : 0] ?? i.result} · ${when(i.at)}${i.due_at ? ` · ${t('due', 'المستحق')} ${when(i.due_at)}` : ''}${i.done_at ? ` · ${t('done', 'تم')} ${when(i.done_at)}` : ''}${i.basis ? ` · ${BASIS_LABEL[i.basis]?.[isAr ? 1 : 0] ?? i.basis}` : ''} · ${i.inside ? t('in hours', 'داخل الأوقات') : t('outside hours', 'خارج الأوقات')}${i.assigned !== undefined ? ` · ${person(i.assigned)}` : ''}`}
           to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty}
+        {!!r.not_measured_items?.length && <>
+          <p className="text-xs font-semibold mt-3 mb-1">{t('Other new leads (not measured: not from an ad or a broadcast reply)', 'عملاء جدد آخرون (غير مقيسين: ليسوا من إعلان أو رد على بث)')}</p>
+          {r.not_measured_items.map((i) => <Row key={i.task_id} title={i.client_name ?? '—'} sub={`${when(i.at)}${i.source ? ` · ${i.source}` : ''} · ${person(i.assigned)}`} to={`/model/followups/${i.task_id}`} />)}
+        </>}
       </>;
     }
     const KIND: Record<string, [string, string]> = { missed: ['Missed', 'فائتة'], abandoned: ['Abandoned', 'متروكة'], missing_evidence: ['Answered, no evidence of who', 'مُجابة بلا دليل على المجيب'], open: ['Open', 'مفتوحة'], late_open: ['Late, unanswered', 'متأخرة بلا رد'], late_responded: ['Answered late', 'رُد متأخراً'] };

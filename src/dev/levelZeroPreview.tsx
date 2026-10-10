@@ -35,6 +35,7 @@ import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool
 import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
 import cleanupMigration from '../../supabase/migrations/20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
 import rulesMigration from '../../supabase/migrations/20261010200100_alkhoyool_sales_schedules_service_rules.sql?raw';
+import dutyMigration from '../../supabase/migrations/20261010200200_alkhoyool_sales_duty_roster.sql?raw';
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
 import '@/index.css';
@@ -107,6 +108,9 @@ async function boot() {
   await db.exec(monitoringMigration);
   await db.exec(cleanupMigration);
   await db.exec(rulesMigration);
+  await db.exec(dutyMigration);
+  // Rule 4 measures ad leads and broadcast replies: a ManyChat tag marks ad leads here.
+  await db.exec(`UPDATE alk_service_rules SET lead_markers = jsonb_set(lead_markers, '{ad}', '[{"kind":"tag","value":"Ad lead","event_type":"tag_added","field":""}]') WHERE what = 'new_lead_first_call'`);
 
   const call = async (sql: string, args: unknown[] = []) => Object.values((await db.query<Record<string, unknown>>(sql, args)).rows[0] ?? {})[0];
   const as = (n: number) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${id(n)}',false);`);
@@ -147,7 +151,8 @@ async function boot() {
   await callLog('0501100003', 'completed', '10:10', 5, 'outbound');
   await callLog('0501100004', 'abandoned', '11:00', null);
   await callLog('0501100005', 'completed', '23:30', 6);
-  const mc = async (contact: string, phone: string) => db.query(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id) values('1569714',$1,'Synthetic',$2,$3) on conflict do nothing`, [contact, phone, phone.replace(/^0/, '966')]);
+  const mc = async (contact: string, phone: string) => db.query(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile) values('1569714',$1,'Synthetic',$2,$3,$4) on conflict do nothing`,
+    [contact, phone, phone.replace(/^0/, '966'), JSON.stringify(contact === '903' ? { tags: [{ name: 'Ad lead' }] } : {})]);
   const item = async (contact: string, direction: 'in' | 'out', hhmm: string, text: string) => { seq += 1; await db.query(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'message',$3,0,$4,$5,$6,$7,$8)`, [contact, 'k' + seq, 'e' + seq, direction, seq, at(-1, hhmm), text,
     JSON.stringify(direction === 'out' ? { kind: 'text', text, bot: false, senderSource: { user_id: '77' }, authorLabel: 'Saad' } : { kind: 'text', text })]); };

@@ -548,7 +548,7 @@ function ServiceEditor(p: DrawerProps & { data: ServiceNodeData }) {
         if (def.kind === 'mode') return (
           <Field key={id} label={label}><select className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>
             <option value="log_only">{T(isAr, 'Log only — recorded, nobody is notified', 'تسجيل فقط — دون تنبيه أحد')}</option>
-            <option value="live">{T(isAr, 'Live — notify backups, supervisors and assignees', 'مفعّل — تنبيه الاحتياطي والمشرف والمسؤول')}</option></select></Field>
+            <option value="live">{T(isAr, 'Live — notify the people on duty, supervisors and assignees', 'مفعّل — تنبيه المناوبين والمشرف والمسؤول')}</option></select></Field>
         );
         if (def.kind === 'type') return (
           <Field key={id} label={label}><select className={inputClass} disabled={dis} value={String(v)} onChange={(e) => set(id, e.target.value)}>

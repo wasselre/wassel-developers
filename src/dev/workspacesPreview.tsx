@@ -33,6 +33,7 @@ import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool
 import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
 import cleanupMigration from '../../supabase/migrations/20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
 import rulesMigration from '../../supabase/migrations/20261010200100_alkhoyool_sales_schedules_service_rules.sql?raw';
+import dutyMigration from '../../supabase/migrations/20261010200200_alkhoyool_sales_duty_roster.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -102,6 +103,8 @@ async function boot() {
   await db.exec(cleanupMigration);
   // Working schedules and service rules (the owner's operating rules).
   await db.exec(rulesMigration);
+  // The duty roster (duties on the schedule, routing inside a duty, the four standards).
+  await db.exec(dutyMigration);
   // A held automatic message (phase 4 "auto" mode): visible, never sent.
   await db.exec(`INSERT INTO alk_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
     SELECT id, 'sequence_step', 'whatsapp', 'official', '966500000001', 'weekly_check_in', '{"sequence":"unknown_interest","step":2,"day":7}', 'preview:held:1', now() + interval '7 days'
@@ -115,15 +118,17 @@ async function boot() {
   await call('select public.alk_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(3), role_ids: [await role('content_writer')] })]);
   await call('select public.alk_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(4), role_ids: [await role('designer')] })]);
   // Sales: a customer-service person and two salespeople; the roles' default
-  // weeks staff them. One salesperson covers customer service on Thursdays,
-  // the manager is the evening backup, and one person has a work number.
+  // blocks give them their duties. One salesperson covers customer service on
+  // Thursdays, another also takes inbound calls on Sunday afternoons, the
+  // manager works the agent evenings, and one person has a work number.
   const sl = await call(`select id from alk_workspaces where kind='sales'`, []) as string;
   const sRole = async (key: string) => call(`select id from alk_workspace_roles where workspace_id=$1 and key=$2`, [sl, key]);
   for (const [n, key] of [[5, 'customer_service'], [6, 'agent'], [3, 'agent'], [2, 'manager']] as const) {
     await call('select public.alk_access_save($1,$2,$3)', [sl, 'member_save', JSON.stringify({ user_id: id(n), role_ids: [await sRole(key)] })]);
   }
   await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(3), role_id: await sRole('customer_service'), days: [4], start_time: '08:00', end_time: '16:00', note: 'Sample' })]);
-  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(2), role_id: await sRole('agent'), level: 'backup', days: [0, 1, 2, 3, 4, 5, 6], start_time: '16:00', end_time: '22:00' })]);
+  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(2), role_id: await sRole('agent'), days: [0, 1, 2, 3, 4, 5, 6], start_time: '16:00', end_time: '22:00' })]);
+  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(6), mode: 'add', duties: ['inbound_calls', 'missed_call_callbacks'], days: [0], start_time: '12:00', end_time: '16:00', note: 'Sample' })]);
   await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_profile_save', JSON.stringify({ user_id: id(6), work_whatsapp: '0551234567' })]);
   await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'absence_save', JSON.stringify({ user_id: id(5), starts_at: new Date(Date.now() + 86400_000).toISOString(), ends_at: new Date(Date.now() + 2 * 86400_000).toISOString(), cover_user_id: id(6), note: 'Leave (sample)' })]);
   const sales: Record<string, (a: Record<string, unknown>) => Promise<unknown>> = {

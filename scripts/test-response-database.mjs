@@ -96,6 +96,7 @@ if (process.argv.includes('--next-action') || process.argv.includes('--monitorin
 const SCHEDULES = process.argv.includes('--next-action') || process.argv.includes('--monitoring');
 if (SCHEDULES) {
   await db.exec(file('_alkhoyool_sales_schedules_service_rules.sql'));
+  await db.exec(file('_alkhoyool_sales_duty_roster.sql'));
   await db.exec(`UPDATE alk_service_rules SET enabled = false`);
 }
 
@@ -212,7 +213,10 @@ await test('defaults: capture off, health and acknowledgement settings normalize
   assert.equal(kept.settings.capture.enabled, true, 'saving other settings keeps capture on');
 });
 
-await test('scenario 1: Sunday 10:00 → customer service, due 10:05; backup warned 10:03; late and supervisor at 10:05', async () => {
+// With the duty roster (20261010200200, loaded with the schedules) there are no
+// backups: the warning before the deadline goes to the person on duty.
+const WARN = SCHEDULES ? { kind: 'level_zero_due_soon', user: 'ahmed', event: 'due_soon_warned' } : { kind: 'level_zero_backup_warning', user: 'manager', event: 'backup_warned' };
+await test('scenario 1: Sunday 10:00 → customer service, due 10:05; the holder (before: the backup) warned 10:03; late and supervisor at 10:05', async () => {
   await mcContact('101', '0501000101');
   await item('101', 'in', '2027-01-03T10:00', undefined, 'Is the project still available?');
   const contact = (await q(`select * from alk_contacts where source_table='alkhoyool_manychat_items' and customer_phone='966501000101'`))[0];
@@ -227,19 +231,20 @@ await test('scenario 1: Sunday 10:00 → customer service, due 10:05; backup war
   assert.equal(who(o.backup_user_id), 'manager');
   assert.equal(o.client_id, contact.client_id);
   await tick('2027-01-03T10:02');
-  assert.equal((await notes('level_zero_backup_warning')).length, 0);
+  assert.equal((await notes(WARN.kind)).length, 0);
   await tick('2027-01-03T10:03');
-  const warned = await notes('level_zero_backup_warning');
-  assert.deepEqual(warned.map((n) => n.user), ['manager']);
+  const warned = await notes(WARN.kind);
+  assert.deepEqual(warned.map((n) => n.user), [WARN.user]);
+  if (SCHEDULES) assert.equal((await notes('level_zero_backup_warning')).length, 0, 'no backup warnings');
   await tick('2027-01-03T10:04');
-  assert.equal((await notes('level_zero_backup_warning')).length, 1, 'warned once');
+  assert.equal((await notes(WARN.kind)).length, 1, 'warned once');
   await tick('2027-01-03T10:05');
   const late = await obligation('0501000101');
   assert.equal(late.status, 'late_open');
   assert.equal(iso(late.late_at), riyadh('2027-01-03T10:05'));
   assert.equal(iso(late.due_at), riyadh('2027-01-03T10:05'), 'the deadline never moves');
   assert.deepEqual((await notes('level_zero_late')).map((n) => n.user), ['manager'], 'new lead: real-time supervisor alert');
-  assert.ok(late.events.some((e) => e.event === 'backup_warned') && late.events.some((e) => e.event === 'supervisor_alerted'));
+  assert.ok(late.events.some((e) => e.event === WARN.event) && late.events.some((e) => e.event === 'supervisor_alerted'));
 });
 
 await test('scenario 1b: primary absent without cover → the backup answers', async () => {

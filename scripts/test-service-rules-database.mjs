@@ -97,10 +97,23 @@ await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
 for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
   '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql',
-  '_alkhoyool_sales_schedules_service_rules.sql']) await load(suffix);
+  '_alkhoyool_sales_schedules_service_rules.sql', '_alkhoyool_sales_duty_roster.sql']) await load(suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+// The duty roster (20261010200200) is loaded too and moved the four rules to
+// the shared hours and to duties. This suite keeps exercising the
+// 20261010200100 rule logic with that migration's seed values (legacy
+// 'role:' / 'on_duty' responsibles still validate and route as before); the
+// duty-roster standards and routing: test-duty-roster-database.
+await db.exec(`
+  UPDATE alk_service_rules SET responsible = 'role:customer_service', hours = '[{"days":[0,1,2,3,4,5,6],"start":"08:00","end":"21:00"}]', sort = 1,
+    label_en = 'Reply on the official WhatsApp', label_ar = 'الرد على واتساب الرسمي' WHERE what = 'message_reply';
+  UPDATE alk_service_rules SET responsible = 'on_duty', sort = 2, label_en = 'First call to a new lead', label_ar = 'أول اتصال بالعميل الجديد', lead_markers = '{}' WHERE what = 'new_lead_first_call';
+  UPDATE alk_service_rules SET responsible = 'on_duty', sort = 3, label_en = 'Call back a missed call', label_ar = 'معاودة الاتصال بالمكالمة الفائتة' WHERE what = 'missed_call_callback';
+  UPDATE alk_service_rules SET responsible = 'role:customer_service', hours = '[{"days":[0,1,2,3,4],"start":"08:00","end":"16:00"}]', sort = 4,
+    label_en = 'Inbound calls answered', label_ar = 'الرد على المكالمات الواردة' WHERE what = 'inbound_call_answer';
+  DELETE FROM alk_service_rule_versions WHERE note LIKE 'Duty roster standards%';`);
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
 const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
@@ -327,7 +340,7 @@ await test('rule edits change due times with no code change; saves are validated
   assert.equal(await scalar(`select count(*)::int from alk_access_audit where action='service_rule_save'`), 4);
   // Validation.
   await rejects(saveRule(U.owner, { key: 'new_lead_first_call', hours: [{ days: [0], start: '18:00', end: '09:00' }] }), /start before its end/);
-  await rejects(saveRule(U.owner, { key: 'new_lead_first_call', responsible: 'role:nobody' }), /responsible must be on_duty or role/);
+  await rejects(saveRule(U.owner, { key: 'new_lead_first_call', responsible: 'role:nobody' }), /responsible must be a duty/);
   await rejects(saveRule(U.owner, { key: 'new_lead_first_call', apology: { enabled: true, message_ar: 'x' } }), /only the missed-call rule/);
   await rejects(saveRule(U.owner, { key: 'inbound_calls_answered', outside: { mode: 'next_open' } }), /outside hours must be not_measured/);
   await rejects(saveRule(U.owner, { key: 'official_whatsapp_reply', clock_signal: { kind: 'event' } }), /name the ManyChat event type/);

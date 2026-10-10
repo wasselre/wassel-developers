@@ -1,9 +1,9 @@
 /**
- * Coverage — when the workspace is staffed and by whom (Level Zero). The week
- * view comes from the working schedules (role defaults in Roles, people's
- * overrides in Members); then the service rules, holidays and closures,
- * absences with a cover, escalation and quality. Writes go through
- * alk_coverage_save; see docs/level-zero.md.
+ * Coverage — who holds which duty when (Level Zero, the duty roster). Right
+ * now and the week come from the schedules (role blocks with duties in Roles,
+ * people's overrides in Members); then the service rules (each points to a
+ * duty), holidays and closures, absences with a cover, escalation and
+ * quality. Writes go through alk_coverage_save; see docs/level-zero.md.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarOff, Save, Trash2, UserX } from 'lucide-react';
@@ -12,7 +12,7 @@ import { scopeRank } from '@/lib/access/types';
 import type { Absence, Closure, CoverageAction, CoverageConfig, CoverageKind, EscalationMode, OpsSettings, QualitySettings, RealtimeFor } from '@/lib/access/types';
 import { endTimeOut, isoToZoned, timeIn, zonedToIso } from '@/lib/access/zonedTime';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
-import { WeekPanel } from './SchedulePanels';
+import { RightNowPanel, RosterGrid } from './DutyRoster';
 import ServiceRulesPanel from './ServiceRulesSection';
 import { daysLabel } from '@/lib/levelZero/schedules';
 
@@ -50,13 +50,14 @@ export default function CoverageSection({ config }: SectionProps) {
   return (
     <>
       <p className="text-sm text-charcoal/60 mb-4">{isAr
-        ? 'جداول العمل (أسبوع كل دور في تبويب الأدوار، واستثناءات كل شخص في تبويب الأعضاء) تحدد من على رأس الدوام، وقواعد الخدمة تحدد المهل والمعايير. لا ساعات ثابتة في البرنامج.'
-        : 'Working schedules (each role’s week in Roles, each person’s overrides in Members) say who is on duty; the service rules set deadlines and standards. No hours are fixed in the code.'}</p>
+        ? 'جدول المناوبات (نطاقات كل دور ومهامها في تبويب الأدوار، واستثناءات كل شخص في تبويب الأعضاء) يحدد من يتولى كل مهمة ومتى؛ قواعد الخدمة تحدد المهل والمعايير وكل قاعدة تشير إلى مهمة. لا ساعات ثابتة في البرنامج.'
+        : 'The duty roster (each role’s blocks and duties in Roles, each person’s overrides in Members) says who holds which duty when; the service rules set deadlines and standards, each pointing to a duty. No hours are fixed in the code.'}</p>
       {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
       {notice && !error && <p role="status" className="text-sm text-copper mb-4">{notice}</p>}
       {!cov ? <p role="status" className="text-sm text-charcoal/50">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p> : (
         <>
-          <WeekPanel cov={cov} people={config.members} />
+          <RightNowPanel cov={cov} people={config.members} />
+          <RosterGrid cov={cov} people={config.members} />
           <ServiceRulesPanel cov={cov} roles={config.roles} can={canSettings} busy={busy} save={save} />
           <ClosuresPanel cov={cov} can={canCapacity} busy={busy} save={save} />
           <AbsencesPanel cov={cov} people={people} person={person} can={canCapacity} busy={busy} save={save} />
@@ -146,7 +147,7 @@ function AbsencesPanel({ cov, people, person, can, busy, save }: { cov: Coverage
         <div className="mt-4 border-t border-sand/50 pt-4 grid sm:grid-cols-2 gap-3">
           <Field label={isAr ? 'الغائب' : 'Absent person'}><select className={inputClass} value={edit.user_id} onChange={(e) => setEdit({ ...edit, user_id: e.target.value })}>{people.map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
           <Field label={isAr ? 'يغطيه' : 'Covered by'}><select className={inputClass} value={edit.cover_user_id ?? ''} onChange={(e) => setEdit({ ...edit, cover_user_id: e.target.value || null })}>
-            <option value="">{isAr ? 'بدون — الاحتياطي فقط' : 'Nobody — backups only'}</option>{people.filter((p) => p.user_id !== edit.user_id).map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
+            <option value="">{isAr ? 'بدون تغطية' : 'Nobody'}</option>{people.filter((p) => p.user_id !== edit.user_id).map((p) => <option key={p.user_id} value={p.user_id}>{nameOf(isAr, p)}</option>)}</select></Field>
           <Field label={isAr ? `من (${tz})` : `From (${tz})`}><input type="datetime-local" className={inputClass} value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })} /></Field>
           <Field label={isAr ? `إلى (${tz})` : `To (${tz})`}><input type="datetime-local" className={inputClass} value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })} /></Field>
           <Field label={isAr ? 'ملاحظة' : 'Note'}><input className={inputClass} value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value || null })} /></Field>
@@ -200,7 +201,7 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
         </fieldset>
       </details>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
-        <Field label={isAr ? 'تنبيه الاحتياطي قبل المهلة (دقيقة)' : 'Warn backup before deadline (minutes)'}><input type="number" min={0} max={60} className={inputClass} disabled={!can} value={s.escalation.warn_backup_before_minutes} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, warn_backup_before_minutes: num(e.target.value) } })} /></Field>
+        <Field label={isAr ? 'تنبيه المناوب قبل المهلة (دقيقة)' : 'Warn the person on duty before the deadline (minutes)'}><input type="number" min={0} max={60} className={inputClass} disabled={!can} value={s.escalation.warn_backup_before_minutes} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, warn_backup_before_minutes: num(e.target.value) } })} /></Field>
         <Field label={isAr ? 'دور المشرف' : 'Supervisor role'}><select className={inputClass} disabled={!can} value={s.escalation.supervisor_role} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_role: e.target.value } })}>
           {roles.filter((r) => r.key).map((r) => <option key={r.id} value={r.key!}>{nameOf(isAr, r)}</option>)}</select></Field>
         <Field label={isAr ? 'المشرف (يتقدم على الدور وقائد الفريق)' : 'Supervisor (overrides role and team leader)'}><select className={inputClass} disabled={!can} value={s.escalation.supervisor_user_id ?? ''} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, supervisor_user_id: e.target.value || undefined } })}>
@@ -211,11 +212,11 @@ function TargetsPanel({ cov, roles, people, can, busy, save }: { cov: CoverageCo
         <Field label={isAr ? 'إشعارات التصعيد' : 'Escalation notifications'}>
           <select className={inputClass} disabled={!can} value={s.escalation.mode ?? 'log_only'} onChange={(e) => setS({ ...s, escalation: { ...s.escalation, mode: e.target.value as EscalationMode } })}>
             <option value="log_only">{isAr ? 'تسجيل فقط — أسبوع القياس (تُسجَّل ولا يُنبَّه أحد)' : 'Log only — baseline week (recorded, nobody is notified)'}</option>
-            <option value="live">{isAr ? 'مفعّلة — تنبيه الاحتياطي والمشرف والمسؤول' : 'Live — notify backups, supervisors and assignees'}</option>
+            <option value="live">{isAr ? 'مفعّلة — تنبيه المناوب والمشرف والمسؤول' : 'Live — notify the people on duty, supervisors and assignees'}</option>
           </select>
         </Field>
         <p className="text-xs text-charcoal/60 self-end" role="note">{(s.escalation.mode ?? 'log_only') === 'log_only'
-          ? (isAr ? 'تحذيرات الاحتياطي والردود المتأخرة والمهام المتأخرة تُسجَّل في لوحة المستوى صفر دون إشعارات، حتى يختار المالك التفعيل.' : 'Backup warnings, late replies and overdue tasks are recorded on the Level Zero board without notifications until the owner switches to live.')
+          ? (isAr ? 'تحذيرات ما قبل المهلة والردود المتأخرة والمهام المتأخرة تُسجَّل في لوحة المستوى صفر دون إشعارات، حتى يختار المالك التفعيل. إشعارات العمل الجديد للمناوب (رسالة تنتظر، مكالمة فائتة، عميل جديد) تصل دائماً.' : 'Pre-deadline warnings, late replies and overdue tasks are recorded on the Level Zero board without notifications until the owner switches to live. New-work notifications to the person on duty (a waiting message, a missed call, a new lead) always arrive.')
           : (isAr ? 'التصعيدات تصل كإشعارات داخل التطبيق.' : 'Escalations arrive as in-app notifications.')}</p>
       </div>
       <fieldset className="mt-4 flex flex-wrap gap-4 text-sm" disabled={!can}>

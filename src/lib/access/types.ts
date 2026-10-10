@@ -184,19 +184,42 @@ export interface CoverageWindow { shift_id?: string; coverage: CoverageKind; sta
 // ---------------------------------------------------------------- working schedules (20261010200100)
 /** The coverage a role gives while on duty ('none' = never counted, e.g. the manager). */
 export type RoleCoverage = CoverageKind | 'none';
-export interface ScheduleRange { id?: string; days: number[]; start_time: string; end_time: string; sort?: number }
+// ---------------------------------------------------------------- duties (20261010200200)
+/** The fixed duty list: who answers what, on the schedule. */
+export type DutyKey = 'whatsapp_replies' | 'inbound_calls' | 'new_lead_calls' | 'missed_call_callbacks' | 'own_followups';
+/** A block of a role's week: days, hours and the duties held then. */
+export interface ScheduleRange { id?: string; days: number[]; start_time: string; end_time: string; sort?: number; duties?: DutyKey[] }
 export interface RoleSchedule {
   role_id: string; key: string | null; name_en: string; name_ar: string;
   coverage: RoleCoverage; level: ShiftLevel; schedules: ScheduleRange[]; holders: number;
 }
-/** A person's override: own hours (role_id null), another role on these days (role_id set) or time off. */
+/**
+ * A person's override: own hours (mode work, role_id null; duties null = their
+ * roles' duties), another role on these days (role_id set; duties null = that
+ * role's duties), duties added or removed (mode add / remove), or time off.
+ */
 export interface MemberSchedule {
-  id?: string; user_id: string; role_id: string | null; mode: 'work' | 'off'; level: ShiftLevel | null;
+  id?: string; user_id: string; role_id: string | null; mode: 'work' | 'off' | 'add' | 'remove'; level: ShiftLevel | null;
   days: number[]; start_time: string; end_time: string; valid_from: string | null; valid_to: string | null; note: string | null; sort?: number;
+  duties?: DutyKey[] | null;
 }
 export interface MemberProfile { user_id: string; work_whatsapp: string | null }
 export interface DutyWindow { user_id: string; role_id: string; coverage: CoverageKind; level: ShiftLevel; source: 'role_default' | 'personal' | 'role_on_day'; starts_at: string; ends_at: string }
 export interface RoleHoursWindow { role_id: string; coverage: CoverageKind; starts_at: string; ends_at: string }
+/** Who holds which duty when (merged per person and duty); sources: role_default, personal, role_on_day, added. */
+export interface RosterWindow { user_id: string; duty: DutyKey; starts_at: string; ends_at: string; sources: string[] }
+/** One duty right now: its holders (until when), who is next, the standard whose hours apply and whether that is a real gap. */
+export interface DutyNow {
+  duty: DutyKey;
+  holders: Array<{ user_id: string; covering_for: string | null; until: string | null }>;
+  next: { at: string; user_ids: string[] } | null;
+  rule: { key: string; label_en: string; label_ar: string; in_hours: boolean } | null;
+  gap: boolean;
+}
+/** A part of a standard's hours when nobody holds its duty. */
+export interface DutyGap { duty: DutyKey; rule: string; label_en: string; label_ar: string; starts_at: string; ends_at: string }
+/** My Work: the duties I hold now. */
+export interface MyDuty { now: string; timezone: string; duties: DutyKey[]; on_duty: boolean; until: string | null; covering_for: string | null; next_at: string | null; next_duties: DutyKey[] }
 
 // ---------------------------------------------------------------- service rules (20261010200100)
 export type ServiceWhat = 'message_reply' | 'new_lead_first_call' | 'missed_call_callback' | 'inbound_call_answer';
@@ -204,15 +227,23 @@ export interface RuleHours { days: number[]; start: string; end: string }
 export interface ClockSignal { kind: 'none' | 'tag' | 'event'; value: string; event_type: string; field: string; human_session_hours: number }
 export interface OutsideHandling { mode: 'next_open' | 'window' | 'not_measured'; after_open_minutes: number; not_before?: string; due_by?: string }
 export interface Apology { enabled: boolean; template_key: string; message_ar: string; message_en: string }
+/** A ManyChat marker: a tag added (name or ID), another system event (optionally a field/value of it), or a custom field on the profile. */
+export interface LeadMarker { kind: 'tag' | 'event' | 'field'; value: string; event_type: string; field: string }
+/** Rule 4: which new leads are ad leads or broadcast replies (the others are not measured). */
+export interface LeadMarkers { ad_sources: string[]; ad_fields: boolean; ad: LeadMarker[]; broadcast: LeadMarker[]; window_hours: number }
 export interface ServiceRule {
   id?: string; key: string; label_en: string; label_ar: string; what: ServiceWhat; channel: 'whatsapp' | 'call'; lines: 'official';
   official_numbers: string[]; hours: RuleHours[]; target_minutes: number | null; target_pct: number;
-  /** 'on_duty' or 'role:<key>'. */
+  /** 'duty:<key>' (legacy: 'on_duty' or 'role:<key>'). */
   responsible: string;
   clock_start: 'first_message' | 'salesperson_requested' | 'lead_arrival' | 'missed_call' | 'call_arrival';
   clock_signal: ClockSignal | Record<string, never>;
   done_by: 'human_reply' | 'call_tap' | 'human_answer';
   outside: OutsideHandling; apology: Apology | Record<string, never>; enabled: boolean; sort: number;
+  /** Rule 4 only ({} elsewhere). */
+  lead_markers?: LeadMarkers | Record<string, never>;
+  /** The duty responsible (read-only, from responsible). */
+  duty?: DutyKey;
   signal_seen_at?: string | null; signal_configured?: boolean; updated_at?: string;
 }
 export interface ServiceRuleVersion { id: number; saved_at: string; saved_by: string | null; note: string | null }
@@ -225,6 +256,10 @@ export interface CoverageConfig {
   duty: DutyWindow[]; role_hours: RoleHoursWindow[]; week_from: string;
   /** Shifts before working schedules replaced them (read-only history). */
   legacy_shifts: Shift[];
+  /** The duty roster (20261010200200): the duty list, who holds what in the next seven days, right now, the real gaps. */
+  duty_keys?: DutyKey[]; roster?: RosterWindow[]; right_now?: DutyNow[]; gaps?: DutyGap[]; now?: string;
+  /** Main's incoming-call alerts (read-only here): whether routing is on and how recipients are chosen. */
+  incoming_alerts?: { enabled: boolean; recipient_scope: 'fixed' | 'inbound_calls_duty'; has_recipient: boolean } | null;
 }
 export type CoverageAction = 'ops_settings_save' | 'closure_save' | 'closure_delete' | 'absence_save' | 'absence_delete'
   | 'role_schedule_save' | 'member_schedule_save' | 'member_schedule_delete' | 'member_profile_save' | 'service_rule_save';

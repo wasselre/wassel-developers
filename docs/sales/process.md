@@ -219,3 +219,37 @@ branches onto the released catalog and forward migration.
 
 See also docs/level-zero.md for the working schedules and service rules that
 ship in the same migration.
+
+## Duty roster: who answers what, when (2026-10-10)
+
+`20261010200200_alkhoyool_sales_duty_roster.sql` (not applied; details in
+docs/level-zero.md, "Duty roster"). Sales and customer service work as one team
+on one roster:
+
+- **Duties on the schedule.** Every schedule block — a role's default block in
+  Settings → Team → Workspaces → Sales → Roles, or a person's override in
+  Members → Schedule and number — has days, hours and duties: Official WhatsApp
+  replies, Inbound calls (9200), New-lead calls, Missed-call callbacks, Own
+  clients' planned follow-ups. Defaults: Customer service Sun–Thu 08–16 with the
+  four customer-facing duties; Agent every day 16–22 with all five (so the whole
+  sales team holds all four on Fri–Sat evenings, and salespeople hold no inbound
+  duty before 16:00). There are no backups.
+- **Who gets the work.** New-lead first calls, missed-call callbacks and
+  WhatsApp conversations needing a person go to the client's owner when the
+  owner holds that duty at that moment, else to the holder with the least open
+  work. The holder gets an in-app notification. Work still open when its holder
+  goes off duty (before its deadline) moves to whoever holds the duty then.
+- **Planned follow-ups** stay with the owner and are due inside the owner's
+  own-follow-up hours (16–22 by default; a daytime own-follow-ups block can be
+  added for visits).
+- **The four standards** (95% each, Sun–Thu 08–22, Fri–Sat 16–22): inbound
+  calls answered by a person; missed calls called back within 5 minutes;
+  official WhatsApp answered by a person within 5 minutes when a person is
+  needed; new leads from ads and broadcast replies called within 5 minutes
+  (other new leads still get their first call but are not measured). Each
+  points to its duty; misses count against the holder when the deadline passed.
+- **Calls** are answered in the Maqsam mobile app; the Coverage tab shows who
+  holds Inbound calls (who must be logged in to Maqsam, whose queue is kept in
+  line by hand). Missed calls become callback tasks here.
+- **My Work** starts with "On duty now: … until 22:00" or "Not on duty — own
+  follow-ups only".

@@ -160,7 +160,7 @@ describe('process canvases (graph derivation)', () => {
     expect(lines('safety_net', 'backstop').lines.map((l) => l.value)).toEqual(['On', '60 min', 'WhatsApp Follow-up', 'No-Show Recovery Call', '25']);
     expect(lines('quality_review', 'sample').lines[1]!.value).toBe('3 + 3');
     expect(graph('incoming_message').edges.some((e) => e.target === taskId('promised_answer'))).toBe(true);
-    expect(processSummary('incoming_message', catalog, settings, 'en')).toEqual(['Reply within 5 min', 'Backup warned 2 min before']);
+    expect(processSummary('incoming_message', catalog, settings, 'en')).toEqual(['Reply within 5 min', 'Person on duty warned 2 min before']);
   });
 
   it('the layout is deterministic, left to right, and nothing overlaps', () => {

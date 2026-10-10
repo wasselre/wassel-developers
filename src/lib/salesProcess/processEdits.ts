@@ -380,7 +380,7 @@ const D = (id: string, store: SettingDef['store'], path: string[], kind: Setting
 export const SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   D('message_response_minutes', 'ops', ['targets', 'message_response_minutes'], 'number', 'Reply to messages within (minutes)', 'الرد على الرسائل خلال (دقيقة)', 1, 240),
   D('backlog_due_after_opening_minutes', 'ops', ['targets', 'backlog_due_after_opening_minutes'], 'number', 'Outside-hours messages due after opening (minutes)', 'رسائل خارج الدوام تُستحق بعد الافتتاح بـ (دقيقة)', 0, 240),
-  D('warn_backup_before_minutes', 'ops', ['escalation', 'warn_backup_before_minutes'], 'number', 'Warn the backup before the deadline (minutes)', 'تنبيه الاحتياطي قبل المهلة (دقيقة)', 0, 60),
+  D('warn_backup_before_minutes', 'ops', ['escalation', 'warn_backup_before_minutes'], 'number', 'Warn the person on duty before the deadline (minutes)', 'تنبيه المناوب قبل المهلة (دقيقة)', 0, 60),
   D('supervisor_role', 'ops', ['escalation', 'supervisor_role'], 'role', 'Supervisor role', 'دور المشرف'),
   D('realtime_for', 'ops', ['escalation', 'realtime_for'], 'realtime', 'Alert the supervisor at once for', 'تنبيه المشرف فوراً عند'),
   D('digest_every_minutes', 'ops', ['escalation', 'digest_every_minutes'], 'number', 'Digest other late items every (minutes)', 'ملخص بقية التأخيرات كل (دقيقة)', 15, 1440),

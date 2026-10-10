@@ -1,27 +1,31 @@
 /**
- * Service rules (docs/level-zero.md, "Service rules"): the official-channel
- * standards — reply on the official WhatsApp, first call to a new lead,
- * missed-call callback, inbound calls answered. Each rule's hours, target,
- * responsible role, clock start, outside-hours handling and (missed calls)
- * the held apology message are edited here and saved one rule at a time
- * through alk_coverage_save('service_rule_save'): validated, versioned and
- * audited. Deadlines and the Level Zero board read them; nothing is sent.
+ * Service rules (docs/level-zero.md, "Service rules" and "Duty roster"): the
+ * official-channel standards — inbound calls answered by a person, missed
+ * calls called back, the official WhatsApp answered by a person, new leads
+ * (ads and broadcast replies) called. Each rule's duty (who is responsible),
+ * hours, target, clock start, outside-hours handling, (missed calls) the held
+ * apology and (new leads) the ad / broadcast markers are edited here and saved
+ * one rule at a time through alk_coverage_save('service_rule_save'):
+ * validated, versioned and audited. Deadlines, routing and the Level Zero
+ * board read them; nothing is sent.
  */
 import { useEffect, useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
-import type { Apology, ClockSignal, CoverageAction, CoverageConfig, OutsideHandling, RuleHours, ServiceRule, WorkspaceRole } from '@/lib/access/types';
+import type { Apology, ClockSignal, CoverageAction, CoverageConfig, LeadMarker, LeadMarkers, OutsideHandling, RuleHours, ServiceRule, WorkspaceRole } from '@/lib/access/types';
 import {
-  CLOCK_LABEL, CLOCK_OPTIONS, DONE_LABEL, OUTSIDE_LABEL, OUTSIDE_OPTIONS, WHAT_LABEL, describeRule, previewLine, ruleLabel, ruleProblems, signalConfigured,
+  AD_SOURCES, CLOCK_LABEL, CLOCK_OPTIONS, DONE_LABEL, OUTSIDE_LABEL, OUTSIDE_OPTIONS, RESPONSIBLE_DUTIES, WHAT_LABEL, describeRule, leadMarkers, markersLabel, previewLine,
+  ruleDuty, ruleLabel, ruleProblems, signalConfigured,
 } from '@/lib/levelZero/serviceRules';
+import { dutyLabel } from '@/lib/levelZero/duties';
 import { dayShort } from '@/lib/levelZero/schedules';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr } from './ui';
-import { DaysPicker } from './SchedulePanels';
+import { DaysPicker, DutyChips } from './SchedulePanels';
 
 type Save = (action: CoverageAction, payload: Record<string, unknown>) => Promise<boolean>;
 const SIGNAL_DEFAULT: ClockSignal = { kind: 'tag', value: '', event_type: 'tag_added', field: '', human_session_hours: 24 };
 // The owner's examples, shown under each rule (arrival weekday 0 = Sunday, time).
 const EXAMPLES: Record<ServiceRule['what'], Array<[number, string]>> = {
-  message_reply: [[0, '10:00'], [6, '22:00']],
+  message_reply: [[0, '21:30'], [5, '10:00'], [6, '22:00']],
   new_lead_first_call: [[0, '02:00'], [4, '23:00'], [5, '10:00'], [0, '07:30']],
   missed_call_callback: [[0, '10:00'], [4, '23:00']],
   inbound_call_answer: [],
@@ -44,7 +48,9 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold text-sm text-charcoal">{ruleLabel(r, isAr)} {!r.enabled && <span className="text-xs text-charcoal/50">· {isAr ? 'متوقفة (تُطبَّق الأهداف السابقة)' : 'off (earlier targets apply)'}</span>}</p>
+                  <p className="text-xs text-charcoal/70 mt-1 flex flex-wrap items-center gap-1.5">{isAr ? 'المهمة:' : 'Duty:'} <DutyChips duties={[ruleDuty(r)]} size="sm" /></p>
                   <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{describeRule(r, roleName, isAr)}</p>
+                  {r.what === 'new_lead_first_call' && <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{markersLabel(leadMarkers(r), isAr)}</p>}
                   <p className="text-xs text-charcoal/60 mt-1">{isAr ? 'يُعدّ منجزاً عندما: ' : 'Done when: '}{DONE_LABEL[r.done_by][isAr ? 1 : 0]}</p>
                   {r.what === 'message_reply' && r.clock_start === 'salesperson_requested' && (
                     <p className={`text-xs mt-1 ${signalConfigured(r) && r.signal_seen_at ? 'text-emerald-700' : 'text-amber-800'}`}>
@@ -58,8 +64,8 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
                 </div>
                 {can && <Button tone="secondary" onClick={() => setEdit(structuredClone(r))}>{isAr ? 'تعديل' : 'Edit'}</Button>}
               </div>
-              {edit?.key === r.key && <RuleEditor rule={edit} roles={roles} busy={busy} onChange={setEdit} onCancel={() => setEdit(null)}
-                onSave={async () => { const { signal_seen_at: _s, signal_configured: _c, updated_at: _u, id: _i, ...payload } = edit; void _s; void _c; void _u; void _i;
+              {edit?.key === r.key && <RuleEditor rule={edit} busy={busy} onChange={setEdit} onCancel={() => setEdit(null)}
+                onSave={async () => { const { signal_seen_at: _s, signal_configured: _c, updated_at: _u, id: _i, duty: _d, ...payload } = edit; void _s; void _c; void _u; void _i; void _d;
                   if (await save('service_rule_save', payload as unknown as Record<string, unknown>)) setEdit(null); }} />}
             </li>
           ))}
@@ -75,8 +81,63 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
   );
 }
 
-function RuleEditor({ rule, roles, busy, onChange, onCancel, onSave }: {
-  rule: ServiceRule & { note?: string }; roles: WorkspaceRole[]; busy: boolean;
+const MARKER_BLANK: LeadMarker = { kind: 'tag', value: '', event_type: 'tag_added', field: '' };
+
+/** Rule 4: what makes a new lead an ad lead or a broadcast reply (the rest are not measured). */
+function MarkersEditor({ value, onChange }: { value: LeadMarkers; onChange: (v: LeadMarkers) => void }) {
+  const isAr = useIsAr();
+  const list = (which: 'ad' | 'broadcast') => (
+    <div className="grid gap-2">
+      {value[which].map((m, i) => {
+        const setM = (patch: Partial<LeadMarker>) => onChange({ ...value, [which]: value[which].map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+        return (
+          <div key={i} className="grid sm:grid-cols-[9rem_1fr_1fr_auto] gap-2 items-end border border-sand/40 rounded-lg p-2">
+            <Field label={isAr ? 'النوع' : 'Kind'}>
+              <select className={inputClass} value={m.kind} onChange={(e) => setM({ kind: e.target.value as LeadMarker['kind'], event_type: e.target.value === 'tag' ? 'tag_added' : '' })}>
+                <option value="tag">{isAr ? 'وسم ManyChat' : 'ManyChat tag'}</option>
+                <option value="field">{isAr ? 'حقل مخصص' : 'Custom field'}</option>
+                <option value="event">{isAr ? 'حدث ManyChat' : 'ManyChat event'}</option>
+              </select>
+            </Field>
+            {m.kind === 'event' && <Field label={isAr ? 'نوع الحدث' : 'Event type'}><input className={inputClass} dir="ltr" value={m.event_type} onChange={(e) => setM({ event_type: e.target.value })} /></Field>}
+            {m.kind !== 'tag' && <Field label={isAr ? 'الحقل' : 'Field'}><input className={inputClass} value={m.field} onChange={(e) => setM({ field: e.target.value })} /></Field>}
+            <Field label={m.kind === 'tag' ? (isAr ? 'اسم الوسم أو رقمه' : 'Tag name or ID') : (isAr ? 'القيمة (فارغ = أي قيمة)' : 'Value (empty = any)')}>
+              <input className={inputClass} value={m.value} onChange={(e) => setM({ value: e.target.value })} /></Field>
+            <Button tone="danger" label={isAr ? 'إزالة' : 'Remove'} onClick={() => onChange({ ...value, [which]: value[which].filter((_, j) => j !== i) })}><Trash2 size={15} /></Button>
+          </div>
+        );
+      })}
+      <div><Button tone="secondary" onClick={() => onChange({ ...value, [which]: [...value[which], { ...MARKER_BLANK }] })}><Plus size={15} />{isAr ? 'علامة' : 'Marker'}</Button></div>
+    </div>
+  );
+  return (
+    <fieldset className="border border-sand/40 rounded-xl p-3 grid gap-3 min-w-0">
+      <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'أي العملاء الجدد يُقاسون: الإعلانات وردود البث' : 'Which new leads are measured: ads and broadcast replies'}</legend>
+      <p className="text-xs text-charcoal/60">{isAr ? 'بقية العملاء الجدد يحصلون على مكالمتهم الأولى كالمعتاد لكنها لا تُحتسب في هذا المعيار (تظهر في اللوحة «غير مقيسة»). العلامات تُقرأ من ManyChat: وسم يُضاف (اسمه أو رقمه)، حقل مخصص على العميل، أو حدث آخر.'
+        : 'Other new leads still get their first call but are not counted in this standard (the board shows them as “not measured”). Markers are read from ManyChat: a tag added (name or ID), a custom field on the contact, or another event.'}</p>
+      <div className="grid gap-1.5">
+        <span className="text-xs font-semibold text-charcoal/70">{isAr ? 'عملاء الإعلانات' : 'Ad leads'}</span>
+        <div className="flex flex-wrap gap-3 text-sm">{AD_SOURCES.map(([k, en, ar]) => (
+          <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={value.ad_sources.includes(k)}
+            onChange={(e) => onChange({ ...value, ad_sources: e.target.checked ? [...value.ad_sources, k].sort() : value.ad_sources.filter((x) => x !== k) })} />{isAr ? ar : en}</label>))}</div>
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={value.ad_fields} onChange={(e) => onChange({ ...value, ad_fields: e.target.checked })} />
+          {isAr ? 'العميل يحمل بيانات إعلان (رقم الإعلان أو النموذج أو الحملة)' : 'The client carries ad data (ad, form or campaign ID)'}</label>
+        {list('ad')}
+      </div>
+      <div className="grid gap-1.5">
+        <span className="text-xs font-semibold text-charcoal/70">{isAr ? 'ردود البث' : 'Broadcast replies'}</span>
+        {!value.broadcast.length && <p className="text-xs text-amber-800">{isAr ? 'لم تُضبط بعد: أضف الوسم أو الحقل الذي يضعه ManyChat عند الرد على البث.' : 'Not set yet: add the tag or field ManyChat sets when a customer replies to a broadcast.'}</p>}
+        {list('broadcast')}
+      </div>
+      <Field label={isAr ? 'العلامة تُحتسب خلال (ساعة) من الرسالة' : 'A marker counts within (hours) of the message'}>
+        <input type="number" min={1} max={168} className={`${inputClass} max-w-[8rem]`} value={value.window_hours} onChange={(e) => onChange({ ...value, window_hours: Number(e.target.value) })} />
+      </Field>
+    </fieldset>
+  );
+}
+
+function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
+  rule: ServiceRule & { note?: string }; busy: boolean;
   onChange: (r: ServiceRule & { note?: string }) => void; onCancel: () => void; onSave: () => void;
 }) {
   const isAr = useIsAr();
@@ -115,14 +176,16 @@ function RuleEditor({ rule, roles, busy, onChange, onCancel, onSave }: {
       <div className="grid sm:grid-cols-3 gap-3">
         {rule.what !== 'inbound_call_answer' && <Field label={isAr ? 'المهلة (دقيقة)' : 'Within (minutes)'}><input type="number" min={1} max={1440} className={inputClass} value={rule.target_minutes ?? ''} onChange={(e) => set({ target_minutes: e.target.value === '' ? null : Number(e.target.value) })} /></Field>}
         <Field label={isAr ? 'النسبة المستهدفة (٪)' : 'Target (%)'}><input type="number" min={1} max={100} className={inputClass} value={rule.target_pct} onChange={(e) => set({ target_pct: Number(e.target.value) })} /></Field>
-        <Field label={isAr ? 'المسؤول' : 'Responsible'}>
-          <select className={inputClass} value={rule.responsible} onChange={(e) => set({ responsible: e.target.value })}>
-            <option value="on_duty">{isAr ? 'من على رأس الدوام' : 'Whoever is on duty'}</option>
-            {roles.filter((r) => r.key).map((r) => <option key={r.id} value={`role:${r.key}`}>{nameOf(isAr, r)}</option>)}
+        <Field label={isAr ? 'المسؤول: من يتولى المهمة' : 'Responsible: whoever holds the duty'}>
+          <select className={inputClass} value={ruleDuty(rule)} onChange={(e) => set({ responsible: `duty:${e.target.value}` })}>
+            {RESPONSIBLE_DUTIES.map((d) => <option key={d} value={d}>{dutyLabel(d, isAr)}</option>)}
           </select>
         </Field>
       </div>
-      {rule.responsible.startsWith('role:') && <p className="text-xs text-charcoal/60">{isAr ? 'أوقات القاعدة — لا جدول الدور — تحدد متى يكون الدور مسؤولاً.' : 'The rule’s hours — not the role’s schedule — decide when the role is responsible.'}</p>}
+      <p className="text-xs text-charcoal/60">{isAr ? 'العمل يذهب لمالك العميل إن كان يتولى المهمة في ذلك الوقت، وإلا لمن يتولاها وعمله المفتوح أقل. التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.'
+        : 'Work goes to the client’s owner when they hold the duty at that moment, else to the holder with the least open work. A miss counts against whoever held the duty when the deadline passed.'}
+        {!rule.responsible.startsWith('duty:') && <span className="text-amber-800">{isAr ? ' (القاعدة محفوظة بقيمة قديمة؛ اختر المهمة واحفظ.)' : ' (Saved with an older value; choose the duty and save.)'}</span>}</p>
+      {rule.what === 'new_lead_first_call' && <MarkersEditor value={leadMarkers(rule)} onChange={(lead_markers) => set({ lead_markers })} />}
       {CLOCK_OPTIONS[rule.what].length > 1 && <Field label={isAr ? 'تبدأ المهلة عند' : 'The clock starts when'}>
         <select className={inputClass} value={rule.clock_start} onChange={(e) => set({ clock_start: e.target.value as ServiceRule['clock_start'] })}>
           {CLOCK_OPTIONS[rule.what].map((c) => <option key={c} value={c}>{CLOCK_LABEL[c][isAr ? 1 : 0]}</option>)}

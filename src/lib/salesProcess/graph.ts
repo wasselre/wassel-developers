@@ -14,6 +14,8 @@ import type {
 import { choiceLabel, getOutcome } from './outcomes';
 import { PROCESSES, getProcess, processOfMilestone, processOfSequence, processOfTaskType, type ProcessDef, type ProcessKey } from './processes';
 import { actionDelay, effectiveVariant, getSetting, partKey, ruleOf, type ActionPart, type ServiceSettings } from './processEdits';
+import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
+import type { DutyKey } from '@/lib/access/types';
 
 type Catalog = SalesProcessConfig;
 export type Lang = 'en' | 'ar';
@@ -127,6 +129,14 @@ const linesHeight = (base: number, lines: number) => base + lines * LINE_HEIGHT;
 
 // ---------------------------------------------------------------- words
 const L = (lang: Lang, en: string, ar: string) => (lang === 'ar' ? ar : en);
+/** Who a service rule makes responsible, in words: the holders of its duty (owner first), a legacy role, or whoever is on duty. */
+const responsibleWords = (responsible: string, role: (key: string) => string, lang: Lang) => {
+  if (responsible.startsWith('duty:') && DUTY_KEYS.includes(responsible.slice(5) as DutyKey)) {
+    return `${dutyLabel(responsible.slice(5) as DutyKey, lang === 'ar')} · ${L(lang, 'on duty, owner first', 'المناوبون، المالك أولاً')}`;
+  }
+  if (responsible.startsWith('role:')) return `${role(responsible.slice(5))} · ${L(lang, 'in the rule’s hours', 'في أوقات القاعدة')}`;
+  return L(lang, 'whoever is on duty', 'من على رأس الدوام');
+};
 const typeLabel = (c: Catalog, lang: Lang, key?: string) => {
   const t = c.followup_types.find((x) => x.type === key);
   return t ? L(lang, t.label_en, t.label_ar) : key ?? '';
@@ -666,7 +676,7 @@ function buildService(x: Ctx) {
     const rtWords: Record<string, [string, string]> = { new_lead: ['new leads', 'العملاء الجدد'], active_customer: ['active customers', 'العملاء النشطون'], all: ['everything', 'الكل'] };
     const assign = rule
       ? service(x, 'assign', L(x.lang, 'Responsible (service rule)', 'المسؤول (قاعدة الخدمة)'), [
-        { label: L(x.lang, 'Who', 'من'), value: rule.responsible.startsWith('role:') ? `${role(rule.responsible.slice(5))} · ${L(x.lang, 'in the rule’s hours', 'في أوقات القاعدة')}` : L(x.lang, 'whoever is on duty', 'من على رأس الدوام') },
+        { label: L(x.lang, 'Who', 'من'), value: responsibleWords(rule.responsible, role, x.lang) },
         { label: L(x.lang, 'Hours', 'الأوقات'), value: hoursWords(rule) },
         { label: L(x.lang, 'Clock starts', 'تبدأ المهلة'), value: rule.clock_start === 'salesperson_requested' ? L(x.lang, 'when the customer asks for a salesperson', 'عند طلب العميل موظفاً') : L(x.lang, 'at the first message', 'عند أول رسالة') }], [])
       : service(x, 'assign', L(x.lang, 'Assign to the on-shift responder', 'الإسناد لمن على رأس الدوام'), [
@@ -679,7 +689,7 @@ function buildService(x: Ctx) {
         { label: L(x.lang, 'Counts', 'يُحتسب'), value: L(x.lang, 'a person’s reply (never a bot)', 'رد شخص (لا البوت)') }], ['rule_reply_minutes'])
       : service(x, 'clock', L(x.lang, 'Response clock', 'مهلة الرد'), [
         { label: L(x.lang, 'Reply within', 'الرد خلال'), value: fmt(s('message_response_minutes'), min) }], ['message_response_minutes']);
-    const backup = service(x, 'backup', L(x.lang, 'Warn the backup', 'تنبيه الاحتياطي'), [
+    const backup = service(x, 'backup', L(x.lang, 'Warn the person on duty', 'تنبيه المناوب'), [
       { label: L(x.lang, 'Before the deadline', 'قبل المهلة'), value: fmt(s('warn_backup_before_minutes'), min) }], ['warn_backup_before_minutes']);
     const late = service(x, 'late', L(x.lang, 'Late → supervisor', 'تأخر ← المشرف'), [
       { label: L(x.lang, 'Supervisor', 'المشرف'), value: role(s('supervisor_role')) },
@@ -722,7 +732,7 @@ function buildService(x: Ctx) {
     const due = service(x, 'due', L(x.lang, 'Callback task due (service rule)', 'استحقاق مهمة المعاودة (قاعدة الخدمة)'), [
       { label: L(x.lang, 'Within', 'خلال'), value: L(x.lang, `${fmt(s('rule_callback_minutes'), ' min')} of the rule’s hours`, `${fmt(s('rule_callback_minutes'), ' دقيقة')} من أوقات القاعدة`) },
       { label: L(x.lang, 'Measured from', 'يُقاس من'), value: L(x.lang, 'the Call-button tap', 'الضغط على زر الاتصال') },
-      { label: L(x.lang, 'Who', 'من'), value: cbRule.responsible.startsWith('role:') ? role(cbRule.responsible.slice(5)) : L(x.lang, 'whoever is on duty', 'من على رأس الدوام') }],
+      { label: L(x.lang, 'Who', 'من'), value: responsibleWords(cbRule.responsible, role, x.lang) }],
     ['rule_callback_minutes', 'missed_call_live']);
     const outside = service(x, 'outside', L(x.lang, 'Outside hours', 'خارج الدوام'), cbRule.outside.mode === 'window' ? [
       { label: L(x.lang, 'Next working day', 'يوم العمل التالي'), value: L(x.lang, `not before ${fmt(s('rule_callback_not_before'))}`, `ليس قبل ${fmt(s('rule_callback_not_before'))}`) },
@@ -937,7 +947,7 @@ export function processSummary(key: ProcessKey, catalog: Catalog, settings: Serv
     cbRule.outside.mode === 'window' ? L(lang, `Outside hours: next working day ${fmt(s('rule_callback_not_before'))}–${fmt(s('rule_callback_due_by'))}`, `خارج الأوقات: يوم العمل التالي ${fmt(s('rule_callback_not_before'))}–${fmt(s('rule_callback_due_by'))}`)
       : L(lang, `Outside hours: opening + ${fmt(s('rule_callback_after_open'), ' min')}`, `خارج الأوقات: الافتتاح + ${fmt(s('rule_callback_after_open'), ' دقيقة')}`)];
   if (def.key === 'incoming_message') return [L(lang, `Reply within ${fmt(s(reply), ' min')}`, `الرد خلال ${fmt(s(reply), ' دقيقة')}`),
-    L(lang, `Backup warned ${fmt(s('warn_backup_before_minutes'), ' min')} before`, `تنبيه الاحتياطي قبل ${fmt(s('warn_backup_before_minutes'), ' دقيقة')}`)];
+    L(lang, `Person on duty warned ${fmt(s('warn_backup_before_minutes'), ' min')} before`, `تنبيه المناوب قبل ${fmt(s('warn_backup_before_minutes'), ' دقيقة')}`)];
   if (def.key === 'missed_call') return [L(lang, `Call back within ${fmt(s('missed_call_callback_minutes'), ' min')}`, `المعاودة خلال ${fmt(s('missed_call_callback_minutes'), ' دقيقة')}`),
     L(lang, `Outside hours: opening + ${fmt(s('call_callback_after_opening_minutes'), ' min')}`, `خارج الدوام: الافتتاح + ${fmt(s('call_callback_after_opening_minutes'), ' دقيقة')}`)];
   if (def.key === 'safety_net') return [L(lang, `Backstop after ${fmt(s('backstop_grace_minutes'), ' min')}`, `الاحتياط بعد ${fmt(s('backstop_grace_minutes'), ' دقيقة')}`),

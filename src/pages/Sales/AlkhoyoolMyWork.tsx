@@ -12,6 +12,7 @@ import { buildFollowupTasks, buildWaitingTasks, byPriority, isWaitingForCustomer
 import FollowupTaskCard from './components/FollowupTaskCard';
 import ObligationsPanel from './components/ObligationCard';
 import QualityCorrections from './components/QualityCorrections';
+import DutyLine from './components/DutyLine';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import './workQueueTabs.css';
 
@@ -62,6 +63,8 @@ export default function AlkhoyoolMyWork() {
     if (!models.some(m => m.name === 'followups'))
         return <p className="alk-notice">{isAr ? 'بيانات المتابعات غير متاحة لهذا الحساب.' : 'Follow-up data is unavailable for this account.'}</p>;
     return <div className="alk-work">
+    {/* The duty roster: which duties I hold right now. */}
+    <DutyLine isAr={isAr}/>
     <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>
     {/* Level Zero: customer messages waiting for a reply come first. */}
     <ObligationsPanel isAr={isAr} all={team && canOverview} search={search} navigate={navigate} onWhatsApp={openWhatsApp}/>

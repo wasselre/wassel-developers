@@ -1,13 +1,14 @@
 /**
- * Working schedules (docs/level-zero.md, "Working schedules"): each Sales
- * role has a default week and a coverage kind; a person may work their own
- * hours, another role on certain days, or take time off (dated or recurring).
- * The database decides who is on duty (ws_duty / ws_on_shift); this module
- * only formats what alk_coverage_workspace returns and checks drafts before
- * they are saved.
+ * Working schedules (docs/level-zero.md, "Working schedules" and "Duty
+ * roster"): each Sales role has a default week of blocks with duties; a person
+ * may work their own hours, another role on certain days, add or remove
+ * duties, or take time off (dated or recurring). The database decides who
+ * holds which duty when (ws_roster / duty_holders); this module only formats
+ * what alk_coverage_workspace returns and checks drafts before they are saved.
+ * The week per person and day: duties.ts (rosterGrid).
  */
-import type { Absence, Closure, CoverageConfig, CoverageKind, DutyWindow, MemberSchedule, RoleCoverage, ScheduleRange } from '@/lib/access/types';
-import { tzOffsetMs } from '@/lib/access/zonedTime';
+import type { MemberSchedule, RoleCoverage, ScheduleRange } from '@/lib/access/types';
+import { dutiesLabel } from './duties';
 
 export const DAY_NAMES: ReadonlyArray<readonly [string, string, string, string]> = [
   ['Sun', 'Sunday', 'الأحد', 'أحد'], ['Mon', 'Monday', 'الإثنين', 'إثنين'], ['Tue', 'Tuesday', 'الثلاثاء', 'ثلاثاء'], ['Wed', 'Wednesday', 'الأربعاء', 'أربعاء'],
@@ -54,26 +55,33 @@ export function rangeProblems(r: Pick<ScheduleRange, 'days' | 'start_time' | 'en
   return out;
 }
 
-export type OverrideKind = 'own_hours' | 'other_role' | 'time_off';
-export const overrideKind = (m: Pick<MemberSchedule, 'mode' | 'role_id'>): OverrideKind => (m.mode === 'off' ? 'time_off' : m.role_id ? 'other_role' : 'own_hours');
+export type OverrideKind = 'own_hours' | 'other_role' | 'add_duties' | 'remove_duties' | 'time_off';
+export const overrideKind = (m: Pick<MemberSchedule, 'mode' | 'role_id'>): OverrideKind =>
+  (m.mode === 'off' ? 'time_off' : m.mode === 'add' ? 'add_duties' : m.mode === 'remove' ? 'remove_duties' : m.role_id ? 'other_role' : 'own_hours');
+/** The mode stored for a kind. */
+export const overrideMode = (k: OverrideKind): MemberSchedule['mode'] => (k === 'time_off' ? 'off' : k === 'add_duties' ? 'add' : k === 'remove_duties' ? 'remove' : 'work');
 
 export function overrideProblems(m: MemberSchedule, isAr: boolean): string[] {
   const out = rangeProblems(m, isAr);
-  if (overrideKind(m) === 'other_role' && !m.role_id) out.push(isAr ? 'اختر الدور.' : 'Choose the role.');
+  const k = overrideKind(m);
+  if (k === 'other_role' && !m.role_id) out.push(isAr ? 'اختر الدور.' : 'Choose the role.');
+  if ((k === 'add_duties' || k === 'remove_duties') && !(m.duties ?? []).length) out.push(isAr ? 'اختر مهمة واحدة على الأقل.' : 'Choose at least one duty.');
   if (m.valid_from && m.valid_to && m.valid_to < m.valid_from) out.push(isAr ? 'تاريخ النهاية بعد تاريخ البداية.' : 'The end date must not be before the start date.');
   return out;
 }
 
-/** One sentence for a person's override, e.g. "Covers Customer service · Thu · 08:00–16:00 (from 2027-01-05)". */
+/** One sentence for a person's override, e.g. "Works as Customer service · Thu · 08:00–16:00 (every week)". */
 export function overrideLabel(m: MemberSchedule, roleName: (id: string | null) => string, isAr: boolean): string {
   const k = overrideKind(m);
+  const duties = m.duties?.length ? dutiesLabel(m.duties, isAr) : '';
   const what = k === 'time_off' ? (isAr ? 'إجازة / غير متاح' : 'Time off')
-    : k === 'other_role' ? (isAr ? `يعمل بدور ${roleName(m.role_id)}` : `Works as ${roleName(m.role_id)}`)
-      : (isAr ? 'ساعاته الخاصة' : 'Own hours');
-  const level = m.level === 'backup' ? (isAr ? ' (احتياطي)' : ' (backup)') : '';
+    : k === 'other_role' ? (isAr ? `يعمل بدور ${roleName(m.role_id)}` : `Works as ${roleName(m.role_id)}`) + (duties ? ` (${duties})` : '')
+      : k === 'add_duties' ? (isAr ? `يضاف: ${duties}` : `Adds ${duties}`)
+        : k === 'remove_duties' ? (isAr ? `يُزال: ${duties}` : `Removes ${duties}`)
+          : (isAr ? 'ساعاته الخاصة' : 'Own hours') + (duties ? ` (${duties})` : '');
   const dated = m.valid_from || m.valid_to
     ? ` (${m.valid_from ?? '…'} → ${m.valid_to ?? '…'})` : (isAr ? ' (أسبوعياً)' : ' (every week)');
-  return `${what}${level} · ${rangeLabel(m, isAr)}${dated}`;
+  return `${what} · ${rangeLabel(m, isAr)}${dated}`;
 }
 
 /** KSA mobile → 9665XXXXXXXX (as the database stores it), null when it is not one. */
@@ -88,54 +96,3 @@ export function ksaMobile(input: string | null | undefined): string | null {
 /** 9665XXXXXXXX → 05X XXX XXXX for display. */
 export const ksaDisplay = (canon: string | null | undefined) =>
   canon && /^9665\d{8}$/.test(canon) ? `0${canon.slice(3, 5)} ${canon.slice(5, 8)} ${canon.slice(8)}` : (canon ?? '');
-
-// ---------------------------------------------------------------- the week view
-export interface WeekPerson { user_id: string; from: string; to: string; level: 'primary' | 'backup'; source: DutyWindow['source']; role_id: string; covering?: string }
-export interface WeekLane { coverage: CoverageKind; hours: Array<{ from: string; to: string }>; people: WeekPerson[] }
-export interface WeekDay { date: string; dow: number; lanes: WeekLane[]; closures: Closure[]; absences: Absence[] }
-
-const localParts = (iso: string, tz: string) => {
-  const ms = Date.parse(iso);
-  const local = new Date(ms + tzOffsetMs(ms, tz)).toISOString();
-  return { date: local.slice(0, 10), time: local.slice(11, 16) };
-};
-const endTime = (iso: string, tz: string, date: string) => {
-  const p = localParts(iso, tz);
-  return p.date > date ? '24:00' : p.time;
-};
-
-/** Seven days from week_from: per coverage kind, the roles' hours and who is on duty when (absent people shown with their cover). */
-export function weekView(cov: Pick<CoverageConfig, 'duty' | 'role_hours' | 'closures' | 'absences' | 'week_from'>, tz: string): WeekDay[] {
-  const start = localParts(cov.week_from, tz).date;
-  const days: WeekDay[] = [];
-  for (let i = 0; i < 7; i += 1) {
-    const date = new Date(Date.parse(start + 'T00:00:00Z') + i * 86400_000).toISOString().slice(0, 10);
-    const dow = new Date(date + 'T00:00:00Z').getUTCDay();
-    const lanes: WeekLane[] = (['customer_service', 'sales'] as CoverageKind[]).map((coverage) => {
-      const hours = cov.role_hours.filter((h) => h.coverage === coverage && localParts(h.starts_at, tz).date === date)
-        .map((h) => ({ from: localParts(h.starts_at, tz).time, to: endTime(h.ends_at, tz, date) }))
-        .sort((a, b) => a.from.localeCompare(b.from));
-      const merged: Array<{ from: string; to: string }> = [];
-      for (const h of hours) {
-        const last = merged[merged.length - 1];
-        if (last && h.from <= last.to) last.to = h.to > last.to ? h.to : last.to; else merged.push({ ...h });
-      }
-      const people: WeekPerson[] = [];
-      for (const d of cov.duty.filter((x) => x.coverage === coverage && localParts(x.starts_at, tz).date === date)) {
-        const from = localParts(d.starts_at, tz).time; const to = endTime(d.ends_at, tz, date);
-        const absence = cov.absences.find((a) => a.user_id === d.user_id && Date.parse(a.starts_at) <= Date.parse(d.starts_at) && Date.parse(d.starts_at) < Date.parse(a.ends_at));
-        const p: WeekPerson = { user_id: absence?.cover_user_id ?? d.user_id, from, to, level: d.level, source: d.source, role_id: d.role_id };
-        if (absence) { if (!absence.cover_user_id) continue; p.covering = d.user_id; }
-        if (!people.some((x) => x.user_id === p.user_id && x.from === p.from && x.to === p.to)) people.push(p);
-      }
-      people.sort((a, b) => (a.level === b.level ? a.from.localeCompare(b.from) : a.level === 'primary' ? -1 : 1));
-      return { coverage, hours: merged, people };
-    });
-    days.push({
-      date, dow, lanes,
-      closures: cov.closures.filter((c) => c.starts_on <= date && date <= c.ends_on),
-      absences: cov.absences.filter((a) => localParts(a.starts_at, tz).date <= date && date <= localParts(a.ends_at, tz).date),
-    });
-  }
-  return days;
-}

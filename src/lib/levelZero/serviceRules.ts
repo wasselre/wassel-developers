@@ -7,8 +7,9 @@
  * before saving and previews due times with the same arithmetic as sr_due
  * (closures are not known here, so the preview is "without holidays").
  */
-import type { OutsideHandling, RuleHours, ServiceRule, ServiceWhat } from '@/lib/access/types';
+import type { DutyKey, LeadMarker, LeadMarkers, OutsideHandling, RuleHours, ServiceRule, ServiceWhat } from '@/lib/access/types';
 import { daysLabel } from './schedules';
+import { DUTY_KEYS, INBOUND_DUTIES, dutyLabel } from './duties';
 
 export const WHAT_LABEL: Record<ServiceWhat, [string, string]> = {
   message_reply: ['Reply to customer messages', 'الرد على رسائل العملاء'],
@@ -46,10 +47,58 @@ export const ruleLabel = (r: Pick<ServiceRule, 'label_en' | 'label_ar'>, isAr: b
 export const hoursLabel = (hours: RuleHours[], isAr: boolean) =>
   hours.map((h) => `${daysLabel(h.days, isAr)} ${h.start}–${h.end}`).join(isAr ? '؛ ' : '; ');
 
+/** The duty each kind of work needs by default. */
+export const DEFAULT_DUTY: Record<ServiceWhat, DutyKey> = {
+  message_reply: 'whatsapp_replies', inbound_call_answer: 'inbound_calls', new_lead_first_call: 'new_lead_calls', missed_call_callback: 'missed_call_callbacks',
+};
+/** The rule's duty (responsible 'duty:<key>'; legacy values → the work's default duty). */
+export const ruleDuty = (r: Pick<ServiceRule, 'responsible' | 'what'>): DutyKey =>
+  (r.responsible.startsWith('duty:') && DUTY_KEYS.includes(r.responsible.slice(5) as DutyKey) ? r.responsible.slice(5) as DutyKey : DEFAULT_DUTY[r.what]);
+export const RESPONSIBLE_DUTIES: DutyKey[] = INBOUND_DUTIES;
+
 /** Who is responsible, in words. */
 export function responsibleLabel(responsible: string, roleName: (key: string) => string, isAr: boolean): string {
+  if (responsible.startsWith('duty:') && DUTY_KEYS.includes(responsible.slice(5) as DutyKey)) {
+    return isAr ? `من يحمل مهمة «${dutyLabel(responsible.slice(5) as DutyKey, true)}» (المالك أولاً، ثم الأقل انشغالاً)`
+      : `whoever holds “${dutyLabel(responsible.slice(5) as DutyKey, false)}” (the owner first, then the least busy)`;
+  }
   if (responsible.startsWith('role:')) return roleName(responsible.slice(5));
   return isAr ? 'من على رأس الدوام (حسب أدوار نوع المهمة)' : 'whoever is on duty (with the task type’s roles)';
+}
+
+// ---------------------------------------------------------------- rule 4: ad leads and broadcast replies
+export const AD_SOURCES: Array<[string, string, string]> = [
+  ['whatsapp_ad', 'WhatsApp ad (click-to-WhatsApp)', 'إعلان واتساب'], ['lead_form', 'Lead form (Meta)', 'نموذج عملاء (ميتا)'], ['campaign', 'Campaign lead', 'عميل حملة'],
+  ['whatsapp', 'Any WhatsApp message', 'أي رسالة واتساب'], ['inbound_call', 'Inbound call', 'مكالمة واردة'], ['missed_call', 'Missed call', 'مكالمة فائتة'],
+];
+export const MARKERS_DEFAULT: LeadMarkers = { ad_sources: ['campaign', 'lead_form', 'whatsapp_ad'], ad_fields: true, ad: [], broadcast: [], window_hours: 24 };
+export const leadMarkers = (r: Pick<ServiceRule, 'lead_markers'>): LeadMarkers => ({ ...MARKERS_DEFAULT, ...((r.lead_markers ?? {}) as Partial<LeadMarkers>) });
+
+/** A marker in words: "tag “Ad lead”", "event custom_field_set (field = x)", "field “Source” = broadcast". */
+export function markerLabel(m: LeadMarker, isAr: boolean): string {
+  if (m.kind === 'tag') return isAr ? `وسم «${m.value}»` : `tag “${m.value}”`;
+  if (m.kind === 'event') return `${isAr ? 'حدث' : 'event'} ${m.event_type}${m.field ? ` (${m.field}${m.value ? ` = ${m.value}` : ''})` : ''}`;
+  return isAr ? `حقل «${m.field}»${m.value ? ` = ${m.value}` : ' (أي قيمة)'}` : `field “${m.field}”${m.value ? ` = ${m.value}` : ' (any value)'}`;
+}
+
+/** Rule 4's markers in one sentence. */
+export function markersLabel(lm: LeadMarkers, isAr: boolean): string {
+  const src = lm.ad_sources.map((k) => AD_SOURCES.find((x) => x[0] === k)?.[isAr ? 2 : 1] ?? k).join(isAr ? '، ' : ', ');
+  const ad = [src, lm.ad_fields ? (isAr ? 'بيانات إعلان على العميل' : 'ad data on the client') : '', ...lm.ad.map((m) => markerLabel(m, isAr))].filter(Boolean).join(isAr ? '، ' : ', ');
+  const bc = lm.broadcast.length ? lm.broadcast.map((m) => markerLabel(m, isAr)).join(isAr ? '، ' : ', ') : (isAr ? 'لم يُضبط بعد' : 'not set yet');
+  return isAr ? `إعلانات: ${ad}. ردود البث: ${bc}. خلال ${lm.window_hours} ساعة من الرسالة. البقية لا تُقاس.`
+    : `Ads: ${ad}. Broadcast replies: ${bc}. Within ${lm.window_hours} h of the message. Other new leads are not measured.`;
+}
+
+export function markerProblems(lm: LeadMarkers, isAr: boolean): string[] {
+  const out: string[] = [];
+  for (const m of [...lm.ad, ...lm.broadcast]) {
+    if (m.kind === 'tag' && !m.value.trim()) out.push(isAr ? 'اكتب اسم الوسم أو رقمه.' : 'Name the ManyChat tag (name or ID).');
+    if (m.kind === 'event' && !/^[a-z0-9_]{1,60}$/.test(m.event_type)) out.push(isAr ? 'اكتب نوع حدث ManyChat.' : 'Name the ManyChat event type.');
+    if (m.kind === 'field' && !m.field.trim()) out.push(isAr ? 'اكتب اسم الحقل في ManyChat.' : 'Name the ManyChat custom field.');
+  }
+  if (!Number.isInteger(lm.window_hours) || lm.window_hours < 1 || lm.window_hours > 168) out.push(isAr ? 'المدة من 1 إلى 168 ساعة.' : 'The window is 1–168 hours.');
+  return [...new Set(out)];
 }
 
 /** The rule in one or two sentences, as the editor and the board show it. */
@@ -87,6 +136,7 @@ export function ruleProblems(r: ServiceRule, isAr: boolean): string[] {
     t('Minutes after opening are 0–240.', 'الدقائق بعد الافتتاح من 0 إلى 240.');
   const sig = r.clock_signal as Partial<import('@/lib/access/types').ClockSignal>;
   if (r.clock_start === 'salesperson_requested' && sig.kind === 'event' && !sig.event_type) t('Name the ManyChat event type.', 'اكتب نوع حدث ManyChat.');
+  if (r.what === 'new_lead_first_call') out.push(...markerProblems(leadMarkers(r), isAr));
   return out;
 }
 

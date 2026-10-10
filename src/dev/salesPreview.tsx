@@ -8,6 +8,7 @@ import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import { installResponsePreviewRpc, type ResponseBoard } from '@/lib/levelZero/responses';
 import { installNextActionPreviewRpc, actionDelay } from '@/lib/levelZero/nextAction';
 import { installCallTapPreviewRpc } from '@/lib/levelZero/callTap';
+import { installDutyPreviewRpc } from '@/lib/levelZero/duties';
 import { DEFAULT_SALES_PROCESS, getOutcomeConfig } from '@/lib/salesProcess';
 import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
@@ -102,6 +103,16 @@ installCallTapPreviewRpc((name, args) => {
   taps.push({ task: String(args.p_task), at });
   task.data = { ...task.data, call_started_at: task.data.call_started_at ?? at, call_taps: [...((task.data.call_taps as unknown[]) ?? []), { at, by: id(1) }] };
   return { logged: true, call_started_at: task.data.call_started_at, taps: (task.data.call_taps as unknown[]).length };
+});
+// The duty roster (synthetic): ?duty=off shows the "not on duty" line.
+const offDuty = new URLSearchParams(location.search).get('duty') === 'off';
+installDutyPreviewRpc((name) => {
+  if (name !== 'alk_my_duty') throw new Error('Synthetic preview: writes and integrations are disabled.');
+  const evening = new Date(now); evening.setUTCHours(19, 0, 0, 0);
+  return offDuty
+    ? { now: stamp(0), timezone: 'Asia/Riyadh', duties: ['own_followups'], on_duty: false, until: null, covering_for: null, next_at: stamp(3), next_duties: ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups'] }
+    : { now: stamp(0), timezone: 'Asia/Riyadh', duties: ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups'], on_duty: true,
+      until: evening.toISOString(), covering_for: null, next_at: null, next_duties: [] };
 });
 function Preview() {
   const language = useAppStore(s => s.language);

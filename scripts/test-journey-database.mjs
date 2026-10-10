@@ -106,6 +106,8 @@ const BEFORE_CLEANUP = await (async () => (await db.query('select catalog from a
 await load('_alkhoyool_sales_remove_offers_and_payment_followup.sql');
 // Working schedules and service rules (20261010200100) ship with the journey.
 await load('_alkhoyool_sales_schedules_service_rules.sql');
+// The duty roster (20261010200200) ships with them.
+await load('_alkhoyool_sales_duty_roster.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

@@ -507,8 +507,132 @@ Every missed call on an official line inserts one `alk_customer_outbox` row of k
 
 ### Not activated
 
-Capture stays off, `alk_ops_tick` unscheduled, no sender. The release must apply `20261010200000` and `20261010200100` after the five Level Zero migrations (one version per apply; `scripts/level-zero/release.mjs` lists only the five and needs the two added). After applying: check Roles (the default weeks), Members (overrides), Coverage (the week), Service rules (configure the ManyChat tag), then readiness.
+Capture stays off, `alk_ops_tick` unscheduled, no sender. `20261010200000` and `20261010200100` were applied after the five Level Zero migrations (live); the duty roster below builds on them. After applying: check Roles (the default weeks), Members (overrides), Coverage (the week), Service rules (configure the ManyChat tag), then readiness.
 
 ### Tests
 
 `node scripts/test-service-rules-database.mjs` (PGlite, real migrations, synthetic data; 14 checks): seeds; schedules driving `ws_on_shift` (role defaults, own hours, a salesperson covering Customer service on Thursday, dated override, time off, backups, holidays, absences, settings permissions); every rule's due-time maths (the four night-lead examples, the missed-call window, WhatsApp 22:00 → 08:15, covered minutes, holidays); rule edits changing due times with no code change, validation, versions, audit and permission; new-lead timing through the intake (never before 12:00); missed calls (timing, one held apology per call, no sent state, switch off) and personal numbers (validation, permission, not captured); the WhatsApp clock (fallback, configured-not-seen, tag by name or ID, waiting messages, bot replies never satisfy, person's reply, human conversation, request before the message, outside hours, no reassignment of an eligible holder); the call tap (permission, idempotent first tap, server time, closed tasks) and rule-2 measurement from the tap with the result-time fallback; inbound answers counted only in Customer-service hours; callbacks from the tap; reservation cancel/expire (stage kept, statuses, next-day follow-up, financing kept, no after-visit call) and every outcome; the catalog edit (idempotent, keeps live edits, validated, versioned); routing by a role; readiness. Updated suites: journey (± `--monitoring`), report, response `--next-action` / `--monitoring` and sales `--level-zero` load this migration (schedules replace shift setups; the report, response and legacy sales suites switch the rules off to keep asserting the Phase 0 targets). Unit tests: `src/lib/levelZero/schedules.test.ts`, `serviceRules.test.ts` (the same examples computed client-side), `callTap.test.ts`. Browser: `workspaces-preview.html` (role schedule, person override and number, the week, the rule editor, the Reservation canvas), `sales-preview.html` (Call taps logged on My Work and the follow-up page), `level-zero-preview.html` (rule cards).
+
+## Duty roster: who holds which duty when (2026-10-10)
+
+Migration `20261010200200_alkhoyool_sales_duty_roster.sql` (not applied; on top of the live `20261010200100`). Sales and customer service are one team on one roster. Everything is edited in Settings → Team → Workspaces → Sales; nothing is sent, scheduled or enabled.
+
+### Duties
+
+A fixed list (`alkhoyool_private.duty_keys()`, labels in `src/lib/levelZero/duties.ts`):
+
+| Key | English | Arabic |
+| --- | --- | --- |
+| `whatsapp_replies` | Official WhatsApp replies | ردود واتساب الرسمي |
+| `inbound_calls` | Inbound calls (9200) | المكالمات الواردة (9200) |
+| `new_lead_calls` | New-lead calls | الاتصال بالعملاء الجدد |
+| `missed_call_callbacks` | Missed-call callbacks | معاودة الاتصال بالمكالمات الفائتة |
+| `own_followups` | Own clients' planned follow-ups | متابعات عملائه المخططة |
+
+The first four are the customer-facing duties (`inbound_duties()`).
+
+### Duties on the schedule (replaces "coverage kind + responsible role" as the source of responsibility)
+
+| What | Stored in | Edited in |
+| --- | --- | --- |
+| A role's default blocks: days + hours + **duties** | `alk_role_schedules.duties` | Roles → the role → **Default schedule and duties** (duty chips per block) |
+| A person's overrides | `alk_member_schedules` (`mode`, `duties`) | Members → **Schedule and number** |
+
+Override kinds: **takes extra duties** (`mode add`, duties required), **drops duties** (`mode remove`, duties required), **works another role on these days** (`mode work` + `role_id`; duties empty = that role's duties, or a chosen subset), **own days and hours** (`mode work`, no role; replaces the roles' week as before; duties empty = their roles' duties), **time off** (`mode off`). Each is weekly or dated (from/to). Closures cut blocks (every coverage, or the coverage the block's role counts as — the role's coverage stays only for holidays/reports and the Phase 0 fallback). Absences: the cover holds the absent person's duties.
+
+Seeds (forward, in place): existing role blocks get the duties their coverage meant (Customer service → the four customer-facing duties; Sales/Agent → all five); a role without blocks gets the owner's defaults — **Customer service Sun–Thu 08:00–16:00 → WhatsApp, inbound calls, new leads, missed calls; Agent every day 16:00–22:00 → all four + own follow-ups**. So salespeople hold no customer-facing duty before 16:00, and on Fri–Sat 16–22 the whole sales team holds all four. Daytime visits/follow-ups for agents are modelled as **own-follow-ups-only blocks** (none seeded); per-person exceptions go in Members.
+
+**No backups.** `level` (primary/backup) stays on the tables for compatibility but the roster ignores it and the screens no longer show it. The pre-deadline warning goes to the duty holder (the assignee; an unassigned obligation: everyone holding the duty now), kind `level_zero_due_soon` (an escalation kind: always logged, notified only in *Live* mode); at the deadline late → supervisor exactly as before (log-only by default).
+
+Functions (`alkhoyool_private`): `ws_roster(ws, from, to, user?)` — every duty a person holds, merged per person and duty, with its sources (`role_default`, `personal`, `role_on_day`, `added`); `duty_holders(ws, duty, at)` — holders now (absences → cover, active accounts); `duty_load`, `duty_route`, `duty_route_at`, `duty_next_start`; `duty_now(ws, at)` and `duty_gaps(ws, from, to)` for the screens. `ws_duty` / `ws_windows` / `ws_on_shift` keep their meaning for the Phase 0–3 fallbacks, counting only blocks that carry a customer-facing duty. `sales_windows` (planned work) = the person's **own-follow-ups** hours; a person with no own-follow-up hours in the next two weeks (Customer service, someone off) keeps the previous behaviour.
+
+### Routing within a duty
+
+Each service rule points to a duty (`responsible = 'duty:<key>'`; legacy `on_duty` / `role:<key>` still validate and route as before but the screens only offer duties). Responsibility = the people holding that duty at that moment:
+
+1. **the client's owner**, when they hold the duty now;
+2. else **the holder with the least open work** — open WhatsApp obligations assigned to them + open tasks of the same kind (new-lead first calls for `new_lead_calls`, missed-call callbacks for `missed_call_callbacks`); ties by membership age, then user id (deterministic);
+3. nobody holds it now (outside its hours) → the holder at the next time someone does.
+
+Applies to WhatsApp obligations (`response_route`), new-lead first calls and missed-call callbacks (trigger `zzz_alk_service_task_assign` → `duty_assign_task`; the client's owner never changes; `routing_reason` `duty_owner:<duty>` / `duty_least_busy:<duty>`, `service_duty`, `service_duty_holder` on the task). **Handover:** the escalation tick reassigns an open obligation whose assignee no longer holds the duty while someone else does (as before, now by duty); the new `duty_tick` hands over an open call task whose time has come and whose deadline has not passed. **Attribution:** a WhatsApp miss is recorded on `alk_response_obligations.late_user_id` (the assignee when the deadline passed; a later handover does not move it); a call-task miss stays with its assignee (tasks are not handed over after their deadline). The board's misses per person use these.
+
+### The four standards
+
+Live rows edited in place (labels, hours, 95 %, 5 minutes, duty; the ManyChat signal, apology, official numbers and on/off switches kept) with a version row "Duty roster standards …":
+
+| Rule | Duty | Hours | Target | Outside the hours (unchanged) |
+| --- | --- | --- | --- | --- |
+| Inbound calls answered by a person (9200) | `inbound_calls` | Sun–Thu 08:00–22:00, Fri–Sat 16:00–22:00 | 95 % answered by a person | not measured (excluded) |
+| Missed calls called back within 5 minutes | `missed_call_callbacks` | same | 5 min, 95 % (from the Call-button tap) | next working day 12:00–13:00, or 5 min after opening if later |
+| Official WhatsApp: a person replies within 5 minutes | `whatsapp_replies` | same | 5 min, 95 % | due 15 min after the next opening |
+| New leads (ads and broadcast replies) called within 5 minutes | `new_lead_calls` | same | 5 min, 95 % (from the Call-button tap) | next working day 12:00–13:00, or 5 min after opening if later |
+
+Examples: WhatsApp Sunday 21:30 → due 21:35 (now inside the hours); Friday 10:00 → due 16:15. New lead / missed call Friday 10:00 → 16:00, due 16:05; Thursday 23:00 → Friday 16:00, due 16:05; Sunday 02:00 → 12:00, due 13:00. "A person is needed" on WhatsApp is still the configurable "asks for a salesperson" ManyChat signal with its first-message fallback.
+
+### Rule 4: ad leads and broadcast replies only
+
+`alk_service_rules.lead_markers` (validated by `sr_normalize`, edited under the rule in Coverage → Service rules):
+
+| Marker | Default | Meaning |
+| --- | --- | --- |
+| `ad_sources` | `campaign`, `lead_form`, `whatsapp_ad` | intake sources that are ads (`client.creation_source`: Meta lead forms, campaign leads, click-to-WhatsApp ads through the gateway intake) |
+| `ad_fields` | true | the client carries ad data (`ad_id`, `form_id` or `campaign_id`, as the intake stores them) |
+| `ad` | none | ManyChat markers for ad leads |
+| `broadcast` | none — **must be configured** | ManyChat markers for broadcast replies |
+| `window_hours` | 24 | how close a time-stamped marker must be to the message |
+
+A ManyChat marker is a **tag** (`{kind: tag, value: name or ID}`, matched on `tag_added` events and on the contact's profile tags), a **custom field** on the contact's profile (`{kind: field, field: caption, value: '' = any}`), or another **event** (`{kind: event, event_type, field?, value?}`, matched on the mirror's system items).
+
+How it works: when a new lead's first call is created its kind is decided (`lead_kind`: source → ad data → a captured marker within the window → the profile's tags/fields) and stored as `service_lead_kind` (`ad`, `broadcast`, `other`). A marker event captured later (tag added after the message) re-classifies the open first call (`alk_lead_marks`, `lead_mark_event`); a marker captured before the message waits up to `window_hours` (`lead_mark_message`). A **broadcast reply from an existing client** gets a first call too (`lead_call_task`: their open booking call is re-timed from the reply, else a new one), routed **owner first**. `other` leads keep their first call, timing and routing but are **not counted** in this standard: the board shows "Other new leads not measured: N" and lists them. Leads created before this migration have no kind and count as not measured. Measuring still starts at the Call-button tap.
+
+**What must be set in ManyChat (owner):**
+- **Broadcast replies:** in each broadcast (or the keyword/reply flow it triggers), add an action **Add tag** with one dedicated tag, e.g. `رد على البث` / `Broadcast reply`, when the customer replies; or set a custom field (e.g. `Broadcast` = `replied`). Then in Coverage → Service rules → New leads → Broadcast replies add a marker: *ManyChat tag* = that tag (name or ID), or *Custom field* = that field and value. Remove the tag after the conversation if the same contact may later message for another reason (the profile snapshot is not time-stamped; the time-stamped `tag_added` event is used when it is captured).
+- **WhatsApp ad leads:** in the click-to-WhatsApp ad's growth tool / default reply flow, add **Add tag** `إعلان` / `Ad lead` and add it as an *Ad leads* tag marker (ManyChat's own ad referral data is not mirrored into the app; Meta lead forms and gateway CTWA leads are recognised by their intake source without any ManyChat setting).
+- The "asks for a salesperson" tag (rule 3) is configured as before.
+
+### Calls answered in the Maqsam app; tasks and notifications from this app
+
+- Staff answer 9200 calls in the **Maqsam mobile app**. The Coverage tab's **Right now** panel names who should be logged in to Maqsam now (the `inbound_calls` holders). **Maqsam's own queue must mirror the roster by hand — there is no automatic Maqsam queue sync.**
+- **Imported calls.** Main's importer (`20261010145241`) mirrors Maqsam calls into `call_logs` without side effects (its transaction skips `zz_alk_capture_call`). The ops tick's new duty step (`capture_imported_calls`, inside `alk_ops_tick`) captures those calls afterwards — only while capture is on, from the capture start, at most two days back and 100 per run. A **missed** call becomes a callback task for the routed `missed_call_callbacks` holder (owner first) plus the held apology as before; an **answered** call records who answered from the call's Maqsam agents (their Maqsam login in `alk_maqsam_voice_agents`, else the account e-mail; the agent's name as the responder label), so rule 1 can count it as answered by a person.
+- **In-app notifications** (`notifications` rows, kinds `level_zero_duty_whatsapp` and `level_zero_duty_call`; assignments, not escalations, so they are written in both escalation modes; deduplicated per item and person): a WhatsApp conversation needing a person → its routed holder (and the new holder after a handover); a missed call → its callback's holder; a new **ad / broadcast** lead → its first call's holder. No web push: the only reviewed push path for these users is the incoming-call alert below; no new channel is enabled.
+- **Incoming-call alerts** (main's recipient-scoped alerts, `20261010170529`): new column `alk_maqsam_incoming_settings.recipient_scope` = `inbound_calls_duty` (default) | `fixed`. With `inbound_calls_duty` a ringing call is delivered, in addition to the configured recipient, to the registered devices of everyone holding `inbound_calls` at that moment (`alk_maqsam_incoming_recipients`, fixed when the call starts; they can read their call through RLS). `fixed` = only the configured recipient (before). The `enabled` switch, the recipient requirement, the freshness checks, the leases and the Edge function are unchanged; nothing is enabled. Only the recipient lines of `alk_maqsam_incoming_stage` are replaced in place.
+
+### Screens
+
+- **Roles** → Default schedule and duties: blocks with duty chips; "For holidays and reports" keeps the role's coverage kind; no level.
+- **Members** → Schedule and number: the roles' blocks with their duties; overrides (extra duties, drop duties, another role with its duties, own hours with chosen duties, time off).
+- **Coverage**: **Right now** (each duty, who holds it until when, who is next, red when nobody holds it inside its standard's hours; who must be logged in to Maqsam; the alert scope) with this week's real **gaps**, and the **Duty roster: the week** (people × seven days, blocks labelled by duty; stacked on phones). The escalation panel says "Warn the person on duty before the deadline".
+- **Service rules**: each rule shows its duty, hours, target, outside-hours rule; rule 4 shows and edits its ad/broadcast markers; the responsible field is a duty.
+- **My Work**: "On duty now: WhatsApp · Inbound calls · New leads · Missed calls · and your follow-ups until 22:00", or "Not on duty — own follow-ups only" with the next duty (`public.alk_my_duty(p_at)`, own data, any Sales member).
+- **Level Zero board**: each rule card shows on-time % vs 95 %, its duty and the misses per duty holder; rule 4 also shows ads / broadcast replies and the not-measured count (drill-down lists them). The process canvases say "Warn the person on duty".
+
+### Intentional behaviour changes
+
+1. Responsibility comes from duties on the schedule; the service rules point to duties (seeded rules moved from `role:customer_service` / `on_duty`).
+2. The standards' hours are Sun–Thu 08–22, Fri–Sat 16–22 for all four (WhatsApp was every day 08–21; inbound calls Sun–Thu 08–16): e.g. a WhatsApp at 21:30 Sunday is due 21:35 (was 08:15 the next day); a WhatsApp at Friday 10:00 is due 16:15 (was 10:05).
+3. Inside a duty: owner first, else least busy (was: owner, else the first holder by membership age; calls: the live-response allocation).
+4. No backups: the warning before the deadline goes to the holder (kind `level_zero_due_soon`, was `level_zero_backup_warning` to the backup); new duty obligations have no backup.
+5. WhatsApp misses are attributed to the holder at the deadline (`late_user_id`).
+6. Rule 4 measures only ad leads and broadcast replies; broadcast replies of existing clients get a first call (their open booking call is re-timed).
+7. Open call tasks are handed to the current holder when theirs goes off duty before the deadline.
+8. Imported Maqsam calls are captured by the tick (capture on only).
+9. Planned follow-ups are placed in own-follow-up hours (same as before with the defaults).
+10. Incoming-call alerts also go to the `inbound_calls` holders (when routing is enabled).
+11. Holder notifications for new duty work (always written, not log-only).
+
+### Not activated
+
+Capture stays off, `alk_ops_tick` unscheduled (so no handover, warning or imported-call capture runs on its own), escalations log-only, incoming-call routing off, no sender. Release: apply `20261010200200` alone (`scripts/level-zero/release.mjs` lists only it). After applying: check Roles (blocks and duties), Members (overrides), Coverage (Right now, the week, gaps), Service rules (configure the broadcast and ad markers and the "asks for a salesperson" tag, enter the 9200 number as an official number if other company lines exist), then readiness.
+
+### Known limits / gaps
+
+- The in-app ringing overlay of the incoming-call alerts (`src/components/MaqsamIncomingAlerts.tsx`, `src/lib/maqsamIncoming/client.ts`, reserved by the Maqsam session) still shows only for the configured recipient (it compares the settings' recipient with the user and filters calls by `recipient_id`); duty holders get the Web Push notification on their registered devices and can read their call through RLS. Changing the client to rely on RLS (drop the `recipient_id` filters, ring when a recipients row exists) is a small follow-up for that session.
+- `duty_gaps` ignores absences (an absence without a cover shows on its day in the roster, and "Right now" flags it as a gap while it lasts).
+- Readiness still lists coverage roles; for duty rules "responsible staffed" is always true (see Right now and the gaps instead).
+- Call tasks are not handed over after their deadline; a missed WhatsApp keeps reassigning to the current holder (the miss stays with the earlier holder).
+- ManyChat profile tags are a snapshot without time: a broadcast tag left on a contact would mark a later new lead from the same contact; the time-stamped `tag_added` event is preferred when captured.
+- Imported calls carry no pickup time; the responder is matched from the Maqsam agents' e-mail.
+
+### Tests
+
+`node scripts/test-duty-roster-database.mjs` (PGlite, real migrations incl. the Maqsam incoming alerts and voice mapping; synthetic data, explicit times; 14 checks): seeds (role blocks with duties, the four standards, versions); who holds which duty (Customer service mornings, no agent inbound duty before 16:00 on any day, all four 16–22 incl. Fri–Sat, Fri–Sat mornings nobody); overrides (add, remove, another role's duties, dated, own hours with chosen duties, time off, validation, permissions, settings payload); the shared hours (Sunday 21:30 → 21:35, Friday 10:00 → 16:15, the window rule); routing (owner first, least busy, membership-age tie-break, next opening); a missed call → callback + notification for the morning holder; rule 4 (lead form, ManyChat ad tag, plain lead not measured, broadcast tag after the message, broadcast field, board counts); handover and attribution (holder warned, no backup warning, miss attributed at the deadline, reassigned at 16:00); the evening (broadcast replies of existing clients owner first, tag before/after the message, missed call to the owner, call-task handover); imported Maqsam calls captured by the tick; the board; My Work's line, planned-work windows, right now and gaps; incoming-call recipients = `inbound_calls` holders now (pinned around the real clock, `fixed` scope, RLS, replay). The service-rules, report, journey (± `--monitoring`), response (`--next-action`, `--monitoring`) and sales `--level-zero` suites load this migration too. Unit: `src/lib/levelZero/duties.test.ts`, `schedules.test.ts`. Browser: `workspaces-preview.html` (role duty chips, person overrides, Right now, the week, rule 4 markers; EN/AR, 375 px), `sales-preview.html` (My Work line; `?duty=off`), `level-zero-preview.html` (rule cards with duty, misses and not measured).

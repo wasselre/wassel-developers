@@ -37,6 +37,11 @@ export interface ServiceRuleCard {
   inside: { total: number; on_time: number; pct?: number | null }; outside: { total: number; on_time?: number; pct?: number | null; excluded?: boolean; answered?: number };
   basis?: Record<string, number>; by_person: Array<{ user: UserRef | null; user_id: string | null; total: number; misses: number }>; items: ServiceRuleItem[];
   answered?: number; missed?: number; missing_evidence?: number; apologies_held?: number; awaiting_signal?: number;
+  /** The duty responsible (20261010200200); misses per person are the duty holder's at the deadline. */
+  duty?: string;
+  /** Rule 4 (new leads): measured ad leads and broadcast replies, and the other new leads that are not measured. */
+  by_kind?: { ad: number; broadcast: number }; not_measured?: number;
+  not_measured_items?: Array<{ task_id: string; client_id: string | null; client_name: string | null; at: string; source: string | null; assigned: UserRef | null }>;
   signal?: { clock_start: string; configured: boolean; seen_at: string | null; kind?: string; value?: string; event_type?: string };
 }
 

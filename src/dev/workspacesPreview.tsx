@@ -31,6 +31,7 @@ import responseMigration from '../../supabase/migrations/20261010011140_alkhoyoo
 import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
 import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool_level_zero_journey.sql?raw';
 import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
+import cleanupMigration from '../../supabase/migrations/20261010145632_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -96,6 +97,8 @@ async function boot() {
     CREATE TABLE public.alkhoyool_inventory_documents(id uuid PRIMARY KEY, snapshot jsonb, transaction_id uuid);
     CREATE TABLE public.alkhoyool_inventory_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid, transaction_id uuid, action text, before_status text, after_status text, actor_id uuid, details jsonb);`);
   await db.exec(monitoringMigration);
+  // Price offers removed and the payment follow-up retired (the sales process canvases).
+  await db.exec(cleanupMigration);
   // A held automatic message (phase 4 "auto" mode): visible, never sent.
   await db.exec(`INSERT INTO alk_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
     SELECT id, 'sequence_step', 'whatsapp', 'official', '966500000001', 'weekly_check_in', '{"sequence":"unknown_interest","step":2,"day":7}', 'preview:held:1', now() + interval '7 days'
@@ -141,6 +144,12 @@ async function boot() {
     if (name === 'alk_coverage_save') return call('select public.alk_coverage_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
     throw new Error('Synthetic preview: ' + name + ' is not available');
   });
+  // Synthetic-data helper for checks (e.g. a role that may open the workspace but not manage its settings).
+  (window as unknown as { previewSql: (sql: string) => Promise<unknown> }).previewSql = async (sql: string) => {
+    const who = await call(`select current_setting('test.auth_uid', true)`, []);
+    await db.exec('RESET ROLE');
+    try { return (await db.query(sql)).rows; } finally { await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${who}',false);`); }
+  };
   (window as unknown as { previewAs: (n: number) => Promise<void> }).previewAs = async (n: number) => {
     await db.exec(`SELECT set_config('test.auth_uid','${id(n)}',false);`);
     await useAccessStore.getState().load(true);

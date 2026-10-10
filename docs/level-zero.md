@@ -386,3 +386,45 @@ Migration `20261010033907_alkhoyool_level_zero_monitoring.sql` (not applied). Ev
 ### Tests
 
 `node scripts/test-level-zero-report-database.mjs` (PGlite; real migrations including the inventory and reservation ones and the real foundation `record_save` body; 17 checks): settings validation and defaults; answer rate in covered windows (outside-coverage calls excluded, callbacks never answered, missing evidence, abandoned, callbacks done/pending, coverage kinds); capture off → no data, partial → banner; message response from the oldest message (median, late lists, outside hours); speed to lead; the invariant (quality tasks ignored, own scope); overdue by assignee and state; health, alerts and held messages; log_only vs live (no burst after the switch, the overdue switch); quality generation (weekday, before opening, idempotent per employee-week, tasks for the supervisor, form validation, task completion) and RLS (employees see and acknowledge their own only); the daily digest (once per day, after opening, "No data — capture off"); readiness; agents' own-client drafts (not confirm/cancel/block, not other clients or as someone else, document generation and read); non-owner manager drafts with the real `record_save` (direct saves unchanged); switch to cash. The earlier suites also run on top of Phase 5: `node scripts/test-response-database.mjs --monitoring` (18) and `node scripts/test-journey-database.mjs --monitoring` (22), with escalations set to live. Helpers: `src/lib/levelZero/report.test.ts`, `src/lib/levelZero/liveCatalog.test.ts`. Browser: `level-zero-preview.html` (real migrations in the browser with synthetic contacts from yesterday; view as manager, customer service or agent; English/Arabic) and `workspaces-preview.html` (Coverage → escalation mode, Quality reviews and daily digest).
+
+## Sales process canvases
+
+Settings → Team → Workspaces → Sales → **Task types & workflows** opens on n8n-style canvases, **one per process**, plus an overview map; the previous table editors stay available as **List view** (advanced fields: conditions of exceptions, held messages, the full Sales timings). Marketing's workflow screens are unchanged.
+
+### The processes (`src/lib/salesProcess/processes.ts`)
+
+| # | Process | Trigger | Members | Exits |
+| --- | --- | --- | --- | --- |
+| 1 | Lead to appointment | New lead (WhatsApp / call / ad): the intake creates the booking call | `appointment_booking_call`, `evening_intro_call`, `whatsapp_follow_up`; sequences `unknown_interest`, `interested_silent`; milestone `customer_reply` | Appointment booked → 2 |
+| 2 | Appointment & visit | `appointment_booked` (with the reminders) | `appointment_confirmation_call`, `appointment_reminder`, `same_day_appointment_confirmation`, `no_show_recovery_call`; `appointment_no_show`, `appointment_cancelled` | Visit recorded → 3; cancelled (rebook) → 1 |
+| 3 | After the visit | `visit_recorded` (walk-ins too) | `follow_up_call_after_visit` | Requested reservation → 4; WhatsApp follow-up / another visit → 1 |
+| 4 | Reservation | `reservation_created` (draft) | `reservation_document_follow_up`; `reservation_sent`, `reservation_confirmed`, `reservation_closed` | Confirmed with financing → 5; cash → 6; cancelled/expired → 3 |
+| 5 | Financing | `financing_started` (every status) | `financing_follow_up`; `financing_completed` | Completed or switch to cash → 6; cancel the purchase → 4 (cancel and refund the reservation) |
+| 6 | Ownership transfer & closing | `transfer_started` (also reached from financing completed and a cash confirmation) | `ownership_transfer_follow_up`; `transfer_completed` | Sale completed → Closed won |
+| 7 | Incoming message response | A customer message on a connected number | steps from the operating settings; `promised_answer` | — |
+| 8 | Missed call | A missed inbound call | `missed_call_callback` | No answer → WhatsApp follow-up (1) |
+| 9 | Safety net | `alk_ops_tick` every minute (**not scheduled yet**) | backstop, overdue notices, escalation mode | Backstop tasks → 1 / 2 |
+| 10 | Quality review | The review weekday | sample, `quality_review`, form, acknowledgement | — |
+
+Every catalog task type, milestone and sequence belongs to exactly one process (`processes.test.ts` fails when the catalog gains one without a process; in the app such an item is listed as a problem and stays editable in the list view). A sequence added in the app follows the process of the task that starts it.
+
+### What a canvas shows (`src/lib/salesProcess/graph.ts`)
+
+- **Trigger** (indigo), **task** boxes with the channel icon, who does it (the task type's roles) and one row per outcome, each with its own output handle — main outcomes first, the secondary ones under "More outcomes (n)", engine-only outcomes in italics.
+- **Lines** in plain words: timing (`+2 days at 10:00`, `next shift`, `next opening`, `on chosen date`, `→ on shift` for live-response types, `→ on-shift Customer service` for a role assignee), `up to N×` on capped outcomes plus a dashed `after N×` line, dotted exceptions labelled with their condition (`if recorded by Customer service (not the owner)`, `if reason = Family discussion`), dashed "waits" lines, faded switched-off reminders. Hovering (or the side panel) gives the full sentence: "If Interested → WhatsApp follow-up +2 days at 10:00, assigned to the owner."
+- **Record events**, **sequences** (days, task/held mode, "a reply stops it", their end status), **endings** (Closed won green, Lost/Unqualified grey-red, Unresponsive amber) and **"Go to …" boxes** wherever a result continues in another process (click to open it).
+- Service processes show their steps with the live settings on the boxes (e.g. "Reply within 5 min", "Warn the backup 2 min before", "Supervisor: Manager").
+- Layout: deterministic left to right (trigger and record events, then breadth-first, endings and "go to" boxes last), mirrored for Arabic; nothing overlaps. Boxes a person drags keep their place per process and language in `localStorage` (`alk.salesProcessCanvas.v1.*`, ignored when storage is unavailable) until **Re-arrange**.
+
+### Editing (needs `workspace.settings.manage`; everyone else sees it read-only)
+
+- Click a box, an outcome row or a line → side panel (a bottom sheet on phones): **Then** (a task of this process or of another process, start a sequence, book the appointment — only for outcomes that record one, continue the running sequence, or wait for the appointment / the customer's reply / other work), delay value and unit (minutes, hours, days, at a time, next shift, next opening) and time of day, "ask the employee for the date", assignee (owner / whoever recorded it / an on-shift role), priority, "try up to N times, then …", and each exception's target and timing. Closing outcomes and stage/status effects are read-only.
+- **Drag from an outcome's handle onto a box** re-routes that outcome, keeping its delay (task, "go to" box of a task, sequence, appointment); a refused drop explains why (closing outcome, ending, running sequence, switched-off type…).
+- Record events: the timing of the tasks they create; the appointment reminders (on/off, day and time, task or held message, template and messages). Sequences: steps (day, time, mode, template, Arabic/English message), end status, end after N days. Reservation/financing: checkpoint days and per-status client status/days.
+- Service settings are edited on their boxes and saved through the store that owns them: `alk_coverage_save('ops_settings_save')` for response targets, escalation, outside hours and quality; `alk_sales_timing_save` for the backstop, overdue notices and the missed-call live-response switch. No new store.
+- Top bar: "Unsaved changes", **Save** (asks for a note: the catalog through `alk_sales_catalog_save` — a new version —, then the timings, then the operating settings), **Discard**, **Versions** (list and restore through `alk_sales_catalog_versions` / `alk_sales_catalog_restore`), **Search**, **Legend**, **Re-arrange**, and the problems list.
+- Live validation: `catalogValidate.ts` is the browser twin of `sales_catalog_validate` (same messages, Arabic and English); problems mark boxes, rows and lines in red. A failed save lists the database's own messages. Edits never mutate the loaded catalog and a no-op edit returns the same object, so a save without real changes sends byte-identical JSON (the Save button is enabled only when something changed).
+
+### Tests
+
+`src/lib/salesProcess/processes.test.ts` (registry coverage, exits), `graph.test.ts` (every process derives in both languages; one primary line or an explicit "no next step" per outcome; declared exits ⇔ "go to" boxes; plain-word labels; deterministic, non-overlapping layout; immutable edits and byte-identical no-ops; drag validation; service settings), `catalogValidate.test.ts`. Browser: `workspaces-preview.html` → Sales → Task types & workflows (real migrations in the browser, including `20261010145632`; `window.previewAs(n)` to view as another person, `window.previewSql(sql)` for synthetic setup).

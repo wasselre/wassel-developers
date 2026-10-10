@@ -67,6 +67,8 @@ export type NodeData = TaskNodeData | LinesNodeData | SequenceNodeData | EndNode
 export interface ProcessNode { id: string; kind: NodeKind; column: number; position: { x: number; y: number }; width: number; height: number; data: NodeData }
 export interface ProcessEdge {
   id: string; source: string; sourceHandle?: string; target: string; style: EdgeStyle; label: string;
+  /** Default: the box's input on its leading side. */
+  targetHandle?: string;
   /** "up to 2×" on a capped outcome's main line. */
   badge?: string;
   /** A switched-off reminder. */
@@ -870,7 +872,7 @@ export function overviewGraph(catalog: Catalog, settings: ServiceSettings, lang:
   const nodes: ProcessNode[] = [];
   const edges: ProcessEdge[] = [];
   const gap = 84;
-  const rowGap = 110;
+  const rowGap = 150;
   for (const p of PROCESSES) {
     const row = p.kind === 'journey' ? 0 : 1;
     const i = p.kind === 'journey' ? p.order - 1 : p.order - 7;
@@ -880,7 +882,11 @@ export function overviewGraph(catalog: Catalog, settings: ServiceSettings, lang:
       data: { process: p.key, kind: p.kind, order: p.order, label: L(lang, p.name_en, p.name_ar), trigger: L(lang, p.trigger_en, p.trigger_ar), tasks,
         lines: processSummary(p.key, catalog, settings, lang) } satisfies ProcessNodeData });
     for (const e of p.exits) {
-      edges.push({ id: `e:x:${p.key}:${e.to}`, source: processNodeId(p.key), sourceHandle: OUT_HANDLE, target: processNodeId(e.to), style: p.kind === 'service' ? 'dotted' : e.via === 'event' ? 'dashed' : 'solid',
+      // Forward along the journey: side to side. Back (or from a service
+      // process): underneath, so the lines never lie on top of each other.
+      const back = p.kind === 'service' || getProcess(e.to)!.order < p.order;
+      edges.push({ id: `e:x:${p.key}:${e.to}`, source: processNodeId(p.key), sourceHandle: p.kind === 'service' ? 'top-out' : back ? 'bottom-out' : OUT_HANDLE,
+        targetHandle: back ? 'bottom-in' : undefined, target: processNodeId(e.to), style: p.kind === 'service' ? 'dotted' : e.via === 'event' ? 'dashed' : 'solid',
         label: L(lang, e.en, e.ar), labelAt: 'middle', sentence: L(lang, `${p.name_en} → ${getProcess(e.to)!.name_en}: ${e.en}`, `${p.name_ar} ← ${getProcess(e.to)!.name_ar}: ${e.ar}`), ref: { kind: 'info' } });
     }
   }

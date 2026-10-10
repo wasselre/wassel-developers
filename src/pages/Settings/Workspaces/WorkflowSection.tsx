@@ -1,15 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ListChecks, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, List, ListChecks, Network, Plus, Save, Trash2 } from 'lucide-react';
 import type { Assignment, DurationUnit, TaskKind, TaskType, Workflow, WorkflowStep } from '@/lib/access/types';
 import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import SalesNextActions from './SalesNextActions';
+import SalesProcessCanvas from './SalesProcessCanvas';
 
 type TaskDraft = Omit<TaskType, 'id'> & { id: string | null };
 const newTask = (): TaskDraft => ({ id: null, key: '', name_en: '', name_ar: '', kind: 'work', duration_value: 1, duration_unit: 'days', active: true, sort: 0, role_ids: [] });
 const slug = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
 
-export default function WorkflowSection({ config, save, busy }: SectionProps) {
+export default function WorkflowSection(props: SectionProps) {
+  const isAr = useIsAr();
+  const [list, setList] = useState(false);
+  // Sales: one canvas per sales process is the default view; the table
+  // editors stay available as the list view (advanced fields). Marketing's
+  // workflow screens are unchanged.
+  if (props.config.workspace.kind !== 'sales') return <WorkflowLists {...props} />;
+  const views: Array<[boolean, string, JSX.Element]> = [
+    [false, isAr ? 'المخطط' : 'Canvas', <Network key="c" size={15} />],
+    [true, isAr ? 'عرض القائمة' : 'List view', <List key="l" size={15} />],
+  ];
+  return (
+    <>
+      <div className="flex justify-end mb-3">
+        <div role="radiogroup" aria-label={isAr ? 'طريقة العرض' : 'View'} className="inline-flex border border-sand rounded-xl overflow-hidden bg-white">
+          {views.map(([v, label, icon]) => (
+            <button key={String(v)} type="button" role="radio" aria-checked={list === v} onClick={() => setList(v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold ${list === v ? 'bg-chocolate text-white' : 'text-charcoal/70 hover:bg-sand/20'}`}>{icon}{label}</button>
+          ))}
+        </div>
+      </div>
+      {list ? <WorkflowLists {...props} /> : <SalesProcessCanvas config={props.config} isAr={isAr} />}
+    </>
+  );
+}
+
+function WorkflowLists({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
   const canManage = scopeRank(config.my_permissions['workspace.settings.manage']) > 0;
   // Sales: each follow-up type's outcomes and next actions (Level Zero, Phase 3).

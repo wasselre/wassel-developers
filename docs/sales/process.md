@@ -13,8 +13,9 @@ The active buyer stages are:
 9. Closed won / مغلق ناجح
 
 Lost, Unqualified and Wants rent remain separate exits. The suspended historical
-Unanswered request classification is retained. Calling, after-visit follow-up and
-price offers are activities, not stages.
+Unanswered request classification is retained. Calling and after-visit follow-up
+are activities, not stages. Price offers are no longer part of the sales journey
+(owner decision, 2026-10-10; see "Price offers removed" below).
 
 ## What advances a client
 
@@ -23,8 +24,9 @@ price offers are activities, not stages.
 | Call or WhatsApp result: Interested | Interested | Interested; next contact task |
 | First appointment booking | Appointment booked | Booked; confirmation tasks |
 | First recorded visit | Visited | Visited; after-visit task |
-| Agent creates a draft reservation | Requested reservation | Reservation created; reservation follow-up |
-| Agent manually confirms the reservation | Reservation | Reserved; reservation follow-up |
+| Agent creates a draft reservation | Requested reservation | Reservation created; reservation documents follow-up |
+| Agent manually confirms the reservation | Reservation | Reserved; financing checkpoint (financing), ownership-transfer follow-up (cash), or the documents follow-up asking for the payment method |
+| The reservation is cancelled or expires | (unchanged) | Reservation cancelled/expired; after-visit call the next day |
 | Agent creates a financing record | Financing | Financing started or the bank/valuation status; financing follow-up |
 | Financing completed, or agent starts ownership transfer | Ownership transfer | Transfer follow-up |
 | Agent records Sale completed in transfer follow-up | Closed won | Transfer completed; open follow-ups retired |
@@ -36,8 +38,8 @@ without moving the stage backwards. Later contact outcomes such as Interested
 also preserve a later milestone. A deliberate Lost/Unqualified result remains
 available independently of cancelling an appointment.
 
-Issuing or accepting a quotation updates its record/status and quotation work.
-It does not create a reservation or retire an appointment confirmation. Sending
+A legacy price-offer record (none exist in production) only updates the client's
+status: it creates no task, no reservation and retires no appointment confirmation. Sending
 a reservation document and recording its payment do not confirm a reservation.
 Confirmation uses the existing manual inventory action, including its lock,
 availability and permission checks. Recording payment does not start financing
@@ -89,6 +91,35 @@ Sequence steps and reminders run in **task** mode: a task for the owner with the
 suggested message. An **automatic** mode exists in the catalog but only writes
 held rows (never sent) until messaging is activated in a reviewed change. Details:
 [docs/level-zero.md](../level-zero.md#phase-4--the-sales-journey).
+
+## Price offers removed and the payment follow-up retired (2026-10-10)
+
+`20261010145632_alkhoyool_sales_remove_offers_and_payment_followup.sql` (not
+applied) edits the live catalog in place, keeping every other live edit:
+
+- **No price offers in the journey.** The `offer_follow_up` task type, every
+  `request_offer` outcome (WhatsApp follow-up, after-visit "more outcomes"), the
+  `offer_issued` record event and the offer context blocks are removed; the
+  validator no longer accepts `create_offer` or `offer_issued`; issuing a legacy
+  offer creates no follow-up. Production had no offer records or offer tasks.
+- **`reservation_payment_follow_up` is retired.** The Reservation process's
+  documents follow-up (`reservation_document_follow_up`) takes its places: the
+  Requested reservation and Reservation stages, the supersede lists, the task
+  for a confirmation without a payment method, and the financing "cancel the
+  purchase" step. Production had no such tasks.
+- **A cancelled or expired reservation** leads back to the after-visit call the
+  next day (Reservation → After the visit), when the live catalog has no task of
+  its own there.
+- Both task types are deactivated (history keeps its rows and labels).
+
+## Process canvases
+
+Settings → Team → Workspaces → Sales → **Task types & workflows** now opens one
+canvas per sales process (six journey processes — Lead to appointment,
+Appointment & visit, After the visit, Reservation, Financing, Ownership transfer
+& closing — and four service processes — Incoming message response, Missed
+call, Safety net, Quality review) and an overview map; the table editors remain
+as "List view". Details: [docs/level-zero.md](../level-zero.md#sales-process-canvases).
 
 ## Monitoring and quality (Level Zero, Phase 5)
 

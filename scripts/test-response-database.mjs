@@ -87,6 +87,8 @@ if (process.argv.includes('--monitoring')) {
   await db.exec(file('_alkhoyool_level_zero_monitoring.sql'));
   await db.exec(`UPDATE alk_workspaces SET settings = jsonb_set(settings, '{escalation,mode}', '"live"') WHERE kind = 'sales'`);
 }
+// The catalog cleanup (20261010145632) follows the Level Zero chain.
+if (process.argv.includes('--next-action') || process.argv.includes('--monitoring')) await db.exec(file('_alkhoyool_sales_remove_offers_and_payment_followup.sql'));
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

@@ -53,7 +53,7 @@ for(const suffix of ['_alkhoyool_workspaces_access.sql',...(LEVEL_ZERO?['_alkhoy
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${manager}')`);
 // Phase 5 retires the legacy administrator profile and agent/manager column paths.
 await db.exec(readFileSync('supabase/migrations/'+readdirSync('supabase/migrations').find(n=>n.endsWith('_alkhoyool_retire_legacy_access.sql')),'utf8'));
-if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoyool_level_zero_response.sql','_alkhoyool_level_zero_next_action.sql','_alkhoyool_level_zero_journey.sql'])await db.exec(migrationFile(suffix));
+if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoyool_level_zero_response.sql','_alkhoyool_level_zero_next_action.sql','_alkhoyool_level_zero_journey.sql','_alkhoyool_sales_remove_offers_and_payment_followup.sql'])await db.exec(migrationFile(suffix));
 const insert=async(name,data,id=crypto.randomUUID())=>{await q('insert into records(id,model_id,data) values($1,$2,$3)',[id,await model(name),JSON.stringify(data)]);return id;};
 await insert('all_projects',{project_name:'Synthetic Project A'},projectA);await insert('all_projects',{project_name:'Synthetic Project B'},projectB);
 await db.exec(`INSERT INTO alk_sales_agents VALUES('${agentA}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentB}','agent',true,2,ARRAY['${projectA}']::uuid[]),('${agentC}','agent',true,2,ARRAY['${projectB}']::uuid[]);
@@ -189,6 +189,8 @@ await test('quotation issuance preserves appointment confirmation tasks and acce
  await insert('offer_prices',{client_id:cid,offer_status:'sent'});assert.equal((await data(cid)).client_stage,before);
  // Level Zero phase 4: the same-day call is off by default (a WhatsApp reminder on the day replaces it, when it falls before the visit).
  assert.equal((await taskFor(cid)).filter(t=>t.data.followup_status==='open'&&['appointment_confirmation_call','same_day_appointment_confirmation'].includes(t.data.followup_type[0])).length,LEVEL_ZERO?1:2);
+ // Price offers left the sales journey (20261010145632): an offer record creates no task on the Level Zero engine.
+ if(LEVEL_ZERO){assert.equal((await taskFor(cid)).filter(t=>t.data.followup_type[0]==='offer_follow_up').length,0);return;}
  const t=(await taskFor(cid)).find(t=>t.data.followup_status==='open'&&t.data.followup_type[0]==='offer_follow_up');await complete(t,'offer_accepted');assert.equal((await data(cid)).client_stage,before);assert.equal((await data(cid)).client_status,'تم قبول العرض');
 });
 await test('reservation payment is separate from manual confirmation and financing',async()=>{

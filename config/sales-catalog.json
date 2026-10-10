@@ -18,8 +18,7 @@
       "color": "#C09B5F",
       "followup_types": [
         "appointment_booking_call",
-        "whatsapp_follow_up",
-        "offer_follow_up"
+        "whatsapp_follow_up"
       ]
     },
     {
@@ -42,8 +41,7 @@
       "order": 3,
       "color": "#10B981",
       "followup_types": [
-        "follow_up_call_after_visit",
-        "offer_follow_up"
+        "follow_up_call_after_visit"
       ]
     },
     {
@@ -53,7 +51,7 @@
       "order": 4,
       "color": "#C09B5F",
       "followup_types": [
-        "reservation_payment_follow_up"
+        "reservation_document_follow_up"
       ]
     },
     {
@@ -63,7 +61,7 @@
       "order": 5,
       "color": "#10B981",
       "followup_types": [
-        "reservation_payment_follow_up"
+        "reservation_document_follow_up"
       ]
     },
     {
@@ -406,22 +404,6 @@
             "kind": "book_appointment",
             "note_en": "Create appointment → confirmation follow-ups",
             "note_ar": "إنشاء موعد → متابعات تأكيد"
-          }
-        },
-        {
-          "value": "request_offer",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "تم طلب عرض سعر"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "offer_follow_up",
-            "delay_days": 0,
-            "note_en": "Open an offer preparation task; no offer or price is invented.",
-            "note_ar": "إنشاء مهمة إعداد عرض السعر — دون إنشاء سعر افتراضي."
           }
         },
         {
@@ -839,8 +821,7 @@
         "visited_units",
         "customer_feedback",
         "budget",
-        "objections",
-        "offer_readiness"
+        "objections"
       ],
       "preference_summary_fields": [
         "budget",
@@ -1003,24 +984,6 @@
           }
         },
         {
-          "value": "request_offer",
-          "requires": {
-            "actual_datetime": true,
-            "outcome_notes": true
-          },
-          "client_update_preview": {
-            "status": "تم طلب عرض سعر"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "offer_follow_up",
-            "delay_days": 0,
-            "note_en": "Open an offer preparation task; no offer or price is invented.",
-            "note_ar": "إنشاء مهمة إعداد عرض السعر — دون إنشاء سعر افتراضي."
-          },
-          "secondary": true
-        },
-        {
           "value": "invalid_number",
           "requires": {
             "actual_datetime": true,
@@ -1032,186 +995,6 @@
           },
           "is_terminal": true,
           "secondary": true
-        }
-      ]
-    },
-    {
-      "type": "offer_follow_up",
-      "label_ar": "متابعة عرض السعر",
-      "label_en": "Offer Follow-up",
-      "objective_ar": "تحويل العرض إلى دفعة حجز",
-      "objective_en": "Convert the offer into a reservation payment",
-      "primary_channel": "call",
-      "context_blocks": [
-        "offer_details",
-        "preference_summary"
-      ],
-      "preference_summary_fields": [
-        "budget"
-      ],
-      "allowed_outcomes": [
-        {
-          "value": "offer_accepted",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "تم قبول العرض"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "offer_follow_up",
-            "delay_days": 1,
-            "note_en": "Prepare the reservation record when the client proceeds",
-            "note_ar": "تجهيز سجل الحجز عند رغبة العميل بالمضي"
-          }
-        },
-        {
-          "value": "waiting_decision",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "بانتظار القرار"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "offer_follow_up",
-            "delay_days": 2
-          }
-        },
-        {
-          "value": "needs_financing_info",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "يحتاج معلومات تمويل"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "offer_follow_up",
-            "delay_days": 2
-          }
-        },
-        {
-          "value": "offer_rejected",
-          "requires": {
-            "actual_datetime": true,
-            "lost_reason": true
-          },
-          "client_update_preview": {
-            "stage": "خاسر",
-            "status": "تم رفض العرض"
-          },
-          "is_terminal": true
-        },
-        {
-          "value": "no_answer",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "لا يوجد رد",
-            "note_en": "No answer — schedule retry",
-            "note_ar": "لا يوجد رد — جدولة محاولة"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "offer_follow_up",
-            "delay_days": 1
-          }
-        },
-        {
-          "value": "recontact_later",
-          "requires": {
-            "actual_datetime": true,
-            "reschedule_contact_date": true
-          },
-          "client_update_preview": {
-            "status": "إعادة تواصل لاحقًا"
-          },
-          "next_action_preview": {
-            "kind": "schedule_recontact",
-            "create_followup_type": "offer_follow_up",
-            "use_field": "reschedule_contact_date"
-          }
-        }
-      ]
-    },
-    {
-      "type": "reservation_payment_follow_up",
-      "label_ar": "متابعة الحجز",
-      "label_en": "Reservation Follow-up",
-      "objective_ar": "متابعة الحجز وتأكيده يدويًا ثم بدء التمويل عند الحاجة",
-      "objective_en": "Follow up the reservation, confirm it manually, and start financing when needed",
-      "primary_channel": "call",
-      "stage": "حجز",
-      "context_blocks": [
-        "offer_details"
-      ],
-      "preference_summary_fields": [],
-      "allowed_outcomes": [
-        {
-          "value": "payment_received",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "تم استلام دفعة الحجز"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "reservation_payment_follow_up",
-            "delay_days": 1,
-            "note_en": "Payment recorded; confirmation and financing remain separate agent actions",
-            "note_ar": "تم تسجيل الدفعة؛ تأكيد الحجز وبدء التمويل إجراءان منفصلان للموظف"
-          }
-        },
-        {
-          "value": "payment_pending",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "بانتظار دفعة الحجز"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "reservation_payment_follow_up",
-            "delay_days": 2
-          }
-        },
-        {
-          "value": "no_answer",
-          "requires": {
-            "actual_datetime": true
-          },
-          "client_update_preview": {
-            "status": "لا يوجد رد",
-            "note_en": "No answer — schedule retry",
-            "note_ar": "لا يوجد رد — جدولة محاولة"
-          },
-          "next_action_preview": {
-            "kind": "create_followup",
-            "create_followup_type": "reservation_payment_follow_up",
-            "delay_days": 1
-          }
-        },
-        {
-          "value": "recontact_later",
-          "requires": {
-            "actual_datetime": true,
-            "reschedule_contact_date": true
-          },
-          "client_update_preview": {
-            "status": "إعادة تواصل لاحقًا"
-          },
-          "next_action_preview": {
-            "kind": "schedule_recontact",
-            "create_followup_type": "reservation_payment_follow_up",
-            "use_field": "reschedule_contact_date"
-          }
         }
       ]
     },
@@ -1312,7 +1095,7 @@
                   "field": "financing_next_step",
                   "equals": "cancel"
                 },
-                "create_followup_type": "reservation_payment_follow_up",
+                "create_followup_type": "reservation_document_follow_up",
                 "delay": {
                   "value": 0,
                   "unit": "days"
@@ -1363,7 +1146,7 @@
                   "field": "financing_next_step",
                   "equals": "cancel"
                 },
-                "create_followup_type": "reservation_payment_follow_up",
+                "create_followup_type": "reservation_document_follow_up",
                 "delay": {
                   "value": 0,
                   "unit": "days"
@@ -1668,9 +1451,7 @@
       "objective_en": "Collect the signed reservation form and the payment evidence",
       "primary_channel": "call",
       "stage": "طلب حجز",
-      "context_blocks": [
-        "offer_details"
-      ],
+      "context_blocks": [],
       "preference_summary_fields": [],
       "allowed_outcomes": [
         {
@@ -1876,20 +1657,6 @@
         }
       ]
     },
-    "offer_issued": {
-      "label_en": "Price offer issued",
-      "label_ar": "إصدار عرض سعر",
-      "supersedes": [
-        "offer_follow_up"
-      ],
-      "creates": [
-        {
-          "type": "offer_follow_up",
-          "delay_days": 1,
-          "only_before_stage_order": 4
-        }
-      ]
-    },
     "reservation_created": {
       "label_en": "Reservation requested",
       "label_ar": "طلب حجز",
@@ -1900,8 +1667,6 @@
         "appointment_confirmation_call",
         "same_day_appointment_confirmation",
         "follow_up_call_after_visit",
-        "offer_follow_up",
-        "reservation_payment_follow_up",
         "reservation_document_follow_up"
       ],
       "ends_sequences": true,
@@ -1939,8 +1704,6 @@
         "appointment_confirmation_call",
         "same_day_appointment_confirmation",
         "follow_up_call_after_visit",
-        "offer_follow_up",
-        "reservation_payment_follow_up",
         "reservation_document_follow_up"
       ],
       "ends_sequences": true,
@@ -1966,7 +1729,7 @@
           "only_before_stage_order": 7
         },
         {
-          "type": "reservation_payment_follow_up",
+          "type": "reservation_document_follow_up",
           "key": "unknown",
           "when": {
             "field": "payment_method",
@@ -1981,8 +1744,14 @@
       "label_en": "Reservation cancelled or expired",
       "label_ar": "إلغاء الحجز أو انتهاؤه",
       "supersedes": [
-        "reservation_payment_follow_up",
         "reservation_document_follow_up"
+      ],
+      "creates": [
+        {
+          "type": "follow_up_call_after_visit",
+          "key": "closed",
+          "delay_days": 1
+        }
       ]
     },
     "financing_started": {
@@ -1992,8 +1761,6 @@
         "appointment_booking_call",
         "whatsapp_follow_up",
         "follow_up_call_after_visit",
-        "offer_follow_up",
-        "reservation_payment_follow_up",
         "reservation_document_follow_up",
         "financing_follow_up"
       ],
@@ -2012,8 +1779,7 @@
       "label_ar": "اكتمال التمويل",
       "supersedes": [
         "financing_follow_up",
-        "reservation_payment_follow_up",
-        "offer_follow_up"
+        "reservation_document_follow_up"
       ],
       "creates": [
         {
@@ -2027,8 +1793,7 @@
       "label_ar": "بدء الإفراغ",
       "supersedes": [
         "financing_follow_up",
-        "reservation_payment_follow_up",
-        "offer_follow_up"
+        "reservation_document_follow_up"
       ],
       "creates": [
         {

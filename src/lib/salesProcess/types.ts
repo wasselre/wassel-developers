@@ -10,7 +10,7 @@
 import type { OutcomeValue } from './outcomes';
 import type { ClientStageValue, ClientStatusValue } from './arabicEnums.generated';
 
-/** The ten follow-up activity types the sales process supports. */
+/** The follow-up activity types the sales process supports (and retired ones for history). */
 export type FollowUpTypeKey =
   | 'appointment_booking_call'
   | 'whatsapp_follow_up'
@@ -18,6 +18,7 @@ export type FollowUpTypeKey =
   | 'same_day_appointment_confirmation'
   | 'no_show_recovery_call'
   | 'follow_up_call_after_visit'
+  // Retired 2026-10-10 (migration 20261010145632): kept for historical tasks only.
   | 'offer_follow_up'
   | 'reservation_payment_follow_up'
   | 'financing_follow_up'
@@ -106,7 +107,6 @@ export type NextActionKind =
   | 'create_followup'
   | 'book_appointment'
   | 'schedule_recontact'
-  | 'create_offer'
   /** Start a catalog sequence (`sequence`), e.g. weekly WhatsApp steps. */
   | 'start_sequence'
   /** A sequence step was resolved without a reply: the next step follows. */
@@ -306,7 +306,7 @@ export interface MilestoneConfig {
 }
 
 export type MilestoneKey =
-  | 'appointment_booked' | 'appointment_no_show' | 'appointment_cancelled' | 'visit_recorded' | 'offer_issued'
+  | 'appointment_booked' | 'appointment_no_show' | 'appointment_cancelled' | 'visit_recorded'
   | 'reservation_created' | 'reservation_sent' | 'reservation_confirmed' | 'reservation_closed' | 'financing_started' | 'financing_completed'
   | 'transfer_started' | 'transfer_completed' | 'customer_reply';
 

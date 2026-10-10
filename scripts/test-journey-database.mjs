@@ -100,6 +100,10 @@ if (process.argv.includes('--monitoring')) {
   await load('_alkhoyool_level_zero_monitoring.sql');
   await db.exec(`UPDATE alk_workspaces SET settings = jsonb_set(settings, '{escalation,mode}', '"live"') WHERE kind = 'sales'`);
 }
+// The catalog cleanup (20261010145632): price offers removed, the reservation
+// payment follow-up retired. Its "before" catalog is kept to check the edit.
+const BEFORE_CLEANUP = await (async () => (await db.query('select catalog from alk_sales_policy')).rows[0].catalog)();
+await load('_alkhoyool_sales_remove_offers_and_payment_followup.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -177,7 +181,11 @@ const future = (days) => new Date(Date.now() + days * DAY).toISOString();
 await test('migration: live catalog equals the generated seed and validates; new task type, permission, options and timings are seeded', async () => {
   assert.deepEqual(await scalar('select catalog from alk_sales_policy'), SEED);
   assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
-  assert.equal(await scalar(`select note from alk_sales_policy_versions order by id desc limit 1`), 'Level Zero phase 4 sales journey (migration 20261010023419)');
+  // The phase 4 seed, then the cleanup of 20261010145632 (price offers removed,
+  // the reservation payment follow-up retired) on top of it.
+  assert.deepEqual((await q(`select note from alk_sales_policy_versions order by id desc limit 2`)).map((r) => r.note), [
+    'Price offers removed and the reservation payment follow-up retired (migration 20261010145632)',
+    'Level Zero phase 4 sales journey (migration 20261010023419)']);
   const roles = await q(`select r.key from alk_task_types tt join alk_task_type_roles ttr on ttr.task_type_id=tt.id join alk_workspace_roles r on r.id=ttr.role_id
     where tt.workspace_id=$1 and tt.key='appointment_reminder' order by r.key`, [SALES]);
   assert.deepEqual(roles.map((r) => r.key), ['agent', 'customer_service']);
@@ -197,6 +205,69 @@ await test('migration: live catalog equals the generated seed and validates; new
   assert.deepEqual(booking.filter((o) => !o.secondary).map((o) => o.value), ['interested', 'appointment_booked', 'recontact_later', 'no_answer', 'not_interested']);
   assert.deepEqual(booking.filter((o) => o.secondary).map((o) => o.value), ['wants_rent', 'invalid_number', 'duplicate']);
   assert.ok(booking.find((o) => o.value === 'not_interested').requires.lost_reason);
+});
+
+await test('catalog cleanup 20261010145632: offers and the payment follow-up are gone from the live catalog, task types and validator; an offer record creates no task', async () => {
+  const before = JSON.stringify(BEFORE_CLEANUP);
+  assert.match(before, /"offer_follow_up"/);
+  assert.match(before, /"reservation_payment_follow_up"/);
+  const live = JSON.stringify(await scalar('select catalog from alk_sales_policy'));
+  for (const word of ['offer_follow_up', 'reservation_payment_follow_up', 'create_offer', 'offer_issued', 'request_offer', 'offer_details', 'offer_readiness'])
+    assert.ok(!live.includes(`"${word}"`), word);
+  assert.deepEqual(await q(`select key, active from alk_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') order by key`, [SALES]),
+    [{ key: 'offer_follow_up', active: false }, { key: 'reservation_payment_follow_up', active: false }]);
+  const cat = await scalar('select catalog from alk_sales_policy');
+  assert.deepEqual(cat.stages.find((x) => x.value === 'حجز').followup_types, ['reservation_document_follow_up']);
+  assert.deepEqual(cat.milestones.reservation_closed.creates, [{ type: 'follow_up_call_after_visit', key: 'closed', delay_days: 1 }]);
+  // The validator no longer accepts the offer vocabulary.
+  const withOffer = structuredClone(cat);
+  withOffer.milestones.offer_issued = { label_en: 'Offer', label_ar: 'عرض', supersedes: [] };
+  outcomeOf(withOffer, 'whatsapp_follow_up', 'interested').next_action_preview = { kind: 'create_offer' };
+  const errs = await scalar('select alkhoyool_private.sales_catalog_validate($1)', [JSON.stringify(withOffer)]);
+  assert.ok(errs.some((e) => /Unknown milestone "offer_issued"/.test(e)), errs.join('; '));
+  assert.ok(errs.some((e) => /unknown kind "create_offer"/.test(e)), errs.join('; '));
+  // An offer record saved anyway: the engine tolerates the missing milestone (status only, no task).
+  const c = await client({ client_owner: U.yusuf, client_stage: 'زيارة' });
+  await db.exec("select set_config('alkhoyool.inventory_action','on',false)"); // as the inventory workflow writes it
+  await insert('offer_prices', { client_id: c, offer_status: 'sent', offer_amount: 900000 });
+  assert.equal((await openOf(c)).length, 0, 'no offer follow-up');
+  assert.equal((await data(c)).client_status, 'تم إرسال عرض السعر');
+  // Issuing a legacy offer through the inventory action no longer files a follow-up.
+  assert.match(await scalar(`select pg_get_functiondef('alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure)`), /kind='offer' AND false THEN/);
+  // A closed reservation leads back to the after-visit call the next day.
+  const c2 = await client({ client_owner: U.yusuf, client_stage: 'طلب حجز' });
+  await insert('reservations', { client_id: c2, reservation_status: 'cancelled', expires_at: future(5) });
+  await db.exec("select set_config('alkhoyool.inventory_action','off',false)");
+  const open = await openOf(c2);
+  assert.deepEqual(open.map(typeOf), ['follow_up_call_after_visit']);
+  assert.equal(open[0].data.next_action_rule, 'milestone:reservation_closed:closed');
+});
+
+await test('catalog cleanup 20261010145632 preserves other live edits (its cleanup step re-run on an edited pre-cleanup catalog)', async () => {
+  const edited = structuredClone(BEFORE_CLEANUP);
+  outcomeOf(edited, 'whatsapp_follow_up', 'interested').next_action_preview.delay_days = 4;
+  edited.milestones.reservation_closed.creates = [{ type: 'appointment_booking_call', delay_days: 2 }];
+  edited.milestones.visit_recorded.label_en = 'Visit recorded (edited)';
+  edited.financing.checkpoint_days = 4;
+  await q(`update alk_task_types set active=true where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up')`, [SALES]);
+  await q('update alk_sales_policy set catalog=$1', [JSON.stringify(edited)]);
+  const versions = await scalar('select count(*)::int from alk_sales_policy_versions');
+  const step = file('_alkhoyool_sales_remove_offers_and_payment_followup.sql').match(/DO \$cleanup\$[\s\S]*?END \$cleanup\$;/)[0];
+  await db.exec(step);
+  const cat = await scalar('select catalog from alk_sales_policy');
+  assert.ok(!/"(offer_follow_up|reservation_payment_follow_up|create_offer|offer_issued|request_offer)"/.test(JSON.stringify(cat)));
+  assert.equal(outcomeOf(cat, 'whatsapp_follow_up', 'interested').next_action_preview.delay_days, 4, 'an unrelated live edit is kept');
+  assert.deepEqual(cat.milestones.reservation_closed.creates, [{ type: 'appointment_booking_call', delay_days: 2 }], 'a live reservation_closed task is kept');
+  assert.equal(cat.milestones.visit_recorded.label_en, 'Visit recorded (edited)');
+  assert.equal(cat.financing.checkpoint_days, 4);
+  assert.equal(outcomeOf(cat, 'financing_follow_up', 'financing_rejected').next_action_preview.variants[1].create_followup_type, 'reservation_document_follow_up');
+  assert.deepEqual(cat.stages.find((x) => x.value === 'مهتم').followup_types, ['appointment_booking_call', 'whatsapp_follow_up']);
+  assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
+  assert.equal(await scalar('select count(*)::int from alk_sales_policy_versions'), versions + 1, 'a version with the note');
+  assert.equal(await scalar(`select count(*)::int from alk_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') and active`, [SALES]), 0);
+  // The generated seed is already clean: the edit returns it unchanged.
+  assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_without_offers($1)', [JSON.stringify(SEED)]), SEED);
+  await q('update alk_sales_policy set catalog=$1', [JSON.stringify(SEED)]);
 });
 
 await test('scenario 9: customer service records Interested Tuesday 11:00 → the owner’s evening introduction call Tuesday 16:00 (catalog condition on who recorded it)', async () => {
@@ -668,12 +739,13 @@ await test('"auto" mode steps only write held outbox rows (never sent); the sequ
 
 await test('phase 3 gap: a changed next action whose type already has an open task moves that task to the chosen time', async () => {
   const c = await client({ client_owner: U.salma, client_stage: 'مهتم' });
-  const offer = await task(c, 'offer_follow_up', future(10), 'j:gap:offer', { due_explicit: true });
+  // (An offer follow-up before price offers were retired; any other type works the same.)
+  const offer = await task(c, 'evening_intro_call', future(10), 'j:gap:intro', { due_explicit: true });
   const wa = await task(c, 'whatsapp_follow_up', new Date().toISOString(), 'j:gap:wa');
   const chosen = future(2);
-  await complete(wa, 'interested', { override_next_action: { type: 'offer_follow_up', due_at: chosen }, override_reason: 'customer_request' });
+  await complete(wa, 'interested', { override_next_action: { type: 'evening_intro_call', due_at: chosen }, override_reason: 'customer_request' });
   const open = await openOf(c);
-  assert.deepEqual(open.map(typeOf), ['offer_follow_up']);
+  assert.deepEqual(open.map(typeOf), ['evening_intro_call']);
   assert.equal(open[0].id, offer, 'the open task is reused…');
   assert.equal(iso(open[0].data.scheduled_datetime), iso(chosen), '…at the chosen time');
   assert.equal(open[0].data.due_explicit, true);

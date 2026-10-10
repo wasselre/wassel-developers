@@ -93,7 +93,7 @@ for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyoo
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
 for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql']) await load(suffix);
+  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql']) await load(suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

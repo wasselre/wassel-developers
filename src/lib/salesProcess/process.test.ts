@@ -13,12 +13,20 @@ describe('sales process recipe', () => {
       ['appointment_confirmation_call','attendance_confirmed'],
       ['same_day_appointment_confirmation','appointment_cancelled_rebook'],
       ['follow_up_call_after_visit','requested_another_visit'],
-      ['whatsapp_follow_up','request_offer'],
-      ['offer_follow_up','offer_accepted'],
-      ['reservation_payment_follow_up','payment_received'],
+      ['reservation_document_follow_up','payment_received'],
       ['ownership_transfer_follow_up','payment_received'],
     ]) expect(getOutcomeConfig(type, outcome)?.client_update_preview?.stage).toBeUndefined();
     expect(getOutcomeConfig('appointment_confirmation_call','appointment_cancelled_lost')).toBeUndefined();
+  });
+  it('price offers and the reservation payment follow-up are retired (owner decision, migration 20261010145632)', () => {
+    const json = JSON.stringify(DEFAULT_SALES_PROCESS);
+    for (const word of ['offer_follow_up', 'reservation_payment_follow_up', 'request_offer', 'create_offer', 'offer_issued', 'offer_details', 'offer_readiness'])
+      expect(json.includes(`"${word}"`), word).toBe(false);
+    // Its places are taken by the reservation document follow-up.
+    expect(DEFAULT_SALES_PROCESS.stages.find(s => s.value === 'حجز')?.followup_types).toEqual(['reservation_document_follow_up']);
+    expect(DEFAULT_SALES_PROCESS.milestones?.reservation_confirmed?.creates?.map(c => c.type)).toEqual(['financing_follow_up', 'ownership_transfer_follow_up', 'reservation_document_follow_up']);
+    expect(getOutcomeConfig('financing_follow_up', 'financing_rejected')?.next_action_preview?.variants?.[1]).toMatchObject({ when: { equals: 'cancel' }, create_followup_type: 'reservation_document_follow_up' });
+    expect(DEFAULT_SALES_PROCESS.milestones?.reservation_closed?.creates).toEqual([{ type: 'follow_up_call_after_visit', key: 'closed', delay_days: 1 }]);
   });
   it('Level Zero callbacks and promised answers never move the client and end in normal follow-up', () => {
     for (const type of ['missed_call_callback', 'promised_answer'])

@@ -41,20 +41,36 @@ self.addEventListener('push', (event) => {
     payload = {};
   }
 
-  const title = payload.title || 'الخيول العربية';
+  const callPush = ['maqsam_incoming', 'maqsam_call_update', 'maqsam_test'].includes(payload.kind);
+  const liveCall = payload.kind === 'maqsam_incoming' && Number.isFinite(payload.expiresAt) && payload.expiresAt > Date.now();
+  const expiredCall = payload.kind === 'maqsam_incoming' && !liveCall;
+  // Every push still shows a notification on iOS. A late call alert becomes a
+  // quiet history notice, never a new ringing call. No background audio loop.
+  const title = expiredCall ? 'تنبيه مكالمة سابق' : payload.title || 'الخيول العربية';
+  const targetUrl = typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//') && !payload.url.includes('\\') ? payload.url : '/';
   const options = {
-    body: payload.body || '',
+    body: expiredCall ? 'افتح التطبيق لمعرفة حالة المكالمة' : payload.body || '',
     icon: '/assets/alkhoyool-mark.png',
     badge: '/assets/alkhoyool-mark.png',
     // Same tag replaces an earlier notification for the same follow-up rather
     // than stacking three copies of "customer replied" for one conversation.
     tag: payload.tag || undefined,
-    data: { url: payload.url || '/' },
+    data: { url: targetUrl },
     dir: 'rtl',
     lang: 'ar',
   };
-
-  event.waitUntil(self.registration.showNotification(title, options));
+  if (callPush) {
+    options.silent = expiredCall || payload.kind === 'maqsam_call_update';
+    options.requireInteraction = liveCall;
+    if (liveCall || payload.kind === 'maqsam_test') options.vibrate = [300, 100, 300, 100, 300];
+  }
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, options);
+    if (callPush) for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+      // No caller/recipient data is trusted in the page. Refresh through RLS.
+      client.postMessage({ type: 'maqsam-call-refresh' });
+    }
+  })());
 });
 
 self.addEventListener('notificationclick', (event) => {

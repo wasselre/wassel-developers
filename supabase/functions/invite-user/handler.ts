@@ -15,7 +15,9 @@ export function createInvitationHandler(deps: InvitationDependencies) {
     const approvedOrigin = origin && deps.config.allowedOrigins.includes(origin);
     const cors = {
       'Access-Control-Allow-Origin': approvedOrigin ? origin : deps.config.appOrigin,
-      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+      // The SPA's Supabase client adds the x-wassel-* caller headers to every
+      // request; a preflight that does not allow them blocks the POST.
+      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-wassel-service, x-wassel-tab, x-wassel-build',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Cache-Control': 'no-store', 'Vary': 'Origin',
     };

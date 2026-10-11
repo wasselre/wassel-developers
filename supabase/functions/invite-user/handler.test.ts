@@ -18,6 +18,14 @@ function fixture(overrides: Partial<InvitationDependencies> = {}) {
   return { deps, request, handle: createInvitationHandler(deps) };
 }
 describe('administrator invitation capability', () => {
+  it('lets the custom domain preflight with the SPA caller headers', async () => {
+    const { handle } = fixture();
+    const res = await handle(new Request(config.appOrigin + '/invite', { method: 'OPTIONS', headers: { origin: 'https://alkhoyool.wassel.re' } }));
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://alkhoyool.wassel.re');
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '').split(',').map((h) => h.trim());
+    for (const header of ['authorization', 'apikey', 'content-type', 'x-client-info', 'x-wassel-service', 'x-wassel-tab', 'x-wassel-build']) expect(allowed).toContain(header);
+  });
   it('creates and binds a link for a persisted active person, with no email delivery', async () => {
     const { handle, request, deps } = fixture(); const response = await handle(request({ email: ' PERSON@example.invalid ', delivery: 'copy_link' }));
     expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('no-store');

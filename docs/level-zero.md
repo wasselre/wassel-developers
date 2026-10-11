@@ -664,3 +664,11 @@ Most inbound messages on the official line are taps on the automated flows' butt
 - A mapped sales request, a conversation with a person (`human_conversation`) and the first-message fallback (signal not configured or not seen yet) work as before, except that taps never open in any mode.
 
 Checks: `scripts/test-button-taps-database.mjs` (8); the ManyChat signals (16), service rules (14), duty roster (14) and response (18) suites pass with the migration loaded.
+
+## Calls credited by duty; recordings in the calls dashboard (2026-10-11)
+
+Maqsam names no agent for calls answered on a forwarded mobile (segments say "external"): none of the answered inbound Maqsam calls had an agent. Migration `20261011210000` credits an answered inbound call (`maqsam_state` serviced / `call_logs.status` completed) that Maqsam did not attribute to the person holding the **inbound_calls** duty at that moment (`alkhoyool_private.call_duty_holder`) — only when exactly one person held it, and only while capture is on (no roster existed before go-live). The phone_calls record gets `agent_name` (+ `agent_credit` = `duty:inbound_calls`), the call log `agent_user_id` / `agent_name`; a credit survives later imports. The calls dashboard shows these agents with «حسب المناوبة» (Maqsam named nobody, an agent is set).
+
+The call drilldown plays the recording in place (`CallRecordingPlayer`): the audio file stored on the call record, signed under the viewer's own access like opening it from the call's files (today: system administrators).
+
+Checks: `scripts/test-call-duty-credit-database.mjs` (3).

@@ -11,6 +11,8 @@ export type Call = {
   phone: string | null; agents: string[]; tags: string[]; sentiment: string;
   wait: number | null; ringing: number | null; handling: number | null;
   hold: number | null; duration: number | null; recorded: boolean;
+  /** Maqsam named nobody; the app credited the person on the inbound-calls duty (20261011210000). */
+  creditedByDuty: boolean;
 };
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 /** Hidden fields and raw provider payloads never enter analytics or drill-downs. */
@@ -35,6 +37,7 @@ export function readCall(record: AppRecord, users: Map<string, string> = new Map
   const direction = text(d.direction) || text(d.maqsam_type);
   const agent = text(d.agent_name);
   const agents = text(d.maqsam_agents).split('\n').map(s => s.split(' · ')[0]!.trim()).filter(Boolean);
+  const creditedByDuty = !agents.length && !!agent;
   if (!agents.length && agent) agents.push(users.get(agent) || agent);
   return {
     record, at: Number.isFinite(at) ? at : null, direction,
@@ -45,6 +48,7 @@ export function readCall(record: AppRecord, users: Map<string, string> = new Map
     ringing: numeric(d.maqsam_ringing_seconds), handling: numeric(d.maqsam_handling_seconds),
     hold: numeric(d.maqsam_hold_seconds), duration: numeric(d.duration_seconds),
     recorded: d.maqsam_recording_status === 'ready' || !!d.recording_url,
+    creditedByDuty,
   };
 }
 export const dateKey = (ms: number) => new Date(ms + RIYADH_OFFSET).toISOString().slice(0, 10);

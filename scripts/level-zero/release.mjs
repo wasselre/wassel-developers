@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261011160000_alkhoyool_whatsapp_button_taps.sql',
+  '20261011210000_alkhoyool_call_duty_credit.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -139,6 +139,8 @@ try {
       (SELECT has_function_privilege('anon','public.alk_coverage_save(uuid,text,jsonb)','EXECUTE')) AS anon_can_save,
       (SELECT has_function_privilege('anon','public.alk_sales_routing_save(uuid,text,jsonb)','EXECUTE')) AS anon_can_route,
       (SELECT count(*) FROM pg_trigger WHERE tgname = 'alk_sales_agent_sync') AS legacy_sync_triggers,
+      (SELECT count(*) FROM pg_trigger WHERE tgname IN ('ac_alk_call_duty_credit','ac_alk_call_log_duty_credit')) AS duty_credit_triggers,
+      (SELECT count(*) FROM public.call_logs WHERE provider = 'maqsam' AND direction = 'inbound' AND status = 'completed' AND agent_user_id IS NOT NULL) AS credited_call_logs,
       (SELECT jsonb_object_agg(m.name, mo.name) FROM public.models m, jsonb_array_elements(m.schema->'sections') sec, jsonb_array_elements(sec->'fields') f, public.models mo
           WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups,
       (SELECT count(*) FROM pg_proc WHERE proname IN ('mc_is_button_tap','contact_manychat_item','mc_after_our_answer','mc_answers_bot_question')) AS tap_functions,
@@ -150,6 +152,7 @@ try {
     assert.equal(s.anon_can_save, false); assert.equal(s.authenticated_can_tick, false);
     assert.equal(s.anon_can_route, false); assert.equal(Number(s.legacy_sync_triggers), 0);
     assert.equal(Number(s.tap_functions), 4);
+    assert.equal(Number(s.duty_credit_triggers), 2);
     assert.deepEqual(s.project_lookups, { appointments: 'all_projects', visits: 'all_projects', financing: 'all_projects', ownership_transfer: 'all_projects' });
     assert.equal(Number(s.alk_tables_without_rls), 0);
   }

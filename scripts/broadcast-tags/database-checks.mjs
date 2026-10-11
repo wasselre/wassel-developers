@@ -32,7 +32,7 @@ BEGIN IF coalesce(current_setting('test.manager', true), '') <> 'yes' THEN RAISE
 await db.exec(readFileSync('supabase/migrations/20261011180000_alkhoyool_broadcast_tags.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011190000_alkhoyool_broadcast_groups.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011200000_alkhoyool_broadcast_contacts.sql', 'utf8'));
-await db.exec(readFileSync('supabase/migrations/20261011210000_alkhoyool_broadcast_missing_list.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261011223000_alkhoyool_broadcast_missing_list.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);

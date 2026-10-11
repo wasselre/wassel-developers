@@ -33,7 +33,8 @@ export const whatsapp = {
   "sessionPrefix": "alkhoyool_",
   "salesSession": "alkhoyool_sales",
   "approvedSessions": [
-    "alkhoyool_sales"
+    "alkhoyool_sales",
+    "alkhoyool_rep_554435451"
   ],
   "gatewayOrigin": null,
   "proxyOrigin": "https://alkhoyool-34-18-30-200.sslip.io",

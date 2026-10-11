@@ -1,5 +1,4 @@
-import config from '../../../config/whatsapp.json' with { type: 'json' };
-import phone from '../../../config/whatsapp-cloud-phone.json' with { type: 'json' };
+import { whatsapp as config, whatsappCloudPhone as phone } from '../../../config/runtimeBindings.js';
 
 export const whatsappStructure = config;
 export type WhatsAppPurpose = 'sales' | 'operations';

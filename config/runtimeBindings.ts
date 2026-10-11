@@ -66,3 +66,52 @@ export const metaAds = {
     "api/meta.ts"
   ]
 };
+
+export const whatsappCloudPhone = {
+  "application": "alkhoyool-os",
+  "expectedPhone": "+966539488231",
+  "sessionName": "alkhoyool_sales",
+  "purpose": "sales",
+  "provider": "waha",
+  "engine": "GOWS",
+  "hosting": "google_compute_engine",
+  "gcpProjectId": "alkhoyool-whatsapp-261006",
+  "zone": "me-central1-a",
+  "gatewayOrigin": "https://alkhoyool-34-18-30-200.sslip.io",
+  "wahaImage": "devlikeapro/waha@sha256:1ae3c6a994ee97e5039bf41103193d7bf9175f1a31db73ba89bdeed6277901bc",
+  "httpsProxyImage": "caddy@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f",
+  "appOrigin": "https://alkhoyool-os-wassel1.vercel.app",
+  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
+  "vercelProjectId": "prj_3JCxT3zGMQ1nKh955sobce5A2HAx",
+  "provisioningEnabled": false,
+  "pairingEnabled": false,
+  "inboundEnabled": false,
+  "sendingEnabled": false,
+  "aiRepliesEnabled": false,
+  "sourceCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
+  "cloudPhone": {
+    "provider": "duoplus",
+    "deviceId": "x0My7",
+    "deviceName": "Alkhoyool WhatsApp",
+    "androidVersion": "15",
+    "appName": "WhatsApp Business",
+    "appPackage": "com.whatsapp.w4b",
+    "proxyProvider": "dataimpulse",
+    "proxyId": "yCLUl",
+    "proxyPlanId": "f6732d02-0bfe-4aea-a2e8-2f4863368741",
+    "proxyCountry": "SA",
+    "proxyConnectionVerifiedOn": "2026-10-06",
+    "registeredPhone": "+966539488231",
+    "registrationVerifiedOn": "2026-10-06",
+    "businessProfileName": "الخيول العربية",
+    "businessHours": "always_open",
+    "status": "primary_registered",
+    "purchase": {
+      "orderId": "2301ca68095b48b5807bc9a910d06b73",
+      "amountUsd": 2,
+      "durationDays": 30,
+      "autoRenew": false,
+      "verifiedOn": "2026-10-06"
+    }
+  }
+};

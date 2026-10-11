@@ -23,8 +23,10 @@ export const BookingZoneOverridesContext = createContext<ZoneOverride[] | null |
 const link = (value: unknown) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '');
 export interface BookingProjectSelection { projectId: string | null; unitIds: string[] }
 
-export default function BookingProjectPreferences({ client, draft, readOnly, dismissOverlays = false, onSelectionChange }: {
+export default function BookingProjectPreferences({ client, draft, readOnly, dismissOverlays = false, showSuggestions = true, onSelectionChange }: {
   client: AppRecord; draft: Record<string, unknown>; followupId: string; readOnly: boolean; dismissOverlays?: boolean;
+  /** The best-options box shows only while the client's preferences are open. */
+  showSuggestions?: boolean;
   onSelectionChange?: (selection: BookingProjectSelection) => void;
 }) {
   const { models, records, language, currentUserId } = useAppStore();
@@ -156,7 +158,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
 
   return <section className="card space-y-4 p-5" aria-label={L('تفضيلات المشاريع', 'Project preferences')}>
     <h2 className="flex items-center gap-2 text-sm font-bold text-chocolate"><Building2 size={16} className="text-copper"/>{L('تفضيلات المشاريع', 'Project preferences')}</h2>
-    {!readOnly && <div className="rounded-xl border border-sand bg-cream/50 p-3" aria-live="polite">
+    {!readOnly && showSuggestions && <div className="rounded-xl border border-sand bg-cream/50 p-3" aria-live="polite">
       <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-chocolate"><ListFilter size={14}/>{L('أفضل الخيارات حسب تفضيلات العميل', 'Best options for the client’s preferences')}</p>
       {!hasCriteria ? <p className="text-xs text-charcoal/60">{L('أدخل تفضيلات العميل لعرض الاقتراحات.', 'Fill in the client’s preferences to see suggestions.')}</p>
         : suggestions.length === 0 ? <p className="text-xs text-charcoal/60">{L('لا توجد وحدة متاحة تطابق هذه التفضيلات. عدّل التفضيلات أو تصفح المخزون.', 'No available unit meets these preferences. Adjust the preferences or browse inventory.')}</p>

@@ -149,6 +149,8 @@ export default function FollowUpWorkspacePage() {
   const [showScript, setShowScript] = useState(false);
   const [showVisit, setShowVisit] = useState(false);
   const [showClient360, setShowClient360] = useState(false);
+  // Client preferences stay behind one button; the suggested options follow it.
+  const [prefsOpenFor, setPrefsOpenFor] = useState<string | null>(null);
 
   if (!model) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;
   if (!record) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'المتابعة غير موجودة' : 'Follow-up not found'}</div>;
@@ -326,6 +328,18 @@ export default function FollowUpWorkspacePage() {
         {isBookingCall || stage === 'qualify' ? (
           <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
             <div className="min-w-0 flex-1">
+              {prefsOpenFor !== record.id ? (
+                <button
+                  type="button"
+                  onClick={() => setPrefsOpenFor(record.id)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-copper/30 bg-copper/5 px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/10"
+                >
+                  <SlidersHorizontal size={16} /> {isAr ? 'إضافة تفضيلات العميل' : 'Add client preferences'}
+                </button>
+              ) : <>
+              <button type="button" onClick={() => setPrefsOpenFor(null)} className="mb-2 text-xs font-semibold text-copper hover:underline">
+                {isAr ? 'إخفاء تفضيلات العميل' : 'Hide client preferences'}
+              </button>
               <PreferenceSummary
                 simpleRiyadh={isBookingCall}
                 readOnly={readOnly}
@@ -337,11 +351,12 @@ export default function FollowUpWorkspacePage() {
                 onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
                 saveState={prefSave.saveState}
               />
+              </>}
             </div>
           </div>
         ) : null}
 
-        {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} onSelectionChange={onBookingSelectionChange}/>}
+        {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} showSuggestions={prefsOpenFor === record.id} onSelectionChange={onBookingSelectionChange}/>}
 
         {(isBookingCall || stage === 'confirm' || stage === 'whatsapp') && <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />}
         {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly} />}

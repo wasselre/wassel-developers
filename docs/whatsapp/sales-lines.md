@@ -17,10 +17,10 @@ The line is **ready** only when it is paired with its registered phone, approved
 Every follow-up task has **Send a project on WhatsApp**:
 
 1. The project is pre-selected: the task's, else the client's main project, else their strongest ManyChat interest.
-2. The salesperson picks Arabic or English.
-3. The message is the project's saved one, editable for this send only.
-4. The files are the saved defaults, and can be changed for this send.
-5. The salesperson confirms with "Send to <client> from your line?".
+2. The salesperson presses **Send in Arabic** or **Send in English**.
+3. They confirm with "Send <project> in <language> to <client> from your line?".
+
+The salesperson cannot see or change the message or the files here. The send uses the project's saved message and saved files from Project messages.
 
 What the server does:
 

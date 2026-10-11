@@ -11,9 +11,21 @@ export interface Placement {
   aspect: string;
   media: string[];
   sort: number;
+  /** Smallest accepted width; the file's ratio must be within `tolerance` of the aspect. */
+  min_width?: number;
+  tolerance?: number;
+  /** The platform's own spec page these values come from. */
+  source_url?: string | null;
 }
-/** `media` is what one file can be to serve every placement at that size (e.g. reels → video only). */
-export interface RequiredSize { width: number; height: number; aspect: string; placements: string[]; media: string[] }
+/**
+ * One file per shape. width×height is the recommended size; any file at least
+ * `min_width` wide whose ratio is within `tolerance` of the aspect fits.
+ * `media` is what one file can be to serve every placement of that shape.
+ */
+export interface RequiredSize {
+  aspect: string; ratio: number; width: number; height: number;
+  min_width: number; tolerance: number; placements: string[]; media: string[];
+}
 /** `brief` describes this post; without one the item gets the batch's default brief. */
 export interface PlannedPost { placements: string[]; time?: string; content_type_key?: string; brief?: string }
 /** 0 = Sunday … 6 = Saturday. */
@@ -51,17 +63,33 @@ export interface BatchPreview {
 
 export const PLATFORM_ORDER = ['instagram', 'facebook', 'tiktok', 'snapchat', 'youtube', 'linkedin', 'x'];
 
-/** Distinct sizes for a set of placements — one file per size. */
+/** Numeric width/height of an aspect string ('4:5' → 0.8). */
+export function aspectRatio(aspect: string): number {
+  const [w, h] = aspect.split(':').map(Number);
+  return w && h ? w / h : 1;
+}
+
+/** Distinct shapes for a set of placements — one file per shape (mirrors mk_required_sizes). */
 export function requiredSizes(selected: string[], catalog: Placement[]): RequiredSize[] {
-  const bySize = new Map<string, RequiredSize>();
+  const byShape = new Map<string, RequiredSize>();
   for (const p of catalog.filter((x) => selected.includes(x.key)).sort((a, b) => a.sort - b.sort)) {
-    const id = `${p.width}x${p.height}`;
-    const entry = bySize.get(id) ?? { width: p.width, height: p.height, aspect: p.aspect, placements: [], media: [...p.media] };
+    const ratio = aspectRatio(p.aspect);
+    const id = ratio.toFixed(4);
+    const entry = byShape.get(id) ?? { aspect: p.aspect, ratio, width: 0, height: 0, min_width: 0, tolerance: Infinity, placements: [], media: [...p.media] };
     entry.placements.push(p.key);
+    entry.width = Math.max(entry.width, p.width);
+    entry.height = Math.round(entry.width / ratio);
+    entry.min_width = Math.max(entry.min_width, p.min_width ?? p.width);
+    entry.tolerance = Math.min(entry.tolerance, p.tolerance ?? 0);
     entry.media = entry.media.filter((m) => p.media.includes(m));
-    bySize.set(id, entry);
+    byShape.set(id, entry);
   }
-  return [...bySize.values()].sort((a, b) => a.width - b.width || a.height - b.height);
+  return [...byShape.values()].sort((a, b) => a.ratio - b.ratio);
+}
+
+/** Whether a file of these pixels serves a required shape (mirrors mk_fits). */
+export function fits(width: number, height: number, size: Pick<RequiredSize, 'ratio' | 'tolerance' | 'min_width'>): boolean {
+  return width >= size.min_width && height > 0 && Math.abs(width / height - size.ratio) / size.ratio <= size.tolerance + 1e-9;
 }
 
 /**

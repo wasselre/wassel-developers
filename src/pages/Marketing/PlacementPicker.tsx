@@ -13,7 +13,11 @@ const mediaText = (media: string[], ar: boolean) =>
       : media.length === 0 ? (ar ? "لا نوع مشترك" : "no shared type")
         : (ar ? "صورة أو فيديو" : "image or video");
 
-/** The files a set of placements needs: one per distinct size, with the placements it serves. */
+/** "4:5 · 1440×1800 recommended · at least 1080 px wide" */
+export const shapeText = (z: { aspect: string; width: number; height: number; min_width: number }, ar: boolean) =>
+  ar ? `مقترح ${z.width}×${z.height} · عرض ${z.min_width} بكسل على الأقل` : `${z.width}×${z.height} recommended · at least ${z.min_width} px wide`;
+
+/** The files a set of placements needs: one per distinct shape, with the placements it serves. */
 export function RequiredFiles({ sizes, catalog, ar }: { sizes: RequiredSize[]; catalog: Placement[]; ar: boolean }) {
   if (!sizes.length) return <p className="text-xs text-charcoal/55 m-0">{ar ? "اختر منصة واحدة على الأقل؛ المقاسات تُحدد تلقائياً." : "Pick at least one placement; sizes follow automatically."}</p>;
   const name = (key: string) => { const p = catalog.find((x) => x.key === key); return p ? (ar ? p.name_ar : p.name_en) : key; };
@@ -21,9 +25,10 @@ export function RequiredFiles({ sizes, catalog, ar }: { sizes: RequiredSize[]; c
     <div className="grid gap-1">
       <span className="text-[11px] font-bold text-charcoal/60">{ar ? `الملفات المطلوبة (${sizes.length})` : `Files required (${sizes.length})`}</span>
       {sizes.map((s) => (
-        <div key={`${s.width}x${s.height}`} className="text-[11px] leading-snug rounded-md bg-sand/20 px-2 py-1">
-          <b dir="ltr" className="text-chocolate">{s.width}×{s.height}</b>
-          <span className="text-charcoal/50"> · {s.aspect} · {mediaText(s.media, ar)}</span>
+        <div key={s.aspect} className="text-[11px] leading-snug rounded-md bg-sand/20 px-2 py-1">
+          <b dir="ltr" className="text-chocolate">{s.aspect}</b>
+          <span className="text-charcoal/50"> · {mediaText(s.media, ar)}</span>
+          <span className="block text-charcoal/50">{shapeText(s, ar)}</span>
           <span className="block text-charcoal/55">{s.placements.map(name).join(ar ? "، " : ", ")}</span>
         </div>
       ))}
@@ -108,7 +113,7 @@ export function PlacementPicker({ catalog, value, onChange, allowed, ar, compact
                         className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-start text-xs ${on ? "bg-sand/30" : "hover:bg-sand/15"}`}>
                         <span className={`grid place-items-center w-4 h-4 rounded border shrink-0 ${on ? "bg-chocolate border-chocolate text-white" : "border-sand"}`}>{on && <Check size={11} />}</span>
                         <span className="flex-1">{ar ? p.name_ar : p.name_en}</span>
-                        <span className="text-[10px] text-charcoal/45" dir="ltr">{p.width}×{p.height}</span>
+                        <span className="text-[10px] text-charcoal/45" dir="ltr">{p.aspect}</span>
                         {p.media.length === 1 && <span className="text-[10px] text-charcoal/45">{mediaText(p.media, ar)}</span>}
                       </button>
                     );

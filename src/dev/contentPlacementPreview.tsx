@@ -8,20 +8,20 @@ import { ContentFilesView } from '../pages/Marketing/ContentFilesPanel';
 import type { Placement, PlannedPost } from '../lib/marketingOS/planning';
 // DEV-only component exercise: the live placement rows as fixtures; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
-const row = (key: string, platform: string, name_en: string, name_ar: string, width: number, height: number, aspect: string, media: string[], sort: number): Placement =>
-  ({ key, platform, name_en, name_ar, width, height, aspect, media, sort });
+const row = (key: string, platform: string, name_en: string, name_ar: string, width: number, height: number, aspect: string, media: string[], sort: number, min_width = 1080, tolerance = 0.01): Placement =>
+  ({ key, platform, name_en, name_ar, width, height, aspect, media, sort, min_width, tolerance, source_url: 'https://example.invalid/spec' });
 const catalog: Placement[] = [
-  row('instagram_feed', 'instagram', 'Instagram feed', 'موجز إنستغرام', 1080, 1350, '4:5', ['image', 'video'], 1),
-  row('instagram_story', 'instagram', 'Instagram story', 'ستوري إنستغرام', 1080, 1920, '9:16', ['image', 'video'], 2),
-  row('instagram_reels', 'instagram', 'Instagram reels', 'ريلز إنستغرام', 1080, 1920, '9:16', ['video'], 3),
-  row('facebook_feed', 'facebook', 'Facebook feed', 'موجز فيسبوك', 1080, 1350, '4:5', ['image', 'video'], 4),
-  row('facebook_story', 'facebook', 'Facebook story', 'ستوري فيسبوك', 1080, 1920, '9:16', ['image', 'video'], 5),
-  row('facebook_reels', 'facebook', 'Facebook reels', 'ريلز فيسبوك', 1080, 1920, '9:16', ['video'], 6),
-  row('tiktok_feed', 'tiktok', 'TikTok', 'تيك توك', 1080, 1920, '9:16', ['video'], 7),
-  row('snapchat_story', 'snapchat', 'Snapchat', 'سناب شات', 1080, 1920, '9:16', ['image', 'video'], 8),
-  row('youtube_shorts', 'youtube', 'YouTube Shorts', 'يوتيوب شورتس', 1080, 1920, '9:16', ['video'], 9),
-  row('linkedin_post', 'linkedin', 'LinkedIn post', 'منشور لينكدإن', 1200, 1200, '1:1', ['image', 'video'], 10),
-  row('x_post', 'x', 'X post', 'منشور إكس', 1600, 900, '16:9', ['image', 'video'], 11),
+  row('instagram_feed', 'instagram', 'Instagram feed', 'موجز إنستغرام', 1440, 1800, '4:5', ['image', 'video'], 1),
+  row('instagram_story', 'instagram', 'Instagram story', 'ستوري إنستغرام', 1440, 2560, '9:16', ['image', 'video'], 2),
+  row('instagram_reels', 'instagram', 'Instagram reels', 'ريلز إنستغرام', 1440, 2560, '9:16', ['video'], 3),
+  row('facebook_feed', 'facebook', 'Facebook feed', 'موجز فيسبوك', 1440, 1800, '4:5', ['image', 'video'], 4, 1080, 0.03),
+  row('facebook_story', 'facebook', 'Facebook story', 'ستوري فيسبوك', 1440, 2560, '9:16', ['image', 'video'], 5),
+  row('facebook_reels', 'facebook', 'Facebook reels', 'ريلز فيسبوك', 1440, 2560, '9:16', ['video'], 6, 1080, 0.03),
+  row('tiktok_feed', 'tiktok', 'TikTok', 'تيك توك', 1080, 1920, '9:16', ['image', 'video'], 7, 720),
+  row('snapchat_story', 'snapchat', 'Snapchat', 'سناب شات', 1080, 1920, '9:16', ['image', 'video'], 8, 720),
+  row('youtube_shorts', 'youtube', 'YouTube Shorts', 'يوتيوب شورتس', 1080, 1920, '9:16', ['video'], 9, 720),
+  row('linkedin_post', 'linkedin', 'LinkedIn post', 'منشور لينكدإن', 1080, 1350, '4:5', ['image', 'video'], 10, 720),
+  row('x_post', 'x', 'X post', 'منشور إكس', 1920, 1080, '16:9', ['image', 'video'], 11, 1200),
 ];
 const DAYS = [['Sun', 'الأحد'], ['Mon', 'الإثنين'], ['Tue', 'الثلاثاء'], ['Wed', 'الأربعاء']];
 function Preview() {
@@ -53,7 +53,7 @@ function Preview() {
       <h3 className="alk-panel-title">{ar ? 'نموذج المحتوى' : 'Content form'}</h3>
       <div style={{ maxWidth: 560 }}><PlacementPicker ar={ar} catalog={catalog} value={form} onChange={setForm} /></div>
       <div className="alk-divider" />
-      <div style={{ maxWidth: 560 }}><ContentFilesView ar={ar} catalog={catalog} placements={form} uploaded={[{ width: 1080, height: 1350 }]} /></div>
+      <div style={{ maxWidth: 560 }}><ContentFilesView ar={ar} catalog={catalog} placements={form} uploaded={[{ width: 1080, height: 1350 }, { width: 1080, height: 1080 }]} /></div>
     </main>
   );
 }

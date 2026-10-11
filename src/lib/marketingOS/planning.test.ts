@@ -1,24 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { calendarWeeks, cleanPlan, expandPlan, rangeDays, requiredSizes, type BatchPlan, type Placement } from './planning';
+import { calendarWeeks, cleanPlan, expandPlan, fits, rangeDays, requiredSizes, type BatchPlan, type Placement } from './planning';
 
-const p = (key: string, width: number, height: number, sort: number, media = ['image', 'video']): Placement =>
-  ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect: '', media, sort });
-const catalog = [p('instagram_feed', 1080, 1350, 1), p('instagram_story', 1080, 1920, 2), p('facebook_feed', 1080, 1350, 3), p('x_post', 1600, 900, 4),
-  p('instagram_reels', 1080, 1920, 5, ['video'])];
+const p = (key: string, width: number, height: number, aspect: string, sort: number, media = ['image', 'video'], min_width = 1080, tolerance = 0.01): Placement =>
+  ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect, media, sort, min_width, tolerance });
+const catalog = [p('instagram_feed', 1440, 1800, '4:5', 1), p('instagram_story', 1440, 2560, '9:16', 2), p('facebook_feed', 1440, 1800, '4:5', 3, undefined, 1080, 0.03),
+  p('x_post', 1920, 1080, '16:9', 4, undefined, 1200), p('instagram_reels', 1440, 2560, '9:16', 5, ['video']), p('tiktok_feed', 1080, 1920, '9:16', 6, undefined, 720),
+  p('linkedin_post', 1080, 1350, '4:5', 7, undefined, 720)];
 
 describe('requiredSizes', () => {
-  it('needs one file per distinct size', () => {
-    const sizes = requiredSizes(['instagram_feed', 'facebook_feed', 'instagram_story'], catalog);
-    expect(sizes.map((s) => `${s.width}x${s.height}`)).toEqual(['1080x1350', '1080x1920']);
-    expect(sizes[0]!.placements).toEqual(['instagram_feed', 'facebook_feed']);
+  it('needs one file per distinct shape, with the strictest rule of the shape', () => {
+    const sizes = requiredSizes(['instagram_feed', 'facebook_feed', 'instagram_story', 'linkedin_post'], catalog);
+    expect(sizes.map((s) => s.aspect)).toEqual(['9:16', '4:5']);
+    expect(sizes[1]).toMatchObject({ width: 1440, height: 1800, min_width: 1080, tolerance: 0.01, placements: ['instagram_feed', 'facebook_feed', 'linkedin_post'] });
+  });
+  it('recommends the largest size of a shape and requires its largest minimum', () => {
+    const [vertical] = requiredSizes(['tiktok_feed', 'instagram_story'], catalog);
+    expect(vertical).toMatchObject({ width: 1440, height: 2560, min_width: 1080 });
+    expect(requiredSizes(['tiktok_feed'], catalog)[0]).toMatchObject({ width: 1080, height: 1920, min_width: 720 });
   });
   it('narrows a shared size to the media every placement accepts', () => {
     const [story] = requiredSizes(['instagram_story', 'instagram_reels'], catalog);
-    expect(story).toMatchObject({ width: 1080, height: 1920, media: ['video'], placements: ['instagram_story', 'instagram_reels'] });
+    expect(story).toMatchObject({ aspect: '9:16', media: ['video'], placements: ['instagram_story', 'instagram_reels'] });
     expect(requiredSizes(['instagram_story'], catalog)[0]!.media).toEqual(['image', 'video']);
   });
   it('needs nothing without placements', () => {
     expect(requiredSizes([], catalog)).toEqual([]);
+  });
+});
+
+describe('fits', () => {
+  const [feed, x] = [requiredSizes(['instagram_feed'], catalog)[0]!, requiredSizes(['x_post'], catalog)[0]!];
+  it('accepts any size of the right shape that is wide enough', () => {
+    expect(fits(1080, 1350, feed)).toBe(true);
+    expect(fits(1440, 1800, feed)).toBe(true);
+    expect(fits(1600, 900, x)).toBe(true);
+    expect(fits(1920, 1080, x)).toBe(true);
+  });
+  it('refuses the wrong shape, too small a file, and ratios beyond tolerance', () => {
+    expect(fits(1080, 1080, feed)).toBe(false);
+    expect(fits(800, 1000, feed)).toBe(false);
+    expect(fits(1080, 1380, feed)).toBe(false); // 2.2% off, Instagram allows 1%
+    expect(fits(1080, 1360, feed)).toBe(true); // 0.7% off
   });
 });
 

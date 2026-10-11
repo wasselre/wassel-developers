@@ -28,9 +28,6 @@ import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
 import ClientPrefsFab from './components/ClientPrefsFab';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
-import StartChatModal from '@/pages/Chats/components/StartChatModal';
-import ChatThreadModal from '@/pages/Chats/components/ChatThreadModal';
-import { resolveClientSlugs, recordToPickedClient } from '@/pages/Chats/components/ClientPicker';
 import { salesRpc } from '@/lib/alkhoyoolSales/client';
 import { supabase } from '@/lib/supabase';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
@@ -76,8 +73,6 @@ export default function FollowUpWorkspacePage() {
   const onBookingSelectionChange = useCallback((selection: BookingProjectSelection) => {
     setBookingSelection({ ...selection, followupId: recordId });
   }, [recordId]);
-  const [showChatModal, setShowChatModal] = useState(false);
-  const [chatThreadId, setChatThreadId] = useState<string | null>(null);
   const [showClientModal, setShowClientModal] = useState(false);
   // "Requested reservation" after a visit opens the reservation tool on this task.
   const [showReservation, setShowReservation] = useState(false);
@@ -113,11 +108,18 @@ export default function FollowUpWorkspacePage() {
   const clientRec = clientsModel && ctx.clientId
     ? (records[clientsModel.id] ?? []).find((r) => r.id === ctx.clientId) ?? null
     : null;
-  const initialChatClient = clientRec ? recordToPickedClient(clientRec, resolveClientSlugs(clientsModel), isAr) : null;
 
   // The client's conversation in ManyChat: the outreach WhatsApp button opens
   // it there, since the team replies from ManyChat, not from the app.
   const manychat = useManyChatConversation(ctx.clientId);
+  // "Send WhatsApp" in the outcome step opens the same conversation; after
+  // sending there the rep marks the task as waiting for the reply.
+  const openInManyChat = () => {
+    if (manychat.status === 'ready') window.open(manychat.url, '_blank', 'noopener,noreferrer');
+    else addToast(manychat.status === 'loading'
+      ? (isAr ? 'جارٍ تحميل رابط المحادثة…' : 'Loading the conversation link…')
+      : (isAr ? 'لا توجد محادثة لهذا العميل في ManyChat.' : 'This client has no ManyChat conversation.'), 'error');
+  };
 
   // Best-effort our_projects id to prefill the visit's Project lookup. The
   // Qualification working draft — the lifted client-preference buffer PLUS per-field
@@ -361,7 +363,7 @@ export default function FollowUpWorkspacePage() {
             clientId={ctx.clientId}
             phones={ctx.phones}
             onBookAppointment={() => setShowApptModal(true)}
-            onSendWhatsApp={() => setShowChatModal(true)}
+            onSendWhatsApp={openInManyChat}
             onMarkWaiting={handleMarkWaiting}
             onComplete={handleComplete}
             saving={saving}
@@ -447,21 +449,6 @@ export default function FollowUpWorkspacePage() {
         />
       )}
 
-      {/* WhatsApp → in-app composer, pre-connected to this client. */}
-      {showChatModal && (
-        <StartChatModal
-          onClose={() => setShowChatModal(false)}
-          initialClient={initialChatClient}
-          initialPhone={ctx.phones[0]}
-          onSent={(chatId) => { setShowChatModal(false); setChatThreadId(chatId); void handleWhatsAppSent(chatId); }}
-        />
-      )}
-
-      {/* After sending, show the conversation in a popup — the rep stays on the
-          follow-up record; closing it returns them here (no navigation). */}
-      {chatThreadId && (
-        <ChatThreadModal recordId={chatThreadId} onClose={() => setChatThreadId(null)} />
-      )}
 
       {showQualityReview && (
         <QualityReviewForm taskId={record.id} isAr={isAr} onClose={() => setShowQualityReview(false)} />

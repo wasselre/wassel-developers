@@ -205,14 +205,14 @@ export default function OutcomePanel(props: OutcomePanelProps) {
             </div>
           )}
           <p className="text-sm font-bold text-chocolate">{isAr ? 'المشروع أُرسل بعد المكالمة — هل ردّ العميل؟' : 'The project was sent after the call — did the client reply?'}</p>
-          {/* Primary: send a check-in (opens the composer → waiting state) */}
+          {/* Primary: send a check-in in ManyChat, then mark the task as waiting */}
           <button
             type="button"
             disabled={readOnly}
             onClick={() => onSendWhatsApp?.()}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 text-base font-bold text-white transition hover:opacity-90 disabled:opacity-40"
           >
-            <MessageCircle size={18} /> {isAr ? 'إرسال رسالة تفقّد' : 'Send a check-in message'}
+            <MessageCircle size={18} /> {isAr ? 'إرسال رسالة تفقّد في ManyChat' : 'Send a check-in in ManyChat'}
           </button>
           <div className="grid gap-2 sm:grid-cols-3">
             {/* I already sent a message (e.g. from the chat) — just park as waiting */}
@@ -248,8 +248,8 @@ export default function OutcomePanel(props: OutcomePanelProps) {
           </div>
           <p className="text-xs text-charcoal/55">
             {isAr
-              ? 'أرسل رسالة تفقّد إن لم يردّ العميل. إن قررت عدم الإرسال، اختر «لم تُرسل رسالة» واكتب السبب. سجّل النتيجة فقط بعد أن يردّ العميل.'
-              : "Send a check-in if the client hasn't replied. If you chose not to message, pick “No message sent” and write why. Record an outcome only after the client has replied."}
+              ? 'إن لم يردّ العميل، أرسل رسالة تفقّد من ManyChat ثم اختر «بانتظار رد العميل». إن قررت عدم الإرسال، اختر «لم تُرسل رسالة» واكتب السبب. سجّل النتيجة فقط بعد أن يردّ العميل.'
+              : "If the client hasn't replied, send a check-in from ManyChat, then choose “Waiting for reply”. If you chose not to message, pick “No message sent” and write why. Record an outcome only after the client has replied."}
           </p>
         </div>
       ) : (
@@ -260,7 +260,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
                 <MessageCircle size={16} className="shrink-0" />
                 <span className="flex-1 font-semibold">{isAr ? 'ردّ العميل — أكمل المحادثة ثم سجّل النتيجة' : 'Client replied — continue the conversation, then record the outcome'}</span>
                 <button type="button" onClick={() => onSendWhatsApp?.()} className="shrink-0 text-xs font-semibold text-copper hover:underline">
-                  {isAr ? 'فتح المحادثة' : 'Open chat'}
+                  {isAr ? 'فتح المحادثة في ManyChat' : 'Open in ManyChat'}
                 </button>
               </div>
               {/* Escape hatch: the marked "reply" wasn't (or is no longer) the
@@ -290,7 +290,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
                   {sentAtLabel && <span className="text-charcoal/50"> · {sentAtLabel}</span>}
                 </span>
                 <button type="button" onClick={() => onSendWhatsApp?.()} className="shrink-0 text-xs font-semibold text-copper hover:underline">
-                  {isAr ? 'إرسال رسالة أخرى' : 'Send another'}
+                  {isAr ? 'إرسال رسالة أخرى في ManyChat' : 'Send another in ManyChat'}
                 </button>
               </div>
               <p className="mt-3 text-sm font-semibold text-chocolate">{isAr ? 'سجّل رد العميل:' : "Record the customer's reply:"}</p>
@@ -300,7 +300,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
             <div className="mb-3 flex items-center justify-between gap-2">
               <p className="text-sm font-semibold text-chocolate">{isAr ? 'سجّل رد العميل (ردّ مسبق):' : "Record the customer's reply (already received):"}</p>
               <button type="button" onClick={() => onSendWhatsApp?.()} className="shrink-0 text-xs font-semibold text-copper hover:underline">
-                {isAr ? 'إرسال رسالة بدلاً من ذلك' : 'Send a message instead'}
+                {isAr ? 'إرسال رسالة في ManyChat بدلاً من ذلك' : 'Send a message in ManyChat instead'}
               </button>
             </div>
           )}

@@ -45,7 +45,10 @@ if (teamInvitations.supabaseProjectRef !== isolation.supabaseProjectRef
 const invitationSource=readFileSync('supabase/functions/invite-user/index.ts','utf8');
 if (!invitationSource.includes('Deno.serve(createInvitationHandler(')
  || !invitationSource.includes("import config from '../../../config/team-invitations.json'")) throw new Error('Unguarded invitations');
-for (const name of ['delete-user', 'inbox', 'project-details-ai-v2']) {
+const deleteUserSource=readFileSync('supabase/functions/delete-user/index.ts','utf8');
+if (!deleteUserSource.includes('Deno.serve(createDeleteUserHandler(')
+ || !deleteUserSource.includes("import config from '../../../config/team-invitations.json'")) throw new Error('Unguarded user deletion');
+for (const name of ['inbox', 'project-details-ai-v2']) {
   const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
   if (!source.includes('Deno.serve(setupOnlyHandler(')) throw new Error(`Unguarded Edge Function: ${name}`);
 }

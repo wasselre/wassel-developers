@@ -75,3 +75,20 @@ Every trigger catches its own errors and raises a `manychat_signal_failed` syste
 2. Fix the SAMA tag names, the SAMA text (31 units / 151–343 m² → 17 units / 101–260 m²) and Diyar's place in the Arabic list.
 3. Make the visit button notify sales.
 4. Check the Zapier condition that uses the الخيول 58 tag in other projects.
+
+## Go-live, 11 October 2026 (owner-authorized full release)
+
+| Step | Result |
+|---|---|
+| Migrations | `20261011093000` (signals, interest, requests, Maqsam account per member, call→task link, task push) and `20261011110000` (sweep scope), each applied once with its history row |
+| Backfill | 25,690 tag and 94 field events → 14,654 interest rows; 7 ManyChat users; 7 catch-up clients (no tasks) |
+| Configuration (`scripts/manychat-signals/configure.sql`) | Backstop and quality reviews off. Official WhatsApp due 30 min after opening (08:30 / 16:30). Every other Sales member unavailable and off the roster, so Ahmed (`a.alnumani@alkhoyool.com`) holds every duty and gets every task. His Maqsam account and ManyChat user (6159586) are linked. |
+| Capture | On since 2026-10-11 10:48 UTC; `task_scope.automatic_since` = the same instant |
+| Jobs | `alk-ops-tick` every minute; `alkhoyool-maqsam-auto-import` every minute (runtime switch on; first run imported 18 calls and 4 recordings); `alkhoyool-maqsam-incoming-alerts` every 10 s (unchanged) |
+| Reply sender | Off (gates false, Fly app suspended); the stale browser lease from 2026-10-08 was released |
+
+ManyChat does not show teammates' emails, even to the owner. A ManyChat user is therefore linked to an email with `alk_manychat_agents_import` (user ID from messages and assignments, plus the email the member signs in with).
+
+Still to do outside the app:
+- **Live incoming-call alerts** need Maqsam's IVR webhook step pointed at `maqsam-incoming-alerts` with the Vault secret `maqsam_incoming_webhook_secret`, then one real call to confirm the call-ID path.
+- **Each person enables push on their phone:** home-screen app → Profile → Enable this device.

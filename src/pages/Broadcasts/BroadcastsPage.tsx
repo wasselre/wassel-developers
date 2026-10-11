@@ -321,6 +321,45 @@ function Tiles({ totals, isAr }: { totals: BroadcastTotals; isAr: boolean }) {
     </div>)}</div>;
 }
 
+const NO_BUTTON = '__no_button__';
+
+/**
+ * Results per button: each button of the broadcast's template (untapped ones
+ * too), how many tapped it, and what those people did next; plus everyone who
+ * tapped nothing. Selecting a row filters the customer list below.
+ */
+function ButtonResults({ report, isAr, selected, onSelect }: { report: BroadcastReport; isAr: boolean; selected: string | null; onSelect: (b: string | null) => void }) {
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const base = report.totals.tagged;
+  const captions = [...(report.totals.button_options ?? [])];
+  report.recipients.forEach((r) => { if (r.tapped && !captions.includes(r.tapped)) captions.push(r.tapped); });
+  if (!captions.length) return null;
+  const sum = (rs: BroadcastRecipient[]) => ({
+    count: rs.length, typed: rs.filter((r) => r.typed > 0).length, bot: rs.filter((r) => r.bot_replies > 0).length,
+    sales: rs.filter((r) => r.sales_request).length, called: rs.filter((r) => r.called).length, booked: rs.filter((r) => r.appointment).length,
+  });
+  const rows = [
+    ...captions.map((c) => ({ key: c, label: c, ...sum(report.recipients.filter((r) => r.tapped === c)) })),
+    { key: NO_BUTTON, label: t('No button tapped', 'لم يضغط أي زر'), ...sum(report.recipients.filter((r) => r.tag_status === 'tagged' && !r.tapped)) },
+  ];
+  const cell = (n: number, of: number) => <td className="py-2 px-2 tabular-nums">{num(n, isAr)}{of > 0 && n > 0 && <span className="text-[11px] text-charcoal/45 ms-1">{num(pct(n, of), isAr)}%</span>}</td>;
+  return <section className="card p-5 space-y-2">
+    <h3 className="font-bold text-chocolate text-sm">{t('Results per button', 'النتائج حسب الزر')}</h3>
+    <div className="overflow-x-auto"><table className="w-full text-sm">
+      <thead><tr className="text-xs text-charcoal/55">{[t('Button', 'الزر'), t('Tapped', 'ضغط'), t('Used the bot', 'تابع مع البوت'), t('Wrote', 'كتب'),
+        t('Asked for Sales', 'طلب المبيعات'), t('Called us', 'اتصل بنا'), t('Booked', 'حجز موعد')].map((h) => <th key={h} className="text-start font-semibold py-1.5 px-2 whitespace-nowrap">{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.key} onClick={() => onSelect(selected === r.key ? null : r.key)}
+        className={`border-t border-sand/40 cursor-pointer ${selected === r.key ? 'bg-copper/10' : 'hover:bg-cream'} ${r.key === NO_BUTTON ? 'text-charcoal/70' : ''}`}>
+        <td className="py-2 px-2 font-semibold min-w-36">{r.label}
+          <span className="block h-1.5 rounded-full bg-sand/40 mt-1 overflow-hidden"><span className={`block h-full ${r.key === NO_BUTTON ? 'bg-charcoal/30' : 'bg-copper'}`} style={{ width: `${pct(r.count, base)}%` }} /></span></td>
+        {cell(r.count, base)}{cell(r.bot, r.count)}{cell(r.typed, r.count)}{cell(r.sales, r.count)}{cell(r.called, r.count)}{cell(r.booked, r.count)}
+      </tr>)}</tbody>
+    </table></div>
+    <p className="text-[11px] text-charcoal/50">{t('"Tapped" is out of everyone tagged; the other columns are out of those who tapped that button. Select a row to see those customers.',
+      '«ضغط» من إجمالي من استلم الوسم؛ بقية الأعمدة من الذين ضغطوا ذلك الزر. اختر صفاً لعرض العملاء.')}</p>
+  </section>;
+}
+
 function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isAr: boolean; onBack: () => void }) {
   const navigate = useNavigate();
   const [report, setReport] = useState<BroadcastReport | null>(null);
@@ -332,7 +371,7 @@ function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isA
   if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
   if (!report) return <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{t('Loading results…', 'جارٍ تحميل النتائج…')}</p>;
   const test = OUTCOMES.find((o) => o.key === outcome)!.test;
-  const rows = report.recipients.filter((r) => test(r) && (!button || r.tapped === button));
+  const rows = report.recipients.filter((r) => test(r) && (!button || (button === NO_BUTTON ? r.tag_status === 'tagged' && !r.tapped : r.tapped === button)));
   const Back = isAr ? ArrowRight : ArrowLeft;
   return <div className="space-y-4">
     <button type="button" className="text-sm text-copper inline-flex items-center gap-1" onClick={onBack}><Back size={14} />{t('All broadcasts', 'كل البث')}</button>
@@ -348,20 +387,13 @@ function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isA
       <p className="text-[11px] text-charcoal/50">{t('Results cover 7 days after the tag. Taps are matched to the broadcast message itself; WhatsApp delivered/read is not available.',
         'النتائج خلال 7 أيام من إضافة الوسم. الضغطات مرتبطة برسالة البث نفسها؛ حالة التسليم والقراءة في واتساب غير متاحة.')}</p>
     </section>
-    {report.totals.buttons.length > 0 && <section className="card p-5 space-y-2">
-      <h3 className="font-bold text-chocolate text-sm">{t('Buttons tapped', 'الأزرار المضغوطة')}</h3>
-      {report.totals.buttons.map((b) => <button key={b.caption} type="button" onClick={() => setButton(button === b.caption ? null : b.caption)}
-        className={`w-full text-start rounded-lg px-2 py-1.5 ${button === b.caption ? 'bg-copper/10' : 'hover:bg-cream'}`}>
-        <span className="flex justify-between text-sm"><span>{b.caption}</span><span className="tabular-nums font-semibold">{num(b.count, isAr)} · {num(pct(b.count, report.totals.tagged), isAr)}%</span></span>
-        <span className="block h-1.5 rounded-full bg-sand/40 mt-1 overflow-hidden"><span className="block h-full bg-copper" style={{ width: `${pct(b.count, report.totals.tagged)}%` }} /></span>
-      </button>)}
-    </section>}
+    <ButtonResults report={report} isAr={isAr} selected={button} onSelect={setButton} />
     <section className="card p-5 space-y-3">
       <div className="flex flex-wrap gap-1.5">{OUTCOMES.map((o) => {
         const n = report.recipients.filter(o.test).length;
         return <button key={o.key} type="button" onClick={() => setOutcome(o.key)}
           className={`rounded-full px-3 py-1 text-xs font-semibold border ${outcome === o.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/70'}`}>{isAr ? o.ar : o.en} ({num(n, isAr)})</button>;
-      })}{button && <button type="button" className="rounded-full px-3 py-1 text-xs font-semibold bg-copper/10 text-copper" onClick={() => setButton(null)}>{button} ✕</button>}</div>
+      })}{button && <button type="button" className="rounded-full px-3 py-1 text-xs font-semibold bg-copper/10 text-copper" onClick={() => setButton(null)}>{button === NO_BUTTON ? t('No button tapped', 'لم يضغط أي زر') : button} ✕</button>}</div>
       <div className="overflow-x-auto"><table className="w-full text-sm">
         <thead><tr className="text-xs text-charcoal/55 text-start">{[t('Client', 'العميل'), t('Phone', 'الجوال'), t('Button', 'الزر'), t('What happened', 'ماذا حدث'), t('First reply', 'أول رد')].map((h) => <th key={h} className="text-start font-semibold py-1.5 px-2">{h}</th>)}</tr></thead>
         <tbody>{rows.slice(0, 500).map((r) => <tr key={r.contact_id} className="border-t border-sand/40">

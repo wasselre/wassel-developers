@@ -9,7 +9,10 @@ export type BroadcastStatus = 'ready' | 'tagging' | 'tagged';
 export interface BroadcastTotals {
   recipients: number; tagged: number; failed: number; seen_sent: number; reacted: number; tapped: number; typed: number;
   sales_requests: number; interest: number; called: number; appointments: number; nothing: number;
-  buttons: { caption: string; count: number }[]; templates: string[];
+  buttons: { caption: string; count: number; typed?: number; bot?: number; sales_requests?: number; interest?: number; called?: number; appointments?: number }[];
+  /** Every button of the broadcast's template, in its order (untapped ones too). */
+  button_options?: string[];
+  templates: string[];
 }
 export interface Broadcast {
   id: string; tag_name: string; label: string; project_id: string | null; project_name: string | null; note: string | null; status: BroadcastStatus;

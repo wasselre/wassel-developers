@@ -33,6 +33,7 @@ await db.exec(readFileSync('supabase/migrations/20261011180000_alkhoyool_broadca
 await db.exec(readFileSync('supabase/migrations/20261011190000_alkhoyool_broadcast_groups.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011200000_alkhoyool_broadcast_contacts.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011223000_alkhoyool_broadcast_missing_list.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261011234500_alkhoyool_broadcast_button_options.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -139,6 +140,11 @@ await check('results: tap on the broadcast message, typed reply, sales request, 
   assert.equal(t.nothing, 2); // c5 and c6 (c4 failed to tag)
   assert.deepEqual(t.buttons.map((b) => b.caption).sort(), ['بيانات المشروع', 'تحدث مع المبيعات']);
   assert.deepEqual(t.templates, ['samma_oldcst_2']);
+  assert.deepEqual(t.button_options, ['بيانات المشروع', 'تحدث مع المبيعات']); // template order, untapped ones included
+  const sales = t.buttons.find((b) => b.caption === 'تحدث مع المبيعات');
+  assert.deepEqual([sales.count, sales.sales_requests, sales.appointments, sales.typed], [1, 1, 1, 0]);
+  const info = t.buttons.find((b) => b.caption === 'بيانات المشروع');
+  assert.deepEqual([info.count, info.typed, info.bot], [1, 1, 1]);
   assert.equal(r.recipients[0].contact_id, 'c2'); // most valuable outcome first
   const list = (await as(MANAGER, true, () => rpc(`select public.alk_broadcasts_list() r`))).r;
   assert.equal(list.length, 1); assert.equal(list[0].totals.tapped, 2);

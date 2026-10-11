@@ -67,6 +67,6 @@ Totals are stored on the broadcast. Opening a broadcast recalculates it. The lis
 
 ## Checks
 
-- `node scripts/broadcast-tags/database-checks.mjs` (10 PGlite checks)
+- `node scripts/broadcast-tags/database-checks.mjs` (10 PGlite checks; per-button results since migration `20261011234500`)
 - `npx vitest run api/_lib/manychatTags src/lib/isolation`
 - Preview: `/broadcasts-preview.html` (synthetic data, nothing sent)

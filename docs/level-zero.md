@@ -653,3 +653,14 @@ The legacy **Sales → Sales Settings** page is gone (migration `20261011090000`
 Daily limits and roles were already workspace settings (Capacity, Roles); `alk_sales_agents.role` and `daily_limit` are retired and no longer read. RPCs: `public.alk_sales_routing_workspace(p_workspace)` (anyone who can configure the workspace) and `public.alk_sales_routing_save(p_workspace, p_action, p_payload)` with `member_routing_save` (`workspace.members.manage`) and `interest_save` (`workspace.settings.manage`); both write `alk_access_audit` with the previous values and never touch membership, roles or capacity. The trigger is dropped and `alk_sales_settings_save` raises `feature_not_supported`.
 
 **Sales → Settings** stays for Sales managers who are not system administrators (Settings → Team is admin-only): it now shows the Sales workspace's own settings — the same screen, Sales only — and appears for whoever may configure the Sales workspace. Checks: `scripts/test-sales-routing-settings-database.mjs`.
+
+## WhatsApp button taps (2026-10-11)
+
+Most inbound messages on the official line are taps on the automated flows' buttons, lists and broadcast templates. Migration `20261011160000` stops them from opening reply obligations. On the last 7 days of real messages (248 inbound): 165 taps and 30 answers to the bot's questions open nothing, 26 first typed messages wait for the bot, 27 typed after our answer open the 5-minute clock.
+
+- **A tap** is a message that answers one of our messages (`model.reply`) with exactly one of that message's button or list labels; for a broadcast template (whose buttons are not mirrored) a reply of at most 25 characters (WhatsApp's quick-reply limit) without a question mark (`alkhoyool_private.mc_is_button_tap`). A tap never opens an obligation by itself: it joins one already open, and it waits for a sales request like any message in a bot conversation (`detail.button_tap`, `detail.awaiting_signal`), so a tap ManyChat tags as a sales request still starts the clock.
+- **An answer to the bot's own question** (a ManyChat user-input block — stored as an outbound message of `model.type` `question`: registration name, mobile number, …) is the bot's turn too (`mc_answers_bot_question`, `detail.bot_question_answer`).
+- **A typed message** (text, voice, photo, file) in a bot conversation waits for the bot the first time; when the customer writes again after our side has answered them within the rule's session hours, the clock starts at that message (basis `first_message`, event `typed_after_bot`).
+- A mapped sales request, a conversation with a person (`human_conversation`) and the first-message fallback (signal not configured or not seen yet) work as before, except that taps never open in any mode.
+
+Checks: `scripts/test-button-taps-database.mjs` (8); the ManyChat signals (16), service rules (14), duty roster (14) and response (18) suites pass with the migration loaded.

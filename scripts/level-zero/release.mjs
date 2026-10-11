@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261011120000_alkhoyool_project_lookups_all_projects.sql',
+  '20261011160000_alkhoyool_whatsapp_button_taps.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -97,7 +97,11 @@ try {
         (SELECT count(*) FROM public.alk_sales_agents) AS sales_agents_rows,
         (SELECT count(*) FROM public.alk_sales_project_mappings) AS project_signals,
         (SELECT jsonb_object_agg(m.name, mo.name) FROM public.models m, jsonb_array_elements(m.schema->'sections') sec, jsonb_array_elements(sec->'fields') f, public.models mo
-          WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups`);
+          WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups,
+        (SELECT jsonb_build_object('taps', count(*) FILTER (WHERE alkhoyool_private.mc_is_button_tap(i)),
+            'bot_question_answers', count(*) FILTER (WHERE NOT alkhoyool_private.mc_is_button_tap(i) AND alkhoyool_private.mc_answers_bot_question(i)),
+            'typed', count(*) FILTER (WHERE NOT alkhoyool_private.mc_is_button_tap(i) AND NOT alkhoyool_private.mc_answers_bot_question(i)))
+          FROM public.alkhoyool_manychat_items i WHERE i.direction = 'in' AND i.item_kind = 'message' AND i.occurred_at > now() - interval '7 days') AS inbound_7d`);
       console.log('dry-run state', JSON.stringify(checks[0]));
     } finally {
       await client.query('ROLLBACK');
@@ -137,6 +141,7 @@ try {
       (SELECT count(*) FROM pg_trigger WHERE tgname = 'alk_sales_agent_sync') AS legacy_sync_triggers,
       (SELECT jsonb_object_agg(m.name, mo.name) FROM public.models m, jsonb_array_elements(m.schema->'sections') sec, jsonb_array_elements(sec->'fields') f, public.models mo
           WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups,
+      (SELECT count(*) FROM pg_proc WHERE proname IN ('mc_is_button_tap','contact_manychat_item','mc_after_our_answer','mc_answers_bot_question')) AS tap_functions,
       (SELECT has_function_privilege('authenticated','public.alk_ops_tick(timestamptz)','EXECUTE')) AS authenticated_can_tick,
       (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'alk\\_%' AND NOT c.relrowsecurity) AS alk_tables_without_rls`);
     console.log('verified', JSON.stringify(state[0]));
@@ -144,6 +149,7 @@ try {
     // Capture went live on 2026-10-11 (ManyChat signals go-live); the state is reported, not asserted.
     assert.equal(s.anon_can_save, false); assert.equal(s.authenticated_can_tick, false);
     assert.equal(s.anon_can_route, false); assert.equal(Number(s.legacy_sync_triggers), 0);
+    assert.equal(Number(s.tap_functions), 4);
     assert.deepEqual(s.project_lookups, { appointments: 'all_projects', visits: 'all_projects', financing: 'all_projects', ownership_transfer: 'all_projects' });
     assert.equal(Number(s.alk_tables_without_rls), 0);
   }

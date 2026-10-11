@@ -113,22 +113,25 @@ for (const suffix of ['_alkhoyool_sales_settings_into_workspace.sql', '_alkhoyoo
 await db.exec(`CREATE TABLE IF NOT EXISTS public.chat_messages(id text PRIMARY KEY, chat_wid text, conversation_record_id uuid, device_id text, flow text, kind text, body text,
   from_phone text, to_phone text, ack text, date timestamptz, media_file_id text, created_at timestamptz DEFAULT now(), send_source text);
 ALTER TABLE public.files ADD COLUMN IF NOT EXISTS title text, ADD COLUMN IF NOT EXISTS original_name text, ADD COLUMN IF NOT EXISTS archived_at timestamptz,
-  ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS document_type text, ADD COLUMN IF NOT EXISTS confidentiality text, ADD COLUMN IF NOT EXISTS size_bytes bigint;
+  ADD COLUMN IF NOT EXISTS primary_category text, ADD COLUMN IF NOT EXISTS document_type text, ADD COLUMN IF NOT EXISTS confidentiality text, ADD COLUMN IF NOT EXISTS size_bytes bigint, ADD COLUMN IF NOT EXISTS usage_rights text;
 CREATE TABLE IF NOT EXISTS public.file_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
 CREATE TABLE IF NOT EXISTS public.whatsapp_numbers(device_id text PRIMARY KEY, phone text, friendly_name_ar text, friendly_name_en text, is_default boolean, is_active boolean,
   provider text, session_name text, is_operations boolean, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());`);
-const FILES = { brochure: uuid(801), hero: uuid(802), render: uuid(803), plan: uuid(804), internal: uuid(805), archived: uuid(806) };
+const FILES = { brochure: uuid(801), hero: uuid(802), render: uuid(803), plan: uuid(804), internal: uuid(805), archived: uuid(806), permit: uuid(807) };
 {
   const sama = (await db.query(`select r.id from records r join models m on m.id=r.model_id where m.name='all_projects' and r.data->>'project_name'='سما الخيول العربية'`)).rows[0].id;
   for (const [key, mime, cat, extra] of [['brochure', 'application/pdf', 'brochure', ''], ['hero', 'image/png', 'hero_image', ''], ['render', 'image/png', 'design', ''],
-    ['plan', 'image/png', 'floor_plan', ''], ['internal', 'application/pdf', 'brochure', 'internal_only'], ['archived', 'application/pdf', 'brochure', 'archived']]) {
-    await db.query(`insert into files(id, mime_type, record_id, storage_path, storage_bucket, title, primary_category, confidentiality, size_bytes, archived_at)
-      values($1,$2,$3,$4,'wassel-files',$5,$6,$7,1000, $8)`,
-      [FILES[key], mime, key === 'render' ? null : sama, `projects/${key}`, `${key}.${mime === 'application/pdf' ? 'pdf' : 'png'}`, cat, extra === 'internal_only' ? extra : null, extra === 'archived' ? new Date().toISOString() : null]);
+    ['plan', 'image/png', 'floor_plan', ''], ['internal', 'application/pdf', 'brochure', 'internal_only'], ['archived', 'application/pdf', 'brochure', 'archived'], ['permit', 'application/pdf', 'general_file', 'restricted']]) {
+    // As in production: marketing files are confidentiality 'internal'; permits are 'restricted'; usage rights can forbid sending.
+    await db.query(`insert into files(id, mime_type, record_id, storage_path, storage_bucket, title, primary_category, confidentiality, usage_rights, size_bytes, archived_at)
+      values($1,$2,$3,$4,'wassel-files',$5,$6,$7,$8,1000, $9)`,
+      [FILES[key], mime, key === 'render' ? null : sama, `projects/${key}`, `${key}.${mime === 'application/pdf' ? 'pdf' : 'png'}`, cat,
+       extra === 'restricted' ? 'restricted' : 'internal', extra === 'internal_only' ? 'internal_only' : 'approved', extra === 'archived' ? new Date().toISOString() : null]);
   }
   await db.query(`insert into file_links(file_id, record_id, role) values($1,$2,'gallery')`, [FILES.render, sama]);
 }
 await load('_alkhoyool_sales_lines_project_send.sql');
+await load('_alkhoyool_project_sendable_files_fix.sql');
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);

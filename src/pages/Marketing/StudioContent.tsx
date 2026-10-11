@@ -32,6 +32,7 @@ import {
 import { Modal, Field } from "./StudioForms";
 import { ExecutionCard } from "./StudioPages";
 import { SchedulePublication } from "./StudioPublishing";
+import { ContentFilesPanel } from "./ContentFilesPanel";
 
 function CreativePreview({ asset }: { asset: Asset }) {
   const s = useStudio();
@@ -357,6 +358,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </div>
             )}
           </section>
+          <ContentFilesPanel placements={c.placements ?? []} finalFileIds={finalAssets.flatMap((a) => (a.file_id ? [a.file_id] : []))} />
           {!brief && (
             <section className="alk-card">
               <div className="alk-section-head">

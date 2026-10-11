@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { calendarWeeks, expandPlan, rangeDays, requiredSizes, type Placement } from './planning';
+import { calendarWeeks, cleanPlan, expandPlan, rangeDays, requiredSizes, type BatchPlan, type Placement } from './planning';
 
-const p = (key: string, width: number, height: number, sort: number): Placement =>
-  ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect: '', media: ['image'], sort });
-const catalog = [p('instagram_feed', 1080, 1350, 1), p('instagram_story', 1080, 1920, 2), p('facebook_feed', 1080, 1350, 3), p('x_post', 1600, 900, 4)];
+const p = (key: string, width: number, height: number, sort: number, media = ['image', 'video']): Placement =>
+  ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect: '', media, sort });
+const catalog = [p('instagram_feed', 1080, 1350, 1), p('instagram_story', 1080, 1920, 2), p('facebook_feed', 1080, 1350, 3), p('x_post', 1600, 900, 4),
+  p('instagram_reels', 1080, 1920, 5, ['video'])];
 
 describe('requiredSizes', () => {
   it('needs one file per distinct size', () => {
     const sizes = requiredSizes(['instagram_feed', 'facebook_feed', 'instagram_story'], catalog);
     expect(sizes.map((s) => `${s.width}x${s.height}`)).toEqual(['1080x1350', '1080x1920']);
     expect(sizes[0]!.placements).toEqual(['instagram_feed', 'facebook_feed']);
+  });
+  it('narrows a shared size to the media every placement accepts', () => {
+    const [story] = requiredSizes(['instagram_story', 'instagram_reels'], catalog);
+    expect(story).toMatchObject({ width: 1080, height: 1920, media: ['video'], placements: ['instagram_story', 'instagram_reels'] });
+    expect(requiredSizes(['instagram_story'], catalog)[0]!.media).toEqual(['image', 'video']);
   });
   it('needs nothing without placements', () => {
     expect(requiredSizes([], catalog)).toEqual([]);
@@ -40,5 +46,20 @@ describe('expandPlan', () => {
   });
   it('counts days inclusively', () => {
     expect(rangeDays('2026-11-01', '2026-11-14')).toBe(14);
+  });
+});
+
+describe('cleanPlan', () => {
+  it('drops blank post briefs so items fall back to the batch brief', () => {
+    const plan = {
+      name: 'n', starts_on: '2026-11-01', ends_on: '2026-11-02', time: '10:00', content_type_key: 'post', purpose: 'organic',
+      project_id: null, campaign_id: null, brief: 'Batch brief',
+      week: { 0: [{ placements: ['x_post'], brief: '  ' }, { placements: ['x_post'], brief: ' Launch teaser ' }] },
+      overrides: { '2026-11-02': [{ placements: ['x_post'], brief: '' }] },
+    } satisfies BatchPlan;
+    const out = cleanPlan(plan);
+    expect(out.week[0]).toEqual([{ placements: ['x_post'] }, { placements: ['x_post'], brief: 'Launch teaser' }]);
+    expect(out.overrides['2026-11-02']).toEqual([{ placements: ['x_post'] }]);
+    expect(out.brief).toBe('Batch brief');
   });
 });

@@ -12,8 +12,10 @@ export interface Placement {
   media: string[];
   sort: number;
 }
-export interface RequiredSize { width: number; height: number; aspect: string; placements: string[] }
-export interface PlannedPost { placements: string[]; time?: string; content_type_key?: string }
+/** `media` is what one file can be to serve every placement at that size (e.g. reels → video only). */
+export interface RequiredSize { width: number; height: number; aspect: string; placements: string[]; media: string[] }
+/** `brief` describes this post; without one the item gets the batch's default brief. */
+export interface PlannedPost { placements: string[]; time?: string; content_type_key?: string; brief?: string }
 /** 0 = Sunday … 6 = Saturday. */
 export type WeekPattern = Partial<Record<'0' | '1' | '2' | '3' | '4' | '5' | '6', PlannedPost[]>>;
 export interface BatchPlan {
@@ -54,11 +56,25 @@ export function requiredSizes(selected: string[], catalog: Placement[]): Require
   const bySize = new Map<string, RequiredSize>();
   for (const p of catalog.filter((x) => selected.includes(x.key)).sort((a, b) => a.sort - b.sort)) {
     const id = `${p.width}x${p.height}`;
-    const entry = bySize.get(id) ?? { width: p.width, height: p.height, aspect: p.aspect, placements: [] };
+    const entry = bySize.get(id) ?? { width: p.width, height: p.height, aspect: p.aspect, placements: [], media: [...p.media] };
     entry.placements.push(p.key);
+    entry.media = entry.media.filter((m) => p.media.includes(m));
     bySize.set(id, entry);
   }
   return [...bySize.values()].sort((a, b) => a.width - b.width || a.height - b.height);
+}
+
+/**
+ * The plan as sent to the database: blank post briefs are dropped so the item
+ * falls back to the batch brief (the database prefers any post brief, even '').
+ */
+export function cleanPlan(plan: BatchPlan): BatchPlan {
+  const clean = (posts: PlannedPost[]) => posts.map(({ brief, ...post }) => (brief?.trim() ? { ...post, brief: brief.trim() } : post));
+  return {
+    ...plan,
+    week: Object.fromEntries(Object.entries(plan.week).map(([d, posts]) => [d, clean(posts ?? [])])) as WeekPattern,
+    overrides: Object.fromEntries(Object.entries(plan.overrides).map(([d, posts]) => [d, clean(posts)])),
+  };
 }
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -106,7 +122,7 @@ export async function loadPlacements(): Promise<Placement[]> {
   if (error) throw new Error(error.message);
   return (data ?? []) as Placement[];
 }
-export const previewBatch = (plan: BatchPlan) => rpc<BatchPreview>('alk_marketing_batch', { p_action: 'preview', p_plan: plan });
-export const createBatch = (plan: BatchPlan) => rpc<{ batch_id: string; content_ids: string[] }>('alk_marketing_batch', { p_action: 'create', p_plan: plan });
+export const previewBatch = (plan: BatchPlan) => rpc<BatchPreview>('alk_marketing_batch', { p_action: 'preview', p_plan: cleanPlan(plan) });
+export const createBatch = (plan: BatchPlan) => rpc<{ batch_id: string; content_ids: string[] }>('alk_marketing_batch', { p_action: 'create', p_plan: cleanPlan(plan) });
 export const createPlacedContent = (payload: Record<string, unknown>) =>
   rpc<{ id: string; required_sizes: RequiredSize[] }>('alk_marketing_content_create', { p_payload: payload });

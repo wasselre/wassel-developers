@@ -17,6 +17,16 @@ const WEEKDAYS: Array<[string, string]> = [["Sun", "الأحد"], ["Mon", "ال�
 const firstOfNextMonth = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)); };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
+/** What this one post is about; it becomes the content item's brief. */
+export function PostBrief({ value, fallback, ar, onChange }: { value?: string; fallback: string; ar: boolean; onChange: (brief: string | undefined) => void }) {
+  return (
+    <textarea rows={2} aria-label={ar ? "وصف المحتوى" : "Content description"} value={value ?? ""}
+      placeholder={fallback.trim() ? (ar ? `وصف المحتوى — وإلا: ${fallback.trim()}` : `Description — otherwise: ${fallback.trim()}`) : (ar ? "وصف المحتوى أو موجزه" : "Describe what this post should be")}
+      onChange={(e) => onChange(e.target.value || undefined)}
+      className="w-full mt-1.5 text-xs border border-sand rounded-lg px-2 py-1.5 resize-y" />
+  );
+}
+
 export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const s = useStudio();
   const start = firstOfNextMonth();
@@ -109,7 +119,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
             {s.data.types.map((t) => <option key={t.id} value={t.key}>{s.ar ? t.label_ar : t.label_en}</option>)}
           </select>
         </Field>
-        <Field full label={s.text("موجز عام للدفعة", "Brief for every item")}><textarea rows={2} value={plan.brief} onChange={(e) => setPlan({ ...plan, brief: e.target.value })} /></Field>
+        <Field full label={s.text("الموجز الافتراضي", "Default brief")} hint={s.text("يُستخدم لأي منشور بلا وصف خاص به.", "Used for any post without its own description.")}><textarea rows={2} value={plan.brief} onChange={(e) => setPlan({ ...plan, brief: e.target.value })} /></Field>
       </div>
 
       <div className="alk-divider" />
@@ -117,7 +127,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
         <h3 className="alk-panel-title" style={{ margin: 0 }}>{s.text("نمط الأسبوع", "Weekly pattern")}</h3>
         <span className="alk-muted">{s.text("يتكرر على كامل الفترة. عدّل أي يوم من التقويم بالأسفل.", "Repeats over the whole range. Change any single day on the calendar below.")}</span>
       </div>
-      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
         {WEEKDAYS.map(([en, ar], wd) => {
           const posts = plan.week[String(wd) as keyof WeekPattern] ?? [];
           return (
@@ -142,6 +152,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                   </div>
                   <PlacementPicker compact ar={s.ar} catalog={catalog} allowed={allowed} value={post.placements}
                     onChange={(next) => setWeekday(wd, posts.map((p, j) => (j === i ? { ...p, placements: next } : p)))} />
+                  <PostBrief value={post.brief} fallback={plan.brief} ar={s.ar}
+                    onChange={(brief) => setWeekday(wd, posts.map((p, j) => (j === i ? { ...p, brief } : p)))} />
                 </div>
               ))}
             </div>
@@ -183,7 +195,10 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
             {d.posts.map((post, i) => (
               <div key={i} className="flex items-start gap-2 border-t border-sand/50 pt-2 mt-2">
                 <span className="text-[11px] text-charcoal/50 mt-1">#{i + 1}</span>
-                <div className="flex-1"><PlacementPicker compact ar={s.ar} catalog={catalog} allowed={allowed} value={post.placements} onChange={(next) => setDayPosts(day, d.posts.map((p, j) => (j === i ? { ...p, placements: next } : p)))} /></div>
+                <div className="flex-1 grid gap-1.5">
+                  <PlacementPicker compact ar={s.ar} catalog={catalog} allowed={allowed} value={post.placements} onChange={(next) => setDayPosts(day, d.posts.map((p, j) => (j === i ? { ...p, placements: next } : p)))} />
+                  <PostBrief value={post.brief} fallback={plan.brief} ar={s.ar} onChange={(brief) => setDayPosts(day, d.posts.map((p, j) => (j === i ? { ...p, brief } : p)))} />
+                </div>
                 <button className="alk-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setDayPosts(day, d.posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
               </div>
             ))}

@@ -23,6 +23,8 @@ export interface Content {
   due_at: string | null;
   target_publish_at: string | null;
   organic_platforms: string[];
+  /** alk_placements keys; their sizes are the final files this item needs. */
+  placements?: string[];
   data: Record<string, unknown>;
   updated_at: string;
   created_at: string;

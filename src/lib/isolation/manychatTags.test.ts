@@ -6,12 +6,16 @@ const off = { ...on, tagWritesEnabled: false };
 const url = (path: string) => new URL(path, 'https://api.manychat.com');
 
 describe('ManyChat broadcast tags isolation', () => {
-  it('allows only listing, creating and adding tags', () => {
+  it('allows only listing, creating and adding tags, and creating or finding a contact', () => {
     expect(permitsManyChatTags(url('/fb/page/getTags'), 'GET', true, on)).toBe(true);
     expect(permitsManyChatTags(url('/fb/page/getInfo'), 'GET', true, on)).toBe(true);
     expect(permitsManyChatTags(url('/fb/page/createTag'), 'POST', true, on)).toBe(true);
     expect(permitsManyChatTags(url('/fb/subscriber/addTag'), 'POST', true, on)).toBe(true);
-    for (const path of ['/fb/sending/sendFlow', '/fb/sending/sendContent', '/fb/subscriber/removeTag', '/fb/page/removeTag', '/fb/subscriber/setCustomField', '/fb/subscriber/getInfo'])
+    expect(permitsManyChatTags(url('/fb/subscriber/createSubscriber'), 'POST', true, on)).toBe(true);
+    expect(permitsManyChatTags(url('/fb/subscriber/findBySystemField?phone=%2B966554446109'), 'GET', true, on)).toBe(true);
+    expect(permitsManyChatTags(url('/fb/subscriber/findBySystemField?email=a%40b.c'), 'GET', true, on)).toBe(false);
+    expect(permitsManyChatTags(url('/fb/subscriber/findBySystemField?phone=%2B966554446109&email=x'), 'GET', true, on)).toBe(false);
+    for (const path of ['/fb/sending/sendFlow', '/fb/sending/sendContent', '/fb/subscriber/removeTag', '/fb/page/removeTag', '/fb/subscriber/setCustomField', '/fb/subscriber/getInfo', '/fb/subscriber/updateSubscriber'])
       expect(permitsManyChatTags(url(path), 'POST', true, on)).toBe(false);
     expect(permitsManyChatTags(url('/fb/subscriber/addTag'), 'GET', true, on)).toBe(false);
   });

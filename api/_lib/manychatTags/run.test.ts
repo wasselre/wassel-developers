@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ManyChatTagError, manychatTagsClient, subscriberNumber, type ManyChatTagsClient } from './client';
-import { ensureTag, runTagging, type Progress, type TagResult, type TagRunStore } from './run';
+import { ensureTag, runCreateContacts, runTagging, type Progress, type TagResult, type TagRunStore } from './run';
 
 function memoryStore(contacts: string[]) {
   const state = new Map(contacts.map((c) => [c, { status: 'pending', attempts: 0 }]));
@@ -109,5 +109,47 @@ describe('broadcast tagging run', () => {
     await expect(manychatTagsClient('1569714:abcdefghijk', respond(400, { status: 'error', message: 'Subscriber does not exist' }) as typeof fetch).addTag('1', 2))
       .rejects.toMatchObject({ code: 'rejected', retry: false, message: 'Subscriber does not exist' });
     await expect(manychatTagsClient('1569714:abcdefghijk', respond(502, {}) as typeof fetch).addTag('1', 2)).rejects.toMatchObject({ retry: true });
+  });
+});
+
+describe('creating ManyChat contacts for clients without one', () => {
+  const store = (rows: { client_id: string; phone: string; name: string | null }[]) => {
+    const finished: { client_id: string; ok: boolean; contact_id?: string; retry?: boolean }[] = [];
+    let given = false;
+    return { finished, store: { claim: async () => (given ? [] : ((given = true), rows.map((r) => ({ ...r })))), finish: async (_id: string, r: typeof finished) => { finished.push(...r); } } };
+  };
+  const rows = [{ client_id: 'a', phone: '966550000001', name: 'محمد العتيبي' }, { client_id: 'b', phone: '966550000002', name: null }];
+
+  it('creates each contact with its WhatsApp number and name', async () => {
+    const calls: [string, string][] = [];
+    const client = { createSubscriber: async (phone: string, name: string) => { calls.push([phone, name]); return phone.endsWith('1') ? '101' : '102'; } } as unknown as ManyChatTagsClient;
+    const s = store(rows);
+    const r = await runCreateContacts(client, s.store, 'b1', { perSecond: 100, budgetMs: 30_000 });
+    expect(calls).toEqual([['+966550000001', 'محمد العتيبي'], ['+966550000002', '']]);
+    expect(s.finished).toEqual([{ client_id: 'a', ok: true, contact_id: '101' }, { client_id: 'b', ok: true, contact_id: '102' }]);
+    expect(r).toMatchObject({ created: 2, failed: 0, stopped: null });
+  });
+
+  it('links an existing ManyChat contact found by phone', async () => {
+    const client = {
+      createSubscriber: async () => { throw new ManyChatTagError(400, 'rejected', 'Subscriber with this phone already exists', false); },
+      findByPhone: async (phone: string) => (phone === '+966550000001' ? '555' : null),
+    } as unknown as ManyChatTagsClient;
+    const s = store(rows);
+    await runCreateContacts(client, s.store, 'b1', { perSecond: 100, budgetMs: 30_000 });
+    expect(s.finished[0]).toEqual({ client_id: 'a', ok: true, contact_id: '555' });
+    expect(s.finished[1]).toMatchObject({ client_id: 'b', ok: false, retry: false });
+  });
+
+  it('waits out a rate limit and stops on a rejected key', async () => {
+    let limited = 1;
+    const ok = { createSubscriber: async () => { if (limited-- > 0) throw new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true); return '9'; } } as unknown as ManyChatTagsClient;
+    const s1 = store(rows.slice(0, 1));
+    expect(await runCreateContacts(ok, s1.store, 'b1', { perSecond: 100, budgetMs: 30_000, backoffMs: 10 })).toMatchObject({ created: 1 });
+    const bad = { createSubscriber: async () => { throw new ManyChatTagError(401, 'unauthorized', 'ManyChat rejected the API key.', false); } } as unknown as ManyChatTagsClient;
+    const s2 = store(rows);
+    const r = await runCreateContacts(bad, s2.store, 'b1', { perSecond: 100, budgetMs: 30_000 });
+    expect(r.stopped).toMatch(/API key/);
+    expect(s2.finished.find((x) => x.client_id === 'b')).toMatchObject({ ok: false, retry: true });
   });
 });

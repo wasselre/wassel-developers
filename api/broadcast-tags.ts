@@ -5,6 +5,8 @@ import { isolatedHandler } from './_lib/isolation.js';
  *
  * Body: { action: 'status' } → whether the ManyChat key works
  *       { action: 'run', id } → tag the next recipients within the time budget
+ *       { action: 'create_contacts', id } → create ManyChat WhatsApp contacts for
+ *         the broadcast's clients who have none; they join the broadcast
  *
  * The caller's own token runs alk_broadcast_begin, so only a Sales manager can
  * start or continue. The work then runs with the service role: the tag is
@@ -19,7 +21,7 @@ import { makeServiceClient } from './_lib/serviceClient.js';
 import { assertProjectUrl } from '../src/lib/isolation/policy.js';
 import { manychatTags as binding } from '../config/runtimeBindings.js';
 import { manychatTagsClient, manychatTagsKey, ManyChatTagError } from './_lib/manychatTags/client.js';
-import { runTagging, type Progress, type TagResult } from './_lib/manychatTags/run.js';
+import { runCreateContacts, runTagging, type Progress, type TagResult } from './_lib/manychatTags/run.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge } from './_lib/httpBody.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 60 };
@@ -65,7 +67,26 @@ async function handle(req: Request): Promise<Response> {
       try { return jsonOk({ ready: true, page: await client.pageName() }); }
       catch (e) { return jsonOk({ ready: false, error: e instanceof Error ? e.message : String(e) }); }
     }
-    if (input.action !== 'run' || typeof input.id !== 'string' || !UUID_RE.test(input.id)) return jsonError(400, 'Unsupported request.');
+    if (!['run', 'create_contacts'].includes(String(input.action)) || typeof input.id !== 'string' || !UUID_RE.test(input.id)) return jsonError(400, 'Unsupported request.');
+    const rpcOf = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+      const { data, error } = await svc.rpc(fn, args);
+      if (error) throw new Error(error.message);
+      return data as T;
+    };
+
+    if (input.action === 'create_contacts') {
+      const allowed = await user.rpc('alk_broadcast_missing_begin', { p_id: input.id });
+      if (allowed.error) return jsonError(/Permission|42501/.test(allowed.error.message) ? 403 : 404, allowed.error.message);
+      try {
+        const r = await runCreateContacts(client, {
+          claim: (id, limit) => rpcOf('alk_broadcast_missing_claim', { p_id: id, p_limit: limit }),
+          finish: (id, results) => rpcOf('alk_broadcast_missing_finish', { p_id: id, p_results: results }),
+        }, input.id, { perSecond: binding.tagsPerSecond, budgetMs: binding.runBudgetSeconds * 1000 });
+        return jsonOk({ ...r, broadcast: await rpcOf('alk_broadcast_summary', { p_id: input.id }) });
+      } catch (e) {
+        return Response.json({ error: e instanceof ManyChatTagError ? e.message : 'Unable to create the contacts now.' }, { status: 502 });
+      }
+    }
 
     const begun = await user.rpc('alk_broadcast_begin', { p_id: input.id });
     if (begun.error) return jsonError(/Permission|42501/.test(begun.error.message) ? 403 : /not_found/.test(begun.error.message) ? 404 : 409, begun.error.message);

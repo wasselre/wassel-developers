@@ -14,13 +14,16 @@ CREATE SCHEMA alkhoyool_private;
 CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text DEFAULT '', name_en text DEFAULT '', email text);
 CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE);
 CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid REFERENCES models, data jsonb NOT NULL, created_at timestamptz DEFAULT now());
-CREATE TABLE public.alkhoyool_manychat_contacts(account_id text, contact_id text, display_name text, phone text, whatsapp_id text, PRIMARY KEY(account_id, contact_id));
-CREATE TABLE public.alkhoyool_manychat_client_links(account_id text, contact_id text, client_id uuid, linked_at timestamptz DEFAULT now());
+CREATE TABLE public.alkhoyool_manychat_contacts(account_id text, contact_id text, display_name text NOT NULL DEFAULT '', phone text, whatsapp_id text, profile jsonb NOT NULL DEFAULT '{}', PRIMARY KEY(account_id, contact_id));
+CREATE TABLE public.alkhoyool_manychat_client_links(account_id text, contact_id text, client_id uuid, matched_phone text, match_method text DEFAULT 'exact_normalized_phone', linked_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
 CREATE TABLE public.alkhoyool_manychat_items(account_id text, contact_id text, item_kind text, direction text, sort_id bigint, occurred_at timestamptz, text_content text, payload jsonb);
 CREATE TABLE public.alk_sales_requests(client_id uuid, contact_id text, requested_at timestamptz);
 CREATE TABLE public.alk_manychat_signal_events(account_id text, contact_id text, meaning text, at timestamptz);
 CREATE FUNCTION public._link_client_id_of(d jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN jsonb_typeof(d->'client_link') = 'array' THEN nullif(d->'client_link'->>0, '') ELSE nullif(d->>'client_link', '') END $$;
+CREATE FUNCTION alkhoyool_private.manychat_client_phone(raw text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN d = '' THEN NULL WHEN d LIKE '966%' THEN d WHEN d LIKE '0%' THEN '966' || substring(d FROM 2) ELSE d END
+    FROM (SELECT regexp_replace(coalesce(raw, ''), '[^0-9]', '', 'g') d) z $$;
 CREATE FUNCTION alkhoyool_private.workspace_of_kind(k text) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-4000-8000-000000000900'::uuid $$;
 CREATE FUNCTION alkhoyool_private.app_user_id() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user', true), '')::uuid $$;
 CREATE FUNCTION alkhoyool_private.require(ws uuid, k text) RETURNS void LANGUAGE plpgsql AS $$
@@ -28,6 +31,7 @@ BEGIN IF coalesce(current_setting('test.manager', true), '') <> 'yes' THEN RAISE
 `);
 await db.exec(readFileSync('supabase/migrations/20261011180000_alkhoyool_broadcast_tags.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011190000_alkhoyool_broadcast_groups.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261011200000_alkhoyool_broadcast_contacts.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -40,7 +44,7 @@ const PROJECT = (await db.query(`insert into records(model_id, data) values ($1,
 const C = {};
 for (let i = 1; i <= 9; i++) {
   C[i] = (await db.query('insert into records(model_id, data) values ($1, $2) returning id',
-    [M.clients, { client_name: `عميل ${i}`, ...(i === 7 ? { is_retired: true } : {}) }])).rows[0].id;
+    [M.clients, { client_name: `عميل ${i}`, ...(i === 8 ? { phone_number: '0550000008' } : {}), ...(i === 7 ? { is_retired: true } : {}) }])).rows[0].id;
   if (i !== 8) {
     await db.query(`insert into alkhoyool_manychat_contacts values ('1569714', $1, $2, null, $3)`, [`c${i}`, `C${i}`, i === 9 ? null : `9665000000${i}`]);
     await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', $1, $2)`, [`c${i}`, C[i]]);
@@ -161,6 +165,22 @@ await check('an audience splits into groups of the chosen size, each with its ow
   await as(MANAGER, true, () => rpc(`select public.alk_broadcast_delete($1)`, [groups[1].id]));
   await assert.rejects(as(MANAGER, true, () => rpc(`select public.alk_broadcast_split($1, 2) r`, [B1])), /not_splittable/);
   await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_split($1, 2) r`, [uuid(61)])), /Permission required/);
+});
+
+await check('clients without a ManyChat contact are recorded, created, linked and added to the broadcast', async () => {
+  const recorded = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_missing_record($1, $2) r`, [B1, allClients]))).r;
+  assert.deepEqual([recorded.missing.recorded, recorded.missing.pending, recorded.missing.no_phone], [2, 1, 1]); // 8 has a phone; 9 has none
+  await as(MANAGER, true, () => rpc(`select public.alk_broadcast_missing_record($1, $2) r`, [B1, allClients])); // repeat: no duplicates
+  await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_missing_begin($1) r`, [B1])), /Permission required/);
+  const claimed = (await db.query(`select * from public.alk_broadcast_missing_claim($1, 10)`, [B1])).rows;
+  assert.deepEqual(claimed.map((c) => [c.client_id, c.phone, c.name]), [[C[8], '966550000008', 'عميل 8']]);
+  const after = (await rpc(`select public.alk_broadcast_missing_finish($1, $2) r`, [B1, JSON.stringify([{ client_id: C[8], ok: true, contact_id: '777' }])])).r;
+  assert.equal(after.missing.created, 1); assert.equal(after.recipient_count, 7);
+  assert.equal(after.status, 'tagging'); // already tagged: the new recipient still needs the tag
+  assert.equal(after.progress.remaining, 1);
+  const link = (await db.query(`select client_id from alkhoyool_manychat_client_links where contact_id = '777'`)).rows[0];
+  assert.equal(link.client_id, C[8]);
+  assert.equal((await db.query(`select whatsapp_id from alkhoyool_manychat_contacts where contact_id = '777'`)).rows[0].whatsapp_id, '966550000008');
 });
 
 console.log(`\n${results.length} broadcast database checks passed.`);

@@ -6,9 +6,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, ArrowLeft, Check, Copy, Loader2, Megaphone, Plus, Tag, Trash2, TriangleAlert, Users } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Check, Copy, Loader2, Megaphone, Plus, Tag, Trash2, TriangleAlert, UserPlus, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import AudienceFilters, { type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
+import AudienceFilters, { useSalesAudience, type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
+import type { SalesClientFilters } from '@/pages/Sales/lib/salesClientFilters';
 import {
   broadcastError, broadcastsApi, previewTagName,
   type Broadcast, type BroadcastProgress, type BroadcastRecipient, type BroadcastReport, type BroadcastsApi, type BroadcastTotals,
@@ -87,6 +88,8 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
     setBusy(true); setError('');
     try {
       const created = await api.create({ id, label, projectId: projectId || null, note, clientIds: audience!.clientIds, filter: audience!.filter, skipRecentDays: skipDays });
+      // Clients no ManyChat WhatsApp contact reaches are kept, so their contacts can be created later.
+      if (created.unreachable_count > 0) await api.recordMissing(created.id, audience!.clientIds);
       // Groups: the prepared audience is split, each group with its own tag.
       if (size > 0 && created.recipient_count > size) await api.split(created.id, size);
       onCreated(created);
@@ -147,6 +150,71 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
   </section>;
 }
 
+/** Re-runs a broadcast's saved filters to find its clients (for audiences prepared before missing clients were recorded). */
+function MatchSavedFilter({ filter, onIds }: { filter: unknown; onIds: (ids: string[]) => void }) {
+  const { ready, match } = useSalesAudience();
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    onIds(filter && typeof filter === 'object' ? match(filter as SalesClientFilters) : []);
+  }, [ready, match, filter, onIds]);
+  return null;
+}
+
+/**
+ * Clients of this audience with no ManyChat WhatsApp contact: the app can
+ * create them in ManyChat (their WhatsApp number and name), link them, and add
+ * them to this broadcast so they get its tag.
+ */
+function MissingContacts({ b, api, isAr, onChanged, onCreated }: { b: Broadcast; api: BroadcastsApi; isAr: boolean; onChanged: () => void; onCreated: () => void }) {
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const m = b.missing ?? { recorded: 0, pending: 0, created: 0, failed: 0, no_phone: 0, last_error: null };
+  const [step, setStep] = useState<'idle' | 'finding' | 'confirm' | 'creating'>('idle');
+  const [error, setError] = useState('');
+  const [summary, setSummary] = useState<Broadcast['missing'] | null>(null);
+  const shown = summary ?? m;
+  const onIds = useCallback(async (ids: string[]) => {
+    try { const s = await api.recordMissing(b.id, ids); setSummary(s.missing ?? null); setStep('confirm'); }
+    catch (e) { setError(broadcastError(e, isAr)); setStep('idle'); }
+  }, [api, b.id, isAr]);
+  const create = async () => {
+    setStep('creating'); setError('');
+    try {
+      for (let i = 0; i < 200; i++) {
+        const r = await api.createContacts(b.id);
+        setSummary(r.broadcast.missing ?? null);
+        if (r.stopped) { setError(r.stopped); break; }
+        if (!r.broadcast.missing?.pending) break;
+      }
+      onCreated();
+    } catch (e) { setError(broadcastError(e, isAr)); }
+    finally { setStep('idle'); onChanged(); }
+  };
+  if (b.unreachable_count <= 0 && !m.recorded) return null;
+  return <div className="rounded-xl border border-sand bg-cream/40 p-3 space-y-2 text-sm">
+    {step === 'finding' && <MatchSavedFilter filter={b.filter} onIds={(ids) => void onIds(ids)} />}
+    <p className="text-charcoal/70">{num(b.unreachable_count, isAr)} {t('matched clients have no ManyChat WhatsApp contact.', 'عميل مطابق ليس له جهة اتصال واتساب في ManyChat.')}</p>
+    {(shown?.recorded ?? 0) > 0 && <p className="text-xs text-charcoal/60">{t(
+      `Created ${shown!.created} · to create ${shown!.pending} · failed ${shown!.failed} · no usable phone ${shown!.no_phone}`,
+      `أُنشئ ${num(shown!.created, isAr)} · بانتظار الإنشاء ${num(shown!.pending, isAr)} · تعذّر ${num(shown!.failed, isAr)} · بلا رقم صالح ${num(shown!.no_phone, isAr)}`)}</p>}
+    {shown?.last_error && <p className="text-xs text-red-700">{shown.last_error}</p>}
+    {error && <p role="alert" className="text-xs text-red-700 flex gap-1.5"><TriangleAlert size={13} className="shrink-0 mt-0.5" />{error}</p>}
+    {step === 'confirm' ? <div className="space-y-2">
+      <p className="font-semibold">{t(`Create ${shown?.pending ?? 0} WhatsApp contacts in ManyChat and add them to this broadcast?`, `إنشاء ${num(shown?.pending ?? 0, isAr)} جهة اتصال واتساب في ManyChat وإضافتها لهذا البث؟`)}</p>
+      <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-2 py-1.5">{t('Only for clients who agreed to be contacted on WhatsApp. Marketing templates to people who never messaged us can lower the number’s quality rating.',
+        'فقط للعملاء الذين وافقوا على التواصل عبر واتساب. إرسال قوالب تسويقية لمن لم يراسلنا قد يخفض تقييم جودة الرقم.')}</p>
+      <div className="flex gap-2">
+        <button type="button" disabled={!shown?.pending} className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm disabled:opacity-50" onClick={() => void create()}>{t('Yes, create', 'نعم، أنشئ')}</button>
+        <button type="button" className="rounded-xl px-3 py-2 border border-sand bg-white text-sm" onClick={() => setStep('idle')}>{t('Cancel', 'إلغاء')}</button>
+      </div>
+    </div> : step === 'creating' || step === 'finding'
+      ? <span className="text-charcoal/70 inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{step === 'finding' ? t('Finding these clients…', 'جارٍ تحديد هؤلاء العملاء…') : t('Creating contacts in ManyChat… keep this page open.', 'جارٍ إنشاء جهات الاتصال في ManyChat… أبقِ الصفحة مفتوحة.')}</span>
+      : (m.recorded === 0 || (shown?.pending ?? 0) > 0) && <button type="button" className="rounded-xl px-3 py-2 border border-copper/40 text-copper font-semibold text-sm inline-flex items-center gap-2"
+        onClick={() => { setError(''); if (m.recorded === 0) setStep('finding'); else setStep('confirm'); }}><UserPlus size={15} />{t('Create contacts in ManyChat', 'إنشاء جهات الاتصال في ManyChat')}</button>}
+  </div>;
+}
+
 function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsApi; isAr: boolean; onChanged: () => void }) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const tagging = useTagging(api, onChanged);
@@ -167,9 +235,9 @@ function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsA
     <CopyTag tag={b.tag_name} isAr={isAr} />
     <ul className="text-sm grid gap-1">
       <li><b>{num(b.recipient_count, isAr)}</b> {t('recipients on WhatsApp in ManyChat', 'مستلم على واتساب في ManyChat')}</li>
-      {b.unreachable_count > 0 && <li className="text-charcoal/60">{num(b.unreachable_count, isAr)} {t('matched clients have no ManyChat WhatsApp contact', 'عميل مطابق ليس له جهة اتصال واتساب في ManyChat')}</li>}
       {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t(`skipped: got a broadcast in the last ${b.skip_recent_days} days`, `تم تخطيهم: استلموا بثاً خلال آخر ${b.skip_recent_days} أيام`)}</li>}
     </ul>
+    <MissingContacts b={b} api={api} isAr={isAr} onChanged={onChanged} onCreated={() => { if (p.status !== 'ready') void tagging.run(b.id, isAr); }} />
     {p.status !== 'ready' && <div>
       <div className="h-2 rounded-full bg-sand/40 overflow-hidden"><div className="h-full bg-copper transition-all" style={{ width: `${pct(p.tagged + p.failed, p.total)}%` }} /></div>
       <p className="text-xs text-charcoal/60 mt-1">{t(`${p.tagged} tagged · ${p.failed} failed · ${p.remaining} left`, `أضيف ${num(p.tagged, isAr)} · تعذّر ${num(p.failed, isAr)} · متبقٍ ${num(p.remaining, isAr)}`)}</p>

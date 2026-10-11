@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { resolveClientView, fieldBySlug, type ClientView, type ClientViewCtx } from '@/pages/Clients/lib/clientView';
 import type { FilterOption } from '@/pages/Clients/components/ClientsFilterBar';
@@ -28,18 +28,17 @@ export interface AudienceFiltersProps { isAr: boolean; onChange: (state: Audienc
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
 
 /**
- * The Sales → Clients filters, applied to every non-retired client (broadcasts
+ * Every non-retired client as the Sales → Clients filters see it (broadcasts
  * are for Sales managers, so there is no "my clients" scope). Mirrors the
  * pipeline in src/pages/Sales/MyClientsPage.tsx so a filter selects the same
  * clients in both places.
  */
-export default function AudienceFilters({ isAr, onChange }: AudienceFiltersProps) {
+export function useSalesAudience() {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const users = useAppStore((s) => s.users);
   const language = useAppStore((s) => s.language);
   const initialized = useAppStore((s) => s.initialized);
-  const [filters, setFilters] = useState<SalesClientFilters>(EMPTY_SALES_FILTERS);
   const now = useClientListClock();
 
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
@@ -57,13 +56,17 @@ export default function AudienceFilters({ isAr, onChange }: AudienceFiltersProps
   }, [clientsModel, clients, ctx, models, records, now]);
 
   const facts = useMemo(() => buildSalesClientFacts(models, records, clients), [models, records, clients]);
-  const active = !salesFiltersAreEmpty(filters);
-  const clientIds = useMemo(
-    () => (active ? sales.filter((sc) => salesClientMatches(sc, factsFor(facts, sc.view.id), filters)).map((sc) => sc.view.id) : []),
-    [active, sales, facts, filters],
-  );
+  const match = useCallback((filters: SalesClientFilters) =>
+    sales.filter((sc) => salesClientMatches(sc, factsFor(facts, sc.view.id), filters)).map((sc) => sc.view.id), [sales, facts]);
+  return { ready: initialized && !!clientsModel, clientsModel, models, records, sales, facts, match };
+}
 
-  const ready = initialized && !!clientsModel;
+export default function AudienceFilters({ isAr, onChange }: AudienceFiltersProps) {
+  const { ready, clientsModel, models, records, sales, facts, match } = useSalesAudience();
+  const [filters, setFilters] = useState<SalesClientFilters>(EMPTY_SALES_FILTERS);
+  const active = !salesFiltersAreEmpty(filters);
+  const clientIds = useMemo(() => (active ? match(filters) : []), [active, match, filters]);
+
   useEffect(() => { onChange({ ready, active, filter: filters, clientIds, total: sales.length }); }, [ready, active, filters, clientIds, sales.length, onChange]);
 
   // Same option sources and labels as the Sales Clients page.

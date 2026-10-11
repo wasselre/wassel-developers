@@ -32,10 +32,12 @@ export function subscriberNumber(id: string): number {
 }
 
 export function manychatTagsClient(key: string, fetcher: Fetcher = fetch) {
-  async function request<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
+  async function request<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>, query?: Record<string, string>): Promise<T> {
     let response: Response;
+    const url = new URL(path, binding.apiOrigin);
+    for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
     try {
-      response = await fetcher(new URL(path, binding.apiOrigin), {
+      response = await fetcher(url, {
         method, signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -68,6 +70,23 @@ export function manychatTagsClient(key: string, fetcher: Fetcher = fetch) {
       const data = await request<{ tag?: { id?: unknown; name?: unknown } }>('POST', '/fb/page/createTag', { name });
       if (!Number.isSafeInteger(data?.tag?.id)) throw new ManyChatTagError(200, 'unexpected_response', 'ManyChat did not return the new tag.', true);
       return { id: data!.tag!.id as number, name: String(data!.tag!.name ?? name) };
+    },
+    /** A new WhatsApp contact (`whatsappPhone` like +9665…); returns its subscriber ID. */
+    async createSubscriber(whatsappPhone: string, name: string): Promise<string> {
+      const [first, ...rest] = name.trim().split(/\s+/);
+      const data = await request<{ id?: unknown }>('POST', '/fb/subscriber/createSubscriber', {
+        first_name: first || 'عميل', last_name: rest.join(' '), whatsapp_phone: whatsappPhone, has_opt_in_sms: false, has_opt_in_email: false,
+      });
+      const id = String(data?.id ?? '');
+      if (!/^[0-9]{1,16}$/.test(id)) throw new ManyChatTagError(200, 'unexpected_response', 'ManyChat did not return the new contact.', false);
+      return id;
+    },
+    /** An existing contact with this phone, if ManyChat finds one. */
+    async findByPhone(phone: string): Promise<string | null> {
+      const data = await request<unknown>('GET', '/fb/subscriber/findBySystemField', undefined, { phone });
+      const first = Array.isArray(data) ? data[0] : data;
+      const id = String((first as { id?: unknown } | null)?.id ?? '');
+      return /^[0-9]{1,16}$/.test(id) ? id : null;
     },
     addTag: async (subscriberId: string, tagId: number) =>
       request<unknown>('POST', '/fb/subscriber/addTag', { subscriber_id: subscriberNumber(subscriberId), tag_id: tagId }).then(() => undefined),

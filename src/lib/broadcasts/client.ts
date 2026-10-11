@@ -16,6 +16,10 @@ export interface Broadcast {
   client_count: number; recipient_count: number; unreachable_count: number; skipped_recent: number; skip_recent_days: number;
   created_at: string; tagged_at: string | null; created_by_name: string | null; last_error: string | null; progress: BroadcastProgress;
   series_id?: string | null; series_index?: number | null; series_count?: number | null;
+  /** The Sales client filters the audience came from. */
+  filter?: unknown;
+  /** Matched clients with no ManyChat WhatsApp contact, and their creation. */
+  missing?: { recorded: number; pending: number; created: number; failed: number; no_phone: number; last_error: string | null } | null;
   totals?: BroadcastTotals | null; totals_at?: string | null;
 }
 export interface BroadcastRecipient {
@@ -54,6 +58,10 @@ export const broadcastsApi = {
   /** Splits a prepared audience into groups of this size, each with its own tag. */
   split: (id: string, groupSize: number) => rpc<Broadcast[]>('alk_broadcast_split', { p_id: id, p_group_size: groupSize }),
   remove: (id: string) => rpc<void>('alk_broadcast_delete', { p_id: id }),
+  /** Records which of these clients no ManyChat WhatsApp contact reaches. */
+  recordMissing: (id: string, clientIds: string[]) => rpc<Broadcast>('alk_broadcast_missing_record', { p_id: id, p_clients: clientIds }),
+  /** One server run (≈45 s) creating ManyChat contacts; repeat until none are pending. */
+  createContacts: (id: string) => tagsRoute<{ created: number; failed: number; stopped: string | null; broadcast: Broadcast }>({ action: 'create_contacts', id }),
   /** One server run (≈45 s); repeat until `remaining` is 0. */
   tag: (id: string) => tagsRoute<BroadcastProgress>({ action: 'run', id }),
 };

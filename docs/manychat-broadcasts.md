@@ -10,6 +10,7 @@ Owner decision, 11 October 2026. Migration `20261011180000_alkhoyool_broadcast_t
    - can skip clients who got a broadcast in the last 3, 7, 14 or 30 days.
 2. **Prepare the list.** The app freezes the recipients: the matched clients' WhatsApp contacts in ManyChat (`alkhoyool_manychat_client_links`). Retired clients and clients without a ManyChat WhatsApp contact are left out and counted. Nothing is sent and no tag is added yet; the broadcast can still be deleted.
    **Groups (optional):** "Split into groups of N" divides the prepared audience into groups of at most N people (migration `20261011190000`). Recipients are spread in a stable random order, so the groups are alike. Each group is its own broadcast with its own tag (`…-1`, `…-2`, …), tag button and results, so the team can send one group at a time and compare them. Only an audience whose tags were never added can be split.
+   **Clients without a ManyChat contact** (migration `20261011200000`): when the audience has them, the app records them, and the card offers "إنشاء جهات الاتصال في ManyChat". The server creates each one with ManyChat's `createSubscriber`, using the client's WhatsApp number and name. If ManyChat says the number already exists, it finds the contact by phone with `findBySystemField` instead. The contact is stored in the mirror, linked to the client and added to the broadcast; if tagging had already started, the tag is then added to them too. Clients without a usable phone are listed, never created. Audiences prepared before this release re-run their saved filters to find these clients. The card warns that WhatsApp marketing should go only to people who agreed to be contacted.
 3. **Add the tag.** "Add the tag in ManyChat" creates the tag `BC-<Riyadh date>-<group>` (or reuses one with that exact name) and adds it to each recipient through ManyChat's public API (`addTag`), paced at 5 per second (halved on each ManyChat rate limit, which only pauses the run). The page repeats 45-second server runs until none remain. A closed page leaves the rest pending; "Continue" picks them up. Unknown subscribers are marked failed; timeouts are retried (up to three attempts); a rate limit waits and retries the same contact without using an attempt.
 4. **Send in ManyChat.** The team sends the broadcast in ManyChat to that tag. The app never sends.
 5. **Read the results** on the broadcast's page.
@@ -48,6 +49,8 @@ Totals are stored on the broadcast. Opening a broadcast recalculates it. The lis
   - `GET /fb/page/getTags`
   - `POST /fb/page/createTag`
   - `POST /fb/subscriber/addTag`
+  - `POST /fb/subscriber/createSubscriber`
+  - `GET /fb/subscriber/findBySystemField?phone=+…` (phone only)
 
   Sending, removing tags and custom fields stay blocked.
 - **Permissions:**
@@ -64,6 +67,6 @@ Totals are stored on the broadcast. Opening a broadcast recalculates it. The lis
 
 ## Checks
 
-- `node scripts/broadcast-tags/database-checks.mjs` (8 PGlite checks)
+- `node scripts/broadcast-tags/database-checks.mjs` (9 PGlite checks)
 - `npx vitest run api/_lib/manychatTags src/lib/isolation`
 - Preview: `/broadcasts-preview.html` (synthetic data, nothing sent)

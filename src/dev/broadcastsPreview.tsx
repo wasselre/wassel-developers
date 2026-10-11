@@ -72,6 +72,21 @@ const api = (fail: boolean): BroadcastsApi => ({
     return groups;
   },
   remove: async (id) => { await wait(); list = list.filter((b) => b.id !== id); },
+  recordMissing: async (id) => {
+    await wait();
+    list = list.map((b) => (b.id === id ? { ...b, missing: { recorded: b.unreachable_count, pending: b.unreachable_count - 1, created: 0, failed: 0, no_phone: 1, last_error: null } } : b));
+    return list.find((b) => b.id === id)!;
+  },
+  createContacts: async (id) => {
+    await wait(1200);
+    const b = list.find((x) => x.id === id)!;
+    const n = b.missing?.pending ?? 0;
+    const p = progress(b.recipient_count + n, b.progress.tagged);
+    const next = { ...b, recipient_count: b.recipient_count + n, unreachable_count: b.unreachable_count - n, status: p.status, progress: p,
+      missing: { ...b.missing!, pending: 0, created: n } };
+    list = list.map((x) => (x.id === id ? next : x));
+    return { created: n, failed: 0, stopped: null, broadcast: next };
+  },
   tag: async (id) => {
     await wait(900);
     const b = list.find((x) => x.id === id)!;

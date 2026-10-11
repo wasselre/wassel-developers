@@ -79,3 +79,62 @@ export async function runTagging(client: ManyChatTagsClient, store: TagRunStore,
   }
   return progress ?? await store.finish(b.id, [], stop);
 }
+
+/** The database calls contact creation needs (service role). */
+export interface ContactRunStore {
+  claim(id: string, limit: number): Promise<{ client_id: string; phone: string; name: string | null }[]>;
+  finish(id: string, results: ContactResult[]): Promise<unknown>;
+}
+export interface ContactResult { client_id: string; ok: boolean; contact_id?: string; retry?: boolean; error?: string }
+
+const exists = (e: ManyChatTagError) => e.code === 'rejected' && /exist|already|taken|duplicate/i.test(e.message);
+
+/**
+ * Creates a ManyChat WhatsApp contact for each recorded client, paced like
+ * tagging (a rate limit pauses and slows the run). When ManyChat says the
+ * number already exists, the contact is looked up by phone and linked instead.
+ */
+export async function runCreateContacts(client: ManyChatTagsClient, store: ContactRunStore, broadcastId: string,
+  opts: { perSecond: number; budgetMs: number; backoffMs?: number; now?: () => number }): Promise<{ created: number; failed: number; stopped: string | null }> {
+  const now = opts.now ?? Date.now;
+  const deadline = now() + opts.budgetMs;
+  let rate = Math.max(1, Math.min(opts.perSecond, 10));
+  let stopped: string | null = null;
+  let created = 0, failed = 0;
+  while (!stopped && now() < deadline - 3000) {
+    const queue = await store.claim(broadcastId, 25);
+    if (!queue.length) break;
+    const results: ContactResult[] = [];
+    while (queue.length && !stopped && now() < deadline - 2000) {
+      const c = queue[0]!;
+      const phone = `+${c.phone}`;
+      try {
+        let id: string | null;
+        try { id = await client.createSubscriber(phone, c.name ?? ''); }
+        catch (e) {
+          if (!(e instanceof ManyChatTagError) || !exists(e)) throw e;
+          id = await client.findByPhone(phone);
+          if (!id) throw new ManyChatTagError(e.status, 'rejected', `${e.message} (not found by phone)`, false);
+        }
+        results.push({ client_id: c.client_id, ok: true, contact_id: id });
+        created += 1;
+        queue.shift();
+      } catch (error) {
+        const e = error instanceof ManyChatTagError ? error : new ManyChatTagError(0, 'unknown', 'Unexpected error.', true);
+        if (e.code === 'rate_limited') {
+          rate = Math.max(1, Math.floor(rate / 2));
+          await sleep(Math.min(e.retryAfterMs ?? opts.backoffMs ?? 5000, Math.max(0, deadline - 2000 - now())));
+          continue; // same client again
+        }
+        if (e.code === 'unauthorized') stopped = e.message;
+        results.push({ client_id: c.client_id, ok: false, retry: e.retry, error: e.message });
+        failed += 1;
+        queue.shift();
+      }
+      await sleep(Math.ceil(1000 / rate));
+    }
+    for (const c of queue) results.push({ client_id: c.client_id, ok: false, retry: true, error: 'Not attempted yet (time budget).' });
+    await store.finish(broadcastId, results);
+  }
+  return { created, failed, stopped };
+}

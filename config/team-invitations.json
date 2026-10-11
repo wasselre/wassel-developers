@@ -4,6 +4,6 @@
   "delivery": "copy_link",
   "administratorProfileId": "ed8349bc-e083-46cb-9bcb-34727fb7fb78",
   "appOrigin": "https://alkhoyool-os.vercel.app",
-  "allowedOrigins": ["https://alkhoyool-os.vercel.app", "https://alkhoyool-os-wassel1.vercel.app"],
+  "allowedOrigins": ["https://alkhoyool-os.vercel.app", "https://alkhoyool-os-wassel1.vercel.app", "https://alkhoyool.wassel.re"],
   "redirectPath": "/auth/reset-password"
 }

@@ -1,5 +1,5 @@
-import approved from '../../config/whatsapp.json';
-import isolation from '../../config/isolation.json';
+import approved from '../../config/whatsapp.json' with { type: 'json' };
+import isolation from '../../config/isolation.json' with { type: 'json' };
 import { makeServiceClient } from './serviceClient.js';
 import { pairedPhoneMatches, validOwnSession } from '../../src/lib/whatsappSetup/config.js';
 

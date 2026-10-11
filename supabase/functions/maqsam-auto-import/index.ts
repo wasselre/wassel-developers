@@ -5,7 +5,7 @@ import { createImportHandler, type Claim, type Retry } from './handler.ts';
 
 const client=()=>getServiceClient('edge:maqsam-auto-import');
 async function rpc<T>(name:string,args:Record<string,unknown>={}):Promise<T> {
-  const {data,error}=await client().rpc(name,args);if(error)throw new Error('Import database operation failed');return data as T;
+  const {data,error}=await client().rpc(name,args);if(error)throw new Error(`Import database operation failed (${name}: ${String(error.message??'').slice(0,200)})`);return data as T;
 }
 const provider=()=>createProvider(config.apiOrigin,Deno.env.get('MAQSAM_AUTO_IMPORT_ACCESS_KEY_ID')??'',Deno.env.get('MAQSAM_AUTO_IMPORT_ACCESS_SECRET')??'');
 // Deploy this endpoint with custom Bearer authentication (verify_jwt=false).

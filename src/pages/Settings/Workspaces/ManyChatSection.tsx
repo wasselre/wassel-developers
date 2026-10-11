@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Pencil, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Mail, Pencil, Phone, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { scopeRank } from '@/lib/access/types';
 import {
   manychatSignalsApi, MEANINGS, meaningLabel, normalizeManyChatEmail,
@@ -250,15 +250,19 @@ function MembersWithoutMatch({ config, data, isAr }: { config: SectionProps['con
   </div>;
 }
 
-/** The member's ManyChat email, on the member's panel (Members). */
+/** The member's ManyChat email and Maqsam account, on the member's panel (Members). */
 export function MemberManyChatEmail({ workspaceId, userId, canEdit, api }: { workspaceId: string; userId: string; canEdit: boolean; api?: ManyChatSignalsApi }) {
   const isAr = useIsAr();
   const { data, error, notice, busy, save } = useManyChatSettings(workspaceId, api);
   const saved = data?.members.find((m) => m.user_id === userId);
   const [value, setValue] = useState('');
+  const [maqsam, setMaqsam] = useState('');
   useEffect(() => { setValue(saved?.manychat_email ?? ''); }, [saved?.manychat_email]);
+  useEffect(() => { setMaqsam(saved?.maqsam_email ?? ''); }, [saved?.maqsam_email]);
   const { email, valid } = normalizeManyChatEmail(value);
+  const mq = normalizeManyChatEmail(maqsam);
   const unchanged = (email ?? null) === (saved?.manychat_email ?? null);
+  const mqUnchanged = (mq.email ?? null) === (saved?.maqsam_email ?? null);
   return <div className="mt-5 border-t border-sand/50 pt-4 grid gap-2 max-w-md">
     <Messages error={error} notice={notice} />
     <Field label={isAr ? 'بريد ManyChat' : 'ManyChat email'}>
@@ -272,5 +276,14 @@ export function MemberManyChatEmail({ workspaceId, userId, canEdit, api }: { wor
     {!valid && <p role="alert" className="text-xs text-red-700">{isAr ? 'أدخل بريداً صحيحاً.' : 'Enter a valid email.'}</p>}
     {canEdit && <div><Button tone="secondary" disabled={busy || !valid || unchanged || !data}
       onClick={() => void save('member_email_save', { user_id: userId, manychat_email: email })}><Mail size={15} />{isAr ? 'حفظ البريد' : 'Save email'}</Button></div>}
+    <Field label={isAr ? 'حساب مقسم (بريد الدخول)' : 'Maqsam account (sign-in email)'}>
+      <input className={inputClass} dir="ltr" type="email" inputMode="email" placeholder="name@alkhoyool.com" disabled={!canEdit || !data}
+        value={maqsam} onChange={(e) => setMaqsam(e.target.value)} aria-invalid={!mq.valid} />
+    </Field>
+    <p className="text-xs text-charcoal/50">{isAr ? 'مكالماته في مقسم تُنسب إليه وتُربط بمهامه، ويفتح هاتف مقسم في التطبيق بحسابه.'
+      : 'Their Maqsam calls are credited to them and linked to their tasks, and the in-app Maqsam phone opens as this agent.'}</p>
+    {!mq.valid && <p role="alert" className="text-xs text-red-700">{isAr ? 'أدخل بريداً صحيحاً.' : 'Enter a valid email.'}</p>}
+    {canEdit && <div><Button tone="secondary" disabled={busy || !mq.valid || mqUnchanged || !data}
+      onClick={() => void save('member_maqsam_save', { user_id: userId, maqsam_email: mq.email })}><Phone size={15} />{isAr ? 'حفظ حساب مقسم' : 'Save Maqsam account'}</Button></div>}
   </div>;
 }

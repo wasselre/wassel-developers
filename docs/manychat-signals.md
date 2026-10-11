@@ -53,11 +53,11 @@ Every trigger catches its own errors and raises a `manychat_signal_failed` syste
 ## Release
 
 1. Take the release lock.
-2. `node scripts/manychat-signals/release.mjs --dry-run`: the migration and every backfill in one rolled-back transaction. It locks `records` writes for its duration, so run it outside working hours.
+2. `node scripts/manychat-signals/release.mjs --dry-run`: the migration in a rolled-back transaction (seconds). Add `--with-backfill` to rehearse the backfills too; that holds the `records` trigger lock for the whole run, so use it only off-hours.
 3. `--apply`, then `--backfill`:
    - Past events become interest.
    - ManyChat users are recorded.
-   - Contacts with no client and a WhatsApp message in the last 90 days become clients. Those who first wrote since the collector outage (2026-10-08 16:39 UTC) also get their first call, flagged `arrived_during_outage`.
+   - Contacts with no client and a WhatsApp message in the last 90 days become clients, without tasks. Owner decision, 2026-10-11: only clients who arrive after capture starts get the first call. The function can still give first calls to an outage window if asked (`p_outage_from`).
 4. `--verify`.
 5. Push and deploy the UI, then unlock.
 6. Import ManyChat's team list (emails) with `alk_manychat_agents_import`, and enter members' ManyChat emails.

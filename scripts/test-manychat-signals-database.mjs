@@ -572,6 +572,44 @@ await test('backfills: past events and agents; contacts without a client become 
   await rejects(asUser(U.owner, () => scalar('select public.alk_manychat_backfill_clients(90, null, 10)')), /permission denied/);
 });
 
+await test('member Maqsam account: saved per member (members managers only), unique, shown in settings, cleared', async () => {
+  await rejects(saveMc(U.yusuf, 'member_maqsam_save', { user_id: U.ahmed, maqsam_email: 'a.agent@alkhoyool.test' }), /workspace.members.manage/);
+  await rejects(saveMc(U.owner, 'member_maqsam_save', { user_id: U.ahmed, maqsam_email: 'bad' }), /Enter the email/);
+  let s = await saveMc(U.owner, 'member_maqsam_save', { user_id: U.ahmed, maqsam_email: ' A.Agent@Alkhoyool.test ' });
+  assert.deepEqual((await q(`select provider_email, enabled from alk_maqsam_voice_agents where user_id=$1`, [U.ahmed]))[0], { provider_email: 'a.agent@alkhoyool.test', enabled: true });
+  assert.equal(s.members.find((m) => m.user_id === U.ahmed).maqsam_email, 'a.agent@alkhoyool.test');
+  await rejects(saveMc(U.owner, 'member_maqsam_save', { user_id: U.yusuf, maqsam_email: 'a.agent@alkhoyool.test' }), /Another member/);
+  await saveMc(U.owner, 'member_maqsam_save', { user_id: U.ahmed, maqsam_email: '' });
+  assert.equal(await scalar(`select count(*)::int from alk_maqsam_voice_agents where user_id=$1`, [U.ahmed]), 0);
+});
+
+await test('calls are linked to the open call task (first call), with the agent; sales notifications are queued as phone pushes per registered device', async () => {
+  await captureOn();
+  await mcContact('9100040', '0501000040');
+  await message('9100040', '2027-01-05T10:00');
+  const cid = await clientOf('0501000040');
+  const first = await openOfType(cid, 'appointment_booking_call');
+  assert.ok(first, 'new lead first call');
+  await call({ direction: 'outbound', status: 'completed', phone: '0501000040', agent: U.ahmed, at: '2027-01-05T10:03', pickup: '2027-01-05T10:03' });
+  const linked = await data(first.id);
+  assert.equal(iso(linked.first_call_at), riyadh('2027-01-05T10:03'));
+  assert.equal(who(linked.first_call_by), 'ahmed');
+  assert.equal(linked.call_log_ids.length, 1);
+  await call({ direction: 'outbound', status: 'no-answer', phone: '0501000040', agent: U.ahmed, at: '2027-01-05T10:20' });
+  assert.equal((await data(first.id)).call_log_ids.length, 2);
+  assert.equal(iso((await data(first.id)).first_call_at), riyadh('2027-01-05T10:03'), 'the first call is kept');
+  // Push: a registered device of Ahmed receives each Sales notification once.
+  await q(`insert into push_subscriptions(user_id, auth_uid, endpoint, p256dh, auth) values($1,$1,'https://web.push.apple.com/synthetic-ahmed','k','a')`, [U.ahmed]);
+  await q(`insert into notifications(user_id, workspace, kind, title_ar, title_en, body_ar, url, dedupe_key) values($1,'sales','level_zero_sales_request','العميل يطلب موظف مبيعات','Customer asked','رد','/sales-workspace/work-queue','push-test-1')`, [U.ahmed]);
+  await q(`insert into notifications(user_id, workspace, kind, title_ar, url, dedupe_key) values($1,'marketing','x','تسويق','/','push-test-2')`, [U.ahmed]);
+  const queued = await q(`select phase, payload, status from alkhoyool_private.maqsam_incoming_deliveries where user_id=$1 and phase='notification'`, [U.ahmed]);
+  assert.equal(queued.length, 1, 'Sales only');
+  assert.deepEqual([queued[0].payload.title, queued[0].payload.url, queued[0].payload.kind, queued[0].status], ['العميل يطلب موظف مبيعات', '/sales-workspace/work-queue', 'sales_notification', 'pending']);
+  // (Supabase's service role bypasses RLS; the local role does not, so claim as the owner.)
+  const claimed = await scalar('select public.alk_maqsam_incoming_claim()');
+  assert.ok(claimed.some((j) => j.payload.kind === 'sales_notification' && j.endpoint === 'https://web.push.apple.com/synthetic-ahmed'), 'the Edge sender claims it');
+});
+
 await test('the trigger never breaks the collector: a failing signal becomes a system alert', async () => {
   await captureOn();
   await mcContact('910030', '0501000030');

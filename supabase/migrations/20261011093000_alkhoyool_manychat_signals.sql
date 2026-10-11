@@ -609,6 +609,87 @@ END $$;
 CREATE TRIGGER zz_alk_manychat_link_signals AFTER INSERT OR UPDATE OF client_id ON public.alkhoyool_manychat_client_links
   FOR EACH ROW EXECUTE FUNCTION alkhoyool_private.mc_link_trigger();
 
+-- ================================================================ H. calls linked to their task
+-- A call captured by Level Zero (Maqsam import → call_logs → alk_contacts;
+-- the agent comes from the member's Maqsam account) is attached to the
+-- client's open call task it belongs to: the oldest open first call, missed-
+-- call callback or sales request that existed before the call. The task keeps
+-- every call (call_log_ids) and its first call (first_call_at/by/id); the
+-- person still records the result. Outbound calls only; answered inbound
+-- calls are the customer calling back and are linked the same way.
+CREATE FUNCTION alkhoyool_private.mc_call_task_trigger() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, alkhoyool_private, pg_temp
+AS $$
+DECLARE task record;
+BEGIN
+  BEGIN
+    IF NEW.client_id IS NULL THEN RETURN NULL; END IF;
+    SELECT r.id, r.data INTO task FROM public.records r JOIN public.models m ON m.id = r.model_id
+     WHERE m.name = 'followups' AND alkhoyool_private.sales_id(r.data->'client_id') = NEW.client_id::text
+       AND alkhoyool_private.sales_id(r.data->'followup_type') IN ('appointment_booking_call','missed_call_callback','sales_request','evening_intro_call')
+       AND coalesce(r.data->>'followup_status','open') IN ('open','in_progress','scheduled')
+       AND coalesce(nullif(r.data->>'service_arrived_at','')::timestamptz, r.created_at) <= NEW.arrived_at
+     ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r;
+    IF task.id IS NULL OR coalesce(task.data->'call_log_ids', '[]'::jsonb) ? NEW.source_id THEN RETURN NULL; END IF;
+    UPDATE public.records SET data = data || jsonb_build_object(
+        'call_log_ids', coalesce(data->'call_log_ids', '[]'::jsonb) || to_jsonb(NEW.source_id),
+        'last_call_at', NEW.arrived_at, 'last_call_by', NEW.responded_by, 'last_call_outcome', NEW.outcome)
+      || CASE WHEN data ? 'first_call_at' THEN '{}'::jsonb ELSE jsonb_build_object('first_call_at', NEW.arrived_at, 'first_call_by', NEW.responded_by,
+           'first_call_id', NEW.source_id, 'first_call_outcome', NEW.outcome) END
+     WHERE id = task.id;
+    UPDATE public.alk_contacts SET task_id = coalesce(task_id, task.id) WHERE id = NEW.id;
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM alkhoyool_private.lz_alert('manychat_signal_failed', 'error', jsonb_build_object('kind', 'call_task', 'contact', NEW.id, 'error', SQLERRM, 'sqlstate', SQLSTATE));
+  END;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_alk_call_task_link AFTER INSERT ON public.alk_contacts
+  FOR EACH ROW WHEN (NEW.channel = 'call' AND NEW.outcome IN ('outbound_answered','outbound_unanswered','answered') AND NEW.source_table = 'call_logs')
+  EXECUTE FUNCTION alkhoyool_private.mc_call_task_trigger();
+
+-- ================================================================ I. task alerts on the phone (Web Push)
+-- Every Sales in-app notification (a sales request, a duty call, a missed
+-- call to call back, a digest …) is also queued as a phone push to each of
+-- the person's registered devices, through the existing call-alert delivery
+-- queue and Edge sender (drained every 10 seconds by its scheduler; one
+-- delivery per notification and device, at most three attempts). Gate:
+-- alk_workspaces.settings.push.enabled (Sales). Devices register in Profile.
+ALTER TABLE alkhoyool_private.maqsam_incoming_deliveries DROP CONSTRAINT maqsam_incoming_deliveries_phase_check;
+ALTER TABLE alkhoyool_private.maqsam_incoming_deliveries ADD CONSTRAINT maqsam_incoming_deliveries_phase_check
+  CHECK (phase IN ('ringing','ended','test','notification'));
+ALTER TABLE alkhoyool_private.maqsam_incoming_deliveries ADD COLUMN notification_id uuid;
+CREATE UNIQUE INDEX maqsam_incoming_deliveries_notification ON alkhoyool_private.maqsam_incoming_deliveries(notification_id, subscription_id)
+  WHERE notification_id IS NOT NULL;
+
+CREATE FUNCTION alkhoyool_private.mc_notification_push() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, alkhoyool_private, pg_temp
+AS $$
+DECLARE ar boolean;
+BEGIN
+  BEGIN
+    IF NOT coalesce((SELECT (w.settings->'push'->>'enabled')::boolean FROM public.alk_workspaces w WHERE w.kind = 'sales' LIMIT 1), false) THEN RETURN NULL; END IF;
+    SELECT coalesce(u.preferred_language, 'ar') <> 'en' INTO ar FROM public.users u WHERE u.id = NEW.user_id AND u.is_active;
+    IF ar IS NULL THEN RETURN NULL; END IF;
+    INSERT INTO alkhoyool_private.maqsam_incoming_deliveries(user_id, subscription_id, phase, payload, expires_at, notification_id)
+    SELECT NEW.user_id, ps.id, 'notification',
+      jsonb_build_object('kind', 'sales_notification', 'notificationKind', NEW.kind,
+        'title', CASE WHEN ar THEN coalesce(NEW.title_ar, NEW.title_en) ELSE coalesce(NEW.title_en, NEW.title_ar) END,
+        'body', CASE WHEN ar THEN coalesce(NEW.body_ar, NEW.body_en, '') ELSE coalesce(NEW.body_en, NEW.body_ar, '') END,
+        'url', CASE WHEN NEW.url LIKE '/%' AND NEW.url NOT LIKE '//%' THEN NEW.url ELSE '/' END,
+        'tag', coalesce(NEW.dedupe_key, NEW.id::text)),
+      clock_timestamp() + interval '10 minutes', NEW.id
+      FROM public.push_subscriptions ps JOIN public.users u ON u.id = ps.user_id AND u.auth_uid = ps.auth_uid AND u.is_active
+     WHERE ps.user_id = NEW.user_id
+    ON CONFLICT (notification_id, subscription_id) WHERE notification_id IS NOT NULL DO NOTHING;
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM alkhoyool_private.lz_alert('sales_push_failed', 'error', jsonb_build_object('notification', NEW.id, 'error', SQLERRM, 'sqlstate', SQLSTATE));
+  END;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER zz_alk_sales_notification_push AFTER INSERT ON public.notifications
+  FOR EACH ROW WHEN (NEW.workspace = 'sales' AND NEW.read_at IS NULL) EXECUTE FUNCTION alkhoyool_private.mc_notification_push();
+UPDATE public.alk_workspaces SET settings = jsonb_set(settings, '{push}', jsonb_build_object('enabled', true)) WHERE kind = 'sales' AND NOT settings ? 'push';
+
 -- ================================================================ G. rule 1's signal: "any mapped sales request"
 CREATE OR REPLACE FUNCTION alkhoyool_private.sr_signal_configured(p_rule jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp
@@ -688,7 +769,9 @@ BEGIN
         'last_seen_at', a.last_seen_at, 'user_id', alkhoyool_private.mc_agent_user(a.account_id, a.manychat_user_id)) ORDER BY a.last_seen_at DESC NULLS LAST)
         FROM public.alkhoyool_manychat_agents a), '[]'::jsonb),
     'members', coalesce((SELECT jsonb_agg(jsonb_build_object('user_id', m.user_id, 'manychat_email', p.manychat_email,
-        'manychat_user_id', (SELECT a.manychat_user_id FROM public.alkhoyool_manychat_agents a WHERE a.email = p.manychat_email LIMIT 1)))
+        'manychat_user_id', (SELECT a.manychat_user_id FROM public.alkhoyool_manychat_agents a WHERE a.email = p.manychat_email LIMIT 1),
+        'maqsam_email', (SELECT v.provider_email FROM public.alk_maqsam_voice_agents v WHERE v.user_id = m.user_id),
+        'maqsam_enabled', coalesce((SELECT v.enabled FROM public.alk_maqsam_voice_agents v WHERE v.user_id = m.user_id), false)))
         FROM public.alk_workspace_members m LEFT JOIN public.alk_member_profiles p ON p.workspace_id = m.workspace_id AND p.user_id = m.user_id
         WHERE m.workspace_id = w.id AND m.status = 'active'), '[]'::jsonb),
     'duplicates', alkhoyool_private.mc_duplicates(w.id),
@@ -769,6 +852,25 @@ BEGIN
     INSERT INTO public.alk_member_profiles(workspace_id, user_id, manychat_email) VALUES (w.id, uid, v_email)
     ON CONFLICT (workspace_id, user_id) DO UPDATE SET manychat_email = excluded.manychat_email, updated_at = now();
     PERFORM alkhoyool_private.mc_recredit();
+
+  ELSIF p_action = 'member_maqsam_save' THEN
+    -- The member's Maqsam login: their calls are credited to them (call import,
+    -- Level Zero capture) and their phone opens as that Maqsam agent. Clearing
+    -- it removes the mapping.
+    PERFORM alkhoyool_private.require(w.id, 'workspace.members.manage');
+    uid := nullif(x->>'user_id','')::uuid;
+    IF uid IS NULL OR NOT EXISTS (SELECT 1 FROM public.alk_workspace_members m WHERE m.workspace_id = w.id AND m.user_id = uid AND m.status = 'active') THEN
+      RAISE EXCEPTION 'The Maqsam account belongs to an active member of this workspace'; END IF;
+    v_email := nullif(lower(btrim(coalesce(x->>'maqsam_email',''))), '');
+    IF v_email IS NULL THEN
+      DELETE FROM public.alk_maqsam_voice_agents WHERE user_id = uid;
+    ELSE
+      IF v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' THEN RAISE EXCEPTION 'Enter the email the member signs in to Maqsam with'; END IF;
+      IF EXISTS (SELECT 1 FROM public.alk_maqsam_voice_agents v WHERE v.provider_email = v_email AND v.user_id <> uid) THEN
+        RAISE EXCEPTION 'Another member already uses this Maqsam account'; END IF;
+      INSERT INTO public.alk_maqsam_voice_agents(user_id, provider_email, enabled) VALUES (uid, v_email, coalesce((x->>'maqsam_enabled')::boolean, true))
+      ON CONFLICT (user_id) DO UPDATE SET provider_email = excluded.provider_email, enabled = excluded.enabled;
+    END IF;
 
   ELSIF p_action = 'duplicate_dismiss' THEN
     PERFORM alkhoyool_private.require(w.id, 'workspace.settings.manage');
@@ -1196,7 +1298,7 @@ REVOKE ALL ON FUNCTION alkhoyool_private.mc_level(text), alkhoyool_private.mc_pr
   alkhoyool_private.mc_sales_request(uuid, public.alkhoyool_manychat_items, uuid, text, uuid, text, text), alkhoyool_private.mc_maintenance(uuid,timestamptz,uuid,text),
   alkhoyool_private.mc_registration(uuid,uuid,text,text,timestamptz,text,text), alkhoyool_private.mc_apply_event(public.alkhoyool_manychat_items, boolean),
   alkhoyool_private.mc_item_trigger(), alkhoyool_private.mc_contact_trigger(), alkhoyool_private.mc_call_tap_trigger(), alkhoyool_private.mc_link_trigger(),
-  alkhoyool_private.mc_duplicates(uuid) FROM PUBLIC, anon, authenticated;
+  alkhoyool_private.mc_duplicates(uuid), alkhoyool_private.mc_call_task_trigger(), alkhoyool_private.mc_notification_push() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.alk_manychat_settings(uuid), public.alk_manychat_settings_save(uuid,text,jsonb), public.alk_client_manychat(uuid),
   public.alk_sales_requests_report(timestamptz,timestamptz), public.alk_manychat_agents_import(jsonb), public.alk_manychat_backfill_signals(timestamptz),
   public.alk_manychat_backfill_agents(), public.alk_manychat_backfill_clients(int,timestamptz,int) FROM PUBLIC, anon;

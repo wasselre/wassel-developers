@@ -18,16 +18,17 @@ export function createImportHandler(deps:ImportDependencies) {
     if(deps.secret.length<32 || req.headers.get('authorization')!==`Bearer ${deps.secret}`)return reply(401,{error:'Scheduler authentication required'});
     if(deps.projectRef!=='bcarvwvdwybriatohjoz'||deps.projectUrl!==`https://${deps.projectRef}.supabase.co`)return reply(503,{error:'Project binding mismatch'});
     if(!deps.enabled)return reply(503,{error:'Automatic import is disabled'});
-    let claim:Claim|null=null, ingested=0,archived=0,retryErrors=0;
+    let claim:Claim|null=null, ingested=0,archived=0,retryErrors=0, step='claim';
     const now=deps.now??Date.now,deadline=now()+45_000;
     try {
       claim=await deps.claim();if(!claim)return reply(200,{busy:true});
       let page=claim.page,complete=false;
       // Calls are committed before the durable page cursor advances. Replay is safe.
       for(let scanned=0;scanned<10&&now()<deadline-15_000;scanned++) {
-        const calls=await deps.provider.list(claim.start,claim.end,page);
-        const data=calls.filter(c=>c.type!=='internal').map(callData);
-        await deps.stage(claim.lease,data);ingested+=data.length;
+        step='provider list';const calls=await deps.provider.list(claim.start,claim.end,page);
+        step='call data';const data=calls.filter(c=>c.type!=='internal').map(callData);
+        step='stage';await deps.stage(claim.lease,data);ingested+=data.length;
+        step='checkpoint';
         page++;complete=calls.length<100;
         // A checkpoint failure never skips an unsaved page.
         await deps.checkpoint(claim.lease,page,false,null,false);
@@ -47,9 +48,11 @@ export function createImportHandler(deps:ImportDependencies) {
         }catch{error='Call enrichment retry failed';retryErrors++;}
         await deps.retryDone(claim.lease,item.provider_id,error);
       }
-      await deps.checkpoint(claim.lease,page,complete,null,true);
+      step='final checkpoint';await deps.checkpoint(claim.lease,page,complete,null,true);
       return reply(200,{ingested,archived,retryErrors,complete});
-    } catch {
+    } catch(e) {
+      // The step and reason go to the function log only (no credentials, no payloads); the response stays generic.
+      console.error(JSON.stringify({event:'maqsam_auto_import_failed',step,reason:(e instanceof Error?e.message:'unknown').slice(0,300)}));
       if(claim)await deps.checkpoint(claim.lease,0,false,'Automatic call import failed',true).catch(()=>{});
       return reply(500,{error:'Automatic call import failed'});
     }

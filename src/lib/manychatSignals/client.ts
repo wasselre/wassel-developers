@@ -18,7 +18,7 @@ export interface Signal {
 export interface UnmappedTag { tag_id: string; name: string | null; contacts: number }
 export interface ManyChatField { field_id: string; caption: string | null; type: string | null; contacts: number }
 export interface ManyChatAgent { manychat_user_id: string; name: string | null; email: string | null; last_seen_at: string | null; user_id: string | null }
-export interface MemberEmail { user_id: string; manychat_email: string | null; manychat_user_id: string | null }
+export interface MemberEmail { user_id: string; manychat_email: string | null; manychat_user_id: string | null; maqsam_email?: string | null; maqsam_enabled?: boolean }
 export interface Duplicates {
   registration: Array<{ id: string; client_id: string; client_name: string | null; other_client_id: string; other_client_name: string | null; phone: string; detected_at: string }>;
   shared_phone: Array<{ phone: string; clients: Array<{ id: string; name: string | null }> }>;
@@ -28,7 +28,7 @@ export interface ManyChatSettings {
   agents: ManyChatAgent[]; members: MemberEmail[]; duplicates: Duplicates; team_list_at: string | null;
 }
 export type SignalDraft = Partial<Signal> & Pick<Signal, 'source_kind' | 'source_id' | 'meaning'>;
-export type SettingsAction = 'signal_save' | 'signal_delete' | 'member_email_save' | 'duplicate_dismiss';
+export type SettingsAction = 'signal_save' | 'signal_delete' | 'member_email_save' | 'member_maqsam_save' | 'duplicate_dismiss';
 
 export interface Interest {
   client_id: string; project_id: string; project_name: string | null; level: 1 | 2 | 3 | 4 | 5; level_at: Record<string, string>;

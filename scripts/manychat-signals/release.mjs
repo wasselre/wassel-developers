@@ -4,11 +4,13 @@
 // Requires the Alkhoyool release lock owned by this worktree and a clean,
 // committed worktree.
 // Usage: node scripts/manychat-signals/release.mjs --dry-run | --apply | --backfill | --verify
-//   --dry-run   rehearse the migration and every backfill in one rolled-back transaction
+//   --dry-run   rehearse the migration in a rolled-back transaction (seconds;
+//               add --with-backfill to rehearse the backfills too — that holds
+//               the records trigger lock for the whole run, so only off-hours)
 //   --apply     apply the migration (one transaction)
 //   --backfill  past ManyChat events → interest; ManyChat users; contacts → clients
-//               (catch-up: 90 days, first call only for numbers that first wrote
-//               since the collector outage, 2026-10-08 16:39 UTC)
+//               (catch-up: 90 days, clients only — no tasks: owner decision
+//               2026-10-11, only clients who arrive after capture starts get tasks)
 //   --verify    schema, permissions, seed and state checks
 // Env: database password read from the foundation env file (never printed).
 import assert from 'node:assert/strict';
@@ -32,7 +34,8 @@ if (mode !== '--verify') {
 }
 
 const FILE = '20261011093000_alkhoyool_manychat_signals.sql';
-const OUTAGE_FROM = '2026-10-08T16:39:00Z';
+const OUTAGE_FROM = null; // no first calls for the catch-up (owner, 2026-10-11)
+const withBackfill = process.argv.includes('--with-backfill');
 const sql = readFileSync(join(root, 'supabase/migrations', FILE), 'utf8');
 const lines = sql.split(/\r?\n/);
 const begin = lines.findIndex((l) => /^BEGIN;\s*$/.test(l));
@@ -59,7 +62,7 @@ const backfill = async () => {
   const agents = (await q(`SELECT public.alk_manychat_backfill_agents() r`))[0].r;
   const clients = [];
   for (let i = 0; i < 50; i += 1) {
-    const r = (await q(`SELECT public.alk_manychat_backfill_clients(90, $1, 200) r`, [OUTAGE_FROM]))[0].r;
+    const r = (await q(`SELECT public.alk_manychat_backfill_clients(90, $1::timestamptz, 200) r`, [OUTAGE_FROM]))[0].r;
     clients.push(r);
     if (r.created === 0) break;
   }
@@ -93,8 +96,10 @@ try {
       await client.query(body);
       await client.query('SET CONSTRAINTS ALL IMMEDIATE');
       console.log(`dry-run migration ok (${Date.now() - t} ms)`);
-      const t2 = Date.now();
-      console.log('dry-run backfill', JSON.stringify(await backfill()), `(${Date.now() - t2} ms)`);
+      if (withBackfill) {
+        const t2 = Date.now();
+        console.log('dry-run backfill', JSON.stringify(await backfill()), `(${Date.now() - t2} ms)`);
+      }
       console.log('dry-run state', JSON.stringify(await state()));
     } finally {
       await client.query('ROLLBACK');

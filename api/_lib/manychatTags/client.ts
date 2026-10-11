@@ -10,7 +10,7 @@ import { manychatTags as binding } from '../../../config/runtimeBindings.js';
  * subscriber, bad tag) is final.
  */
 export class ManyChatTagError extends Error {
-  constructor(public status: number, public code: string, message: string, public retry: boolean) { super(message); }
+  constructor(public status: number, public code: string, message: string, public retry: boolean, public retryAfterMs?: number) { super(message); }
 }
 export interface ManyChatTag { id: number; name: string }
 
@@ -46,7 +46,10 @@ export function manychatTagsClient(key: string, fetcher: Fetcher = fetch) {
     let payload: { status?: string; data?: unknown; message?: unknown } = {};
     try { payload = await response.json(); } catch { /* Classified by status below. */ }
     if (response.ok && payload.status === 'success') return payload.data as T;
-    if (response.status === 429) throw new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true);
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after'));
+      throw new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true, Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 30) * 1000 : undefined);
+    }
     if (response.status === 401 || response.status === 403) throw new ManyChatTagError(response.status, 'unauthorized', 'ManyChat rejected the API key.', false);
     if (response.status >= 500 || response.ok) throw new ManyChatTagError(response.status, 'provider_error', 'ManyChat failed to process the request.', true);
     throw new ManyChatTagError(response.status, 'rejected', clean(payload.message) || 'ManyChat rejected the request.', false);

@@ -29,14 +29,16 @@ function memoryStore(contacts: string[]) {
   return { store, state, calls };
 }
 
-function fakeClient(opts: { tags?: { id: number; name: string }[]; fail?: Record<string, ManyChatTagError> } = {}) {
+function fakeClient(opts: { tags?: { id: number; name: string }[]; fail?: Record<string, ManyChatTagError>; limitFirst?: number } = {}) {
   const added: string[] = [];
+  let limits = opts.limitFirst ?? 0;
   const created: string[] = [];
   const client = {
     pageName: async () => 'الخيول العربية',
     tags: async () => opts.tags ?? [],
     createTag: async (name: string) => { created.push(name); return { id: 777, name }; },
     addTag: async (contact: string) => {
+      if (limits > 0) { limits -= 1; throw new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true); }
       const error = opts.fail?.[contact];
       if (error) throw error;
       added.push(contact);
@@ -74,12 +76,22 @@ describe('broadcast tagging run', () => {
     expect(p).toMatchObject({ tagged: 1, failed: 1, remaining: 0 });
   });
 
-  it('stops on a rate limit and leaves the rest pending', async () => {
-    const { store, state } = memoryStore(['1', '2']);
-    const { client } = fakeClient({ fail: { '1': new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true), '2': new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true) } });
+  it('waits out a rate limit, slows down and still tags everyone', async () => {
+    const { store, state } = memoryStore(['1', '2', '3', '4']);
+    const { client, added } = fakeClient({ limitFirst: 3 });
+    const p = await runTagging(client, store, broadcast, { perSecond: 100, budgetMs: 30_000, backoffMs: 20 });
+    expect(added.sort()).toEqual(['1', '2', '3', '4']);
+    expect(p).toMatchObject({ tagged: 4, failed: 0, remaining: 0 });
+    expect([...state.values()].every((v) => v.attempts === 1)).toBe(true); // a rate limit does not use up attempts
+  });
+
+  it('stops on a rejected key and leaves the rest pending', async () => {
+    const { store, state } = memoryStore(['1', '2', '3']);
+    const unauthorized = new ManyChatTagError(401, 'unauthorized', 'ManyChat rejected the API key.', false);
+    const { client } = fakeClient({ fail: { '1': unauthorized, '2': unauthorized, '3': unauthorized } });
     const p = await runTagging(client, store, broadcast, { perSecond: 100, budgetMs: 30_000 });
-    expect(p.remaining).toBe(2);
-    expect([...state.values()].every((v) => v.status === 'pending')).toBe(true);
+    expect(p.tagged).toBe(0);
+    expect([...state.values()].filter((v) => v.status === 'pending').length).toBeGreaterThan(0);
   });
 
   it('refuses subscriber IDs that would lose precision', () => {
@@ -92,6 +104,8 @@ describe('broadcast tagging run', () => {
     const respond = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
     await expect(manychatTagsClient('1569714:abcdefghijk', respond(200, { status: 'success', data: [] }) as typeof fetch).tags()).resolves.toEqual([]);
     await expect(manychatTagsClient('1569714:abcdefghijk', respond(429, {}) as typeof fetch).addTag('1', 2)).rejects.toMatchObject({ code: 'rate_limited', retry: true });
+    const limited = async () => new Response('{}', { status: 429, headers: { 'Retry-After': '3' } });
+    await expect(manychatTagsClient('1569714:abcdefghijk', limited as typeof fetch).addTag('1', 2)).rejects.toMatchObject({ retryAfterMs: 3000 });
     await expect(manychatTagsClient('1569714:abcdefghijk', respond(400, { status: 'error', message: 'Subscriber does not exist' }) as typeof fetch).addTag('1', 2))
       .rejects.toMatchObject({ code: 'rejected', retry: false, message: 'Subscriber does not exist' });
     await expect(manychatTagsClient('1569714:abcdefghijk', respond(502, {}) as typeof fetch).addTag('1', 2)).rejects.toMatchObject({ retry: true });

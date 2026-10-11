@@ -124,7 +124,7 @@ export const manychatTags = {
   "credentialEnvironmentVariable": "MANYCHAT_API_KEY",
   "enableEnvironmentVariable": "ALKHOYOOL_MANYCHAT_TAGS_ENABLED",
   "tagWritesEnabled": true,
-  "tagsPerSecond": 9,
+  "tagsPerSecond": 5,
   "runBudgetSeconds": 45,
   "apiPaths": [
     "/api/broadcast-tags"

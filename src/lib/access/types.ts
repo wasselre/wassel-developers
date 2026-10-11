@@ -263,3 +263,16 @@ export interface CoverageConfig {
 }
 export type CoverageAction = 'ops_settings_save' | 'closure_save' | 'closure_delete' | 'absence_save' | 'absence_delete'
   | 'role_schedule_save' | 'member_schedule_save' | 'member_schedule_delete' | 'member_profile_save' | 'service_rule_save';
+
+/** Sales routing settings that used to live on the legacy Sales settings page (20261011090000). */
+export interface SalesRoutingMember { user_id: string; available: boolean; project_ids: string[] }
+export interface SalesInterestSignal { signal: 'form' | 'campaign' | 'ad'; value: string; project_id: string }
+export interface SalesRouting {
+  /** Every active member: whether new work is routed to them, and the projects whose leads they get first. */
+  members: SalesRoutingMember[];
+  /** Lead form / campaign / ad → project: how a lead's project interest is resolved. */
+  mappings: SalesInterestSignal[];
+  policy: { unknown_project: 'any_available' | 'manager_queue'; cancelled_tasks_count: boolean };
+  projects: { id: string; name: string }[];
+}
+export type SalesRoutingAction = 'member_routing_save' | 'interest_save';

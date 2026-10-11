@@ -228,7 +228,7 @@ on one roster:
 
 - **Duties on the schedule.** Every schedule block — a role's default block in
   Settings → Team → Workspaces → Sales → Roles, or a person's override in
-  Members → Schedule and number — has days, hours and duties: Official WhatsApp
+  Members → Schedule, projects and number — has days, hours and duties: Official WhatsApp
   replies, Inbound calls (9200), New-lead calls, Missed-call callbacks, Own
   clients' planned follow-ups. Defaults: Customer service Sun–Thu 08–16 with the
   four customer-facing duties; Agent every day 16–22 with all five (so the whole

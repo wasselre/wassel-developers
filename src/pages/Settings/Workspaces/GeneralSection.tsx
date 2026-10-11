@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Crown, Save, Trash2 } from 'lucide-react';
 import { scopeRank } from '@/lib/access/types';
+import MaqsamSettings from '@/components/MaqsamSettings';
 import { Button, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
+import { SalesInterestPanel } from './SalesRoutingPanels';
 
 const ACTIONS: Record<string, [string, string]> = {
   role_save: ['Role saved', 'حُفظ دور'], role_delete: ['Role deleted', 'حُذف دور'], member_save: ['Member updated', 'حُدّث عضو'],
@@ -10,6 +12,7 @@ const ACTIONS: Record<string, [string, string]> = {
   workflow_save: ['Workflow saved', 'حُفظ مسار'], workflow_delete: ['Workflow deleted', 'حُذف مسار'], capacity_save: ['Capacity saved', 'حُفظت الطاقة'],
   owner_add: ['System owner added', 'أضيف مالك للنظام'], owner_remove: ['System owner removed', 'أزيل مالك للنظام'],
   ops_settings_save: ['Response targets saved', 'حُفظت أهداف الاستجابة'], shift_save: ['Shift saved', 'حُفظت وردية'], shift_delete: ['Shift deleted', 'حُذفت وردية'],
+  member_routing_save: ['New work and projects saved', 'حُفظ التوزيع والمشاريع'], interest_save: ['Project signals saved', 'حُفظت إشارات المشاريع'],
   closure_save: ['Closure saved', 'حُفظ إغلاق'], closure_delete: ['Closure deleted', 'حُذف إغلاق'], absence_save: ['Absence saved', 'حُفظ غياب'], absence_delete: ['Absence deleted', 'حُذف غياب'],
 };
 
@@ -40,6 +43,9 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
         </div>
         <p className="text-xs text-charcoal/50 mt-3">{isAr ? 'كل شخص نشط في النظام ينضم تلقائياً بهذا الدور، إلا من أزيل من المساحة.' : 'Every active person joins automatically with this role, except people removed from the workspace.'}</p>
       </Panel>
+
+      {config.workspace.kind === 'sales' && <SalesInterestPanel config={config} />}
+      {config.workspace.kind === 'sales' && <MaqsamSettings />}
 
       {config.is_owner && (
         <Panel title={isAr ? 'مالكو النظام' : 'System owners'} hint={isAr ? 'فوق كل المساحات: دعوة الأشخاص وإنشاء المساحات. لا يمكن إزالة آخر مالك.' : 'Above all workspaces: inviting people and creating workspaces. The last owner cannot be removed.'}

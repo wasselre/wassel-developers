@@ -3,11 +3,12 @@ import { CalendarClock, UserPlus, UserMinus } from 'lucide-react';
 import { scopeRank } from '@/lib/access/types';
 import { Button, Empty, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import { MemberSchedulePanel } from './SchedulePanels';
+import { MemberRoutingPanel } from './SalesRoutingPanels';
 
 export default function MembersSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
   const [adding, setAdding] = useState('');
-  // Sales: a person's own schedule, another role on certain days, time off and their work number.
+  // Sales: a person's own schedule, another role on certain days, time off, their work number, whether new work reaches them and their project teams.
   const [schedule, setSchedule] = useState<string | null>(null);
   const schedules = config.workspace.kind === 'sales';
   const canManage = scopeRank(config.my_permissions['workspace.members.manage']) > 0;
@@ -84,7 +85,7 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
                       </td>
                     )}
                     <td className="text-end whitespace-nowrap">
-                      {schedules && <span className="me-2 inline-block"><Button tone="secondary" label={isAr ? 'الجدول والرقم' : 'Schedule and number'} onClick={() => setSchedule(schedule === m.user_id ? null : m.user_id)}><CalendarClock size={15} /></Button></span>}
+                      {schedules && <span className="me-2 inline-block"><Button tone="secondary" label={isAr ? 'الجدول والمشاريع والرقم' : 'Schedule, projects and number'} onClick={() => setSchedule(schedule === m.user_id ? null : m.user_id)}><CalendarClock size={15} /></Button></span>}
                       {canManage && <Button tone="danger" disabled={busy} label={isAr ? 'إزالة من المساحة' : 'Remove from workspace'}
                         onClick={() => { if (window.confirm(isAr ? 'إزالة هذا الشخص من المساحة بالكامل؟' : 'Remove this person from the workspace entirely?')) void save('member_remove', { user_id: m.user_id }); }}><UserMinus size={15} /></Button>}
                     </td>
@@ -96,7 +97,10 @@ export default function MembersSection({ config, save, busy }: SectionProps) {
         )}
       </Panel>
       {schedules && schedule && active.some((m) => m.user_id === schedule) && (
-        <MemberSchedulePanel key={schedule} workspaceId={config.workspace.id} userId={schedule} config={config} onClose={() => setSchedule(null)} />
+        <>
+          <MemberSchedulePanel key={schedule} workspaceId={config.workspace.id} userId={schedule} config={config} onClose={() => setSchedule(null)} />
+          <MemberRoutingPanel key={'routing-' + schedule} userId={schedule} config={config} />
+        </>
       )}
       {removed.length > 0 && (
         <Panel title={isAr ? 'تمت إزالتهم' : 'Removed'} hint={isAr ? 'لا يحملون أي دور هنا، ولا حتى الدور الافتراضي.' : 'They hold no role here, not even the default role.'}>

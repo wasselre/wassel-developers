@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261010200200_alkhoyool_sales_duty_roster.sql',
+  '20261011090000_alkhoyool_sales_settings_into_workspace.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -92,7 +92,10 @@ try {
         (SELECT count(*) FROM pg_proc WHERE proname='alk_ops_tick') AS tick_fn,
         (SELECT jsonb_object_agg(what, responsible) FROM public.alk_service_rules) AS rule_duties,
         (SELECT count(*) FROM public.alk_role_schedules WHERE duties = '{}') AS blocks_without_duties,
-        (SELECT to_jsonb(s) - 'recipient_id' FROM public.alk_maqsam_incoming_settings s) AS incoming_alerts`);
+        (SELECT to_jsonb(s) - 'recipient_id' FROM public.alk_maqsam_incoming_settings s) AS incoming_alerts,
+        (SELECT count(*) FROM pg_trigger WHERE tgname = 'alk_sales_agent_sync') AS legacy_sync_triggers,
+        (SELECT count(*) FROM public.alk_sales_agents) AS sales_agents_rows,
+        (SELECT count(*) FROM public.alk_sales_project_mappings) AS project_signals`);
       console.log('dry-run state', JSON.stringify(checks[0]));
     } finally {
       await client.query('ROLLBACK');
@@ -128,11 +131,14 @@ try {
       (SELECT settings->'escalation'->>'mode' FROM public.alk_workspaces WHERE kind='sales') AS escalation_mode,
       (SELECT count(*) FROM public.alk_customer_outbox) AS outbox,
       (SELECT has_function_privilege('anon','public.alk_coverage_save(uuid,text,jsonb)','EXECUTE')) AS anon_can_save,
+      (SELECT has_function_privilege('anon','public.alk_sales_routing_save(uuid,text,jsonb)','EXECUTE')) AS anon_can_route,
+      (SELECT count(*) FROM pg_trigger WHERE tgname = 'alk_sales_agent_sync') AS legacy_sync_triggers,
       (SELECT has_function_privilege('authenticated','public.alk_ops_tick(timestamptz)','EXECUTE')) AS authenticated_can_tick,
       (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'alk\\_%' AND NOT c.relrowsecurity) AS alk_tables_without_rls`);
     console.log('verified', JSON.stringify(state[0]));
     const s = state[0];
     assert.equal(s.capture_enabled, 'false'); assert.equal(s.anon_can_save, false); assert.equal(s.authenticated_can_tick, false);
+    assert.equal(s.anon_can_route, false); assert.equal(Number(s.legacy_sync_triggers), 0);
     assert.equal(Number(s.alk_tables_without_rls), 0);
   }
 } finally {

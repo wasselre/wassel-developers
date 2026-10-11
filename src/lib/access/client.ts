@@ -53,3 +53,7 @@ export const loadCoverage = (workspaceId: string) =>
   accessRpc<import('./types').CoverageConfig>('alk_coverage_workspace', { p_workspace: workspaceId });
 export const saveCoverage = (workspaceId: string, action: import('./types').CoverageAction, payload: Record<string, unknown>) =>
   accessRpc<import('./types').CoverageConfig>('alk_coverage_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
+export const loadSalesRouting = (workspaceId: string) =>
+  accessRpc<import('./types').SalesRouting>('alk_sales_routing_workspace', { p_workspace: workspaceId });
+export const saveSalesRouting = (workspaceId: string, action: import('./types').SalesRoutingAction, payload: Record<string, unknown>) =>
+  accessRpc<import('./types').SalesRouting>('alk_sales_routing_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });

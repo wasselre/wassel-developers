@@ -33,7 +33,8 @@ type SectionId = (typeof SECTIONS)[number]['id'];
 /** Workspaces whose work is staffed by shifts (Level Zero). */
 const COVERAGE_KINDS: WorkspaceKind[] = ['sales'];
 
-export default function WorkspacesSettings({ initialKind }: { initialKind?: WorkspaceKind } = {}) {
+/** `only` shows a single workspace without the picker (the Sales tab's settings). */
+export default function WorkspacesSettings({ initialKind, only }: { initialKind?: WorkspaceKind; only?: WorkspaceKind } = {}) {
   const isAr = useIsAr();
   const { me, status, error: loadError, load } = useAccessStore();
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
@@ -44,10 +45,10 @@ export default function WorkspacesSettings({ initialKind }: { initialKind?: Work
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { void load(); }, [load]);
-  const configurable = (me?.workspaces ?? []).filter((w) => w.can_configure);
+  const configurable = (me?.workspaces ?? []).filter((w) => w.can_configure && (!only || w.kind === only));
   useEffect(() => {
-    if (!workspaceId && configurable.length) setWorkspaceId((configurable.find((w) => w.kind === initialKind) ?? configurable[0]!).id);
-  }, [configurable, workspaceId, initialKind]);
+    if (!workspaceId && configurable.length) setWorkspaceId((configurable.find((w) => w.kind === (only ?? initialKind)) ?? configurable[0]!).id);
+  }, [configurable, workspaceId, initialKind, only]);
 
   const refresh = useCallback(async (id: string) => {
     setError('');
@@ -76,7 +77,7 @@ export default function WorkspacesSettings({ initialKind }: { initialKind?: Work
   const props = config ? { config, save, busy } : null;
   return (
     <div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+      {!only && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         {configurable.map((w) => {
           const Icon = KIND_ICON[w.kind];
           const on = w.id === workspaceId;
@@ -88,7 +89,7 @@ export default function WorkspacesSettings({ initialKind }: { initialKind?: Work
             </button>
           );
         })}
-      </div>
+      </div>}
 
       <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-5">
         {SECTIONS.filter((s) => s.id !== 'coverage' || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing')).map((s) => (

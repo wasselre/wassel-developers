@@ -185,7 +185,7 @@ Kept in the trigger on purpose: which record changes are events and the stage/st
 | `overdue_notify_assignee_minutes`, `overdue_escalate_minutes` | 30, 240 |
 | `coverage_by_role`, `default_coverage` | `{customer_service: customer_service}`, `sales` |
 
-`alk_sales_settings_save` (legacy page) merges its policy over the stored one and validates through the same normalizer; `after_visit_attempt_cap` is kept for compatibility but the cap now lives on the outcome.
+`alk_sales_settings_save` (legacy page) merged its policy over the stored one and validated through the same normalizer; since `20261011090000` it refuses (the page is gone — see *Sales settings in the workspace*). `after_visit_attempt_cap` is kept for compatibility but the cap now lives on the outcome.
 
 ### Intentional behaviour changes
 
@@ -536,7 +536,7 @@ The first four are the customer-facing duties (`inbound_duties()`).
 | What | Stored in | Edited in |
 | --- | --- | --- |
 | A role's default blocks: days + hours + **duties** | `alk_role_schedules.duties` | Roles → the role → **Default schedule and duties** (duty chips per block) |
-| A person's overrides | `alk_member_schedules` (`mode`, `duties`) | Members → **Schedule and number** |
+| A person's overrides | `alk_member_schedules` (`mode`, `duties`) | Members → **Schedule, projects and number** |
 
 Override kinds: **takes extra duties** (`mode add`, duties required), **drops duties** (`mode remove`, duties required), **works another role on these days** (`mode work` + `role_id`; duties empty = that role's duties, or a chosen subset), **own days and hours** (`mode work`, no role; replaces the roles' week as before; duties empty = their roles' duties), **time off** (`mode off`). Each is weekly or dated (from/to). Closures cut blocks (every coverage, or the coverage the block's role counts as — the role's coverage stays only for holidays/reports and the Phase 0 fallback). Absences: the cover holds the absent person's duties.
 
@@ -600,7 +600,7 @@ How it works: when a new lead's first call is created its kind is decided (`lead
 ### Screens
 
 - **Roles** → Default schedule and duties: blocks with duty chips; "For holidays and reports" keeps the role's coverage kind; no level.
-- **Members** → Schedule and number: the roles' blocks with their duties; overrides (extra duties, drop duties, another role with its duties, own hours with chosen duties, time off).
+- **Members** → Schedule, projects and number: the roles' blocks with their duties; overrides (extra duties, drop duties, another role with its duties, own hours with chosen duties, time off).
 - **Coverage**: **Right now** (each duty, who holds it until when, who is next, red when nobody holds it inside its standard's hours; who must be logged in to Maqsam; the alert scope) with this week's real **gaps**, and the **Duty roster: the week** (people × seven days, blocks labelled by duty; stacked on phones). The escalation panel says "Warn the person on duty before the deadline".
 - **Service rules**: each rule shows its duty, hours, target, outside-hours rule; rule 4 shows and edits its ad/broadcast markers; the responsible field is a duty.
 - **My Work**: "On duty now: WhatsApp · Inbound calls · New leads · Missed calls · and your follow-ups until 22:00", or "Not on duty — own follow-ups only" with the next duty (`public.alk_my_duty(p_at)`, own data, any Sales member).
@@ -636,3 +636,20 @@ Capture stays off, `alk_ops_tick` unscheduled (so no handover, warning or import
 ### Tests
 
 `node scripts/test-duty-roster-database.mjs` (PGlite, real migrations incl. the Maqsam incoming alerts and voice mapping; synthetic data, explicit times; 14 checks): seeds (role blocks with duties, the four standards, versions); who holds which duty (Customer service mornings, no agent inbound duty before 16:00 on any day, all four 16–22 incl. Fri–Sat, Fri–Sat mornings nobody); overrides (add, remove, another role's duties, dated, own hours with chosen duties, time off, validation, permissions, settings payload); the shared hours (Sunday 21:30 → 21:35, Friday 10:00 → 16:15, the window rule); routing (owner first, least busy, membership-age tie-break, next opening); a missed call → callback + notification for the morning holder; rule 4 (lead form, ManyChat ad tag, plain lead not measured, broadcast tag after the message, broadcast field, board counts); handover and attribution (holder warned, no backup warning, miss attributed at the deadline, reassigned at 16:00); the evening (broadcast replies of existing clients owner first, tag before/after the message, missed call to the owner, call-task handover); imported Maqsam calls captured by the tick; the board; My Work's line, planned-work windows, right now and gaps; incoming-call recipients = `inbound_calls` holders now (pinned around the real clock, `fixed` scope, RLS, replay). The service-rules, report, journey (± `--monitoring`), response (`--next-action`, `--monitoring`) and sales `--level-zero` suites load this migration too. Unit: `src/lib/levelZero/duties.test.ts`, `schedules.test.ts`. Browser: `workspaces-preview.html` (role duty chips, person overrides, Right now, the week, rule 4 markers; EN/AR, 375 px), `sales-preview.html` (My Work line; `?duty=off`), `level-zero-preview.html` (rule cards with duty, misses and not measured).
+
+## Sales settings in the workspace (2026-10-11)
+
+The legacy **Sales → Sales Settings** page is gone (migration `20261011090000`). Its team list rewrote workspace roles and per-person capacity through the `alk_sales_agent_sync` trigger, and removing someone there removed them from the workspace. Everything it still owned moved into **Settings → Team → Workspaces → Sales**:
+
+| What | Stored in | Edited in |
+| --- | --- | --- |
+| Takes new work (`available`) — off: no new work is routed to them, not even for their own clients | `alk_sales_agents.available` | Members → Schedule, projects and number → *new leads and projects* |
+| Project teams — the client's project team gets new work after the owner | `alk_sales_agents.project_ids` | same panel |
+| Project interest signals (lead form / campaign / ad → project) | `alk_sales_project_mappings` | General → *Project interest and routing* |
+| A client with no known project: anyone available / unassigned for the manager | `alk_sales_policy.config.unknown_project` | same panel |
+| Cancelled tasks count towards the day's capacity | `alk_sales_policy.config.cancelled_tasks_count` | same panel |
+| Maqsam agent mapping and sync (when Maqsam is enabled) | Maqsam settings | General |
+
+Daily limits and roles were already workspace settings (Capacity, Roles); `alk_sales_agents.role` and `daily_limit` are retired and no longer read. RPCs: `public.alk_sales_routing_workspace(p_workspace)` (anyone who can configure the workspace) and `public.alk_sales_routing_save(p_workspace, p_action, p_payload)` with `member_routing_save` (`workspace.members.manage`) and `interest_save` (`workspace.settings.manage`); both write `alk_access_audit` with the previous values and never touch membership, roles or capacity. The trigger is dropped and `alk_sales_settings_save` raises `feature_not_supported`.
+
+**Sales → Settings** stays for Sales managers who are not system administrators (Settings → Team is admin-only): it now shows the Sales workspace's own settings — the same screen, Sales only — and appears for whoever may configure the Sales workspace. Checks: `scripts/test-sales-routing-settings-database.mjs`.

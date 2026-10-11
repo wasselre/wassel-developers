@@ -42,7 +42,8 @@ BEGIN
    'followup_status','completed','call_result','no_answer','actual_datetime',now()),NULL,v);
  denied:=false;
  BEGIN PERFORM public.alk_sales_settings_save('{}');
- EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ -- Since 20261011090000 the legacy save refuses everyone (settings moved to the Sales workspace).
+ EXCEPTION WHEN insufficient_privilege OR feature_not_supported THEN denied:=true; END;
  IF NOT denied THEN RAISE EXCEPTION 'Agent changed manager settings'; END IF;
  denied:=false;
  BEGIN PERFORM public.alk_sales_intake(event||':forged','campaign','{}');

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
 import { BarChart3, LayoutDashboard, UserCheck, ListChecks, Settings2, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
+import { useAccessStore } from '@/lib/access/useAccess';
 import MyClientsPage from './MyClientsPage';
 import AlkhoyoolMyWork from './AlkhoyoolMyWork';
 import AlkhoyoolOverview from './AlkhoyoolOverview';
@@ -46,8 +47,16 @@ export default function SalesWorkspace() {
     const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
     const canViewChats = usePermission(chatsModelId, 'view');
     const canWhatsApp = !!chatsModelId && canWhatsAppPage && canViewChats;
-    const access: Record<string, boolean> = { dashboard: canDashboard, 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, settings: canOverview };
-    const visible = useMemo(() => sections.filter(s => access[s.key]), [canDashboard, canWork, canClients, canWhatsApp, canOverview]);
+    // Settings = the Sales workspace's settings, for whoever may configure it (not only system administrators).
+    const me = useAccessStore(s => s.me);
+    const accessStatus = useAccessStore(s => s.status);
+    const loadAccess = useAccessStore(s => s.load);
+    useEffect(() => { void loadAccess(); }, [loadAccess]);
+    const canSettings = !!me?.workspaces.some(w => w.kind === 'sales' && w.can_configure);
+    // A direct link to Settings waits for the permissions instead of bouncing to another section.
+    const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
+    const access: Record<string, boolean> = { dashboard: canDashboard, 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, settings: canSettings || settingsPending };
+    const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings : access[s.key]), [canDashboard, canWork, canClients, canWhatsApp, canOverview, canSettings]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.
     const requested = params.section ?? (params.recordId ? 'whatsapp' : undefined);
     const active = requested && access[requested] ? requested : visible[0]?.key;

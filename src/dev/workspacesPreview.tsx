@@ -34,6 +34,7 @@ import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoy
 import cleanupMigration from '../../supabase/migrations/20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
 import rulesMigration from '../../supabase/migrations/20261010200100_alkhoyool_sales_schedules_service_rules.sql?raw';
 import dutyMigration from '../../supabase/migrations/20261010200200_alkhoyool_sales_duty_roster.sql?raw';
+import routingMigration from '../../supabase/migrations/20261011090000_alkhoyool_sales_settings_into_workspace.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -105,6 +106,10 @@ async function boot() {
   await db.exec(rulesMigration);
   // The duty roster (duties on the schedule, routing inside a duty, the four standards).
   await db.exec(dutyMigration);
+  // The legacy Sales settings moved into the workspace (new work, project teams, project signals).
+  await db.exec(routingMigration);
+  await db.exec(`INSERT INTO records(model_id, data) SELECT id, '{"project_name":"Lavender Residences · sample"}' FROM models WHERE name='all_projects';
+    INSERT INTO records(model_id, data) SELECT id, '{"project_name":"Sama · sample"}' FROM models WHERE name='all_projects';`);
   // A held automatic message (phase 4 "auto" mode): visible, never sent.
   await db.exec(`INSERT INTO alk_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
     SELECT id, 'sequence_step', 'whatsapp', 'official', '966500000001', 'weekly_check_in', '{"sequence":"unknown_interest","step":2,"day":7}', 'preview:held:1', now() + interval '7 days'
@@ -150,6 +155,8 @@ async function boot() {
     if (name === 'alk_access_save') return call('select public.alk_access_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
     if (name === 'alk_coverage_workspace') return call('select public.alk_coverage_workspace($1)', [args.p_workspace]);
     if (name === 'alk_coverage_save') return call('select public.alk_coverage_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
+    if (name === 'alk_sales_routing_workspace') return call('select public.alk_sales_routing_workspace($1)', [args.p_workspace]);
+    if (name === 'alk_sales_routing_save') return call('select public.alk_sales_routing_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
     throw new Error('Synthetic preview: ' + name + ' is not available');
   });
   // Synthetic-data helper for checks (e.g. a role that may open the workspace but not manage its settings).

@@ -67,6 +67,18 @@ describe('reviewed Alkhoyool pairing and messaging capability', () => {
       ['GET', origin.replace('https://', 'https://user:password@') + '/waha/api/sessions'],
     ]) expect(permitsWhatsAppPairing(new URL(url), method)).toBe(false);
   });
+  it('a second reviewed line gets the same routes; unlisted sessions stay denied', () => {
+    const two = { ...whatsapp, approvedSessions: ['alkhoyool_sales', 'alkhoyool_rep_ahmed'] };
+    for (const [method, path] of [
+      ['GET', '/sessions/alkhoyool_rep_ahmed'], ['PUT', '/sessions/alkhoyool_rep_ahmed'], ['POST', '/sessions/alkhoyool_rep_ahmed/start'],
+      ['POST', '/sessions/alkhoyool_rep_ahmed/restart'], ['POST', '/sessions/alkhoyool_rep_ahmed/stop'], ['GET', '/alkhoyool_rep_ahmed/auth/qr'],
+      ['POST', '/alkhoyool_rep_ahmed/auth/request-code'], ['GET', '/alkhoyool_rep_ahmed/lids/1%40lid'], ['GET', '/files/alkhoyool_rep_ahmed/3EB0.jpeg'],
+    ]) expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method, two), `${method} ${path}`).toBe(true);
+    for (const [method, path] of [['GET', '/sessions/alkhoyool_other'], ['POST', '/alkhoyool_other/auth/request-code'], ['DELETE', '/sessions/alkhoyool_rep_ahmed'],
+      ['POST', '/sessions/alkhoyool_rep_ahmed/logout'], ['GET', '/files/alkhoyool_other/a.jpeg']])
+      expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method, two), `${method} ${path}`).toBe(false);
+    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sessions/alkhoyool_rep_ahmed'), 'GET', { ...two, approvedSessions: ['Not_valid'] })).toBe(false);
+  });
   it('permits exact egress without enabling generic HTTP or redirects', async () => {
     const transport = vi.fn(async () => new Response('ok'));
     const fetch = guardedFetch(transport, 'https://alkhoyool.example', permitsWhatsAppPairing);

@@ -32,6 +32,9 @@ export const whatsapp = {
   "engine": "GOWS",
   "sessionPrefix": "alkhoyool_",
   "salesSession": "alkhoyool_sales",
+  "approvedSessions": [
+    "alkhoyool_sales"
+  ],
   "gatewayOrigin": null,
   "proxyOrigin": "https://alkhoyool-34-18-30-200.sslip.io",
   "pairingEnabled": true,

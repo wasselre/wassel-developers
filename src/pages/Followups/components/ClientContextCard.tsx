@@ -1,13 +1,14 @@
 // Compact client context for the Context step — an AI-written briefing (from the
 // client's full history: preferences, follow-ups, calls + transcripts, WhatsApp)
 // plus three buttons that open the heavy history in popups (previous follow-ups /
-// previous calls / WhatsApp chat), instead of dumping the whole timeline inline.
+// previous calls with recordings / the client's ManyChat conversation, read-only),
+// instead of dumping the whole timeline inline.
 //
 // The briefing comes from /api/client-summary (see src/lib/clientSummary/client.ts).
 // The deterministic stage · status line is kept as a fallback until it loads / if
 // there is no history to summarize.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { History, PhoneCall, MessageCircle, Sparkles, RefreshCw, Loader2 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import { useAppStore } from '@/stores/appStore';
@@ -15,14 +16,14 @@ import TimelinePanel from './TimelinePanel';
 import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { gatherClientFacts, fetchClientSummary, hasSummarizableHistory, clientSummaryCache } from '@/lib/clientSummary/client';
+// The chat popup's code loads when it is first opened.
+const ClientManyChatModal = lazy(() => import('@/pages/Clients/components/ClientManyChatModal'));
 
 interface ClientContextCardProps {
   clientId: string | null;
   client: Record<string, unknown> | null;
   currentFollowupId: string;
   phones: string[];
-  /** Opens the WhatsApp conversation popup (existing thread or the composer). */
-  onOpenWhatsApp: () => void;
 }
 
 type SummaryState =
@@ -30,10 +31,10 @@ type SummaryState =
   | { status: 'ready'; text: string }
   | { status: 'error'; message: string };
 
-export default function ClientContextCard({ clientId, client, currentFollowupId, phones, onOpenWhatsApp }: ClientContextCardProps) {
+export default function ClientContextCard({ clientId, client, currentFollowupId, phones }: ClientContextCardProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
-  const [modal, setModal] = useState<'followups' | 'calls' | null>(null);
+  const [modal, setModal] = useState<'followups' | 'calls' | 'whatsapp' | null>(null);
   // A past record picked from the timeline — opened in a read/edit modal on top
   // of the popup so the rep sees its full details without leaving the workspace.
   const [detail, setDetail] = useState<{ modelId: string; recordId: string } | null>(null);
@@ -88,7 +89,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
 
   const refresh = () => { if (clientId) { clientSummaryCache.clear(cacheKey); void generate(); } };
 
-  const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream';
+  const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-40';
 
   return (
     <section className="card p-5">
@@ -141,7 +142,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         <button type="button" className={btn} onClick={() => setModal('calls')}>
           <PhoneCall size={16} /> {isAr ? 'المكالمات السابقة' : 'Previous calls'}
         </button>
-        <button type="button" className={btn} onClick={onOpenWhatsApp}>
+        <button type="button" className={btn} onClick={() => setModal('whatsapp')} disabled={!clientId}>
           <MessageCircle size={16} /> {isAr ? 'محادثة الواتساب' : 'WhatsApp chat'}
         </button>
       </div>
@@ -155,6 +156,12 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         <Modal open onClose={() => setModal(null)} title={isAr ? 'المكالمات السابقة' : 'Previous calls'} maxWidth="max-w-2xl">
           <CallHistoryPanel phones={phones} chrome="naked" />
         </Modal>
+      ) : null}
+
+      {modal === 'whatsapp' && clientId ? (
+        <Suspense fallback={null}>
+          <ClientManyChatModal clientId={clientId} clientName={typeof client?.client_name === 'string' ? client.client_name : null} isAr={isAr} onClose={() => setModal(null)} />
+        </Suspense>
       ) : null}
 
       {detail ? (

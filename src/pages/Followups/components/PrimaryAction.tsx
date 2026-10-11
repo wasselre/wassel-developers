@@ -1,20 +1,21 @@
 import { useState } from 'react';
-import { Copy, Check, MessageCircle, User, Calendar, Phone } from 'lucide-react';
+import { Copy, Check, MessageCircle, User, Calendar, Phone, Loader2 } from 'lucide-react';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { maqsamEnabled } from '@/lib/maqsam/client';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import type { PrimaryChannel } from '@/lib/salesProcess';
 import { telUrl } from '@/lib/phone';
+import type { ManyChatConversation } from '../hooks/useManyChatConversation';
 
 interface PrimaryActionProps {
   channel: PrimaryChannel;
   phones: string[];
   clientId: string | null;
   appointmentId: string | null;
-  /** Open WhatsApp for this client: the existing conversation thread in a popup
-   *  if one exists, otherwise the in-app "Start new chat" composer. */
-  onWhatsApp: () => void;
+  /** The client's conversation in ManyChat — WhatsApp opens it there, since
+   *  replies are sent from ManyChat, not from the app. */
+  manychat: ManyChatConversation;
   /** Open the client preview modal (which carries an "open full page" button). */
   onViewClient: () => void;
   /** Booking calls offer only WhatsApp and the device's native phone app. */
@@ -23,14 +24,13 @@ interface PrimaryActionProps {
   taskId?: string | null;
 }
 
-/** Outreach uses the task's dialer mode and the existing WhatsApp popup. */
-export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient, nativeCall = false, taskId = null }: PrimaryActionProps) {
+/** Outreach uses the task's dialer mode; WhatsApp opens the client in ManyChat. */
+export default function PrimaryAction({ channel, phones, clientId, appointmentId, manychat, onViewClient, nativeCall = false, taskId = null }: PrimaryActionProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const phone = phones[0] ?? '';
   const callHref = telUrl(phone);
-  const canChat = !!(clientId || phone);
 
   const copyNumber = async () => {
     if (!phone) return;
@@ -45,9 +45,14 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
   const waBtn = 'flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 text-base font-bold text-white transition hover:opacity-90 disabled:opacity-40';
   const ghost = 'inline-flex items-center gap-2 rounded-xl border border-sand px-4 py-2.5 text-sm font-semibold text-charcoal transition hover:bg-cream';
 
-  const whatsappButton = (label: string) => (
-    <button type="button" onClick={onWhatsApp} disabled={!canChat} className={canChat ? waBtn : `${waBtn} cursor-not-allowed opacity-40`}>
+  const whatsappButton = (label: string) => manychat.status === 'ready' ? (
+    <a href={manychat.url} target="_blank" rel="noopener noreferrer" className={waBtn}>
       <MessageCircle size={18} /> {label}
+    </a>
+  ) : (
+    <button type="button" disabled className={`${waBtn} cursor-not-allowed`}
+      title={manychat.status === 'loading' ? undefined : isAr ? 'لا توجد محادثة لهذا العميل في ManyChat' : 'This client has no ManyChat conversation'}>
+      {manychat.status === 'loading' ? <Loader2 size={18} className="animate-spin" /> : <MessageCircle size={18} />} {label}
     </button>
   );
   const copyButton = () => (
@@ -84,8 +89,13 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
           </>
         )}
       </div>
+      {manychat.status === 'none' || manychat.status === 'error' ? (
+        <p className="mt-2 text-xs text-terracotta">{manychat.status === 'none'
+          ? (isAr ? 'لا توجد محادثة لهذا العميل في ManyChat بعد.' : 'This client has no ManyChat conversation yet.')
+          : (isAr ? 'تعذّر جلب رابط المحادثة في ManyChat.' : 'The ManyChat conversation link could not be loaded.')}</p>
+      ) : null}
       {nativeCall ? (
-        <p className="mt-2 text-xs text-charcoal/50">{isAr ? 'يفتح زر الاتصال تطبيق الهاتف على جهازك.' : 'Call opens the phone app on your device.'}</p>
+        <p className="mt-2 text-xs text-charcoal/50">{isAr ? 'يفتح زر الاتصال تطبيق الهاتف على جهازك، ويفتح زر واتساب محادثة العميل في ManyChat.' : 'Call opens the phone app on your device; WhatsApp opens the client in ManyChat.'}</p>
       ) : !maqsamEnabled() ? (
         <p className="mt-2 text-xs text-charcoal/50">
           {isAr ? 'يفتح زر الاتصال مقسم في نافذة جديدة برقم العميل. ابقَ هنا لتعبئة التفضيلات وتسجيل النتيجة.' : 'The call button opens Maqsam in a new tab with the client number. Use this page for preferences and the call result.'}

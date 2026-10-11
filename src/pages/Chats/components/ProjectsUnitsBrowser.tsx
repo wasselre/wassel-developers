@@ -146,22 +146,6 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     [scopedProjects, models, isAr, translationVersion, cityRecords, districtRecords, developerRecords],
   );
 
-  // all_projects ids that our sales portfolio (our_projects) points at. Keyed on
-  // the our_projects array identity for the same reason as `views` above.
-  const ourModel = useMemo(() => modelByName(models, 'our_projects'), [models]);
-  const ourRecords = ourModel ? records[ourModel.id] : undefined;
-  const ourProjectIds = useMemo(() => {
-    const linkField = fieldByCandidates(ourModel, ['project']);
-    const out = new Set<string>();
-    if (!linkField) return out;
-    for (const r of ourRecords ?? []) {
-      const v = (r.data as Record<string, unknown>)[linkField.name];
-      if (Array.isArray(v)) v.forEach((x) => { if (typeof x === 'string') out.add(x); });
-      else if (typeof v === 'string' && v) out.add(v);
-    }
-    return out;
-  }, [ourModel, ourRecords]);
-
   // The chat's client, resolved here so the caller only passes an id.
   const clientsModel = useMemo(() => modelByName(models, 'clients') ?? null, [models]);
   const clientRec = useMemo<AppRecord | null>(() => {
@@ -246,8 +230,8 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     const pMin = priceMin ? Number(priceMin) : null;
     const pMax = priceMax ? Number(priceMax) : null;
     const out = views.filter((v) => {
-      // OUR projects only — this is the send-to-client catalogue.
-      if (!ourProjectIds.has(v.id)) return false;
+      // Every All Projects project is Alkhoyool's own (a developer, unlike
+      // Wassel's broker split into all/our projects): the whole catalogue shows.
       if (city && v.city !== city) return false;
       if (district && v.district !== district) return false;
       if (unitType && !v.unitTypes.some((u) => u.value === unitType)) return false;
@@ -270,7 +254,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
       if (d !== 0) return d;
       return (a.name ?? '').localeCompare(b.name ?? '', isAr ? 'ar' : 'en');
     });
-  }, [views, ourProjectIds, city, district, unitType, availableOnly, priceMin, priceMax, search, projectsModel, isAr]);
+  }, [views, city, district, unitType, availableOnly, priceMin, priceMax, search, projectsModel, isAr]);
 
   // Reset paging whenever the result set changes shape.
   useEffect(() => { setLimit(PAGE); }, [search, city, district, unitType, availableOnly, priceMin, priceMax]);

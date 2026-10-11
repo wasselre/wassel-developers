@@ -58,7 +58,9 @@ export default function RegisterVisitAction({
   const isAr = language === 'ar';
 
   const visitsModel = models.find((m) => m.name === 'visits');
-  const ourProjectsModel = models.find((m) => m.name === 'our_projects');
+  // A visit's project is an All Projects id (since 2026-10-11); older rows may
+  // hold an Our Projects id, so both are read.
+  const projectModels = models.filter((m) => m.name === 'all_projects' || m.name === 'our_projects');
 
   // Visits already recorded for this client (for duplicate + already-linked detection).
   const clientVisits = useMemo<AppRecord[]>(() => {
@@ -125,8 +127,8 @@ export default function RegisterVisitAction({
   };
 
   const projectName = (val: unknown): string | null => {
-    if (typeof val !== 'string' || !val || !ourProjectsModel) return null;
-    const rec = (records[ourProjectsModel.id] ?? []).find((r) => r.id === val);
+    if (typeof val !== 'string' || !val) return null;
+    const rec = projectModels.map((m) => (records[m.id] ?? []).find((r) => r.id === val)).find(Boolean);
     const name = rec?.data.project_name;
     return typeof name === 'string' && name.trim() ? name : null;
   };

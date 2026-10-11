@@ -45,7 +45,7 @@ function ReceivingPhonePanel(){
  if(!voiceEnabled()||!user||state.owner!==user)return null;
  const close=()=>{state.reset();setConfirm(false);void refreshVoiceStatus();};
  const label=!online?(isAr?'انقطع الإنترنت':'Internet disconnected'):state.status?.state.toLowerCase()==='available'?(isAr?'مقسم: متاح':'Maqsam: Available'):state.status?.state.toLowerCase()==='busy'?(isAr?'مقسم: مشغول':'Maqsam: Busy'):(isAr?'اختر «متاح» في الهاتف':'Select Available in the phone');
- if(!state.url&&!state.loading&&!state.error&&state.status?.active&&state.status.incomingEnabled)return createPortal(<button type="button" onClick={()=>void openVoicePhone()} className="fixed bottom-5 left-4 z-[94] rounded-full bg-copper text-white shadow-lg px-4 py-3 inline-flex items-center gap-2"><PhoneIncoming size={19}/>{isAr?'هاتف الاستقبال':'Receiving phone'}</button>,document.body);
+ // The floating «Receiving phone» shortcut is hidden for now (owner, 2026-10-11): the phone still opens from the Sales panel and notification settings.
  if(!state.url&&!state.loading&&!state.error)return null;
  if(!state.opened)return null;
  // An unconfigured server does not put an error panel on every page. Profile retains the setup result.

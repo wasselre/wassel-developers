@@ -11,11 +11,11 @@
  * on purpose so its own unit drawer / compare modal can stack above it — and it
  * can only do that if the browser is rendered OUTSIDE the modal.
  *
- * The browser lists `all_projects` (our marketed ones only). The form's project
- * field may point at a DIFFERENT model:
- *   - appointments.project_id → All Projects  → stored as picked;
- *   - visits.project_id       → Our Projects  → the Our Projects entry whose
- *     `project` link is the picked project is stored instead.
+ * The browser lists every `all_projects` project (all of them are Alkhoyool's
+ * own). The form's project field normally looks up All Projects (appointments,
+ * visits, financing and ownership transfer since 2026-10-11) → stored as picked.
+ * A field still pointing at Our Projects stores the Our Projects entry whose
+ * `project` link is the picked project instead.
  * Units always belong to an all_projects project and are stored as ids.
  */
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';

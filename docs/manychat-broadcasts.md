@@ -39,7 +39,7 @@ Totals are stored on the broadcast. Opening a broadcast recalculates it. The lis
 ## Safety
 
 - **Capability manifest** `config/manychat-tags.json`:
-  - `tagWritesEnabled: false` until activation.
+  - `tagWritesEnabled` (true since activation on 11 October 2026).
   - The server switch `ALKHOYOOL_MANYCHAT_TAGS_ENABLED=true` is also required.
   - So is the key `MANYCHAT_API_KEY`, which must start with `1569714:`.
 - **Network allowlist** `src/lib/isolation/manychatTags.ts` permits only:

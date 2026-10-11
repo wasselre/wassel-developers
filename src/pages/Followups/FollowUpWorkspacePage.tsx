@@ -36,6 +36,7 @@ import ReservationTool from '@/components/ReservationTool';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import QualityReviewForm from '@/pages/Sales/components/QualityReviewForm';
 import SuggestedMessageCard from './components/SuggestedMessageCard';
+import SendProjectPanel from './components/SendProjectPanel';
 import { useManyChatConversation } from './hooks/useManyChatConversation';
 
 /**
@@ -343,6 +344,7 @@ export default function FollowUpWorkspacePage() {
         {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} onSelectionChange={onBookingSelectionChange}/>}
 
         {(isBookingCall || stage === 'confirm' || stage === 'whatsapp') && <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />}
+        {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly} />}
 
         {ctx.typeKey === 'quality_review' && (
           <section className="card p-5" aria-label={isAr ? 'مراجعة الجودة' : 'Quality review'}>

@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { loadWorkspaceConfig } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import type { WorkspaceMember } from '@/lib/access/types';
 import { Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { loadWhatsAppDrafts, saveWhatsAppDraft } from '@/lib/whatsappSetup/client';
@@ -53,9 +57,37 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
       </div>
       <div className="flex gap-3 flex-wrap items-center"><button className="rounded-xl px-4 py-3 bg-copper text-white hover:bg-copper-500 disabled:opacity-50 flex gap-2 items-center" disabled={!ready || !!saving || draft.pairing_enabled} onClick={() => void save(index)}><Save size={16}/>{ar ? 'حفظ مسودة الخط' : 'Save line draft'}</button><button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled>{ar ? 'ربط الهاتف — بعد تجهيز الاتصال' : 'Pair phone — after connection setup'}</button></div>
       <p className="text-xs text-charcoal/60">{ar ? 'الرقم المسجل هنا يجب أن يطابق الرقم المرتبط فعلياً قبل السماح باستخدام الخط.' : 'The phone recorded here must match the linked phone before the line can be used.'}</p>
+      {draft.purpose === 'sales' && draft.version > 0 && <LineOwnerPicker draft={draft} ar={ar} onSaved={(owner) => change(index, { owner_user_id: owner })} />}
       {whatsappStructure.pairingEnabled && draft.pairing_enabled && draft.expected_phone && <WahaConnectionCard session={draft.session_name} phone={draft.expected_phone} label={ar ? draft.label_ar : draft.label_en} allowCreate />}
     </div>)}
     <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'alkhoyool_operations') ? `alkhoyool_operations_${rows.length+1}` : 'alkhoyool_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>
     <div className="card p-5"><h3 className="font-bold flex gap-2 items-center"><ShieldCheck size={18}/>{ar ? 'الخطوة التالية' : 'Next step'}</h3><ol className="list-decimal list-inside text-sm space-y-2 mt-3"><li>{ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.'}</li><li>{ar ? 'تسجيل رقم الشركة والتحقق من تطابقه عند الربط.' : 'Record the company number and verify it during pairing.'}</li><li>{ar ? 'اختبار رسالة واردة وصادرة ثم تفعيل استخدام الخط.' : 'Test one incoming and outgoing message, then activate the line.'}</li></ol><p className="text-xs mt-3 text-charcoal/60">{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. مساعد مشاريع الخيول مجهز، وينتظر ربط النظام واختبار الردود قبل التفعيل.' : 'Messages join client history and create reply work through Sales. The Alkhoyool project assistant is prepared and awaits connection and reply testing before activation.'}</p></div>
   </section>;
+}
+
+/** The salesperson this sales line belongs to (Sales managers). Project sends from their tasks go out on it. */
+function LineOwnerPicker({ draft, ar, onSaved }: { draft: WhatsAppDraft; ar: boolean; onSaved: (owner: string | null) => void }) {
+  const me = useAccessStore((s) => s.me);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const salesId = me?.workspaces.find((w) => w.kind === 'sales')?.id ?? null;
+  useEffect(() => { if (salesId) void loadWorkspaceConfig(salesId).then((c) => setMembers(c.members.filter((m) => m.status === 'active'))).catch(() => setMembers([])); }, [salesId]);
+  const save = async (owner: string | null) => {
+    if (!supabase) return;
+    setBusy(true); setMsg(null);
+    const { error } = await supabase.rpc('alk_whatsapp_line_owner_save', { p_session: draft.session_name, p_user: owner });
+    setBusy(false);
+    if (error) { setMsg({ ok: false, text: error.message }); return; }
+    onSaved(owner); setMsg({ ok: true, text: ar ? 'تم حفظ صاحب الخط.' : 'Line owner saved.' });
+  };
+  return <div className="grid gap-1.5 max-w-md">
+    <label className="text-sm">{ar ? 'صاحب الخط (موظف المبيعات)' : 'Line owner (salesperson)'}
+      <select aria-label="Line owner" className="form-input mt-1" disabled={busy || !members.length} value={draft.owner_user_id ?? ''} onChange={(e) => void save(e.target.value || null)}>
+        <option value="">{ar ? 'بلا صاحب' : 'No owner'}</option>
+        {members.map((m) => <option key={m.user_id} value={m.user_id}>{ar ? m.name_ar || m.name_en : m.name_en || m.name_ar}</option>)}
+      </select></label>
+    <p className="text-xs text-charcoal/60">{ar ? 'يرسل صاحب الخط المشاريع من مهامه عبر هذا الرقم، وتُقاس رسائله وتُسند إليه.' : 'The owner sends projects from their tasks on this number; its messages are measured and assigned to them.'}</p>
+    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-xs ${msg.ok ? 'text-green-800' : 'text-red-700'}`}>{msg.text}</p>}
+  </div>;
 }

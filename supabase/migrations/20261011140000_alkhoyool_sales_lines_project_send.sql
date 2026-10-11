@@ -164,7 +164,8 @@ AS $$
 DECLARE me uuid := alkhoyool_private.app_user_id(); line public.alk_whatsapp_connections; c jsonb;
 BEGIN
   IF me IS NULL OR NOT alkhoyool_private.sales_member() THEN RAISE EXCEPTION 'Sales workspace access required' USING ERRCODE = '42501'; END IF;
-  IF NOT alkhoyool_private.response_visible(p_client, NULL, NULL) THEN RAISE EXCEPTION 'You cannot see this client''s conversations' USING ERRCODE = '42501'; END IF;
+  IF NOT (alkhoyool_private.response_visible(p_client, NULL, NULL) OR alkhoyool_private.sales_client_scope(p_client, 'clients.view')) THEN
+    RAISE EXCEPTION 'You cannot see this client''s conversations' USING ERRCODE = '42501'; END IF;
   line := alkhoyool_private.sales_line_of(me);
   SELECT r.data INTO c FROM public.records r WHERE r.id = p_client;
   RETURN jsonb_build_object(

@@ -1,0 +1,74 @@
+# Salespeople's WhatsApp lines and "Send project"
+
+Owner decisions, 11 October 2026. Migration `20261011140000_alkhoyool_sales_lines_project_send.sql`, route `/api/whatsapp/send-project`.
+
+## Lines
+
+A salesperson's own number is a WAHA session on the existing gateway. It is linked by pairing code: WhatsApp → Linked devices → Link a device → Link with phone number instead. Each line has:
+
+- a name in `config/whatsapp.json` `approvedSessions` (server egress and the device list accept only listed lines);
+- an `alk_whatsapp_connections` row: purpose `sales`, `expected_phone`, and `owner_user_id`, which a Sales manager sets in Settings → WhatsApp;
+- an active `whatsapp_numbers` row with `is_operations=false`.
+
+The line is **ready** only when it is paired with its registered phone, approved for inbound, and active. Without an active row the gateway would send on the default line, so a line that is not ready never sends.
+
+## Sending a project from a task
+
+Every follow-up task has **Send a project on WhatsApp**:
+
+1. The project is pre-selected: the task's, else the client's main project, else their strongest ManyChat interest.
+2. The salesperson picks Arabic or English.
+3. The message is the project's saved one, editable for this send only.
+4. The files are the saved defaults, and can be changed for this send.
+5. The salesperson confirms with "Send to <client> from your line?".
+
+What the server does:
+
+- **Checks everything** (`alk_project_send_prepare`):
+  - the caller's own ready line;
+  - the client's phone;
+  - the task belongs to that client;
+  - the files are the project's sendable files;
+  - at most 30 project sends per line per hour;
+  - a reference, so the same press never sends twice.
+- **Checks the conversation rule** (`authorizeWhatsappSend`), the same as every other send.
+- **Sends the text, then each file**, 3.5 s apart, from storage links signed on the server. A page refresh cannot cut the send short.
+- **Records every part** in `chat_messages` and `activity_log`, the send in `alk_project_sends`, and `project_sends` on the task.
+
+## Project messages
+
+Settings → Sales → **Project messages**:
+
+- One message per project, in Arabic and English, seeded with the exact ManyChat flow texts (no AI). ManyChat location buttons become their links.
+- Up to 6 files, sent after the text in the chosen order. The defaults are the brochure, then the hero image.
+- **Sendable files** are the project's own PDFs and images, up to 16 MB, not archived, not internal or restricted, never floor plans.
+- Editing needs `workspace.settings.manage`.
+- Projects with no ManyChat text (الخيول 70, الخيول 25, ابتاون لايت, and English Diyar) start empty.
+- Only SAMA has files today.
+
+## Measuring the line (option A)
+
+A message on an owned sales line is captured by Level Zero, like the official line:
+
+- The client is found or created by phone. A new client belongs to the line's owner.
+- The reply deadline starts at the first message (the ManyChat signal does not apply here).
+- The obligation stays with the line's owner. The escalation tick never moves it, because only the owner can answer from that number.
+- Any outgoing message on the line (from the phone or the app) is the owner's reply.
+
+The company number is `waha:<session>`, so these deadlines are reported separately from the official line's.
+
+## Tests
+
+- `node scripts/test-sales-lines-database.mjs`: 5 PGlite checks.
+- `npx vitest run src/lib/isolation`.
+- Preview: `/project-send-preview.html` (synthetic data, nothing sent).
+
+## Adding a line (runbook)
+
+1. Add the session name, e.g. `alkhoyool_rep_<name>`, to `approvedSessions`, then run `node scripts/generate-runtime-bindings.mjs` and deploy.
+2. Insert the registry row: purpose `sales`, `expected_phone`, `pairing_enabled=true`. Set the owner.
+3. Create the session in Settings → WhatsApp, then request the code. The owner enters it on the phone within about 2 minutes.
+4. When status is `WORKING` and the identity matches:
+   - set `paired_phone=expected_phone` and `inbound_enabled=true`;
+   - insert the `whatsapp_numbers` row (`is_active`, `is_operations=false`, `is_default=false`).
+5. Test one incoming message and one project send to an approved test number.

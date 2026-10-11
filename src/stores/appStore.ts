@@ -1,6 +1,7 @@
 import { bulkReadBudget, createSingleFlight, readKeysetRows } from '@/lib/volumeReadiness/loading';
 import { createThreadMemory, createChatEventWindow } from '@/lib/volumeReadiness/chatMemory';
 import { SALES_MODEL_NAMES } from '@/lib/alkhoyoolSales/routing';
+import { mergeSalesRefresh, salesClientId, salesRefreshFilter } from './salesRefresh';
 import { appLocalStorage } from '../lib/isolation/storage';
 import { create } from 'zustand';
 import { v4 as uuid } from 'uuid';
@@ -3577,17 +3578,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const result = await supabaseRecordUpsert(finalRecord, { expectedVersion });
 
     // Sales triggers may stamp allocation metadata and generate related work.
-    // Read canonical rows after the atomic save so the next action is immediately visible.
+    // Read the canonical rows the save can touch — the record, its client and
+    // the client's own tasks — and merge them in, so the next action is
+    // immediately visible. Never re-read and replace whole models: responses
+    // are capped at 1,000 rows, and replacing a slice with a capped read made
+    // most clients and follow-ups vanish from memory (2026-10-11).
     if (result.status === 'saved' && supabase && salesRecordRpc(record.model_id) === 'alk_sales_record_save') {
-      const salesModels = get().models.filter(m => SALES_MODEL_NAMES.has(m.name));
-      const { data: freshRows, error: refreshError } = await supabase.from('records').select('*').in('model_id', salesModels.map(m => m.id));
+      const allModels = get().models;
+      const salesModels = allModels.filter(m => SALES_MODEL_NAMES.has(m.name));
+      const clientId = salesClientId(finalRecord, allModels.find(m => m.name === 'clients')?.id);
+      const { data: freshRows, error: refreshError } = await supabase.from('records').select('*')
+        .in('model_id', salesModels.map(m => m.id)).or(salesRefreshFilter(finalRecord.id, clientId)).limit(1000);
       if (!refreshError && freshRows) set(s => {
-        const next = { ...s.records };
-        for (const m of salesModels) {
-          next[m.id] = freshRows.filter(r => r.model_id === m.id) as AppRecord[];
-          saveLocalRecordsForModel(m.id, next[m.id]!);
-        }
-        return { records: next };
+        const merged = mergeSalesRefresh(s.records, freshRows as AppRecord[]);
+        for (const id of merged.changed) saveLocalRecordsForModel(id, merged.records[id]!);
+        return merged.changed.length ? { records: merged.records } : {};
       });
     }
 

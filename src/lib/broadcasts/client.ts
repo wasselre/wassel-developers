@@ -28,6 +28,7 @@ export interface BroadcastRecipient {
   sales_request: boolean; interest: boolean; called: boolean; appointment: boolean;
 }
 export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[] }
+export interface MissingClient { client_id: string; name: string | null; phone: string | null; status: 'pending' | 'creating' | 'failed' | 'no_phone'; attempts: number; reason: string | null }
 export interface NewBroadcast { id: string; label: string; projectId: string | null; note: string; clientIds: string[]; filter: unknown; skipRecentDays: number }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -60,6 +61,10 @@ export const broadcastsApi = {
   remove: (id: string) => rpc<void>('alk_broadcast_delete', { p_id: id }),
   /** Records which of these clients no ManyChat WhatsApp contact reaches. */
   recordMissing: (id: string, clientIds: string[]) => rpc<Broadcast>('alk_broadcast_missing_record', { p_id: id, p_clients: clientIds }),
+  /** Clients not added to ManyChat yet, with the reason. */
+  missingList: (id: string) => rpc<MissingClient[]>('alk_broadcast_missing_list', { p_id: id }),
+  /** Re-reads the failed clients' numbers (after they are fixed) and queues them again. */
+  retryMissing: (id: string) => rpc<Broadcast>('alk_broadcast_missing_retry', { p_id: id }),
   /** One server run (≈45 s) creating ManyChat contacts; repeat until none are pending. */
   createContacts: (id: string) => tagsRoute<{ created: number; failed: number; stopped: string | null; broadcast: Broadcast }>({ action: 'create_contacts', id }),
   /** One server run (≈45 s); repeat until `remaining` is 0. */
@@ -85,6 +90,16 @@ export const BROADCAST_ERRORS: Record<string, [string, string]> = {
   not_deletable: ['Tags were already added in ManyChat; this broadcast stays.', 'أضيفت الوسوم في ManyChat؛ لا يمكن حذف هذا البث.'],
   CAPABILITY_DISABLED: ['Adding tags in ManyChat is not switched on yet.', 'إضافة الوسوم في ManyChat غير مفعّلة بعد.'],
 };
+/** A reason from the database or ManyChat, in the reader's language. */
+export function missingReason(reason: string | null, isAr: boolean): string {
+  if (!reason) return '';
+  if (/^No phone number/.test(reason)) return isAr ? 'لا يوجد رقم جوال للعميل.' : reason;
+  if (/^Wrong phone number/.test(reason)) return isAr ? 'رقم غير صحيح: رقم الجوال السعودي 12 رقماً (9665XXXXXXXX).' : reason;
+  if (/validation error/i.test(reason)) return isAr ? 'رفض ManyChat الرقم (غير صالح لواتساب).' : 'ManyChat rejected the number (not valid for WhatsApp).';
+  if (/another client/.test(reason)) return isAr ? 'جهة الاتصال في ManyChat مرتبطة بعميل آخر بنفس الرقم.' : reason;
+  return reason;
+}
+
 export function broadcastError(e: unknown, isAr: boolean): string {
   const message = e instanceof Error ? e.message : String(e);
   const code = (e as { code?: string })?.code;

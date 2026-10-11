@@ -32,6 +32,7 @@ BEGIN IF coalesce(current_setting('test.manager', true), '') <> 'yes' THEN RAISE
 await db.exec(readFileSync('supabase/migrations/20261011180000_alkhoyool_broadcast_tags.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011190000_alkhoyool_broadcast_groups.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011200000_alkhoyool_broadcast_contacts.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261011210000_alkhoyool_broadcast_missing_list.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -181,6 +182,20 @@ await check('clients without a ManyChat contact are recorded, created, linked an
   const link = (await db.query(`select client_id from alkhoyool_manychat_client_links where contact_id = '777'`)).rows[0];
   assert.equal(link.client_id, C[8]);
   assert.equal((await db.query(`select whatsapp_id from alkhoyool_manychat_contacts where contact_id = '777'`)).rows[0].whatsapp_id, '966550000008');
+});
+
+await check('clients not added are listed with the reason, and retried after their number is fixed', async () => {
+  // Client 9 is recorded with no phone; give it a 13-digit number (one digit too many).
+  await db.query(`update records set data = data || '{"phone_number":"05500000099"}' where id = $1`, [C[9]]);
+  let s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_missing_retry($1) r`, [B1]))).r;
+  assert.equal(s.missing.no_phone, 1); assert.equal(s.missing.pending, 0); // never sent to ManyChat
+  const list = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_missing_list($1) r`, [B1]))).r;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].client_id, C[9]); assert.equal(list[0].phone, '05500000099'); assert.match(list[0].reason, /Wrong phone number/);
+  await db.query(`update records set data = data || '{"phone_number":"0550000009"}' where id = $1`, [C[9]]);
+  s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_missing_retry($1) r`, [B1]))).r;
+  assert.equal(s.missing.pending, 1); assert.equal(s.missing.no_phone, 0);
+  await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_missing_list($1) r`, [B1])), /Permission required/);
 });
 
 console.log(`\n${results.length} broadcast database checks passed.`);

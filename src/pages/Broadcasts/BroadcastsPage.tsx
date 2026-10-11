@@ -11,7 +11,7 @@ import { useAppStore } from '@/stores/appStore';
 import AudienceFilters, { useSalesAudience, type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
 import type { SalesClientFilters } from '@/pages/Sales/lib/salesClientFilters';
 import {
-  broadcastError, broadcastsApi, previewTagName,
+  broadcastError, broadcastsApi, missingReason, previewTagName, type MissingClient,
   type Broadcast, type BroadcastProgress, type BroadcastRecipient, type BroadcastReport, type BroadcastsApi, type BroadcastTotals,
 } from '@/lib/broadcasts/client';
 
@@ -162,6 +162,29 @@ function MatchSavedFilter({ filter, onIds }: { filter: unknown; onIds: (ids: str
   return null;
 }
 
+/** The clients this broadcast could not add to ManyChat, with the reason; retry after fixing their numbers. */
+function MissingList({ id, api, isAr, onRetry }: { id: string; api: BroadcastsApi; isAr: boolean; onRetry: () => void }) {
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const [rows, setRows] = useState<MissingClient[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { let live = true; api.missingList(id).then((r) => { if (live) setRows(r); }, (e) => { if (live) setError(broadcastError(e, isAr)); }); return () => { live = false; }; }, [api, id, isAr]);
+  if (error) return <p role="alert" className="text-xs text-red-700">{error}</p>;
+  if (!rows) return <p className="text-xs text-charcoal/60 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>;
+  if (!rows.length) return <p className="text-xs text-charcoal/60">{t('Everyone was added.', 'أضيف الجميع.')}</p>;
+  return <div className="space-y-2">
+    <div className="overflow-x-auto rounded-lg border border-sand bg-white"><table className="w-full text-xs">
+      <thead><tr className="text-charcoal/55">{[t('Client', 'العميل'), t('Phone on the client', 'رقم العميل'), t('Reason', 'السبب')].map((h) => <th key={h} className="text-start font-semibold py-1.5 px-2">{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.client_id} className="border-t border-sand/40">
+        <td className="py-1.5 px-2"><a className="text-copper hover:underline" href={`/model/clients/${r.client_id}`} target="_blank" rel="noopener noreferrer">{r.name ?? t('No name', 'بدون اسم')}</a></td>
+        <td className="py-1.5 px-2 tabular-nums" dir="ltr">{r.phone || '—'}</td>
+        <td className="py-1.5 px-2 text-charcoal/70">{r.status === 'pending' || r.status === 'creating' ? t('Waiting to be created', 'بانتظار الإنشاء') : missingReason(r.reason, isAr)}</td>
+      </tr>)}</tbody>
+    </table></div>
+    <p className="text-[11px] text-charcoal/55">{t('Fix the phone number on the client (opens in a new tab), then retry.', 'صحّح رقم الجوال في ملف العميل (يفتح في تبويب جديد)، ثم أعد المحاولة.')}</p>
+    <button type="button" className="rounded-xl px-3 py-1.5 border border-copper/40 text-copper font-semibold text-xs" onClick={onRetry}>{t('Retry with the current numbers', 'إعادة المحاولة بالأرقام الحالية')}</button>
+  </div>;
+}
+
 /**
  * Clients of this audience with no ManyChat WhatsApp contact: the app can
  * create them in ManyChat (their WhatsApp number and name), link them, and add
@@ -173,7 +196,18 @@ function MissingContacts({ b, api, isAr, onChanged, onCreated }: { b: Broadcast;
   const [step, setStep] = useState<'idle' | 'finding' | 'confirm' | 'creating'>('idle');
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<Broadcast['missing'] | null>(null);
+  const [showList, setShowList] = useState(false);
+  const [listKey, setListKey] = useState(0);
   const shown = summary ?? m;
+  const notAdded = (shown?.failed ?? 0) + (shown?.no_phone ?? 0);
+  const retry = async () => {
+    setError('');
+    try {
+      const s = await api.retryMissing(b.id);
+      setSummary(s.missing ?? null); setListKey((k) => k + 1);
+      if (s.missing?.pending) setStep('confirm'); else onChanged();
+    } catch (e) { setError(broadcastError(e, isAr)); }
+  };
   const onIds = useCallback(async (ids: string[]) => {
     try { const s = await api.recordMissing(b.id, ids); setSummary(s.missing ?? null); setStep('confirm'); }
     catch (e) { setError(broadcastError(e, isAr)); setStep('idle'); }
@@ -198,7 +232,9 @@ function MissingContacts({ b, api, isAr, onChanged, onCreated }: { b: Broadcast;
     {(shown?.recorded ?? 0) > 0 && <p className="text-xs text-charcoal/60">{t(
       `Created ${shown!.created} · to create ${shown!.pending} · failed ${shown!.failed} · no usable phone ${shown!.no_phone}`,
       `أُنشئ ${num(shown!.created, isAr)} · بانتظار الإنشاء ${num(shown!.pending, isAr)} · تعذّر ${num(shown!.failed, isAr)} · بلا رقم صالح ${num(shown!.no_phone, isAr)}`)}</p>}
-    {shown?.last_error && <p className="text-xs text-red-700">{shown.last_error}</p>}
+    {notAdded > 0 && <button type="button" className="text-xs font-semibold text-copper hover:underline" onClick={() => setShowList((v) => !v)}>
+      {showList ? t('Hide the clients not added', 'إخفاء العملاء غير المضافين') : t(`Show the ${notAdded} clients not added`, `عرض العملاء غير المضافين (${num(notAdded, isAr)})`)}</button>}
+    {showList && <MissingList key={listKey} id={b.id} api={api} isAr={isAr} onRetry={() => void retry()} />}
     {error && <p role="alert" className="text-xs text-red-700 flex gap-1.5"><TriangleAlert size={13} className="shrink-0 mt-0.5" />{error}</p>}
     {step === 'confirm' ? <div className="space-y-2">
       <p className="font-semibold">{t(`Create ${shown?.pending ?? 0} WhatsApp contacts in ManyChat and add them to this broadcast?`, `إنشاء ${num(shown?.pending ?? 0, isAr)} جهة اتصال واتساب في ManyChat وإضافتها لهذا البث؟`)}</p>

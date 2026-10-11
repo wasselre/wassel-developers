@@ -7,7 +7,7 @@
  * and makes the marquee hit-test disagree with what the user sees.
  */
 import { useTranslation } from 'react-i18next';
-import { Download, Link2, Loader2, Pencil, X } from 'lucide-react';
+import { Download, Link2, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 
 interface Props {
@@ -16,10 +16,12 @@ interface Props {
   onEdit: () => void;
   onLink: () => void;
   onDownload: () => void;
+  /** Omitted where the host page offers no delete. */
+  onDelete?: () => void;
   onClear: () => void;
 }
 
-export default function LibraryBulkBar({ count, busy, onEdit, onLink, onDownload, onClear }: Props) {
+export default function LibraryBulkBar({ count, busy, onEdit, onLink, onDownload, onDelete, onClear }: Props) {
   const { t } = useTranslation();
   if (count === 0) return null;
 
@@ -49,6 +51,17 @@ export default function LibraryBulkBar({ count, busy, onEdit, onLink, onDownload
         <Download size={13} aria-hidden />
         {t('files.bulk.download')}
       </Button>
+      {onDelete && (
+        <Button
+          variant="secondary"
+          className="px-3! py-1.5! text-xs text-red-600! hover:bg-red-50!"
+          disabled={busy}
+          onClick={onDelete}
+        >
+          <Trash2 size={13} aria-hidden />
+          {t('files.bulk.delete')}
+        </Button>
+      )}
 
       <button
         type="button"

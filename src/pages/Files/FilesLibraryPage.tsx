@@ -37,8 +37,8 @@ import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import type {
-  BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow, FileViewRow,
-  FileVocabRow, LibraryFilters, LibraryGrouping, PageLinkSummary, FileRow,
+  BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow, FilePermissionRole,
+  FileViewRow, FileVocabRow, LibraryFilters, LibraryGrouping, PageLinkSummary, FileRow,
 } from '@/types';
 import {
   LIBRARY_PAGE_SIZE, errorText, fetchPageLinks, listDocumentTypes, listFileVocabularies,
@@ -48,7 +48,9 @@ import {
   deleteFileView, listFileViews, saveFileView, systemView, viewStateFromRow,
 } from '@/lib/files/views';
 import { activeFilterCount, decodeLibraryUrl, encodeLibraryUrl } from '@/lib/files/libraryUrl';
-import { getFile, signDownloadUrl, signThumbUrls } from '@/lib/files/client';
+import {
+  deleteFile, effectiveFileRoles, getFile, roleSatisfies, signDownloadUrl, signThumbUrls,
+} from '@/lib/files/client';
 import { useMarqueeSelection } from './useMarqueeSelection';
 import FilesTabs from './components/FilesTabs';
 import FilePreviewModal from './components/FilePreviewModal';
@@ -432,6 +434,110 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     }
   }, []);
 
+  // ── Delete ──────────────────────────────────────────────────────────────
+  // Rights come from one batch role lookup for the visible slice, the same RPC
+  // the folder page uses. Until it answers (or if it fails) the uploader keeps
+  // their own button. This only decides which buttons show: /api/files/delete
+  // re-checks wassell_can_access_file(id,'delete') before touching anything.
+  const [fileRoles, setFileRoles] = useState<Record<string, FilePermissionRole>>({});
+  useEffect(() => {
+    if (rows.length === 0) { setFileRoles({}); return; }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const map = await effectiveFileRoles(rows.map((r) => r.id));
+        if (!cancelled) setFileRoles(map);
+      } catch {
+        // effectiveFileRoles toasted; fall back to uploader ownership.
+        if (!cancelled) setFileRoles({});
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [rows]);
+
+  const canDeleteFile = useCallback((id: string, uploadedBy: string | null) => {
+    const role = fileRoles[id];
+    if (role) return roleSatisfies(role, 'delete');
+    return uploadedBy === currentUserId;
+  }, [fileRoles, currentUserId]);
+
+  /** Files waiting on the confirm. `skipped` counts selected files the user may
+   *  not delete, so the confirm can say they will be kept. */
+  const [pendingDelete, setPendingDelete] = useState<{
+    targets: Array<{ id: string; name: string; linkCount: number }>;
+    skipped: number;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const askDeleteRow = useCallback((r: BusinessFileRow) => {
+    setPendingDelete({ targets: [{ id: r.id, name: r.title || r.original_name, linkCount: r.link_count }], skipped: 0 });
+  }, []);
+
+  const onBulkDelete = useCallback(() => {
+    const chosen = rows.filter((r) => selectedIds.has(r.id));
+    const allowed = chosen.filter((r) => canDeleteFile(r.id, r.uploaded_by_user_id));
+    if (allowed.length === 0) {
+      addToast(t('files.bulk.no_deletable'), 'error');
+      return;
+    }
+    setPendingDelete({
+      targets: allowed.map((r) => ({ id: r.id, name: r.title || r.original_name, linkCount: r.link_count })),
+      skipped: chosen.length - allowed.length,
+    });
+  }, [rows, selectedIds, canDeleteFile, addToast, t]);
+
+  const doDelete = useCallback(async () => {
+    const pending = pendingDelete;
+    if (!pending) return;
+    setDeleteBusy(true);
+    const removed: string[] = [];
+    try {
+      // Sequential: each delete is its own permission-checked request, and a
+      // failure on one must not stop the rest.
+      for (const f of pending.targets) {
+        try {
+          await deleteFile(f.id);
+          removed.push(f.id);
+        } catch { /* deleteFile toasted; keep going */ }
+      }
+    } finally {
+      setDeleteBusy(false);
+      setPendingDelete(null);
+    }
+    const total = pending.targets.length;
+    if (total === 1) {
+      if (removed.length === 1) addToast(t('toast.deleted'), 'success');
+    } else {
+      addToast(t('files.bulk.delete_summary', { ok: removed.length, total }), removed.length === total ? 'success' : 'error');
+    }
+    if (removed.length === 0) return;
+    // Drop the rows now so nothing deleted stays clickable, then refetch for
+    // the true counts and facets.
+    const gone = new Set(removed);
+    setRows((prev) => prev.filter((r) => !gone.has(r.id)));
+    setTotal((n) => Math.max(0, n - removed.length));
+    setSelected((cur) => (cur && gone.has(cur.id) ? null : cur));
+    setPreviewRow((cur) => (cur && gone.has(cur.id) ? null : cur));
+    setReloadKey((k) => k + 1);
+  }, [pendingDelete, addToast, t]);
+
+  const deleteMessage = (() => {
+    if (!pendingDelete) return '';
+    const { targets, skipped } = pendingDelete;
+    const lines: string[] = [];
+    const [only] = targets;
+    if (targets.length === 1 && only) {
+      lines.push(t('files.delete.file_message', { name: only.name }));
+      if (only.linkCount > 0) lines.push(t('files.delete.linked', { count: only.linkCount }));
+    } else {
+      lines.push(t('files.bulk.delete_files_message', { count: targets.length }));
+      const linked = targets.filter((f) => f.linkCount > 0).length;
+      if (linked > 0) lines.push(t('files.bulk.delete_linked', { count: linked }));
+    }
+    if (skipped > 0) lines.push(t('files.bulk.delete_skipped', { count: skipped }));
+    return lines.join(' ');
+  })();
+
   const onDrillDown = useCallback((g: LibraryGrouping, key: string) => {
     const next: LibraryFilters = { ...filters };
     if (g === 'document_type') next.document_type = [key];
@@ -639,6 +745,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 onClose={() => setSelected(null)}
                 onSaved={onRowSaved}
                 onOpenPreview={(id) => void openPreview(id)}
+                onDelete={() => askDeleteRow(selected)}
               />
             )}
           </div>
@@ -661,6 +768,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         onEdit={() => setBulkEditOpen(true)}
         onLink={() => setBulkLinkOpen(true)}
         onDownload={() => void onBulkDownload()}
+        onDelete={onBulkDelete}
         onClear={() => setSelectedIds(new Set())}
       />
 
@@ -700,6 +808,17 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         onClose={() => setDeleteTarget(null)}
       />
 
+      <ConfirmModal
+        open={Boolean(pendingDelete)}
+        busy={deleteBusy}
+        title={pendingDelete && pendingDelete.targets.length > 1 ? t('files.bulk.delete_title') : t('files.delete.file_title')}
+        message={deleteMessage}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => void doDelete()}
+        onClose={() => setPendingDelete(null)}
+      />
+
       {/* The full-screen viewer is the EXISTING component, unchanged. The
           Library is a different way to FIND a file, not a different file
           system, so opening one lands in the same viewer as everywhere else. */}
@@ -707,11 +826,17 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         file={previewRow}
         open={Boolean(previewRow)}
         canEdit={false}
-        canDelete={false}
+        canDelete={previewRow ? canDeleteFile(previewRow.id, previewRow.uploaded_by_user_id) : false}
         onClose={() => setPreviewRow(null)}
         onShare={() => {}}
         onPermissions={() => {}}
-        onDelete={() => {}}
+        onDelete={(f) => {
+          const row = rows.find((r) => r.id === f.id);
+          setPendingDelete({
+            targets: [{ id: f.id, name: row?.title || f.original_name, linkCount: row?.link_count ?? 0 }],
+            skipped: 0,
+          });
+        }}
       />
     </div>
   );

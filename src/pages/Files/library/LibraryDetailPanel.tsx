@@ -24,7 +24,7 @@ import VideoTranscriptSection from '@/components/files/VideoTranscriptSection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertCircle, Check, Download, ExternalLink, Loader2, Lock, Maximize2, Save, Sparkles, X,
+  AlertCircle, Check, Download, ExternalLink, Loader2, Lock, Maximize2, Save, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
@@ -54,6 +54,10 @@ interface Props {
   onSaved: (row: BusinessFileRow) => void;
   /** Opens the full-screen preview modal (which owns its own URL lifecycle). */
   onOpenPreview: (fileId: string) => void;
+  /** Asks the page to confirm and delete this file. The button shows only once
+   *  the resolved role allows delete (owner — admins and the uploader resolve
+   *  to owner); the server re-checks before removing anything. */
+  onDelete?: () => void;
   /** Signed thumbnail from the page's batch sign — the panel never signs its
    *  own URL, because the page already signed every image in the slice in one
    *  request and a second one would be pure duplication. */
@@ -106,7 +110,7 @@ function draftFrom(file: BusinessFileRow): Draft {
   };
 }
 
-export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOpenPreview, thumbUrl }: Props) {
+export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOpenPreview, onDelete, thumbUrl }: Props) {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
   const users = useAppStore((s) => s.users);
@@ -246,6 +250,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
   }, [file.id]);
 
   const canEdit = roleSatisfies(role, 'edit');
+  const canDelete = roleSatisfies(role, 'delete');
   const Icon = kindIcon[file.kind];
   const accent = kindAccent[file.kind];
 
@@ -416,6 +421,16 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
           <ExternalLink size={13} aria-hidden />
           {t('files.library.open_full')}
         </Button>
+        {onDelete && roleResolved && canDelete && (
+          <Button
+            variant="ghost"
+            className="ms-auto px-3! py-2! text-xs text-red-600! hover:bg-red-50!"
+            onClick={onDelete}
+          >
+            <Trash2 size={13} aria-hidden />
+            {t('common.delete')}
+          </Button>
+        )}
       </div>
 
       {/* Editable metadata */}

@@ -15,6 +15,7 @@ export interface Broadcast {
   id: string; tag_name: string; label: string; project_id: string | null; project_name: string | null; note: string | null; status: BroadcastStatus;
   client_count: number; recipient_count: number; unreachable_count: number; skipped_recent: number; skip_recent_days: number;
   created_at: string; tagged_at: string | null; created_by_name: string | null; last_error: string | null; progress: BroadcastProgress;
+  series_id?: string | null; series_index?: number | null; series_count?: number | null;
   totals?: BroadcastTotals | null; totals_at?: string | null;
 }
 export interface BroadcastRecipient {
@@ -50,6 +51,8 @@ export const broadcastsApi = {
   create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {
     p_id: b.id, p_label: b.label, p_project: b.projectId, p_note: b.note || null, p_clients: b.clientIds, p_filter: b.filter, p_skip_days: b.skipRecentDays,
   }),
+  /** Splits a prepared audience into groups of this size, each with its own tag. */
+  split: (id: string, groupSize: number) => rpc<Broadcast[]>('alk_broadcast_split', { p_id: id, p_group_size: groupSize }),
   remove: (id: string) => rpc<void>('alk_broadcast_delete', { p_id: id }),
   /** One server run (≈45 s); repeat until `remaining` is 0. */
   tag: (id: string) => tagsRoute<BroadcastProgress>({ action: 'run', id }),
@@ -68,6 +71,9 @@ export const BROADCAST_ERRORS: Record<string, [string, string]> = {
   audience_empty: ['None of these clients can be reached on WhatsApp through ManyChat.', 'لا يمكن الوصول لأي من هؤلاء العملاء عبر واتساب في ManyChat.'],
   audience_too_large: ['At most 20,000 recipients per broadcast.', 'الحد الأقصى 20,000 مستلم لكل بث.'],
   invalid_audience: ['Choose clients with the filters first.', 'اختر العملاء بالفلاتر أولاً.'],
+  not_splittable: ['Tags were already added; this audience can no longer be split.', 'أضيفت الوسوم؛ لا يمكن تقسيم هذا الجمهور.'],
+  invalid_group_size: ['Group size must be between 1 and 20,000.', 'حجم المجموعة بين 1 و20,000.'],
+  too_many_groups: ['At most 200 groups. Choose a bigger group size.', 'الحد الأقصى 200 مجموعة. اختر حجماً أكبر.'],
   not_deletable: ['Tags were already added in ManyChat; this broadcast stays.', 'أضيفت الوسوم في ManyChat؛ لا يمكن حذف هذا البث.'],
   CAPABILITY_DISABLED: ['Adding tags in ManyChat is not switched on yet.', 'إضافة الوسوم في ManyChat غير مفعّلة بعد.'],
 };

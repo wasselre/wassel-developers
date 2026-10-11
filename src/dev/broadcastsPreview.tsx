@@ -61,6 +61,16 @@ const api = (fail: boolean): BroadcastsApi => ({
     const created = { ...base(b.id, b.label, Math.round(b.clientIds.length * 0.93), progress(Math.round(b.clientIds.length * 0.93), 0)), tag_name: previewTagName(b.label), unreachable_count: b.clientIds.length - Math.round(b.clientIds.length * 0.93), tagged_at: null };
     list = [created, ...list]; return created;
   },
+  split: async (id, size) => {
+    await wait();
+    const b = list.find((x) => x.id === id)!;
+    const n = Math.ceil(b.recipient_count / size);
+    const groups = Array.from({ length: n }, (_, i) => ({ ...b, id: i ? `${id}-${i + 1}` : id, tag_name: `${b.tag_name}-${i + 1}`, label: `${b.label}-${i + 1}`,
+      recipient_count: Math.min(size, b.recipient_count - i * size), series_id: id, series_index: i + 1, series_count: n,
+      progress: progress(Math.min(size, b.recipient_count - i * size), 0) }));
+    list = [...groups, ...list.filter((x) => x.id !== id)]; // group 1 first, as in the database
+    return groups;
+  },
   remove: async (id) => { await wait(); list = list.filter((b) => b.id !== id); },
   tag: async (id) => {
     await wait(900);

@@ -71,6 +71,7 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
   const [projectId, setProjectId] = useState('');
   const [note, setNote] = useState('');
   const [skipDays, setSkipDays] = useState(0);
+  const [groupSize, setGroupSize] = useState('');
   const [audience, setAudience] = useState<AudienceState | null>(null);
   const [id] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
@@ -78,12 +79,17 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
   const onAudience = useCallback((s: AudienceState) => setAudience(s), []);
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const count = audience?.active ? audience.clientIds.length : 0;
-  const canCreate = !busy && label.trim().length > 0 && count > 0;
+  const size = /^\d+$/.test(groupSize.trim()) ? Number(groupSize.trim()) : 0;
+  const groups = size > 0 && count > size ? Math.ceil(count / size) : 0;
+  const canCreate = !busy && label.trim().length > 0 && count > 0 && (groupSize.trim() === '' || (size >= 1 && size <= 20000));
 
   const create = async () => {
     setBusy(true); setError('');
     try {
-      onCreated(await api.create({ id, label, projectId: projectId || null, note, clientIds: audience!.clientIds, filter: audience!.filter, skipRecentDays: skipDays }));
+      const created = await api.create({ id, label, projectId: projectId || null, note, clientIds: audience!.clientIds, filter: audience!.filter, skipRecentDays: skipDays });
+      // Groups: the prepared audience is split, each group with its own tag.
+      if (size > 0 && created.recipient_count > size) await api.split(created.id, size);
+      onCreated(created);
     } catch (e) { setError(broadcastError(e, isAr)); }
     finally { setBusy(false); }
   };
@@ -109,10 +115,20 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
         </select>
       </label>
     </div>
+    <div className="grid gap-3 md:grid-cols-3 items-end">
+      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Split into groups of (optional)', 'قسّم إلى مجموعات من (اختياري)')}
+        <input className="form-input" inputMode="numeric" dir="ltr" value={groupSize} placeholder={t('e.g. 500', 'مثال: 500')}
+          onChange={(e) => setGroupSize(e.target.value.replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))))} />
+      </label>
+      <p className="md:col-span-2 text-xs text-charcoal/60 pb-2">{groups
+        ? t(`About ${num(groups, isAr)} groups of up to ${num(size, isAr)} people, each with its own tag (…-1, …-2). Send one group at a time.`,
+            `حوالي ${num(groups, isAr)} مجموعات، كل مجموعة حتى ${num(size, isAr)} شخص ولها وسم خاص (…-1، …-2). أرسل كل مجموعة على حدة.`)
+        : t('Leave empty to tag everyone with one tag.', 'اتركه فارغاً لإعطاء الجميع وسماً واحداً.')}</p>
+    </div>
     <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Note (optional)', 'ملاحظة (اختياري)')}
       <input className="form-input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Which template and message', 'أي قالب ورسالة')} />
     </label>
-    {label.trim() && <p className="text-xs text-charcoal/60 flex flex-wrap items-center gap-2">{t('ManyChat tag:', 'الوسم في ManyChat:')} <CopyTag tag={previewTagName(label)} isAr={isAr} /></p>}
+    {label.trim() && <p className="text-xs text-charcoal/60 flex flex-wrap items-center gap-2">{t('ManyChat tag:', 'الوسم في ManyChat:')} <CopyTag tag={previewTagName(label) + (groups ? '-1' : '')} isAr={isAr} />{groups ? <span>{t(`… to -${groups}`, `… حتى -${groups}`)}</span> : null}</p>}
 
     <div className="rounded-xl border border-sand p-3 space-y-2">
       <p className="text-xs font-semibold text-charcoal/70 flex items-center gap-1.5"><Users size={14} />{t('Who gets it — the Sales client filters', 'من يستلم — فلاتر عملاء المبيعات')}</p>
@@ -144,7 +160,9 @@ function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsA
   };
   return <section className="card p-5 space-y-3 border-2 border-copper/30">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-bold text-chocolate">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}</h3><StatusChip b={{ ...b, status: p.status, progress: p }} isAr={isAr} />
+      <h3 className="font-bold text-chocolate">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}
+        {b.series_count ? <span className="ms-2 text-[11px] font-bold rounded-full px-2 py-0.5 bg-copper/10 text-copper">{t(`Group ${b.series_index} of ${b.series_count}`, `المجموعة ${num(b.series_index ?? 0, isAr)} من ${num(b.series_count, isAr)}`)}</span> : null}</h3>
+      <StatusChip b={{ ...b, status: p.status, progress: p }} isAr={isAr} />
     </div>
     <CopyTag tag={b.tag_name} isAr={isAr} />
     <ul className="text-sm grid gap-1">

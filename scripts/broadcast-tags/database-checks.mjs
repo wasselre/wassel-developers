@@ -27,6 +27,7 @@ CREATE FUNCTION alkhoyool_private.require(ws uuid, k text) RETURNS void LANGUAGE
 BEGIN IF coalesce(current_setting('test.manager', true), '') <> 'yes' THEN RAISE EXCEPTION 'Permission required: %', k USING ERRCODE = '42501'; END IF; END $$;
 `);
 await db.exec(readFileSync('supabase/migrations/20261011180000_alkhoyool_broadcast_tags.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261011190000_alkhoyool_broadcast_groups.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -141,6 +142,25 @@ await check('results: tap on the broadcast message, typed reply, sales request, 
 await check('reports need the same permission', async () => {
   await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_report($1) r`, [B1])), /Permission required/);
   await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcasts_list() r`)), /Permission required/);
+});
+
+await check('an audience splits into groups of the chosen size, each with its own tag', async () => {
+  const S = uuid(60);
+  const created = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'تقسيم',null,null,$2,'{}',0) r`, [S, allClients]))).r;
+  assert.equal(created.recipient_count, 6);
+  const groups = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_split($1, 4) r`, [S]))).r;
+  assert.deepEqual(groups.map((g) => [g.series_index, g.series_count, g.recipient_count]), [[1, 2, 4], [2, 2, 2]]);
+  assert.match(groups[0].tag_name, /-تقسيم-1$/); assert.match(groups[1].tag_name, /-تقسيم-2$/);
+  assert.equal(groups[0].unreachable_count, 2); // audience notes stay on the first group
+  const members = (await db.query(`select contact_id, count(*)::int n from alk_broadcast_recipients r join alk_broadcasts b on b.id = r.broadcast_id
+    where b.series_id = $1 group by 1`, [S])).rows;
+  assert.equal(members.length, 6); assert.ok(members.every((m) => m.n === 1));
+  const again = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_split($1, 2) r`, [S]))).r;
+  assert.deepEqual(again.map((g) => g.id), groups.map((g) => g.id));
+  // A group is a normal broadcast: it can be deleted on its own before tagging.
+  await as(MANAGER, true, () => rpc(`select public.alk_broadcast_delete($1)`, [groups[1].id]));
+  await assert.rejects(as(MANAGER, true, () => rpc(`select public.alk_broadcast_split($1, 2) r`, [B1])), /not_splittable/);
+  await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_split($1, 2) r`, [uuid(61)])), /Permission required/);
 });
 
 console.log(`\n${results.length} broadcast database checks passed.`);

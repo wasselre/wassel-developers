@@ -120,7 +120,7 @@ await db.exec(`INSERT INTO records(model_id, data) SELECT m.id, jsonb_build_obje
   unnest(ARRAY['سما الخيول العربية','الخيول 58','سكينة','ديار الخيول','الخيول 70','الخيول 25','ابتاون لايت']) n WHERE m.name = 'all_projects'`);
 await db.exec(`INSERT INTO alkhoyool_manychat_reply_settings(account_id, requests_enabled, worker_enabled) VALUES ('1569714', true, true)
   ON CONFLICT (account_id) DO UPDATE SET requests_enabled = true, worker_enabled = true`);
-for (const suffix of ['_alkhoyool_sales_settings_into_workspace.sql', '_alkhoyool_manychat_signals.sql']) await load(suffix);
+for (const suffix of ['_alkhoyool_sales_settings_into_workspace.sql', '_alkhoyool_manychat_signals.sql', '_alkhoyool_go_live_task_scope.sql']) await load(suffix);
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
@@ -608,6 +608,16 @@ await test('calls are linked to the open call task (first call), with the agent;
   // (Supabase's service role bypasses RLS; the local role does not, so claim as the owner.)
   const claimed = await scalar('select public.alk_maqsam_incoming_claim()');
   assert.ok(claimed.some((j) => j.payload.kind === 'sales_notification' && j.endpoint === 'https://web.push.apple.com/synthetic-ahmed'), 'the Edge sender claims it');
+});
+
+await test('go-live scope: the sweep leaves appointments created before go-live alone and sweeps those created after', async () => {
+  await q(`update alk_workspaces set settings = jsonb_set(settings, '{task_scope}', jsonb_build_object('automatic_since', '2026-11-01T00:00:00Z'::text)) where id=$1`, [SALES]);
+  const cid = await client('0501000050');
+  const old = await insert('appointments', { client_id: cid, appointment_date: '2026-10-01T10:00:00Z', appointment_status: 'scheduled' }, crypto.randomUUID(), '2026-09-20T10:00:00Z');
+  const fresh = await insert('appointments', { client_id: cid, appointment_date: '2026-12-02T10:00:00Z', appointment_status: 'scheduled' }, crypto.randomUUID(), '2026-11-20T10:00:00Z');
+  await q(`select alkhoyool_private.sales_sweep('2027-01-01T00:00:00Z')`);
+  assert.equal((await data(old)).appointment_status, 'scheduled', 'before go-live: untouched');
+  assert.equal((await data(fresh)).appointment_status, 'no_show', 'after go-live: swept');
 });
 
 await test('the trigger never breaks the collector: a failing signal becomes a system alert', async () => {

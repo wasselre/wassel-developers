@@ -33,7 +33,9 @@ if (mode !== '--verify') {
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILE = '20261011093000_alkhoyool_manychat_signals.sql';
+// --file=<migration> applies a follow-up migration of this release (dry-run/apply only).
+const FILE = process.argv.find((a) => a.startsWith('--file='))?.slice(7) ?? '20261011093000_alkhoyool_manychat_signals.sql';
+const SIGNALS = FILE === '20261011093000_alkhoyool_manychat_signals.sql';
 const OUTAGE_FROM = null; // no first calls for the catch-up (owner, 2026-10-11)
 const withBackfill = process.argv.includes('--with-backfill');
 const sql = readFileSync(join(root, 'supabase/migrations', FILE), 'utf8');
@@ -100,7 +102,7 @@ try {
         const t2 = Date.now();
         console.log('dry-run backfill', JSON.stringify(await backfill()), `(${Date.now() - t2} ms)`);
       }
-      console.log('dry-run state', JSON.stringify(await state()));
+      if (SIGNALS) console.log('dry-run state', JSON.stringify(await state()));
     } finally {
       await client.query('ROLLBACK');
     }
@@ -121,7 +123,8 @@ try {
     }
     await client.query(`NOTIFY pgrst, 'reload schema'`);
     console.log(`applied ${version} (${Date.now() - t} ms) md5 ${createHash('md5').update(sql).digest('hex')}`);
-  } else if (mode === '--backfill') {
+  } else if (mode === '--backfill' || (!SIGNALS && mode === '--verify')) {
+    assert.ok(SIGNALS, 'Backfill and verify belong to the signals migration');
     assert.ok(applied, `${version} not applied`);
     const t = Date.now();
     await client.query('BEGIN');

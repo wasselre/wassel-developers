@@ -118,6 +118,7 @@
     "api/whatsapp/notify-officer.ts",
     "api/whatsapp/send-media-batch.ts",
     "api/whatsapp/session.ts",
+    "api/whatsapp/send-project.ts",
     "api/whatsapp/upload-url.ts",
     "api/workflow-agent.ts"
   ]

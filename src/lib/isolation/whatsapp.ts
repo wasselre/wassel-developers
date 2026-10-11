@@ -40,7 +40,8 @@ export function whatsappPathEnabled(path: string, binding: PairingBinding = what
   )) return true;
   if (binding.sendingEnabled !== true) return false;
   if (path === '/api/haberchat/messages') return true;
-  return binding.mediaSendingEnabled === true && (path === '/api/whatsapp/upload-url' || path === '/api/haberchat/files');
+  // Project sends (text + the project's files) from the caller's own line.
+  return binding.mediaSendingEnabled === true && (path === '/api/whatsapp/upload-url' || path === '/api/haberchat/files' || path === '/api/whatsapp/send-project');
 }
 
 /**

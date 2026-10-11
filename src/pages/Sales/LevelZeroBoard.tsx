@@ -19,6 +19,7 @@ import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
 import type { DutyKey } from '@/lib/access/types';
 import QualityReviewForm from './components/QualityReviewForm';
 import LevelZeroReadiness from './components/LevelZeroReadiness';
+import SalesRequestsCard from './SalesRequestsCard';
 import './levelZero.css';
 
 type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox' | `rule:${string}`;
@@ -232,6 +233,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
             <span className="lz-facts">{c.facts.map((f, i) => <span key={i} className={`lz-fact ${f.bad ? 'lz-bad' : ''}`}>{f.label}</span>)}</span>
           </button>
         ))}
+        {range && <SalesRequestsCard from={range.from} to={range.to} isAr={isAr} timeZone={tz} />}
       </div>}
       {report?.is_manager && <section className="alk-panel">
         <button type="button" className="alk-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>

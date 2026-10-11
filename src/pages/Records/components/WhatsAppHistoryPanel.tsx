@@ -7,6 +7,7 @@ import type { ChatMessage } from '@/types';
 import { useIsAdmin } from '@/hooks/usePermission';
 import WhatsAppSourceTabs from '@/pages/Chats/components/WhatsAppSourceTabs';
 import ClientUnifiedHistory from '@/pages/Clients/components/ClientUnifiedHistory';
+import ClientManyChatSummary from '@/pages/Clients/components/ClientManyChatSummary';
 
 interface WhatsAppHistoryPanelProps {
   clientId: string;
@@ -32,6 +33,7 @@ function ClientNumberHistory({ clientId, chrome }: Required<WhatsAppHistoryPanel
   const canManage = useIsAdmin();
   const [unified, setUnified] = useState(true);
   return <div className="space-y-3">
+    <ClientManyChatSummary clientId={clientId} isAr={isAr} />
     {canManage && <WhatsAppSourceTabs unified={unified} isAr={isAr} onChange={setUnified} />}
     {canManage && unified ? <Wrapper chrome={chrome} isAr={isAr}>
       <ClientUnifiedHistory clientId={clientId} isAr={isAr} />

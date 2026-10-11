@@ -18,6 +18,7 @@ import WorkflowSection from './WorkflowSection';
 import CapacitySection from './CapacitySection';
 import GeneralSection from './GeneralSection';
 import CoverageSection from './CoverageSection';
+import ManyChatSection from './ManyChatSection';
 
 const KIND_ICON: Record<WorkspaceKind, LucideIcon> = { marketing: Megaphone, sales: Handshake, inventory: Building2, technical: Cpu };
 const SECTIONS = [
@@ -27,6 +28,7 @@ const SECTIONS = [
   { id: 'workflow', en: 'Task types & workflows', ar: 'أنواع المهام والمسارات' },
   { id: 'capacity', en: 'Capacity', ar: 'الطاقة اليومية' },
   { id: 'coverage', en: 'Coverage', ar: 'التغطية والدوام' },
+  { id: 'manychat', en: 'ManyChat', ar: 'ManyChat' },
   { id: 'general', en: 'General', ar: 'عام' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -92,7 +94,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
       </div>}
 
       <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-5">
-        {SECTIONS.filter((s) => s.id !== 'coverage' || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing')).map((s) => (
+        {SECTIONS.filter((s) => (s.id !== 'coverage' && s.id !== 'manychat') || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing')).map((s) => (
           <button key={s.id} role="tab" type="button" aria-selected={section === s.id} onClick={() => setSection(s.id)}
             className={`px-3.5 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${section === s.id ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>
             {isAr ? s.ar : s.en}
@@ -111,6 +113,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
         : section === 'workflow' ? <WorkflowSection {...props} />
         : section === 'capacity' ? <CapacitySection {...props} />
         : section === 'coverage' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <CoverageSection {...props} />
+        : section === 'manychat' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ManyChatSection {...props} />
         : <GeneralSection {...props} />}
     </div>
   );

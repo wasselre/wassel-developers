@@ -196,12 +196,14 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
           <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'كيف نعرف أن العميل طلب موظفاً (ManyChat)' : 'How we know the customer asked for a salesperson (ManyChat)'}</legend>
           <div className="grid sm:grid-cols-2 gap-2">
             <Field label={isAr ? 'الإشارة' : 'Signal'}>
-              <select className={inputClass} value={sig.kind} onChange={(e) => setSig({ kind: e.target.value as ClockSignal['kind'], event_type: e.target.value === 'tag' ? 'tag_added' : sig.event_type })}>
+              <select className={inputClass} value={sig.kind} onChange={(e) => setSig({ kind: e.target.value as ClockSignal['kind'], event_type: e.target.value === 'tag' ? 'tag_added' : e.target.value === 'mapped' ? '' : sig.event_type })}>
+                <option value="mapped">{isAr ? 'أي طلب مبيعات مربوط في «ManyChat»' : 'Any sales request mapped in “ManyChat”'}</option>
                 <option value="tag">{isAr ? 'وسم يضيفه المسار' : 'A tag the flow adds'}</option>
                 <option value="event">{isAr ? 'حدث آخر في ManyChat' : 'Another ManyChat event'}</option>
                 <option value="none">{isAr ? 'بدون (أول رسالة)' : 'None (first message)'}</option>
               </select>
             </Field>
+            {sig.kind === 'mapped' && <p className="text-xs text-charcoal/60 self-end">{isAr ? 'كل وسم أو حقل معناه «طلب موظف مبيعات» في تبويب ManyChat.' : 'Every tag or field whose meaning is “Asked for a salesperson” in the ManyChat tab.'}</p>}
             {sig.kind === 'tag' && <Field label={isAr ? 'اسم الوسم أو رقمه' : 'Tag name or ID'}><input className={inputClass} value={sig.value} onChange={(e) => setSig({ value: e.target.value })} placeholder={isAr ? 'مثال: طلب موظف مبيعات' : 'e.g. Sales request'} /></Field>}
             {sig.kind === 'event' && <>
               <Field label={isAr ? 'نوع الحدث' : 'Event type'}><input className={inputClass} dir="ltr" value={sig.event_type} onChange={(e) => setSig({ event_type: e.target.value })} /></Field>

@@ -511,6 +511,38 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'promised_answer', use_field: 'reschedule_contact_date' } },
     ],
   },
+  // ManyChat signals (docs/manychat-signals.md, migration 20261011093000).
+  // Replies are written in ManyChat; the task records the result. Neither
+  // type moves the client's stage or status.
+  {
+    type: 'sales_request',
+    label_ar: 'طلب موظف مبيعات',
+    label_en: 'Sales request',
+    objective_ar: 'الرد على العميل الذي طلب موظف مبيعات في ManyChat خلال المهلة، ثم تسجيل النتيجة',
+    objective_en: 'Reply on ManyChat to the customer who asked for a salesperson, within the deadline, then record the result',
+    primary_channel: 'whatsapp',
+    context_blocks: ['latest_whatsapp', 'preference_summary'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      { value: 'callback_reached', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none', note_en: 'Record the sales outcome on the client’s own task', note_ar: 'سجّل نتيجة البيع على مهمة العميل نفسها' }, waiting: 'existing_work' },
+      { value: 'no_answer', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 0, note_en: 'No answer — follow up on WhatsApp', note_ar: 'لم يرد — متابعة عبر واتساب' } },
+      { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'sales_request', use_field: 'reschedule_contact_date' } },
+    ],
+  },
+  {
+    type: 'maintenance_request',
+    label_ar: 'طلب صيانة',
+    label_en: 'Maintenance request',
+    objective_ar: 'متابعة طلب الصيانة أو الاستفسار الذي أرسله العميل في ManyChat',
+    objective_en: 'Follow up the maintenance request or inquiry the customer sent on ManyChat',
+    primary_channel: 'whatsapp',
+    context_blocks: ['latest_whatsapp'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      { value: 'answer_given', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none' }, waiting: 'existing_work' },
+      { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'maintenance_request', use_field: 'reschedule_contact_date' } },
+    ],
+  },
   // Level Zero next-action engine (Phase 3). Registered as Sales task types so
   // their roles and outcomes are configured in Settings → Workspaces → Sales;
   // the journey that creates them is configured in Phase 4.

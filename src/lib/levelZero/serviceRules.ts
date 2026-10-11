@@ -140,10 +140,10 @@ export function ruleProblems(r: ServiceRule, isAr: boolean): string[] {
   return out;
 }
 
-/** Is the "asks for a salesperson" signal configured (a tag name/ID or an event type)? */
+/** Is the "asks for a salesperson" signal configured (any mapped sales request, a tag name/ID or an event type)? */
 export function signalConfigured(r: ServiceRule): boolean {
   const s = r.clock_signal as Partial<import('@/lib/access/types').ClockSignal>;
-  return r.clock_start === 'salesperson_requested' && ((s.kind === 'tag' && !!s.value?.trim()) || (s.kind === 'event' && !!s.event_type?.trim()));
+  return r.clock_start === 'salesperson_requested' && (s.kind === 'mapped' || (s.kind === 'tag' && !!s.value?.trim()) || (s.kind === 'event' && !!s.event_type?.trim()));
 }
 
 // ---------------------------------------------------------------- due-time preview (the arithmetic of sr_due, without holidays)

@@ -33,7 +33,11 @@ export type FollowUpTypeKey =
   // Level Zero sales journey (docs/level-zero.md, Phase 4).
   | 'appointment_reminder'
   // A cancelled or expired reservation (docs/level-zero.md, reservation cancellation).
-  | 'cancelled_reservation_follow_up';
+  | 'cancelled_reservation_follow_up'
+  // ManyChat signals (docs/manychat-signals.md): the customer asked for a
+  // salesperson; a maintenance request from the ManyChat flow.
+  | 'sales_request'
+  | 'maintenance_request';
 
 export type PrimaryChannel = 'call' | 'whatsapp' | 'manual';
 

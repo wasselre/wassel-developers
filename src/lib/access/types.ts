@@ -224,7 +224,8 @@ export interface MyDuty { now: string; timezone: string; duties: DutyKey[]; on_d
 // ---------------------------------------------------------------- service rules (20261010200100)
 export type ServiceWhat = 'message_reply' | 'new_lead_first_call' | 'missed_call_callback' | 'inbound_call_answer';
 export interface RuleHours { days: number[]; start: string; end: string }
-export interface ClockSignal { kind: 'none' | 'tag' | 'event'; value: string; event_type: string; field: string; human_session_hours: number }
+/** 'mapped': any ManyChat signal mapped as a sales request (Settings → ManyChat). */
+export interface ClockSignal { kind: 'none' | 'tag' | 'event' | 'mapped'; value: string; event_type: string; field: string; human_session_hours: number }
 export interface OutsideHandling { mode: 'next_open' | 'window' | 'not_measured'; after_open_minutes: number; not_before?: string; due_by?: string }
 export interface Apology { enabled: boolean; template_key: string; message_ar: string; message_en: string }
 /** A ManyChat marker: a tag added (name or ID), another system event (optionally a field/value of it), or a custom field on the profile. */

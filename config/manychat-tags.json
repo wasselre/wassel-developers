@@ -1,0 +1,12 @@
+{
+  "application": "alkhoyool-os",
+  "accountId": "1569714",
+  "apiOrigin": "https://api.manychat.com",
+  "credentialEnvironmentVariable": "MANYCHAT_API_KEY",
+  "enableEnvironmentVariable": "ALKHOYOOL_MANYCHAT_TAGS_ENABLED",
+  "tagWritesEnabled": false,
+  "tagsPerSecond": 9,
+  "runBudgetSeconds": 45,
+  "apiPaths": ["/api/broadcast-tags"],
+  "wrappedEntryPoints": ["api/broadcast-tags.ts"]
+}

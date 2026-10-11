@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
-import { BarChart3, LayoutDashboard, UserCheck, ListChecks, Settings2, MessageCircle } from 'lucide-react';
+import { BarChart3, LayoutDashboard, UserCheck, ListChecks, Settings2, MessageCircle, Megaphone } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -14,12 +14,14 @@ import SalesReportingDashboard from './SalesReportingDashboard';
 import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBasePath';
 import './sales.css';
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
+const BroadcastsPage = lazy(() => import('@/pages/Broadcasts/BroadcastsPage'));
 const sections = [
     { key: 'dashboard', icon: LayoutDashboard, ar: 'لوحة المؤشرات', en: 'Dashboard' },
     { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
     { key: 'clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
     { key: 'whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
     { key: 'overview', icon: BarChart3, ar: 'نظرة المبيعات', en: 'Sales Overview' },
+    { key: 'broadcasts', icon: Megaphone, ar: 'البث', en: 'Broadcasts' },
     { key: 'settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
 ];
 /** Keep Sales typography outside the inbox, whose dimensions follow Wassel. */
@@ -55,8 +57,8 @@ export default function SalesWorkspace() {
     const canSettings = !!me?.workspaces.some(w => w.kind === 'sales' && w.can_configure);
     // A direct link to Settings waits for the permissions instead of bouncing to another section.
     const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
-    const access: Record<string, boolean> = { dashboard: canDashboard, 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, settings: canSettings || settingsPending };
-    const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings : access[s.key]), [canDashboard, canWork, canClients, canWhatsApp, canOverview, canSettings]);
+    const access: Record<string, boolean> = { dashboard: canDashboard, 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, broadcasts: canSettings, settings: canSettings || settingsPending };
+    const visible = useMemo(() => sections.filter(s => s.key === 'settings' || s.key === 'broadcasts' ? canSettings : access[s.key]), [canDashboard, canWork, canClients, canWhatsApp, canOverview, canSettings]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.
     const requested = params.section ?? (params.recordId ? 'whatsapp' : undefined);
     const active = requested && access[requested] ? requested : visible[0]?.key;
@@ -66,7 +68,7 @@ export default function SalesWorkspace() {
     return <div className="alk-sales" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head shrink-0"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div><SalesToolsMenu /></div>
  <nav className="alk-sales-nav shrink-0" aria-label="Sales navigation">{visible.map(s => <button key={s.key} className={active === s.key ? 'active' : ''} onClick={() => navigate(`/sales-workspace/${s.key}`)}><s.icon size={17}/>{isAr ? s.ar : s.en}</button>)}</nav>
  {active && active !== 'dashboard' && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
- {active === 'dashboard' && <SalesReportingDashboard />}{active === 'work-queue' && <AlkhoyoolMyWork />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}
+ {active === 'dashboard' && <SalesReportingDashboard />}{active === 'work-queue' && <AlkhoyoolMyWork />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}{active === 'broadcasts' && <Suspense fallback={null}><BroadcastsPage /></Suspense>}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </div>;
 }

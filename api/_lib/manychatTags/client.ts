@@ -1,0 +1,73 @@
+import { manychatTags as binding } from '../../../config/runtimeBindings.js';
+
+/**
+ * ManyChat public API (https://api.manychat.com/swagger), limited to what
+ * broadcast audiences need: page check, list/create tags, add one tag to one
+ * subscriber. src/lib/isolation/manychatTags.ts permits nothing else.
+ *
+ * `retry` says whether a failed call may be tried again. Adding a tag twice is
+ * harmless, so timeouts and server errors are retried; a rejection (unknown
+ * subscriber, bad tag) is final.
+ */
+export class ManyChatTagError extends Error {
+  constructor(public status: number, public code: string, message: string, public retry: boolean) { super(message); }
+}
+export interface ManyChatTag { id: number; name: string }
+
+type Fetcher = typeof fetch;
+const TIMEOUT_MS = 15_000;
+const clean = (message: unknown) => String(message ?? '').replace(/[\r\n\t]+/g, ' ').slice(0, 300);
+
+export function manychatTagsKey(value = process.env[binding.credentialEnvironmentVariable]): string | null {
+  const key = value?.trim();
+  // Public API keys are "<page id>:<token>"; refuse a key for any other account.
+  return key && key.startsWith(`${binding.accountId}:`) && key.length > binding.accountId.length + 8 ? key : null;
+}
+
+// JSON numbers lose precision above 2^53, which would address a different subscriber.
+export function subscriberNumber(id: string): number {
+  const value = Number(id);
+  if (!/^[0-9]{1,16}$/.test(id) || !Number.isSafeInteger(value)) throw new ManyChatTagError(0, 'invalid_subscriber', 'Unsupported subscriber identifier.', false);
+  return value;
+}
+
+export function manychatTagsClient(key: string, fetcher: Fetcher = fetch) {
+  async function request<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
+    let response: Response;
+    try {
+      response = await fetcher(new URL(path, binding.apiOrigin), {
+        method, signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch {
+      throw new ManyChatTagError(0, 'network_unavailable', 'ManyChat did not respond.', true);
+    }
+    let payload: { status?: string; data?: unknown; message?: unknown } = {};
+    try { payload = await response.json(); } catch { /* Classified by status below. */ }
+    if (response.ok && payload.status === 'success') return payload.data as T;
+    if (response.status === 429) throw new ManyChatTagError(429, 'rate_limited', 'ManyChat rate limit reached.', true);
+    if (response.status === 401 || response.status === 403) throw new ManyChatTagError(response.status, 'unauthorized', 'ManyChat rejected the API key.', false);
+    if (response.status >= 500 || response.ok) throw new ManyChatTagError(response.status, 'provider_error', 'ManyChat failed to process the request.', true);
+    throw new ManyChatTagError(response.status, 'rejected', clean(payload.message) || 'ManyChat rejected the request.', false);
+  }
+  return {
+    async pageName(): Promise<string> {
+      const data = await request<{ name?: unknown }>('GET', '/fb/page/getInfo');
+      return String(data?.name ?? '');
+    },
+    async tags(): Promise<ManyChatTag[]> {
+      const data = await request<{ id?: unknown; name?: unknown }[]>('GET', '/fb/page/getTags');
+      return (Array.isArray(data) ? data : []).filter((t) => Number.isSafeInteger(t?.id) && typeof t?.name === 'string')
+        .map((t) => ({ id: t.id as number, name: t.name as string }));
+    },
+    async createTag(name: string): Promise<ManyChatTag> {
+      const data = await request<{ tag?: { id?: unknown; name?: unknown } }>('POST', '/fb/page/createTag', { name });
+      if (!Number.isSafeInteger(data?.tag?.id)) throw new ManyChatTagError(200, 'unexpected_response', 'ManyChat did not return the new tag.', true);
+      return { id: data!.tag!.id as number, name: String(data!.tag!.name ?? name) };
+    },
+    addTag: async (subscriberId: string, tagId: number) =>
+      request<unknown>('POST', '/fb/subscriber/addTag', { subscriber_id: subscriberNumber(subscriberId), tag_id: tagId }).then(() => undefined),
+  };
+}
+export type ManyChatTagsClient = ReturnType<typeof manychatTagsClient>;

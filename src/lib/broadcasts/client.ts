@@ -1,0 +1,81 @@
+/**
+ * Broadcast audiences chosen in the app (docs/manychat-broadcasts.md): create a
+ * broadcast from filtered clients, add its tag in ManyChat, read its results.
+ */
+import { supabase } from '@/lib/supabase';
+
+export interface BroadcastProgress { status: BroadcastStatus; total: number; tagged: number; failed: number; remaining: number; last_error?: string | null }
+export type BroadcastStatus = 'ready' | 'tagging' | 'tagged';
+export interface BroadcastTotals {
+  recipients: number; tagged: number; failed: number; seen_sent: number; reacted: number; tapped: number; typed: number;
+  sales_requests: number; interest: number; called: number; appointments: number; nothing: number;
+  buttons: { caption: string; count: number }[]; templates: string[];
+}
+export interface Broadcast {
+  id: string; tag_name: string; label: string; project_id: string | null; project_name: string | null; note: string | null; status: BroadcastStatus;
+  client_count: number; recipient_count: number; unreachable_count: number; skipped_recent: number; skip_recent_days: number;
+  created_at: string; tagged_at: string | null; created_by_name: string | null; last_error: string | null; progress: BroadcastProgress;
+  totals?: BroadcastTotals | null; totals_at?: string | null;
+}
+export interface BroadcastRecipient {
+  contact_id: string; client_id: string | null; name: string | null; phone: string | null; tag_status: 'pending' | 'tagging' | 'tagged' | 'failed';
+  sent_at: string | null; tapped: string | null; tapped_at: string | null; bot_replies: number; typed: number; first_reply_at: string | null;
+  sales_request: boolean; interest: boolean; called: boolean; appointment: boolean;
+}
+export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[] }
+export interface NewBroadcast { id: string; label: string; projectId: string | null; note: string; clientIds: string[]; filter: unknown; skipRecentDays: number }
+
+async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error('Sales backend is not configured.');
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+async function tagsRoute<T>(body: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error('Sales backend is not configured.');
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch('/api/broadcast-tags', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (!res.ok) throw Object.assign(new Error(json.error ?? `Request failed (${res.status})`), { code: json.code ?? (res.status === 404 ? 'CAPABILITY_DISABLED' : undefined) });
+  return json;
+}
+
+export const broadcastsApi = {
+  list: () => rpc<Broadcast[]>('alk_broadcasts_list', {}),
+  report: (id: string) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id }),
+  create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {
+    p_id: b.id, p_label: b.label, p_project: b.projectId, p_note: b.note || null, p_clients: b.clientIds, p_filter: b.filter, p_skip_days: b.skipRecentDays,
+  }),
+  remove: (id: string) => rpc<void>('alk_broadcast_delete', { p_id: id }),
+  /** One server run (≈45 s); repeat until `remaining` is 0. */
+  tag: (id: string) => tagsRoute<BroadcastProgress>({ action: 'run', id }),
+};
+export type BroadcastsApi = typeof broadcastsApi;
+
+/** The tag the database will give a broadcast created today (Riyadh date). */
+export function previewTagName(label: string, now = new Date()): string {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return `BC-${day}-${label.trim().replace(/\s+/g, ' ')}`;
+}
+
+export const BROADCAST_ERRORS: Record<string, [string, string]> = {
+  tag_exists: ['A broadcast with this name already exists today. Change the group name.', 'يوجد بث بهذا الاسم اليوم. غيّر اسم المجموعة.'],
+  invalid_label: ['Use a group name of 1–60 characters, without commas.', 'اكتب اسم مجموعة من 1 إلى 60 حرفاً بدون فواصل.'],
+  audience_empty: ['None of these clients can be reached on WhatsApp through ManyChat.', 'لا يمكن الوصول لأي من هؤلاء العملاء عبر واتساب في ManyChat.'],
+  audience_too_large: ['At most 20,000 recipients per broadcast.', 'الحد الأقصى 20,000 مستلم لكل بث.'],
+  invalid_audience: ['Choose clients with the filters first.', 'اختر العملاء بالفلاتر أولاً.'],
+  not_deletable: ['Tags were already added in ManyChat; this broadcast stays.', 'أضيفت الوسوم في ManyChat؛ لا يمكن حذف هذا البث.'],
+  CAPABILITY_DISABLED: ['Adding tags in ManyChat is not switched on yet.', 'إضافة الوسوم في ManyChat غير مفعّلة بعد.'],
+};
+export function broadcastError(e: unknown, isAr: boolean): string {
+  const message = e instanceof Error ? e.message : String(e);
+  const code = (e as { code?: string })?.code;
+  const key = Object.keys(BROADCAST_ERRORS).find((k) => k === code || message.includes(k));
+  if (key) return BROADCAST_ERRORS[key]![isAr ? 1 : 0];
+  if (/Permission required/.test(message)) return isAr ? 'هذه الصفحة لمدير المبيعات.' : 'Sales managers only.';
+  return message;
+}

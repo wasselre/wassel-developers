@@ -1,0 +1,304 @@
+/**
+ * Sales → Broadcasts (docs/manychat-broadcasts.md). A Sales manager picks the
+ * audience with the Sales client filters; the app freezes the recipients and
+ * adds one tag per broadcast in ManyChat. The team sends the broadcast in
+ * ManyChat to that tag, and this page shows what each recipient did.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, ArrowLeft, Check, Copy, Loader2, Megaphone, Plus, Tag, Trash2, TriangleAlert, Users } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
+import AudienceFilters, { type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
+import {
+  broadcastError, broadcastsApi, previewTagName,
+  type Broadcast, type BroadcastProgress, type BroadcastRecipient, type BroadcastReport, type BroadcastsApi, type BroadcastTotals,
+} from '@/lib/broadcasts/client';
+
+const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
+const when = (iso: string | null, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
+  timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
+
+function CopyTag({ tag, isAr }: { tag: string; isAr: boolean }) {
+  const [done, setDone] = useState(false);
+  return <span className="inline-flex items-center gap-1.5 rounded-lg bg-cream border border-sand px-2 py-1 text-xs font-mono" dir="ltr">
+    <Tag size={12} className="text-copper" />{tag}
+    <button type="button" className="text-copper" aria-label={isAr ? 'نسخ الوسم' : 'Copy tag'}
+      onClick={() => { void navigator.clipboard?.writeText(tag); setDone(true); setTimeout(() => setDone(false), 1500); }}>
+      {done ? <Check size={12} /> : <Copy size={12} />}</button>
+  </span>;
+}
+
+function StatusChip({ b, isAr }: { b: Broadcast; isAr: boolean }) {
+  const p = b.progress;
+  const [label, cls] = b.status === 'tagged' ? [isAr ? 'الوسم مضاف' : 'Tagged', 'bg-emerald-100 text-emerald-800']
+    : b.status === 'tagging' ? [isAr ? `جارٍ إضافة الوسم ${p.tagged}/${p.total}` : `Tagging ${p.tagged}/${p.total}`, 'bg-amber-100 text-amber-800']
+      : [isAr ? 'جاهز — لم يُضف الوسم' : 'Ready — not tagged yet', 'bg-sand/40 text-charcoal/70'];
+  return <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${cls}`}>{label}</span>;
+}
+
+/** Adds the tag in ManyChat, one server run after another, until nothing remains. */
+function useTagging(api: BroadcastsApi, onDone: () => void) {
+  const [running, setRunning] = useState<string | null>(null);
+  const [progress, setProgress] = useState<BroadcastProgress | null>(null);
+  const [error, setError] = useState('');
+  const stopped = useRef(false);
+  useEffect(() => () => { stopped.current = true; }, []);
+  const run = useCallback(async (id: string, isAr: boolean) => {
+    setRunning(id); setError(''); stopped.current = false;
+    try {
+      for (let i = 0; i < 400 && !stopped.current; i++) {
+        const p = await api.tag(id);
+        setProgress(p);
+        if (p.remaining === 0) break;
+        if (p.last_error) { setError(p.last_error); break; }
+      }
+    } catch (e) { setError(broadcastError(e, isAr)); }
+    finally { setRunning(null); onDone(); }
+  }, [api, onDone]);
+  return { running, progress, error, run };
+}
+
+function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: BroadcastsApi; isAr: boolean; onCreated: (b: Broadcast) => void; onCancel: () => void; Filters: ComponentType<AudienceFiltersProps> }) {
+  const models = useAppStore((s) => s.models);
+  const records = useAppStore((s) => s.records);
+  const projects = useMemo(() => {
+    const m = models.find((x) => x.name === 'all_projects');
+    return (m ? records[m.id] ?? [] : []).map((r) => ({ id: r.id, name: String((r.data as Record<string, unknown>).project_name ?? '') }))
+      .filter((p) => p.name).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  }, [models, records]);
+  const [label, setLabel] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [note, setNote] = useState('');
+  const [skipDays, setSkipDays] = useState(0);
+  const [audience, setAudience] = useState<AudienceState | null>(null);
+  const [id] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const onAudience = useCallback((s: AudienceState) => setAudience(s), []);
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const count = audience?.active ? audience.clientIds.length : 0;
+  const canCreate = !busy && label.trim().length > 0 && count > 0;
+
+  const create = async () => {
+    setBusy(true); setError('');
+    try {
+      onCreated(await api.create({ id, label, projectId: projectId || null, note, clientIds: audience!.clientIds, filter: audience!.filter, skipRecentDays: skipDays }));
+    } catch (e) { setError(broadcastError(e, isAr)); }
+    finally { setBusy(false); }
+  };
+
+  return <section className="card p-5 space-y-4" aria-label={t('New broadcast', 'بث جديد')}>
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="font-bold text-chocolate flex items-center gap-2"><Plus size={16} className="text-copper" />{t('New broadcast', 'بث جديد')}</h2>
+      <button type="button" className="text-sm text-charcoal/60" onClick={onCancel}>{t('Cancel', 'إلغاء')}</button>
+    </div>
+    <div className="grid gap-3 md:grid-cols-3">
+      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Group name', 'اسم المجموعة')}
+        <input className="form-input" maxLength={60} value={label} placeholder={t('e.g. Samma-OldCst', 'مثال: سما-عملاء-قدامى')} onChange={(e) => setLabel(e.target.value)} />
+      </label>
+      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Project (optional)', 'المشروع (اختياري)')}
+        <select className="form-input" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <option value="">{t('No project', 'بدون مشروع')}</option>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Skip clients who got a broadcast in the last', 'تخطَّ من استلم بثاً خلال آخر')}
+        <select className="form-input" value={skipDays} onChange={(e) => setSkipDays(Number(e.target.value))}>
+          {[0, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? t('Do not skip', 'لا تتخطَّ') : t(`${d} days`, `${d} أيام`)}</option>)}
+        </select>
+      </label>
+    </div>
+    <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Note (optional)', 'ملاحظة (اختياري)')}
+      <input className="form-input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Which template and message', 'أي قالب ورسالة')} />
+    </label>
+    {label.trim() && <p className="text-xs text-charcoal/60 flex flex-wrap items-center gap-2">{t('ManyChat tag:', 'الوسم في ManyChat:')} <CopyTag tag={previewTagName(label)} isAr={isAr} /></p>}
+
+    <div className="rounded-xl border border-sand p-3 space-y-2">
+      <p className="text-xs font-semibold text-charcoal/70 flex items-center gap-1.5"><Users size={14} />{t('Who gets it — the Sales client filters', 'من يستلم — فلاتر عملاء المبيعات')}</p>
+      <Filters isAr={isAr} onChange={onAudience} />
+      <p className="text-sm font-semibold text-chocolate" aria-live="polite">{!audience?.ready ? '' : audience.active
+        ? t(`${num(count, isAr)} clients match`, `${num(count, isAr)} عميل مطابق`) : t('Set at least one filter.', 'اختر فلتراً واحداً على الأقل.')}</p>
+    </div>
+
+    {error && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" disabled={!canCreate} onClick={() => void create()}
+        className="rounded-xl px-4 py-2.5 bg-copper text-white font-semibold text-sm disabled:opacity-50 inline-flex items-center gap-2">
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />}{t('Prepare the recipient list', 'تجهيز قائمة المستلمين')}</button>
+      <span className="text-xs text-charcoal/55">{t('Nothing is sent and no tag is added yet.', 'لا يُرسل شيء ولا يُضاف وسم في هذه الخطوة.')}</span>
+    </div>
+  </section>;
+}
+
+function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsApi; isAr: boolean; onChanged: () => void }) {
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const tagging = useTagging(api, onChanged);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+  const p = tagging.progress?.status ? tagging.progress : b.progress;
+  const remove = async () => {
+    setDeleting(true);
+    try { await api.remove(b.id); onChanged(); } catch (e) { setError(broadcastError(e, isAr)); } finally { setDeleting(false); }
+  };
+  return <section className="card p-5 space-y-3 border-2 border-copper/30">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-bold text-chocolate">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}</h3><StatusChip b={{ ...b, status: p.status, progress: p }} isAr={isAr} />
+    </div>
+    <CopyTag tag={b.tag_name} isAr={isAr} />
+    <ul className="text-sm grid gap-1">
+      <li><b>{num(b.recipient_count, isAr)}</b> {t('recipients on WhatsApp in ManyChat', 'مستلم على واتساب في ManyChat')}</li>
+      {b.unreachable_count > 0 && <li className="text-charcoal/60">{num(b.unreachable_count, isAr)} {t('matched clients have no ManyChat WhatsApp contact', 'عميل مطابق ليس له جهة اتصال واتساب في ManyChat')}</li>}
+      {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t(`skipped: got a broadcast in the last ${b.skip_recent_days} days`, `تم تخطيهم: استلموا بثاً خلال آخر ${b.skip_recent_days} أيام`)}</li>}
+    </ul>
+    {p.status !== 'ready' && <div>
+      <div className="h-2 rounded-full bg-sand/40 overflow-hidden"><div className="h-full bg-copper transition-all" style={{ width: `${pct(p.tagged + p.failed, p.total)}%` }} /></div>
+      <p className="text-xs text-charcoal/60 mt-1">{t(`${p.tagged} tagged · ${p.failed} failed · ${p.remaining} left`, `أضيف ${num(p.tagged, isAr)} · تعذّر ${num(p.failed, isAr)} · متبقٍ ${num(p.remaining, isAr)}`)}</p>
+    </div>}
+    {(tagging.error || error) && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-xl px-3 py-2 flex gap-2"><TriangleAlert size={15} className="shrink-0 mt-0.5" />{tagging.error || error}</p>}
+    {p.status === 'tagged'
+      ? <p className="text-sm text-emerald-800 bg-emerald-50 rounded-xl px-3 py-2">{t('Done. In ManyChat, send the broadcast to this tag.', 'تم. أرسل البث من ManyChat إلى هذا الوسم.')}</p>
+      : <div className="flex flex-wrap items-center gap-2">
+        {tagging.running ? <span className="text-sm text-charcoal/70 inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{t('Adding the tag in ManyChat… keep this page open.', 'جارٍ إضافة الوسم في ManyChat… أبقِ الصفحة مفتوحة.')}</span>
+          : !confirming ? <button type="button" className="rounded-xl px-4 py-2.5 bg-copper text-white font-semibold text-sm inline-flex items-center gap-2" onClick={() => setConfirming(true)}>
+            <Tag size={15} />{p.status === 'tagging' ? t('Continue adding the tag', 'متابعة إضافة الوسم') : t(`Add the tag to ${num(b.recipient_count, isAr)} contacts in ManyChat`, `إضافة الوسم لـ ${num(b.recipient_count, isAr)} جهة اتصال في ManyChat`)}</button>
+            : <>
+              <span className="text-sm">{t('Add this tag in ManyChat now?', 'إضافة هذا الوسم في ManyChat الآن؟')}</span>
+              <button type="button" className="rounded-xl px-4 py-2.5 bg-copper text-white font-semibold text-sm" onClick={() => { setConfirming(false); void tagging.run(b.id, isAr); }}>{t('Yes, add', 'نعم، أضف')}</button>
+              <button type="button" className="rounded-xl px-3 py-2.5 border border-sand bg-white text-sm" onClick={() => setConfirming(false)}>{t('Cancel', 'إلغاء')}</button>
+            </>}
+        {p.status === 'ready' && !tagging.running && <button type="button" disabled={deleting} className="ms-auto text-xs text-red-700 inline-flex items-center gap-1" onClick={() => void remove()}>
+          <Trash2 size={13} />{t('Delete', 'حذف')}</button>}
+      </div>}
+  </section>;
+}
+
+const OUTCOMES = [
+  { key: 'all', en: 'All', ar: 'الكل', test: () => true },
+  { key: 'appointment', en: 'Booked', ar: 'حجز موعد', test: (r: BroadcastRecipient) => r.appointment },
+  { key: 'sales', en: 'Asked for Sales', ar: 'طلب المبيعات', test: (r: BroadcastRecipient) => r.sales_request },
+  { key: 'called', en: 'Called us', ar: 'اتصل بنا', test: (r: BroadcastRecipient) => r.called },
+  { key: 'typed', en: 'Wrote', ar: 'كتب رسالة', test: (r: BroadcastRecipient) => r.typed > 0 },
+  { key: 'tapped', en: 'Tapped a button', ar: 'ضغط زراً', test: (r: BroadcastRecipient) => !!r.tapped },
+  { key: 'nothing', en: 'Did nothing', ar: 'لم يتفاعل', test: (r: BroadcastRecipient) => r.tag_status === 'tagged' && !r.tapped && !r.typed && !r.bot_replies && !r.sales_request && !r.called && !r.appointment && !r.interest },
+  { key: 'failed', en: 'Tag failed', ar: 'تعذّر الوسم', test: (r: BroadcastRecipient) => r.tag_status === 'failed' },
+] as const;
+
+function Tiles({ totals, isAr }: { totals: BroadcastTotals; isAr: boolean }) {
+  const base = totals.tagged;
+  const tiles: [string, string, number][] = [
+    ['Tagged', 'استلم الوسم', totals.tagged], ['Reacted', 'تفاعل', totals.reacted], ['Tapped a button', 'ضغط زراً', totals.tapped],
+    ['Wrote', 'كتب رسالة', totals.typed], ['Asked for Sales', 'طلب المبيعات', totals.sales_requests], ['Called us', 'اتصل بنا', totals.called],
+    ['Booked', 'حجز موعد', totals.appointments], ['Did nothing', 'لم يتفاعل', totals.nothing],
+  ];
+  return <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{tiles.map(([en, ar, n], i) =>
+    <div key={en} className="rounded-xl border border-sand bg-white p-3">
+      <p className="text-[11px] text-charcoal/60">{isAr ? ar : en}</p>
+      <p className="text-xl font-bold text-chocolate tabular-nums">{num(n, isAr)}{i > 0 && base > 0 && <span className="text-xs font-semibold text-charcoal/50 ms-1">{num(pct(n, base), isAr)}%</span>}</p>
+    </div>)}</div>;
+}
+
+function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isAr: boolean; onBack: () => void }) {
+  const navigate = useNavigate();
+  const [report, setReport] = useState<BroadcastReport | null>(null);
+  const [error, setError] = useState('');
+  const [outcome, setOutcome] = useState<(typeof OUTCOMES)[number]['key']>('all');
+  const [button, setButton] = useState<string | null>(null);
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  useEffect(() => { let live = true; api.report(id).then((r) => { if (live) setReport(r); }, (e) => { if (live) setError(broadcastError(e, isAr)); }); return () => { live = false; }; }, [api, id, isAr]);
+  if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
+  if (!report) return <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{t('Loading results…', 'جارٍ تحميل النتائج…')}</p>;
+  const test = OUTCOMES.find((o) => o.key === outcome)!.test;
+  const rows = report.recipients.filter((r) => test(r) && (!button || r.tapped === button));
+  const Back = isAr ? ArrowRight : ArrowLeft;
+  return <div className="space-y-4">
+    <button type="button" className="text-sm text-copper inline-flex items-center gap-1" onClick={onBack}><Back size={14} />{t('All broadcasts', 'كل البث')}</button>
+    <section className="card p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold text-chocolate text-lg">{report.label}{report.project_name ? ` · ${report.project_name}` : ''}</h2><StatusChip b={report} isAr={isAr} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-charcoal/60"><CopyTag tag={report.tag_name} isAr={isAr} />
+        <span>{t('Tagged', 'أضيف الوسم')} {when(report.tagged_at, isAr)}</span>{report.created_by_name && <span>· {report.created_by_name}</span>}
+        {report.totals.templates.length > 0 && <span dir="ltr">· {report.totals.templates.join(', ')}</span>}</div>
+      {report.note && <p className="text-sm text-charcoal/70">{report.note}</p>}
+      <Tiles totals={report.totals} isAr={isAr} />
+      <p className="text-[11px] text-charcoal/50">{t('Results cover 7 days after the tag. Taps are matched to the broadcast message itself; WhatsApp delivered/read is not available.',
+        'النتائج خلال 7 أيام من إضافة الوسم. الضغطات مرتبطة برسالة البث نفسها؛ حالة التسليم والقراءة في واتساب غير متاحة.')}</p>
+    </section>
+    {report.totals.buttons.length > 0 && <section className="card p-5 space-y-2">
+      <h3 className="font-bold text-chocolate text-sm">{t('Buttons tapped', 'الأزرار المضغوطة')}</h3>
+      {report.totals.buttons.map((b) => <button key={b.caption} type="button" onClick={() => setButton(button === b.caption ? null : b.caption)}
+        className={`w-full text-start rounded-lg px-2 py-1.5 ${button === b.caption ? 'bg-copper/10' : 'hover:bg-cream'}`}>
+        <span className="flex justify-between text-sm"><span>{b.caption}</span><span className="tabular-nums font-semibold">{num(b.count, isAr)} · {num(pct(b.count, report.totals.tagged), isAr)}%</span></span>
+        <span className="block h-1.5 rounded-full bg-sand/40 mt-1 overflow-hidden"><span className="block h-full bg-copper" style={{ width: `${pct(b.count, report.totals.tagged)}%` }} /></span>
+      </button>)}
+    </section>}
+    <section className="card p-5 space-y-3">
+      <div className="flex flex-wrap gap-1.5">{OUTCOMES.map((o) => {
+        const n = report.recipients.filter(o.test).length;
+        return <button key={o.key} type="button" onClick={() => setOutcome(o.key)}
+          className={`rounded-full px-3 py-1 text-xs font-semibold border ${outcome === o.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/70'}`}>{isAr ? o.ar : o.en} ({num(n, isAr)})</button>;
+      })}{button && <button type="button" className="rounded-full px-3 py-1 text-xs font-semibold bg-copper/10 text-copper" onClick={() => setButton(null)}>{button} ✕</button>}</div>
+      <div className="overflow-x-auto"><table className="w-full text-sm">
+        <thead><tr className="text-xs text-charcoal/55 text-start">{[t('Client', 'العميل'), t('Phone', 'الجوال'), t('Button', 'الزر'), t('What happened', 'ماذا حدث'), t('First reply', 'أول رد')].map((h) => <th key={h} className="text-start font-semibold py-1.5 px-2">{h}</th>)}</tr></thead>
+        <tbody>{rows.slice(0, 500).map((r) => <tr key={r.contact_id} className="border-t border-sand/40">
+          <td className="py-1.5 px-2">{r.client_id ? <button type="button" className="text-copper hover:underline text-start" onClick={() => navigate(`/model/clients/${r.client_id}`)}>{r.name ?? '—'}</button> : r.name ?? '—'}</td>
+          <td className="py-1.5 px-2 text-xs tabular-nums" dir="ltr">{r.phone}</td>
+          <td className="py-1.5 px-2 text-xs">{r.tapped ?? ''}</td>
+          <td className="py-1.5 px-2"><span className="flex flex-wrap gap-1">{[
+            r.appointment && t('Booked', 'حجز موعد'), r.sales_request && t('Asked for Sales', 'طلب المبيعات'), r.called && t('Called', 'اتصل'),
+            r.interest && t('Registered interest', 'سجّل اهتمامه'), r.typed > 0 && t('Wrote', 'كتب'), r.bot_replies > 0 && t('Used the bot', 'تابع مع البوت'),
+            r.tag_status === 'failed' && t('Tag failed', 'تعذّر الوسم'),
+          ].filter(Boolean).map((x) => <span key={String(x)} className="text-[11px] rounded-full bg-cream border border-sand px-2 py-0.5">{x}</span>)}</span></td>
+          <td className="py-1.5 px-2 text-xs text-charcoal/55">{when(r.first_reply_at, isAr)}</td>
+        </tr>)}</tbody>
+      </table></div>
+      {rows.length > 500 && <p className="text-xs text-charcoal/50">{t(`Showing 500 of ${rows.length}.`, `يظهر 500 من ${rows.length}.`)}</p>}
+      {!rows.length && <p className="text-sm text-charcoal/50">{t('No one here.', 'لا أحد هنا.')}</p>}
+    </section>
+  </div>;
+}
+
+export default function BroadcastsPage({ api = broadcastsApi, Filters = AudienceFilters }: { api?: BroadcastsApi; Filters?: ComponentType<AudienceFiltersProps> }) {
+  const isAr = useAppStore((s) => s.language) === 'ar';
+  const [list, setList] = useState<Broadcast[] | null>(null);
+  const [error, setError] = useState('');
+  const [composing, setComposing] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const load = useCallback(() => { api.list().then(setList, (e) => setError(broadcastError(e, isAr))); }, [api, isAr]);
+  useEffect(() => { load(); }, [load]);
+
+  if (openId) return <Report id={openId} api={api} isAr={isAr} onBack={() => { setOpenId(null); load(); }} />;
+  // A tagged broadcast stays on top (with its tag to copy) until ManyChat is seen sending it, for up to 2 days.
+  const awaitingSend = (b: Broadcast) => b.status === 'tagged' && !b.totals?.seen_sent && !!b.tagged_at && Date.now() - Date.parse(b.tagged_at) < 2 * 86_400_000;
+  const pending = (list ?? []).filter((b) => b.status !== 'tagged' || awaitingSend(b));
+  const done = (list ?? []).filter((b) => b.status === 'tagged');
+  return <div className="space-y-4">
+    <section className="card p-5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="font-bold text-chocolate flex items-center gap-2"><Megaphone size={18} className="text-copper" />{t('Broadcasts', 'البث')}</h2>
+        <p className="text-sm text-charcoal/65 mt-1 max-w-2xl">{t('Choose who gets a broadcast here. The app adds one tag to them in ManyChat; send the broadcast in ManyChat to that tag, then follow the results here.',
+          'اختر من يستلم البث هنا، ويضيف النظام لهم وسماً واحداً في ManyChat. أرسل البث من ManyChat إلى هذا الوسم، ثم تابع النتائج هنا.')}</p>
+      </div>
+      {!composing && <button type="button" className="rounded-xl px-4 py-2.5 bg-copper text-white font-semibold text-sm inline-flex items-center gap-2" onClick={() => setComposing(true)}><Plus size={15} />{t('New broadcast', 'بث جديد')}</button>}
+    </section>
+    {error && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+    {composing && <Composer api={api} isAr={isAr} onCancel={() => setComposing(false)} onCreated={() => { setComposing(false); load(); }} Filters={Filters} />}
+    {pending.map((b) => <ReadyCard key={b.id} b={b} api={api} isAr={isAr} onChanged={load} />)}
+    {list === null && !error && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>}
+    {list && !list.length && !composing && <p className="text-sm text-charcoal/60">{t('No broadcasts yet.', 'لا يوجد بث بعد.')}</p>}
+    {done.length > 0 && <section className="card p-0 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-xs text-charcoal/55">{[t('Broadcast', 'البث'), t('Tagged', 'استلم'), t('Reacted', 'تفاعل'), t('Tapped', 'ضغط'), t('Sales', 'المبيعات'), t('Calls', 'اتصالات'), t('Booked', 'مواعيد'), t('Nothing', 'لم يتفاعل')]
+          .map((h) => <th key={h} className="text-start font-semibold py-2 px-3">{h}</th>)}</tr></thead>
+        <tbody>{done.map((b) => { const x = b.totals; return <tr key={b.id} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => setOpenId(b.id)}>
+          <td className="py-2 px-3"><span className="font-semibold text-chocolate block">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}</span><span className="text-[11px] text-charcoal/50" dir="ltr">{b.tag_name}</span></td>
+          {x ? [x.tagged, x.reacted, x.tapped, x.sales_requests, x.called, x.appointments, x.nothing].map((n, i) =>
+            <td key={i} className="py-2 px-3 tabular-nums">{num(n, isAr)}{i > 0 && x.tagged > 0 && <span className="text-[11px] text-charcoal/45 ms-1">{num(pct(n, x.tagged), isAr)}%</span>}</td>) : <td colSpan={7} />}
+        </tr>; })}</tbody>
+      </table>
+    </section>}
+  </div>;
+}

@@ -1,5 +1,5 @@
 import { getServiceClient } from '../_shared/supabase.ts';
-import { createInvitationHandler } from './handler.ts';
+import { createInvitationHandler, InvitationEmailError } from './handler.ts';
 import config from '../../../config/team-invitations.json' with { type: 'json' };
 
 // Gateway verification is off; getUser validates each Bearer token below.
@@ -47,6 +47,31 @@ Deno.serve(createInvitationHandler({
     }
     if (error || !data.properties?.action_link || !data.user?.id) throw new Error('Link creation failed');
     return { url: data.properties.action_link, authId: data.user.id };
+  },
+  // Emails go out through Auth's custom SMTP (Resend, alkhoyool@wassel.re) —
+  // the same path Wassel uses: an invitation for a new login, a password-reset
+  // email for a login that already exists.
+  async sendEmail(email, target, redirectTo) {
+    const client = getServiceClient('edge:invite-user');
+    const failed = (error: { message?: string } | null) =>
+      new InvitationEmailError(`The invitation email could not be sent: ${error?.message ?? 'unknown error'}`);
+    let authId = target.auth_uid;
+    if (authId) {
+      const { data, error } = await client.auth.admin.getUserById(authId);
+      if (error || data.user?.email?.toLowerCase() !== email) throw new Error('Identity mismatch');
+    } else {
+      const { data, error } = await client.auth.admin.inviteUserByEmail(email, { redirectTo });
+      if (!error && data.user?.id) return { authId: data.user.id };
+      if (error?.code !== 'email_exists') throw failed(error);
+      // A removed roster entry may still have an Auth account for this exact
+      // email: find its id (no email is sent by generateLink), then reset.
+      const { data: link, error: linkError } = await client.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo } });
+      if (linkError || !link.user?.id) throw new Error('Link creation failed');
+      authId = link.user.id;
+    }
+    const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw failed(error);
+    return { authId };
   },
   async bindTarget(target, authId) {
     let query = getServiceClient('edge:invite-user').from('users')

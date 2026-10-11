@@ -25,7 +25,7 @@ export interface AuthVoidResult {
   error: string | null;
 }
 
-export interface InvitationResult extends AuthVoidResult { invitationUrl?: string; authUid?: string }
+export interface InvitationResult extends AuthVoidResult { invitationUrl?: string; authUid?: string; emailed?: boolean }
 
 const NOT_CONFIGURED_ERR =
   'Authentication is not configured for this environment. Contact your administrator.';
@@ -97,7 +97,7 @@ export async function inviteUser(
   }
   try {
     const { data, error } = await supabase.functions.invoke('invite-user', {
-      body: { email, redirect_to: target, delivery: 'copy_link' },
+      body: { email, redirect_to: target, delivery: invitationConfig.delivery },
     });
     // When the function returns a non-2xx status, supabase-js puts a
     // FunctionsHttpError in `error` whose `.message` is the useless
@@ -109,6 +109,9 @@ export async function inviteUser(
     if (error) return { error: await readEdgeFunctionError(error) };
     if (data && (data as { ok?: boolean }).ok === false) {
       return { error: mapEdgeFunctionError((data as { error?: string }).error ?? 'Invite failed.') };
+    }
+    if (data?.ok === true && data.delivery === 'email') {
+      return { error: null, emailed: true, authUid: data.auth_uid };
     }
     if (!data || typeof data.invitation_url !== 'string' || data.ok !== true) {
       return { error: 'The invitation service did not return a link. Try again.' };

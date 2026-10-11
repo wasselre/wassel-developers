@@ -10,6 +10,7 @@ function fixture(overrides: Partial<InvitationDependencies> = {}) {
   const deps: InvitationDependencies = {
     projectUrl, config, authenticate: vi.fn(async () => 'administrator' as const),
     findTarget: vi.fn(async () => target), generateLink: vi.fn(async () => ({ url, authId: 'auth-person' })),
+    sendEmail: vi.fn(async () => ({ authId: 'auth-person' })),
     bindTarget: vi.fn(async () => true), ...overrides,
   };
   const request = (body: unknown = { email: target.email, delivery: 'copy_link' }, headers: Record<string, string> = {}) => new Request(config.appOrigin + '/invite', {
@@ -18,6 +19,29 @@ function fixture(overrides: Partial<InvitationDependencies> = {}) {
   return { deps, request, handle: createInvitationHandler(deps) };
 }
 describe('administrator invitation capability', () => {
+  it('emails a new person through Auth and binds the login', async () => {
+    const { deps, request, handle } = fixture();
+    const res = await handle(request({ email: target.email, delivery: 'email' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, auth_uid: 'auth-person', delivery: 'email' });
+    expect(deps.sendEmail).toHaveBeenCalledWith(target.email, target, redirect);
+    expect(deps.generateLink).not.toHaveBeenCalled();
+    expect(deps.bindTarget).toHaveBeenCalledWith(target, 'auth-person');
+  });
+  it('refuses an emailed invitation that resolves to another bound login', async () => {
+    const bound = { ...target, auth_uid: 'auth-other' };
+    const { deps, request, handle } = fixture({ findTarget: vi.fn(async () => bound) });
+    const res = await handle(request({ email: target.email, delivery: 'email' }));
+    expect(res.status).toBe(409);
+    expect(deps.bindTarget).not.toHaveBeenCalled();
+  });
+  it('shows the SMTP failure reason when the email cannot be sent', async () => {
+    const { InvitationEmailError } = await import('./handler');
+    const { request, handle } = fixture({ sendEmail: vi.fn(async () => { throw new InvitationEmailError('The invitation email could not be sent: rate limit'); }) });
+    const res = await handle(request({ email: target.email, delivery: 'email' }));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toContain('rate limit');
+  });
   it('lets the custom domain preflight with the SPA caller headers', async () => {
     const { handle } = fixture();
     const res = await handle(new Request(config.appOrigin + '/invite', { method: 'OPTIONS', headers: { origin: 'https://alkhoyool.wassel.re' } }));
@@ -92,6 +116,6 @@ describe('administrator invitation capability', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBe(origin);
     expect(f.deps.generateLink).toHaveBeenCalledWith(target.email, target, redirect);
-    expect(new URL((await response.json()).invitation_url).searchParams.get('redirect_to')).toBe('https://alkhoyool-os.vercel.app/auth/reset-password');
+    expect(new URL((await response.json()).invitation_url).searchParams.get('redirect_to')).toBe('https://alkhoyool.wassel.re/auth/reset-password');
   });
 });

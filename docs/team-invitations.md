@@ -1,6 +1,8 @@
 # Team invitations
 
-Settings → Team & Access → People creates administrator-only, single-use invitation links. Save an active person with an access profile, then copy the link and share it with that person. Existing users get a password-recovery link. This does not send email: independent Auth currently has no custom SMTP and the default service cannot deliver to arbitrary recipients.
+Settings → Team & Access → People sends administrator-only invitations by email, like Wassel. Save an active person with an access profile; a new login gets Supabase Auth's invitation email and an existing login gets a password-reset email. Links land on `https://alkhoyool.wassel.re/auth/reset-password`.
+
+Email goes through Auth's custom SMTP: Resend (`smtp.resend.com:465`, user `resend`, an Alkhoyool-only API key) from `alkhoyool@wassel.re`, configured by the owner on 2026-10-11. `config/team-invitations.json` `delivery: "email"` selects this; the function still answers `copy_link` requests from older tabs with a single-use link. Email wording lives in Auth → Emails → Templates (see `docs/auth-email-templates/`).
 
 Invitation links land on the existing public production domain `https://alkhoyool-os.vercel.app`. The older `alkhoyool-os-wassel1.vercel.app` administrator alias remains an approved caller, but requires Vercel authentication and must not be the recipient redirect. Both exact password-setup URLs are already allowed by Auth; project deployment protection remains unchanged.
 

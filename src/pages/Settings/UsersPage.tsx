@@ -63,6 +63,12 @@ export default function UsersPage({ invitationServices = defaultInvitationServic
     const persistenceError = await confirmInvitationPerson(user.id, user.email);
     if (persistenceError) { addToast(persistenceError, 'error'); return; }
     const result = await inviteUser(user.email);
+    if (!result.error && result.emailed) {
+      if (result.authUid) useAppStore.setState(state => ({ users: state.users.map(person =>
+        person.id === user.id ? { ...person, auth_uid: result.authUid } : person) }));
+      addToast(isAr ? `أُرسلت الدعوة بالبريد إلى ${user.email}` : `Invitation emailed to ${user.email}`, 'success');
+      return;
+    }
     if (result.error || !result.invitationUrl) {
       addToast(isAr ? `تعذّر إنشاء الدعوة: ${result.error}` : `Could not create invitation: ${result.error}`, 'error');
       return;

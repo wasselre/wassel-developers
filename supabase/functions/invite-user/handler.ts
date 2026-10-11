@@ -5,8 +5,13 @@ export interface InvitationDependencies {
   authenticate(token: string): Promise<'administrator' | 'member' | null>;
   findTarget(email: string): Promise<InvitationTarget | null>;
   generateLink(email: string, target: InvitationTarget, redirect: string): Promise<{ url: string; authId: string }>;
+  /** Sends the invitation (new login) or a password-reset email (existing login) through Auth's SMTP. */
+  sendEmail(email: string, target: InvitationTarget, redirect: string): Promise<{ authId: string }>;
   bindTarget(target: InvitationTarget, authId: string): Promise<boolean>;
 }
+
+/** Auth accepted the request but could not send the email (SMTP, rate limit). Safe to show. */
+export class InvitationEmailError extends Error {}
 
 /** Only this reviewed capability is active; other Edge Functions remain disabled. */
 export function createInvitationHandler(deps: InvitationDependencies) {
@@ -41,13 +46,20 @@ export function createInvitationHandler(deps: InvitationDependencies) {
       }
       const email = body.email.trim().toLowerCase();
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: 'invalid_email' }, 400);
-      if (!('delivery' in body) || body.delivery !== 'copy_link') return json({ ok: false, error: 'Refresh the app to create invitation links.' }, 409);
+      const delivery = 'delivery' in body ? body.delivery : null;
+      if (delivery !== 'copy_link' && delivery !== 'email') return json({ ok: false, error: 'Refresh the app to create invitations.' }, 409);
       const redirect = deps.config.appOrigin + deps.config.redirectPath;
       // Older approved administrator apps may send their own origin. Always
       // deliver the link to the existing public production domain instead.
       if ('redirect_to' in body && !deps.config.allowedOrigins.some(allowed => body.redirect_to === allowed + deps.config.redirectPath)) return json({ ok: false, error: 'Unapproved invitation redirect.' }, 400);
       const target = await deps.findTarget(email);
       if (!target?.is_active) return json({ ok: false, error: 'Save and activate the person before creating an invitation.' }, 409);
+      if (delivery === 'email') {
+        const sent = await deps.sendEmail(email, target, redirect);
+        if (target.auth_uid && target.auth_uid !== sent.authId) return json({ ok: false, error: 'Login identity does not match this person.' }, 409);
+        if (!await deps.bindTarget(target, sent.authId)) return json({ ok: false, error: 'The person changed while creating the invitation. Try again.' }, 409);
+        return json({ ok: true, auth_uid: sent.authId, delivery: 'email' });
+      }
       const link = await deps.generateLink(email, target, redirect);
       if (target.auth_uid && target.auth_uid !== link.authId) return json({ ok: false, error: 'Login identity does not match this person.' }, 409);
       if (!await deps.bindTarget(target, link.authId)) return json({ ok: false, error: 'The person changed while creating the invitation. Try again.' }, 409);
@@ -56,7 +68,8 @@ export function createInvitationHandler(deps: InvitationDependencies) {
         return json({ ok: false, error: 'Invalid invitation link.' }, 500);
       }
       return json({ ok: true, invitation_url: link.url, auth_uid: link.authId, delivery: 'copy_link' });
-    } catch {
+    } catch (error) {
+      if (error instanceof InvitationEmailError) return json({ ok: false, error: error.message }, 502);
       return json({ ok: false, error: 'Could not create the invitation. Check that the email is not already linked to another account and try again.' }, 400);
     }
   };

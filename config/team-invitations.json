@@ -1,9 +1,9 @@
 {
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "enabled": true,
-  "delivery": "copy_link",
+  "delivery": "email",
   "administratorProfileId": "ed8349bc-e083-46cb-9bcb-34727fb7fb78",
-  "appOrigin": "https://alkhoyool-os.vercel.app",
+  "appOrigin": "https://alkhoyool.wassel.re",
   "allowedOrigins": ["https://alkhoyool-os.vercel.app", "https://alkhoyool-os-wassel1.vercel.app", "https://alkhoyool.wassel.re"],
   "redirectPath": "/auth/reset-password"
 }

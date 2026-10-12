@@ -1,24 +1,25 @@
 import { expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppModel } from '@/types';
-import { loadCalls } from './loadCalls';
+import { CALL_FIELDS, loadCalls } from './loadCalls';
 
 const model={id:'calls',is_hardcoded:false}as AppModel;
 function client(pages:Array<{data:unknown[];count?:number|null;error?:unknown}>) {
-  const cursors:string[]=[];
+  const cursors:string[]=[],selects:string[]=[];
   const from=vi.fn(()=>{
     const page=pages.shift();
     const query:Record<string,unknown>={then:(resolve:(v:unknown)=>void)=>resolve({count:null,error:null,...page})};
-    for(const method of ['select','eq','order','limit','abortSignal'])query[method]=vi.fn(()=>query);
+    for(const method of ['eq','order','limit','abortSignal'])query[method]=vi.fn(()=>query);
+    query.select=vi.fn((columns:string)=>{selects.push(columns);return query;});
     query.gt=vi.fn((_key:string,value:string)=>{cursors.push(value);return query;});
     return query;
   });
-  return {value:{from}as unknown as SupabaseClient,from,cursors};
+  return {value:{from}as unknown as SupabaseClient,from,cursors,selects};
 }
 it('loads beyond the default 1000-row cap using advancing ID pages',async()=>{
-  const rows=Array.from({length:2293},(_,i)=>({id:String(i).padStart(5,'0'),model_id:'calls',data:{}}));
+  const rows=Array.from({length:2293},(_,i)=>({id:String(i).padStart(5,'0'),model_id:'calls'}));
   const mock=client([{data:rows.slice(0,1000),count:2293},{data:rows.slice(1000,2000)},{data:rows.slice(2000)}]);
-  expect(await loadCalls(mock.value,model,new AbortController().signal)).toEqual(rows);
+  expect((await loadCalls(mock.value,model,new AbortController().signal)).map(r=>r.id)).toEqual(rows.map(r=>r.id));
   expect(mock.cursors).toEqual(['00999','01999']);
   expect(mock.from.mock.calls.every(args=>args[0]==='records')).toBe(true);
 });
@@ -34,4 +35,14 @@ it('refuses an unsupported storage change and never guesses another table',async
   const mock=client([]);
   await expect(loadCalls(mock.value,{...model,is_hardcoded:true},new AbortController().signal)).rejects.toThrow('storage has changed');
   expect(mock.from).not.toHaveBeenCalled();
+});
+it('reads only dashboard fields, never the raw payload or transcript',async()=>{
+  const mock=client([{data:[{id:'a',model_id:'calls',created_at:'c',updated_at:'u',created_by_user_id:null,call_time:'2026-10-12T08:00:00Z',maqsam_handling_seconds:null,maqsam_payload:'x'}],count:1}]);
+  const [record]=await loadCalls(mock.value,model,new AbortController().signal);
+  expect(mock.selects[0]).not.toMatch(/maqsam_payload|maqsam_segments|transcription_text|data,/);
+  expect(Object.keys(record!.data)).toEqual([...CALL_FIELDS]);
+  expect(record!.data.call_time).toBe('2026-10-12T08:00:00Z');
+  // Unanswered inbound needs maqsam_handling_seconds present as null (callMetrics.unanswered).
+  expect(Object.prototype.hasOwnProperty.call(record!.data,'maqsam_handling_seconds')).toBe(true);
+  expect(record!.data.maqsam_handling_seconds).toBeNull();
 });

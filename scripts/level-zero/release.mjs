@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261012170000_alkhoyool_flow_replies.sql',
+  '20261012190000_alkhoyool_manychat_no_whatsapp_followups.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -147,6 +147,8 @@ try {
       (SELECT count(*) FROM public.alk_capture_queue) AS queued,
       (SELECT count(*) FROM information_schema.columns WHERE table_name = 'alk_capture_queue' AND column_name = 'call_log_id') AS call_queue,
       (SELECT count(*) FROM public.alk_contacts WHERE detail->>'kind' = 'flow_from_live_chat') AS flow_replies,
+      (SELECT count(*) FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE m.name = 'followups' AND r.data->'followup_type' ? 'whatsapp_follow_up'
+          AND r.data->>'followup_status' IN ('open','in_progress','scheduled') AND r.data->>'sales_event_key' ~ '^manychat(_catch_up)?:') AS open_manychat_wa_followups,
       (SELECT count(*) FROM public.call_logs WHERE provider = 'maqsam' AND direction = 'inbound' AND status = 'completed' AND agent_user_id IS NOT NULL) AS credited_call_logs,
       (SELECT jsonb_object_agg(m.name, mo.name) FROM public.models m, jsonb_array_elements(m.schema->'sections') sec, jsonb_array_elements(sec->'fields') f, public.models mo
           WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups,

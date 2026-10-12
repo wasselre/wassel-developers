@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261012110000_alkhoyool_call_capture_queue.sql',
+  '20261012170000_alkhoyool_flow_replies.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -146,6 +146,7 @@ try {
       (SELECT count(*) FROM cron.job WHERE jobname = 'alk-capture-drain' AND active) AS drain_jobs,
       (SELECT count(*) FROM public.alk_capture_queue) AS queued,
       (SELECT count(*) FROM information_schema.columns WHERE table_name = 'alk_capture_queue' AND column_name = 'call_log_id') AS call_queue,
+      (SELECT count(*) FROM public.alk_contacts WHERE detail->>'kind' = 'flow_from_live_chat') AS flow_replies,
       (SELECT count(*) FROM public.call_logs WHERE provider = 'maqsam' AND direction = 'inbound' AND status = 'completed' AND agent_user_id IS NOT NULL) AS credited_call_logs,
       (SELECT jsonb_object_agg(m.name, mo.name) FROM public.models m, jsonb_array_elements(m.schema->'sections') sec, jsonb_array_elements(sec->'fields') f, public.models mo
           WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups,

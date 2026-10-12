@@ -349,5 +349,53 @@ await test('Maqsam calls are queued too: saving a call log is instant, the drain
   } finally { await q(`select set_config('alkhoyool.maqsam_import','',false)`); }
 });
 
+// ---------------------------------------------------------------- flows sent from Live Chat (20261012170000)
+await load('_alkhoyool_flow_replies.sql');
+const flowFromLiveChat = async (contact, local, who, flow = 'بيانات المشروع | الحملة الاعلانية (سما)') => {
+  await sys(contact, local, 'seq_resume', { flow_ns: null, assigned_by: who });
+  return sys(contact, local, 'flow_send_from_lc', { flow_ns: 'content1', flow_name: flow });
+};
+
+await test('a flow sent from Live Chat is a reply: the open obligation closes (late when past the deadline), credited to the named person; replaying it counts once', async () => {
+  await mcContact('6101', '0550006101');
+  await inbound('6101', '2027-01-03T10:00', 'السلام عليكم');
+  const menu = await botOut('6101', '2027-01-03T10:00', 'اختر', list('المشاريع المتاحة'));
+  await inbound('6101', '2027-01-03T10:01', 'المشاريع المتاحة', { type: 'wa_list_message', _mid: menu });
+  await inbound('6101', '2027-01-03T10:02', 'أبغى تفاصيل المشروع');
+  await drain();
+  assert.equal((await openFor('0550006101'))?.status, 'open');
+  const ev = await flowFromLiveChat('6101', '2027-01-03T10:20', 'عبدالرحمن الأنصاري');
+  await drain();
+  const o = (await q(`select * from alk_response_obligations where customer_phone=$1`, [wa('0550006101')]))[0];
+  assert.equal(o.status, 'late_responded', 'answered at 10:20, due 10:07');
+  assert.equal(o.responder_label, 'عبدالرحمن الأنصاري');
+  assert.equal(iso(o.responded_at), riyadh('2027-01-03T10:20'));
+  const reply = (await q(`select * from alk_contacts where source_id like '%:'||$1`, [ev]))[0];
+  assert.equal(reply.outcome, 'reply'); assert.equal(reply.detail.kind, 'flow_from_live_chat');
+  // Replayed (the collector re-reads a page): no second reply.
+  await q(`insert into alk_capture_queue(account_id,contact_id,channel,source_key,sort_id) select account_id,contact_id,channel,source_key,sort_id from alkhoyool_manychat_items where source_event_id=$1`, [ev]);
+  await drain();
+  assert.equal(await scalar(`select count(*)::int from alk_contacts where source_id like '%:'||$1`, [ev]), 1);
+});
+
+await test('a flow from Live Chat answers a sales request and credits the app user when the ManyChat agent is linked', async () => {
+  await q(`insert into alkhoyool_manychat_agents(account_id, manychat_user_id, name, email) values ('1569714','88','Synthetic Agent','agent@alkhoyool.test') on conflict do nothing`);
+  await q(`insert into alk_member_profiles(workspace_id, user_id, manychat_email) values ($1,$2,'agent@alkhoyool.test')
+    on conflict (workspace_id, user_id) do update set manychat_email = excluded.manychat_email`, [SALES, U.nora]);
+  await mcContact('6102', '0550006102');
+  const menu = await botOut('6102', '2027-01-03T11:00', 'هل ترغب بمساعدة أخرى؟', list('التحدث مع المبيعات'));
+  await inbound('6102', '2027-01-03T11:01', 'التحدث مع المبيعات', { type: 'wa_list_message', _mid: menu });
+  await tag('6102', '2027-01-03T11:01', '96578433', 'سما الخيول - مهتم («التحدث مع المبيعات»)');
+  await drain();
+  assert.equal((await requestsOf('0550006102'))[0]?.first_reply_at ?? null, null);
+  await flowFromLiveChat('6102', '2027-01-03T11:03', 'Synthetic Agent', 'زيارة المشروع | الحملة الاعلانية (سما)');
+  await drain();
+  const req = (await requestsOf('0550006102'))[0];
+  assert.equal(iso(req.first_reply_at), riyadh('2027-01-03T11:03'), 'the sales request is answered');
+  const o = (await q(`select * from alk_response_obligations where customer_phone=$1`, [wa('0550006102')]))[0];
+  assert.equal(o.status, 'responded', 'answered within 5 minutes of the request');
+  assert.equal(who(o.responded_by), 'nora', 'credited to the linked app user');
+});
+
 console.log(`\n${passed} capture-queue database checks passed (synthetic data; nothing sent).`);
 await db.close();

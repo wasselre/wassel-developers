@@ -15,6 +15,7 @@ import { activityLogger } from '@/lib/activityLogger';
 import { supabase } from '@/lib/supabase';
 import { setFormUnsaved } from '@/lib/staleBuild';
 import { shouldAdoptResync } from '@/lib/conflictBreaker';
+import { rebaseFormSave } from '@/lib/records/rebaseFormSave';
 import { isSummaryModel } from '@/lib/lazyModels';
 import type { AppRecord, CustomButton } from '@/types';
 import { componentCountError } from '@/lib/projects/unitComponentCounts';
@@ -216,6 +217,9 @@ function GenericRecordFormPage() {
   // T1 (req 5): armed when a save hits a recoverable version_mismatch, so the
   // effect below adopts the reloaded version exactly once. Reset on navigation.
   const resyncPendingRef = useRef(false);
+  // The data the form was seeded with. A save sends only the fields the user
+  // changed from it, rebased onto the server's current copy (rebaseFormSave).
+  const baselineRef = useRef<Record<string, unknown>>({});
   const navKey = `${modelName ?? ''}/${recordId ?? 'new'}`;
   if (existingRecord && versionSnapshotRef.current?.navKey !== navKey) {
     versionSnapshotRef.current = {
@@ -334,6 +338,7 @@ function GenericRecordFormPage() {
   // captured an empty record and formData would otherwise stay empty.
   useEffect(() => {
     setFormData(existingRecord?.data ?? {});
+    baselineRef.current = existingRecord?.data ?? {};
     setMirrorEdits({});
     setShowDelete(false);
     setIsDirty(false);
@@ -363,6 +368,8 @@ function GenericRecordFormPage() {
       }
       return next;
     });
+    // The detail is server data, not an edit: it belongs to the baseline.
+    baselineRef.current = { ...baselineRef.current, ...summaryDetail.data };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSummary, summaryDetail]);
 
@@ -998,6 +1005,7 @@ function GenericRecordFormPage() {
           .single();
         if (fresh && fresh.data) {
           setFormData(fresh.data as Record<string, unknown>);
+          baselineRef.current = fresh.data as Record<string, unknown>;
         }
       }
     } catch (err) {
@@ -1232,16 +1240,45 @@ function GenericRecordFormPage() {
       setFormData((prev) => ({ ...prev, ...linkedPatch }));
     }
 
-    // 4. Save this record with the form-mount version snapshot (audit H5).
+    // 4. Save this record. An existing record is rebased first: read its
+    //    current copy and version, and apply only the fields this form changed
+    //    (rebaseFormSave). The server writes to open records — call taps, the
+    //    Maqsam call link — and sending the stale copy at the opening version
+    //    failed as "edited by another user". A field the server also changed
+    //    is a real concurrent edit and still stops the save. If the read fails
+    //    the save falls back to the form-mount version snapshot (audit H5).
+    let saveData = dataToSave;
+    let expectedVersion = versionSnapshot;
+    if (existingRecord && supabase) {
+      const { data: current } = await supabase.from('unified_records').select('data, version').eq('id', existingRecord.id).maybeSingle();
+      if (current?.data && typeof current.version === 'number') {
+        const rebased = rebaseFormSave(baselineRef.current, dataToSave, current.data as Record<string, unknown>);
+        if (!rebased.ok) {
+          const labels = rebased.fields.map((name) => {
+            const field = allFields.find((f) => f.name === name);
+            return field ? (isAr ? field.label_ar : field.label_en) : name;
+          }).join('، ');
+          addToast(
+            isAr
+              ? `عدّل مستخدم آخر نفس الحقول (${labels}) أثناء فتح السجل — حدّث الصفحة لمشاهدة التغييرات قبل الحفظ.`
+              : `Another user changed the same fields (${labels}) while this record was open — reload to see their changes before saving.`,
+            'error',
+          );
+          return false;
+        }
+        saveData = rebased.data;
+        expectedVersion = current.version;
+      }
+    }
     const record = {
       id: existingRecord?.id ?? uuid(),
       model_id: model.id,
-      data: dataToSave,
+      data: saveData,
       created_at: existingRecord?.created_at ?? new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
-    const result = await saveRecord(record, { expectedVersion: versionSnapshot });
+    const result = await saveRecord(record, { expectedVersion });
     if (result.status === 'conflict') {
       // req 5: only a recoverable version_mismatch arms the one-shot re-sync;
       // storm_blocked/wedged/hard_stop are terminal (the tab is reloading) and
@@ -1256,6 +1293,13 @@ function GenericRecordFormPage() {
       return false;
     }
     setIsDirty(false);
+    baselineRef.current = saveData;
+    if (existingRecord && expectedVersion !== versionSnapshot) {
+      // Saved over a newer server copy: show it, and bring the store up to the
+      // server's version for other writers.
+      setFormData(saveData);
+      void useAppStore.getState().refreshRecordById(existingRecord.id);
+    }
     // Hand any linked records created during this save (e.g. a new client
     // auto-created from a typed phone+name) to the Save callers via a ref, so
     // they can show the "new client created" popup and defer the post-save

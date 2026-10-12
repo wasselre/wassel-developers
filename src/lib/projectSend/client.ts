@@ -41,8 +41,9 @@ export const projectSendApi = {
     if (!supabase) throw new Error('Sales backend is not configured.');
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
+    // keepalive: the request still goes out if the page is closed right after the press.
     const res = await fetch('/api/whatsapp/send-project', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(input),
     });
     const json = (await res.json().catch(() => ({}))) as SendResult & { error?: string };

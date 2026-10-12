@@ -17,8 +17,8 @@ The line is **ready** only when it is paired with its registered phone, approved
 Every follow-up task has **Send a project on WhatsApp**:
 
 1. The project is pre-selected: the task's, else the client's main project, else their strongest ManyChat interest.
-2. The salesperson presses **Send in Arabic** or **Send in English**.
-3. They confirm with "Send <project> in <language> to <client> from your line?".
+2. The salesperson presses **Send in Arabic** or **Send in English**. One press sends; there is no confirmation step.
+3. The send runs in the background (`src/lib/projectSend/background.ts`). The salesperson can complete the task or leave the page straight away. A toast reports the result, and a dropped connection is retried with the same reference, which the server never sends twice.
 
 The salesperson cannot see or change the message or the files here. The send uses the project's saved message and saved files from Project messages.
 

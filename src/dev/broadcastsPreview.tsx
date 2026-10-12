@@ -25,7 +25,7 @@ function FakeFilters({ isAr, onChange }: AudienceFiltersProps) {
   const active = !salesFiltersAreEmpty(filters);
   const clientIds = useMemo(() => (active ? CLIENTS.filter((c) => matchesNameOrPhone(c.name, c.phone, filters.search)
     && MAIN_FIELDS.filter((k) => conditionIsActive(filters.fields[k])).every((k) => evaluateCondition(filters.fields[k], c.values[k] ?? []))).map((c) => c.id) : []), [active, filters]);
-  useEffect(() => { onChange({ ready: true, active, filter: filters, clientIds, total: CLIENTS.length }); }, [active, filters, clientIds, onChange]);
+  useEffect(() => { onChange({ ready: true, active, filter: filters, clientIds, allIds: CLIENTS.map((c) => c.id), total: CLIENTS.length }); }, [active, filters, clientIds, onChange]);
   return <SalesClientsFilterBar filters={filters} onChange={setFilters} options={OPTIONS} isAr={isAr} />;
 }
 
@@ -112,5 +112,8 @@ function Preview() {
     <div className="max-w-5xl"><BroadcastsPage key={String(ar) + fail} api={api(fail)} Filters={FakeFilters} /></div>
   </div></MemoryRouter>;
 }
-useAppStore.setState({ language: 'ar' });
+useAppStore.setState({ language: 'ar',
+  // Synthetic clients with tags, for the tag rules.
+  models: [{ id: 'm-clients', name: 'clients' }] as never,
+  records: { 'm-clients': CLIENTS.map((c, i) => ({ id: c.id, data: { tags: i % 3 === 0 ? ['بنك الأرقام'] : i % 3 === 1 ? ['بنك الأرقام', 'متابعة المبيعات'] : ['زوهو'] } })) } as never });
 createRoot(document.getElementById('root')!).render(<Preview />);

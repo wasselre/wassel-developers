@@ -35,6 +35,7 @@ await db.exec(readFileSync('supabase/migrations/20261011200000_alkhoyool_broadca
 await db.exec(readFileSync('supabase/migrations/20261011223000_alkhoyool_broadcast_missing_list.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011234500_alkhoyool_broadcast_button_options.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261012143000_alkhoyool_manychat_watch.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261012213500_alkhoyool_broadcast_cap.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -214,6 +215,19 @@ await check('contacts the app created are watched by the collector, and recent r
   await db.query(`select public.alk_manychat_watch_checked('777')`);
   const again = (await db.query(`select contact_id from public.alk_manychat_watch_due(20)`)).rows.map((r) => r.contact_id);
   assert.ok(!again.includes('777')); // checked: not due for 30 minutes
+});
+
+await check('a cap keeps a random sample, and "any earlier broadcast" skips everyone already tagged', async () => {
+  // B1 tagged c1, c2, c3, c5, c6; c4 failed and 777 is still pending, so only those two are free.
+  const s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود',null,null,$2,'{}',3650,1) r`, [uuid(70), allClients]))).r;
+  assert.equal(s.skipped_recent, 5);
+  assert.equal(s.recipient_count, 1); assert.equal(s.cap_limit, 1); assert.equal(s.capped_out, 1);
+  const again = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود',null,null,$2,'{}',3650,1) r`, [uuid(70), allClients]))).r;
+  assert.equal(again.id, uuid(70)); // the same press returns the same broadcast
+  await assert.rejects(as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'خطأ',null,null,$2,'{}',0,0) r`, [uuid(71), allClients])), /invalid_max/);
+  // The old 7-argument call still works, without a cap.
+  const old = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'قديم',null,null,$2,'{}',0) r`, [uuid(72), allClients]))).r;
+  assert.equal(old.cap_limit, null); assert.equal(old.capped_out, 0);
 });
 
 console.log(`\n${results.length} broadcast database checks passed.`);

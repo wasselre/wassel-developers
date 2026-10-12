@@ -21,6 +21,8 @@ export interface AudienceState {
   active: boolean;
   filter: SalesClientFilters;
   clientIds: string[];
+  /** Every client the filters run over (for rules applied without a Sales filter). */
+  allIds: string[];
   total: number;
 }
 export interface AudienceFiltersProps { isAr: boolean; onChange: (state: AudienceState) => void }
@@ -67,7 +69,8 @@ export default function AudienceFilters({ isAr, onChange }: AudienceFiltersProps
   const active = !salesFiltersAreEmpty(filters);
   const clientIds = useMemo(() => (active ? match(filters) : []), [active, match, filters]);
 
-  useEffect(() => { onChange({ ready, active, filter: filters, clientIds, total: sales.length }); }, [ready, active, filters, clientIds, sales.length, onChange]);
+  const allIds = useMemo(() => sales.map((sc) => sc.view.id), [sales]);
+  useEffect(() => { onChange({ ready, active, filter: filters, clientIds, allIds, total: sales.length }); }, [ready, active, filters, clientIds, allIds, sales.length, onChange]);
 
   // Same option sources and labels as the Sales Clients page.
   const options: SalesFilterOptions = useMemo(() => {

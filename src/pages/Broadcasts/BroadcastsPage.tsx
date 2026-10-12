@@ -10,6 +10,7 @@ import { ArrowRight, ArrowLeft, Check, Copy, Loader2, Megaphone, Plus, Tag, Tras
 import { useAppStore } from '@/stores/appStore';
 import AudienceFilters, { useSalesAudience, type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
 import type { SalesClientFilters } from '@/pages/Sales/lib/salesClientFilters';
+import { applyTagRules, clientTags, EMPTY_TAG_RULES, tagRulesActive, type TagRules } from '@/lib/broadcasts/tagRules';
 import {
   broadcastError, broadcastsApi, missingReason, previewTagName, type MissingClient,
   type Broadcast, type BroadcastProgress, type BroadcastRecipient, type BroadcastReport, type BroadcastsApi, type BroadcastTotals,
@@ -88,23 +89,46 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
   const [note, setNote] = useState('');
   const [skipDays, setSkipDays] = useState(0);
   const [groupSize, setGroupSize] = useState('');
+  const [maxText, setMaxText] = useState('');
+  const [rules, setRules] = useState<TagRules>(EMPTY_TAG_RULES);
   const [audience, setAudience] = useState<AudienceState | null>(null);
   const [id] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const onAudience = useCallback((s: AudienceState) => setAudience(s), []);
   const t = (en: string, ar: string) => (isAr ? ar : en);
-  const count = audience?.active ? audience.clientIds.length : 0;
-  const size = /^\d+$/.test(groupSize.trim()) ? Number(groupSize.trim()) : 0;
-  const groups = size > 0 && count > size ? Math.ceil(count / size) : 0;
-  const canCreate = !busy && label.trim().length > 0 && count > 0 && (groupSize.trim() === '' || (size >= 1 && size <= 20000));
+  // The clients' own tags (Sales → Clients), for the tag rules.
+  const tagsById = useMemo(() => {
+    const m = models.find((x) => x.name === 'clients');
+    return new Map((m ? records[m.id] ?? [] : []).map((r) => [r.id, clientTags(r)]));
+  }, [models, records]);
+  const tagOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    tagsById.forEach((tags) => tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [tagsById]);
+  const rulesOn = tagRulesActive(rules);
+  const baseIds = useMemo(() => (audience?.active ? audience.clientIds : rulesOn ? audience?.allIds ?? [] : []), [audience, rulesOn]);
+  const clientIds = useMemo(() => applyTagRules(baseIds, tagsById, rules), [baseIds, tagsById, rules]);
+  const count = clientIds.length;
+  const toInt = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : 0);
+  const size = toInt(groupSize), max = toInt(maxText);
+  const planned = max > 0 ? Math.min(count, max) : count;
+  const groups = size > 0 && planned > size ? Math.ceil(planned / size) : 0;
+  const canCreate = !busy && label.trim().length > 0 && count > 0 && (groupSize.trim() === '' || (size >= 1 && size <= 20000))
+    && (maxText.trim() === '' || (max >= 1 && max <= 20000));
+  const setRule = (tag: string, kind: 'has' | 'not' | null) => setRules((r) => ({ ...r,
+    has: kind === 'has' ? [...r.has.filter((x) => x !== tag), tag] : r.has.filter((x) => x !== tag),
+    not: kind === 'not' ? [...r.not.filter((x) => x !== tag), tag] : r.not.filter((x) => x !== tag) }));
 
   const create = async () => {
     setBusy(true); setError('');
     try {
-      const created = await api.create({ id, label, projectId: projectId || null, note, clientIds: audience!.clientIds, filter: audience!.filter, skipRecentDays: skipDays });
-      // Clients no ManyChat WhatsApp contact reaches are kept, so their contacts can be created later.
-      if (created.unreachable_count > 0) await api.recordMissing(created.id, audience!.clientIds);
+      const filter = { ...(audience!.filter as object), ...(rulesOn ? { tagRules: rules } : {}) };
+      const created = await api.create({ id, label, projectId: projectId || null, note, clientIds, filter, skipRecentDays: skipDays, maxRecipients: max || null });
+      // Clients no ManyChat WhatsApp contact reaches are kept, so their contacts can be created later
+      // (not with a cap: the cap already chose who gets this broadcast).
+      if (created.unreachable_count > 0 && !max) await api.recordMissing(created.id, clientIds);
       // Groups: the prepared audience is split, each group with its own tag.
       if (size > 0 && created.recipient_count > size) await api.split(created.id, size);
       onCreated(created);
@@ -127,18 +151,23 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Skip clients who got a broadcast in the last', 'تخطَّ من استلم بثاً خلال آخر')}
+      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Skip clients who got a broadcast', 'تخطَّ من استلم بثاً')}
         <select className="form-input" value={skipDays} onChange={(e) => setSkipDays(Number(e.target.value))}>
-          {[0, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? t('Do not skip', 'لا تتخطَّ') : t(`${d} days`, daysAr(d))}</option>)}
+          {[0, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? t('Do not skip', 'لا تتخطَّ') : t(`In the last ${d} days`, `خلال آخر ${daysAr(d)}`)}</option>)}
+          <option value={3650}>{t('Any earlier broadcast', 'أي بث سابق')}</option>
         </select>
       </label>
     </div>
     <div className="grid gap-3 md:grid-cols-3 items-end">
+      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Max recipients (optional)', 'الحد الأقصى للمستلمين (اختياري)')}
+        <input className="form-input" inputMode="numeric" dir="ltr" value={maxText} placeholder={t('e.g. 800', 'مثال: 800')}
+          onChange={(e) => setMaxText(e.target.value.replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))))} />
+      </label>
       <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Split into groups of (optional)', 'قسّم إلى مجموعات من (اختياري)')}
         <input className="form-input" inputMode="numeric" dir="ltr" value={groupSize} placeholder={t('e.g. 500', 'مثال: 500')}
           onChange={(e) => setGroupSize(e.target.value.replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))))} />
       </label>
-      <p className="md:col-span-2 text-xs text-charcoal/60 pb-2">{groups
+      <p className="text-xs text-charcoal/60 pb-2">{max > 0 && count > max ? t(`${num(max, isAr)} picked at random from ${num(count, isAr)}; the rest stay for the next broadcast. `, `يُختار ${num(max, isAr)} عشوائياً من ${num(count, isAr)}، والباقون لبث قادم. `) : ''}{groups
         ? t(`About ${num(groups, isAr)} groups of up to ${num(size, isAr)} people, each with its own tag (…-1, …-2). Send one group at a time.`,
             `حوالي ${num(groups, isAr)} مجموعات، كل مجموعة حتى ${num(size, isAr)} شخص ولها وسم خاص (…-1، …-2). أرسل كل مجموعة على حدة.`)
         : t('Leave empty to tag everyone with one tag.', 'اتركه فارغاً لإعطاء الجميع وسماً واحداً.')}</p>
@@ -149,10 +178,25 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
     {label.trim() && <p className="text-xs text-charcoal/60 flex flex-wrap items-center gap-2">{t('ManyChat tag:', 'الوسم في ManyChat:')} <CopyTag tag={previewTagName(label) + (groups ? '-1' : '')} isAr={isAr} />{groups ? <span>{t(`… to -${groups}`, `… حتى -${groups}`)}</span> : null}</p>}
 
     <div className="rounded-xl border border-sand p-3 space-y-2">
+      <p className="text-xs font-semibold text-charcoal/70 flex items-center gap-1.5"><Tag size={14} />{t('Client tags', 'وسوم العميل')}</p>
+      <div className="grid gap-1.5">{tagOptions.map(([tag, n]) => {
+        const state = rules.has.includes(tag) ? 'has' : rules.not.includes(tag) ? 'not' : null;
+        const opt = (kind: 'has' | 'not' | null, text: string) => <button type="button" onClick={() => setRule(tag, kind)}
+          className={`px-2.5 py-1 text-xs font-semibold ${state === kind ? (kind === 'not' ? 'bg-red-600 text-white' : kind === 'has' ? 'bg-copper text-white' : 'bg-sand/60 text-charcoal') : 'bg-white text-charcoal/60'}`}>{text}</button>;
+        return <div key={tag} className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm">{tag} <span className="text-xs text-charcoal/45">({num(n, isAr)})</span></span>
+          <span className="inline-flex rounded-lg border border-sand overflow-hidden">{opt(null, t('Any', 'أي'))}{opt('has', t('Has', 'يحمل'))}{opt('not', t('Not', 'لا يحمل'))}</span>
+        </div>;
+      })}</div>
+      <label className="flex items-center gap-2 text-xs text-charcoal/70"><input type="checkbox" checked={rules.only} disabled={!rules.has.length}
+        onChange={(e) => setRules((r) => ({ ...r, only: e.target.checked }))} />{t('Only these tags (no other tag)', 'هذه الوسوم فقط (بدون أي وسم آخر)')}</label>
+    </div>
+
+    <div className="rounded-xl border border-sand p-3 space-y-2">
       <p className="text-xs font-semibold text-charcoal/70 flex items-center gap-1.5"><Users size={14} />{t('Who gets it — the Sales client filters', 'من يستلم — فلاتر عملاء المبيعات')}</p>
       <Filters isAr={isAr} onChange={onAudience} />
-      <p className="text-sm font-semibold text-chocolate" aria-live="polite">{!audience?.ready ? '' : audience.active
-        ? t(`${num(count, isAr)} clients match`, `${num(count, isAr)} عميل مطابق`) : t('Set at least one filter.', 'اختر فلتراً واحداً على الأقل.')}</p>
+      <p className="text-sm font-semibold text-chocolate" aria-live="polite">{!audience?.ready ? '' : audience.active || rulesOn
+        ? t(`${num(count, isAr)} clients match`, `${num(count, isAr)} عميل مطابق`) : t('Set a tag rule or at least one filter.', 'اختر قاعدة وسوم أو فلتراً واحداً على الأقل.')}</p>
     </div>
 
     {error && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
@@ -167,13 +211,16 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
 
 /** Re-runs a broadcast's saved filters to find its clients (for audiences prepared before missing clients were recorded). */
 function MatchSavedFilter({ filter, onIds }: { filter: unknown; onIds: (ids: string[]) => void }) {
-  const { ready, match } = useSalesAudience();
+  const { ready, match, models, records } = useSalesAudience();
   const done = useRef(false);
   useEffect(() => {
     if (!ready || done.current) return;
     done.current = true;
-    onIds(filter && typeof filter === 'object' ? match(filter as SalesClientFilters) : []);
-  }, [ready, match, filter, onIds]);
+    const f = filter && typeof filter === 'object' ? filter as SalesClientFilters & { tagRules?: TagRules } : null;
+    const m = models.find((x) => x.name === 'clients');
+    const tagsById = new Map((m ? records[m.id] ?? [] : []).map((r) => [r.id, clientTags(r)]));
+    onIds(f ? applyTagRules(match(f), tagsById, f.tagRules) : []);
+  }, [ready, match, models, records, filter, onIds]);
   return null;
 }
 
@@ -286,6 +333,7 @@ function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsA
     <CopyTag tag={b.tag_name} isAr={isAr} />
     <ul className="text-sm grid gap-1">
       <li><b>{num(b.recipient_count, isAr)}</b> {t('recipients on WhatsApp in ManyChat', 'مستلم على واتساب في ManyChat')}</li>
+      {(b.capped_out ?? 0) > 0 && <li className="text-charcoal/60">{t(`${num(b.capped_out!, isAr)} more qualified but were left for a later broadcast (max ${num(b.cap_limit ?? 0, isAr)}).`, `${num(b.capped_out!, isAr)} آخرون مطابقون تُركوا لبث قادم (الحد ${num(b.cap_limit ?? 0, isAr)}).`)}</li>}
       {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t(`skipped: got a broadcast in the last ${b.skip_recent_days} days`, `تم تخطيهم: استلموا بثاً خلال آخر ${daysAr(b.skip_recent_days)}`)}</li>}
     </ul>
     <MissingContacts b={b} api={api} isAr={isAr} onChanged={onChanged} onCreated={() => { if (p.status !== 'ready') void tagging.run(b.id, isAr); }} />

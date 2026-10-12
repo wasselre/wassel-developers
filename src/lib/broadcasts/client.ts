@@ -16,7 +16,7 @@ export interface BroadcastTotals {
 }
 export interface Broadcast {
   id: string; tag_name: string; label: string; project_id: string | null; project_name: string | null; note: string | null; status: BroadcastStatus;
-  client_count: number; recipient_count: number; unreachable_count: number; skipped_recent: number; skip_recent_days: number;
+  client_count: number; recipient_count: number; unreachable_count: number; skipped_recent: number; skip_recent_days: number; cap_limit?: number | null; capped_out?: number;
   created_at: string; tagged_at: string | null; created_by_name: string | null; last_error: string | null; progress: BroadcastProgress;
   series_id?: string | null; series_index?: number | null; series_count?: number | null;
   /** The Sales client filters the audience came from. */
@@ -32,7 +32,7 @@ export interface BroadcastRecipient {
 }
 export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[] }
 export interface MissingClient { client_id: string; name: string | null; phone: string | null; status: 'pending' | 'creating' | 'failed' | 'no_phone'; attempts: number; reason: string | null }
-export interface NewBroadcast { id: string; label: string; projectId: string | null; note: string; clientIds: string[]; filter: unknown; skipRecentDays: number }
+export interface NewBroadcast { id: string; label: string; projectId: string | null; note: string; clientIds: string[]; filter: unknown; skipRecentDays: number; maxRecipients?: number | null }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Sales backend is not configured.');
@@ -57,7 +57,7 @@ export const broadcastsApi = {
   list: () => rpc<Broadcast[]>('alk_broadcasts_list', {}),
   report: (id: string) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id }),
   create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {
-    p_id: b.id, p_label: b.label, p_project: b.projectId, p_note: b.note || null, p_clients: b.clientIds, p_filter: b.filter, p_skip_days: b.skipRecentDays,
+    p_id: b.id, p_label: b.label, p_project: b.projectId, p_note: b.note || null, p_clients: b.clientIds, p_filter: b.filter, p_skip_days: b.skipRecentDays, p_max: b.maxRecipients ?? null,
   }),
   /** Splits a prepared audience into groups of this size, each with its own tag. */
   split: (id: string, groupSize: number) => rpc<Broadcast[]>('alk_broadcast_split', { p_id: id, p_group_size: groupSize }),
@@ -88,6 +88,7 @@ export const BROADCAST_ERRORS: Record<string, [string, string]> = {
   audience_too_large: ['At most 20,000 recipients per broadcast.', 'الحد الأقصى 20,000 مستلم لكل بث.'],
   invalid_audience: ['Choose clients with the filters first.', 'اختر العملاء بالفلاتر أولاً.'],
   not_splittable: ['Tags were already added; this audience can no longer be split.', 'أضيفت الوسوم؛ لا يمكن تقسيم هذا الجمهور.'],
+  invalid_max: ['Max recipients must be between 1 and 20,000.', 'الحد الأقصى للمستلمين بين 1 و20,000.'],
   invalid_group_size: ['Group size must be between 1 and 20,000.', 'حجم المجموعة بين 1 و20,000.'],
   too_many_groups: ['At most 200 groups. Choose a bigger group size.', 'الحد الأقصى 200 مجموعة. اختر حجماً أكبر.'],
   not_deletable: ['Tags were already added in ManyChat; this broadcast stays.', 'أضيفت الوسوم في ManyChat؛ لا يمكن حذف هذا البث.'],

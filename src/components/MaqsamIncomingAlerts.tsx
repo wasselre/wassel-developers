@@ -42,7 +42,7 @@ export default function MaqsamIncomingAlerts(){
  },[key,eligible]);
  if(!incomingEnabled()||!user||!eligible)return null;
  const enableSound=async()=>{try{await armRingtone();setArmed(true);setMessage('');}catch{setMessage(isAr?'اسمح بالصوت ثم أعد المحاولة':'Allow sound, then retry');}};
- return <div className="fixed bottom-5 inset-x-4 sm:inset-x-auto sm:right-6 sm:w-96 z-[95]" dir={isAr?'rtl':'ltr'}>
+ return <div className="float-corner-alerts z-[95]" dir={isAr?'rtl':'ltr'}>
   {!connected&&<p role="alert" className="bg-white border rounded-xl p-3">{isAr?'تعذر الاتصال بتنبيهات المكالمات':'Call alert connection unavailable'}</p>}
   {visibleCalls.map(c=><section key={c.provider_id} role="alert" aria-label={isAr?'مكالمة واردة':'Incoming call'} className="bg-white shadow-xl rounded-2xl border border-copper/30 p-5 mb-3">
    <div className="flex items-center gap-3"><PhoneIncoming size={26} className="text-copper"/><div><h2 className="font-semibold text-copper">{isAr?'مكالمة واردة من مقسم':'Incoming Maqsam call'}</h2><p dir="ltr" className="text-lg">{c.caller_phone||(isAr?'رقم غير متاح':'Number unavailable')}</p></div></div>

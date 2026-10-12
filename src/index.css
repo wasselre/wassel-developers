@@ -153,6 +153,51 @@
     }
   }
 
+  /* ======= FLOATING CORNER (sidebar side) =======
+     A page's floating button, the jobs circle and the call alerts share the
+     bottom corner on the sidebar's side. They start past the sidebar, never on
+     it, and stack upward instead of covering each other: while mounted, the
+     page button reserves --float-fab and the jobs circle --float-jobs
+     (useFloatingSlot in src/lib/floatingStack.ts). */
+  :root {
+    --content-inset-start: var(--sidebar-width);
+  }
+  @media (min-width: 768px) {
+    html.sidebar-collapsed {
+      --content-inset-start: var(--sidebar-collapsed-width);
+    }
+  }
+  @media (max-width: 767px) {
+    :root {
+      --content-inset-start: 0px;
+    }
+  }
+  .float-corner-fab,
+  .float-corner-jobs,
+  .float-corner-alerts {
+    position: fixed;
+    transition: inset-inline-start 0.25s ease, bottom 0.2s ease;
+  }
+  .float-corner-fab {
+    inset-inline-start: calc(var(--content-inset-start) + 1.25rem);
+    bottom: 1.5rem;
+  }
+  .float-corner-jobs {
+    inset-inline-start: calc(var(--content-inset-start) + 1rem);
+    bottom: calc(1rem + var(--float-fab, 0px));
+  }
+  .float-corner-alerts {
+    inset-inline: 1rem;
+    bottom: calc(1.25rem + var(--float-fab, 0px) + var(--float-jobs, 0px));
+  }
+  @media (min-width: 640px) {
+    .float-corner-alerts {
+      inset-inline-start: calc(var(--content-inset-start) + 1.5rem);
+      inset-inline-end: auto;
+      width: 24rem;
+    }
+  }
+
   /* Backdrop behind the open mobile drawer. Sits below the sidebar
      (z-50) but above page content (z-30). */
   .sidebar-backdrop {

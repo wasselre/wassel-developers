@@ -17,6 +17,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, Loader2, X } from 'lucide-reac
 import { useAppStore } from '@/stores/appStore';
 import { getJobs, subscribeJobs, dismissJob, dismissFinishedJobs, type AppJob } from '@/lib/jobs/jobCenter';
 import { rehydrateListingJobs } from '@/lib/listingMessage/jobRunner';
+import { useFloatingSlot } from '@/lib/floatingStack';
 
 export default function JobsIndicator() {
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -51,6 +52,9 @@ export default function JobsIndicator() {
     [jobs],
   );
 
+  // 3rem circle + gap: the call alerts stack above it.
+  useFloatingSlot('jobs', '3.75rem', jobs.length > 0);
+
   if (jobs.length === 0) return null;
 
   const openJob = (job: AppJob) => {
@@ -60,7 +64,7 @@ export default function JobsIndicator() {
   };
 
   return (
-    <div className="fixed bottom-4 inset-s-4 z-55" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="float-corner-jobs z-55" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Panel */}
       {open && (
         <>

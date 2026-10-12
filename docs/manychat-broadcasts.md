@@ -70,3 +70,15 @@ Totals are stored on the broadcast. Opening a broadcast recalculates it. The lis
 - `node scripts/broadcast-tags/database-checks.mjs` (10 PGlite checks; per-button results since migration `20261011234500`)
 - `npx vitest run api/_lib/manychatTags src/lib/isolation`
 - Preview: `/broadcasts-preview.html` (synthetic data, nothing sent)
+
+## Contacts the Inbox does not list (migration `20261012143000`)
+
+The ManyChat collector finds conversations through ManyChat's Inbox thread list. Contacts the app creates through the API never appear there. On 11 October, 39 of the 117 people who tapped Samma-OldCst-2 were therefore invisible to the app; ManyChat Contacts filters confirmed it (broadcast tag AND campaign tag AND "Opted-In Through API").
+
+`alk_manychat_watch` lists contacts the collector reads by ID:
+- contacts the app created, for 30 days;
+- recipients of a broadcast tagged in the last 8 days whose conversation the collector never read.
+
+After its Inbox scan, each collector run reads up to 5 watched contacts (details and messages; `watchPerCycle`), each about every 30 minutes. Their messages then reach the mirror, broadcast results and Level Zero like any other conversation. Checks: `node --test scripts/manychat-mirror/watch-checks.mjs`.
+
+**ManyChat's "Clicked"** counts unique people. The template flow adds the campaign tag (e.g. `Samma-OldCst-2`) when someone taps, so "Clicked" equals the contacts with both the broadcast tag and the campaign tag.

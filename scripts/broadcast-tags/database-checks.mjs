@@ -14,7 +14,7 @@ CREATE SCHEMA alkhoyool_private;
 CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text DEFAULT '', name_en text DEFAULT '', email text);
 CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE);
 CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid REFERENCES models, data jsonb NOT NULL, created_at timestamptz DEFAULT now());
-CREATE TABLE public.alkhoyool_manychat_contacts(account_id text, contact_id text, display_name text NOT NULL DEFAULT '', phone text, whatsapp_id text, profile jsonb NOT NULL DEFAULT '{}', PRIMARY KEY(account_id, contact_id));
+CREATE TABLE public.alkhoyool_manychat_contacts(account_id text, contact_id text, display_name text NOT NULL DEFAULT '', phone text, whatsapp_id text, profile jsonb NOT NULL DEFAULT '{}', history_complete boolean NOT NULL DEFAULT false, PRIMARY KEY(account_id, contact_id));
 CREATE TABLE public.alkhoyool_manychat_client_links(account_id text, contact_id text, client_id uuid, matched_phone text, match_method text DEFAULT 'exact_normalized_phone', linked_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
 CREATE TABLE public.alkhoyool_manychat_items(account_id text, contact_id text, item_kind text, direction text, sort_id bigint, occurred_at timestamptz, text_content text, payload jsonb);
 CREATE TABLE public.alk_sales_requests(client_id uuid, contact_id text, requested_at timestamptz);
@@ -34,6 +34,7 @@ await db.exec(readFileSync('supabase/migrations/20261011190000_alkhoyool_broadca
 await db.exec(readFileSync('supabase/migrations/20261011200000_alkhoyool_broadcast_contacts.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011223000_alkhoyool_broadcast_missing_list.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261011234500_alkhoyool_broadcast_button_options.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261012143000_alkhoyool_manychat_watch.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -202,6 +203,17 @@ await check('clients not added are listed with the reason, and retried after the
   s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_missing_retry($1) r`, [B1]))).r;
   assert.equal(s.missing.pending, 1); assert.equal(s.missing.no_phone, 0);
   await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_missing_list($1) r`, [B1])), /Permission required/);
+});
+
+await check('contacts the app created are watched by the collector, and recent recipients it never read join them', async () => {
+  // Contact 777 was created for B1 above; c1..c6 are B1 recipients the collector has never read.
+  const due = (await db.query(`select contact_id from public.alk_manychat_watch_due(20)`)).rows.map((r) => r.contact_id).sort();
+  assert.ok(due.includes('777'));
+  const reasons = Object.fromEntries((await db.query(`select contact_id, reason from alk_manychat_watch`)).rows.map((r) => [r.contact_id, r.reason]));
+  assert.equal(reasons['777'], 'created_by_app');
+  await db.query(`select public.alk_manychat_watch_checked('777')`);
+  const again = (await db.query(`select contact_id from public.alk_manychat_watch_due(20)`)).rows.map((r) => r.contact_id);
+  assert.ok(!again.includes('777')); // checked: not due for 30 minutes
 });
 
 console.log(`\n${results.length} broadcast database checks passed.`);

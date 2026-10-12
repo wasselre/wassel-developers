@@ -8,6 +8,24 @@ export function activityChanged(previous, thread) {
     (previous.last_source_event_id || null) !== (thread.last_lc_event?.message_id ? String(thread.last_lc_event.message_id) : null) ||
     (previous.last_activity_at ? Date.parse(previous.last_activity_at) : null) !== (thread.timestamp ? thread.timestamp * 1000 : null);
 }
+// Contacts the Inbox thread list never shows (created through the API) are
+// read by ID from a watch list in the database (alk_manychat_watch).
+export function watchedThread(id) {
+  return { page_id: '1569714', user_id: String(id), channels: [{ type: 'whatsapp', enabled: true }], timestamp: null, last_lc_event: null, watched: true };
+}
+export function rpcWatch(store) {
+  const call = async (fn, args) => {
+    if (!store.client?.rpc) return null;
+    const { data, error } = await store.client.rpc(fn, args);
+    if (error) throw new Error('database_unavailable');
+    return data;
+  };
+  return {
+    due: async (limit) => ((await call('alk_manychat_watch_due', { p_limit: limit })) ?? []).map(row => String(row.contact_id ?? row))
+      .filter(id => /^[0-9]{1,20}$/.test(id)),
+    checked: async (id) => { await call('alk_manychat_watch_checked', { p_contact: id }); },
+  };
+}
 export function validateCheckpoint(value) {
   if (value?.version !== 1 || typeof value.scanActive !== 'boolean' || !Array.isArray(value.pending) || value.pending.length > 100 ||
     (value.scanCursor !== null && (!Number.isSafeInteger(value.scanCursor) || value.scanCursor <= 0))) throw new Error('database_unavailable');
@@ -21,7 +39,7 @@ export function validateCheckpoint(value) {
 /** One short session; source writes are sealed, durable reads resume after restart. */
 export async function runCollectorOnce(store, env, config, { browserFactory = () => new ReplyBrowser(env),
   transportFactory = page => new InboxTransport(page, { intervalMs: 100, timeoutMs: 5000, maxAttempts: 1 }),
-  barrier = installReplyRehearsalBarrier, now = Date.now, stopped = () => false } = {}) {
+  barrier = installReplyRehearsalBarrier, now = Date.now, stopped = () => false, watch = rpcWatch(store) } = {}) {
   const state = await store.state();
   if (!state.enabled) return { status: 'disabled' };
   const checkpoint = validateCheckpoint(state.checkpoint);
@@ -29,7 +47,7 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
   const token = randomUUID();
   if (!await store.lease(token, 'acquire')) return { status: 'browser_busy' };
   let browser, closed = true;
-  const sessionStarted = now(); let collectionStarted = sessionStarted, reads = 0, items = 0, reconciled = 0;
+  const sessionStarted = now(); let collectionStarted = sessionStarted, reads = 0, items = 0, reconciled = 0, watched = 0, watchedThisRun = false;
   const yieldNow = async () => stopped() || now() - collectionStarted >= config.cycleBudgetMs ||
     now() - sessionStarted >= (config.sessionBudgetMs || 45000) || reads >= config.maxReadsPerCycle || await store.repliesPending();
   try {
@@ -47,7 +65,16 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
     if (!checkpoint.scanActive && !checkpoint.pending.length) { checkpoint.scanActive = true; checkpoint.scanCursor = null; }
     while (!await yieldNow()) {
       if (!checkpoint.pending.length) {
-        if (!checkpoint.scanActive) break;
+        if (!checkpoint.scanActive) {
+          // After the Inbox is reconciled, read a few watched contacts by ID (once per run).
+          if (watchedThisRun) break;
+          watchedThisRun = true;
+          const ids = await watch.due(config.watchPerCycle ?? 5);
+          if (!ids.length) break;
+          checkpoint.pending = ids.map(id => ({ thread: watchedThread(id), prepared: false }));
+          await store.save(token, checkpoint);
+          continue;
+        }
         const response = await read('threads', checkpoint.scanCursor ? { limiter: String(checkpoint.scanCursor), limiter_type: 'early' } : {});
         const next = advanceCursor(checkpoint.scanCursor, response.limiter);
         const previous = await store.contacts(response.threads.map(thread => String(thread.user_id)));
@@ -86,12 +113,13 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
       if (entry.channels.every(channel => channel.complete)) {
         // The contact's discovery watermark advances only after ALL its channels.
         await store.acknowledge(token, thread);
+        if (thread.watched) { await watch.checked(id); watched++; }
         checkpoint.pending = checkpoint.pending.filter(candidate => candidate !== entry);
         reconciled++; await store.save(token, checkpoint);
       }
     }
     const summary = await store.finish(token, checkpoint);
-    return { status: 'synced', reads, items, reconciled, pending: checkpoint.pending.length, ...summary };
+    return { status: 'synced', reads, items, reconciled, watched, pending: checkpoint.pending.length, ...summary };
   } finally {
     try { await browser?.close(); } catch { closed = false; }
     if (closed) {

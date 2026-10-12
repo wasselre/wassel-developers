@@ -672,3 +672,13 @@ Maqsam names no agent for calls answered on a forwarded mobile (segments say "ex
 The call drilldown plays the recording in place (`CallRecordingPlayer`): the audio file stored on the call record, signed under the viewer's own access like opening it from the call's files: system administrators and, since `20261011235000`, Sales managers (`sales_manager()`: the Manager role's workspace.settings.manage) — read-only policies on the call-recordings files rows and storage objects (`scripts/test-call-recordings-access-database.mjs`).
 
 Checks: `scripts/test-call-duty-credit-database.mjs` (3).
+
+## ManyChat capture queue (2026-10-12)
+
+Since go-live every new ManyChat message ran the whole Level Zero capture inside the collector's page write (find/create the client by scanning every client's phone, the obligation, routing, notifications): 0.6–17 s per message against the collector's 10-second page budget. After the 2026-10-11 evening burst every page timed out and was retried whole, so the mirror stopped at 19:01 Riyadh and the WhatsApp numbers showed "no reply" for chats answered in ManyChat. Migration `20261012100000`:
+
+- `alk_records_model_phone_canon` on `records (model_id, ksa_phone_canon(data->>'phone_number'))` — the phone lookup in `sales_intake` / `lz_client_by_phone` no longer scans every client.
+- The ManyChat item trigger only inserts into `alk_capture_queue`; the inline signals trigger (`zz_alk_manychat_signals`) is dropped. `CALL alkhoyool_private.capture_drain()` (pg_cron `alk-capture-drain`, every 15 seconds, one run at a time, 45-second budget) processes items in ManyChat order — `capture_manychat_process` (the old capture trigger body) then `mc_item_process` (the old signals trigger body, whose reply credit needs the capture first) — committing after each item, so the sales transaction lock is held per item. Deadlines still count from `occurred_at`.
+- Failed items: 5 attempts with `level_zero_capture_failed`; a queue older than 5 minutes raises `level_zero_capture_lag`.
+
+Checks: `scripts/test-capture-queue-database.mjs` (5); the ManyChat signals (16) and button-tap (8) suites pass with every item processed through the queue.

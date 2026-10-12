@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261011235000_alkhoyool_manager_call_recordings.sql',
+  '20261012100000_alkhoyool_capture_queue.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -141,6 +141,10 @@ try {
       (SELECT count(*) FROM pg_trigger WHERE tgname = 'alk_sales_agent_sync') AS legacy_sync_triggers,
       (SELECT count(*) FROM pg_trigger WHERE tgname IN ('ac_alk_call_duty_credit','ac_alk_call_log_duty_credit')) AS duty_credit_triggers,
       (SELECT count(*) FROM pg_policies WHERE policyname = 'alk_sales_manager_call_recordings_read') AS manager_recording_policies,
+      (SELECT count(*) FROM pg_indexes WHERE indexname = 'alk_records_model_phone_canon') AS phone_index,
+      (SELECT count(*) FROM pg_trigger WHERE tgname = 'zz_alk_manychat_signals') AS inline_signal_triggers,
+      (SELECT count(*) FROM cron.job WHERE jobname = 'alk-capture-drain' AND active) AS drain_jobs,
+      (SELECT count(*) FROM public.alk_capture_queue) AS queued,
       (SELECT count(*) FROM public.call_logs WHERE provider = 'maqsam' AND direction = 'inbound' AND status = 'completed' AND agent_user_id IS NOT NULL) AS credited_call_logs,
       (SELECT jsonb_object_agg(m.name, mo.name) FROM public.models m, jsonb_array_elements(m.schema->'sections') sec, jsonb_array_elements(sec->'fields') f, public.models mo
           WHERE m.name IN ('appointments','visits','financing','ownership_transfer') AND f->>'name' = 'project_id' AND mo.id::text = f->>'lookup_model_id') AS project_lookups,
@@ -155,6 +159,7 @@ try {
     assert.equal(Number(s.tap_functions), 4);
     assert.equal(Number(s.duty_credit_triggers), 2);
     assert.equal(Number(s.manager_recording_policies), 2);
+    assert.equal(Number(s.phone_index), 1); assert.equal(Number(s.inline_signal_triggers), 0); assert.equal(Number(s.drain_jobs), 1);
     assert.deepEqual(s.project_lookups, { appointments: 'all_projects', visits: 'all_projects', financing: 'all_projects', ownership_transfer: 'all_projects' });
     assert.equal(Number(s.alk_tables_without_rls), 0);
   }

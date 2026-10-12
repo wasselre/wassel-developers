@@ -19,6 +19,21 @@ const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
 const when = (iso: string | null, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
   timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
+/** "٣ أيام" / "١٤ يوماً" — Arabic digits and the right plural. */
+const daysAr = (d: number) => `${num(d, true)} ${d >= 3 && d <= 10 ? 'أيام' : 'يوماً'}`;
+/** A share in the reader's digits and percent sign (٣٢٪ / 32%); "<1%" when small but not zero. */
+const share = (n: number, of: number, isAr: boolean) => {
+  const p = pct(n, of);
+  if (p === 0 && n > 0) return isAr ? 'أقل من ١٪' : '<1%';
+  return isAr ? `${num(p, isAr)}٪` : `${p}%`;
+};
+/** A count with its share on its own smaller line, so the two never read as one number. */
+function Count({ n, of, isAr, big = false }: { n: number; of?: number; isAr: boolean; big?: boolean }) {
+  return <span className="inline-flex flex-col items-start leading-tight">
+    <span className={`tabular-nums ${big ? 'text-xl font-bold text-chocolate' : 'font-semibold'}`}>{num(n, isAr)}</span>
+    {of != null && of > 0 && n > 0 && <span className="text-[11px] font-medium text-charcoal/50 tabular-nums">{share(n, of, isAr)}</span>}
+  </span>;
+}
 
 function CopyTag({ tag, isAr }: { tag: string; isAr: boolean }) {
   const [done, setDone] = useState(false);
@@ -114,7 +129,7 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
       </label>
       <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Skip clients who got a broadcast in the last', 'تخطَّ من استلم بثاً خلال آخر')}
         <select className="form-input" value={skipDays} onChange={(e) => setSkipDays(Number(e.target.value))}>
-          {[0, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? t('Do not skip', 'لا تتخطَّ') : t(`${d} days`, `${d} أيام`)}</option>)}
+          {[0, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? t('Do not skip', 'لا تتخطَّ') : t(`${d} days`, daysAr(d))}</option>)}
         </select>
       </label>
     </div>
@@ -271,7 +286,7 @@ function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsA
     <CopyTag tag={b.tag_name} isAr={isAr} />
     <ul className="text-sm grid gap-1">
       <li><b>{num(b.recipient_count, isAr)}</b> {t('recipients on WhatsApp in ManyChat', 'مستلم على واتساب في ManyChat')}</li>
-      {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t(`skipped: got a broadcast in the last ${b.skip_recent_days} days`, `تم تخطيهم: استلموا بثاً خلال آخر ${b.skip_recent_days} أيام`)}</li>}
+      {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t(`skipped: got a broadcast in the last ${b.skip_recent_days} days`, `تم تخطيهم: استلموا بثاً خلال آخر ${daysAr(b.skip_recent_days)}`)}</li>}
     </ul>
     <MissingContacts b={b} api={api} isAr={isAr} onChanged={onChanged} onCreated={() => { if (p.status !== 'ready') void tagging.run(b.id, isAr); }} />
     {p.status !== 'ready' && <div>
@@ -317,7 +332,7 @@ function Tiles({ totals, isAr }: { totals: BroadcastTotals; isAr: boolean }) {
   return <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{tiles.map(([en, ar, n], i) =>
     <div key={en} className="rounded-xl border border-sand bg-white p-3">
       <p className="text-[11px] text-charcoal/60">{isAr ? ar : en}</p>
-      <p className="text-xl font-bold text-chocolate tabular-nums">{num(n, isAr)}{i > 0 && base > 0 && <span className="text-xs font-semibold text-charcoal/50 ms-1">{num(pct(n, base), isAr)}%</span>}</p>
+      <p><Count n={n} of={i > 0 ? base : undefined} isAr={isAr} big /></p>
     </div>)}</div>;
 }
 
@@ -342,7 +357,7 @@ function ButtonResults({ report, isAr, selected, onSelect }: { report: Broadcast
     ...captions.map((c) => ({ key: c, label: c, ...sum(report.recipients.filter((r) => r.tapped === c)) })),
     { key: NO_BUTTON, label: t('No button tapped', 'لم يضغط أي زر'), ...sum(report.recipients.filter((r) => r.tag_status === 'tagged' && !r.tapped)) },
   ];
-  const cell = (n: number, of: number) => <td className="py-2 px-2 tabular-nums">{num(n, isAr)}{of > 0 && n > 0 && <span className="text-[11px] text-charcoal/45 ms-1">{num(pct(n, of), isAr)}%</span>}</td>;
+  const cell = (n: number, of: number) => <td className="py-2 px-2"><Count n={n} of={of} isAr={isAr} /></td>;
   return <section className="card p-5 space-y-2">
     <h3 className="font-bold text-chocolate text-sm">{t('Results per button', 'النتائج حسب الزر')}</h3>
     <div className="overflow-x-auto"><table className="w-full text-sm">
@@ -385,7 +400,7 @@ function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isA
       {report.note && <p className="text-sm text-charcoal/70">{report.note}</p>}
       <Tiles totals={report.totals} isAr={isAr} />
       <p className="text-[11px] text-charcoal/50">{t('Results cover 7 days after the tag. Taps are matched to the broadcast message itself; WhatsApp delivered/read is not available.',
-        'النتائج خلال 7 أيام من إضافة الوسم. الضغطات مرتبطة برسالة البث نفسها؛ حالة التسليم والقراءة في واتساب غير متاحة.')}</p>
+        'النتائج خلال ٧ أيام من إضافة الوسم. الضغطات مرتبطة برسالة البث نفسها؛ حالة التسليم والقراءة في واتساب غير متاحة.')}</p>
     </section>
     <ButtonResults report={report} isAr={isAr} selected={button} onSelect={setButton} />
     <section className="card p-5 space-y-3">
@@ -446,11 +461,11 @@ export default function BroadcastsPage({ api = broadcastsApi, Filters = Audience
     {done.length > 0 && <section className="card p-0 overflow-x-auto">
       <table className="w-full text-sm">
         <thead><tr className="text-xs text-charcoal/55">{[t('Broadcast', 'البث'), t('Tagged', 'استلم'), t('Reacted', 'تفاعل'), t('Tapped', 'ضغط'), t('Sales', 'المبيعات'), t('Calls', 'اتصالات'), t('Booked', 'مواعيد'), t('Nothing', 'لم يتفاعل')]
-          .map((h) => <th key={h} className="text-start font-semibold py-2 px-3">{h}</th>)}</tr></thead>
+          .map((h) => <th key={h} className="text-start font-semibold py-2 px-3 whitespace-nowrap">{h}</th>)}</tr></thead>
         <tbody>{done.map((b) => { const x = b.totals; return <tr key={b.id} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => setOpenId(b.id)}>
-          <td className="py-2 px-3"><span className="font-semibold text-chocolate block">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}</span><span className="text-[11px] text-charcoal/50" dir="ltr">{b.tag_name}</span></td>
+          <td className="py-2 px-3 min-w-56"><span className="font-semibold text-chocolate block">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}</span><span className="text-[11px] text-charcoal/50 whitespace-nowrap" dir="ltr">{b.tag_name}</span></td>
           {x ? [x.tagged, x.reacted, x.tapped, x.sales_requests, x.called, x.appointments, x.nothing].map((n, i) =>
-            <td key={i} className="py-2 px-3 tabular-nums">{num(n, isAr)}{i > 0 && x.tagged > 0 && <span className="text-[11px] text-charcoal/45 ms-1">{num(pct(n, x.tagged), isAr)}%</span>}</td>) : <td colSpan={7} />}
+            <td key={i} className="py-2 px-3"><Count n={n} of={i > 0 ? x.tagged : undefined} isAr={isAr} /></td>) : <td colSpan={7} />}
         </tr>; })}</tbody>
       </table>
     </section>}

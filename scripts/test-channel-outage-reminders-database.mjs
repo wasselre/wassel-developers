@@ -1,5 +1,5 @@
 // Local PGlite checks for the hourly channel outage reminder
-// (20261012100000_alkhoyool_channel_outage_reminders.sql). channel_health,
+// (20261012120000_alkhoyool_channel_outage_reminders.sql). channel_health,
 // lz_notify and the workspace helpers are stubbed to their contracts so the
 // 2026-10-11 collector outage can be replayed minute by minute; the full
 // Level Zero chain runs in test-response-database.mjs. Synthetic data only.
@@ -36,7 +36,7 @@ INSERT INTO public.test_channels VALUES
   ('manychat_sync', 'WhatsApp (ManyChat) history sync', 'مزامنة سجل واتساب (ManyChat)', true, '2026-10-11T16:45:00Z', NULL, 'ok'),
   ('maqsam_sync', 'Calls (Maqsam) sync', 'مزامنة المكالمات (مقسم)', true, '2026-10-11T16:45:00Z', NULL, 'ok');
 `);
-await db.exec(readFileSync('supabase/migrations/20261012100000_alkhoyool_channel_outage_reminders.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261012120000_alkhoyool_channel_outage_reminders.sql', 'utf8'));
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];

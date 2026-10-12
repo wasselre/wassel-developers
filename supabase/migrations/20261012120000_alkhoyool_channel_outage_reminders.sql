@@ -6,6 +6,8 @@
 -- stays open, the supervisor (the system owner when none is configured) now
 -- gets one combined "still down" reminder every hour, until every channel recovers.
 -- Raising and resolving alerts are unchanged.
+BEGIN;
+
 CREATE OR REPLACE FUNCTION alkhoyool_private.health_tick(p_now timestamptz) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$
@@ -57,3 +59,5 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('raised', raised, 'resolved', resolved, 'reminded', reminded);
 END $$;
+
+COMMIT;

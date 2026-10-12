@@ -20,6 +20,7 @@ WhatsApp shows only:
    selections, counted as distinct contacts per category.
 3. Average wait after requesting a salesperson: first recognized request per
    contact in the period to the first identified human reply strictly after it.
+   A flow sent from ManyChat Live Chat counts as a human reply (see below).
    Answered and unmatched clients appear separately, with request/reply evidence.
 
 There are no message-volume cards/charts, sender leaderboards or quality scores.
@@ -27,6 +28,15 @@ Date presets/custom dates, Riyadh boundaries, previous-period comparison and
 50-client supporting-record pages remain available.
 
 ## Definitions and limits
+
+Human reply (`20261012121341`, owner 2026-10-12): a message whose source names a
+staff sender, or a flow a staff member sent from ManyChat Live Chat. The flow's
+own messages carry no sender, so the reply time is the `flow_send_from_lc` event.
+The person is the `assigned_by` on the `seq_resume` event up to 2 minutes before
+it, else «ManyChat Live Chat». This is the same rule Level Zero uses
+(`capture_flow_from_live_chat`, `20261012170000`). Automatic flow and bot
+messages never count. On 2026-10-11 the change moved answered/waiting sales
+requests from 5/7 to 11/1.
 
 First-time means the earliest incoming message in the imported retained history
 falls in the selected period. Outbound-only, system and non-WhatsApp records do

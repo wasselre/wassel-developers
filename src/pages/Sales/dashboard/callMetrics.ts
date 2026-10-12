@@ -1,4 +1,5 @@
 import type { AppRecord } from '@/types';
+import { TEST_PHONES } from './testNumbers';
 
 export const RIYADH_OFFSET = 3 * 3600_000;
 const DAY = 86400_000;
@@ -13,6 +14,8 @@ export type Call = {
   hold: number | null; duration: number | null; recorded: boolean;
   /** Maqsam named nobody; the app credited the person on the inbound-calls duty (20261011210000). */
   creditedByDuty: boolean;
+  /** One of the team's test phones (testNumbers.ts). */
+  isTest: boolean;
 };
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 /** Hidden fields and raw provider payloads never enter analytics or drill-downs. */
@@ -37,18 +40,20 @@ export function readCall(record: AppRecord, users: Map<string, string> = new Map
   const direction = text(d.direction) || text(d.maqsam_type);
   const agent = text(d.agent_name);
   const agents = text(d.maqsam_agents).split('\n').map(s => s.split(' · ')[0]!.trim()).filter(Boolean);
+  const phone = phoneKey(direction === 'inbound' ? d.maqsam_caller ?? d.customer_phone : d.maqsam_callee ?? d.customer_phone);
   const creditedByDuty = !agents.length && !!agent;
   if (!agents.length && agent) agents.push(users.get(agent) || agent);
   return {
     record, at: Number.isFinite(at) ? at : null, direction,
     state: text(d.maqsam_state) || text(d.status),
-    phone: phoneKey(direction === 'inbound' ? d.maqsam_caller ?? d.customer_phone : d.maqsam_callee ?? d.customer_phone),
+    phone,
     agents: [...new Set(agents)], tags: [...new Set([...tags(d.maqsam_tags), ...tags(d.maqsam_auto_tags)])],
     sentiment: text(d.sentiment), wait: numeric(d.maqsam_waiting_seconds),
     ringing: numeric(d.maqsam_ringing_seconds), handling: numeric(d.maqsam_handling_seconds),
     hold: numeric(d.maqsam_hold_seconds), duration: numeric(d.duration_seconds),
     recorded: d.maqsam_recording_status === 'ready' || !!d.recording_url,
     creditedByDuty,
+    isTest: !!phone && TEST_PHONES.has(phone),
   };
 }
 export const dateKey = (ms: number) => new Date(ms + RIYADH_OFFSET).toISOString().slice(0, 10);

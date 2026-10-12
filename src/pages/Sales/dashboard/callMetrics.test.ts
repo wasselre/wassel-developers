@@ -342,4 +342,11 @@ describe('Calls dashboard evidence and calculations',()=>{
     expect(filterCalls(rows,{...EMPTY_FILTERS,agent:'Ali'})).toEqual([rows[0]]);
     expect(filterCalls(rows,{...EMPTY_FILTERS,sentiment:'__unknown',state:'abandoned'})).toEqual([rows[1]]);
   });
+  it('marks the team test phones in any format, inbound or outbound, and nothing else',()=>{
+    expect(call({maqsam_caller:'0554446109'}).isTest).toBe(true);
+    expect(call({maqsam_caller:'+966583947511'}).isTest).toBe(true);
+    expect(call({direction:'outbound',maqsam_state:'completed',maqsam_callee:'00966554446109'}).isTest).toBe(true);
+    expect(call({maqsam_caller:'+966500000001'}).isTest).toBe(false);
+    expect(call({maqsam_caller:null,customer_phone:null}).isTest).toBe(false);
+  });
 });

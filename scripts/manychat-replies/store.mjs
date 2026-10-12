@@ -17,6 +17,11 @@ export class ReplyStore {
     if(error)throw new Error('queue_unavailable');
     if(data?.length!==1)throw new Error('worker_disabled');
   }
+  /** Both database gates, read without announcing readiness. */
+  async enabled(){
+    const {data,error}=await this.client.from('alkhoyool_manychat_reply_settings').select('requests_enabled,worker_enabled').eq('account_id','1569714').single();
+    if(error)throw new Error('queue_unavailable');return data.requests_enabled===true&&data.worker_enabled===true;
+  }
   async offline(){
     const {error}=await this.client.from('alkhoyool_manychat_reply_settings').update({worker_heartbeat_at:null}).eq('account_id','1569714');
     if(error)throw new Error('queue_unavailable');

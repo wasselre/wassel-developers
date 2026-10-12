@@ -55,6 +55,7 @@ function fakeDb({ rows = 1, down = () => false, lose = () => false } = {}) {
     claimedBy: async token => call('claimed_by', () => [...db.rows.values()]
       .filter(row => row.worker_token === token && ['preparing', 'attempting'].includes(row.state)).map(row => ({ request_id: row.request_id, state: row.state }))),
     heartbeat: async () => call('heartbeat', () => { if (!db.enabled) throw new Error('worker_disabled'); }),
+    enabled: async () => call('enabled', () => db.enabled && !db.gateLags),
     offline: async () => call('offline', () => {}),
     probeContact: async () => call('probe_contact', () => ({ contact_id: '101', whatsapp_id: '966500000001' })),
   });
@@ -187,13 +188,37 @@ describe('reply sender supervisor', () => {
     expect(waits).toEqual([]);
   });
 
-  it('waits while the worker is disabled instead of exiting', async () => {
+  it('waits while switched off without a browser or the lease, then probes and sends', async () => {
     const { db, store } = fakeDb();
     db.enabled = false;
-    const { result, waits } = await run(db, store, { disabledPollMs: 60000, onSleep: ({ sleeps }) => { if (sleeps === 2) db.enabled = true; }, stopWhen: terminal });
+    let opened = 0, leased = 0;
+    const base = fakeSource(db);
+    const source = { prepare: base.prepare, browserFactory: () => { opened++; return base.browserFactory(); } };
+    const rpc = store.rpc; store.rpc = async (name, params) => { if (name === 'browser_lease') leased++; return rpc(name, params); };
+    const { result, waits, logs } = await run(db, store, { source, disabledPollMs: 60000,
+      onSleep: ({ sleeps }) => { if (sleeps === 2) { expect([opened, leased]).toEqual([0, 0]); db.enabled = true; } }, stopWhen: terminal });
     expect(result.status).toBe('shutdown');
     expect(waits.slice(0, 2)).toEqual([60000, 60000]);
+    expect(logs.filter(entry => entry.status === 'disabled')).toHaveLength(1);
+    expect(logs.some(entry => entry.status === 'source_ready')).toBe(true);
     expect(db.sends).toBe(1);
+    expect(db.owner).toBe(null);
+  });
+
+  it('switched off mid-run: frees the lease and waits for the gates again', async () => {
+    const { db, store } = fakeDb({ rows: 0 });
+    let cycles = 0;
+    const { result, waits } = await run(db, store, { maxSleeps: 4, onSleep: () => { if (++cycles === 1) db.enabled = false; } });
+    expect(result.status).toBe('shutdown');
+    expect(waits).toEqual([3000, 60000, 60000, 60000]);
+    expect(db.owner).toBe(null);
+  });
+
+  it('once mode reports a switched-off sender without a browser', async () => {
+    const { db, store } = fakeDb();
+    db.enabled = false;
+    const { result } = await run(db, store, { mode: 'once' });
+    expect(result.status).toBe('disabled');
     expect(db.owner).toBe(null);
   });
 

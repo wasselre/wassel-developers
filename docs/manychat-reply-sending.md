@@ -96,8 +96,9 @@ exit-on-any-error loop. Now `supervisor.mjs` runs the worker:
 - **Before a reply is claimed** (startup probe, lease acquire, heartbeat, claim,
   idle release), failures are retried inside the process: 5 s, 10 s, 20 s …
   capped at 5 minutes. The collector holding the shared lease at startup is
-  waited out the same way. `worker_enabled=false` waits for the gate instead of
-  exiting.
+  waited out the same way. While `requests_enabled` or `worker_enabled` is
+  false, the worker waits for the gates every minute instead of exiting. It does
+  so without the lease or a browser, and probes the source again once both are on.
 - **A lost lease or claim reply** may still have committed. The failed cycle's
   token is kept, and before the next cycle any reply it claimed is blocked
   (`preparation_failed`). The browser was never opened for it, so it was never

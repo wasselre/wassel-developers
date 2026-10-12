@@ -25,7 +25,7 @@ export async function recoverReply(store, pending) {
 
 export async function superviseReplies({ mode = 'watch', store, runOnce, probe, sleep, stopped = () => false, now = Date.now,
   log = () => {}, pollIntervalMs = 3000, disabledPollMs = 60000, retry = {} }) {
-  let pending = null, failures = 0, since = null, started = false;
+  let pending = null, failures = 0, since = null, probed = false, gated = true, idleLogged = false;
   const done = entry => { log(entry); return entry; };
   const settle = () => pending && recoverReply(store, pending).then(() => { pending = null; }, () => {});
   while (!stopped()) {
@@ -37,7 +37,16 @@ export async function superviseReplies({ mode = 'watch', store, runOnce, probe, 
         if (recovered.stopAfter) return done({ status: 'stopped', code: 'reply_requires_review', requestId: recovered.requestId ?? null });
         if (recovered.outcome && recovered.outcome.status !== 'idle') log(recovered.outcome);
       }
-      if (!started) { await store.offline(); log(await probe()); started = true; }
+      // While switched off, wait without the lease or a browser; probe again once on.
+      if (gated) {
+        if (!await store.enabled()) {
+          if (mode !== 'watch') return done({ status: 'disabled' });
+          if (!idleLogged) { await store.offline(); idleLogged = true; log({ status: 'disabled' }); }
+          await sleep(disabledPollMs); continue;
+        }
+        gated = false; idleLogged = false; probed = false;
+      }
+      if (!probed) { await store.offline(); log(await probe()); probed = true; }
       const result = await runOnce();
       if (failures) log({ status: 'recovered', attempts: failures, downMs: now() - since });
       failures = 0; since = null;
@@ -50,8 +59,8 @@ export async function superviseReplies({ mode = 'watch', store, runOnce, probe, 
         result: error.result, reason: error.reason, stopAfter: Boolean(error.stopAfter), outcome: error.outcome };
       if (mode !== 'watch') { await settle(); return done({ status: error?.message === 'worker_disabled' ? 'disabled' : 'stopped', code: code(error), leaseHeld: Boolean(pending) }); }
       if (error?.message === 'worker_disabled') {
-        // Waits for the database gate instead of exiting: Fly restarts any exit.
-        failures = 0; since = null; log({ status: 'disabled' });
+        // Waits for the database gates instead of exiting: Fly restarts any exit.
+        failures = 0; since = null; gated = true;
         if (!stopped()) await sleep(disabledPollMs);
         continue;
       }

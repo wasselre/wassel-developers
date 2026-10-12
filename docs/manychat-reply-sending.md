@@ -120,7 +120,7 @@ exit-on-any-error loop. Now `supervisor.mjs` runs the worker:
 - While the worker backs off, its heartbeat ages past 60 seconds and enqueue
   answers `worker_offline`, so no reply waits silently. After 10 minutes the
   `manychat_replies` channel alert raises an alert and sends a push. Hourly
-  reminders follow (`20261012120000_alkhoyool_channel_outage_reminders.sql`).
+  reminders follow (`20261012150000_alkhoyool_channel_outage_reminders.sql`).
 
 Checks: `npx vitest run scripts/manychat-replies/supervisor.test.mjs`.
 

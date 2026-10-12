@@ -177,7 +177,15 @@ await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] 
 await reset();
 // Nora prepares reservations (reservations.manage) but cannot confirm them.
 await q(`insert into alk_workspace_role_permissions(role_id,permission_key,scope) values($1,'reservations.manage','all')`, [await role('agent')]);
-const SEED = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
+// config/sales-catalog.json is the catalog after every migration. This chain
+// stops before 20261011093000_alkhoyool_manychat_signals, which appends two
+// follow-up types (production keeps them last, the generator lists them earlier).
+// Expect the config without the types it appends; a check below confirms the
+// migration appends exactly what config.ts generates.
+const CONFIG = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
+const LATER_TYPES = JSON.parse(readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_manychat_signals.sql')), 'utf8')
+  .match(/\$types\$(\[[\s\S]*?\])\$types\$/)[1]);
+const SEED = { ...CONFIG, followup_types: CONFIG.followup_types.filter((t) => !LATER_TYPES.some((l) => l.type === t.type)) };
 const project = async (name) => insert('all_projects', { project_name: name });
 const P1 = await project('Synthetic Project One');
 const P2 = await project('Synthetic Project Two');
@@ -828,6 +836,12 @@ await test('the ops tick runs the sequence step and stays service-only', async (
   await reset();
   for (const k of ['sales_sweep', 'responses', 'health', 'sequences', 'next_action', 'overdue']) assert.ok(k in out, k);
   for (const k of ['responses_error', 'health_error', 'sequences_error', 'next_action_error', 'overdue_error']) assert.equal(out[k], undefined, k);
+});
+
+await test('the follow-up types appended by the ManyChat signals migration are exactly what config.ts generates', async () => {
+  assert.deepEqual(LATER_TYPES.map((t) => t.type), ['sales_request', 'maintenance_request']);
+  for (const type of LATER_TYPES) assert.deepEqual(type, CONFIG.followup_types.find((t) => t.type === type.type), type.type);
+  assert.deepEqual([...SEED.followup_types, ...LATER_TYPES].map((t) => t.type).sort(), CONFIG.followup_types.map((t) => t.type).sort(), 'no other type is missing');
 });
 
 console.log(`\n${passed} sales journey database checks passed. Embedded PostgreSQL, synthetic data only; nothing is sent.`);

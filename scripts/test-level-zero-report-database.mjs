@@ -180,7 +180,15 @@ await q(`update alk_service_rules set enabled = false where workspace_id = $1`, 
 // Capture on since Sunday; the log is then rewritten to a synthetic history:
 // on Sun 00:00, off Tue 00:00, on again Wed 00:00 (Riyadh).
 await q(`update alk_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', $2::text)) where id=$1`, [SALES, riyadh('2026-01-04T00:00')]);
-const SEED = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
+// config/sales-catalog.json is the catalog after every migration. This chain
+// stops before 20261011093000_alkhoyool_manychat_signals, which appends two
+// follow-up types (production keeps them last, the generator lists them earlier).
+// Expect the config without the types it appends; a check below confirms the
+// migration appends exactly what config.ts generates.
+const CONFIG = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
+const LATER_TYPES = JSON.parse(readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_manychat_signals.sql')), 'utf8')
+  .match(/\$types\$(\[[\s\S]*?\])\$types\$/)[1]);
+const SEED = { ...CONFIG, followup_types: CONFIG.followup_types.filter((t) => !LATER_TYPES.some((l) => l.type === t.type)) };
 const project = async (name) => insert('all_projects', { project_name: name });
 const P1 = await project('Synthetic Project One');
 let unitSeq = 0;
@@ -604,6 +612,12 @@ await test('indexes for the tick and report scans exist; the catalog seed is unt
   for (const name of ['alk_records_model_followup_status', 'alk_records_model_appointment_status', 'alk_records_model_client', 'alk_records_sales_event_key',
     'alk_contacts_range', 'alk_response_obligations_arrival', 'alk_customer_outbox_created']) assert.ok(idx.includes(name), name);
   assert.deepEqual(await scalar('select catalog from alk_sales_policy'), SEED);
+});
+
+await test('the follow-up types appended by the ManyChat signals migration are exactly what config.ts generates', async () => {
+  assert.deepEqual(LATER_TYPES.map((t) => t.type), ['sales_request', 'maintenance_request']);
+  for (const type of LATER_TYPES) assert.deepEqual(type, CONFIG.followup_types.find((t) => t.type === type.type), type.type);
+  assert.deepEqual([...SEED.followup_types, ...LATER_TYPES].map((t) => t.type).sort(), CONFIG.followup_types.map((t) => t.type).sort(), 'no other type is missing');
 });
 
 console.log(`\n${passed} Level Zero phase 5 checks passed.`);

@@ -10,7 +10,7 @@ if (execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8'
 const stage = mkdtempSync(join(tmpdir(), 'alkhoyool-manychat-sync-build-'));
 const files = ['package.json', 'package-lock.json', 'config/isolation.json', 'config/manychat-collector.json',
   'scripts/_lib/serviceClient.mjs', 'scripts/manychat-replies/browser.mjs', 'infra/manychat-collector/Dockerfile',
-  ...['cloud-worker', 'cloud-runner', 'cloud-store', 'normal-reply', 'transport', 'collector', 'extract', 'publish', 'transport-archive', 'archive']
+  ...['cloud-worker', 'cloud-runner', 'cloud-store', 'cloud-retry', 'normal-reply', 'transport', 'collector', 'extract', 'publish', 'transport-archive', 'archive']
     .map(name => 'scripts/manychat-mirror/' + name + '.mjs')];
 for (const file of files) { const destination = join(stage, file); mkdirSync(dirname(destination), { recursive: true }); copyFileSync(join(root, file), destination); }
 copyFileSync(join(root, 'infra/manychat-collector/fly.toml'), join(stage, 'fly.toml'));

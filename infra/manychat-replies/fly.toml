@@ -14,9 +14,13 @@ kill_timeout = 300
   MANYCHAT_REPLY_SENDER_ENABLED = 'true'
   MANYCHAT_BROWSER_LEASE_PROTOCOL = 'postgres-v1'
 
+# Database blips are retried in-process (supervisor.mjs). The remaining exits
+# follow a claimed reply that failed; it is already recorded (blocked or
+# uncertain) and is never sent again, so restarting without a budget is safe.
+# A retained lease after an unconfirmed browser close keeps a restarted worker
+# waiting (browser_busy) until someone releases it.
 [[restart]]
-  policy = 'on-failure'
-  retries = 3
+  policy = 'always'
 
 [[vm]]
   size = 'shared-cpu-1x'

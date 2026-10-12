@@ -87,6 +87,42 @@ absence of an event does not automatically authorize another send. No reset or
 resend capability is exposed to the app. Recovery after a killed process or lost
 lease requires inspecting the Browserbase session and durable job first.
 
+### Database outages (since 2026-10-12)
+
+On 2026-10-11 the ManyChat collector exited on a database outage, Fly gave up
+after 3 restarts and it stayed down for about 16 hours. The sender had the same
+exit-on-any-error loop. Now `supervisor.mjs` runs the worker:
+
+- **Before a reply is claimed** (startup probe, lease acquire, heartbeat, claim,
+  idle release), failures are retried inside the process: 5 s, 10 s, 20 s …
+  capped at 5 minutes. The collector holding the shared lease at startup is
+  waited out the same way. `worker_enabled=false` waits for the gate instead of
+  exiting.
+- **A lost lease or claim reply** may still have committed. The failed cycle's
+  token is kept, and before the next cycle any reply it claimed is blocked
+  (`preparation_failed`). The browser was never opened for it, so it was never
+  sent. Then the lease is released.
+- **Once a reply is claimed**, a failure still records it and stops the worker,
+  as before. If the database is down at that moment, recording and the lease
+  release are retried first, so the lease is not left held. A send result that
+  was known but could not be written is written as it was, and the worker then
+  continues. Without a result, `preparing` becomes `blocked` and `attempting`
+  becomes `uncertain`. A lost `begin` reply therefore yields `uncertain`, even
+  though the gate never forwarded the POST. `reconcile` resolves it.
+- Recovery only writes outcomes and frees the lease. It never opens a browser,
+  arms the gate or sends.
+- An unconfirmed browser close still stops immediately and keeps the lease.
+- `infra/manychat-replies/fly.toml` uses `[[restart]] policy = 'always'`. Each
+  remaining exit leaves the claimed reply recorded, and only `queued` replies are
+  ever claimed, so a restart cannot resend it. A restart after a retained lease
+  keeps waiting (`browser_busy`) without sending, until the lease is released.
+- While the worker backs off, its heartbeat ages past 60 seconds and enqueue
+  answers `worker_offline`, so no reply waits silently. After 10 minutes the
+  `manychat_replies` channel alert raises an alert and sends a push. Hourly
+  reminders follow (`20261012100000_alkhoyool_channel_outage_reminders.sql`).
+
+Checks: `npx vitest run scripts/manychat-replies/supervisor.test.mjs`.
+
 ## Hook for the history session
 
 The production integration replaces the read-only footer for the selected
@@ -147,6 +183,7 @@ as a ready sender after a restart. Graceful shutdown clears readiness. A stopped
 or ambiguous source operation needs inspection; no automatic source send retry
 is introduced. A process crash may restart the machine, but cannot reclaim the
 retained lease or repeat an attempted reply.
+Database outages are retried in-process (see "Database outages" above).
 
 Release order: verify source login and tests; deploy the committed capability;
 provision the dedicated app's secrets; enable only the account1569714 database

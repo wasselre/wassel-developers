@@ -14,7 +14,8 @@ Panels load on first opening and preserve their filters when collapsed.
 WhatsApp shows only:
 
 1. Clients contacting us: distinct incoming WhatsApp contact IDs during the period,
-   split into first-time and returning contacts.
+   split into replies to our broadcasts and clients who contacted us on their own
+   (the latter split again into first-time and returning).
 2. What clients ask about: topics and project names recognized in incoming text/menu
    selections, counted as distinct contacts per category.
 3. Average wait after requesting a salesperson: first recognized request per
@@ -32,6 +33,17 @@ falls in the selected period. Outbound-only, system and non-WhatsApp records do
 not establish arrival. This is an observed WhatsApp contact count; it does not
 prove a newly created CRM client, marketing acquisition, unique person across
 phone numbers, or qualified sales lead. CRM linking is owned by another session.
+
+Broadcast reply (`20261012091244`, owner 2026-10-12): the contact's first incoming
+message in the period came within 7 days after a WhatsApp template we sent them,
+with no incoming message from them in between. Templates are the only
+business-initiated WhatsApp messages (broadcasts and template outreach), so this
+separates replies to us from clients reaching out. The mirror only imports
+conversations with activity, so unanswered broadcast sends never appear here; the
+broadcast's own results page counts recipients. A client who wrote before the
+broadcast in the same period counts as contacting us on their own. The 2026-10-11
+Sama Al Khoyool broadcast produced 76 of 82 contacts that week; before the split
+24 existing customers replying to it showed as first-time.
 
 Classification v1 normalizes Arabic diacritics, tatweel, alif variants and digits.
 Topics cover projects/details, availability, price, finance/instalments, visits,
@@ -114,8 +126,8 @@ do not claim a shared database snapshot. No unsupported contact deep-link is use
 
 Feature checks:
 `node scripts/whatsapp-reports/database-checks.mjs` (10 legacy/helper checks) and
-`node scripts/whatsapp-reports/insight-checks.mjs` (12 client-insight checks).
-The latter tests first/new/returning counts, channel/system exclusion, multipart
+`node scripts/whatsapp-reports/insight-checks.mjs` (13 client-insight checks).
+The latter tests first/new/returning and broadcast/own-contact counts, channel/system exclusion, multipart
 deduplication, Arabic normalization, explicit/negative/ambiguous requests, timing,
 multiple project mentions, evidence consistency, paging, observation cutoff,
 empty dates, invalid filters and admin/anonymous/RLS boundaries in disposable

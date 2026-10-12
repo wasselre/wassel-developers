@@ -1,9 +1,11 @@
 export type ReportQuery = { from: string; to: string };
-export type MessageFilter = { clients?: 'all' | 'new' | 'returning'; topic?: string; project?: string; cohort?: 'replied' | 'waiting' };
+export type ClientFilter = 'all' | 'new' | 'returning' | 'broadcast' | 'organic' | 'organic_new' | 'organic_returning';
+export type MessageFilter = { clients?: ClientFilter; topic?: string; project?: string; cohort?: 'replied' | 'waiting' };
 export type Report = {
   from: string; to: string; generated_at: string;
   history: { first_at: string | null; last_at: string | null; last_import_at: string | null; complete: boolean; cutoff: string };
-  clients: { total: number; new: number; returning: number };
+  /** broadcast: first message in the period replied to a template we sent within 7 days; organic: everyone else. */
+  clients: { total: number; new: number; returning: number; broadcast: number; organic: number; organic_new: number; organic_returning: number };
   topics: { topic: string; clients: number }[];
   projects: { project: string; clients: number }[];
   requests: { clients: number; answered: number; waiting: number; average_seconds: number | null; median_seconds: number | null };

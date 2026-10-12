@@ -274,6 +274,7 @@ const count = async (phone) => scalar(`select count(*)::int from alk_response_ob
 
 // ---------------------------------------------------------------- this migration
 await load('_alkhoyool_capture_queue.sql');
+await load('_alkhoyool_call_capture_queue.sql');
 const queued = async () => scalar('select count(*)::int from alk_capture_queue');
 const drain = async () => db.exec('CALL alkhoyool_private.capture_drain()');
 const contacts = async (phone) => scalar(`select count(*)::int from alk_contacts where customer_phone=$1`, [wa(phone)]);
@@ -329,6 +330,23 @@ await test('the client phone index exists; the queue is closed to app users', as
   assert.equal(await scalar(`select count(*)::int from pg_indexes where indexname='alk_records_model_phone_canon'`), 1);
   assert.equal(await scalar(`select has_table_privilege('authenticated','public.alk_capture_queue','SELECT')`), false);
   assert.equal(await scalar(`select relrowsecurity from pg_class where relname='alk_capture_queue'`), true);
+});
+
+await test('Maqsam calls are queued too: saving a call log is instant, the drain runs the same call capture; a status change queues it again; a client-link-only import queues nothing', async () => {
+  const missed = await call({ phone: '0550007001', status: 'missed', at: '2027-01-03T10:30' });
+  assert.equal(await contactOf(missed), undefined, 'nothing captured inside the import write');
+  assert.equal(await scalar('select count(*)::int from alk_capture_queue where call_log_id=$1', [missed]), 1);
+  await drain();
+  assert.ok(await contactOf(missed), 'captured by the drain');
+  assert.equal(await queued(), 0);
+  await q(`update call_logs set status='completed' where id=$1`, [missed]);
+  assert.equal(await scalar('select count(*)::int from alk_capture_queue where call_log_id=$1', [missed]), 1, 'a status change is captured again');
+  await drain();
+  await q(`select set_config('alkhoyool.maqsam_import','client_link_only',false)`);
+  try {
+    await call({ phone: '0550007002', status: 'missed', at: '2027-01-03T10:40' });
+    assert.equal(await queued(), 0, 'the import mode still decides at save time');
+  } finally { await q(`select set_config('alkhoyool.maqsam_import','',false)`); }
 });
 
 console.log(`\n${passed} capture-queue database checks passed (synthetic data; nothing sent).`);

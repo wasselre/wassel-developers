@@ -12,9 +12,10 @@ kill_timeout = 120
   MANYCHAT_MIRROR_COLLECTOR_ENABLED = 'true'
   MANYCHAT_BROWSER_LEASE_PROTOCOL = 'postgres-v1'
 
+# The worker retries database/source outages itself; any exit (a fatal error,
+# an out-of-memory kill) is restarted without a retry budget to run out.
 [[restart]]
-  policy = 'on-failure'
-  retries = 3
+  policy = 'always'
 
 [[vm]]
   size = 'shared-cpu-1x'

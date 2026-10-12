@@ -59,3 +59,32 @@ contains unrelated unshipped AI work. The release helper pins the exact live SQL
 digest after verifying it against that committed source, without publishing the
 other branch or replaying the migration. Any other missing history entry stops
 the release for reconciliation.
+
+## Outages (since 2026-10-12)
+
+On 2026-10-11 a database outage made the worker exit with `database_unavailable`;
+Fly's `on-failure` policy gave up after 3 restarts and the collector stayed down
+for about 16 hours. Now:
+
+- The worker treats database, lease and source failures as transient and retries
+  inside the process (`cloud-retry.mjs`): 5 s, 10 s, 20 s … capped at 5 minutes,
+  back to the normal poll interval after a successful cycle.
+- A lease that a failed cycle could not release (or an acquire whose reply was
+  lost) is released with the same token before the next cycle, and once more on
+  SIGTERM. An uncertain browser release still stops the worker and keeps the
+  lease, as above.
+- The failure is written to `alkhoyool_manychat_collector.error_code` only after it
+  has lasted 2 minutes, so short blips do not raise alerts. Longer outages also
+  show as a stale heartbeat after `health.stale_minutes` (10).
+- `fly.toml` uses `[[restart]] policy = 'always'`, so any exit restarts.
+  A config error therefore restarts in a loop; the health alert shows it.
+- `enabled=false` keeps the worker running and polls the gate every minute.
+  It no longer exits.
+- The ops tick (`health_tick`) still raises one alert and one push per channel.
+  While any channel alert stays open, the supervisor also gets one combined
+  "still down" reminder every hour (`level_zero_channel_reminder:<alert>:<hour>`).
+  The supervisor is the system owner when no supervisor is configured.
+
+Checks: `npx vitest run scripts/manychat-mirror/cloud-retry.test.mjs`,
+`node --test scripts/manychat-mirror/cloud-checks.mjs`,
+`node scripts/test-channel-outage-reminders-database.mjs`.

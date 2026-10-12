@@ -45,7 +45,9 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
   const checkpoint = validateCheckpoint(state.checkpoint);
   if (await store.repliesPending()) return { status: 'reply_priority' };
   const token = randomUUID();
-  if (!await store.lease(token, 'acquire')) return { status: 'browser_busy' };
+  // A failed lease call may still have committed: the caller releases this token later.
+  const leaseFailure = error => { if (error instanceof Error) error.leaseToken = token; return error; };
+  if (!await store.lease(token, 'acquire').catch(error => { throw leaseFailure(error); })) return { status: 'browser_busy' };
   let browser, closed = true;
   const sessionStarted = now(); let collectionStarted = sessionStarted, reads = 0, items = 0, reconciled = 0, watched = 0, watchedThisRun = false;
   const yieldNow = async () => stopped() || now() - collectionStarted >= config.cycleBudgetMs ||
@@ -125,7 +127,7 @@ export async function runCollectorOnce(store, env, config, { browserFactory = ()
     if (closed) {
       // Browserbase needs a short persistence interval before the next session.
       if (browser) await new Promise(resolve => setTimeout(resolve, 3000));
-      if (!await store.lease(token, 'release')) throw new Error('lease_lost');
+      if (!await store.lease(token, 'release').catch(error => { throw leaseFailure(error); })) throw new Error('lease_lost');
     } else throw new Error('browser_release_unconfirmed');
   }
 }

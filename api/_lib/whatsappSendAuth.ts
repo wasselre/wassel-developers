@@ -188,7 +188,16 @@ export async function authorizeWhatsappSend(args: {
     the_model_id: chatsModelId,
     action: 'create',
   });
+  // Alkhoyool grants access through the Sales workspace, not the legacy profile
+  // model permissions (the Team member profile has none), so "Reply on WhatsApp"
+  // (conversations.send) also lets a member start the conversation. Read under
+  // the caller's own JWT.
+  let maySend = false;
   if (mayCreate !== true) {
+    const { data: scope } = await scoped.rpc('alk_can', { p_kind: 'sales', p_key: 'conversations.send' });
+    maySend = typeof scope === 'string' && scope !== 'none';
+  }
+  if (mayCreate !== true && !maySend) {
     return {
       ok: false,
       status: 403,

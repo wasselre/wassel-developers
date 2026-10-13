@@ -106,6 +106,39 @@ export interface FollowupTask {
   campaignRepliedAt: string | null;
   /** A first booking call (not a retry, not an escalation). */
   firstCall: boolean;
+  /** Its place in the Calls section (docs/call-result.md), or null. */
+  callSlot: CallSlot | null;
+  /** When the client called about this open task (an answered Maqsam call). */
+  clientCalledAt: string | null;
+  /** Who called, when already known (a client, or a number kept as a supplier, contractor or other). */
+  callerKind: string | null;
+}
+
+/**
+ * The Calls section at the top of My Work (owner, 2026-10-13):
+ *  register      — an answered call whose result is not recorded yet;
+ *  missed        — a missed call to return (a callback, or a number not yet a client);
+ *  client_called — a client called about this open task: record the result on it.
+ */
+export type CallSlot = 'register' | 'missed' | 'client_called';
+
+export function callSlotOf(d: Record<string, unknown>, typeKey: string | null): CallSlot | null {
+  if (typeKey === 'register_call_result') return d.call_missed === true && d.call_kind !== 'interested' ? 'missed' : 'register';
+  if (str(d.client_called_at)) return 'client_called';
+  // A callback task, or a first call made from a missed call before 2026-10-13.
+  return typeKey === 'missed_call_callback' || str(d.missed_call_id) ? 'missed' : null;
+}
+
+const SLOT_ORDER: Record<CallSlot, number> = { client_called: 0, register: 1, missed: 2 };
+
+/** Calls section order: a caller on this task, then calls to register, then missed calls; oldest first. */
+export function byCallSlot(a: FollowupTask, b: FollowupTask): number {
+  const sa = a.callSlot ? SLOT_ORDER[a.callSlot] : 3;
+  const sb = b.callSlot ? SLOT_ORDER[b.callSlot] : 3;
+  if (sa !== sb) return sa - sb;
+  const at = Date.parse(a.clientCalledAt ?? a.scheduledISO ?? '') || Infinity;
+  const bt = Date.parse(b.clientCalledAt ?? b.scheduledISO ?? '') || Infinity;
+  return at - bt;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +236,10 @@ function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v : null;
 }
 
+function callFields(d: Record<string, unknown>, typeKey: string | null) {
+  return { callSlot: callSlotOf(d, typeKey), clientCalledAt: str(d.client_called_at), callerKind: str(d.caller_kind) };
+}
+
 /**
  * Build the actionable follow-up task list (today + late only; done and future
  * are dropped). Client name/phone are resolved from the live client record
@@ -226,11 +263,13 @@ export function buildFollowupTasks(
     // A FRESH WhatsApp task (no check-in yet) whose client already messaged us
     // surfaces early too — same promotion as a reply, without the replied state.
     const earlyMessaged = !str(d.whatsapp_state) && !!str(d.client_messaged_at);
-    if (bucket !== 'late' && bucket !== 'today' && !repliedWhatsapp && !earlyMessaged) continue;
+    // The client called about this task: its result is due now (Calls section).
+    const clientCalled = !!str(d.client_called_at);
+    if (bucket !== 'late' && bucket !== 'today' && !repliedWhatsapp && !earlyMessaged && !clientCalled) continue;
     // Promote a replied/early-messaged task that isn't already overdue into
     // TODAY so the My Tasks page (which renders only the today + late sections)
     // shows it — a future-scheduled reply must appear now, not be dropped.
-    if ((repliedWhatsapp || earlyMessaged) && bucket !== 'late') bucket = 'today';
+    if ((repliedWhatsapp || earlyMessaged || clientCalled) && bucket !== 'late') bucket = 'today';
     const clientId = firstId(d.client_id);
     const client = clientId ? clientsById.get(clientId) : undefined;
     const cd = client?.data as Record<string, unknown> | undefined;
@@ -239,7 +278,7 @@ export function buildFollowupTasks(
       followupId: r.id,
       clientId,
       clientName: str(cd?.client_name) ?? str(d.client_name) ?? '',
-      phone: str(cd?.phone_number) ?? str(d.client_phone) ?? '',
+      phone: str(cd?.phone_number) ?? str(d.client_phone) ?? str(d.caller_phone) ?? '',
       typeKey,
       channel: followupChannel(typeKey),
       scheduledISO: str(d.scheduled_datetime),
@@ -257,6 +296,7 @@ export function buildFollowupTasks(
       campaignDay: str(d.campaign_day),
       campaignRepliedAt: str(d.campaign_replied_at),
       firstCall: !str(d.escalation_reason) && !str(d.previous_followup_id) && (Number(d.followup_number ?? 1) || 1) <= 1,
+      ...callFields(d, typeKey),
     });
   }
   return out;
@@ -286,7 +326,7 @@ export function buildWaitingTasks(
       followupId: r.id,
       clientId,
       clientName: str(cd?.client_name) ?? str(d.client_name) ?? '',
-      phone: str(cd?.phone_number) ?? str(d.client_phone) ?? '',
+      phone: str(cd?.phone_number) ?? str(d.client_phone) ?? str(d.caller_phone) ?? '',
       typeKey,
       channel: followupChannel(typeKey),
       scheduledISO: str(d.scheduled_datetime),
@@ -304,6 +344,7 @@ export function buildWaitingTasks(
       campaignDay: str(d.campaign_day),
       campaignRepliedAt: str(d.campaign_replied_at),
       firstCall: !str(d.escalation_reason) && !str(d.previous_followup_id) && (Number(d.followup_number ?? 1) || 1) <= 1,
+      ...callFields(d, typeKey),
     });
   }
   return out.sort((a, b) => {

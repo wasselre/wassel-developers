@@ -1316,6 +1316,154 @@
       ]
     },
     {
+      "type": "register_call_result",
+      "label_ar": "تسجيل نتيجة المكالمة",
+      "label_en": "Register call result",
+      "objective_ar": "تحديد المتصل ثم تسجيل نتيجة المكالمة والإجراء التالي",
+      "objective_en": "Identify the caller, then record the call result and the next action",
+      "primary_channel": "call",
+      "context_blocks": [
+        "lead_source",
+        "preferred_project"
+      ],
+      "preference_summary_fields": [
+        "budget",
+        "location",
+        "preferred_unit_type",
+        "preferred_area",
+        "preferred_language"
+      ],
+      "allowed_outcomes": [
+        {
+          "value": "interested",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "مهتم",
+            "status": "مهتم"
+          },
+          "next_action_preview": {
+            "kind": "create_followup",
+            "create_followup_type": "whatsapp_follow_up",
+            "delay": {
+              "value": 2,
+              "unit": "days"
+            },
+            "variants": [
+              {
+                "when": {
+                  "recorded_by_role": "customer_service",
+                  "recorded_by_owner": false
+                },
+                "create_followup_type": "evening_intro_call",
+                "delay": {
+                  "value": 0,
+                  "unit": "next_open"
+                },
+                "coverage": "sales",
+                "note_en": "Evening introduction call by the salesperson, first sales period",
+                "note_ar": "مكالمة تعريف مسائية من مسؤول المبيعات في أول فترة مبيعات"
+              }
+            ]
+          }
+        },
+        {
+          "value": "appointment_booked",
+          "requires": {
+            "actual_datetime": true,
+            "appointment_created": true
+          },
+          "next_action_preview": {
+            "kind": "book_appointment",
+            "note_en": "Create appointment → confirmation follow-ups",
+            "note_ar": "إنشاء موعد → متابعات تأكيد"
+          }
+        },
+        {
+          "value": "recontact_later",
+          "requires": {
+            "actual_datetime": true,
+            "reschedule_contact_date": true
+          },
+          "client_update_preview": {
+            "status": "إعادة تواصل لاحقًا"
+          },
+          "next_action_preview": {
+            "kind": "schedule_recontact",
+            "create_followup_type": "appointment_booking_call",
+            "use_field": "reschedule_contact_date"
+          }
+        },
+        {
+          "value": "not_interested",
+          "requires": {
+            "actual_datetime": true,
+            "lost_reason": true,
+            "outcome_notes": true
+          },
+          "client_update_preview": {
+            "stage": "غير مؤهل",
+            "status": "غير مهتم"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "wants_rent",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "يريد إيجار",
+            "status": "يريد إيجار"
+          },
+          "is_terminal": true,
+          "secondary": true
+        }
+      ],
+      "system_outcomes": [
+        {
+          "value": "maintenance_owner",
+          "requires": {
+            "actual_datetime": true
+          },
+          "client_update_preview": {
+            "stage": "مغلق ناجح",
+            "status": "تم الإفراغ"
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "caller_supplier",
+          "requires": {
+            "actual_datetime": true
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "caller_contractor",
+          "requires": {
+            "actual_datetime": true
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "caller_other",
+          "requires": {
+            "actual_datetime": true
+          },
+          "is_terminal": true
+        },
+        {
+          "value": "caller_unreached",
+          "requires": {
+            "actual_datetime": true
+          },
+          "is_terminal": true
+        }
+      ]
+    },
+    {
       "type": "promised_answer",
       "label_ar": "رد موعود للعميل",
       "label_en": "Promised answer",

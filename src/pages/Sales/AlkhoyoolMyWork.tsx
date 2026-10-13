@@ -8,8 +8,9 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Phone, MessageCircle, CalendarDays, Inbox, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { buildFollowupTasks, buildWaitingTasks, byPriority, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
+import { buildFollowupTasks, buildWaitingTasks, byCallSlot, byPriority, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
 import FollowupTaskCard from './components/FollowupTaskCard';
+import CallsSection from './components/CallsSection';
 import ObligationsPanel from './components/ObligationCard';
 import QualityCorrections from './components/QualityCorrections';
 import DutyLine from './components/DutyLine';
@@ -37,16 +38,18 @@ export default function AlkhoyoolMyWork() {
     const tasks = useMemo(() => scope(buildFollowupTasks(followups, clients, now)).filter(t => !isWaitingForCustomer(t)).sort(byPriority(now)), [followups, clients, now, team, canOverview, currentUserId]);
     const waiting = useMemo(() => scope(buildWaitingTasks(followups, clients, now)), [followups, clients, now, team, canOverview, currentUserId]);
     const rawTasks = rowsById(followups);
+    // The Calls section (top): calls to register, missed calls, clients who called about a task.
+    const callWork = [...tasks, ...waiting].filter(t => t.callSlot).sort(byCallSlot);
     const buckets: Record<Exclude<Lane, 'appointments'>, FollowupTask[]> = {
-        calls: tasks.filter(t => t.channel === 'call'),
+        calls: tasks.filter(t => t.channel === 'call' && !t.callSlot),
         // Replies and due messages keep their priority; waiting messages stay
         // visible in the same tab, including those scheduled for a future day.
-        whatsapp: [...tasks.filter(t => t.channel === 'whatsapp'), ...waiting.filter(t => t.channel === 'whatsapp')],
+        whatsapp: [...tasks, ...waiting].filter(t => t.channel === 'whatsapp' && !t.callSlot),
     };
     const appointments = rows('appointments').filter(r => (team && canOverview || idOf(r.data.sales_rep) === currentUserId || clients.get(idOf(r.data.client_id))?.data.client_owner === currentUserId)
         && !['completed', 'cancelled'].includes(String(r.data.appointment_status))).sort((a, b) => String(a.data.appointment_date).localeCompare(String(b.data.appointment_date)));
     const lanes = [
-        { id: 'calls', en: 'Calls', ar: 'المكالمات', icon: Phone, count: buckets.calls.length },
+        { id: 'calls', en: 'Call tasks', ar: 'مهام الاتصال', icon: Phone, count: buckets.calls.length },
         { id: 'whatsapp', en: 'WhatsApp messages', ar: 'رسائل واتساب', icon: MessageCircle, count: buckets.whatsapp.length },
         { id: 'appointments', en: 'Appointments', ar: 'المواعيد', icon: CalendarDays, count: appointments.length },
     ] as const;
@@ -66,7 +69,9 @@ export default function AlkhoyoolMyWork() {
     {/* The duty roster: which duties I hold right now. */}
     <DutyLine isAr={isAr}/>
     <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>
-    {/* Level Zero: customer messages waiting for a reply come first. */}
+    {/* Incoming and missed calls come first (owner, 2026-10-13). */}
+    <CallsSection tasks={callWork.filter(t => matchesSearch(t.clientName, t.phone))} rawTasks={rawTasks} now={now} isAr={isAr} hotLeadMinutes={hotLeadMinutes} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
+    {/* Level Zero: customer messages waiting for a reply. */}
     <ObligationsPanel isAr={isAr} all={team && canOverview} search={search} navigate={navigate} onWhatsApp={openWhatsApp}/>
     {/* Level Zero phase 5: corrections from the employee's own quality reviews. */}
     <QualityCorrections isAr={isAr}/>

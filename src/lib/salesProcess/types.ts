@@ -37,7 +37,9 @@ export type FollowUpTypeKey =
   // ManyChat signals (docs/manychat-signals.md): the customer asked for a
   // salesperson; a maintenance request from the ManyChat flow.
   | 'sales_request'
-  | 'maintenance_request';
+  | 'maintenance_request'
+  // An incoming call to classify and record (docs/call-result.md).
+  | 'register_call_result';
 
 export type PrimaryChannel = 'call' | 'whatsapp' | 'manual';
 

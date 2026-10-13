@@ -156,6 +156,26 @@ const APPOINTMENT_BOOKED: FollowUpOutcomeConfig = {
   next_action_preview: { kind: 'book_appointment', note_en: 'Create appointment → confirmation follow-ups', note_ar: 'إنشاء موعد → متابعات تأكيد' },
 };
 
+/** First-call interest (booking call and a registered incoming call): the
+ *  same recipe, built fresh for each type so per-type edits never leak. */
+function interestedFirstCall(): FollowUpOutcomeConfig {
+  return {
+    value: 'interested',
+    requires: { ...REQ_ACTUAL },
+    client_update_preview: { stage: 'مهتم', status: 'مهتم' },
+    // A salesperson establishes interest → WhatsApp after two days. When
+    // customer service (not the owner) records it, the owner introduces
+    // themselves by phone in the first sales period the same day.
+    next_action_preview: {
+      kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 2, unit: 'days' },
+      variants: [
+        { when: { recorded_by_role: 'customer_service', recorded_by_owner: false }, create_followup_type: 'evening_intro_call', delay: { value: 0, unit: 'next_open' }, coverage: 'sales',
+          note_en: 'Evening introduction call by the salesperson, first sales period', note_ar: 'مكالمة تعريف مسائية من مسؤول المبيعات في أول فترة مبيعات' },
+      ],
+    },
+  };
+}
+
 // ── stages (Arabic values, ordered along the lifecycle) ──────────────────────
 
 const STAGES: SalesStageConfig[] = [
@@ -204,21 +224,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     // Contact later / No answer / Not interested are the main buttons; wants
     // rent, invalid number and duplicate stay as closing secondary outcomes.
     allowed_outcomes: [
-      {
-        value: 'interested',
-        requires: { ...REQ_ACTUAL },
-        client_update_preview: { stage: 'مهتم', status: 'مهتم' },
-        // A salesperson establishes interest → WhatsApp after two days. When
-        // customer service (not the owner) records it, the owner introduces
-        // themselves by phone in the first sales period the same day.
-        next_action_preview: {
-          kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 2, unit: 'days' },
-          variants: [
-            { when: { recorded_by_role: 'customer_service', recorded_by_owner: false }, create_followup_type: 'evening_intro_call', delay: { value: 0, unit: 'next_open' }, coverage: 'sales',
-              note_en: 'Evening introduction call by the salesperson, first sales period', note_ar: 'مكالمة تعريف مسائية من مسؤول المبيعات في أول فترة مبيعات' },
-          ],
-        },
-      },
+      interestedFirstCall(),
       APPOINTMENT_BOOKED,
       recontactLater('appointment_booking_call'),
       noAnswer('appointment_booking_call', 1),
@@ -493,6 +499,37 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { value: 'callback_reached', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'none', note_en: 'Record any new sales outcome on the client’s own task', note_ar: 'سجّل أي نتيجة بيع جديدة على مهمة العميل نفسها' }, waiting: 'existing_work' },
       { value: 'no_answer', requires: { ...REQ_ACTUAL }, next_action_preview: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay_days: 0, note_en: 'Callback unanswered — follow up on WhatsApp', note_ar: 'لم يرد على معاودة الاتصال — متابعة عبر واتساب' } },
       { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'missed_call_callback', use_field: 'reschedule_contact_date' } },
+    ],
+  },
+  // Register call result (owner, 2026-10-13; docs/call-result.md): an incoming
+  // Maqsam call with no open task to land on. The person first says who called
+  // (Calls section, alk_call_result_save): a supplier, contractor or other
+  // caller, a client asking for maintenance (closed as an owner), or a client
+  // interested in buying. Only the last stays open, and its result is recorded
+  // here like a first booking call. The classifications are system outcomes:
+  // the engine records them, nobody picks them as buttons.
+  {
+    type: 'register_call_result',
+    label_ar: 'تسجيل نتيجة المكالمة',
+    label_en: 'Register call result',
+    objective_ar: 'تحديد المتصل ثم تسجيل نتيجة المكالمة والإجراء التالي',
+    objective_en: 'Identify the caller, then record the call result and the next action',
+    primary_channel: 'call',
+    context_blocks: ['lead_source', 'preferred_project'],
+    preference_summary_fields: ['budget', 'location', 'preferred_unit_type', 'preferred_area', 'preferred_language'],
+    allowed_outcomes: [
+      interestedFirstCall(),
+      APPOINTMENT_BOOKED,
+      recontactLater('appointment_booking_call'),
+      notInterested('غير مؤهل'),
+      { ...wantsRent(), secondary: true },
+    ],
+    system_outcomes: [
+      { value: 'maintenance_owner', requires: { ...REQ_ACTUAL }, client_update_preview: { stage: 'مغلق ناجح', status: 'تم الإفراغ' }, is_terminal: true },
+      { value: 'caller_supplier', requires: { ...REQ_ACTUAL }, is_terminal: true },
+      { value: 'caller_contractor', requires: { ...REQ_ACTUAL }, is_terminal: true },
+      { value: 'caller_other', requires: { ...REQ_ACTUAL }, is_terminal: true },
+      { value: 'caller_unreached', requires: { ...REQ_ACTUAL }, is_terminal: true },
     ],
   },
   {

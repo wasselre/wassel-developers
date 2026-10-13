@@ -88,6 +88,12 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   // --- Cancelled or expired reservation follow-up (owner decision, 2026-10-10) ---
   { value: 'wants_another_unit', label_ar: 'يريد وحدة أخرى', label_en: 'Wants another unit', tone: 'positive' },
   { value: 'interested_later', label_ar: 'مهتم لاحقاً', label_en: 'Interested later', tone: 'neutral' },
+  // --- Register call result (owner, 2026-10-13): who called, recorded by the engine ---
+  { value: 'maintenance_owner', label_ar: 'عميل مالك — صيانة', label_en: 'Owner — maintenance', tone: 'positive' },
+  { value: 'caller_supplier', label_ar: 'مورد', label_en: 'Supplier', tone: 'neutral' },
+  { value: 'caller_contractor', label_ar: 'مقاول', label_en: 'Contractor', tone: 'neutral' },
+  { value: 'caller_other', label_ar: 'متصل آخر', label_en: 'Other caller', tone: 'neutral' },
+  { value: 'caller_unreached', label_ar: 'تعذّر الوصول للمتصل', label_en: 'Caller not reached', tone: 'negative' },
 ] as const;
 
 /** Labels of outcome choices that are not outcomes themselves (a choice's

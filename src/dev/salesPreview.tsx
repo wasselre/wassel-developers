@@ -46,11 +46,48 @@ const specs = [
 ];
 specs.forEach((s, i) => row('followups', 301 + i, { client_id: id(201 + i), client_name: names[i], client_phone: `+96650000000${i}`, sales_rep: id(1), followup_type: [s.type], followup_status: i === 5 ? 'in_progress' : 'open', scheduled_datetime: stamp(s.at), followup_number: 1, sales_event_key: i === 0 ? `initial:${id(201)}` : `synthetic:${i}`, ...s.extras }));
 row('appointments', 401, { client_id: id(204), appointment_date: stamp(4), appointment_status: 'confirmed', sales_rep: id(1) });
+// Register call result (docs/call-result.md): an answered call from a number that is
+// not a client, a missed call from a number kept as a supplier, and a client who
+// called about an open task.
+row('followups', 321, { client_name: '966551112233', client_phone: '966551112233', caller_phone: '966551112233', sales_rep: id(1), followup_type: ['register_call_result'],
+  followup_status: 'open', scheduled_datetime: stamp(-0.2), call_missed: false, call_at: stamp(-0.2), last_call_at: stamp(-0.2), call_count: 1, initial_contact_satisfied: true });
+row('followups', 322, { client_name: 'مؤسسة التوريد · نموذج', client_phone: '966554445566', caller_phone: '966554445566', caller_kind: 'supplier', caller_known_name: 'مؤسسة التوريد · نموذج',
+  sales_rep: id(1), followup_type: ['register_call_result'], followup_status: 'open', scheduled_datetime: stamp(-0.5), call_missed: true, missed_call_id: id(901), priority: 'high',
+  call_at: stamp(-0.6), last_call_at: stamp(-0.5), call_count: 2 });
+row('followups', 323, { client_id: id(207), client_name: names[6], client_phone: '+966500000006', sales_rep: id(1), followup_type: ['follow_up_call_after_visit'], followup_status: 'open',
+  scheduled_datetime: stamp(30), client_called_at: stamp(-0.1), client_called_by: id(1) });
+row('units', 501, { project_id: id(101), unit_number: 'A-12 · نموذج' });
 const users = [{ id: id(1), name_ar: 'سلمان · نموذج', name_en: 'Salman · sample' }, { id: id(2), name_ar: 'هند · نموذج', name_en: 'Hind · sample' }].map(u => ({ ...u, email: 'synthetic@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp(-2), updated_at: stamp(-2) })) as User[];
 const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp(-2), updated_at: stamp(-2) } as Profile;
 useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, users, profiles: [profile], records, loadChatsFromHaberchat: async () => {}, subscribeToAllChats: () => {}, unsubscribeFromAllChats: () => {}, saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Synthetic preview: database writes are disabled.' }) });
 const settings: SalesSettings = { is_manager: true, agents: users.map(u => ({ user_id: u.id, role: 'agent', available: true, daily_limit: 8, project_ids: [id(u.id === id(1) ? 101 : 102)] })), mappings: [{ signal: 'ad', value: 'synthetic-ad', project_id: id(101) }], allocations: specs.map((_, i) => ({ task_id: id(301 + i), agent_id: id(1), working_day: riyadhDay(), reason: i === 2 ? 'overflow' : 'project' })), policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
-installSalesPreviewRpc(name => { if (name === 'alk_sales_settings') return settings; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
+installSalesPreviewRpc((name, args) => {
+  if (name === 'alk_sales_settings') return settings;
+  // Who called (synthetic, in memory only): mirrors alk_call_result_save's outcomes.
+  if (name === 'alk_call_result_save') {
+    const task = Object.values(records).flat().find(r => r.id === args.p_task)!;
+    const p = (args.p_payload ?? {}) as Record<string, string>;
+    const action = String(args.p_action);
+    let data: Record<string, unknown> = { ...task.data };
+    let clientId = (data.client_id as string | undefined) ?? null;
+    let created = false;
+    if ((action === 'interested' || action === 'maintenance') && !clientId) {
+      const c = row('clients', 290, { client_name: p.caller_name || data.caller_phone, phone_number: data.caller_phone, client_stage: 'جديد', client_status: 'جديد', main_project_id: p.project_id ?? null });
+      clientId = c.id; created = true;
+      data = { ...data, client_id: clientId, client_name: c.data.client_name };
+    }
+    const completed = (result: string) => ({ ...data, followup_status: 'completed', call_result: result, actual_datetime: new Date().toISOString(), caller_name: p.caller_name });
+    let out: Record<string, unknown>;
+    if (action === 'unreached' && p.retry_at) { data = { ...data, scheduled_datetime: p.retry_at }; out = { status: 'rescheduled', scheduled_datetime: p.retry_at }; }
+    else if (action === 'interested') { data = { ...data, call_kind: 'interested', caller_kind: 'client' }; out = { status: 'open', client_id: clientId, client_created: created }; }
+    else { data = completed(action === 'unreached' ? 'caller_unreached' : action === 'maintenance' ? 'maintenance_owner' : `caller_${p.caller_kind}`); out = { status: 'completed', client_id: clientId, client_created: created }; }
+    records[task.model_id] = records[task.model_id]!.map(r => (r.id === task.id ? { ...r, data, version: (r.version ?? 1) + 1 } : r));
+    for (const k of Object.keys(records)) records[k] = [...records[k]!];
+    useAppStore.setState({ records: { ...records } });
+    return out;
+  }
+  throw new Error('Synthetic preview: writes and integrations are disabled.');
+});
 // Level Zero response board (synthetic): one late and one running obligation, a
 // callback and a stale connection so the banner and countdowns are visible.
 const board: ResponseBoard = {

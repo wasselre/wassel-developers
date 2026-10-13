@@ -38,6 +38,8 @@ import QualityReviewForm from '@/pages/Sales/components/QualityReviewForm';
 import SuggestedMessageCard from './components/SuggestedMessageCard';
 import SendProjectPanel from './components/SendProjectPanel';
 import { useManyChatConversation } from './hooks/useManyChatConversation';
+import CallResultPanel from './components/CallResultPanel';
+import { CALL_RESULT_TYPE, needsClassification } from '@/lib/callResult';
 
 /**
  * The guided Follow-up Workspace — replaces the generic form for `followups`.
@@ -67,7 +69,7 @@ export default function FollowUpWorkspacePage() {
   // record first arrives — on a hard reload / direct URL load the records
   // slow-tail resolves AFTER first paint, so a once-only seed would leave the
   // workspace stuck in a degraded no-client state until a re-navigation.
-  const { draft, patchDraft } = useRecordDraft(record);
+  const { draft, setDraft, patchDraft } = useRecordDraft(record);
   const [saving, setSaving] = useState(false);
   const [showApptModal, setShowApptModal] = useState(false);
   const [bookingSelection, setBookingSelection] = useState<BookingProjectSelection & { followupId: string | undefined }>({ projectId: null, unitIds: [], followupId: undefined });
@@ -102,7 +104,11 @@ export default function FollowUpWorkspacePage() {
   }
 
   const ctx = useMemo(() => resolveFollowupContext(draft, models, records), [draft, models, records]);
-  const isBookingCall = ctx.typeKey === 'appointment_booking_call';
+  // An incoming call (docs/call-result.md): first who called; an interested
+  // buyer then continues exactly like a first booking call.
+  const isCallResult = ctx.typeKey === CALL_RESULT_TYPE;
+  const classifying = isCallResult && !!record && needsClassification(record.data as Record<string, unknown>);
+  const isBookingCall = ctx.typeKey === 'appointment_booking_call' || (isCallResult && !classifying);
   const salesConfig = useLiveSalesProcess();
   const typeConfig = getFollowUpTypeConfig(ctx.typeKey, salesConfig);
   const clientsModel = models.find((m) => m.name === 'clients');
@@ -261,6 +267,34 @@ export default function FollowUpWorkspacePage() {
       navigate(backTarget);
     }
   };
+
+  if (classifying) {
+    return (
+      <div className="mx-auto max-w-[900px] space-y-5 p-4 sm:p-6">
+        <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
+          <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'رجوع' : 'Back'}
+        </button>
+        <MissionHeader typeConfig={typeConfig} typeKeyRaw={ctx.typeKey} client={ctx.client} draft={draft} attemptNumber={ctx.attemptNumber}
+          onRecordVisit={() => setShowVisit(true)} onBookAppointment={() => setShowApptModal(true)} readOnly showActions={false} />
+        {ctx.clientId && <ClientContextCard clientId={ctx.clientId} client={ctx.client} currentFollowupId={record.id} phones={ctx.phones} />}
+        <CallResultPanel record={record} readOnly={!canEdit} onSaved={(saved) => {
+          if (saved.status === 'open') {
+            // The task now has its client: continue on the fresh row (draft and version).
+            const fresh = (useAppStore.getState().records[record.model_id] ?? []).find((r) => r.id === record.id);
+            if (fresh) { setDraft({ ...fresh.data }); versionRef.current = { id: fresh.id, version: fresh.version ?? null }; }
+            addToast(saved.client_created
+              ? (isAr ? 'تم إنشاء ملف العميل — سجّل نتيجة المكالمة والإجراء التالي.' : 'Client profile created — record the call result and the next action.')
+              : (isAr ? 'سجّل نتيجة المكالمة والإجراء التالي.' : 'Record the call result and the next action.'), 'success');
+            return;
+          }
+          addToast(saved.status === 'rescheduled'
+            ? (isAr ? 'ستظهر المكالمة مجدداً في وقت المحاولة.' : 'The call comes back at the retry time.')
+            : (isAr ? 'تم تسجيل نتيجة المكالمة.' : 'Call result recorded.'), 'success');
+          navigate(backTarget);
+        }} />
+      </div>
+    );
+  }
 
   return (
     <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px] pb-28 sm:pb-28' : 'max-w-[1500px]'} p-4 sm:p-6`}>

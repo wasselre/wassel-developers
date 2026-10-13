@@ -145,14 +145,17 @@ export const PROCESSES: readonly ProcessDef[] = [
   },
   {
     key: 'missed_call', kind: 'service', order: 8,
-    name_en: 'Missed call', name_ar: 'المكالمة الفائتة',
-    purpose_en: 'Every missed call is called back within the deadline.',
-    purpose_ar: 'معاودة الاتصال بكل مكالمة فائتة خلال المهلة.',
-    trigger_en: 'An inbound call is missed', trigger_ar: 'فوات مكالمة واردة',
-    task_types: ['missed_call_callback'],
+    name_en: 'Incoming and missed calls', name_ar: 'المكالمات الواردة والفائتة',
+    purpose_en: 'Every incoming call gets a recorded result; every missed call is called back within the deadline.',
+    purpose_ar: 'لكل مكالمة واردة نتيجة مسجلة، ومعاودة الاتصال بكل مكالمة فائتة خلال المهلة.',
+    trigger_en: 'An inbound call arrives or is missed', trigger_ar: 'ورود مكالمة أو فواتها',
+    task_types: ['register_call_result', 'missed_call_callback'],
     milestones: [],
     sequences: [],
-    exits: [{ to: 'lead_to_appointment', via: 'catalog', en: 'No answer → WhatsApp follow-up', ar: 'لا رد ← متابعة واتساب' }],
+    exits: [
+      { to: 'lead_to_appointment', via: 'catalog', en: 'Interested caller, or no answer → WhatsApp follow-up', ar: 'متصل مهتم، أو لا رد ← متابعة واتساب' },
+      { to: 'appointment_visit', via: 'catalog', en: 'Interested caller booked a visit', ar: 'متصل مهتم حجز زيارة' },
+    ],
   },
   {
     key: 'safety_net', kind: 'service', order: 9,

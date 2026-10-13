@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, AlertTriangle, Clock, Flame, BellRing } from 'lucide-react';
+import { MessageCircle, AlertTriangle, Clock, Flame, BellRing, PhoneIncoming } from 'lucide-react';
 import type { FollowupTask, PriorityTier } from '../lib/myWork';
 import { HOT_LEAD_SLA_MS, isCampaignReplied, isHotLead } from '../lib/myWork';
 import { whatsappUrl } from '@/lib/phone';
 import PhoneCallButton from '@/components/PhoneCallButton';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
+import { CALLER_KINDS } from '@/lib/callResult';
+
+const CALLER_LABELS = Object.fromEntries(CALLER_KINDS.map((k) => [k.value, k])) as Record<string, { ar: string; en: string }>;
 
 interface Props {
   task: FollowupTask;
@@ -104,6 +107,9 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
   const earlyMessaged = isWhatsApp && !task.whatsappState && !!task.clientMessagedAt;
   const waNeedsSend = isWhatsApp && !task.whatsappState && !earlyMessaged; // no state yet → message to send
   const outcome = task.result ? getOutcome(task.result) : undefined;
+  // A number that is not a client yet (an incoming call to register) shows as such.
+  const unknownNumber = !task.clientId && (!task.clientName || task.clientName === task.phone);
+  const knownCaller = task.callerKind ? CALLER_LABELS[task.callerKind] : undefined;
 
   return (
     <li
@@ -141,7 +147,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
           className="flex-1 text-start"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-chocolate">{task.clientName || (isAr ? 'عميل' : 'Client')}</span>
+            <span className="font-bold text-chocolate">{unknownNumber ? (isAr ? 'رقم غير مسجل' : 'Unknown number') : task.clientName || (isAr ? 'عميل' : 'Client')}</span>
             <span dir="ltr" className="text-sm text-terracotta">{task.phone}</span>
             {oldLeadReplied && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
@@ -157,6 +163,17 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
               <span className="rounded-full bg-copper px-2.5 py-0.5 text-xs font-bold text-white">{task.listBadge}</span>
             )}
             {callback && <span className="alk-chip">{isAr ? 'معاودة اتصال فائت' : 'Missed-call callback'}</span>}
+            {task.callSlot === 'register' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
+                <PhoneIncoming size={11} /> {isAr ? 'مكالمة واردة — سجّل النتيجة' : 'Incoming call — record the result'}
+              </span>
+            )}
+            {task.callSlot === 'client_called' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
+                <PhoneIncoming size={11} /> {isAr ? 'اتصل العميل — سجّل النتيجة هنا' : 'The client called — record the result here'}
+              </span>
+            )}
+            {knownCaller && task.callerKind !== 'client' && <span className="alk-chip">{isAr ? knownCaller.ar : knownCaller.en}</span>}
             {task.campaignDay && !oldLeadReplied && (
               <span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold text-charcoal">
                 {isAr ? 'عميل قديم — دفعة الاتصال' : 'Old lead — call batch'}

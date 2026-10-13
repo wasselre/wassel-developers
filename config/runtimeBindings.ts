@@ -127,9 +127,11 @@ export const manychatTags = {
   "tagsPerSecond": 5,
   "runBudgetSeconds": 45,
   "apiPaths": [
-    "/api/broadcast-tags"
+    "/api/broadcast-tags",
+    "/api/manychat-call-request"
   ],
   "wrappedEntryPoints": [
-    "api/broadcast-tags.ts"
+    "api/broadcast-tags.ts",
+    "api/manychat-call-request.ts"
   ]
 };

@@ -31,6 +31,16 @@ export interface BroadcastRecipient {
   sales_request: boolean; interest: boolean; called: boolean; appointment: boolean;
 }
 export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[] }
+/** What a recipient did in the bot after the broadcast, and their call / reply tasks (alk_broadcast_followup). */
+export interface FollowUpTask {
+  id: string; type: string; status: string; scheduled_at: string | null; result: string | null; reason: string | null; created_at: string; rep: string | null;
+}
+export interface FollowUpRow {
+  contact_id: string; client_id: string | null; name: string | null; phone: string | null;
+  events: { event: 'location' | 'register_interest' | 'visit_request' | 'sales_request' | 'call_request'; at: string }[];
+  location: boolean; tasks: FollowUpTask[];
+}
+export interface BroadcastFollowUp { id: string; rows: FollowUpRow[] }
 export interface MissingClient { client_id: string; name: string | null; phone: string | null; status: 'pending' | 'creating' | 'failed' | 'no_phone'; attempts: number; reason: string | null }
 export interface NewBroadcast { id: string; label: string; projectId: string | null; note: string; clientIds: string[]; filter: unknown; skipRecentDays: number; maxRecipients?: number | null }
 
@@ -56,6 +66,8 @@ async function tagsRoute<T>(body: Record<string, unknown>): Promise<T> {
 export const broadcastsApi = {
   list: () => rpc<Broadcast[]>('alk_broadcasts_list', {}),
   report: (id: string) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id }),
+  /** Per recipient: bot actions after the broadcast and the call / reply tasks they led to. */
+  followup: (id: string) => rpc<BroadcastFollowUp>('alk_broadcast_followup', { p_id: id }),
   create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {
     p_id: b.id, p_label: b.label, p_project: b.projectId, p_note: b.note || null, p_clients: b.clientIds, p_filter: b.filter, p_skip_days: b.skipRecentDays, p_max: b.maxRecipients ?? null,
   }),

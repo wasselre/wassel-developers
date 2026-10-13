@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, ArrowLeft, Check, Copy, Loader2, Megaphone, Plus, Tag, Trash2, TriangleAlert, UserPlus, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import AudienceFilters, { useSalesAudience, type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
+import BroadcastFollowUp from './BroadcastFollowUp';
 import type { SalesClientFilters } from '@/pages/Sales/lib/salesClientFilters';
 import { applyTagRules, clientTags, EMPTY_TAG_RULES, tagRulesActive, type TagRules } from '@/lib/broadcasts/tagRules';
 import {
@@ -422,6 +423,7 @@ function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isA
   const [error, setError] = useState('');
   const [outcome, setOutcome] = useState<(typeof OUTCOMES)[number]['key']>('all');
   const [button, setButton] = useState<string | null>(null);
+  const [view, setView] = useState<'results' | 'followup'>('results');
   const t = (en: string, ar: string) => (isAr ? ar : en);
   useEffect(() => { let live = true; api.report(id).then((r) => { if (live) setReport(r); }, (e) => { if (live) setError(broadcastError(e, isAr)); }); return () => { live = false; }; }, [api, id, isAr]);
   if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
@@ -443,6 +445,12 @@ function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isA
       <p className="text-[11px] text-charcoal/50">{t('Results cover 7 days after the tag. Taps are matched to the broadcast message itself; WhatsApp delivered/read is not available.',
         'النتائج خلال ٧ أيام من إضافة الوسم. الضغطات مرتبطة برسالة البث نفسها؛ حالة التسليم والقراءة في واتساب غير متاحة.')}</p>
     </section>
+    <div role="tablist" className="flex gap-1 border-b border-sand/50">
+      {([['results', 'Results', 'النتائج'], ['followup', 'Follow-up', 'المتابعة']] as const).map(([key, en, ar]) =>
+        <button key={key} role="tab" type="button" aria-selected={view === key} onClick={() => setView(key)}
+          className={`px-3.5 py-2 text-sm border-b-2 -mb-px ${view === key ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>{isAr ? ar : en}</button>)}
+    </div>
+    {view === 'followup' ? <BroadcastFollowUp id={id} api={api} isAr={isAr} /> : <>
     <ButtonResults report={report} isAr={isAr} selected={button} onSelect={setButton} />
     <section className="card p-5 space-y-3">
       <div className="flex flex-wrap gap-1.5">{OUTCOMES.map((o) => {
@@ -467,6 +475,7 @@ function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isA
       {rows.length > 500 && <p className="text-xs text-charcoal/50">{t(`Showing 500 of ${rows.length}.`, `يظهر 500 من ${rows.length}.`)}</p>}
       {!rows.length && <p className="text-sm text-charcoal/50">{t('No one here.', 'لا أحد هنا.')}</p>}
     </section>
+    </>}
   </div>;
 }
 

@@ -53,6 +53,11 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
             <span className="mt-2 inline-block rounded-full bg-copper px-3 py-1 text-sm font-bold text-white">{draft.call_list_badge}</span>
           )}
           {clientPhone && <p dir="ltr" className="mt-0.5 text-start text-sm text-charcoal/70">{clientPhone}</p>}
+          {typeof draft.call_phone === 'string' && draft.call_phone && draft.call_phone !== clientPhone && (
+            <p className="mt-1 text-sm font-semibold text-copper">
+              {isAr ? 'اتصل على الرقم المسجّل: ' : 'Call the registered number: '}<span dir="ltr">{draft.call_phone.replace(/^966/, '0')}</span>
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             {stage && <Chip label={isAr ? 'المرحلة' : 'Stage'} value={stage} color="#B8734F" />}
             {status && <Chip label={isAr ? 'الحالة' : 'Status'} value={status} color="#8E4E3A" />}

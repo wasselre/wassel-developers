@@ -56,6 +56,22 @@ let list: Broadcast[] = [{ ...base('b1', 'سما-قدامى', 180, progress(180,
 const api = (fail: boolean): BroadcastsApi => ({
   list: async () => { await wait(); return list; },
   report: async (id) => { await wait(); return { ...list.find((b) => b.id === id)!, totals: totals(recipients), recipients } as BroadcastReport; },
+  followup: async (id) => {
+    await wait();
+    const hour = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+    const reps = ['أحمد النعماني', 'أحمد النعماني', 'نورة'];
+    const rows = recipients.filter((r) => r.tapped || r.sales_request).slice(0, 40).map((r, i) => {
+      const events = r.sales_request ? [{ event: 'sales_request' as const, at: hour(5) }]
+        : i % 3 === 0 ? [{ event: 'location' as const, at: hour(6) }, { event: 'register_interest' as const, at: hour(5.9) }]
+          : i % 3 === 1 ? [{ event: 'location' as const, at: hour(4) }] : [];
+      const status = i % 4 === 0 ? 'completed' : 'open';
+      const tasks = events.length ? [{ id: `t${i}`, type: r.sales_request ? 'sales_request' : 'appointment_booking_call', status, created_at: hour(5),
+        scheduled_at: i % 5 === 1 ? hour(1) : new Date(Date.now() + 1800_000).toISOString(), result: status === 'completed' ? 'interested' : null,
+        reason: r.sales_request ? null : 'سجّل اهتمامه · سما الخيول العربية', rep: reps[i % 3]! }] : [];
+      return { contact_id: r.contact_id, client_id: r.client_id, name: r.name, phone: r.phone, events, location: events.some((e) => e.event === 'location'), tasks };
+    });
+    return { id, rows };
+  },
   create: async (b) => {
     await wait(600);
     const created = { ...base(b.id, b.label, Math.round(b.clientIds.length * 0.93), progress(Math.round(b.clientIds.length * 0.93), 0)), tag_name: previewTagName(b.label), unreachable_count: b.clientIds.length - Math.round(b.clientIds.length * 0.93), tagged_at: null };

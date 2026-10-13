@@ -4,8 +4,10 @@ type Binding = Pick<typeof binding, 'apiOrigin' | 'tagWritesEnabled' | 'apiPaths
 
 // The only ManyChat public API operations broadcast audiences may call: check the
 // key's page, list and create tags, add one tag to one subscriber, and create a
-// WhatsApp contact for a client who has none (or find it by phone). Sending,
-// removing tags, custom fields and other subscriber changes stay blocked.
+// WhatsApp contact for a client who has none (or find it by phone). Bot call
+// tasks read one contact by ID (its tags and fields) to confirm what ManyChat's
+// request says. Sending, removing tags, setting fields and other subscriber
+// changes stay blocked.
 const OPERATIONS: Record<string, { method: 'GET' | 'POST'; query?: { name: string; pattern: RegExp } }> = {
   '/fb/page/getInfo': { method: 'GET' },
   '/fb/page/getTags': { method: 'GET' },
@@ -13,9 +15,10 @@ const OPERATIONS: Record<string, { method: 'GET' | 'POST'; query?: { name: strin
   '/fb/subscriber/addTag': { method: 'POST' },
   '/fb/subscriber/createSubscriber': { method: 'POST' },
   '/fb/subscriber/findBySystemField': { method: 'GET', query: { name: 'phone', pattern: /^\+[0-9]{7,15}$/ } },
+  '/fb/subscriber/getInfo': { method: 'GET', query: { name: 'subscriber_id', pattern: /^[0-9]{1,16}$/ } },
 };
 
-/** /api/broadcast-tags exists only once tag writes are activated in the reviewed manifest. */
+/** /api/broadcast-tags and /api/manychat-call-request exist only once activated in the reviewed manifest. */
 export function manychatTagsPathEnabled(path: string, config: Binding = binding): boolean {
   return config.tagWritesEnabled && config.apiPaths.includes(path);
 }

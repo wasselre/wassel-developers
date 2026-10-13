@@ -13,6 +13,23 @@ export class ManyChatTagError extends Error {
   constructor(public status: number, public code: string, message: string, public retry: boolean, public retryAfterMs?: number) { super(message); }
 }
 export interface ManyChatTag { id: number; name: string }
+/** A contact as bot call tasks pass it to the database (alk_bot_call_request). */
+export interface ManyChatContact { name: string; whatsapp_phone: string; phone: string; tags: string[]; fields: { id: string; value: string }[] }
+
+/** Reads getInfo's answer defensively: IDs as strings, field values as text, empty fields dropped. */
+export function contactFromInfo(data: unknown): ManyChatContact {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '');
+  const id = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : typeof v === 'string' && /^[0-9]{1,20}$/.test(v) ? v : null);
+  const tags = (Array.isArray(d.tags) ? d.tags : []).map((t) => id((t as { id?: unknown })?.id)).filter((t): t is string => !!t);
+  const fields = (Array.isArray(d.custom_fields) ? d.custom_fields : []).flatMap((f) => {
+    const fid = id((f as { id?: unknown })?.id);
+    const value = text((f as { value?: unknown })?.value).trim();
+    return fid && value ? [{ id: fid, value: value.slice(0, 200) }] : [];
+  });
+  const name = text(d.name).trim() || [text(d.first_name), text(d.last_name)].join(' ').trim();
+  return { name: name.slice(0, 120), whatsapp_phone: text(d.whatsapp_phone).slice(0, 32), phone: text(d.phone).slice(0, 32), tags, fields };
+}
 
 type Fetcher = typeof fetch;
 const TIMEOUT_MS = 15_000;
@@ -87,6 +104,11 @@ export function manychatTagsClient(key: string, fetcher: Fetcher = fetch) {
       const first = Array.isArray(data) ? data[0] : data;
       const id = String((first as { id?: unknown } | null)?.id ?? '');
       return /^[0-9]{1,16}$/.test(id) ? id : null;
+    },
+    /** One contact as ManyChat holds it: name, WhatsApp number, tag IDs and set custom fields. */
+    async subscriberInfo(subscriberId: string): Promise<ManyChatContact> {
+      const data = await request<Record<string, unknown>>('GET', '/fb/subscriber/getInfo', undefined, { subscriber_id: String(subscriberNumber(subscriberId)) });
+      return contactFromInfo(data);
     },
     addTag: async (subscriberId: string, tagId: number) =>
       request<unknown>('POST', '/fb/subscriber/addTag', { subscriber_id: subscriberNumber(subscriberId), tag_id: tagId }).then(() => undefined),

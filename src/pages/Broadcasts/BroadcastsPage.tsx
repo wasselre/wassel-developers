@@ -20,8 +20,6 @@ const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
 const when = (iso: string | null, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
   timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
-/** "٣ أيام" / "١٤ يوماً" — Arabic digits and the right plural. */
-const daysAr = (d: number) => `${num(d, true)} ${d >= 3 && d <= 10 ? 'أيام' : 'يوماً'}`;
 /** A share in the reader's digits and percent sign (٣٢٪ / 32%); "<1%" when small but not zero. */
 const share = (n: number, of: number, isAr: boolean) => {
   const p = pct(n, of);
@@ -87,7 +85,6 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
   const [label, setLabel] = useState('');
   const [projectId, setProjectId] = useState('');
   const [note, setNote] = useState('');
-  const [skipDays, setSkipDays] = useState(0);
   const [groupSize, setGroupSize] = useState('');
   const [maxText, setMaxText] = useState('');
   const [rules, setRules] = useState<TagRules>(EMPTY_TAG_RULES);
@@ -125,7 +122,7 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
     setBusy(true); setError('');
     try {
       const filter = { ...(audience!.filter as object), ...(rulesOn ? { tagRules: rules } : {}) };
-      const created = await api.create({ id, label, projectId: projectId || null, note, clientIds, filter, skipRecentDays: skipDays, maxRecipients: max || null });
+      const created = await api.create({ id, label, projectId: projectId || null, note, clientIds, filter, skipRecentDays: 0, maxRecipients: max || null });
       // Clients no ManyChat WhatsApp contact reaches are kept, so their contacts can be created later
       // (not with a cap: the cap already chose who gets this broadcast).
       if (created.unreachable_count > 0 && !max) await api.recordMissing(created.id, clientIds);
@@ -151,12 +148,8 @@ function Composer({ api, isAr, onCreated, onCancel, Filters }: { api: Broadcasts
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Skip clients who got a broadcast', 'تخطَّ من استلم بثاً')}
-        <select className="form-input" value={skipDays} onChange={(e) => setSkipDays(Number(e.target.value))}>
-          {[0, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? t('Do not skip', 'لا تتخطَّ') : t(`In the last ${d} days`, `خلال آخر ${daysAr(d)}`)}</option>)}
-          <option value={3650}>{t('Any earlier broadcast', 'أي بث سابق')}</option>
-        </select>
-      </label>
+      <p className="text-xs text-charcoal/60 self-end pb-2">{t('A client never gets a second broadcast: anyone already in one (prepared or tagged) is left out automatically.',
+        'لا يستلم أي عميل بثاً مرتين: من كان في بث سابق (مجهَّز أو أُضيف وسمه) يُستبعد تلقائياً.')}</p>
     </div>
     <div className="grid gap-3 md:grid-cols-3 items-end">
       <label className="grid gap-1.5 text-xs font-semibold text-charcoal/70">{t('Max recipients (optional)', 'الحد الأقصى للمستلمين (اختياري)')}
@@ -334,7 +327,7 @@ function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsA
     <ul className="text-sm grid gap-1">
       <li><b>{num(b.recipient_count, isAr)}</b> {t('recipients on WhatsApp in ManyChat', 'مستلم على واتساب في ManyChat')}</li>
       {(b.capped_out ?? 0) > 0 && <li className="text-charcoal/60">{t(`${num(b.capped_out!, isAr)} more qualified but were left for a later broadcast (max ${num(b.cap_limit ?? 0, isAr)}).`, `${num(b.capped_out!, isAr)} آخرون مطابقون تُركوا لبث قادم (الحد ${num(b.cap_limit ?? 0, isAr)}).`)}</li>}
-      {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t(`skipped: got a broadcast in the last ${b.skip_recent_days} days`, `تم تخطيهم: استلموا بثاً خلال آخر ${daysAr(b.skip_recent_days)}`)}</li>}
+      {b.skipped_recent > 0 && <li className="text-charcoal/60">{num(b.skipped_recent, isAr)} {t('left out: already in an earlier broadcast', 'استُبعدوا: في بث سابق')}</li>}
     </ul>
     <MissingContacts b={b} api={api} isAr={isAr} onChanged={onChanged} onCreated={() => { if (p.status !== 'ready') void tagging.run(b.id, isAr); }} />
     {p.status !== 'ready' && <div>

@@ -87,5 +87,6 @@ After its Inbox scan, each collector run reads up to 5 watched contacts (details
 
 - **Client tags** (the clients' own tags, as in Sales → Clients): each tag can be set to Any, **Has** or **Not**. **"هذه الوسوم فقط"** keeps only clients with no tag besides the "Has" ones. Examples: "بنك الأرقام" only; "بنك الأرقام" but not "متابعة المبيعات". The rules work with or without other Sales filters and are saved in the broadcast's filter (`tagRules`), so re-running the filter later gives the same audience.
 - **Max recipients**: after the skip rule, the app keeps a stable random sample of at most this many (`p_max`, `cap_limit`/`capped_out`). The rest stay free for the next broadcast. Combined with groups, e.g. max 800 in groups of 200 gives 4 tags.
-- **"أي بث سابق"** in the skip menu leaves out everyone who already has a tag from a broadcast prepared in the app.
+- **Never twice** (migration `20261013093000`): a client already in any broadcast, prepared or tagged, is always left out (by contact and by client), whatever the filters. A trigger on `alk_broadcast_recipients` enforces it on every path. A failed tag does not count. The skip menu was removed.
 - With a cap, clients without a ManyChat contact are not recorded for creation, because the cap already chose the audience.
+- **Stored results** are cleared whenever a broadcast's status, recipients or tag time change, and the list refreshes up to 20 broadcasts per open (migration `20261013093000`). Before this, a group whose totals were computed mid-tagging kept showing them.

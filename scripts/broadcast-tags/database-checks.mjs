@@ -36,6 +36,7 @@ await db.exec(readFileSync('supabase/migrations/20261011223000_alkhoyool_broadca
 await db.exec(readFileSync('supabase/migrations/20261011234500_alkhoyool_broadcast_button_options.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261012143000_alkhoyool_manychat_watch.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261012213500_alkhoyool_broadcast_cap.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261013093000_alkhoyool_broadcast_once.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), OTHER = uuid(2);
@@ -159,12 +160,19 @@ await check('reports need the same permission', async () => {
 
 await check('an audience splits into groups of the chosen size, each with its own tag', async () => {
   const S = uuid(60);
-  const created = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'تقسيم',null,null,$2,'{}',0) r`, [S, allClients]))).r;
+  // Six fresh clients (everyone above is already in a broadcast, and nobody gets two).
+  const fresh = [];
+  for (let i = 1; i <= 6; i++) {
+    const id = (await db.query('insert into records(model_id, data) values ($1, $2) returning id', [M.clients, { client_name: `جديد ${i}` }])).rows[0].id;
+    await db.query(`insert into alkhoyool_manychat_contacts(account_id, contact_id, display_name, whatsapp_id) values ('1569714', $1, $2, $3)`, [`9${i}`, `F${i}`, `96655000009${i}`]);
+    await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', $1, $2)`, [`9${i}`, id]);
+    fresh.push(id);
+  }
+  const created = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'تقسيم',null,null,$2,'{}',0) r`, [S, fresh]))).r;
   assert.equal(created.recipient_count, 6);
   const groups = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_split($1, 4) r`, [S]))).r;
   assert.deepEqual(groups.map((g) => [g.series_index, g.series_count, g.recipient_count]), [[1, 2, 4], [2, 2, 2]]);
   assert.match(groups[0].tag_name, /-تقسيم-1$/); assert.match(groups[1].tag_name, /-تقسيم-2$/);
-  assert.equal(groups[0].unreachable_count, 2); // audience notes stay on the first group
   const members = (await db.query(`select contact_id, count(*)::int n from alk_broadcast_recipients r join alk_broadcasts b on b.id = r.broadcast_id
     where b.series_id = $1 group by 1`, [S])).rows;
   assert.equal(members.length, 6); assert.ok(members.every((m) => m.n === 1));
@@ -217,17 +225,42 @@ await check('contacts the app created are watched by the collector, and recent r
   assert.ok(!again.includes('777')); // checked: not due for 30 minutes
 });
 
-await check('a cap keeps a random sample, and "any earlier broadcast" skips everyone already tagged', async () => {
-  // B1 tagged c1, c2, c3, c5, c6; c4 failed and 777 is still pending, so only those two are free.
-  const s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود',null,null,$2,'{}',3650,1) r`, [uuid(70), allClients]))).r;
-  assert.equal(s.skipped_recent, 5);
-  assert.equal(s.recipient_count, 1); assert.equal(s.cap_limit, 1); assert.equal(s.capped_out, 1);
-  const again = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود',null,null,$2,'{}',3650,1) r`, [uuid(70), allClients]))).r;
+await check('a cap keeps a random sample; nobody ever gets a second broadcast', async () => {
+  const fresh = [];
+  for (let i = 1; i <= 6; i++) {
+    const id = (await db.query('insert into records(model_id, data) values ($1, $2) returning id', [M.clients, { client_name: `محدود ${i}` }])).rows[0].id;
+    await db.query(`insert into alkhoyool_manychat_contacts(account_id, contact_id, display_name, whatsapp_id) values ('1569714', $1, $2, $3)`, [`8${i}`, `G${i}`, `96655000008${i}`]);
+    await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', $1, $2)`, [`8${i}`, id]);
+    fresh.push(id);
+  }
+  // Fresh clients plus everyone already used above: only the fresh ones are free.
+  const s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود',null,null,$2,'{}',0,4) r`, [uuid(70), [...fresh, ...allClients]]))).r;
+  assert.equal(s.skipped_recent, 6); // c1, c2, c3, c5, c6 (tagged) and 777 (prepared); c4's tag failed, so it is free
+  assert.equal(s.recipient_count, 4); assert.equal(s.cap_limit, 4); assert.equal(s.capped_out, 3); // 7 free, 4 kept
+  const again = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود',null,null,$2,'{}',0,4) r`, [uuid(70), fresh]))).r;
   assert.equal(again.id, uuid(70)); // the same press returns the same broadcast
+  // Tomorrow, the same clients again: the 4 already in a broadcast are left out, the 3 left over are free.
+  const next = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود-2',null,null,$2,'{}',0) r`, [uuid(73), [...fresh, ...allClients]]))).r;
+  assert.equal(next.recipient_count, 3); assert.equal(next.skipped_recent, 10);
+  await assert.rejects(as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'محدود-3',null,null,$2,'{}',0) r`, [uuid(74), fresh])), /audience_empty/);
+  // The guard holds for every path: a direct insert for someone already in a broadcast is dropped.
+  await db.query(`insert into alk_broadcast_recipients(broadcast_id, contact_id, client_id) values ($1, 'c1', $2)`, [uuid(73), C[1]]);
+  assert.equal((await db.query(`select count(*)::int n from alk_broadcast_recipients where broadcast_id = $1 and contact_id = 'c1'`, [uuid(73)])).rows[0].n, 0);
   await assert.rejects(as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'خطأ',null,null,$2,'{}',0,0) r`, [uuid(71), allClients])), /invalid_max/);
   // The old 7-argument call still works, without a cap.
-  const old = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'قديم',null,null,$2,'{}',0) r`, [uuid(72), allClients]))).r;
+  const solo = (await db.query('insert into records(model_id, data) values ($1, $2) returning id', [M.clients, { client_name: 'وحيد' }])).rows[0].id;
+  await db.query(`insert into alkhoyool_manychat_contacts(account_id, contact_id, display_name, whatsapp_id) values ('1569714', '71', 'S', '966550000071')`);
+  await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', '71', $1)`, [solo]);
+  const old = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'قديم',null,null,$2,'{}',0) r`, [uuid(72), [solo]]))).r;
   assert.equal(old.cap_limit, null); assert.equal(old.capped_out, 0);
+});
+
+await check('stored results are recalculated after a broadcast changes', async () => {
+  await db.query(`update alk_broadcasts set totals = '{"tagged":54}', totals_at = now(), status = 'tagging' where id = $1`, [uuid(73)]);
+  await db.query(`update alk_broadcasts set status = 'tagged' where id = $1`, [uuid(73)]); // tagging finished
+  assert.equal((await db.query(`select totals_at from alk_broadcasts where id = $1`, [uuid(73)])).rows[0].totals_at, null);
+  const list = (await as(MANAGER, true, () => rpc(`select public.alk_broadcasts_list() r`))).r;
+  assert.equal(list.find((b) => b.id === uuid(73)).totals.tagged, 0); // recalculated, not the stale 54
 });
 
 console.log(`\n${results.length} broadcast database checks passed.`);

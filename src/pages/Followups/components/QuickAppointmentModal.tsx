@@ -53,8 +53,9 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
   const ourModel = models.find((m) => m.name === 'our_projects');
 
   const [data, setData] = useState<Record<string, unknown>>(() => {
+    // No default visit time: a pre-filled "now" was saved unchanged as the
+    // visit time (2026-10-13), so the person must pick it.
     const p: Record<string, unknown> = {
-      appointment_date: new Date().toISOString(),
       sales_rep: salesRep,
     };
     if (followupId) p.source_followup_id = followupId;
@@ -104,6 +105,10 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     }
     if (!data.appointment_date) {
       addToast(isAr ? 'اختر تاريخ ووقت الموعد' : 'Pick the appointment date and time', 'error');
+      return;
+    }
+    if (Date.parse(String(data.appointment_date)) < Date.now() - 5 * 60_000) {
+      addToast(isAr ? 'وقت الموعد في الماضي — اختر وقت الزيارة' : 'The appointment time is in the past — pick the visit time', 'error');
       return;
     }
     setSaving(true);

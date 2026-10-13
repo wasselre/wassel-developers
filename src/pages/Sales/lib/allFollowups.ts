@@ -32,7 +32,10 @@ export function buildFollowupRows(followups: AppRecord[], clients: ReadonlyMap<s
     const d = r.data ?? {};
     const clientId = idOf(d.client_id);
     const client = clientId ? clients.get(clientId)?.data : undefined;
-    const status = str(d.followup_status) ?? 'open';
+    // Booking an appointment from a task closes the task as cancelled with
+    // cancel_reason appointment_booked: it is done, and its result is the booking.
+    const booked = d.cancel_reason === 'appointment_booked';
+    const status = booked ? 'completed' : str(d.followup_status) ?? 'open';
     const scheduledISO = str(d.scheduled_datetime);
     const doneISO = str(d.actual_datetime) ?? str(d.cancelled_at) ?? (DONE.has(status) ? r.updated_at ?? null : null);
     const scheduledMs = ms(scheduledISO);
@@ -43,7 +46,7 @@ export function buildFollowupRows(followups: AppRecord[], clients: ReadonlyMap<s
       phone: str(client?.phone_number) ?? str(d.client_phone) ?? '',
       typeKey: idOf(d.followup_type), status, when,
       dateISO: when === 'past' ? doneISO ?? scheduledISO : scheduledISO, scheduledISO, doneISO,
-      repId: idOf(d.sales_rep), result: str(d.call_result) ?? str(d.outcome),
+      repId: idOf(d.sales_rep), result: str(d.call_result) ?? str(d.outcome) ?? (booked ? 'appointment_booked' : null),
       notes: str(d.outcome_notes) ?? str(d.call_list_note) ?? str(d.notes) ?? '', badge: str(d.call_list_badge),
     };
   });

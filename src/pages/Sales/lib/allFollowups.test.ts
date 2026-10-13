@@ -17,6 +17,9 @@ const followups = [
   rec('next', { client_id: 'c2', followup_status: 'open', followup_type: ['whatsapp_follow_up'], scheduled_datetime: '2026-10-14T07:00:00Z', sales_rep: 'ahmed' }),
   rec('gone', { client_id: 'c2', followup_status: 'cancelled', followup_type: ['appointment_booking_call'], scheduled_datetime: '2026-10-10T07:00:00Z', cancelled_at: '2026-10-13T07:00:00Z' }),
 ];
+// A task closed by booking an appointment from it.
+const bookedTask = rec('booked', { client_id: 'c1', followup_status: 'cancelled', cancel_reason: 'appointment_booked', followup_type: ['appointment_booking_call'],
+  scheduled_datetime: '2026-10-13T07:00:00Z', cancelled_at: '2026-10-13T10:48:57Z', sales_rep: 'ahmed' });
 const rows = buildFollowupRows(followups, clients, NOW);
 const ids = (f: Partial<typeof EMPTY_FILTERS>) => filterFollowupRows(rows, { ...EMPTY_FILTERS, ...f }).map((r) => r.id);
 
@@ -56,5 +59,15 @@ describe('all follow-ups', () => {
 
   it('keeps the call list badge', () => {
     expect(rows.find((r) => r.id === 'late')?.badge).toBe('مهتمين مشروع سما');
+  });
+
+  it('counts a task closed by booking an appointment as done with the result «تم حجز موعد»', () => {
+    const all = buildFollowupRows([...followups, bookedTask], clients, NOW);
+    const [row] = all.filter((r) => r.id === 'booked');
+    expect(row).toMatchObject({ status: 'completed', result: 'appointment_booked', when: 'past', dateISO: '2026-10-13T10:48:57Z' });
+    const pick = (f: Partial<typeof EMPTY_FILTERS>) => filterFollowupRows(all, { ...EMPTY_FILTERS, ...f }).map((r) => r.id);
+    expect(pick({ result: 'appointment_booked', from: '2026-10-13' })).toEqual(['booked']);
+    expect(pick({ status: 'completed', from: '2026-10-13' })).toContain('booked');
+    expect(pick({ status: 'cancelled' })).not.toContain('booked');
   });
 });

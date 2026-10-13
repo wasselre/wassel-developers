@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261013210000_alkhoyool_booking_completes_task.sql',
+  '20261013220000_alkhoyool_same_day_no_confirmation_call.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);

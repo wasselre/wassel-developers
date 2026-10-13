@@ -16,4 +16,3 @@ export function parseCallRequest(input: unknown): { event: string; contactId: st
   if (!EVENTS.has(event) || !/^[0-9]{1,16}$/.test(contactId)) return null;
   return { event, contactId, projectId: UUID_RE.test(project) ? project : null };
 }
-

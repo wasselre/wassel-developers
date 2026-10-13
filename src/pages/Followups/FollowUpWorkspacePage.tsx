@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
-import { SlidersHorizontal, ArrowLeft, FileText } from 'lucide-react';
+import { SlidersHorizontal, ArrowLeft } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanEditRecord, useCanViewRecord } from '@/hooks/usePermission';
 import { useRecordDraft } from '@/hooks/useRecordDraft';
@@ -14,7 +14,6 @@ import { resolveFollowupContext } from './lib/followupContext';
 import { useQualificationDraft } from './hooks/useQualificationDraft';
 import MissionHeader from './components/MissionHeader';
 import PrimaryAction from './components/PrimaryAction';
-import ScriptModal from './components/ScriptModal';
 import PreferenceSummary from './components/PreferenceSummary';
 import BookingProjectPreferences, { type BookingProjectSelection } from './components/BookingProjectPreferences';
 import BookingQuickActions from './components/BookingQuickActions';
@@ -143,7 +142,6 @@ export default function FollowUpWorkspacePage() {
 
 
 
-  const [showScript, setShowScript] = useState(false);
   const [showVisit, setShowVisit] = useState(false);
   const [showClient360, setShowClient360] = useState(false);
   // Client preferences stay behind one button; the suggested options follow it.
@@ -324,15 +322,6 @@ export default function FollowUpWorkspacePage() {
           onViewClient={() => setShowClient360(true)}
           taskId={record.id}
         />
-        {!isBookingCall && (isAr ? typeConfig?.script?.ar : typeConfig?.script?.en)?.length ? (
-          <button
-            type="button"
-            onClick={() => setShowScript(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-sand px-4 py-2.5 text-sm font-semibold text-copper transition hover:bg-cream"
-          >
-            <FileText size={16} /> {isAr ? 'سكربت المكالمة' : 'Call script'}
-          </button>
-        ) : null}
 
         <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
           <div className="min-w-0 flex-1">
@@ -437,8 +426,6 @@ export default function FollowUpWorkspacePage() {
       {showReservation && ctx.clientId && (
         <ReservationTool clientId={ctx.clientId} followupId={record.id} onClose={() => void afterReservationTool()} />
       )}
-
-      {showScript && <ScriptModal typeConfig={typeConfig} onClose={() => setShowScript(false)} />}
 
       {showClient360 && ctx.clientId && (
         <ClientDetailModal clientId={ctx.clientId} onClose={() => setShowClient360(false)} />

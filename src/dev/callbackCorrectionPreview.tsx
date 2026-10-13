@@ -4,6 +4,7 @@ import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
 import CallbackCorrectionTool from '@/pages/Sales/components/CallbackCorrectionTool';
 import type { CallbackApi, CallbackLookup } from '@/lib/alkhoyoolSales/callbackCorrection';
+import type { ProjectSendApi, SendContext } from '@/lib/projectSend/client';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
 
@@ -23,6 +24,18 @@ const api: CallbackApi = {
     cancelled_tasks: ['t9'], cancelled_sequences: ['s1'], created: { tasks: [{ id: 't10', type: 'whatsapp_follow_up', due_at: '2026-10-15T07:00:00Z', status: 'open' }], sequences: [] } }; },
 };
 
+const sendCtx: SendContext = {
+  line: { session: 'alkhoyool_rep_ahmed', phone: '+966511112222', label_ar: 'أحمد النعماني', label_en: 'Ahmed', ready: true },
+  client: { id: 'c1', name: 'فيصل · نموذج', phone: '+966500000010', main_project_id: null, interest_project_id: 'p-sama' },
+  projects: [{ project_id: 'p-sama', name: 'سما الخيول العربية', source: 'manychat', updated_at: null, file_ids: [], body_ar: 'مشروع سما الخيول العربية', body_en: 'Samma', files: [] }],
+  sends: [],
+};
+const projectApi = {
+  context: async () => { await wait(); return sendCtx; }, contextForTask: async () => { await wait(); return sendCtx; },
+  messages: async () => sendCtx.projects, saveMessage: async () => sendCtx.projects,
+  send: async () => { await wait(1200); return { send: { id: 'x', status: 'sent' as const }, results: [{ part: 'text' as const, outcome: 'accepted' as const }] }; },
+} as ProjectSendApi;
+
 function Preview() {
   const [open, setOpen] = useState(true);
   const [ar, setAr] = useState(true);
@@ -30,7 +43,7 @@ function Preview() {
     <header className="mb-4 flex gap-3 text-xs"><span>LOCAL PREVIEW · SYNTHETIC DATA · try 0500000010</span>
       <button type="button" className="underline" onClick={() => setOpen(true)}>open</button>
       <button type="button" className="underline" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
-    {open && <CallbackCorrectionTool api={api} onClose={() => setOpen(false)} onOpenClient={() => setOpen(false)} />}
+    {open && <CallbackCorrectionTool api={api} projectApi={projectApi} onClose={() => setOpen(false)} onOpenClient={() => setOpen(false)} />}
   </div>;
 }
 useAppStore.setState({ language: 'ar', users: [{ id: 'u1', name_ar: 'أحمد النعماني', name_en: 'Ahmed', email: 'a@x' } as never] });

@@ -8,6 +8,8 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Loader2, PhoneIncoming, Search } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
+import SendProjectPanel from '@/pages/Followups/components/SendProjectPanel';
+import type { ProjectSendApi } from '@/lib/projectSend/client';
 import { useAppStore } from '@/stores/appStore';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
@@ -21,8 +23,8 @@ const FILLABLE = new Set(['actual_datetime', 'reschedule_contact_date', 'lost_re
 const when = (iso: string | null, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB',
   { timeZone: 'Asia/Riyadh', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 
-export default function CallbackCorrectionTool({ onClose, onOpenClient, api = callbackApi }: {
-  onClose: () => void; onOpenClient: (clientId: string) => void; api?: CallbackApi;
+export default function CallbackCorrectionTool({ onClose, onOpenClient, api = callbackApi, projectApi }: {
+  onClose: () => void; onOpenClient: (clientId: string) => void; api?: CallbackApi; projectApi?: ProjectSendApi;
 }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const models = useAppStore((s) => s.models);
@@ -159,6 +161,10 @@ export default function CallbackCorrectionTool({ onClose, onOpenClient, api = ca
             {saving ? <Loader2 size={15} className="animate-spin" /> : <PhoneIncoming size={15} />}{t('تسجيل النتيجة', 'Record the result')}</button>
         </div>}
       </>}
+    </div>}
+    {/* Send a project's message to the client who called back — before or after recording the result. */}
+    {found?.client && <div className="mt-4">
+      <SendProjectPanel key={done?.correction_id ?? pickedId ?? 'client'} clientId={found.client.id} taskId={done?.correction_id ?? pickedId ?? null} isAr={isAr} {...(projectApi ? { api: projectApi } : {})} />
     </div>}
   </Modal>;
 }

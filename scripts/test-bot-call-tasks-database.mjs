@@ -514,4 +514,50 @@ await test('the settings list shows recent requests with the client, project and
   await rejects(asUser(U.manager, () => scalar('select public.alk_bot_call_request($1)', ['{}'])), /permission denied/);
 });
 
+// ---------------------------------------------------------------- 20261013230000: test numbers never get tasks
+await load('_alkhoyool_task_exclusions.sql');
+const exclude = async (user, action, phone, label = null) => asUser(user, () => scalar('select public.alk_task_exclusions_save($1,$2,$3,$4)', [SALES, action, phone, label]));
+const openTasks = async (cid) => (await openOf(cid)).length;
+
+await test('listing a number cancels its open tasks; only a Sales manager can', async () => {
+  await rejects(exclude(U.yusuf, 'add', '0551110002'), /Permission required/);
+  const cid = await clientOf('0551110002');
+  assert.ok(await openTasks(cid) >= 1);
+  const res = await exclude(U.manager, 'add', '0551110002', 'Staff test');
+  assert.ok(res.cancelled >= 1);
+  assert.ok(res.test_numbers.some((x) => x.phone === '966551110002'));
+  assert.equal(await openTasks(cid), 0);
+  const cancelled = (await tasksOf(cid)).filter((t) => t.data.cancel_reason === 'test_number');
+  assert.ok(cancelled.length >= 1 && cancelled.every((t) => !t.data.sales_rep));
+  await rejects(exclude(U.manager, 'add', 'abc'), /invalid_phone/);
+});
+
+await test('a listed number: the bot says test_number; a WhatsApp first message and a sales request are born cancelled, no one notified; reopening stays cancelled', async () => {
+  await exclude(U.manager, 'add', '0551110020');
+  assert.equal((await hook('location', '9020', { whatsapp_phone: '+966551110020', tags: [LOCATION] })).outcome, 'test_number');
+  await mcContact('9021', '0551110021');
+  await exclude(U.manager, 'add', '0551110021');
+  await message('9021', '2027-01-07T10:00', 'in');
+  await tag('9021', '2027-01-07T10:01', ...SAMA_SALES);
+  await drain();
+  const cid = await clientOf('0551110021');
+  assert.ok(cid, 'the client is still recorded');
+  assert.equal(await openTasks(cid), 0);
+  const all = await tasksOf(cid);
+  assert.ok(all.length >= 1 && all.every((t) => t.data.followup_status === 'cancelled' && t.data.cancel_reason === 'test_number' && !t.data.sales_rep), JSON.stringify(all.map((t) => [typeOf(t), t.data.followup_status, t.data.cancel_reason])));
+  const [req] = await requestsOf('0551110021');
+  assert.ok(req, 'the sales request itself is recorded');
+  assert.equal(req.assigned_user_id, null);
+  const pinged = await scalar(`select count(*)::int from notifications where dedupe_key like $1 or dedupe_key like $2`, ['sales_request:' + req.id + '%', '%' + all[0].id + '%']);
+  assert.equal(pinged, 0);
+  await q(`update records set data = data || '{"followup_status":"open"}' where id=$1`, [all[0].id]);
+  assert.equal((await data(all[0].id)).followup_status, 'cancelled');
+});
+
+await test('removing a number lets tasks be created again', async () => {
+  await exclude(U.manager, 'remove', '0551110020');
+  const res = await hook('location', '9020', { whatsapp_phone: '+966551110020', tags: [LOCATION] });
+  assert.ok(['task_created', 'task_updated', 'duplicate'].includes(res.outcome), res.outcome);
+});
+
 console.log(`\n${passed} bot call task database checks passed (synthetic data; nothing sent).`);

@@ -25,6 +25,16 @@ A client who shows clear intent in the ManyChat bot gets a call task at once:
 - **Broadcast:** if the client was in a broadcast tagged in the 8 days before, the task carries `broadcast_id`. The broadcast's Follow-up tab lists each recipient's bot actions and their call and reply tasks, with person, status, due time and result.
 - **Switches:** everything is off until a Sales manager turns it on, per event. It also follows Level Zero's capture switch.
 
+## Test numbers never get tasks (migration `20261013230000`)
+
+Staff test the bot and the phones from their own numbers. Settings → Sales → Bot call tasks → **أرقام الاختبار** lists them (seeded with Abdulrahman's 0554107812 and 0583947511).
+
+- **Born cancelled:** a follow-up task for a client on a listed number (phone or other phone), or a task carrying that phone, is created with `cancel_reason: test_number`. It is unassigned, so no queue, push or in-app notification. The source does not matter: the bot, calls, WhatsApp requests, call results, or by hand. Trigger: `zzzz_alk_task_exclusion` (BEFORE INSERT OR UPDATE on `records`).
+- **No reopening:** reopening such a task by hand keeps it cancelled.
+- **Bot log:** the bot's requests are logged as «رقم اختبار — لا مهام له» (`test_number`).
+- **Adding and removing:** adding a number cancels its open tasks. Removing it lets tasks be created again.
+- **Unchanged:** the client and its ManyChat history are still recorded. Level Zero reply tracking (obligations) is not affected.
+
 ## How events arrive
 
 1. **ManyChat's External Request** (seconds) posts to `https://alkhoyool-os.vercel.app/api/manychat-call-request`:
@@ -57,6 +67,6 @@ Each place gets an **External Request** action: method POST, URL as above, heade
 
 ## Checks
 
-- `node scripts/test-bot-call-tasks-database.mjs`: 11 PGlite checks on the real migration chain.
+- `node scripts/test-bot-call-tasks-database.mjs`: 14 PGlite checks on the real migration chain.
 - `npx vitest run api/_lib/manychatTags src/lib/isolation/manychatTags.test.ts`
 - Previews: `/bot-calls-preview.html` and `/broadcasts-preview.html` → open a broadcast → Follow-up. Synthetic data.

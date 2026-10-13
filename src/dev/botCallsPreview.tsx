@@ -19,6 +19,7 @@ const row = (i: number, x: Partial<BotCallRow>): BotCallRow => ({
 let state: BotCalls = {
   settings: { enabled: false, events: { location: true, register_interest: true, visit_request: true, call_request: true }, handled_hours: 24, call_request_tag_id: null },
   capture_on: true,
+  test_numbers: [{ phone: '966554107812', label: 'Abdulrahman (test)', created_at: ago(30) }],
   last_7_days: { task_created: 21, task_updated: 6, recently_called: 4, has_appointment: 1, disabled: 3, no_client: 1 },
   recent: [
     row(0, { event: 'register_interest', outcome: 'task_updated' }),
@@ -33,6 +34,12 @@ const wait = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 const api: BotCallsApi = {
   load: async () => { await wait(); return state; },
   save: async (_id, payload) => { await wait(); state = { ...state, settings: { ...state.settings, ...payload } }; return state; },
+  testNumber: async (_id, action, phone, label) => {
+    await wait();
+    const p = phone.replace(/\D/g, '').replace(/^0/, '966');
+    state = { ...state, test_numbers: action === 'add' ? [...state.test_numbers, { phone: p, label: label || null, created_at: ago(0) }] : state.test_numbers.filter((x) => x.phone !== phone) };
+    return { ...state, cancelled: action === 'add' ? 1 : 0 };
+  },
 };
 const config = { workspace: { id: 'ws-sales', kind: 'sales' }, my_permissions: { 'workspace.settings.manage': 'all' }, members: [] } as unknown as WorkspaceConfig;
 

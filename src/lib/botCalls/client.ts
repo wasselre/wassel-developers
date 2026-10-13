@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 
 export type BotCallEvent = 'location' | 'register_interest' | 'visit_request' | 'call_request';
 export type BotCallOutcome = 'task_created' | 'task_updated' | 'recently_called' | 'has_appointment' | 'disabled' | 'capture_off'
-  | 'no_evidence' | 'no_client' | 'error';
+  | 'no_evidence' | 'no_client' | 'error' | 'test_number';
 
 export interface BotCallSettings {
   enabled: boolean;
@@ -21,7 +21,9 @@ export interface BotCallRow {
   broadcast_label: string | null; task_id: string | null; task_status: string | null; task_rep: string | null;
 }
 export interface BotCalls {
-  settings: BotCallSettings; capture_on: boolean; last_7_days: Partial<Record<BotCallOutcome, number>>; recent: BotCallRow[];
+  settings: BotCallSettings; capture_on: boolean;
+  /** Numbers that never get tasks (staff testing the bot and phones). */
+  test_numbers: { phone: string; label: string | null; created_at: string }[]; last_7_days: Partial<Record<BotCallOutcome, number>>; recent: BotCallRow[];
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -34,6 +36,9 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 export const botCallsApi = {
   load: (workspaceId: string) => rpc<BotCalls>('alk_bot_calls', { p_workspace: workspaceId }),
   save: (workspaceId: string, payload: Partial<BotCallSettings>) => rpc<BotCalls>('alk_bot_calls_save', { p_workspace: workspaceId, p_payload: payload }),
+  /** Adds (and cancels its open tasks) or removes a test number. */
+  testNumber: (workspaceId: string, action: 'add' | 'remove', phone: string, label?: string) =>
+    rpc<BotCalls & { cancelled: number }>('alk_task_exclusions_save', { p_workspace: workspaceId, p_action: action, p_phone: phone, p_label: label ?? null }),
 };
 export type BotCallsApi = typeof botCallsApi;
 
@@ -58,6 +63,7 @@ const OUTCOME_LABEL: Record<BotCallOutcome, [string, string]> = {
   no_evidence: ['ManyChat did not confirm it', 'لم يؤكده ManyChat'],
   no_client: ['No client could be found or created', 'تعذّر إيجاد العميل أو إنشاؤه'],
   error: ['Error', 'خطأ'],
+  test_number: ['Test number — never gets tasks', 'رقم اختبار — لا مهام له'],
 };
 export const outcomeLabel = (o: BotCallOutcome, isAr: boolean) => OUTCOME_LABEL[o]?.[isAr ? 1 : 0] ?? o;
 export const outcomeMadeTask = (o: BotCallOutcome) => o === 'task_created' || o === 'task_updated';

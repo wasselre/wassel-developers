@@ -13,6 +13,7 @@ import ClientSearch, { type PickedToolClient } from '@/pages/Sales/components/Cl
 import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Records/components/ProjectUnitsPicker';
 import { useAppStore } from '@/stores/appStore';
 import { bookingProjectLookupValue } from '@/lib/matching/bookingProjects';
+import { withDefaultVisitTime } from '@/lib/appointments/defaultVisitTime';
 import type { AppRecord, ModelField } from '@/types';
 
 // Project + units are one control (ProjectUnitsSummaryButton → the chat's
@@ -53,8 +54,9 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
   const ourModel = models.find((m) => m.name === 'our_projects');
 
   const [data, setData] = useState<Record<string, unknown>>(() => {
-    // No default visit time: a pre-filled "now" was saved unchanged as the
-    // visit time (2026-10-13), so the person must pick it.
+    // No pre-filled date: a pre-filled "now" was saved unchanged as the
+    // visit time (2026-10-13), so the person must pick the day. A day picked
+    // without a time gets 7:00 PM (withDefaultVisitTime).
     const p: Record<string, unknown> = {
       sales_rep: salesRep,
     };
@@ -92,7 +94,9 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
 
   if (!apptModel) return null;
 
-  const setField = (slug: string, value: unknown) => setData((d) => ({ ...d, [slug]: value }));
+  const setField = (slug: string, value: unknown) => setData((d) => ({
+    ...d, [slug]: slug === 'appointment_date' ? withDefaultVisitTime(d.appointment_date, value) : value,
+  }));
 
   const save = async () => {
     if (requireProject && !data.project_id) {

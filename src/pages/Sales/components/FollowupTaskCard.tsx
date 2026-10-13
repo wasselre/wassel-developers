@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, AlertTriangle, Clock, Flame, BellRing, PhoneIncoming } from 'lucide-react';
+import { MessageCircle, AlertTriangle, Clock, Flame, BellRing, PhoneIncoming, CalendarClock } from 'lucide-react';
 import type { FollowupTask, PriorityTier } from '../lib/myWork';
 import { HOT_LEAD_SLA_MS, isCampaignReplied, isHotLead } from '../lib/myWork';
 import { whatsappUrl } from '@/lib/phone';
@@ -154,13 +154,19 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
                 <BellRing size={11} /> {isAr ? 'عميل قديم رد — اتصل الآن' : 'Old lead replied — call now'}
               </span>
             )}
-            {isHot && !callback && !contactSatisfied && !oldLeadReplied && !hotWindow && (
+            {isHot && !callback && !contactSatisfied && !oldLeadReplied && !hotWindow && !task.recontactLater && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
                 <Flame size={11} /> {isAr ? 'عميل جديد — اتصل الآن' : 'New client — call now'}
               </span>
             )}
             {task.listBadge && (
               <span className="rounded-full bg-copper px-2.5 py-0.5 text-xs font-bold text-white">{task.listBadge}</span>
+            )}
+            {task.recontactLater && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-900"
+                title={isAr ? 'سُجّلت المكالمة السابقة «إعادة تواصل لاحقًا»: هذا هو الوقت الذي طلبه العميل' : 'The previous call was recorded «Recontact later»: this is the time the client asked for'}>
+                <CalendarClock size={11} /> {isAr ? 'العميل طلب التواصل لاحقاً' : 'Client asked to be called later'}
+              </span>
             )}
             {callback && <span className="alk-chip">{isAr ? 'معاودة اتصال فائت' : 'Missed-call callback'}</span>}
             {task.callSlot === 'register' && (

@@ -42,3 +42,14 @@ describe('the Calls section (register call result)', () => {
     expect(tasks.sort(byCallSlot).map((t) => t.followupId)).toEqual(['called', 'reg-old', 'reg-new', 'missed']);
   });
 });
+
+describe('contact-later calls', () => {
+  it('a call made by «إعادة تواصل لاحقًا» is marked so the card can say the client asked for this time', () => {
+    const tasks = buildFollowupTasks([
+      task('later', { followup_type: ['appointment_booking_call'], scheduled_datetime: '2027-01-10T09:00:00Z', next_action_rule: 'catalog:appointment_booking_call.recontact_later' }),
+      task('plain', { followup_type: ['appointment_booking_call'], scheduled_datetime: '2027-01-10T09:00:00Z', next_action_rule: 'catalog:appointment_booking_call.no_answer' }),
+      task('none', { followup_type: ['appointment_booking_call'], scheduled_datetime: '2027-01-10T09:00:00Z' }),
+    ], new Map(), NOW);
+    expect(Object.fromEntries(tasks.map((t) => [t.followupId, t.recontactLater]))).toEqual({ later: true, plain: false, none: false });
+  });
+});

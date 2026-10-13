@@ -112,6 +112,8 @@ export interface FollowupTask {
   clientCalledAt: string | null;
   /** Who called, when already known (a client, or a number kept as a supplier, contractor or other). */
   callerKind: string | null;
+  /** Made by a «إعادة تواصل لاحقًا» result: the client asked to be called at this time. */
+  recontactLater: boolean;
 }
 
 /**
@@ -237,7 +239,8 @@ function str(v: unknown): string | null {
 }
 
 function callFields(d: Record<string, unknown>, typeKey: string | null) {
-  return { callSlot: callSlotOf(d, typeKey), clientCalledAt: str(d.client_called_at), callerKind: str(d.caller_kind) };
+  return { callSlot: callSlotOf(d, typeKey), clientCalledAt: str(d.client_called_at), callerKind: str(d.caller_kind),
+    recontactLater: /\.recontact_later$/.test(str(d.next_action_rule) ?? '') };
 }
 
 /**

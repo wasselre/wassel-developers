@@ -15,7 +15,7 @@ import {
   newSendReference, projectSendApi, suggestedProject,
   type ProjectSendApi, type SendContext,
 } from '@/lib/projectSend/client';
-import { allSends, startProjectSend, subscribeSends } from '@/lib/projectSend/background';
+import { allSends, sendTarget, startProjectSend, subscribeSends } from '@/lib/projectSend/background';
 import { priceListFiles, sendFileIds } from '@/lib/projectSend/priceList';
 
 const when = (iso: string, isAr: boolean) => new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -25,7 +25,8 @@ const STATUS: Record<string, [string, string, string]> = {
 };
 
 export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = false, projectId: taskProjectId = null, api = projectSendApi }: {
-  taskId: string | null; clientId: string; isAr: boolean; readOnly?: boolean; projectId?: string | null; api?: ProjectSendApi;
+  /** null: a missed call from a number that is not a client yet — the task carries the phone. */
+  taskId: string | null; clientId: string | null; isAr: boolean; readOnly?: boolean; projectId?: string | null; api?: ProjectSendApi;
 }) {
   const [ctx, setCtx] = useState<SendContext | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -35,17 +36,18 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
   const [withPrices, setWithPrices] = useState<boolean | null>(null);
   // Sends live outside this panel: they continue after the task is completed or the page is left.
   const background = useSyncExternalStore(subscribeSends, allSends);
-  const mine = background.filter((s) => s.clientId === clientId);
+  const mine = background.filter((s) => s.target === sendTarget(clientId, taskId));
   const sending = mine.find((s) => s.state === 'sending') ?? null;
   const finished = mine.filter((s) => s.state !== 'sending').length;
   const t = (en: string, ar: string) => (isAr ? ar : en);
 
+  const contextOf = () => (clientId ? api.context(clientId) : api.contextForTask(taskId ?? ''));
   const load = async () => {
-    try { const c = await api.context(clientId); setCtx(c); setLoadError(''); return c; }
+    try { const c = await contextOf(); setCtx(c); setLoadError(''); return c; }
     catch (e) { setLoadError(e instanceof Error ? e.message : String(e)); return null; }
   };
-  useEffect(() => { let live = true; void api.context(clientId).then((c) => { if (live) { setCtx(c); setProjectId(suggestedProject(c, taskProjectId)); } })
-    .catch((e: unknown) => { if (live) setLoadError(e instanceof Error ? e.message : String(e)); }); return () => { live = false; }; }, [api, clientId, taskProjectId]);
+  useEffect(() => { let live = true; void contextOf().then((c) => { if (live) { setCtx(c); setProjectId(suggestedProject(c, taskProjectId)); } })
+    .catch((e: unknown) => { if (live) setLoadError(e instanceof Error ? e.message : String(e)); }); return () => { live = false; }; }, [api, clientId, taskId, taskProjectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const project = useMemo(() => ctx?.projects.find((p) => p.project_id === projectId) ?? null, [ctx, projectId]);
   const priceLists = useMemo(() => priceListFiles(project), [project]);

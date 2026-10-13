@@ -32,6 +32,7 @@ const ctx = (ready: boolean | null): SendContext => ({
 });
 const api = (ready: boolean | null): ProjectSendApi => ({
   context: async () => { await wait(); return ctx(ready); },
+  contextForTask: async () => { await wait(); return { ...ctx(ready), client: { id: null, name: null, phone: '966551112233', main_project_id: null, interest_project_id: null }, sends: [] }; },
   messages: async () => { await wait(); return messages; },
   saveMessage: async (id, p) => { await wait(); messages = messages.map((m) => (m.project_id === id ? { ...m, ...p, source: 'manual' } : m)); return messages; },
   send: async (input) => { await new Promise((r) => setTimeout(r, 1500)); return { send: { id: 'x', status: 'sent' }, results: [{ part: 'text', outcome: 'accepted' }, ...input.fileIds.map(() => ({ part: 'file' as const, outcome: 'accepted' as const }))] }; },

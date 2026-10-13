@@ -10,7 +10,8 @@ import { projectSendApi, type ProjectSendApi, type SendResult } from './client';
 
 type SendInput = Parameters<ProjectSendApi['send']>[0];
 export interface BackgroundSend {
-  reference: string; clientId: string; projectId: string; lang: 'ar' | 'en';
+  /** The client, or `task:<id>` for a caller who is not a client yet. */
+  reference: string; target: string; projectId: string; lang: 'ar' | 'en';
   state: 'sending' | 'sent' | 'partial' | 'failed'; message?: string;
 }
 export interface SendLabels { project: string; client: string; isAr: boolean }
@@ -33,6 +34,7 @@ export function subscribeSends(fn: () => void): () => void {
   return () => { listeners.delete(fn); };
 }
 export const allSends = (): BackgroundSend[] => snapshot;
+export const sendTarget = (clientId: string | null, taskId: string | null) => clientId ?? `task:${taskId ?? ''}`;
 
 /** A network failure (the request may not have arrived), not an answer from the server. */
 const isNetworkError = (e: unknown) => e instanceof TypeError || (e instanceof Error && e.name === 'AbortError');
@@ -43,7 +45,7 @@ export function startProjectSend(input: SendInput, labels: SendLabels, api: Proj
   const existing = sends.get(input.reference);
   if (existing?.state === 'sending') return Promise.resolve(existing);
   const t = (en: string, ar: string) => (labels.isAr ? ar : en);
-  const base = { reference: input.reference, clientId: input.clientId, projectId: input.projectId, lang: input.lang };
+  const base = { reference: input.reference, target: sendTarget(input.clientId, input.taskId), projectId: input.projectId, lang: input.lang };
   publish({ ...base, state: 'sending' });
 
   return (async () => {

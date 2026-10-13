@@ -3,7 +3,8 @@ import { isolatedHandler } from '../_lib/isolation.js';
  * POST /api/whatsapp/send-project — a salesperson sends a project to a client
  * from their OWN WhatsApp line (docs/whatsapp/sales-lines.md).
  *
- * Body: { clientId, taskId?, projectId, lang: 'ar'|'en', body?, fileIds?: uuid[], reference }
+ * Body: { clientId?, taskId?, projectId, lang: 'ar'|'en', body?, fileIds?: uuid[], reference } — clientId, or for a
+ *       missed call from a number that is not a client yet, its taskId alone.
  *
  * The database decides everything (alk_project_send_prepare): the caller's
  * own ready sales line (never another line, never the default), the client's
@@ -73,7 +74,8 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     const body = typeof input.body === 'string' ? input.body : null;
     const reference = typeof input.reference === 'string' ? input.reference : '';
     const fileIds = Array.isArray(input.fileIds) ? input.fileIds.filter((x): x is string => typeof x === 'string') : [];
-    if (!UUID_RE.test(clientId) || !UUID_RE.test(projectId) || (taskId && !UUID_RE.test(taskId))) return jsonError(400, 'clientId and projectId are required');
+    // No clientId: a missed call from a number that is not a client yet — its task carries the phone.
+    if ((clientId ? !UUID_RE.test(clientId) : !taskId) || !UUID_RE.test(projectId) || (taskId && !UUID_RE.test(taskId))) return jsonError(400, 'clientId and projectId are required');
     if (!lang) return jsonError(400, 'lang must be ar or en');
     if (!REF_RE.test(reference)) return jsonError(400, 'reference is required');
     if (fileIds.length > 6 || fileIds.some((id) => !UUID_RE.test(id))) return jsonError(400, 'at most 6 file ids');
@@ -84,7 +86,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     if (userErr || !appUser) return jsonError(403, 'Active account required');
 
     const { data: planData, error: prepErr } = await svc.rpc('alk_project_send_prepare', {
-      p_user: appUser.id, p_client: clientId, p_task: taskId, p_project: projectId, p_lang: lang, p_body: body,
+      p_user: appUser.id, p_client: clientId || null, p_task: taskId, p_project: projectId, p_lang: lang, p_body: body,
       p_file_ids: fileIds, p_reference: reference,
     });
     if (prepErr) return jsonError(prepErr.code === '42501' ? 403 : 409, prepErr.message);

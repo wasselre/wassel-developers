@@ -276,6 +276,9 @@ export default function FollowUpWorkspacePage() {
             : (isAr ? 'تم تسجيل نتيجة المكالمة.' : 'Call result recorded.'), 'success');
           navigate(backTarget);
         }} />
+        {/* A missed or incoming call: send a project's message while registering it, even before the number is a client. */}
+        <SendProjectPanel taskId={record.id} clientId={ctx.clientId ?? null} isAr={isAr}
+          readOnly={!canEdit || ['completed', 'cancelled', 'skipped'].includes(String(record.data.followup_status))} />
       </div>
     );
   }

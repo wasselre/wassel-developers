@@ -5,7 +5,7 @@
 // returns it) and from the sync as a backup; one call task per client with the
 // strongest reason; no task when recently called or with an appointment; the
 // switches; the broadcast follow-up. Same chain as the sales-request close
-// checks plus the broadcast migrations. Synthetic data only; nothing sent.
+// checks plus the broadcast and call-result migrations. Synthetic data only; nothing sent.
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -276,6 +276,7 @@ const count = async (phone) => scalar(`select count(*)::int from alk_response_ob
 
 
 // ---------------------------------------------------------------- this migration
+await load('_alkhoyool_call_duty_credit.sql');
 await load('_alkhoyool_capture_queue.sql');
 await load('_alkhoyool_call_capture_queue.sql');
 const queued = async () => scalar('select count(*)::int from alk_capture_queue');
@@ -308,6 +309,9 @@ await db.exec(`CREATE OR REPLACE FUNCTION public._link_client_id_of(d jsonb) RET
 for (const suffix of ['_alkhoyool_sales_request_close_on_reply.sql', '_alkhoyool_broadcast_tags.sql', '_alkhoyool_broadcast_groups.sql',
   '_alkhoyool_broadcast_contacts.sql', '_alkhoyool_broadcast_missing_list.sql', '_alkhoyool_broadcast_button_options.sql',
   '_alkhoyool_manychat_watch.sql', '_alkhoyool_broadcast_cap.sql', '_alkhoyool_broadcast_once.sql']) await load(suffix);
+// As production: files carry the model and creation time (the call-result migration reads them).
+await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS model_id uuid, ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`);
+await load('_alkhoyool_call_result_task.sql');
 // ManyChat's request runs at the real clock, so capture is on from early 2026.
 const captureSince2026 = async () => q(`update alk_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-01-01T00:00:00Z'::text)) where id=$1`, [SALES]);
 await captureSince2026();

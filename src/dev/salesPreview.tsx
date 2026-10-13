@@ -49,10 +49,10 @@ row('appointments', 401, { client_id: id(204), appointment_date: stamp(4), appoi
 // Register call result (docs/call-result.md): an answered call from a number that is
 // not a client, a missed call from a number kept as a supplier, and a client who
 // called about an open task.
-row('followups', 321, { client_name: '966551112233', client_phone: '966551112233', caller_phone: '966551112233', sales_rep: id(1), followup_type: ['register_call_result'],
+row('followups', 321, { client_name: '966551112233', client_phone: '966551112233', caller_phone: '966551112233', call_log_id: id(931), sales_rep: id(1), followup_type: ['register_call_result'],
   followup_status: 'open', scheduled_datetime: stamp(-0.2), call_missed: false, call_at: stamp(-0.2), last_call_at: stamp(-0.2), call_count: 1, initial_contact_satisfied: true });
 row('followups', 322, { client_name: 'مؤسسة التوريد · نموذج', client_phone: '966554445566', caller_phone: '966554445566', caller_kind: 'supplier', caller_known_name: 'مؤسسة التوريد · نموذج',
-  sales_rep: id(1), followup_type: ['register_call_result'], followup_status: 'open', scheduled_datetime: stamp(-0.5), call_missed: true, missed_call_id: id(901), priority: 'high',
+  sales_rep: id(1), followup_type: ['register_call_result'], followup_status: 'open', scheduled_datetime: stamp(-0.5), call_missed: true, missed_call_id: id(901), call_log_id: id(901), priority: 'high',
   call_at: stamp(-0.6), last_call_at: stamp(-0.5), call_count: 2 });
 row('followups', 323, { client_id: id(207), client_name: names[6], client_phone: '+966500000006', sales_rep: id(1), followup_type: ['follow_up_call_after_visit'], followup_status: 'open',
   scheduled_datetime: stamp(30), client_called_at: stamp(-0.1), client_called_by: id(1) });
@@ -63,6 +63,15 @@ useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', 
 const settings: SalesSettings = { is_manager: true, agents: users.map(u => ({ user_id: u.id, role: 'agent', available: true, daily_limit: 8, project_ids: [id(u.id === id(1) ? 101 : 102)] })), mappings: [{ signal: 'ad', value: 'synthetic-ad', project_id: id(101) }], allocations: specs.map((_, i) => ({ task_id: id(301 + i), agent_id: id(1), working_day: riyadhDay(), reason: i === 2 ? 'overflow' : 'project' })), policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
 installSalesPreviewRpc((name, args) => {
   if (name === 'alk_sales_settings') return settings;
+  // The task's calls (synthetic): an answered call with summary, transcript and a recording file.
+  if (name === 'alk_task_calls') {
+    const task = Object.values(records).flat().find(r => r.id === args.p_task);
+    const missed = task?.data.call_missed === true;
+    return [{ id: id(931), direction: 'inbound', status: missed ? 'no_answer' : 'completed', at: stamp(-0.2), duration_seconds: missed ? null : 147, agent_name: 'سلمان · نموذج',
+      summary: missed ? null : 'العميل يسأل عن شقق مشروع لافندر بثلاث غرف وميزانية مليون ومئتي ألف، ويرغب بزيارة يوم الخميس. · نموذج',
+      transcript: missed ? null : 'agent: السلام عليكم، معك سلمان من الخيول العربية.\ncustomer: وعليكم السلام، أبي أسأل عن مشروع لافندر.\nagent: أبشر، كم غرفة تحتاج؟ · نموذج',
+      recording_status: missed ? null : 'ready', recording_file_id: missed ? null : id(932) }];
+  }
   // Who called (synthetic, in memory only): mirrors alk_call_result_save's outcomes.
   if (name === 'alk_call_result_save') {
     const task = Object.values(records).flat().find(r => r.id === args.p_task)!;

@@ -33,12 +33,25 @@ The classifications are **system outcomes** of the catalog type: the engine reco
 outcome button offers them. The guard allows a `register_call_result` task with no client, and
 only the engine may complete one that has none.
 
+## The call, at the top of the task
+
+`public.alk_task_calls(p_task)` returns the calls a task is about (`call_log_ids`, `call_log_id`,
+`answered_call_id`, `missed_call_id`, `client_called_call_id`): time, direction, status, duration,
+who answered, summary and transcript (from the Maqsam import), and the recording file. It checks
+the task's own access, so a number that is not a client still shows its call.
+
+The recording plays from the private `call-recordings` bucket, signed under the viewer's access.
+Besides managers and administrators (20261011235000), whoever can see the task a captured call
+made, or landed on, may now read that call's recording (`call_recording_visible`, policies
+`alk_call_task_recordings_read` on `files` and `storage.objects`). Nothing else in the bucket opens.
+
 ## Screens
 
 - My Work: «المكالمات» at the top — a client who called about a task, then calls to register,
   then missed calls (including older first calls made from a missed call). The lane that held
   every call task is now «مهام الاتصال».
-- The task page asks «من المتصل؟» (عميل / مورد / مقاول / أخرى), then for a client «صيانة» or
+- The task page opens with the call: time, duration, who answered, «تشغيل التسجيل», the summary and
+  «نص المكالمة». It then asks «من المتصل؟» (عميل / مورد / مقاول / أخرى), then for a client «صيانة» or
   «مهتم بالشراء». A missed call offers «لم يرد» (retry time, or close).
 
 ## Checks

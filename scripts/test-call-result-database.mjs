@@ -245,6 +245,8 @@ const unit = await insert('units', { project_id: P.sama, unit_number: 'A-12' });
 const otherUnit = await insert('units', { project_id: P.p58, unit_number: 'B-3' });
 const clientCount = async () => scalar(`select count(*)::int from records r join models m on m.id=r.model_id where m.name='clients'`);
 
+// As production: files carry the model and creation time (the call recordings live there).
+await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS model_id uuid, ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`);
 await load('_alkhoyool_call_result_task.sql');
 
 const resultTasks = async (phone) => q(`select r.id, r.data, r.version from records r join models m on m.id=r.model_id where m.name='followups'
@@ -428,6 +430,35 @@ await test('only someone who can see the task records it; a recorded call result
   await save(U.ahmed, t.id, 'not_client', { caller_kind: 'contractor' });
   assert.equal((await directory('0550009008')).kind, 'contractor');
   await rejects(save(U.ahmed, t.id, 'not_client', { caller_kind: 'other' }), /already recorded/);
+});
+
+await test('the task page reads its calls (time, summary, transcript, recording); only people who see the task may play the recording', async () => {
+  const id = await call({ phone: '0550009010', status: 'completed', pickup: '2027-01-12T10:00', at: '2027-01-12T10:00', agent: U.ahmed });
+  await q(`update call_logs set duration_seconds = 95, summary = 'يسأل عن سما', transcription = '{"text":"agent: مرحبا"}' where id = $1`, [id]);
+  await drain();
+  const [t] = await resultTasks('0550009010');
+  const file = crypto.randomUUID();
+  await q(`insert into files(id, mime_type, record_id, storage_path, storage_bucket, model_id) values ($1,'audio/mpeg',$2,$3,'call-recordings',$4)`,
+    [file, id, `maqsam/auto/${id}.mp3`, await model('phone_calls')]);
+  const calls = await asUser(U.ahmed, () => scalar('select public.alk_task_calls($1)', [t.id]));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, id);
+  assert.equal(calls[0].duration_seconds, 95);
+  assert.equal(calls[0].summary, 'يسأل عن سما');
+  assert.equal(calls[0].transcript, 'agent: مرحبا');
+  assert.equal(calls[0].recording_file_id, file);
+  await rejects(asUser(U.outsider, () => scalar('select public.alk_task_calls($1)', [t.id])), /membership|denied/i);
+  assert.equal(await asUser(U.ahmed, () => scalar('select alkhoyool_private.call_recording_visible($1)', [id])), true);
+  assert.equal(await asUser(U.yusuf, () => scalar('select alkhoyool_private.call_recording_visible($1)', [id])), false, 'another agent who cannot see the task');
+  // A client who called about an open task: that task shows the call too.
+  const cid = await client('0550009011');
+  await q(`select alkhoyool_private.sales_task($1::uuid,'whatsapp_follow_up',now()+interval '1 day','synthetic:'||$2)`, [cid, cid]);
+  const id2 = await call({ phone: '0550009011', status: 'completed', pickup: '2027-01-12T11:00', at: '2027-01-12T11:00', agent: U.ahmed });
+  await drain();
+  const [open] = await openOf(cid);
+  const rep2 = repId(open);
+  assert.equal((await asUser(rep2, () => scalar('select public.alk_task_calls($1)', [open.id])))[0].id, id2);
+  assert.equal(await asUser(rep2, () => scalar('select alkhoyool_private.call_recording_visible($1)', [id2])), true);
 });
 
 console.log(`\n${passed} call result database checks passed (synthetic data; nothing sent).`);

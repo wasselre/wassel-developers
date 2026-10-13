@@ -39,6 +39,7 @@ import SuggestedMessageCard from './components/SuggestedMessageCard';
 import SendProjectPanel from './components/SendProjectPanel';
 import { useManyChatConversation } from './hooks/useManyChatConversation';
 import CallResultPanel from './components/CallResultPanel';
+import TaskCallsCard, { taskCallIds } from './components/TaskCallsCard';
 import { CALL_RESULT_TYPE, needsClassification } from '@/lib/callResult';
 
 /**
@@ -163,6 +164,9 @@ export default function FollowUpWorkspacePage() {
   if (!canView) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'لا تملك صلاحية عرض هذا السجل' : 'You do not have permission to view this record'}</div>;
 
   const readOnly = !canEdit || ['completed', 'cancelled', 'skipped'].includes(String(record.data.followup_status));
+  // The calls this task is about (a registered call, a missed call, a client who called): shown first.
+  const callIds = taskCallIds(record.data as Record<string, unknown>);
+  const callsCard = callIds.length > 0 ? <TaskCallsCard taskId={record.id} callIds={callIds} isAr={isAr} /> : null;
 
   const goAdvanced = () => {
     const sp = new URLSearchParams(location.search);
@@ -274,6 +278,7 @@ export default function FollowUpWorkspacePage() {
         <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
           <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'رجوع' : 'Back'}
         </button>
+        {callsCard}
         <MissionHeader typeConfig={typeConfig} typeKeyRaw={ctx.typeKey} client={ctx.client} draft={draft} attemptNumber={ctx.attemptNumber}
           onRecordVisit={() => setShowVisit(true)} onBookAppointment={() => setShowApptModal(true)} readOnly showActions={false} />
         {ctx.clientId && <ClientContextCard clientId={ctx.clientId} client={ctx.client} currentFollowupId={record.id} phones={ctx.phones} />}
@@ -303,6 +308,7 @@ export default function FollowUpWorkspacePage() {
       <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
         <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'رجوع' : 'Back'}
       </button>
+      {callsCard}
 
       <MissionHeader
         typeConfig={typeConfig}

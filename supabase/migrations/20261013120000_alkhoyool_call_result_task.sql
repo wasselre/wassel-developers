@@ -18,6 +18,8 @@
 -- «مغلق ناجح», with every open task closed and no follow-up); or a client
 -- interested in buying (the profile is created and the task stays open: its
 -- result and next action are recorded like a first booking call).
+-- The task page shows its calls (time, summary, transcript), and whoever can
+-- see the task may play their recordings.
 -- Calls captured before this migration keep the tasks they already made.
 BEGIN;
 
@@ -502,5 +504,80 @@ REVOKE ALL ON FUNCTION alkhoyool_private.call_result_task(public.call_logs, text
 GRANT EXECUTE ON FUNCTION alkhoyool_private.call_result_save(uuid, text, jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION public.alk_call_result_save(uuid, text, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.alk_call_result_save(uuid, text, jsonb) TO authenticated;
+
+-- ---------------------------------------------------------------- the task's calls (top of the task page)
+-- The calls a task is about: the call(s) that made it, the missed call, or the
+-- call a client made about it. The person who can see the task reads their time,
+-- summary and transcript here (a number that is not a client has no client to
+-- grant the usual call access), and may play their recordings (below).
+CREATE OR REPLACE FUNCTION alkhoyool_private.task_call_ids(d jsonb) RETURNS uuid[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+  SELECT coalesce(array_agg(DISTINCT x::uuid), '{}'::uuid[]) FROM (
+    SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(d->'call_log_ids') = 'array' THEN d->'call_log_ids' ELSE '[]'::jsonb END) AS x
+    UNION ALL SELECT unnest(ARRAY[d->>'call_log_id', d->>'answered_call_id', d->>'missed_call_id', d->>'client_called_call_id'])) s
+  WHERE x ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+$$;
+
+CREATE OR REPLACE FUNCTION alkhoyool_private.task_calls(p_task uuid) RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'alkhoyool_private', 'pg_temp'
+AS $$
+DECLARE t public.records; pc uuid;
+BEGIN
+  IF alkhoyool_private.sales_actor() IS NULL OR NOT alkhoyool_private.sales_member() THEN RAISE EXCEPTION 'Sales membership required' USING ERRCODE = '42501'; END IF;
+  SELECT r.* INTO t FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE r.id = p_task AND m.name = 'followups';
+  IF t.id IS NULL OR NOT alkhoyool_private.sales_record_access(t.model_id, t.id, t.data) THEN RAISE EXCEPTION 'Sales record access denied' USING ERRCODE = '42501'; END IF;
+  SELECT id INTO pc FROM public.models WHERE name = 'phone_calls';
+  RETURN coalesce((
+    SELECT jsonb_agg(jsonb_build_object('id', c.id, 'direction', c.direction, 'status', c.status, 'at', c.creation_time,
+        'duration_seconds', coalesce(c.duration_seconds, (r.data->>'duration_seconds')::numeric::int), 'agent_name', coalesce(nullif(c.agent_name, ''), r.data->>'agent_name'),
+        'summary', coalesce(nullif(r.data->>'ai_summary', ''), nullif(r.data->>'maqsam_summary_ar', ''), nullif(c.summary, '')),
+        'transcript', coalesce(nullif(r.data->>'transcription_text', ''), nullif(c.transcription->>'text', '')),
+        'recording_status', r.data->>'maqsam_recording_status',
+        'recording_file_id', (SELECT f.id FROM public.files f WHERE f.model_id = pc AND f.record_id = c.id AND f.storage_bucket = 'call-recordings'
+                               ORDER BY f.created_at DESC LIMIT 1))
+      ORDER BY c.creation_time DESC)
+    FROM public.call_logs c LEFT JOIN public.records r ON r.id = c.id
+    WHERE c.id = ANY (alkhoyool_private.task_call_ids(t.data))), '[]'::jsonb);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.alk_task_calls(p_task uuid) RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog', 'alkhoyool_private', 'pg_temp'
+AS $$ SELECT alkhoyool_private.task_calls(p_task) $$;
+
+-- A call's recording may be played by whoever can see the task that call made
+-- (or landed on) — captured calls only, through alk_contacts. Managers and
+-- administrators keep their wider access (20261011235000).
+CREATE OR REPLACE FUNCTION alkhoyool_private.call_recording_visible(p_call uuid) RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ COST 1000
+ SET search_path TO 'pg_catalog', 'public', 'alkhoyool_private', 'pg_temp'
+AS $$
+  SELECT p_call IS NOT NULL AND alkhoyool_private.sales_member() AND EXISTS (
+    SELECT 1 FROM public.alk_contacts c JOIN public.records t ON t.id = coalesce(c.task_id, alkhoyool_private.lz_uuid(c.detail->>'result_task_id'))
+     WHERE c.source_table = 'call_logs' AND c.source_id = p_call::text AND alkhoyool_private.sales_record_access(t.model_id, t.id, t.data))
+$$;
+
+DROP POLICY IF EXISTS alk_call_task_recordings_read ON public.files;
+CREATE POLICY alk_call_task_recordings_read ON public.files FOR SELECT TO authenticated
+  USING (CASE WHEN storage_bucket = 'call-recordings' THEN alkhoyool_private.call_recording_visible(record_id) ELSE false END);
+DROP POLICY IF EXISTS alk_call_task_recordings_read ON storage.objects;
+CREATE POLICY alk_call_task_recordings_read ON storage.objects FOR SELECT TO authenticated
+  USING (CASE WHEN bucket_id = 'call-recordings' THEN EXISTS (SELECT 1 FROM public.files f WHERE f.storage_bucket = objects.bucket_id
+    AND f.storage_path = objects.name AND alkhoyool_private.call_recording_visible(f.record_id)) ELSE false END);
+
+REVOKE ALL ON FUNCTION alkhoyool_private.task_call_ids(jsonb), alkhoyool_private.task_calls(uuid), alkhoyool_private.call_recording_visible(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION alkhoyool_private.task_calls(uuid), alkhoyool_private.call_recording_visible(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.alk_task_calls(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.alk_task_calls(uuid) TO authenticated;
 
 COMMIT;

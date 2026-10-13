@@ -99,8 +99,9 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     const rec: AppRecord = { id: recordId, model_id: visitsModel.id, data, created_at: now, updated_at: now };
     const res = await saveRecord(rec, { expectedVersion: null });
     setSaving(false);
-    if (res.status === 'conflict') {
-      addToast(isAr ? 'تعذّر الحفظ — أعد المحاولة' : 'Could not save — try again', 'error');
+    // Only a saved visit exists: a queued or refused save is not reported as recorded.
+    if (res.status !== 'saved') {
+      addToast(isAr ? 'لم تُحفظ الزيارة — أعد المحاولة' : 'The visit was not saved — try again', 'error');
       return;
     }
     addToast(isAr ? 'تم تسجيل الزيارة' : 'Visit recorded', 'success');

@@ -28,7 +28,7 @@ assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a
 // (the five Level Zero migrations, 20261010200000 and 20261010200100, all
 // 2026-10-10) are verified as already applied.
 const FILES = [
-  '20261012200000_alkhoyool_sales_request_close_on_reply.sql',
+  '20261013160000_alkhoyool_sales_auto_ids.sql',
 ];
 // Live history reviewed before: applied without a file on main / deliberately unapplied.
 const LIVE_ONLY = new Set(['20261006095900']);
@@ -147,6 +147,8 @@ try {
       (SELECT count(*) FROM public.alk_capture_queue) AS queued,
       (SELECT count(*) FROM information_schema.columns WHERE table_name = 'alk_capture_queue' AND column_name = 'call_log_id') AS call_queue,
       (SELECT count(*) FROM public.alk_contacts WHERE detail->>'kind' = 'flow_from_live_chat') AS flow_replies,
+      (SELECT has_function_privilege('authenticated','public.record_assign_auto_id(uuid,uuid,text,integer)','EXECUTE')) AS members_can_number,
+      (SELECT has_function_privilege('anon','public.record_assign_auto_id(uuid,uuid,text,integer)','EXECUTE')) AS anon_can_number,
       (SELECT count(*) FROM public.alk_sales_requests s JOIN public.records r ON r.id = s.task_id WHERE s.first_reply_at IS NOT NULL
           AND alkhoyool_private.sales_request_closes(s) AND r.data->>'followup_status' IN ('open','in_progress','scheduled')) AS answered_request_tasks_open,
       (SELECT count(*) FROM public.alk_response_obligations WHERE status IN ('responded','late_responded')

@@ -111,8 +111,10 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     const rec: AppRecord = { id: recordId, model_id: apptModel.id, data, created_at: now, updated_at: now };
     const res = await saveRecord(rec, { expectedVersion: null });
     setSaving(false);
-    if (res.status === 'conflict') {
-      addToast(isAr ? 'تعذّر الحفظ — أعد المحاولة' : 'Could not save — try again', 'error');
+    // Only a saved appointment exists: a queued or refused save must not be
+    // reported as created (a result recorded against it would be refused).
+    if (res.status !== 'saved') {
+      addToast(isAr ? 'لم يُحفظ الموعد — أعد المحاولة' : 'The appointment was not saved — try again', 'error');
       return;
     }
     onSaved(recordId);

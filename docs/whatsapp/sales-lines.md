@@ -17,10 +17,21 @@ The line is **ready** only when it is paired with its registered phone, approved
 Every follow-up task has **Send a project on WhatsApp**:
 
 1. The project is pre-selected: the task's, else the client's main project, else their strongest ManyChat interest.
-2. The salesperson presses **Send in Arabic** or **Send in English**. One press sends; there is no confirmation step.
-3. The send runs in the background (`src/lib/projectSend/background.ts`). The salesperson can complete the task or leave the page straight away. A toast reports the result, and a dropped connection is retried with the same reference, which the server never sends twice.
+2. If the project has a price list, the panel asks **«إرسال قائمة الأسعار معه؟» نعم / لا** (see [Price lists](#price-lists)). The send buttons stay off until the salesperson answers.
+3. The salesperson presses **Send in Arabic** or **Send in English**. One press sends; apart from the price-list question there is no confirmation step.
+4. The send runs in the background (`src/lib/projectSend/background.ts`). The salesperson can complete the task or leave the page straight away. A toast reports the result, and a dropped connection is retried with the same reference, which the server never sends twice.
 
-The salesperson cannot see or change the message or the files here. The send uses the project's saved message and saved files from Project messages.
+The salesperson cannot see or change the message or the files here. The send uses the project's saved message and saved files from Project messages, plus the price list only when the answer is «نعم».
+
+### Price lists
+
+Owner decision, 13 October 2026: price lists are not sent to everyone.
+
+- A **price list** is any of the project's sendable files whose name contains «أسعار», «اسعار» or "price" (`src/lib/projectSend/priceList.ts`). Today that is SAMA's «قائمة الاسعار المعتمدة».
+- The question is asked on every send. The answer resets after each send and when the project changes. Projects without a price list are not asked.
+- «لا» sends the saved files without any price list, even one a manager added to the saved files in Project messages. «نعم» adds the price list after the saved files; if that would pass 6 files, it takes the place of the last saved file.
+- Renaming the file so its name no longer says prices turns the question off.
+- The server is unchanged: the price list is already one of the project's sendable files, so `alk_project_send_prepare` accepts it.
 
 What the server does:
 
@@ -44,7 +55,7 @@ Settings → Sales → **Project messages**:
 - **Sendable files** are the project's own PDFs and images, up to 16 MB, not archived, not internal or restricted, never floor plans.
 - Editing needs `workspace.settings.manage`.
 - Projects with no ManyChat text (الخيول 70, الخيول 25, ابتاون لايت, and English Diyar) start empty.
-- Only SAMA has files today.
+- Only SAMA has files today. Its price list is not in the saved files; it is offered per send (see [Price lists](#price-lists)).
 
 ## Measuring the line (option A)
 
@@ -61,6 +72,7 @@ The company number is `waha:<session>`, so these deadlines are reported separate
 
 - `node scripts/test-sales-lines-database.mjs`: 5 PGlite checks.
 - `npx vitest run src/lib/isolation`.
+- `npx vitest run src/lib/projectSend/priceList.test.ts`: which files count as a price list and which files each answer sends.
 - Preview: `/project-send-preview.html` (synthetic data, nothing sent).
 
 ## Adding a line (runbook)

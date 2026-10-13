@@ -3,12 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, CircleDot } from 'lucide-react';
 import { buildClientTimeline, type ClientView, type ClientViewCtx, type TimelineItem } from '../../lib/clientView';
 import { formatDate, formatDateTime } from '../../lib/lifecycleDisplay';
+import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
 
 interface TimelineTabProps {
   view: ClientView;
   ctx: ClientViewCtx;
   isAr: boolean;
 }
+
+const TONE: Record<FollowupTone, string> = {
+  open: 'bg-sky-50 text-sky-800',
+  done: 'bg-emerald-50 text-emerald-800',
+  cancelled: 'bg-stone-100 text-stone-600',
+};
+
+type Row = TimelineItem & { followup?: FollowupCard };
 
 /** Group key for a timeline item — its localized day, or "Undated". */
 function dayKey(item: TimelineItem, isAr: boolean): string {
@@ -20,7 +29,19 @@ function dayKey(item: TimelineItem, isAr: boolean): string {
  *  item opens its source record. WhatsApp is on its own tab (excluded here). */
 export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
   const navigate = useNavigate();
-  const items = useMemo(() => buildClientTimeline(ctx, view.id), [ctx, view.id]);
+  // Follow-ups say what they are (type, status, result, why, what came next)
+  // and sit on the day they were done, cancelled or are due.
+  const items = useMemo<Row[]>(() => {
+    const rows: Row[] = buildClientTimeline(ctx, view.id).map((item) => {
+      if (item.modelName !== 'followups') return item;
+      const rec = ctx.records[item.modelId]?.find((r) => r.id === item.id);
+      if (!rec) return item;
+      const followup = describeFollowup(rec.data, isAr, rec.updated_at);
+      return { ...item, followup, date: followup.dateISO ?? item.date };
+    });
+    const t = (r: Row) => { const v = r.date ? Date.parse(r.date) : NaN; return Number.isNaN(v) ? -Infinity : v; };
+    return rows.sort((a, b) => t(b) - t(a));
+  }, [ctx, view.id, isAr]);
   const Chevron = isAr ? ChevronLeft : ChevronRight;
 
   if (items.length === 0) {
@@ -32,7 +53,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
   }
 
   // Preserve the resolver's newest-first order while grouping by day.
-  const groups: { key: string; items: TimelineItem[] }[] = [];
+  const groups: { key: string; items: Row[] }[] = [];
   for (const item of items) {
     const key = dayKey(item, isAr);
     const last = groups[groups.length - 1];
@@ -54,6 +75,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
                 className="card flex w-full items-start gap-3 p-3.5 text-start transition hover:shadow-md"
               >
                 <CircleDot size={16} className="mt-0.5 shrink-0 text-copper" />
+                {item.followup ? <FollowupBody card={item.followup} ownerName={item.ownerName} isAr={isAr} /> : (
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-chocolate">{item.typeLabel}</span>
@@ -72,12 +94,36 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
                     )}
                   </div>
                 </div>
+                )}
                 <Chevron size={16} className="mt-0.5 shrink-0 text-charcoal/30" />
               </button>
             ))}
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function FollowupBody({ card, ownerName, isAr }: { card: FollowupCard; ownerName: string | null; isAr: boolean }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-bold text-chocolate">{card.title}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[card.status.tone]}`}>{card.status.label}</span>
+        {card.result && <span className="rounded-full bg-charcoal/8 px-2 py-0.5 text-[11px] font-semibold text-charcoal/70">{card.result}</span>}
+        {card.badge && <span className="rounded-full bg-copper px-2 py-0.5 text-[11px] font-bold text-white">{card.badge}</span>}
+      </div>
+      {card.lines.map((line, i) => <p key={i} className="mt-0.5 line-clamp-2 text-sm text-charcoal/70">{line}</p>)}
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-charcoal/45">
+        <span>{card.datePrefix} {formatDateTime(card.dateISO, isAr) ?? (isAr ? 'بدون تاريخ' : 'Undated')}</span>
+        {ownerName && (
+          <>
+            <span className="text-charcoal/25">•</span>
+            <span>{ownerName}</span>
+          </>
+        )}
+      </div>
     </div>
   );
 }

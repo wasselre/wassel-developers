@@ -10,6 +10,7 @@
  *   - New WhatsApp chat     → StartChatModal
  *   - New client            → /model/clients/new
  *   - Unanswered request    → LogRequestFlow (client search → LogUnansweredRequestModal)
+ *   - Called back outside   → CallbackCorrectionTool (number → closed follow-up → new result)
  *
  * Each item shows only when the user may already do it — model create
  * permission, custom-page access, or WhatsApp-tab access. Nothing here grants
@@ -17,7 +18,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, FileText, type LucideIcon } from 'lucide-react';
+import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, FileText, PhoneIncoming, type LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission, useCanAccessPage } from '@/hooks/usePermission';
 import Modal from '@/components/ui/Modal';
@@ -28,8 +29,9 @@ import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import StartChatModal from '@/pages/Chats/components/StartChatModal';
 import LogRequestFlow from '@/pages/Sales/requests/LogRequestFlow';
 import ReservationTool from '@/components/ReservationTool';
+import CallbackCorrectionTool from './CallbackCorrectionTool';
 
-type OpenTool = 'search' | 'appointment' | 'visit' | 'chat' | 'request' | 'reservation' | null;
+type OpenTool = 'search' | 'appointment' | 'visit' | 'chat' | 'request' | 'reservation' | 'callback' | null;
 
 interface ToolItem {
   key: string;
@@ -83,6 +85,7 @@ export default function SalesToolsMenu() {
     { key: 'reservation', icon: FileText, ar: 'إنشاء حجز وحدة', en: 'Create unit reservation', show: !!modelId('reservations') && !!modelId('units') && canReserve && canViewClients && canViewUnits, run: () => setOpenTool('reservation') },
     { key: 'financing', icon: Calculator, ar: 'حاسبة التمويل', en: 'Financing calculator', show: canFinancing, run: () => navigate('/financing') },
     { key: 'chat', icon: MessageCirclePlus, ar: 'محادثة واتساب جديدة', en: 'New WhatsApp chat', show: canWhatsApp, run: () => setOpenTool('chat') },
+    { key: 'callback', icon: PhoneIncoming, ar: 'تسجيل اتصال عميل من خارج الرقم الموحد', en: 'Client called back outside the unified number', show: !!modelId('followups') && canViewClients, run: () => setOpenTool('callback') },
     { key: 'new-client', icon: UserPlus, ar: 'عميل جديد', en: 'New client', show: !!clientsId && canCreateClient, run: () => navigate('/model/clients/new') },
   ].filter((i) => i.show);
 
@@ -105,7 +108,7 @@ export default function SalesToolsMenu() {
       </Button>
 
       {menuOpen && (
-        <div role="menu" className="absolute inset-e-0 top-full z-40 mt-2 w-60 rounded-xl border border-sand/60 bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute inset-e-0 top-full z-40 mt-2 w-72 rounded-xl border border-sand/60 bg-white py-1 shadow-lg">
           {items.map((item) => {
             const Icon = item.icon;
             return (
@@ -161,6 +164,7 @@ export default function SalesToolsMenu() {
 
       {openTool === 'request' && <LogRequestFlow onClose={close} />}
       {openTool === 'reservation' && <ReservationTool onClose={close} />}
+      {openTool === 'callback' && <CallbackCorrectionTool onClose={close} onOpenClient={(id) => { close(); navigate(`/model/clients/${id}`); }} />}
     </div>
   );
 }

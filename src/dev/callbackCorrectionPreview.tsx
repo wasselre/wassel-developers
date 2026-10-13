@@ -1,0 +1,37 @@
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '@/index.css';
+import { useAppStore } from '@/stores/appStore';
+import CallbackCorrectionTool from '@/pages/Sales/components/CallbackCorrectionTool';
+import type { CallbackApi, CallbackLookup } from '@/lib/alkhoyoolSales/callbackCorrection';
+
+if (!import.meta.env.DEV) throw new Error('Local preview only');
+
+// Local preview with synthetic data only (no backend, nothing is saved).
+const wait = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+const found: CallbackLookup = {
+  client: { id: 'c1', name: 'فيصل · نموذج', phone: '+966500000010', stage: 'جديد', status: 'لا يوجد رد' },
+  followups: [
+    { id: 'f2', type: 'appointment_booking_call', result: 'no_answer', notes: null, at: '2026-10-13T09:10:00Z', by: 'u1', corrected_by: null,
+      created: { tasks: [{ id: 't9', type: 'appointment_booking_call', due_at: '2026-10-13T13:00:00Z', status: 'open' }], sequences: [{ id: 's1', sequence: 'interested_silent' }] } },
+    { id: 'f1', type: 'appointment_booking_call', result: 'no_answer', notes: 'لم يرد', at: '2026-10-12T08:00:00Z', by: 'u1', corrected_by: null, created: { tasks: [], sequences: [] } },
+  ],
+};
+const api: CallbackApi = {
+  lookup: async (phone) => { await wait(); return phone.replace(/\D/g, '').endsWith('0000010') || phone.includes('٠١٠') ? found : { client: null }; },
+  correct: async (_id, result) => { await wait(800); return { replayed: false, correction_id: 'g1', corrected: 'f2', from: 'no_answer', to: result,
+    cancelled_tasks: ['t9'], cancelled_sequences: ['s1'], created: { tasks: [{ id: 't10', type: 'whatsapp_follow_up', due_at: '2026-10-15T07:00:00Z', status: 'open' }], sequences: [] } }; },
+};
+
+function Preview() {
+  const [open, setOpen] = useState(true);
+  const [ar, setAr] = useState(true);
+  return <div className="min-h-screen bg-cream p-6" dir={ar ? 'rtl' : 'ltr'}>
+    <header className="mb-4 flex gap-3 text-xs"><span>LOCAL PREVIEW · SYNTHETIC DATA · try 0500000010</span>
+      <button type="button" className="underline" onClick={() => setOpen(true)}>open</button>
+      <button type="button" className="underline" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
+    {open && <CallbackCorrectionTool api={api} onClose={() => setOpen(false)} onOpenClient={() => setOpen(false)} />}
+  </div>;
+}
+useAppStore.setState({ language: 'ar', users: [{ id: 'u1', name_ar: 'أحمد النعماني', name_en: 'Ahmed', email: 'a@x' } as never] });
+createRoot(document.getElementById('root')!).render(<Preview />);

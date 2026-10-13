@@ -32,6 +32,15 @@ describe('all follow-ups', () => {
     expect(ids({ search: 'بيانات' })).toEqual(['done']);
   });
 
+  it('finds a client by phone typed with Arabic digits, partly, or with spaces and the country code', () => {
+    const ali = ['gone', 'late', 'next'];
+    expect(ids({ search: '٠٥٩٥٩٥٥٩٤١' }).sort()).toEqual(ali);
+    expect(ids({ search: '0595' }).sort()).toEqual(ali);
+    expect(ids({ search: '+966 59 595 5941' }).sort()).toEqual(ali);
+    expect(ids({ search: '966595955941' }).sort()).toEqual(ali);
+    expect(ids({ search: '0599999999' })).toEqual([]);
+  });
+
   it('filters by status, type, rep, result and date range', () => {
     expect(ids({ status: 'cancelled' })).toEqual(['gone']);
     expect(ids({ status: 'open', type: 'whatsapp_follow_up' }).sort()).toEqual(['next', 'today']);

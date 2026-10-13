@@ -5,6 +5,7 @@
  */
 import type { AppRecord } from '@/types';
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import { isPhoneQuery, matchesNameOrPhone, normalizeName } from './salesClientFilters';
 
 export type When = 'past' | 'current' | 'upcoming';
 export interface FollowupRow {
@@ -24,8 +25,6 @@ const DONE = new Set(['completed', 'cancelled', 'skipped']);
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const idOf = (v: unknown): string | null => str(Array.isArray(v) ? v[0] : v && typeof v === 'object' ? (v as { id?: unknown }).id : v);
 const ms = (iso: string | null) => { const t = iso ? Date.parse(iso) : NaN; return Number.isNaN(t) ? null : t; };
-/** The last 9 digits: 05…, 9665… and +9665… are the same number. */
-const phoneKey = (s: string) => s.replace(/\D/g, '').slice(-9);
 
 export function buildFollowupRows(followups: AppRecord[], clients: ReadonlyMap<string, AppRecord>, now: number): FollowupRow[] {
   const today = riyadhDay(now);
@@ -51,13 +50,12 @@ export function buildFollowupRows(followups: AppRecord[], clients: ReadonlyMap<s
 }
 
 export function filterFollowupRows(rows: FollowupRow[], f: FollowupFilters): FollowupRow[] {
-  const q = f.search.trim().toLowerCase();
-  const qPhone = phoneKey(q);
+  const q = f.search.trim();
   const out = rows.filter((r) => {
     if (q) {
-      const byText = `${r.clientName} ${r.notes}`.toLowerCase().includes(q);
-      const byPhone = qPhone.length >= 4 && phoneKey(r.phone).includes(qPhone);
-      if (!byText && !byPhone) return false;
+      // The Clients page rule (any phone format, Arabic digits, folded names); words also search the notes.
+      const byNotes = !isPhoneQuery(q) && normalizeName(r.notes).includes(normalizeName(q));
+      if (!matchesNameOrPhone(r.clientName, r.phone, q) && !byNotes) return false;
     }
     if (f.when !== 'all' && r.when !== f.when) return false;
     if (f.status === 'open' && DONE.has(r.status)) return false;

@@ -11,6 +11,7 @@ import { useCanAccessPage } from '@/hooks/usePermission';
 import { buildFollowupTasks, buildWaitingTasks, byCallSlot, byPriority, isWaitingForCustomer, priorityTier, tasksForRep, type FollowupTask } from './lib/myWork';
 import FollowupTaskCard from './components/FollowupTaskCard';
 import AllFollowupsList from './components/AllFollowupsList';
+import { matchesNameOrPhone } from './lib/salesClientFilters';
 import CallsSection from './components/CallsSection';
 import ObligationsPanel from './components/ObligationCard';
 import QualityCorrections from './components/QualityCorrections';
@@ -56,7 +57,8 @@ export default function AlkhoyoolMyWork() {
         // Every follow-up, past, current and upcoming, searchable and filterable (owner, 2026-10-13).
         { id: 'all', en: 'All follow-ups', ar: 'كل المتابعات', icon: History, count: followups.length },
     ] as const;
-    const matchesSearch = (name: unknown, phone: unknown = '') => `${name ?? ''} ${phone ?? ''}`.toLowerCase().includes(search.toLowerCase());
+    // Same rule as the Clients page: 05…, 9665…, +9665… and Arabic digits all find the client.
+    const matchesSearch = (name: unknown, phone: unknown = '') => matchesNameOrPhone(name == null ? null : String(name), phone == null ? null : String(phone), search);
     const visible = lane === 'appointments' || lane === 'all' ? [] : buckets[lane].filter(t => matchesSearch(t.clientName, t.phone));
     const visibleAppointments = appointments.filter(r => {
         const client = clients.get(idOf(r.data.client_id));

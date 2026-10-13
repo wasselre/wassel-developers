@@ -16,6 +16,7 @@ import {
   NO_REPLY_REASONS, byUrgency, countdown, isLate, loadResponseBoard, markNoReplyNeeded, noReplyError, promiseAnswer, promiseError,
   type NoReplyReason, type Obligation, type ResponseBoard,
 } from '@/lib/levelZero/responses';
+import { isPhoneQuery, matchesNameOrPhone, normalizeName } from '../lib/salesClientFilters';
 
 const REFRESH_MS = 30_000;
 
@@ -42,7 +43,8 @@ export default function ObligationsPanel({ isAr, all, search, navigate, onWhatsA
   }, [reload]);
   const now = useNow();
   const list = useMemo(() => (board?.obligations ?? [])
-    .filter((o) => `${o.client_name ?? ''} ${o.customer_phone} ${o.preview ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+    .filter((o) => matchesNameOrPhone(o.client_name ?? null, o.customer_phone, search)
+      || (!isPhoneQuery(search) && normalizeName(o.preview).includes(normalizeName(search.trim()))))
     .sort(byUrgency(now)), [board, search, now]);
 
   if (error) return <p className="alk-notice" role="alert">{isAr ? 'تعذر تحميل الرسائل المنتظرة: ' : 'Waiting messages could not be loaded: '}{error}</p>;

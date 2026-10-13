@@ -15,8 +15,6 @@ import { useQualificationDraft } from './hooks/useQualificationDraft';
 import MissionHeader from './components/MissionHeader';
 import PrimaryAction from './components/PrimaryAction';
 import ScriptModal from './components/ScriptModal';
-import MissionStepper from './components/MissionStepper';
-import { missionStages, type MissionStage } from './lib/missionStages';
 import PreferenceSummary from './components/PreferenceSummary';
 import BookingProjectPreferences, { type BookingProjectSelection } from './components/BookingProjectPreferences';
 import BookingQuickActions from './components/BookingQuickActions';
@@ -26,11 +24,9 @@ import QuickVisitModal from './components/QuickVisitModal';
 import QuickAppointmentModal from './components/QuickAppointmentModal';
 import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
-import ClientPrefsFab from './components/ClientPrefsFab';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
 import { salesRpc } from '@/lib/alkhoyoolSales/client';
 import { supabase } from '@/lib/supabase';
-import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
 import '@/pages/Sales/sales.css';
 import ReservationTool from '@/components/ReservationTool';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
@@ -109,6 +105,8 @@ export default function FollowUpWorkspacePage() {
   // buyer then continues exactly like a first booking call.
   const isCallResult = ctx.typeKey === CALL_RESULT_TYPE;
   const classifying = isCallResult && !!record && needsClassification(record.data as Record<string, unknown>);
+  // Every task uses the booking call's one-page layout; only booking calls
+  // require a project when an appointment or visit is recorded.
   const isBookingCall = ctx.typeKey === 'appointment_booking_call' || (isCallResult && !classifying);
   const salesConfig = useLiveSalesProcess();
   const typeConfig = getFollowUpTypeConfig(ctx.typeKey, salesConfig);
@@ -145,14 +143,6 @@ export default function FollowUpWorkspacePage() {
 
 
 
-  // Which stage of the guided mission the rep is on. The page is keyed by recordId
-  // (App.tsx), so this resets when the rep opens a different follow-up.
-  // A page can send the rep to a given step (the follow-up finder: Back → Qualify,
-  // Done → Outcome) via navigation state; anything else starts at Context.
-  const [stage, setStage] = useState<MissionStage>(() => {
-    const want = (location.state as { stage?: string } | null)?.stage;
-    return want === 'qualify' || want === 'confirm' || want === 'call' || want === 'whatsapp' ? want : 'context';
-  });
   const [showScript, setShowScript] = useState(false);
   const [showVisit, setShowVisit] = useState(false);
   const [showClient360, setShowClient360] = useState(false);
@@ -173,15 +163,6 @@ export default function FollowUpWorkspacePage() {
     sp.set('generic', '1');
     navigate({ pathname: location.pathname, search: sp.toString() });
   };
-
-  // Guided-mission stages for this follow-up type + Next/Back navigation.
-  const stages = missionStages(ctx.typeKey, typeConfig?.primary_channel);
-  // A requested step this follow-up type doesn't have (e.g. Qualify on a
-  // confirmation call) falls back to the first step.
-  if (!stages.includes(stage)) setStage(stages[0] ?? 'context');
-  const stageIdx = Math.max(0, stages.indexOf(stage));
-  const goNextStage = () => { if (stageIdx < stages.length - 1) setStage(stages[stageIdx + 1]!); };
-  const goPrevStage = () => { if (stageIdx > 0) setStage(stages[stageIdx - 1]!); };
 
   const handleComplete = async (outcomeKey: string) => {
     if (saving) return;
@@ -302,7 +283,7 @@ export default function FollowUpWorkspacePage() {
   }
 
   return (
-    <div className={`mx-auto ${isBookingCall ? 'max-w-[1100px] pb-28 sm:pb-28' : 'max-w-[1500px]'} p-4 sm:p-6`}>
+    <div className="mx-auto max-w-[1100px] p-4 pb-28 sm:p-6 sm:pb-28">
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
       <div className="min-w-0 flex-1 space-y-5">
       <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
@@ -319,86 +300,72 @@ export default function FollowUpWorkspacePage() {
         onRecordVisit={() => setShowVisit(true)}
         onBookAppointment={() => setShowApptModal(true)}
         readOnly={readOnly}
-        showActions={!isBookingCall}
+        showActions={false}
       />
 
-      {!isBookingCall && clientRec && <div className="alk-sales"><MainProjectInterest client={clientRec} canEdit={canEdit && !readOnly}/><details className="alk-panel"><summary>{isAr ? 'معلومات المشاريع والوحدات' : 'Project and unit information'}</summary><p className="alk-muted">{isAr ? 'متاح أثناء المكالمة؛ اختيار وحدة ليس شرطاً لتسجيل النتيجة.' : 'Available during the interaction. Selecting inventory is optional.'}</p><div className="alk-project-checks">{models.filter(m => ['our_projects','units'].includes(m.name)).map(m => <button type="button" className="alk-secondary" key={m.id} onClick={() => window.open(`/model/${m.name}`, '_blank', 'noopener,noreferrer')}>{isAr ? m.label_ar : m.label_en}</button>)}</div></details></div>}
-      {!isBookingCall && <MissionStepper stages={stages} current={stage} onJump={setStage} isAr={isAr} />}
-
-      {/* Booking calls show context, outreach, preferences and result together.
-          Other follow-up types retain their guided stages. */}
+      {/* Every task is one page: context, outreach, preferences and result
+          together, in the booking call's order. */}
       <div className="space-y-5">
-        {isBookingCall || stage === 'context' ? (
-          <>
+        <ClientContextCard
+          clientId={ctx.clientId}
+          client={ctx.client}
+          currentFollowupId={record.id}
+          phones={ctx.phones}
+        />
 
-            <ClientContextCard
-              clientId={ctx.clientId}
-              client={ctx.client}
-              currentFollowupId={record.id}
-              phones={ctx.phones}
-            />
-          </>
+        {record.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
+        <PrimaryAction
+          nativeCall
+          channel={typeConfig?.primary_channel ?? 'call'}
+          phones={ctx.phones}
+          clientId={ctx.clientId}
+          appointmentId={(draft.appointment_id as string) ?? null}
+          manychat={manychat}
+          onViewClient={() => setShowClient360(true)}
+          taskId={record.id}
+        />
+        {!isBookingCall && (isAr ? typeConfig?.script?.ar : typeConfig?.script?.en)?.length ? (
+          <button
+            type="button"
+            onClick={() => setShowScript(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-sand px-4 py-2.5 text-sm font-semibold text-copper transition hover:bg-cream"
+          >
+            <FileText size={16} /> {isAr ? 'سكربت المكالمة' : 'Call script'}
+          </button>
         ) : null}
 
-        {isBookingCall || stage === 'call' || stage === 'whatsapp' ? (
-          <>
-            {record.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
-            <PrimaryAction
-              nativeCall={isBookingCall}
-              channel={typeConfig?.primary_channel ?? 'call'}
-              phones={ctx.phones}
-              clientId={ctx.clientId}
-              appointmentId={(draft.appointment_id as string) ?? null}
-              manychat={manychat}
-              onViewClient={() => setShowClient360(true)}
-              taskId={record.id}
-            />
-            {!isBookingCall && (isAr ? typeConfig?.script?.ar : typeConfig?.script?.en)?.length ? (
+        <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
+          <div className="min-w-0 flex-1">
+            {prefsOpenFor !== record.id ? (
               <button
                 type="button"
-                onClick={() => setShowScript(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-sand px-4 py-2.5 text-sm font-semibold text-copper transition hover:bg-cream"
+                onClick={() => setPrefsOpenFor(record.id)}
+                className="inline-flex items-center gap-2 rounded-xl border border-copper/30 bg-copper/5 px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/10"
               >
-                <FileText size={16} /> {isAr ? 'سكربت المكالمة' : 'Call script'}
+                <SlidersHorizontal size={16} /> {isAr ? 'إضافة تفضيلات العميل' : 'Add client preferences'}
               </button>
-            ) : null}
-          </>
-        ) : null}
-
-        {isBookingCall || stage === 'qualify' ? (
-          <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
-            <div className="min-w-0 flex-1">
-              {prefsOpenFor !== record.id ? (
-                <button
-                  type="button"
-                  onClick={() => setPrefsOpenFor(record.id)}
-                  className="inline-flex items-center gap-2 rounded-xl border border-copper/30 bg-copper/5 px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/10"
-                >
-                  <SlidersHorizontal size={16} /> {isAr ? 'إضافة تفضيلات العميل' : 'Add client preferences'}
-                </button>
-              ) : <>
-              <button type="button" onClick={() => setPrefsOpenFor(null)} className="mb-2 text-xs font-semibold text-copper hover:underline">
-                {isAr ? 'إخفاء تفضيلات العميل' : 'Hide client preferences'}
-              </button>
-              <PreferenceSummary
-                simpleRiyadh={isBookingCall}
-                readOnly={readOnly}
-                clientId={ctx.clientId}
-                onEditFull={() => setShowClientModal(true)}
-                draft={prefDraft}
-                onFieldChange={setPrefField}
-                meta={qual.meta}
-                onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
-                saveState={prefSave.saveState}
-              />
-              </>}
-            </div>
+            ) : <>
+            <button type="button" onClick={() => setPrefsOpenFor(null)} className="mb-2 text-xs font-semibold text-copper hover:underline">
+              {isAr ? 'إخفاء تفضيلات العميل' : 'Hide client preferences'}
+            </button>
+            <PreferenceSummary
+              simpleRiyadh
+              readOnly={readOnly}
+              clientId={ctx.clientId}
+              onEditFull={() => setShowClientModal(true)}
+              draft={prefDraft}
+              onFieldChange={setPrefField}
+              meta={qual.meta}
+              onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
+              saveState={prefSave.saveState}
+            />
+            </>}
           </div>
-        ) : null}
+        </div>
 
-        {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} showSuggestions={prefsOpenFor === record.id} onSelectionChange={onBookingSelectionChange}/>}
+        {clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} showSuggestions={prefsOpenFor === record.id} onSelectionChange={onBookingSelectionChange}/>}
 
-        {(isBookingCall || stage === 'confirm' || stage === 'whatsapp') && <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />}
+        <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />
         {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly}
           projectId={typeof record.data.call_list_project_id === 'string' ? record.data.call_list_project_id : null} />}
 
@@ -410,58 +377,24 @@ export default function FollowUpWorkspacePage() {
           </section>
         )}
 
-        {isBookingCall || stage === 'confirm' ? (
-          <OutcomePanel
-            uniformButtons={isBookingCall}
-            followupModel={model}
-            typeKey={ctx.typeKey}
-            draft={draft}
-            patchDraft={patchDraft}
-            readOnly={readOnly}
-            clientId={ctx.clientId}
-            phones={ctx.phones}
-            onBookAppointment={() => setShowApptModal(true)}
-            onSendWhatsApp={openInManyChat}
-            onMarkWaiting={handleMarkWaiting}
-            onComplete={handleComplete}
-            saving={saving}
-            taskId={record.id}
-            onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
-          />
-        ) : null}
+        <OutcomePanel
+          uniformButtons
+          followupModel={model}
+          typeKey={ctx.typeKey}
+          draft={draft}
+          patchDraft={patchDraft}
+          readOnly={readOnly}
+          clientId={ctx.clientId}
+          phones={ctx.phones}
+          onBookAppointment={() => setShowApptModal(true)}
+          onSendWhatsApp={openInManyChat}
+          onMarkWaiting={handleMarkWaiting}
+          onComplete={handleComplete}
+          saving={saving}
+          taskId={record.id}
+          onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
+        />
       </div>
-
-      {/* ── stage navigation ──────────────────────────────────────────────── */}
-      {!isBookingCall && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand/60 pt-4">
-        <button
-          type="button"
-          onClick={goPrevStage}
-          disabled={stageIdx === 0}
-          className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold text-charcoal/70 hover:bg-cream disabled:opacity-40"
-        >
-          <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'السابق' : 'Back'}
-        </button>
-        <div className="flex items-center gap-2">
-          {stage !== 'confirm' ? (
-            <button
-              type="button"
-              onClick={() => setStage('confirm')}
-              className="rounded-lg px-3 py-2 text-sm font-semibold text-copper hover:bg-cream"
-            >
-              {isAr ? 'سجّل النتيجة' : 'Record outcome'}
-            </button>
-          ) : null}
-          {stageIdx < stages.length - 1 ? (
-            <button
-              type="button"
-              onClick={goNextStage}
-              className="inline-flex items-center gap-1 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
-            >
-              {isAr ? 'التالي' : 'Next'} <ArrowLeft size={15} className={isAr ? '' : 'rotate-180'} />
-            </button>
-          ) : null}
-        </div>
-      </div>}
 
       <div className="border-t border-sand/60 pt-4">
         <button type="button" onClick={goAdvanced} className="inline-flex items-center gap-1 text-sm font-semibold text-copper hover:underline">
@@ -471,29 +404,18 @@ export default function FollowUpWorkspacePage() {
       </div>
       </div>
 
-      {/* Staged tasks keep their preferences shortcut. Booking calls edit inline. */}
-      {isBookingCall && !readOnly && <BookingQuickActions
+      {/* Preferences are edited inline; the corner button books or records a visit. */}
+      {!readOnly && <BookingQuickActions
         isAr={isAr}
         onBookAppointment={() => { setShowVisit(false); setShowApptModal(true); }}
         onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
-      />}
-      {!isBookingCall && <ClientPrefsFab
-        readOnly={readOnly}
-        isAr={isAr}
-        clientId={ctx.clientId}
-        draft={prefDraft}
-        meta={qual.meta}
-        onFieldChange={setPrefField}
-        onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
-        saveState={prefSave.saveState}
-        onEditFull={() => setShowClientModal(true)}
       />}
 
       {showApptModal && (
         <QuickAppointmentModal
           requireProject={isBookingCall}
-          initialProjectId={isBookingCall && bookingSelection.followupId === record.id ? bookingSelection.projectId : null}
-          initialUnitIds={isBookingCall && bookingSelection.followupId === record.id ? bookingSelection.unitIds : undefined}
+          initialProjectId={bookingSelection.followupId === record.id ? bookingSelection.projectId : null}
+          initialUnitIds={bookingSelection.followupId === record.id ? bookingSelection.unitIds : undefined}
           clientId={ctx.clientId}
           phone={ctx.phones[0] ?? null}
           salesRep={draft.sales_rep}

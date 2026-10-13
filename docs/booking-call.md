@@ -1,9 +1,12 @@
 # Appointment booking call
 
 `appointment_booking_call` now opens as one page: client details and summary,
-phone/WhatsApp outreach, inline preferences, then the call outcome. The stepper,
-Next/Back controls, and duplicate floating preference editor are hidden for
-this task type. Other follow-up types keep their existing stages.
+phone/WhatsApp outreach, inline preferences, then the call outcome. Since
+2026-10-13 every follow-up type uses this same page — there is no stepper, no
+Next/Back, and no floating preference editor on any task. A type with a call
+script keeps a «سكربت المكالمة» button under outreach, and a quality review keeps
+its review card above the outcome. Only booking calls (and an interested
+incoming call) require a project when an appointment or visit is recorded.
 
 Appointment and visit actions move out of the booking-call header into one
 fixed circular shortcut. Its popover offers Book an appointment and Record a

@@ -25,8 +25,9 @@ can save it; a recorded result is final.
 | Action | Payload | Effect |
 | --- | --- | --- |
 | `not_client` | `caller_kind` supplier, contractor or other; `caller_name?`, `note?` | The number is kept in `alk_phone_directory`; the task closes (`caller_supplier`, `caller_contractor`, `caller_other`). The next call from that number comes with its kind and name filled in. |
+| | | If the number still has a client profile that only a call made (the capture before 2026-10-13: `creation_source` inbound_call or missed_call), it is retired (`retired_reason` caller_<kind>) and its open tasks are cancelled; later calls from the number ignore it. A profile a person created is never retired: the save is refused. (20261013180000) |
 | `maintenance` | `project_id`, `unit_id` (the unit must be in the project) | The client profile is created if needed (`creation_source` inbound_call), the unit is kept on it (`owned_project_id`, `owned_unit_id`, `owned_unit_ids`), and the task closes as `maintenance_owner`: the client becomes «مغلق ناجح» / «تم الإفراغ» and every open task closes. No follow-up. |
-| `interested` | `caller_name?`, `project_id?` | The client profile is created if needed and the task stays open with it (`call_kind` interested). Its result is then recorded like a first booking call: interested, appointment booked, contact later, not interested, wants rent, with the usual next action. |
+| `interested` | `caller_name?`, `project_id?` | The client profile is created if needed (a retired one for the number is reused and reactivated) and the task stays open with it (`call_kind` interested). Its result is then recorded like a first booking call: interested, appointment booked, contact later, not interested, wants rent, with the usual next action. |
 | `unreached` | `retry_at?` | A missed call called back with no answer: try again at `retry_at`, or close as `caller_unreached`. |
 
 The classifications are **system outcomes** of the catalog type: the engine records them; no

@@ -461,4 +461,45 @@ await test('the task page reads its calls (time, summary, transcript, recording)
   assert.equal(await asUser(rep2, () => scalar('select alkhoyool_private.call_recording_visible($1)', [id2])), true);
 });
 
+// ---------------------------------------------------------------- 20261013180000: retire a profile a call made
+await load('_alkhoyool_call_result_retire.sql');
+// A call captured under the old rules made a client; its call result task (backfill) has no client.
+const backfilled = async (phone, local, source = 'inbound_call') => {
+  const cid = await insert('clients', { client_name: wa(phone), phone_number: wa(phone), initial_action: 'none', creation_source: source });
+  const id = await call({ phone, status: 'completed', pickup: local, at: local, agent: U.ahmed });
+  await q('delete from alk_capture_queue where call_log_id = $1', [id]);
+  const task = await scalar(`select alkhoyool_private.call_result_task(c, $2, c.creation_time, null, false, '{}') from call_logs c where c.id = $1`, [id, wa(phone)]);
+  return { cid, task, id };
+};
+
+await test('a supplier whose profile only a call made: the profile is retired and its open work cancelled; later calls come pre-classified', async () => {
+  const { cid, task } = await backfilled('0550009020', '2027-01-13T10:00');
+  await q(`select alkhoyool_private.sales_task($1::uuid,'whatsapp_follow_up',now()+interval '1 day','synthetic:'||$2)`, [cid, cid]);
+  assert.equal((await openOf(cid)).length, 1);
+  const r = await save(U.ahmed, task, 'not_client', { caller_kind: 'supplier', caller_name: 'مورد الخرسانة' });
+  assert.deepEqual(r.retired_client_ids, [cid]);
+  const c = await data(cid);
+  assert.equal(c.is_retired, true);
+  assert.equal(c.retired_reason, 'caller_supplier');
+  assert.equal((await openOf(cid)).length, 0, 'its open follow-up is cancelled');
+  assert.equal((await directory('0550009020')).kind, 'supplier');
+  await call({ phone: '0550009020', status: 'completed', pickup: '2027-01-14T10:00', at: '2027-01-14T10:00', agent: U.ahmed });
+  await drain();
+  const next = (await resultTasks('0550009020')).find((t) => t.data.followup_status === 'open');
+  assert.equal(next.data.client_id, undefined, 'the retired profile does not make it a client call');
+  assert.equal(next.data.caller_kind, 'supplier');
+  // Later found to be a client after all: the retired profile is reused and comes back.
+  const back = await save(U.ahmed, next.id, 'interested');
+  assert.equal(back.client_id, cid);
+  assert.equal(back.client_created, false);
+  assert.equal((await data(cid)).is_retired, false);
+});
+
+await test('a profile a person created is never retired: the classification is refused', async () => {
+  const { cid, task } = await backfilled('0550009021', '2027-01-13T11:00', 'manual');
+  await rejects(save(U.ahmed, task, 'not_client', { caller_kind: 'other' }), /belongs to a client/);
+  assert.notEqual((await data(cid)).is_retired, true);
+  assert.equal((await data(task)).followup_status, 'open');
+});
+
 console.log(`\n${passed} call result database checks passed (synthetic data; nothing sent).`);

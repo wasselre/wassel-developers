@@ -49,6 +49,9 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
             {objective && <span className="font-normal text-charcoal/70"> · {isAr ? 'الهدف: ' : 'Goal: '}{objective}</span>}
           </p>
           <h1 className="mt-1.5 text-2xl font-bold text-chocolate">{clientName}</h1>
+          {typeof draft.call_list_badge === 'string' && draft.call_list_badge && (
+            <span className="mt-2 inline-block rounded-full bg-copper px-3 py-1 text-sm font-bold text-white">{draft.call_list_badge}</span>
+          )}
           {clientPhone && <p dir="ltr" className="mt-0.5 text-start text-sm text-charcoal/70">{clientPhone}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {stage && <Chip label={isAr ? 'المرحلة' : 'Stage'} value={stage} color="#B8734F" />}

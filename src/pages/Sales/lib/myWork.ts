@@ -98,6 +98,8 @@ export interface FollowupTask {
   clientStage: string | null;
   /** When the CLIENT RECORD itself was created — gates the hot-lead SLA. */
   clientCreatedAtISO: string | null;
+  /** A label the owner put on a call list (e.g. «مهتمين مشروع سما»), shown as a badge. */
+  listBadge: string | null;
   /** Old-lead campaign day of this call task (YYYY-MM-DD), when it is one. */
   campaignDay: string | null;
   /** The old lead replied to the day's message and has not been called yet. */
@@ -251,6 +253,7 @@ export function buildFollowupTasks(
       createdAtISO: r.created_at ?? null,
       clientStage: str(cd?.client_stage),
       clientCreatedAtISO: client?.created_at ?? null,
+      listBadge: str(d.call_list_badge),
       campaignDay: str(d.campaign_day),
       campaignRepliedAt: str(d.campaign_replied_at),
       firstCall: !str(d.escalation_reason) && !str(d.previous_followup_id) && (Number(d.followup_number ?? 1) || 1) <= 1,
@@ -297,6 +300,7 @@ export function buildWaitingTasks(
       createdAtISO: r.created_at ?? null,
       clientStage: str(cd?.client_stage),
       clientCreatedAtISO: client?.created_at ?? null,
+      listBadge: str(d.call_list_badge),
       campaignDay: str(d.campaign_day),
       campaignRepliedAt: str(d.campaign_replied_at),
       firstCall: !str(d.escalation_reason) && !str(d.previous_followup_id) && (Number(d.followup_number ?? 1) || 1) <= 1,

@@ -153,6 +153,9 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
                 <Flame size={11} /> {isAr ? 'عميل جديد — اتصل الآن' : 'New client — call now'}
               </span>
             )}
+            {task.listBadge && (
+              <span className="rounded-full bg-copper px-2.5 py-0.5 text-xs font-bold text-white">{task.listBadge}</span>
+            )}
             {callback && <span className="alk-chip">{isAr ? 'معاودة اتصال فائت' : 'Missed-call callback'}</span>}
             {task.campaignDay && !oldLeadReplied && (
               <span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold text-charcoal">

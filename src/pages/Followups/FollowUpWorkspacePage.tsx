@@ -359,7 +359,8 @@ export default function FollowUpWorkspacePage() {
         {isBookingCall && clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} showSuggestions={prefsOpenFor === record.id} onSelectionChange={onBookingSelectionChange}/>}
 
         {(isBookingCall || stage === 'confirm' || stage === 'whatsapp') && <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />}
-        {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly} />}
+        {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly}
+          projectId={typeof record.data.call_list_project_id === 'string' ? record.data.call_list_project_id : null} />}
 
         {ctx.typeKey === 'quality_review' && (
           <section className="card p-5" aria-label={isAr ? 'مراجعة الجودة' : 'Quality review'}>

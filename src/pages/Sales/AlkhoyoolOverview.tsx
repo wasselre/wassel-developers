@@ -18,7 +18,7 @@ interface DrillItem { key: string; title: string; sub: string; to?: string; many
 interface Card { ar: string; en: string; records: AppRecord[]; formula: string; items?: DrillItem[]; count?: number }
 const idOf = (v: unknown) => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
 export default function AlkhoyoolOverview() {
-    const { models, records, users, language, initialized } = useAppStore();
+    const { models, records, users, language, initialized, currentUserId } = useAppStore();
     const isAr = language === 'ar';
     const navigate = useNavigate();
     // Level Zero board (phase 5) next to the team pulse; ?view=level-zero opens it.
@@ -35,7 +35,14 @@ export default function AlkhoyoolOverview() {
     } | null>(null);
     // Level Zero response engine: open obligations, late replies, callbacks and connection health.
     const [board, setBoard] = useState<ResponseBoard | null>(null);
-    useEffect(() => { void loadSalesSettings().then(setSettings).catch(e => setError(e.message)); }, []);
+    useEffect(() => {
+        let cancelled = false;
+        setSettings(null); setError('');
+        void loadSalesSettings(currentUserId ?? '').then(value => {
+            if (!cancelled) setSettings(value);
+        }).catch(e => { if (!cancelled) setError(e.message); });
+        return () => { cancelled = true; };
+    }, [currentUserId]);
     useEffect(() => { void loadResponseBoard(true).then(setBoard).catch(() => setBoard(null)); }, []);
     const rows = (n: string) => { const m = models.find(m => m.name === n); return m ? records[m.id] ?? [] : []; };
     const clients = rows('clients');
@@ -44,7 +51,7 @@ export default function AlkhoyoolOverview() {
     // A quality review is about the employee, not the client: never the client's next action.
     const clientWork = open.filter(r => idOf(r.data.followup_type) !== 'quality_review');
     const actionable = open.filter(r => r.data.whatsapp_state !== 'message_sent_waiting_response');
-    const today = riyadhDay();
+    const today = settings?.working_day ?? riyadhDay();
     const appts = rows('appointments').filter(r => !['completed', 'cancelled'].includes(String(r.data.appointment_status)));
     const unansweredChats = rows('chats').filter(r => r.data.last_message_flow === 'in' && r.data.kind !== 'group' && !!idOf(r.data.client_link) && !['resolved', 'archived'].includes(String(r.data.status)));
     const coveredClients = new Set([...clientWork.map(t => idOf(t.data.client_id)), ...appts.filter(a => String(a.data.appointment_date).slice(0, 10) >= today).map(a => idOf(a.data.client_id))]);
@@ -99,14 +106,14 @@ export default function AlkhoyoolOverview() {
  {!initialized ? <p>Loading…</p> : <div className="alk-metrics">{cards.map(c => <button key={c.en} className="alk-metric" onClick={() => setDrill({ title: isAr ? c.ar : c.en, rows: c.records, items: c.items })}><strong>{availableFor(c.en) ? c.count ?? c.items?.length ?? c.records.length : '—'}</strong><span>{isAr ? c.ar : c.en} <ArrowUpRight size={13} className="inline"/></span><small>{c.formula}</small></button>)}</div>}
  <section className="alk-panel"><button className="alk-secondary" disabled={retrying || !settings} onClick={async () => { setRetrying(true); try {
         await salesRpc('alk_sales_retry_unassigned');
-        setSettings(await loadSalesSettings());
+        setSettings(await loadSalesSettings(currentUserId ?? ''));
     }
     catch (e) {
         setError(String(e));
     }
     finally {
         setRetrying(false);
-    } }}>{isAr ? 'إعادة توزيع المهام غير المعيّنة' : 'Retry unassigned work'}</button><h3>{isAr ? 'التخصيص اليومي' : 'Daily allocations'}</h3><p>{isAr ? 'تشمل المهام المكتملة. تغيير موعد المهمة لا ينقل احتسابها إلى يوم آخر.' : 'Includes completed tasks. Rescheduling keeps the original allocation day. Legacy dates without allocation metadata are estimates.'}</p>{!settings ? <p className="alk-muted">{isAr ? 'بيانات غير متاحة' : 'Unavailable'}</p> : !settings.agents.length ? <p className="alk-muted">{isAr ? 'أضف الأعضاء وأدوارهم من إعدادات المبيعات ← الأعضاء.' : 'Add people and their roles in Sales Settings → Members.'}</p> : settings.agents.filter(a => a.role === 'agent').map(a => { const count = allocationCounts.get(a.user_id) ?? 0; return <button key={a.user_id} className="alk-load-row w-full" onClick={() => setDrill({ title: users.find(u => u.id === a.user_id)?.name_en ?? a.user_id, rows: followups.filter(t => allocatedTasks.get(a.user_id)?.has(t.id)) })}><strong>{users.find(u => u.id === a.user_id)?.[isAr ? 'name_ar' : 'name_en'] ?? a.user_id}</strong><span className="alk-load-bar"><i style={{ width: Math.min(100, count / a.daily_limit * 100) + '%' }}/></span><span>{count} / {a.daily_limit}</span><span className="alk-chip">{a.available ? (isAr ? 'متاح' : 'Available') : (isAr ? 'غير متاح' : 'Unavailable')}</span></button>; })}</section>
+    } }}>{isAr ? 'إعادة توزيع المهام غير المعيّنة' : 'Retry unassigned work'}</button><h3>{isAr ? 'التخصيص اليومي' : 'Daily allocations'}</h3><p>{isAr ? 'تشمل المهام المكتملة. تغيير موعد المهمة لا ينقل احتسابها إلى يوم آخر.' : 'Includes completed tasks. Rescheduling keeps the original allocation day. Legacy dates without allocation metadata are estimates.'}</p>{!settings ? <p className="alk-muted">{isAr ? 'بيانات غير متاحة' : 'Unavailable'}</p> : !settings.workload_agents.length ? <p className="alk-muted">{isAr ? 'أضف الأعضاء وأدوارهم من إعدادات المبيعات ← الأعضاء.' : 'Add people and their roles in Sales Settings → Members.'}</p> : settings.workload_agents.map(a => { const count = allocationCounts.get(a.user_id) ?? 0; return <button key={a.user_id} className="alk-load-row w-full" onClick={() => setDrill({ title: users.find(u => u.id === a.user_id)?.name_en ?? a.user_id, rows: followups.filter(t => allocatedTasks.get(a.user_id)?.has(t.id)) })}><strong>{users.find(u => u.id === a.user_id)?.[isAr ? 'name_ar' : 'name_en'] ?? a.user_id}</strong><span className="alk-load-bar"><i style={{ width: Math.min(100, a.capacity_per_day && a.capacity_per_day > 0 ? count / a.capacity_per_day * 100 : 0) + '%' }}/></span><span>{count} / {a.capacity_per_day ?? (isAr ? 'غير محددة' : 'Not set')}</span><span className="alk-chip">{a.available ? (isAr ? 'متاح' : 'Available') : (isAr ? 'غير متاح' : 'Unavailable')}</span></button>; })}</section>
  <section className="alk-panel"><h3 className="flex items-center gap-2"><BarChart3 size={18}/>{isAr ? 'تقدم المبيعات' : 'Pipeline progress'}</h3><div className="alk-project-checks">{[...new Set(clients.map(c => String(c.data.client_stage ?? 'جديد')))].map(stage => <button className="alk-secondary" key={stage} onClick={() => setDrill({ title: stage, rows: clients.filter(c => c.data.client_stage === stage) })}>{stage} · {clients.filter(c => c.data.client_stage === stage).length}</button>)}{!clients.length && <p className="alk-muted">{isAr ? 'لم تصل بيانات عملاء بعد.' : 'No client records yet.'}</p>}</div></section>
  <p className="alk-muted">{isAr ? 'الأرقام من السجلات المسموح لهذا الحساب قراءتها. نشاط المكالمات والرسائل الآني يتطلب إعداد التكاملات؛ لا يُفترض وصوله.' : 'Figures reflect records this account can read. Live call and messaging activity requires configured integrations; delivery is not assumed.'}</p>
  {settings?.is_manager && <section className="alk-panel"><button className="alk-secondary" aria-expanded={agentOpen} onClick={()=>setAgentOpen(v=>!v)}>{isAr?'إعداد ومراجعة مساعد واتساب المشاريع':'Configure & review the WhatsApp project assistant'}</button>{agentOpen&&<div className="mt-5"><Suspense fallback={<p>{isAr?'جارٍ التحميل…':'Loading…'}</p>}><ProjectAgentSettings/></Suspense></div>}</section>}

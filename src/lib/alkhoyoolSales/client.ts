@@ -5,6 +5,8 @@ export interface SalesSettings {
   agents: SalesAgent[];
   mappings: ProjectMapping[];
   allocations: Allocation[];
+  working_day?: string;
+  workload_agents: Array<{ user_id: string; available: boolean; capacity_per_day: number | null }>;
   policy: { hot_lead_minutes: number; whatsapp_wait_hours: number; whatsapp_escalation_days: number; after_visit_attempt_cap: number; no_show_hours: number; unknown_project: 'any_available' | 'manager_queue'; cancelled_tasks_count: boolean };
 }
 let previewRpc: ((name: string, args: Record<string, unknown>) => unknown) | null = null;
@@ -20,4 +22,15 @@ export async function salesRpc<T>(name: string, args: Record<string, unknown> = 
   if (error) throw new Error(error.message);
   return data as T;
 }
-export const loadSalesSettings = () => salesRpc<SalesSettings>('alk_sales_settings');
+const inFlight = new Map<string, Promise<unknown>>();
+function sharedRead<T>(name: string, identity: string): Promise<T> {
+  // Only concurrent requests share a result; no stale cross-user data cache.
+  const key = `${identity}:${name}`;
+  const existing = inFlight.get(key);
+  if (existing) return existing as Promise<T>;
+  const request = salesRpc<T>(name).finally(() => { if (inFlight.get(key) === request) inFlight.delete(key); });
+  inFlight.set(key, request);
+  return request;
+}
+export const loadSalesSettings = (identity: string) => sharedRead<SalesSettings>('alk_sales_settings', identity);
+export const loadSalesPolicy = (identity: string) => sharedRead<SalesSettings['policy']>('alk_sales_policy_read', identity);

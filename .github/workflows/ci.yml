@@ -1,7 +1,6 @@
 name: Independent foundation
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -25,6 +24,8 @@ jobs:
       - run: node scripts/audit-isolation.mjs
       - run: npm run check:service-clients
       - run: npm run build
+      - run: node scripts/test-sales-settings-database.mjs
+      - run: node scripts/engineering-preflight.mjs
       - run: npm test -- --maxWorkers=2
       - run: npm run test:sessions
       - run: npm run typecheck

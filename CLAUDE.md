@@ -1,5 +1,7 @@
 # Alkhoyool OS — Claude entry point
 
+@AGENTS.md
+
 Read `AGENTS.md`, `README.md`, and `docs/session-process.md` before changing this repository. `AGENTS.md` applies equally to Claude and Codex. Domain boundaries are defined in `config/isolation.json` and the foundation sections of `README.md`.
 
 This is an independent project with fresh history. The inherited source project's agent instructions, production endpoints, credentials, worktrees, deployment locks, and session board are not this project's workflow. Use the Alkhoyool session board and resources only.

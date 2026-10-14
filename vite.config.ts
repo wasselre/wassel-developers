@@ -62,6 +62,13 @@ export default defineConfig(({ mode }) => {
   // enters). Unset = unchanged behaviour. Never a default: it points a dev
   // tab at PRODUCTION data.
   const devEnv = loadEnv(mode, process.cwd(), '');
+  const deploymentEnvironment = process.env.VERCEL_ENV ?? process.env.APP_ENVIRONMENT ?? 'development';
+  for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
+    const value = process.env[name] ?? devEnv[name];
+    if (value && new URL(value).hostname === 'bcarvwvdwybriatohjoz.supabase.co' && deploymentEnvironment !== 'production') {
+      throw new Error('Production database settings are prohibited in preview/development. Use synthetic fixtures.');
+    }
+  }
   for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
     const value = process.env[name] ?? devEnv[name];
     if (!value) continue;

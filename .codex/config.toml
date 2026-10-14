@@ -1,0 +1,3 @@
+# Applies to trusted repository sessions. User/cloud requirements still govern.
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"

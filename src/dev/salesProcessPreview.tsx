@@ -28,6 +28,7 @@ const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_
 const user = { id: id(1), auth_uid: id(1), name_ar: 'موظف تجربة', name_en: 'Sample agent', email: 'sample@example.invalid', profile_id: profile.id, is_active: true, role_assignments: [] } as unknown as User;
 useAppStore.setState({ initialized: true, language: 'en', models, records, users: [user], profiles: [profile], currentUserId: user.id });
 installSalesPreviewRpc(name => {
+  if (name === 'alk_sales_policy_read') return { hot_lead_minutes: 5 };
   if (name === 'alk_sales_settings') return { is_manager: true, agents: [], mappings: [], allocations: [], policy: { after_visit_attempt_cap: 3 } };
   throw new Error('External actions disabled in synthetic preview');
 });

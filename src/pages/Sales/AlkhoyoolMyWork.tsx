@@ -2,7 +2,7 @@ import { rowsById } from '@/lib/records/largeCollections';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
-import { loadSalesSettings } from '@/lib/alkhoyoolSales/client';
+import { loadSalesPolicy } from '@/lib/alkhoyoolSales/client';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Phone, MessageCircle, CalendarDays, Inbox, Plus, History } from 'lucide-react';
@@ -31,7 +31,17 @@ export default function AlkhoyoolMyWork() {
     const [team, setTeam] = useState(false);
     const [search, setSearch] = useState('');
     const [hotLeadMinutes, setHotLeadMinutes] = useState(5);
-    useEffect(() => { void loadSalesSettings().then(s => setHotLeadMinutes(s.policy.hot_lead_minutes)).catch(() => { }); }, []);
+    const [policyError, setPolicyError] = useState(false);
+    useEffect(() => {
+      let cancelled = false;
+      void loadSalesPolicy(currentUserId ?? '').then(policy => {
+        if (!cancelled) { setHotLeadMinutes(policy.hot_lead_minutes); setPolicyError(false); }
+      }).catch(error => {
+        console.error('[sales policy] could not load the configured response target', error);
+        if (!cancelled) setPolicyError(true);
+      });
+      return () => { cancelled = true; };
+    }, [currentUserId]);
     const now = useClientListClock();
     const rows = (name: string) => { const m = models.find(m => m.name === name); return m ? records[m.id] ?? [] : []; };
     const followups = rows('followups');
@@ -71,6 +81,7 @@ export default function AlkhoyoolMyWork() {
     if (!models.some(m => m.name === 'followups'))
         return <p className="alk-notice">{isAr ? 'بيانات المتابعات غير متاحة لهذا الحساب.' : 'Follow-up data is unavailable for this account.'}</p>;
     return <div className="alk-work">
+      {policyError && <p role="alert" className="alk-notice">{isAr ? 'تعذر تحميل هدف سرعة الاستجابة. الأوقات المعروضة مؤقتة حتى استعادة الإعدادات.' : 'The response target could not be loaded. Displayed timings are provisional until settings recover.'}</p>}
     {/* The duty roster: which duties I hold right now. */}
     <DutyLine isAr={isAr}/>
     <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>

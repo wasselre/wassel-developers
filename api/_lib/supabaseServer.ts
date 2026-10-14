@@ -1,10 +1,7 @@
 /**
- * Server-side Supabase client using the service-role key. Bypasses RLS.
- *
- * USED ONLY BY `api/webhook/haberchat.ts` (audit rule — see CLAUDE.md and
- * the plan file). The webhook writes on behalf of every user, so it needs
- * to bypass per-user row-level security. All other api/* endpoints use
- * the user's JWT via `verifySupabaseJWT`.
+ * Shared server-side service-role client. Bypasses RLS; each endpoint must
+ * authenticate and authorize its caller before using it. Factory identity
+ * headers attribute requests and do not provide authorization.
  */
 
 import { type SupabaseClient } from '@supabase/supabase-js';

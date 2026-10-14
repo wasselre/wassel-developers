@@ -20,8 +20,8 @@ import { assertProjectUrl } from '../../src/lib/isolation/policy.js';
  * guaranteed. `scripts/check-service-clients.mjs` fails the build if a raw
  * service-role `createClient` appears outside the factory files.
  *
- * SCOPE: identity headers only. This does NOT change auth, RLS, retry, or any
- * business logic — it is purely observability instrumentation.
+ * Identity headers provide attribution, not authorization. Preview deployments
+ * cannot use this factory to connect to the production database.
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -46,6 +46,9 @@ export function makeServiceClient(serviceName: string): SupabaseClient | null {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
+  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production' && new URL(url).hostname === 'bcarvwvdwybriatohjoz.supabase.co') {
+    throw new Error('Production database access is prohibited outside production deployments.');
+  }
   return createClient(assertProjectUrl(url), key, {
     auth: { persistSession: false },
     global: { headers: serviceIdentityHeaders(serviceName) },

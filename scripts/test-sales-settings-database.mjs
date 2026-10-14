@@ -43,7 +43,7 @@ try {
     INSERT INTO alk_sales_allocations VALUES('20000000-0000-0000-0000-000000000001','${ids.one}',(now() AT TIME ZONE 'Asia/Riyadh')::date),
       ('20000000-0000-0000-0000-000000000002','${ids.two}',(now() AT TIME ZONE 'Asia/Riyadh')::date);
   `);
-  const migration = await readFile(new URL('../supabase/migrations/20261014121302_sales_settings_bounded_reads.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../supabase/migrations/20261014130942_sales_settings_bounded_reads.sql', import.meta.url), 'utf8');
   await db.exec(migration);
   await db.exec(migration);
   await db.exec(`CREATE OR REPLACE FUNCTION public.alk_sales_settings() RETURNS jsonb
@@ -68,3 +68,4 @@ try {
   await assert.rejects(db.query('SELECT public.alk_sales_policy_read()'), error => error.code === '42501');
   console.log('Sales settings tests passed: bounded day, manager/rep scope, canonical/unknown capacity, membership/anonymous denial, policy-only read, idempotence.');
 } finally { await db.close(); }
+

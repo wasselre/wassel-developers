@@ -36,7 +36,7 @@ BEGIN IF coalesce(current_setting('test.manager', true), '') <> 'yes' THEN RAISE
 `);
 for (const m of ['20261011180000_alkhoyool_broadcast_tags', '20261011190000_alkhoyool_broadcast_groups', '20261011200000_alkhoyool_broadcast_contacts',
   '20261011223000_alkhoyool_broadcast_missing_list', '20261011234500_alkhoyool_broadcast_button_options', '20261012143000_alkhoyool_manychat_watch',
-  '20261012213500_alkhoyool_broadcast_cap', '20261013093000_alkhoyool_broadcast_once', '20261015160000_alkhoyool_broadcast_reporting']) {
+  '20261012213500_alkhoyool_broadcast_cap', '20261013093000_alkhoyool_broadcast_once', '20261015160000_alkhoyool_broadcast_reporting', '20261015170000_alkhoyool_broadcast_report_speed']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 

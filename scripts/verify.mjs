@@ -4,7 +4,7 @@
 // break: one incremental typecheck (src + api + middleware), the tests related
 // to changed files, the isolation/service-client guards and whitespace. Worker
 // types, session-tool tests and dependency audits run only when their files
-// changed. There is no local `vite build`: Vercel builds every push, and a
+// changed. There is no local `vite build`: Vercel builds every push to main, and a
 // failed build never replaces the live production deployment. CI on main
 // still runs the full suite after every push.
 import { spawn, execFileSync } from 'node:child_process';

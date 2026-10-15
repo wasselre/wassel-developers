@@ -39,7 +39,7 @@ function Freshness({ report, isAr }: { report: Report; isAr: boolean }) {
   const c = report.collector, cov = report.coverage, posts = report.manychat?.posts ?? [];
   const tone = c?.state === 'ok' ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200';
   const state = { ok: t('working', 'يعمل'), stale: t('no heartbeat — stopped?', 'لا نبض — متوقف؟'), degraded: t('behind or failing', 'متأخر أو يواجه أخطاء'), off: t('off', 'متوقف') }[c?.state ?? 'stale'];
-  const synced = posts.map((p) => p.synced_at).filter(Boolean).sort()[0] ?? null;
+  const mt = report.totals.manychat_totals;
   return <div className="grid gap-2 md:grid-cols-2 text-xs">
     <div className={`rounded-xl border px-3 py-2 ${tone}`}>
       <p className="font-bold">{t('ManyChat collector', 'جامع بيانات ManyChat')}: {state}</p>
@@ -48,10 +48,10 @@ function Freshness({ report, isAr }: { report: Report; isAr: boolean }) {
     </div>
     <div className="rounded-xl border border-sand bg-white px-3 py-2">
       <p className="font-bold">{t('This broadcast’s data', 'بيانات هذا البث')}</p>
-      <p>{posts.length ? t(`ManyChat status lists read ${when(synced, isAr)}`, `قُرئت قوائم الحالة من ManyChat ${when(synced, isAr)}`)
+      <p>{mt?.source === 'manual' ? t(`Delivery numbers entered by ${mt.by ?? 'a manager'} ${when(mt.at, isAr)}`, `أرقام التسليم أدخلها ${mt.by ?? 'مدير'} ${when(mt.at, isAr)}`)
+        : posts.length ? t(`Delivery numbers from ManyChat, read ${when(mt?.at, isAr)}`, `أرقام التسليم من ManyChat، قُرئت ${when(mt?.at, isAr)}`)
         : t('ManyChat broadcast not found yet (send it to this tag in ManyChat)', 'لم يُعثر على البث في ManyChat بعد (أرسله لهذا الوسم من ManyChat)')}
-        {cov ? ` · ${t(`${cov.checked_since_send} of ${cov.recipients} chats read since the send`, `قُرئت ${num(cov.checked_since_send, isAr)} من ${num(cov.recipients, isAr)} محادثة منذ الإرسال`)}` : ''}
-        {cov && cov.pending > 0 ? ` · ${t(`${cov.pending} with new activity being collected`, `${num(cov.pending, isAr)} لديهم نشاط جديد قيد الجمع`)}` : ''}</p>
+        {cov ? ` · ${t(`${cov.checked_since_send} of ${cov.recipients} chats read since the send`, `قُرئت ${num(cov.checked_since_send, isAr)} من ${num(cov.recipients, isAr)} محادثة منذ الإرسال`)}` : ''}</p>
     </div>
   </div>;
 }
@@ -64,8 +64,8 @@ function ClientRow({ r, isAr, open }: { r: BroadcastRecipient; isAr: boolean; op
   return <tr className="border-t border-sand/40 align-top">
     <td className="py-1.5 px-2">{r.client_id ? <button type="button" className="text-copper hover:underline text-start" onClick={() => open(r.client_id!)}>{r.name ?? '—'}</button> : r.name ?? '—'}
       <span className="block text-[11px] text-charcoal/50 tabular-nums" dir="ltr">{r.phone}</span></td>
-    <td className="py-1.5 px-2 text-xs" title={resp ? (isAr ? resp.hint[1] : resp.hint[0]) : ''}>{resp ? (isAr ? resp.ar : resp.en) : r.response}
-      {r.mc.known && <span className="block text-[10px] text-charcoal/45">{[r.mc.sent && t('sent', 'أُرسل'), r.mc.delivered && t('delivered', 'سُلّم'), r.mc.read && t('read', 'قُرئ')].filter(Boolean).join(' · ')}</span>}</td>
+    <td className="py-1.5 px-2 text-xs">{r.response === 'responded' ? (resp ? (isAr ? resp.ar : resp.en) : '') : t('No reply seen', 'لا رد')}
+      {r.message_error != null && r.response !== 'responded' && <span className="block text-[10px] text-amber-800">{t('ManyChat reported a failure', 'سجّل ManyChat فشل الإرسال')}</span>}</td>
     <td className="py-1.5 px-2 text-xs">{r.taps.map((x, i) => <span key={i} className="block">{x.caption} <span className="text-charcoal/45">{when(x.at, isAr)}</span></span>)}
       {r.typed > 0 && <span className="block text-charcoal/70">{t(`wrote ${r.typed}`, `كتب ${num(r.typed, isAr)}`)}{!r.staff_reply_after_typed && ` · ${t('no staff reply', 'بلا رد')}`}</span>}</td>
     <td className="py-1.5 px-2"><span className="flex flex-wrap gap-1">{did.map((a) => <span key={a.key} className="text-[11px] rounded-full bg-cream border border-sand px-2 py-0.5 inline-flex items-center gap-1">
@@ -75,6 +75,33 @@ function ClientRow({ r, isAr, open }: { r: BroadcastRecipient; isAr: boolean; op
     <td className="py-1.5 px-2 text-xs">{r.client?.owner ?? '—'}</td>
     <td className="py-1.5 px-2 text-xs">{r.client?.next ? <>{when(r.client.next.at, isAr)}<span className="block text-charcoal/50">{r.client.next.rep ?? ''}</span></> : '—'}</td>
   </tr>;
+}
+
+/** ManyChat's Sent / Delivered / Read typed in by a manager (overrides the numbers read from ManyChat; empty clears). */
+function ManualStats({ report, api, isAr, onSaved }: { report: Report; api: BroadcastsApi; isAr: boolean; onSaved: () => void }) {
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState({ sent: '', delivered: '', read: '' });
+  const [error, setError] = useState('');
+  const manual = report.totals.manychat_totals?.source === 'manual';
+  const digits = (s: string) => s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^0-9]/g, '');
+  const save = async (clear = false) => {
+    setError('');
+    try {
+      await api.setStats(report.id, clear ? null : { sent: Number(v.sent), delivered: Number(v.delivered), read: Number(v.read) });
+      setOpen(false); onSaved();
+    } catch (e) { setError(broadcastError(e, isAr)); }
+  };
+  if (!open) return <button type="button" className="text-xs text-copper hover:underline" onClick={() => setOpen(true)}>
+    {manual ? t('Edit the numbers entered', 'تعديل الأرقام المُدخلة') : t('Enter ManyChat’s numbers', 'إدخال أرقام ManyChat')}</button>;
+  return <div className="flex flex-wrap items-end gap-2 text-xs">
+    {(['sent', 'delivered', 'read'] as const).map((k) => <label key={k} className="grid gap-1">{{ sent: t('Sent', 'أُرسل'), delivered: t('Delivered', 'سُلّم'), read: t('Read', 'قُرئ') }[k]}
+      <input className="form-input w-20" inputMode="numeric" dir="ltr" value={v[k]} onChange={(e) => setV((x) => ({ ...x, [k]: digits(e.target.value) }))} /></label>)}
+    <button type="button" className="rounded-lg px-3 py-1.5 bg-copper text-white font-semibold disabled:opacity-50" disabled={!v.sent || !v.delivered || !v.read} onClick={() => void save()}>{t('Save', 'حفظ')}</button>
+    {manual && <button type="button" className="rounded-lg px-3 py-1.5 border border-sand" onClick={() => void save(true)}>{t('Use ManyChat’s numbers', 'استخدم أرقام ManyChat')}</button>}
+    <button type="button" className="text-charcoal/60" onClick={() => setOpen(false)}>{t('Cancel', 'إلغاء')}</button>
+    {error && <span role="alert" className="text-red-700 w-full">{error}</span>}
+  </div>;
 }
 
 export default function BroadcastReport({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isAr: boolean; onBack: () => void }) {
@@ -98,7 +125,9 @@ export default function BroadcastReport({ id, api, isAr, onBack }: { id: string;
     return () => clearInterval(timer);
   }, [load]);
   const tree = useMemo(() => (report ? branches(report) : []), [report]);
-  const rows = useMemo(() => (report ? select(report, sel) : []), [report, sel]);
+  // With no filter, the list shows the clients who did something: replied, or any later activity.
+  const rows = useMemo(() => (!report ? [] : Object.keys(sel).length ? select(report, sel)
+    : report.recipients.filter((r) => r.in_app_list && (r.response === 'responded' || ACTIVITIES.some((a) => a.test(r))))), [report, sel]);
   const Back = isAr ? ArrowRight : ArrowLeft;
   if (error && !report) return <p role="alert" className="text-sm text-red-700">{error}</p>;
   if (!report) return <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{t('Loading results…', 'جارٍ تحميل النتائج…')}</p>;
@@ -133,29 +162,32 @@ export default function BroadcastReport({ id, api, isAr, onBack }: { id: string;
     </section>
 
     <section className="card p-5 space-y-2">
-      <h3 className="font-bold text-chocolate text-sm">{t('Delivery (ManyChat, per client)', 'التسليم (من ManyChat لكل عميل)')}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold text-chocolate text-sm">{t('Delivery (ManyChat totals)', 'التسليم (أرقام ManyChat)')}</h3>
+        <ManualStats report={report} api={api} isAr={isAr} onSaved={load} />
+      </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         <Tile label={t('Targeted (app list)', 'المستهدفون (قائمة النظام)')} n={x.recipients} isAr={isAr} />
         <Tile label={t('Sent', 'أُرسل')} n={known ? x.sent ?? 0 : null} of={x.recipients} isAr={isAr} />
         <Tile label={t('Delivered', 'سُلّم')} n={known ? x.delivered ?? 0 : null} of={x.recipients} isAr={isAr} />
         <Tile label={t('Read', 'قُرئ')} n={known ? x.read ?? 0 : null} of={x.recipients} isAr={isAr} />
-        {RESPONSES.filter((r) => ['not_sent', 'not_delivered', 'unknown'].includes(r.key)).map((r) =>
-          <Tile key={r.key} label={isAr ? r.ar : r.en} hint={isAr ? r.hint[1] : r.hint[0]} isAr={isAr} muted
-            n={r.key === 'unknown' ? x.unknown ?? 0 : known ? (r.key === 'not_sent' ? x.not_sent ?? 0 : x.not_delivered ?? 0) : null}
-            active={sel.response === r.key} onClick={() => pick({ response: r.key })} />)}
+        <Tile label={t('Not sent (targeted − sent)', 'لم يُرسل (المستهدفون − أُرسل)')} n={known ? x.not_sent ?? 0 : null} isAr={isAr} muted />
+        <Tile label={t('Not delivered (sent − delivered)', 'لم يُسلَّم (أُرسل − سُلّم)')} n={known ? x.not_delivered ?? 0 : null} isAr={isAr} muted />
+        <Tile label={t('Not read (delivered − read)', 'لم يُقرأ (سُلّم − قُرئ)')} n={known ? x.not_read ?? 0 : null} isAr={isAr} muted />
       </div>
-      {(x.manychat_extra ?? 0) > 0 && <button type="button" className="text-xs text-copper hover:underline" onClick={() => pick({ outside: true })}>{t(
-        `ManyChat also sent it to ${x.manychat_extra} contacts outside the app list (counted apart).`, `أرسله ManyChat أيضاً إلى ${num(x.manychat_extra ?? 0, isAr)} جهة خارج قائمة النظام (تُحسب منفصلة).`)}</button>}
+      {known && (x.sent ?? 0) > x.recipients && <p className="text-[11px] text-amber-800">{t('ManyChat sent to more contacts than the app list: someone else also has this tag in ManyChat.',
+        'أرسل ManyChat لعدد أكبر من قائمة النظام: جهات أخرى تحمل هذا الوسم في ManyChat.')}</p>}
     </section>
 
     <section className="card p-5 space-y-2">
       <h3 className="font-bold text-chocolate text-sm">{t('Response', 'الاستجابة')}</h3>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {RESPONSES.filter((r) => ['responded', 'no_response', 'pending'].includes(r.key)).map((r) =>
-          <Tile key={r.key} label={isAr ? r.ar : r.en} hint={isAr ? r.hint[1] : r.hint[0]} isAr={isAr} of={base}
-            n={r.key === 'no_response' && !known ? null : r.key === 'responded' ? x.responded ?? x.reacted : r.key === 'pending' ? x.pending ?? 0 : x.no_response ?? 0}
-            active={sel.response === r.key} onClick={() => pick({ response: r.key })} />)}
+        <Tile label={t('Replied (tapped, wrote or used the bot)', 'تفاعل (ضغط أو كتب أو تابع مع البوت)')} n={x.responded ?? x.reacted} of={base} isAr={isAr}
+          active={sel.response === 'responded'} onClick={() => pick({ response: 'responded' })} />
         <Tile label={t('Tapped a button (clients / taps)', 'ضغط زراً (عملاء / ضغطات)')} n={x.tapped} of={base} isAr={isAr} hint={t(`${x.tap_events ?? x.tapped} taps; ${x.multi_button ?? 0} clients tapped more than one button.`, `${num(x.tap_events ?? x.tapped, isAr)} ضغطة؛ ${num(x.multi_button ?? 0, isAr)} عميل ضغط أكثر من زر.`)} />
+        <Tile label={t('Clicked (ManyChat)', 'نقر (ManyChat)')} n={known ? x.clicked ?? 0 : null} of={base} isAr={isAr} />
+        <Tile label={t('No reply seen', 'لا رد')} n={x.no_reply ?? null} of={base} isAr={isAr} muted
+          hint={t('Did not tap, write or use the bot: includes clients who never received or never read it.', 'لم يضغط أو يكتب أو يتابع مع البوت: يشمل من لم يستلم أو لم يقرأ.')} />
       </div>
     </section>
 

@@ -13,7 +13,9 @@ export interface BroadcastTotals {
   /** ManyChat's per-contact status lists have been read for every ManyChat broadcast of this one. */
   status_known?: boolean; manychat_extra?: number;
   sent?: number; delivered?: number; read?: number; clicked?: number;
-  not_sent?: number; not_delivered?: number; failed_reported?: number; seen_in_chat?: number;
+  not_sent?: number; not_delivered?: number; not_read?: number; no_reply?: number; failed_reported?: number; seen_in_chat?: number;
+  /** ManyChat's totals for this broadcast: from its broadcast history, or typed in by a manager. */
+  manychat_totals?: { sent: number | null; delivered: number | null; read: number | null; clicked?: number | null; source: 'manychat' | 'manual'; at: string | null; by?: string | null } | null;
   responded?: number; no_response?: number; pending?: number; unknown?: number;
   tapped: number; tap_events?: number; multi_button?: number; typed: number; typed_events?: number; bot?: number;
   sales_requests: number; interest: number; linked_requests?: number;
@@ -106,6 +108,9 @@ export const broadcastsApi = {
   report: (id: string, days?: number | null) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id, p_days: days ?? null }),
   /** Saves the broadcast's default window (days). */
   setWindow: (id: string, days: number) => rpc<Broadcast>('alk_broadcast_set_window', { p_id: id, p_days: days }),
+  /** ManyChat's Sent / Delivered / Read typed in by a manager; null goes back to the numbers read from ManyChat. */
+  setStats: (id: string, stats: { sent: number; delivered: number; read: number } | null) => rpc<Broadcast>('alk_broadcast_set_stats',
+    { p_id: id, p_sent: stats?.sent ?? null, p_delivered: stats?.delivered ?? null, p_read: stats?.read ?? null }),
   /** Per recipient: bot actions after the broadcast and the call / reply tasks they led to. */
   followup: (id: string) => rpc<BroadcastFollowUp>('alk_broadcast_followup', { p_id: id }),
   create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {
@@ -141,6 +146,7 @@ export const BROADCAST_ERRORS: Record<string, [string, string]> = {
   invalid_audience: ['Choose clients with the filters first.', 'اختر العملاء بالفلاتر أولاً.'],
   not_splittable: ['Tags were already added; this audience can no longer be split.', 'أضيفت الوسوم؛ لا يمكن تقسيم هذا الجمهور.'],
   invalid_max: ['Max recipients must be between 1 and 20,000.', 'الحد الأقصى للمستلمين بين 1 و20,000.'],
+  invalid_stats: ['Check the numbers: delivered cannot exceed sent, and read cannot exceed delivered.', 'راجع الأرقام: المُسلَّم لا يتجاوز المُرسل، والمقروء لا يتجاوز المُسلَّم.'],
   invalid_group_size: ['Group size must be between 1 and 20,000.', 'حجم المجموعة بين 1 و20,000.'],
   too_many_groups: ['At most 200 groups. Choose a bigger group size.', 'الحد الأقصى 200 مجموعة. اختر حجماً أكبر.'],
   not_deletable: ['Tags were already added in ManyChat; this broadcast stays.', 'أضيفت الوسوم في ManyChat؛ لا يمكن حذف هذا البث.'],

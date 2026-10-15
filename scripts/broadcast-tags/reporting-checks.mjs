@@ -185,6 +185,29 @@ await check('after the status lists: every recipient has an evidence-based state
   assert.equal(r.coverage.recipients, 8); assert.equal(r.coverage.pending, 1);
 });
 
+// Owner, 2026-10-15: delivery as totals only (migration 20261015190000). The per-client lists above are dropped.
+await check('totals only: ManyChat’s numbers or a manager’s, gaps derived; no per-client delivery', async () => {
+  await db.exec(readFileSync('supabase/migrations/20261015190000_alkhoyool_broadcast_totals_only.sql', 'utf8'));
+  assert.equal((await db.query(`select count(*)::int n from alk_broadcast_contact_states`)).rows[0].n, 0);
+  await db.query(`update alk_broadcasts set manychat_checked_at = now() - interval '1 hour' where id = $1`, [B]);
+  const job = (await rpc(`select public.alk_broadcast_status_next() j`)).j;
+  assert.equal(job.kind, 'discover'); // only finds broadcasts and refreshes their totals
+  await db.query(`update alk_broadcasts set manychat_checked_at = now() where id = $1`, [B]);
+  assert.equal((await rpc(`select public.alk_broadcast_status_next() j`)).j, null); // never a per-client list
+  let r = await report();
+  assert.deepEqual([r.totals.sent, r.totals.delivered, r.totals.read, r.totals.clicked, r.totals.manychat_totals.source], [7, 5, 3, 3, 'manychat']);
+  assert.deepEqual([r.totals.not_sent, r.totals.not_delivered, r.totals.not_read], [1, 2, 2]); // 8 tagged − 7 sent; 7 − 5; 5 − 3
+  assert.equal(r.totals.responded, 3); assert.equal(r.totals.no_reply, 5);
+  assert.equal(by(r)['104'].response, 'unknown'); // no per-client delivery state any more
+  await as(MANAGER, true, () => rpc(`select public.alk_broadcast_set_stats($1, 8, 6, 4) r`, [B]));
+  r = await report();
+  assert.deepEqual([r.totals.sent, r.totals.delivered, r.totals.read, r.totals.manychat_totals.source, r.totals.manychat_totals.by], [8, 6, 4, 'manual', 'مدير']);
+  await assert.rejects(as(MANAGER, true, () => rpc(`select public.alk_broadcast_set_stats($1, 5, 6, 4) r`, [B])), /invalid_stats/);
+  await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_set_stats($1, 8, 6, 4) r`, [B])), /Permission required/);
+  await as(MANAGER, true, () => rpc(`select public.alk_broadcast_set_stats($1, null, null, null) r`, [B]));
+  assert.equal((await report()).totals.manychat_totals.source, 'manychat');
+});
+
 await check('calls, bookings, visits and reservations are kept apart; linked differs from after', async () => {
   const x = by(await report());
   const c7 = x['107'];

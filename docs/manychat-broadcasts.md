@@ -24,12 +24,10 @@ Evidence and reconciliation: `docs/manychat-broadcast-reporting-discovery.md`.
 | Shown | Source | Counted as |
 |---|---|---|
 | Targeted | the app's frozen list (`alk_broadcast_recipients`) | clients in the list |
-| Sent / Delivered / Read | ManyChat's own per-contact lists for the broadcast (see "ManyChat send status" below) | clients; "Not available yet" until the lists are read |
-| Not sent / Not delivered | in the app list but not in ManyChat's sent list / sent but not in its delivered list | clients |
-| Unknown | no delivery evidence yet (lists not read, nothing seen in the chat) | never counted as "no response" |
+| Sent / Delivered / Read | ManyChat's totals for the broadcast (see "ManyChat delivery numbers" below), or typed in by a manager | totals |
+| Not sent / Not delivered / Not read | targeted − sent / sent − delivered / delivered − read | totals |
 | Responded | tapped the broadcast's message, wrote, or used the bot after it | clients |
-| No response | ManyChat delivered it and shows no activity from them since | needs ManyChat's lists |
-| Being checked | ManyChat shows activity after the send that the app has not read yet (re-read is queued) | clients |
+| No reply seen | targeted − replied (includes clients who never received or read it) | clients |
 | Tapped (clients / taps) | every reply to the broadcast's own message (`reply._mid`); the caption is the button | unique clients and tap events, separately |
 | Wrote | inbound messages with no reply context (`reply` missing or JSON null) | clients and messages |
 | Asked for Sales, bot steps | `alk_sales_requests`, ManyChat signals (location, register interest, visit request) | clients |
@@ -57,22 +55,16 @@ Evidence and reconciliation: `docs/manychat-broadcast-reporting-discovery.md`.
 
 **Freshness** is shown in two separate parts: the collector (heartbeat, last completed cycle, queue) and this broadcast's data (when ManyChat's lists were last read, how many chats were read since the send, how many have new activity being collected). The report refreshes every 3 minutes while the page is visible. The list shows stored totals (recomputed when older than 15 minutes, up to 20 per open).
 
-### ManyChat send status
+### ManyChat delivery numbers (totals only, migration `20261015190000`)
 
-ManyChat's broadcast screen lists, for each broadcast, the contacts it was sent to, delivered to, read by and clicked by. The app reads those lists through the collector's existing ManyChat session (internal UI calls, read only):
+Owner decision, 15 October: delivery is reported as **totals per broadcast**, not per client. The details that matter are for clients who clicked or replied, and those come from tags, fields, External Requests and the chats.
 
-1. `broadcasting/loadHistory` (GET): ManyChat broadcasts, newest first. A broadcast belongs to an app broadcast when its targeting filter has **Tag is** that broadcast's tag id and it sends a message (ManyChat reports delivery for it). Actions-only broadcasts that target the tag, such as the team's field updates, are ignored (migration `20261015180000`). Saved in `alk_broadcast_posts` (send time, aggregate stats).
-2. `subscribers/search` (POST) with `content:<sent|delivered|read|clicked>_<message id>|<content holder>`, 40 contacts a page. Saved per contact in `alk_broadcast_contact_states` with when we first saw each state (ManyChat gives no per-contact times) and the contact's last interaction.
+- **Sent / Delivered / Read / Clicked** come from ManyChat's broadcast history (`broadcasting/loadHistory`, 1–2 reads by the collector), summed over the ManyChat broadcasts that target this broadcast's tag (`alk_broadcast_posts.stats`). Only message broadcasts count: an actions-only broadcast that targets the tag (e.g. a field update) has no delivery numbers and is ignored. Refreshed every 20 minutes for 2 days after the send (and until found), then every 3 hours until the window + 2 days.
+- **Typed in by a manager** ("Enter ManyChat's numbers" on the report, `alk_broadcast_set_stats`): overrides ManyChat's numbers until cleared; the page says who entered them and when.
+- **Derived**: not sent = targeted − sent; not delivered = sent − delivered; not read = delivered − read; no reply seen = targeted − replied. Per client, anyone who did not reply shows "No reply seen" (they may not have received or read it).
+- The per-client lists (`subscribers/search`) are no longer read; `alk_broadcast_contact_states` is empty. The collector code for them remains but is never given that job.
 
-Totals matched ManyChat exactly on 15 October (Samma-OldCst-2: 366 / 314 / 230 / 120), and Delivered ⊂ Sent, Read ⊂ Delivered, Clicked ⊂ Read.
-
-Status lists are re-read every 10 minutes for 6 hours after the send, every 30 minutes for 2 days, then every 3 hours until the window + 2 days. ManyChat broadcasts are looked for every 20 minutes until found, then every 3 hours.
-
-**Failure codes on a message** (`model.error_code`, from ManyChat's own app code): 0 undeliverable, 1 the number is part of a Meta experiment, 2 Meta chose not to deliver, 3 something went wrong. ManyChat shows any of them as "Message failed to send". On 15 October all 20 messages with code 1 or 2 were in ManyChat's sent list and none was delivered. One message with code 0 was delivered and tapped, so a code is "failure reported", and a tap on the exact message outranks it.
-
-**Not available:**
-- Per-contact times for delivered/read (only when we first saw the state).
-- Before the collector reads the lists: delivery states show "Not available yet" and undelivered recipients are "Unknown".
+**Failure codes on a message** (`model.error_code`, from ManyChat's own app code): 0 undeliverable, 1 the number is part of a Meta experiment, 2 Meta chose not to deliver, 3 something went wrong. A client whose message carries a code and did not reply is marked "ManyChat reported a failure".
 
 ## Safety
 

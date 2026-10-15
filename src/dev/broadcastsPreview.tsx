@@ -70,7 +70,8 @@ const totals = (rs: BroadcastRecipient[]): BroadcastTotals => {
     tapped: count((r) => r.tap_count > 0), tap_events: rs.reduce((n, r) => n + r.tap_count, 0), multi_button: count((r) => r.tap_count > 1), typed: count((r) => r.typed > 0),
     sales_requests: count((r) => r.sales_request), interest: count((r) => r.interest), reached: count((r) => r.calls.outbound_connected > 0 || r.calls.inbound_connected > 0),
     booked: count((r) => r.booked.length > 0), anchors: { recipient_message: count((r) => r.anchor_source === 'recipient_message'), manychat_send: count((r) => r.anchor_source === 'manychat_send') },
-    groups, buttons: [], button_options: CAPTIONS, templates: ['samma_general_2'],
+    groups, buttons: [], button_options: CAPTIONS, templates: ['samma_general_2'], not_read: 20, no_reply: count((r) => r.response !== 'responded'),
+    manychat_totals: { sent: count((r) => r.mc.sent), delivered: count((r) => r.mc.delivered), read: count((r) => r.mc.read), clicked: count((r) => r.mc.clicked), source: 'manychat', at: hour(0.3) },
     seen_sent: count((r) => !!r.message_at), reacted: count((r) => r.response === 'responded'), called: count((r) => r.calls.inbound > 0), appointments: count((r) => r.booked.length > 0),
     nothing: count((r) => r.response === 'no_response') };
 };
@@ -88,6 +89,7 @@ const api = (fail: boolean): BroadcastsApi => ({
       coverage: { recipients: 180, checked_since_send: 120, never_checked: 0, pending: 4, oldest_check: hour(20), newest_check: hour(0.1) } } as BroadcastReport;
   },
   setWindow: async (id) => { await wait(); return list.find((b) => b.id === id)!; },
+  setStats: async (id) => { await wait(); return list.find((b) => b.id === id)!; },
   followup: async (id) => {
     await wait();
     const reps = ['أحمد النعماني', 'أحمد النعماني', 'نورة'];

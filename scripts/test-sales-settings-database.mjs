@@ -68,4 +68,3 @@ try {
   await assert.rejects(db.query('SELECT public.alk_sales_policy_read()'), error => error.code === '42501');
   console.log('Sales settings tests passed: bounded day, manager/rep scope, canonical/unknown capacity, membership/anonymous denial, policy-only read, idempotence.');
 } finally { await db.close(); }
-

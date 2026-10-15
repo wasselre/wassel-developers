@@ -3,6 +3,7 @@
   "framework": "vite",
   "regions": ["syd1"],
   "buildCommand": "npm run build:deploy",
+  "ignoreCommand": "[ -n \"$VERCEL_GIT_COMMIT_REF\" ] && [ \"$VERCEL_GIT_COMMIT_REF\" != main ]",
   "installCommand": "npm ci",
   "outputDirectory": "dist",
   "rewrites": [

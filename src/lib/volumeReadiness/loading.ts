@@ -1,7 +1,7 @@
 /** Shared budget for bulk page reads, across tables and concurrent refreshes.
  * Small configuration reads remain one request; large walks cannot each open
  * sixteen independent lanes and swamp an interactive thread's connection. */
-export function createReadBudget(concurrency = 6) {
+export function createReadBudget(concurrency: number) {
   let active = 0;
   const waiting: Array<() => void> = [];
   return async <T>(read: () => Promise<T>): Promise<T> => {
@@ -27,7 +27,15 @@ export function createSingleFlight<T>() {
   };
 }
 
-export const bulkReadBudget = createReadBudget();
+/** 12 page reads in flight, up from 6. From Saudi Arabia every read of the
+ * Sydney database is a ~525 ms round trip, and login walks many 1,000-row
+ * keyset pages, so with 6 lanes the pages stacked up in waves. Browsers reach
+ * supabase.co over HTTP/2, one multiplexed connection, so the HTTP/1.1 limit
+ * of six connections per host that 6 mirrored does not apply. 12 halves the
+ * waves and still caps a sharded walk (up to 15 ranges) below full fan-out. */
+export const BULK_READ_CONCURRENCY = 12;
+export const bulkReadBudget = createReadBudget(BULK_READ_CONCURRENCY);
+/** PostgREST caps a response at 1,000 rows; keep pages at that size. */
 export const BULK_PAGE_SIZE = 1000;
 export interface KeysetPage { after?: string; through?: string; limit: number }
 

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createReadBudget, createSingleFlight, readKeysetRows } from './loading';
+import { BULK_READ_CONCURRENCY, createReadBudget, createSingleFlight, readKeysetRows } from './loading';
 
 const ids = (count: number) => Array.from({ length: count }, (_, i) => ({ id: (BigInt(i) * ((1n << 128n) / BigInt(count))).toString(16).padStart(32, '0').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') }));
 describe('bulk reads under import load', () => {
   it('loads all 24692 UUID rows exactly once, including zero and range boundaries', async () => {
     const rows = ids(24692);
-    const budget = createReadBudget(6);
+    const budget = createReadBudget(BULK_READ_CONCURRENCY);
     let active = 0; let peak = 0;
     const result = await readKeysetRows(async q => budget(async () => {
       active++; peak = Math.max(peak, active);
@@ -16,7 +16,7 @@ describe('bulk reads under import load', () => {
     }), r => r.id);
     expect(result.map(r => r.id)).toEqual(rows.map(r => r.id));
     expect(new Set(result.map(r => r.id)).size).toBe(rows.length);
-    expect(peak).toBeLessThanOrEqual(6);
+    expect(peak).toBeLessThanOrEqual(BULK_READ_CONCURRENCY);
   });
   it('walks 2501 session-name keys without UUID bounds', async () => {
     const rows = Array.from({ length: 2501 }, (_, i) => ({ device_id: `session-${String(i).padStart(5, '0')}` }));

@@ -1,0 +1,94 @@
+# Dashboards each manager builds, on a traceable client timeline
+
+Owner request, 15 October 2026: different managers want to follow different things, every record should be traceable, and any of it should be possible to put on a dashboard. Built in three layers.
+
+## 1. Change history (migration `20261016090000`)
+
+Until now, clients, tasks, appointments, visits, reservations and calls were edited in place: only the latest state was kept. A client was changed up to 41 times and a task 17, with no trace. `audit_log` held 4 rows (user accounts), and `activity_log` held mostly sign-ins.
+
+From this migration on, every create, change and delete of those records is kept in `alk_record_history`. Each entry has:
+- the record and its client;
+- which fields changed, with only those fields' values before and after;
+- who did it (`actor_user_id`, empty = the system);
+- when, to the millisecond.
+
+- **Which records:** set in `alk_history_models`. Clients, follow-ups, appointments, visits, reservations and phone calls are tracked.
+- **Skipped fields:** fields that triggers recompute on every touch are not kept. For example `last_activity_at` and the next-action fields on clients, and the AI summaries and payloads on calls.
+- **Safety:** the trigger (`zz_alk_record_history`, AFTER each row) never blocks a save; any error in it is swallowed. A tested fault left the save intact.
+- **Who sees it:** `alk_record_history_for(record)` returns a record's history only to someone who may see that client (`alkhoyool_private.can_see_client`, the sales list rule).
+- **Not recoverable:** changes before this migration. The app never stored them.
+
+## 2. Client timeline (migration `20261016100000`)
+
+`alk_client_timeline(client)` lists everything that happened to a client, newest first, with who did it and the record it came from. `alkhoyool_private.timeline_events(clients[], from, to)` is the same for a group. The timeline reads the sources directly; nothing is copied.
+
+| Event | Source | Who |
+|---|---|---|
+| `client_created` | the client record (imported or not, creation source) | creator |
+| `whatsapp_in` / `whatsapp_out` / `whatsapp_staff` | ManyChat copy (`alkhoyool_manychat_items`) through the client links | staff name on Live Chat messages |
+| `bot_signal` | `alk_manychat_signal_events` (button taps, tags, fields with a meaning) | — |
+| `broadcast` | `alk_broadcast_recipients` (when the tag was added) | who created the broadcast |
+| `call_in` / `call_out` | Maqsam calls (`phone_calls`); connected = `status = 'completed'` | agent |
+| `task_created` / `task_done` / `task_cancelled` | follow-ups (type, result, reason, automatic or by a person) | creator / who completed |
+| `task_assigned` | `alk_sales_allocations` | the person given the task |
+| `appointment` / `visit` / `reservation` | their records | creator |
+| `change` | the change history, fields listed in `alk_timeline_fields`: stage, status, owner, project, lost reason, task reschedules and reassignments, appointment and reservation status | who changed it |
+
+For more than 500 clients, WhatsApp is read by time instead of contact by contact. A check confirms both paths give the same events.
+
+**Measured on 15 October (rolled back):** every client over the last 7 days took 1.8 s, giving 3,645 broadcast tags, 770 inbound messages, 469 tasks, plus calls and bookings.
+
+**Known gaps:**
+- Calls before 11 October are mostly not linked to clients (21 of 1,162).
+- Tasks imported on 7 October carry the import date.
+- There is no Meta ad data in the app.
+
+## 3. Dashboards (migration `20261016110000`, Sales → Dashboard → **My dashboards**)
+
+A dashboard is a named list of cards (`alk_dashboards`). It is private by default; its owner can share it with the team. Only the owner edits it; others can duplicate cards. Each card makes four choices:
+
+1. **Which clients** (`alkhoyool_private.dashboard_group`):
+   - **All clients:** activity in the period.
+   - **New arrivals:** first contact in the period: first WhatsApp message ever, first inbound call, or a client added in the app (not imported). Imported clients are never "new" because of their import date.
+   - **Broadcasts:** recipients of the chosen broadcasts, from when their tag was added.
+   - **ManyChat campaigns:** clients who tapped, from their first tap.
+   - Optional: only clients of certain owners.
+2. **When:** last 7, 30 or 90 days, or dates. A client's activity counts from the moment they joined the group.
+3. **What:**
+   - clients;
+   - what happened (timeline events);
+   - tasks created, by status (open, done, cancelled, overdue = open past its due time), type, result, person, day or week;
+   - task results;
+   - a funnel;
+   - the journey.
+4. **Show as:** a number, bars, over time, a funnel, a journey tree, or a table.
+
+**The funnel's steps:** in the group, we contacted, reached, interested, booked, visited, reserved. Each step counts clients who did it at least once. Clients do not always pass through them in order, so the funnel shows counts, not a path:
+- **We contacted:** a staff WhatsApp message, an outbound call, or a task done.
+- **Reached:** a connected call, or a task result other than no answer.
+- **Interested:** the result interested or booked, or a bot interest or visit request.
+
+The journey is the client group, then the task types created for them, then what happened to each type (open, cancelled, done with each result), plus clients with no task.
+
+Every number opens the clients behind it (up to 500), showing stage, owner and since when, and each client opens their timeline. People only count clients they may see: managers who read all clients see everyone; others see their own.
+
+**Templates:**
+- **Follow-up health:** new arrivals by day, their tasks by status, their results, their journey.
+- **Campaign results:** pick the campaigns; funnel, results, tasks.
+- **Team activity:** tasks and results by person, what happened, tasks per day.
+
+**Measured live on 15 October, as a signed-in manager (rolled back):**
+
+| Card | Time | Result |
+|---|---|---|
+| All clients, 7 days, by stage | 2.0 s | |
+| New arrivals, 7 days | 0.7 s | 94 clients |
+| Their tasks | 0.7 s | 62 cancelled, 29 done, 9 overdue, 3 open |
+| Samma-General.2 funnel | 1.2 s | 224 → contacted 51 → reached 41 → interested 32 → booked 3 |
+| Every event, 30 days | 3.1 s | 28,807 events |
+
+## Checks
+
+- `node scripts/dashboards/database-checks.mjs`: 10 PGlite checks. History capture, actor and no-blocking; access; the timeline's sources and order; the large-group path; dashboard ownership and sharing; access scope on cards; new arrivals by first contact; tasks, results, funnel and journey from each client's start; campaigns; pickers.
+- `npx vitest run src/lib/dashboards`
+- Preview: `/dashboards-preview.html` (synthetic data, Arabic/English, phone width).

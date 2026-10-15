@@ -1,0 +1,65 @@
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import '@/index.css';
+import { useAppStore } from '@/stores/appStore';
+import DashboardsSection from '@/pages/Sales/dashboards/DashboardsSection';
+import type { CardResult, CardSpec, Dashboard, DashboardsApi, DrillClient, TimelineEvent } from '@/lib/dashboards/client';
+import { TEMPLATES } from '@/lib/dashboards/templates';
+
+if (!import.meta.env.DEV) throw new Error('Local preview only');
+
+// Synthetic data only: shapes match the database, no customer data or writes.
+const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+const hour = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+const R = (key: string, value: number, clients = value, label: string | null = null) => ({ key, value, clients, label });
+function result(card: CardSpec): CardResult {
+  const base = { clients: 94, events: 820, from: hour(168), to: hour(0), measure: card.measure, breakdown: card.breakdown };
+  if (card.measure === 'funnel') return { ...base, clients: 224, rows: [R('1_in_group', 224), R('2_contacted', 51), R('3_reached', 41), R('4_interested', 32), R('5_booked', 3)] };
+  if (card.measure === 'journey') return { ...base, rows: [R('appointment_booking_call|done:no_answer', 39, 26), R('appointment_booking_call|done:not_interested', 16), R('appointment_booking_call|done:appointment_booked', 3),
+    R('appointment_booking_call|open', 20, 18), R('whatsapp_follow_up|cancelled', 56, 50), R('whatsapp_follow_up|open', 9), R('sales_request|done:callback_reached', 12, 10), R('none|none', 28)] };
+  if (card.measure === 'task_results') return card.breakdown === 'person'
+    ? { ...base, rows: [R('u1', 120, 90, 'أحمد النعماني'), R('u2', 4, 4, 'ليلى العريفي')] }
+    : { ...base, rows: [R('no_answer', 39, 26), R('not_interested', 16), R('callback_reached', 15, 12), R('recontact_later', 11, 10), R('interested', 5), R('appointment_booked', 3)] };
+  if (card.breakdown === 'day') return { ...base, rows: [1, 2, 3, 4, 5, 6, 7].map((d) => R(`2026-10-${String(8 + d).padStart(2, '0')}`, [1, 49, 20, 10, 9, 5, 12][d - 1] ?? 0)) };
+  if (card.breakdown === 'person') return { ...base, rows: [R('u1', 466, 253, 'أحمد النعماني'), R('—', 2, 2), R('u2', 1, 1, 'ليلى العريفي')] };
+  if (card.breakdown === 'type') return { ...base, rows: [R('appointment_booking_call', 80, 60), R('whatsapp_follow_up', 26, 22), R('sales_request', 18, 15)] };
+  if (card.breakdown === 'kind') return { ...base, rows: [R('broadcast', 3645), R('whatsapp_out', 2620, 504), R('bot_signal', 1396, 379), R('whatsapp_in', 770, 402), R('task_created', 469, 255), R('task_done', 192, 124), R('call_out', 23), R('appointment', 9)] };
+  if (card.breakdown === 'stage') return { ...base, rows: [R('جديد', 60), R('مهتم', 25), R('موعد زيارة', 9)] };
+  return { ...base, rows: [R('cancelled', 62, 58), R('completed', 29, 24), R('overdue', 9), R('open', 3)] };
+}
+const drill: DrillClient[] = Array.from({ length: 12 }, (_, i) => ({ client_id: `c${i}`, name: `عميل ${i + 1}`, phone: null, stage: i % 2 ? 'مهتم' : 'جديد', status: null, owner: 'أحمد النعماني', since: hour(30 + i), n: 1 + (i % 3) }));
+const timeline: TimelineEvent[] = [
+  { at: hour(1), kind: 'change', source: 'alk_record_history', source_id: '1', detail: { field: 'client_stage', before: 'جديد', after: 'مهتم' }, by: 'أحمد النعماني' },
+  { at: hour(2), kind: 'task_done', source: 'records', source_id: 't', detail: { type: 'appointment_booking_call', result: 'interested' }, by: 'أحمد النعماني' },
+  { at: hour(2.1), kind: 'call_out', source: 'records', source_id: 'c', detail: { connected: true, seconds: 95 }, by: 'أحمد النعماني' },
+  { at: hour(20), kind: 'task_assigned', source: 'alk_sales_allocations', source_id: 't', detail: { type: 'appointment_booking_call', reason: 'owner' }, by: 'أحمد النعماني' },
+  { at: hour(20), kind: 'task_created', source: 'records', source_id: 't', detail: { type: 'appointment_booking_call', automatic: true }, by: null },
+  { at: hour(20.2), kind: 'bot_signal', source: 'alk_manychat_signal_events', source_id: 's', detail: { label: 'ضغط بيانات المشروع', campaign: 'Samma-General.2' }, by: null },
+  { at: hour(20.3), kind: 'whatsapp_in', source: 'alkhoyool_manychat_items', source_id: 'm2', detail: { text: 'بيانات المشروع' }, by: null },
+  { at: hour(20.5), kind: 'whatsapp_out', source: 'alkhoyool_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
+  { at: hour(23), kind: 'broadcast', source: 'alk_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
+];
+let store: Dashboard[] = [{ id: 'd1', name: 'صحة المتابعة', shared: true, mine: true, cards: TEMPLATES[0]!.cards() }];
+const api: DashboardsApi = {
+  list: async () => { await wait(); return store; },
+  save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
+  remove: async (id) => { store = store.filter((x) => x.id !== id); },
+  card: async (c) => { await wait(); return result(c); },
+  drill: async () => { await wait(); return drill; },
+  options: async () => ({ broadcasts: [{ id: 'b1', label: 'Samma-d4-g-1', tag: 'BC-2026-10-14-Samma-d4-g-1', at: hour(30) }],
+    campaigns: [{ name: 'Samma-General.2', clients: 224, last: hour(5) }, { name: 'Samma-OldCst-2', clients: 122, last: hour(80) }],
+    owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),
+  timeline: async () => { await wait(); return timeline; },
+};
+
+function Preview() {
+  const [ar, setAr] = useState(true);
+  useAppStore.setState({ language: ar ? 'ar' : 'en' } as never);
+  return <MemoryRouter><main dir={ar ? 'rtl' : 'ltr'} className="max-w-[1400px] mx-auto p-4 space-y-3">
+    <div className="flex gap-3 items-center text-sm bg-amber-50 rounded-xl p-2"><b>Synthetic preview · no customer data or writes</b>
+      <button type="button" className="border rounded px-2" onClick={() => setAr((v) => !v)}>{ar ? 'English' : 'العربية'}</button></div>
+    <DashboardsSection api={api} />
+  </main></MemoryRouter>;
+}
+createRoot(document.getElementById('root')!).render(<Preview />);

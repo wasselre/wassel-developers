@@ -1,0 +1,290 @@
+/**
+ * Dashboards each manager builds (docs/sales/dashboard-builder.md). Pick a
+ * group of clients, a period, what to measure and a breakdown; every number
+ * opens the clients behind it, and every client opens their timeline.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Copy, LayoutDashboard, Loader2, Pencil, Plus, RefreshCw, Share2, Trash2, X } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
+import {
+  dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
+  type DrillClient, type GroupKind, type Measure, type TimelineEvent, type View,
+} from '@/lib/dashboards/client';
+import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, kindLabel, resultLabel, rowLabel, taskTypeLabel } from '@/lib/dashboards/labels';
+import { TEMPLATES } from '@/lib/dashboards/templates';
+
+const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
+const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
+  timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function useT() {
+  const isAr = useAppStore((s) => s.language) === 'ar';
+  return { isAr, t: (en: string, ar: string) => (isAr ? ar : en) };
+}
+
+// ------------------------------------------------------------------ timeline
+function describe(e: TimelineEvent, isAr: boolean): string {
+  const d = e.detail as Record<string, string | number | boolean | null>;
+  switch (e.kind) {
+    case 'whatsapp_in': case 'whatsapp_out': case 'whatsapp_staff': return String(d.text ?? d.template ?? '');
+    case 'bot_signal': return [d.label, d.campaign].filter(Boolean).join(' · ');
+    case 'broadcast': return String(d.label ?? '');
+    case 'call_in': case 'call_out': return `${d.connected ? (isAr ? 'متصل' : 'Connected') : (isAr ? 'لم يتصل' : 'Not connected')}${d.seconds ? ` · ${Math.round(Number(d.seconds))}s` : ''}`;
+    case 'task_created': case 'task_cancelled': case 'task_assigned': return `${taskTypeLabel(String(d.type ?? ''), isAr)}${d.reason ? ` · ${d.reason}` : ''}`;
+    case 'task_done': return `${taskTypeLabel(String(d.type ?? ''), isAr)} · ${resultLabel(String(d.result ?? '—'), isAr)}`;
+    case 'appointment': return `${d.date ? when(String(d.date), isAr) : ''} ${d.status ?? ''}`;
+    case 'visit': case 'reservation': return String(d.result ?? d.status ?? '');
+    case 'change': return `${fieldLabel(String(d.field), isAr)}: ${JSON.stringify(d.before ?? '—')} → ${JSON.stringify(d.after ?? '—')}`;
+    default: return '';
+  }
+}
+
+export function ClientTimeline({ clientId, name, api, onClose }: { clientId: string; name: string | null; api: DashboardsApi; onClose: () => void }) {
+  const { isAr, t } = useT();
+  const navigate = useNavigate();
+  const [events, setEvents] = useState<TimelineEvent[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { let live = true; api.timeline(clientId).then((e) => { if (live) setEvents(e); }, (e) => { if (live) setError(err(e)); }); return () => { live = false; }; }, [api, clientId]);
+  return <section className="card p-4 space-y-3" aria-label={t('Client timeline', 'سجل العميل')}>
+    <div className="flex items-center justify-between gap-2">
+      <h4 className="font-bold text-chocolate">{name ?? '—'} · {t('Timeline', 'السجل')}</h4>
+      <span className="flex items-center gap-3 text-xs">
+        <button type="button" className="text-copper hover:underline" onClick={() => navigate(`/model/clients/${clientId}`)}>{t('Open client', 'فتح العميل')}</button>
+        <button type="button" aria-label={t('Close', 'إغلاق')} onClick={onClose}><X size={16} /></button>
+      </span>
+    </div>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {!events && !error && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>}
+    {events && <ol className="space-y-1.5 max-h-[28rem] overflow-y-auto text-sm">{events.map((e, i) => <li key={`${e.source_id}-${e.kind}-${i}`} className="grid grid-cols-[7.5rem_1fr] gap-2 border-b border-sand/40 pb-1.5">
+      <span className="text-[11px] text-charcoal/55 tabular-nums">{when(e.at, isAr)}</span>
+      <span><b className="font-semibold">{kindLabel(e.kind, isAr)}</b>{e.by ? <span className="text-charcoal/60"> · {e.by}</span> : null}
+        <span className="block text-xs text-charcoal/70 break-words">{describe(e, isAr)}</span></span>
+    </li>)}{!events.length && <li className="text-charcoal/50">{t('Nothing recorded yet.', 'لا شيء مسجّل بعد.')}</li>}</ol>}
+  </section>;
+}
+
+// ------------------------------------------------------------------ card
+function Bars({ rows, labelOf, onPick, ofTotal }: { rows: CardResult['rows']; labelOf: (k: string, l: string | null) => string; onPick: (k: string) => void; ofTotal?: number }) {
+  const { isAr } = useT();
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return <div className="space-y-1">{rows.map((r) => <button key={r.key} type="button" onClick={() => onPick(r.key)} className="w-full grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-start text-sm hover:bg-cream rounded-lg px-1">
+    <span className="truncate" title={labelOf(r.key, r.label)}>{labelOf(r.key, r.label)}</span>
+    <span className="h-2.5 rounded-full bg-sand/40 overflow-hidden"><span className="block h-full bg-copper" style={{ width: `${Math.round((r.value / max) * 100)}%` }} /></span>
+    <span className="tabular-nums text-xs font-semibold">{num(r.value, isAr)}{ofTotal ? <span className="text-charcoal/45 font-normal"> · {Math.round((r.value / Math.max(1, ofTotal)) * 100)}%</span> : r.clients !== r.value ? <span className="text-charcoal/45 font-normal"> · {num(r.clients, isAr)}</span> : null}</span>
+  </button>)}</div>;
+}
+
+function Trend({ rows, onPick }: { rows: CardResult['rows']; onPick: (k: string) => void }) {
+  const { isAr } = useT();
+  const sorted = [...rows].sort((a, b) => a.key.localeCompare(b.key));
+  const max = Math.max(1, ...sorted.map((r) => r.value));
+  return <div className="flex items-end gap-1 h-36 overflow-x-auto pt-4">{sorted.map((r) => <button key={r.key} type="button" onClick={() => onPick(r.key)} className="flex flex-col items-center gap-1 min-w-9 group" title={`${r.key}: ${r.value}`}>
+    <span className="text-[10px] tabular-nums text-charcoal/60">{num(r.value, isAr)}</span>
+    <span className="w-6 rounded-t bg-copper group-hover:bg-chocolate" style={{ height: `${Math.max(4, Math.round((r.value / max) * 96))}px` }} />
+    <span className="text-[10px] text-charcoal/50" dir="ltr">{r.key.slice(5)}</span>
+  </button>)}</div>;
+}
+
+function Journey({ rows, total, onPick }: { rows: CardResult['rows']; total: number; onPick: (k: string) => void }) {
+  const { isAr, t } = useT();
+  const byType = new Map<string, CardResult['rows']>();
+  rows.forEach((r) => { const type = r.key.split('|')[0] ?? ''; byType.set(type, [...(byType.get(type) ?? []), r]); });
+  const types = [...byType.entries()].map(([type, rs]) => ({ type, rs: rs.sort((a, b) => b.value - a.value), clients: Math.max(...rs.map((r) => r.clients)) }))
+    .sort((a, b) => (a.type === 'none' ? 1 : b.type === 'none' ? -1 : b.rs.reduce((n, r) => n + r.value, 0) - a.rs.reduce((n, r) => n + r.value, 0)));
+  return <div className="space-y-3 text-sm">
+    <p className="text-xs text-charcoal/60">{t(`${num(total, isAr)} clients → the tasks created for them → what happened to those tasks. A client can be on several branches.`,
+      `${num(total, isAr)} عميل ← المهام التي أنشئت لهم ← ماذا حدث لها. قد يظهر العميل في أكثر من فرع.`)}</p>
+    {types.map(({ type, rs }) => <div key={type} className="grid sm:grid-cols-[12rem_1fr] gap-2 items-start">
+      <div className={`rounded-xl px-3 py-2 ${type === 'none' ? 'bg-sand/30 text-charcoal/70' : 'bg-copper/10 text-chocolate'}`}>
+        <b className="block">{type === 'none' ? t('No task', 'بدون مهمة') : taskTypeLabel(type, isAr)}</b>
+        <span className="text-xs">{num(rs.reduce((n, r) => n + r.value, 0), isAr)} {type === 'none' ? t('clients', 'عميل') : t('tasks', 'مهمة')}</span>
+      </div>
+      {type !== 'none' && <div className="space-y-1">{rs.map((r) => <button key={r.key} type="button" onClick={() => onPick(r.key)} className="w-full flex justify-between gap-2 rounded-lg border border-sand px-2 py-1 hover:bg-cream text-start">
+        <span>{rowLabel({ measure: 'journey', breakdown: 'none' }, r.key, null, isAr).split(' → ')[1]}</span>
+        <span className="tabular-nums text-xs font-semibold">{num(r.value, isAr)} <span className="font-normal text-charcoal/50">· {num(r.clients, isAr)} {t('clients', 'عميل')}</span></span>
+      </button>)}</div>}
+      {type === 'none' && <button type="button" className="text-xs text-copper hover:underline text-start" onClick={() => rs[0] && onPick(rs[0].key)}>{t('Show these clients', 'عرض هؤلاء العملاء')}</button>}
+    </div>)}
+  </div>;
+}
+
+function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card: CardSpec; api: DashboardsApi; editable: boolean; onEdit: () => void; onRemove: () => void; onDuplicate: () => void }) {
+  const { isAr, t } = useT();
+  const [res, setRes] = useState<CardResult | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [drill, setDrill] = useState<{ key: string; rows: DrillClient[] | null } | null>(null);
+  const [timeline, setTimeline] = useState<DrillClient | null>(null);
+  const load = useCallback(() => { setLoading(true); setError(''); api.card(card).then(setRes, (e) => setError(err(e))).finally(() => setLoading(false)); }, [api, card]);
+  useEffect(() => { load(); }, [load]);
+  const pickKey = (key: string) => { setTimeline(null); setDrill({ key, rows: null }); api.drill(card, key).then((rows) => setDrill({ key, rows }), (e) => setError(err(e))); };
+  const label = (k: string, l: string | null) => rowLabel(card, k, l, isAr);
+  const first = res?.rows.find((r) => r.key === '1_in_group')?.value ?? res?.clients ?? 0;
+  return <section className="card p-4 space-y-3">
+    <div className="flex items-start justify-between gap-2">
+      <div><h4 className="font-bold text-chocolate">{card.title || t('Untitled card', 'بطاقة بدون عنوان')}</h4>
+        <p className="text-[11px] text-charcoal/55">{isAr ? GROUPS[card.group.kind][1] : GROUPS[card.group.kind][0]} · {isAr ? MEASURES[card.measure][1] : MEASURES[card.measure][0]}
+          {res ? ` · ${num(res.clients, isAr)} ${t('clients', 'عميل')} · ${when(res.from, isAr)} – ${when(res.to, isAr)}` : ''}</p></div>
+      <span className="flex items-center gap-2 text-charcoal/55">
+        <button type="button" aria-label={t('Refresh', 'تحديث')} onClick={load}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
+        <button type="button" aria-label={t('Duplicate', 'نسخ')} onClick={onDuplicate}><Copy size={14} /></button>
+        {editable && <><button type="button" aria-label={t('Edit', 'تعديل')} onClick={onEdit}><Pencil size={14} /></button>
+          <button type="button" aria-label={t('Remove', 'حذف')} onClick={onRemove}><Trash2 size={14} /></button></>}
+      </span>
+    </div>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {!res && !error && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Counting…', 'جارٍ الحساب…')}</p>}
+    {res && (card.view === 'number'
+      ? <button type="button" className="text-start" onClick={() => pickKey(res.rows[0]?.key ?? 'all')}><span className="text-3xl font-bold text-chocolate tabular-nums">{num(card.measure === 'clients' ? res.clients : res.rows.reduce((n, r) => n + r.value, 0), isAr)}</span></button>
+      : card.view === 'trend' ? <Trend rows={res.rows} onPick={pickKey} />
+      : card.view === 'journey' ? <Journey rows={res.rows} total={res.clients} onPick={pickKey} />
+      : card.view === 'funnel' ? <Bars rows={res.rows} labelOf={label} onPick={pickKey} ofTotal={first} />
+      : card.view === 'table' ? <table className="w-full text-sm"><tbody>{res.rows.map((r) => <tr key={r.key} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => pickKey(r.key)}>
+          <td className="py-1 px-1">{label(r.key, r.label)}</td><td className="py-1 px-1 tabular-nums text-end">{num(r.value, isAr)}</td><td className="py-1 px-1 tabular-nums text-end text-charcoal/55">{num(r.clients, isAr)} {t('clients', 'عميل')}</td></tr>)}</tbody></table>
+      : <Bars rows={res.rows} labelOf={label} onPick={pickKey} />)}
+    {res && !res.rows.length && <p className="text-sm text-charcoal/50">{t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
+    {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
+      <div className="flex items-center justify-between text-xs"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
+        <button type="button" aria-label={t('Close', 'إغلاق')} onClick={() => setDrill(null)}><X size={14} /></button></div>
+      {!drill.rows ? <Loader2 size={14} className="animate-spin" /> : <div className="overflow-x-auto"><table className="w-full text-sm">
+        <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('Stage', 'المرحلة'), t('Owner', 'المسؤول'), t('Since', 'منذ'), t('Count', 'العدد')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
+        <tbody>{drill.rows.map((c) => <tr key={c.client_id} className="border-t border-sand/40">
+          <td className="py-1 px-1"><button type="button" className="text-copper hover:underline text-start" onClick={() => setTimeline(c)}>{c.name ?? '—'}</button></td>
+          <td className="py-1 px-1 text-xs">{c.stage ?? '—'}{c.status ? <span className="text-charcoal/50"> · {c.status}</span> : null}</td>
+          <td className="py-1 px-1 text-xs">{c.owner ?? '—'}</td><td className="py-1 px-1 text-xs">{when(c.since, isAr)}</td><td className="py-1 px-1 text-xs tabular-nums">{num(c.n, isAr)}</td>
+        </tr>)}</tbody></table>{drill.rows.length >= 500 && <p className="text-xs text-charcoal/50">{t('Showing the first 500.', 'يظهر أول 500.')}</p>}</div>}
+    </div>}
+    {timeline && <ClientTimeline clientId={timeline.client_id} name={timeline.name} api={api} onClose={() => setTimeline(null)} />}
+  </section>;
+}
+
+// ------------------------------------------------------------------ editor
+function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec; options: DashboardOptions | null; onSave: (c: CardSpec) => void; onCancel: () => void }) {
+  const { isAr, t } = useT();
+  const [c, setC] = useState<CardSpec>(initial);
+  const set = (patch: Partial<CardSpec>) => setC((x) => ({ ...x, ...patch }));
+  const setMeasure = (m: Measure) => set({ measure: m, breakdown: BREAKDOWNS_FOR[m][0], view: VIEWS_FOR[m][0] });
+  const toggle = (list: string[] | undefined, v: string) => (list?.includes(v) ? list.filter((x) => x !== v) : [...(list ?? []), v]);
+  const chip = (on: boolean) => `rounded-full px-3 py-1 text-xs border ${on ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`;
+  const pair = (p: [string, string]) => (isAr ? p[1] : p[0]);
+  const valid = c.title.trim() && (c.group.kind !== 'broadcasts' || c.group.broadcast_ids?.length) && (c.group.kind !== 'campaigns' || c.group.campaigns?.length);
+  return <section className="card p-4 space-y-4 border-2 border-copper/30">
+    <label className="grid gap-1 text-xs font-semibold text-charcoal/70">{t('Card title', 'عنوان البطاقة')}
+      <input className="form-input" maxLength={80} value={c.title} onChange={(e) => set({ title: e.target.value })} placeholder={t('What happened to last week’s new clients', 'ماذا حدث للعملاء الجدد الأسبوع الماضي')} /></label>
+    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('1. Which clients', '١. أي عملاء')}</legend>
+      <div className="flex flex-wrap gap-1.5">{(Object.keys(GROUPS) as GroupKind[]).map((k) => <button key={k} type="button" className={chip(c.group.kind === k)} onClick={() => set({ group: { ...c.group, kind: k } })}>{pair(GROUPS[k])}</button>)}</div>
+      {c.group.kind === 'new_arrivals' && <div className="flex flex-wrap gap-1.5 text-xs">{(['any', 'whatsapp', 'call', 'created'] as const).map((ch) => <button key={ch} type="button" className={chip((c.group.channel ?? 'any') === ch)}
+        onClick={() => set({ group: { ...c.group, channel: ch } })}>{{ any: t('Any first contact', 'أي تواصل أول'), whatsapp: t('First WhatsApp', 'أول واتساب'), call: t('First call', 'أول اتصال'), created: t('Added in the app', 'أضيف في النظام') }[ch]}</button>)}</div>}
+      {c.group.kind === 'broadcasts' && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(options?.broadcasts ?? []).map((b) => <button key={b.id} type="button" className={chip(!!c.group.broadcast_ids?.includes(b.id))}
+        onClick={() => set({ group: { ...c.group, broadcast_ids: toggle(c.group.broadcast_ids, b.id) } })}><span dir="ltr">{b.tag}</span></button>)}</div>}
+      {c.group.kind === 'campaigns' && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(options?.campaigns ?? []).map((x) => <button key={x.name} type="button" className={chip(!!c.group.campaigns?.includes(x.name))}
+        onClick={() => set({ group: { ...c.group, campaigns: toggle(c.group.campaigns, x.name) } })}>{x.name} <span className="opacity-60">({num(x.clients, isAr)})</span></button>)}</div>}
+      {!!options?.owners.length && <details className="text-xs"><summary className="cursor-pointer text-charcoal/60">{t('Only clients owned by…', 'فقط عملاء…')}{c.filters?.owners?.length ? ` (${c.filters.owners.length})` : ''}</summary>
+        <div className="flex flex-wrap gap-1.5 mt-1">{options.owners.map((o) => <button key={o.id} type="button" className={chip(!!c.filters?.owners?.includes(o.id))}
+          onClick={() => set({ filters: { ...c.filters, owners: toggle(c.filters?.owners, o.id) } })}>{o.name}</button>)}</div></details>}
+    </fieldset>
+    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('2. When', '٢. متى')}</legend>
+      <div className="flex flex-wrap items-center gap-1.5">{(['7d', '30d', '90d', 'custom'] as const).map((p) => <button key={p} type="button" className={chip(c.period.preset === p)} onClick={() => set({ period: { ...c.period, preset: p } })}>
+        {{ '7d': t('Last 7 days', 'آخر ٧ أيام'), '30d': t('Last 30 days', 'آخر ٣٠ يوماً'), '90d': t('Last 90 days', 'آخر ٩٠ يوماً'), custom: t('Dates…', 'تواريخ…') }[p]}</button>)}
+        {c.period.preset === 'custom' && <><input type="date" className="form-input w-auto" value={c.period.from?.slice(0, 10) ?? ''} onChange={(e) => set({ period: { ...c.period, from: e.target.value ? `${e.target.value}T00:00:00+03:00` : undefined } })} />
+          <input type="date" className="form-input w-auto" value={c.period.to?.slice(0, 10) ?? ''} onChange={(e) => set({ period: { ...c.period, to: e.target.value ? `${e.target.value}T23:59:59+03:00` : undefined } })} /></>}
+      </div>
+      <p className="text-[11px] text-charcoal/55">{c.group.kind === 'all' ? t('Activity in this period.', 'النشاط في هذه الفترة.')
+        : t('Clients who joined the group in this period; their activity counts from the moment each one joined.', 'العملاء الذين انضموا للمجموعة في هذه الفترة؛ ويُحسب نشاط كل عميل من لحظة انضمامه.')}</p>
+    </fieldset>
+    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('3. What to see', '٣. ماذا تريد أن ترى')}</legend>
+      <div className="flex flex-wrap gap-1.5">{(Object.keys(MEASURES) as Measure[]).map((m) => <button key={m} type="button" className={chip(c.measure === m)} onClick={() => setMeasure(m)}>{pair(MEASURES[m])}</button>)}</div>
+      {BREAKDOWNS_FOR[c.measure].length > 1 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-charcoal/60">{t('By', 'حسب')}</span>
+        {BREAKDOWNS_FOR[c.measure].map((b: Breakdown) => <button key={b} type="button" className={chip(c.breakdown === b)} onClick={() => set({ breakdown: b })}>{pair(BREAKDOWNS[b])}</button>)}</div>}
+      {VIEWS_FOR[c.measure].length > 1 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-charcoal/60">{t('Show as', 'اعرض كـ')}</span>
+        {VIEWS_FOR[c.measure].map((v: View) => <button key={v} type="button" className={chip(c.view === v)} onClick={() => set({ view: v })}>{pair(VIEWS[v])}</button>)}</div>}
+    </fieldset>
+    <div className="flex gap-2">
+      <button type="button" disabled={!valid} className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm disabled:opacity-50" onClick={() => onSave({ ...c, title: c.title.trim() })}>{t('Save card', 'حفظ البطاقة')}</button>
+      <button type="button" className="rounded-xl px-3 py-2 border border-sand text-sm" onClick={onCancel}>{t('Cancel', 'إلغاء')}</button>
+      {!valid && <span className="text-xs text-charcoal/55 self-center">{t('Add a title, and pick at least one broadcast or campaign.', 'أضف عنواناً واختر بثاً أو حملة واحدة على الأقل.')}</span>}
+    </div>
+  </section>;
+}
+
+// ------------------------------------------------------------------ dashboard
+const newCard = (): CardSpec => ({ id: crypto.randomUUID(), title: '', group: { kind: 'all' }, period: { preset: '7d' }, measure: 'tasks', breakdown: 'status', view: 'bars' });
+
+function DashboardView({ dash, api, options, onChange, onDelete, onBack }: { dash: Dashboard; api: DashboardsApi; options: DashboardOptions | null; onChange: (d: Dashboard) => void; onDelete: () => void; onBack: () => void }) {
+  const { isAr, t } = useT();
+  const [editing, setEditing] = useState<CardSpec | null>(null);
+  const [name, setName] = useState(dash.name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (patch: Partial<Dashboard>) => {
+    const next = { ...dash, ...patch };
+    onChange(next);
+    if (!next.mine) return;
+    setSaving(true); setError('');
+    try { await api.save(next); } catch (e) { setError(err(e)); } finally { setSaving(false); }
+  };
+  const putCard = (c: CardSpec) => { const exists = dash.cards.some((x) => x.id === c.id); void save({ cards: exists ? dash.cards.map((x) => (x.id === c.id ? c : x)) : [...dash.cards, c] }); setEditing(null); };
+  const Back = isAr ? ArrowRight : ArrowLeft;
+  return <div className="space-y-4">
+    <button type="button" className="text-sm text-copper inline-flex items-center gap-1" onClick={onBack}><Back size={14} />{t('All dashboards', 'كل اللوحات')}</button>
+    <div className="flex flex-wrap items-center gap-3">
+      {dash.mine ? <input className="form-input text-lg font-bold max-w-md" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== dash.name && void save({ name: name.trim() })} />
+        : <h3 className="text-lg font-bold text-chocolate">{dash.name} <span className="text-xs font-normal text-charcoal/55">· {dash.owner}</span></h3>}
+      {dash.mine && <label className="text-xs flex items-center gap-1.5"><input type="checkbox" checked={dash.shared} onChange={(e) => void save({ shared: e.target.checked })} /><Share2 size={13} />{t('Shared with the team', 'مشاركة مع الفريق')}</label>}
+      {saving && <Loader2 size={14} className="animate-spin text-charcoal/50" />}
+      {dash.mine && <button type="button" className="ms-auto text-xs text-red-700 inline-flex items-center gap-1" onClick={onDelete}><Trash2 size={13} />{t('Delete dashboard', 'حذف اللوحة')}</button>}
+    </div>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {!dash.mine && <p className="text-xs text-charcoal/55">{t('Shared by its owner. Duplicate a card to keep your own copy.', 'مشاركة من صاحبها. انسخ أي بطاقة لتحتفظ بنسختك.')}</p>}
+    <div className="grid gap-4 lg:grid-cols-2">
+      {dash.cards.map((c) => editing?.id === c.id
+        ? <CardEditor key={c.id} initial={c} options={options} onSave={putCard} onCancel={() => setEditing(null)} />
+        : <CardView key={c.id} card={c} api={api} editable={dash.mine} onEdit={() => setEditing(c)} onRemove={() => void save({ cards: dash.cards.filter((x) => x.id !== c.id) })}
+            onDuplicate={() => (dash.mine ? void save({ cards: [...dash.cards, { ...c, id: crypto.randomUUID(), title: `${c.title} (2)` }] }) : setEditing({ ...c, id: crypto.randomUUID() }))} />)}
+      {editing && !dash.cards.some((c) => c.id === editing.id) && (dash.mine
+        ? <CardEditor initial={editing} options={options} onSave={putCard} onCancel={() => setEditing(null)} />
+        : <p className="text-xs text-charcoal/60">{t('Create your own dashboard to keep this card.', 'أنشئ لوحتك لتحتفظ بهذه البطاقة.')}</p>)}
+    </div>
+    {dash.mine && !editing && <button type="button" className="rounded-xl px-4 py-2.5 border-2 border-dashed border-copper/40 text-copper font-semibold text-sm inline-flex items-center gap-2" onClick={() => setEditing(newCard())}>
+      <Plus size={15} />{t('Add a card', 'إضافة بطاقة')}</button>}
+  </div>;
+}
+
+export default function DashboardsSection({ api = dashboardsApi }: { api?: DashboardsApi }) {
+  const { isAr, t } = useT();
+  const [list, setList] = useState<Dashboard[] | null>(null);
+  const [options, setOptions] = useState<DashboardOptions | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const loaded = useRef(false);
+  useEffect(() => {
+    if (loaded.current) return; loaded.current = true;
+    api.list().then(setList, (e) => setError(err(e)));
+    api.options().then(setOptions, () => setOptions(null));
+  }, [api]);
+  const create = async (name: string, cards: CardSpec[]) => {
+    const d: Dashboard = { id: crypto.randomUUID(), name, shared: false, cards, mine: true };
+    try { const saved = await api.save(d); setList((l) => [{ ...d, ...saved }, ...(l ?? [])]); setOpenId(d.id); } catch (e) { setError(err(e)); }
+  };
+  const open = useMemo(() => list?.find((d) => d.id === openId) ?? null, [list, openId]);
+  if (open) return <DashboardView key={open.id} dash={open} api={api} options={options} onBack={() => setOpenId(null)}
+    onChange={(d) => setList((l) => (l ?? []).map((x) => (x.id === d.id ? d : x)))}
+    onDelete={async () => { try { await api.remove(open.id); setList((l) => (l ?? []).filter((x) => x.id !== open.id)); setOpenId(null); } catch (e) { setError(err(e)); } }} />;
+  return <div className="space-y-4">
+    <p className="text-sm text-charcoal/65 max-w-3xl">{t('Build your own dashboards: pick which clients, a period, and what you want to see. Every number opens the clients behind it, and every client opens their full timeline.',
+      'ابنِ لوحاتك الخاصة: اختر العملاء والفترة وما تريد رؤيته. كل رقم يفتح العملاء خلفه، وكل عميل يفتح سجله الكامل.')}</p>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="rounded-xl px-4 py-2.5 bg-copper text-white font-semibold text-sm inline-flex items-center gap-2" onClick={() => void create(t('My dashboard', 'لوحتي'), [])}><Plus size={15} />{t('New dashboard', 'لوحة جديدة')}</button>
+      {TEMPLATES.map((tp) => <button key={tp.key} type="button" className="rounded-xl px-3 py-2.5 border border-copper/40 text-copper font-semibold text-sm" onClick={() => void create(isAr ? tp.ar : tp.en, tp.cards())}>
+        {t(`From template: ${tp.en}`, `من قالب: ${tp.ar}`)}</button>)}
+    </div>
+    {!list && !error && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>}
+    {list && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{list.map((d) => <button key={d.id} type="button" onClick={() => setOpenId(d.id)} className="card p-4 text-start hover:border-copper/50">
+      <span className="flex items-center gap-2 font-bold text-chocolate"><LayoutDashboard size={16} className="text-copper" />{d.name}</span>
+      <span className="text-xs text-charcoal/55">{num(d.cards.length, isAr)} {t('cards', 'بطاقة')} · {d.mine ? (d.shared ? t('Mine, shared', 'لي، مشاركة') : t('Mine', 'لي')) : t(`Shared by ${d.owner ?? ''}`, `مشاركة من ${d.owner ?? ''}`)}</span>
+    </button>)}{!list.length && <p className="text-sm text-charcoal/55">{t('No dashboards yet. Start from a template or a blank one.', 'لا توجد لوحات بعد. ابدأ من قالب أو لوحة فارغة.')}</p>}</div>}
+  </div>;
+}

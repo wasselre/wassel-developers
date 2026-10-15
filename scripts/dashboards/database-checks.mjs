@@ -1,0 +1,220 @@
+// Local PGlite checks for the change history (20261016090000), the client
+// timeline (20261016100000) and dashboards (20261016110000). Synthetic data only.
+// Run: node scripts/dashboards/database-checks.mjs
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const db = new PGlite();
+await db.exec(`
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA alkhoyool_private;
+CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text DEFAULT '', name_en text DEFAULT '', email text, is_active boolean DEFAULT true);
+CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE);
+CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid REFERENCES models, data jsonb NOT NULL,
+  created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
+CREATE TABLE public.alkhoyool_manychat_client_links(account_id text, contact_id text, client_id uuid, linked_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
+CREATE TABLE public.alkhoyool_manychat_items(account_id text, contact_id text, channel text DEFAULT 'whatsapp', source_key text, item_kind text, direction text,
+  sort_id bigint DEFAULT 0, occurred_at timestamptz, text_content text, payload jsonb, PRIMARY KEY(account_id, contact_id, channel, source_key));
+CREATE TABLE public.alk_manychat_signal_events(source_key text PRIMARY KEY, account_id text, contact_id text, client_id uuid, meaning text, project_id uuid,
+  campaign text, label text, at timestamptz);
+CREATE TABLE public.alk_broadcasts(id uuid PRIMARY KEY, label text, tag_name text, created_by uuid, status text DEFAULT 'tagged', created_at timestamptz DEFAULT now(), tagged_at timestamptz DEFAULT now());
+CREATE TABLE public.alk_broadcast_recipients(broadcast_id uuid, contact_id text, client_id uuid, status text, tagged_at timestamptz);
+CREATE TABLE public.alk_sales_allocations(task_id uuid, agent_id uuid, working_day date, reason text, project_id uuid, allocated_at timestamptz);
+CREATE FUNCTION public._link_client_id_of(d jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN jsonb_typeof(d->'client_link') = 'array' THEN nullif(d->'client_link'->>0, '') ELSE nullif(d->>'client_link', '') END $$;
+CREATE FUNCTION alkhoyool_private.sales_id(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE jsonb_typeof(p) WHEN 'array' THEN p->>0 WHEN 'object' THEN coalesce(p->>'user_id',p->>'id') ELSE p#>>'{}' END $$;
+CREATE FUNCTION alkhoyool_private.app_user_id() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user', true), '')::uuid $$;
+CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.admin', true), '') = 'yes' $$;
+CREATE FUNCTION alkhoyool_private.sales_member() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.role', true), '') IN ('manager', 'rep') $$;
+CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.role', true), '') = 'manager' $$;
+CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
+  SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
+`);
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards']) {
+  await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
+}
+
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const MANAGER = uuid(1), REP = uuid(2), OTHER_REP = uuid(3);
+await db.query(`insert into users(id, name_ar) values ($1, 'مدير'), ($2, 'أحمد'), ($3, 'نورة')`, [MANAGER, REP, OTHER_REP]);
+const M = {};
+for (const name of ['clients', 'followups', 'phone_calls', 'appointments', 'visits', 'reservations', 'units']) {
+  M[name] = (await db.query('insert into models(name) values ($1) returning id', [name])).rows[0].id;
+}
+const as = async (user, role) => db.query(`select set_config('test.user', $1, false), set_config('test.role', $2, false)`, [user ?? '', role ?? '']);
+const rpc = async (sql, params) => (await db.query(sql, params)).rows[0];
+const history = async (id) => (await db.query(`select op, changed, before, after, actor_user_id, client_id, model_name from alk_record_history where record_id = $1 order by id`, [id])).rows;
+const results = [];
+const check = async (name, fn) => { await fn(); results.push(name); console.log('ok -', name); };
+
+let CLIENT, TASK;
+await check('every create, change and delete of a sales record is kept, with who and what changed', async () => {
+  await as(REP, 'rep');
+  CLIENT = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.clients, { client_name: 'عميل', client_stage: 'جديد', client_owner: REP }])).id;
+  await db.query(`update records set data = data || '{"client_stage":"مهتم"}', version = version + 1 where id = $1`, [CLIENT]);
+  await db.query(`update records set data = data || '{"last_activity_at":"2026-10-15T10:00:00Z"}' where id = $1`, [CLIENT]); // recomputed field: not kept
+  await as(null, null); // a system write (no user)
+  await db.query(`update records set data = data || '{"client_status":"مهتم جدًا"}' where id = $1`, [CLIENT]);
+  const h = await history(CLIENT);
+  assert.deepEqual(h.map((x) => x.op), ['create', 'update', 'update']);
+  assert.deepEqual(h[1].changed, ['client_stage']); assert.deepEqual([h[1].before.client_stage, h[1].after.client_stage], ['جديد', 'مهتم']);
+  assert.equal(h[1].actor_user_id, REP); assert.equal(h[2].actor_user_id, null); // the system
+  assert.equal(h[0].client_id, CLIENT);
+  await as(REP, 'rep');
+  TASK = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.followups,
+    { client_id: CLIENT, followup_type: 'appointment_booking_call', followup_status: 'open', sales_rep: REP, scheduled_datetime: '2026-10-16T09:00:00Z' }])).id;
+  await db.query(`update records set data = data || '{"scheduled_datetime":"2026-10-17T09:00:00Z"}' where id = $1`, [TASK]);
+  const t = await history(TASK);
+  assert.equal(t[1].client_id, CLIENT); assert.deepEqual(t[1].changed, ['scheduled_datetime']);
+  const unit = (await rpc(`insert into records(model_id, data) values ($1, '{}') returning id`, [M.units])).id;
+  assert.equal((await history(unit)).length, 0); // not a tracked record type
+  const gone = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.appointments, { client_id: CLIENT, appointment_status: 'scheduled' }])).id;
+  await db.query(`delete from records where id = $1`, [gone]);
+  assert.deepEqual((await history(gone)).map((x) => x.op), ['create', 'delete']);
+});
+
+await check('history never blocks a save', async () => {
+  await db.exec(`alter table alk_record_history add constraint broken check (false) not valid`);
+  await db.query(`update records set data = data || '{"notes":"still saved"}' where id = $1`, [CLIENT]);
+  assert.equal((await rpc(`select data->>'notes' n from records where id = $1`, [CLIENT])).n, 'still saved');
+  await db.exec(`alter table alk_record_history drop constraint broken`);
+});
+
+await check('history and the timeline follow the client’s access', async () => {
+  await as(OTHER_REP, 'rep');
+  await assert.rejects(db.query(`select public.alk_record_history_for($1)`, [CLIENT]), /Permission required/);
+  await assert.rejects(db.query(`select public.alk_client_timeline($1)`, [CLIENT]), /Permission required/);
+  await as(REP, 'rep'); // the owner
+  assert.ok((await rpc(`select public.alk_record_history_for($1) h`, [CLIENT])).h.length >= 3);
+  await as(MANAGER, 'manager'); // reads all
+  const h = (await rpc(`select public.alk_record_history_for($1) h`, [TASK])).h;
+  assert.equal(h[0].changed[0], 'scheduled_datetime'); assert.equal(h[1].by, 'أحمد');
+});
+
+await check('the timeline joins every source for a client, newest first', async () => {
+  const at = (min) => new Date(Date.now() - 600 * 60000 + min * 60000).toISOString();
+  await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', 'c1', $1)`, [CLIENT]);
+  await db.query(`insert into alkhoyool_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values
+    ('1569714','c1','m1','message','out',$1,'قالب','{"sourceEventType":"msgout_whatsapp","model":{"type":"template","content":{"name":"samma_general_2"}}}'),
+    ('1569714','c1','m2','message','in',$2,'بيانات المشروع','{"model":{"type":"text","reply":{"_mid":"x"}}}'),
+    ('1569714','c1','m3','message','out',$3,'أهلاً','{"sourceEventType":"msgout_lc_whatsapp","authorLabel":"أحمد","model":{"type":"text"}}')`, [at(0), at(2), at(5)]);
+  await db.query(`insert into alk_manychat_signal_events values ('s1','1569714','c1',null,'register_interest',null,'Samma-General.2','سجل اهتمام',$1)`, [at(3)]);
+  const B = uuid(90);
+  await db.query(`insert into alk_broadcasts values ($1, 'سما', 'BC-x', $2)`, [B, MANAGER]);
+  await db.query(`insert into alk_broadcast_recipients values ($1, 'c1', $2, 'tagged', $3)`, [B, CLIENT, at(-10)]);
+  await db.query(`insert into records(model_id, data) values ($1, $2)`, [M.phone_calls, { client_link: [CLIENT], direction: 'outbound', status: 'completed', call_time: at(20), duration_seconds: 75, agent_name: 'أحمد' }]);
+  await db.query(`insert into alk_sales_allocations values ($1, $2, current_date, 'owner', null, $3)`, [TASK, REP, at(1)]);
+  await db.query(`update records set data = data || $2 where id = $1`, [TASK, { followup_status: 'completed', call_result: 'appointment_booked', actual_datetime: at(21), completed_by_user: REP }]);
+  await db.query(`insert into records(model_id, data) values ($1, $2)`, [M.appointments, { client_id: CLIENT, appointment_status: 'scheduled', appointment_date: at(2000), source_followup_id: TASK }]);
+  await as(MANAGER, 'manager');
+  const tl = (await rpc(`select public.alk_client_timeline($1) t`, [CLIENT])).t;
+  const kinds = tl.map((e) => e.kind);
+  for (const k of ['client_created', 'broadcast', 'whatsapp_out', 'whatsapp_in', 'whatsapp_staff', 'bot_signal', 'call_out', 'task_created', 'task_assigned', 'task_done', 'appointment', 'change']) {
+    assert.ok(kinds.includes(k), `missing ${k}`);
+  }
+  for (let i = 1; i < tl.length; i++) assert.ok(Date.parse(tl[i - 1].at) >= Date.parse(tl[i].at)); // newest first
+  const call = tl.find((e) => e.kind === 'call_out');
+  assert.deepEqual([call.detail.connected, call.by], [true, 'أحمد']);
+  const done = tl.find((e) => e.kind === 'task_done');
+  assert.deepEqual([done.detail.result, done.by], ['appointment_booked', 'أحمد']);
+  const stage = tl.find((e) => e.kind === 'change' && e.detail.field === 'client_stage');
+  assert.deepEqual([stage.detail.before, stage.detail.after, stage.by], ['جديد', 'مهتم', 'أحمد']);
+  assert.ok(tl.find((e) => e.kind === 'change' && e.detail.field === 'scheduled_datetime')); // a reschedule
+  assert.ok(!tl.find((e) => e.kind === 'change' && e.detail.field === 'notes')); // kept in the record's history only
+  assert.equal(tl.find((e) => e.kind === 'whatsapp_staff').by, 'أحمد');
+});
+
+await check('a large group reads WhatsApp by time and gives the same events', async () => {
+  const many = [CLIENT, ...Array.from({ length: 600 }, (_, i) => uuid(1000 + i))];
+  const big = (await db.query(`select count(*)::int n from alkhoyool_private.timeline_events($1, '-infinity', 'infinity') where kind like 'whatsapp%'`, [many])).rows[0].n;
+  const one = (await db.query(`select count(*)::int n from alkhoyool_private.timeline_events($1, '-infinity', 'infinity') where kind like 'whatsapp%'`, [[CLIENT]])).rows[0].n;
+  assert.equal(big, one); assert.equal(one, 3);
+});
+
+// ------------------------------------------------------------------ dashboards
+const card = async (spec, key) => (await rpc(`select public.alk_dashboard_card($1, $2) r`, [JSON.stringify(spec), key ?? null])).r;
+const period = (hoursBack) => ({ from: new Date(Date.now() - hoursBack * 3600_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString() });
+let C2, C3;
+await check('dashboards are saved per manager, shared on purpose, edited only by their owner', async () => {
+  await as(MANAGER, 'manager');
+  const D = uuid(500);
+  const d = (await rpc(`select public.alk_dashboard_save($1, 'متابعتي', false, '[{"title":"x"}]') r`, [D])).r;
+  assert.equal(d.name, 'متابعتي');
+  await as(REP, 'rep');
+  assert.equal((await rpc(`select public.alk_dashboards_list() r`)).r.length, 0); // private
+  await assert.rejects(db.query(`select public.alk_dashboard_save($1, 'x', true, '[]')`, [D]), /only its owner/);
+  await as(MANAGER, 'manager');
+  await rpc(`select public.alk_dashboard_save($1, 'متابعتي', true, '[]') r`, [D]);
+  await as(REP, 'rep');
+  const list = (await rpc(`select public.alk_dashboards_list() r`)).r;
+  assert.deepEqual([list.length, list[0].mine, list[0].owner], [1, false, 'مدير']);
+  await as(null, null);
+  await assert.rejects(db.query(`select public.alk_dashboards_list()`), /Permission required/);
+});
+
+await check('a card counts only clients the person may see', async () => {
+  await as(MANAGER, 'manager');
+  C2 = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.clients, { client_name: 'ثاني', client_stage: 'جديد', client_owner: OTHER_REP }])).id;
+  const all = await card({ group: { kind: 'all' }, period: period(48), measure: 'clients', breakdown: 'stage' });
+  assert.equal(all.clients, 2);
+  assert.deepEqual(Object.fromEntries(all.rows.map((r) => [r.key, r.value])), { 'مهتم': 1, 'جديد': 1 });
+  await as(REP, 'rep');
+  assert.equal((await card({ group: { kind: 'all' }, period: period(48), measure: 'clients' })).clients, 1); // only their own
+  const drill = await card({ group: { kind: 'all' }, period: period(48), measure: 'clients' }, 'all');
+  assert.deepEqual(drill.map((x) => x.client_id), [CLIENT]);
+});
+
+await check('new arrivals are counted by their first contact, not when the record was created', async () => {
+  await as(MANAGER, 'manager');
+  C3 = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.clients, { client_name: 'قديم', client_stage: 'جديد', source_import: 'x' }])).id;
+  await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', 'c3', $1)`, [C3]);
+  await db.query(`insert into alkhoyool_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values
+    ('1569714','c3','o1','message','in',now() - interval '30 days','قديم','{"model":{"type":"text","reply":null}}'),
+    ('1569714','c3','o2','message','in',now() - interval '1 hour','مرة ثانية','{"model":{"type":"text","reply":null}}')`);
+  const spec = { group: { kind: 'new_arrivals', channel: 'any' }, period: period(24), measure: 'clients' };
+  const r = await card(spec);
+  const who = (await card(spec, 'all')).map((x) => x.client_id);
+  assert.ok(who.includes(CLIENT)); // first WhatsApp message 10 hours ago (and created in the app)
+  assert.ok(!who.includes(C3)); // wrote today, but first wrote 30 days ago: not new
+  assert.equal(r.clients, who.length);
+});
+
+await check('tasks, results, funnel and journey for a broadcast group, counted from each client’s own start', async () => {
+  await as(MANAGER, 'manager');
+  const spec = { group: { kind: 'broadcasts', broadcast_ids: [uuid(90)] }, period: period(24) };
+  const tasks = await card({ ...spec, measure: 'tasks', breakdown: 'status' });
+  assert.equal(tasks.clients, 1);
+  assert.deepEqual(tasks.rows.map((r) => [r.key, r.value]), [['completed', 1]]);
+  const late = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.followups,
+    { client_id: CLIENT, followup_type: 'whatsapp_follow_up', followup_status: 'open', sales_rep: REP, scheduled_datetime: new Date(Date.now() - 3600_000).toISOString() }])).id;
+  const t2 = await card({ ...spec, measure: 'tasks', breakdown: 'status' });
+  assert.equal(t2.rows.find((r) => r.key === 'overdue').value, 1);
+  const byType = await card({ ...spec, measure: 'tasks', breakdown: 'type' });
+  assert.deepEqual(byType.rows.map((r) => r.key).sort(), ['appointment_booking_call', 'whatsapp_follow_up']);
+  const results = await card({ ...spec, measure: 'task_results' });
+  assert.deepEqual(results.rows.map((r) => [r.key, r.value]), [['appointment_booked', 1]]);
+  const funnel = await card({ ...spec, measure: 'funnel' });
+  assert.deepEqual(funnel.rows.map((r) => r.key), ['1_in_group', '2_contacted', '3_reached', '4_interested', '5_booked']);
+  const journey = await card({ ...spec, measure: 'journey' });
+  assert.ok(journey.rows.find((r) => r.key === 'appointment_booking_call|done:appointment_booked'));
+  assert.ok(journey.rows.find((r) => r.key === 'whatsapp_follow_up|open'));
+  await db.query("insert into alkhoyool_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values ('1569714','c1','early','message','in',now() - interval '15 hours','قبل البث','{}')");
+  const events = await card({ ...spec, measure: 'events', breakdown: 'kind' });
+  assert.equal(events.rows.find((r) => r.key === 'whatsapp_in').value, 1); // the message before the client's tag is not counted
+  const who = await card({ ...spec, measure: 'task_results' }, 'appointment_booked');
+  assert.equal(who[0].client_id, CLIENT); assert.equal(who[0].owner, 'أحمد');
+  await db.query(`delete from records where id = $1`, [late]);
+});
+
+await check('campaign groups and the pickers', async () => {
+  await as(MANAGER, 'manager');
+  const r = await card({ group: { kind: 'campaigns', campaigns: ['Samma-General.2'] }, period: period(24), measure: 'clients' });
+  assert.equal(r.clients, 1);
+  const o = (await rpc(`select public.alk_dashboard_options() r`)).r;
+  assert.equal(o.broadcasts[0].label, 'سما'); assert.equal(o.campaigns[0].name, 'Samma-General.2'); assert.ok(o.owners.length >= 3);
+  await assert.rejects(db.query(`select public.alk_dashboard_card('{"measure":"nope"}')`), /invalid_measure/);
+});
+
+console.log(`\n${results.length} dashboard database checks passed.`);

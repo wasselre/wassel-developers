@@ -4,14 +4,42 @@ This is an independent application. Work only on its own resources.
 Never read or write the source company database from this repository.
 Never copy source credentials, environment files, encrypted bundles, business rows, or storage objects.
 Historical migrations are deliberately absent. A reviewed schema baseline is required before database setup.
-External actions are disabled. Do not enable integrations, crons, workers, webhooks, or arbitrary HTTP actions without a reviewed capability change.
+External actions are switched per capability, not globally: see "Capabilities as configured in code" below. Do not enable further integrations, crons, workers, webhooks, or arbitrary HTTP actions without a reviewed capability change.
 The target project ref in config/isolation.json must match every Supabase URL before any runtime or deployment.
 No automatic first-user administrator adoption. Create Auth and public.users deliberately with the approved administrator address.
 Use fresh Git history. Record source provenance in config/provenance.json.
 
+## Capabilities as configured in code (2026-10-16)
+
+`config/isolation.json` still says `externalActionsEnabled: false` and `workersEnabled: false`, but it is not a master switch. An API route runs when `apiPathEnabled()` in `src/lib/isolation/policy.ts` allows it (enforced by `middleware.ts` and `isolatedHandler` in `api/_lib/isolation.ts`). Server egress passes `guardedFetch` (`src/lib/isolation/network.ts`) when a capability's own `permits` callback allows it (wired in `api/_lib/networkIsolation.ts`). Workers and Edge Functions read their own configs. So each capability's own allowlist overrides `isolation.json`.
+
+| Capability | Config switch | Gate | Configured |
+| --- | --- | --- | --- |
+| WhatsApp (WAHA) pairing | `config/whatsapp.json` `pairingEnabled` | `whatsappPathEnabled`, `permitsWhatsAppPairing` (`src/lib/isolation/whatsapp.ts`); DB `alk_whatsapp_connections.pairing_enabled` | On |
+| WhatsApp inbound | `whatsapp.json` `inboundEnabled` | same, plus `/api/webhook/waha`; DB `inbound_enabled` and a matching paired phone | On |
+| WhatsApp sending and media | `whatsapp.json` `sendingEnabled`, `mediaSendingEnabled` | same; `assertSendingEnabled` (`api/_lib/whatsappConnection.ts`) | On |
+| WhatsApp scheduled sends, portal relay, media worker | `whatsapp.json` `scheduledSendingEnabled`, `portalRelayEnabled`, `mediaWorkerEnabled` | `api/_lib/whatsappConnection.ts`, `api/_lib/waha.ts` | Off |
+| WhatsApp AI replies | `whatsapp.json` `aiRepliesEnabled`; `config/whatsapp-agent.json` `enabled`, `providerEnabled`, `workerEnabled` | `api/_lib/alkhoyoolAgent/runtime.ts`; the agent worker also needs `workersEnabled` | Off |
+| ManyChat tags (broadcast tags, bot call requests) | `config/manychat-tags.json` `tagWritesEnabled`; env `ALKHOYOOL_MANYCHAT_TAGS_ENABLED` | `manychatTagsPathEnabled`, `permitsManyChatTags` (`src/lib/isolation/manychatTags.ts`) | On in config; env not visible in the repository |
+| ManyChat collector | `config/manychat-collector.json` `collectorEnabled`; `MANYCHAT_MIRROR_*_ENABLED='true'` in `infra/manychat-collector/fly.toml` | `scripts/manychat-mirror/cloud-worker.mjs`; DB `alkhoyool_manychat_collector.enabled` | On (Fly app `alkhoyool-manychat-sync`, restart always) |
+| ManyChat replies | `config/manychat-replies.json` `senderEnabled`; `MANYCHAT_REPLY_SENDER_ENABLED='true'` in `infra/manychat-replies/fly.toml` | `scripts/manychat-replies/worker.mjs`; DB `alkhoyool_manychat_reply_settings` | Off: migration `20261011093000` sets both DB switches false (config and Fly env on) |
+| Maqsam API (`/api/maqsam/*`) | `config/maqsam.json` `enabled` | `apiPathEnabled` (`policy.ts`), `api/_lib/networkIsolation.ts` | Off |
+| Maqsam incoming alerts and voice (Edge Function `maqsam-incoming-alerts`) | `config/maqsam-incoming.json`, `config/maqsam-voice.json` `enabled`; env `MAQSAM_INCOMING_ENABLED`, `MAQSAM_VOICE_ENABLED` | `supabase/functions/maqsam-incoming-alerts/index.ts`; DB `alk_maqsam_incoming_settings.enabled` | On in config; env and DB flag not visible |
+| Maqsam auto-import (Edge Function `maqsam-auto-import`) | `config/maqsam-auto-import.json` `enabled`, schedule `* * * * *`; env `MAQSAM_AUTO_IMPORT_ENABLED` | `supabase/functions/maqsam-auto-import/index.ts`, `handler.ts`; scheduler only in `scripts/maqsam-auto-import/activate-scheduler.sql` | On in config; env, DB flag and scheduler not visible |
+| File AI worker | `config/file-ai.json` `activation.enabled` (`automaticBackfill` false) | `worker/src/fileAi/capability.ts` with its own egress allowlist; DB `file_enrichment_settings.is_enabled` | On (Fly app `alkhoyool-file-ai`, one machine always running) |
+| Team invites and user deletion | `config/team-invitations.json` `enabled` | `supabase/functions/invite-user`, `delete-user` handlers | On |
+| Meta | `config/meta-ads.json` `connectionChecksEnabled`, `pausedCampaignCreationEnabled`, `pausedWorkflowEnabled` true, `writesEnabled` false; env `ALKHOYOOL_META_DRAFTS_ENABLED`, `ALKHOYOOL_META_WORKFLOW_ENABLED` | `metaPathEnabled` (`src/lib/metaConnection/policy.ts`); `scripts/audit-isolation.mjs` requires `writesEnabled` false | Connection checks on; paused drafts and workflow on in config, env not visible; writes off |
+| Instagram (bundle.social) | `config/bundle-social.json` `automaticPublishingEnabled`; env `ALKHOYOOL_INSTAGRAM_ENABLED` | routes allowed (`src/lib/isolation/instagram.ts`); `runtimeReady()` in `api/_lib/instagram/http.ts` | Off |
+| `alk-capture-drain` database cron | migration `20261012100000_alkhoyool_capture_queue.sql` | pg_cron every 15 seconds: `CALL alkhoyool_private.capture_drain()`; no later migration unschedules it | On |
+| Vercel crons | `vercel.json` `crons: []`; `config/instagram-capability.json` `crons: []` | `scripts/audit-isolation.mjs` requires both empty while Instagram publishing is off | Off |
+| Generic worker (`worker/src/index.ts`; the file AI lane is separate) | `config/isolation.json` `workersEnabled` | `worker/src/isolation.ts` throws on import; `npm start` runs `check-isolation.mjs --worker`, which throws | Off |
+| Runner (`runner/`) | none (package only) | `npm start` runs `check-isolation.mjs --worker`, which throws | Off |
+
+Live status on Fly/Supabase not verified by this table.
+
 ## Shared process for Claude and Codex
 
-Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before working. `CLAUDE.md` points Claude to these same rules. Preserve the independence and disabled-capability rules above.
+Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before working. `CLAUDE.md` points Claude to these same rules. Preserve the independence and capability rules above.
 
 ### Sessions
 
@@ -27,14 +55,14 @@ Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before 
 - Commit explicit paths. Never use force-push, `--no-verify`, `git stash pop`, destructive resets on shared branches, or bulk staging unrelated/line-ending changes. Never hand-edit generated PRDs if introduced later.
 - Rebase, never merge. Run `git rebase origin/main` alone, on a clean worktree, and inspect `git status`. Keep shared main behavior and reapply your intent; stop for a user decision when behavior conflicts. Do not blindly choose whole-file ours/theirs.
 - Rebasing a published branch may rewrite its history. Preserve its remote ref; create a new uniquely named feature branch and register it to transfer your reservations. Push the new branch normally. No force-push exception is needed.
-- Check with `node scripts/verify.mjs` (also `scripts/verify-session.ps1`). It runs in parallel and only what your diff against `origin/main` can break: whitespace, isolation/service-client guards, one incremental typecheck, tests related to changed files, and — when their files changed — session-tool tests, worker typecheck and dependency audits. It skips the local Vite build: Vercel builds every push and a failed build leaves production unchanged. Use `--full` for everything CI runs; required for migration releases and dependency upgrades. Add feature-specific checks when needed.
+- Check with `node scripts/verify.mjs` (also `scripts/verify-session.ps1`). It runs in parallel and only what your diff against `origin/main` can break: whitespace, isolation/service-client guards, one incremental typecheck, tests related to changed files, and — when their files changed — session-tool tests, worker typecheck and dependency audits. It skips the local Vite build: Vercel builds every push to `main` (the `ignoreCommand` in `vercel.json` skips other branches), CI builds pull requests, and a failed build leaves production unchanged. Use `--full` for everything CI runs; required for migration releases and dependency upgrades. Add feature-specific checks when needed.
 
 ### Shipping — only on an explicit push/deploy request
 
 - A main push can trigger production, so a request to publish a feature branch for handoff does not authorize a main push.
 - **Code-only release (no `supabase/migrations` changes): `node scripts/ship.mjs`.** No release lock. It requires committed work, refuses migrations and a held release lock, fetches and rebases onto `origin/main` (on conflicts it aborts the rebase — resolve with the rebase rule above and rerun), runs the fast checks unless they already passed on that exact HEAD, pushes `HEAD:main`, retries a rejected push after rebasing and rechecking, waits for production `/api/version` to serve your commit or a later one containing it, and records the result on the board. Then open the changed feature in production once and mark the session complete. If production does not update within 15 minutes, inspect the Vercel deployment for that SHA; a failed build leaves the previous version live.
 - **Migration release:** take the Alkhoyool release lock with `node scripts/session.mjs lock --note <release-description>` and preserve the owner token; `ship.mjs` refuses to run while it is held. Never take the source project's deployment lock. While holding it: fetch, rebase, inspect, pass `node scripts/verify.mjs --full`, reconcile migration history, apply reviewed backward-compatible migrations to the bound project, and push `git push origin HEAD:main`. Rejected push means fetch/rebase/recheck; never force it. Verify production serves the intended SHA (or a later one containing it) and smoke-test the changed feature, record migration versions/results and deployment evidence on the board, then release with `node scripts/session.mjs unlock --token <owner-token>`. Keep a failed/uncertain release visible and coordinate recovery before allowing another shipment.
-- Workers, Fly deployments, integrations, crons, and external actions remain disabled. Activating them requires a separate reviewed capability change and independent resources.
+- Shipping never changes a capability: workers, Fly deployments, integrations, crons, and external actions stay as the capabilities table above records. Activating anything more requires a separate reviewed capability change and independent resources.
 
 ### Handoff and cleanup
 

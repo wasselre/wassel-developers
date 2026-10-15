@@ -24,7 +24,7 @@ The record save, delete, search, conflict-report and interest-timeline entrypoin
 
 Manual uploads have three fresh generic document types and a generic primary classification; no source file configuration was imported. File metadata, signed downloads, original-image previews and record-link lookups use the caller's own table and storage permissions. URLs expire after five minutes. Public sharing, image transformation and AI/background file enrichment remain disabled. The legacy folder-creation freeze is preserved.
 
-Every application API capability except `/api/version` is disabled in handlers and routing middleware. The four inherited Edge Functions remain disabled. Workers, agents, scheduled jobs and external integrations are off. Browser/server network guards permit only this application's origin and its own Supabase project.
+Capabilities have since been switched on one at a time, each by its own config allowlist, which overrides `config/isolation.json`. "Capabilities as configured in code" in [AGENTS.md](AGENTS.md) lists every switch, its gate and whether it is configured on. Handlers and routing middleware reject every other API route. Browser and server network guards permit this application's origin, its own Supabase project and the endpoints each enabled capability allows.
 
 ## Development and verification
 
@@ -32,7 +32,7 @@ Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session r
 
 Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
 
-Use Node 22.12+ within version 22, or Node 24. `node scripts/verify.mjs --full` covers `npm run build`, the tests, both dependency audits, the isolation and service-client audits, and the worker typecheck; CI runs the same checks on every push.
+Use Node 24 (`.nvmrc`; CI and Vercel run 24.x); Node 22.12+ within version 22 still works. `node scripts/verify.mjs --full` covers `npm run build`, the tests, both dependency audits, the isolation and service-client audits, and the worker typecheck; CI runs the same checks on every push to `main` and on pull requests. Vercel builds only `main`: the `ignoreCommand` in `vercel.json` skips other branches.
 
 Verified on the new project: administrator password sign-in in the browser, configuration reads, denial of anonymous and unapproved accounts, record creation/read/update/delete, private file upload/download and denial of anonymous downloads. Synthetic test records and files were removed. The temporary administrator endpoint returns 410. Public functions use fixed search paths and views use caller permissions.
 

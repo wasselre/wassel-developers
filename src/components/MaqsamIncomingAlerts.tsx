@@ -2,39 +2,59 @@ import {useEffect,useRef,useState} from 'react';
 import {PhoneIncoming,Volume2,VolumeX,ExternalLink} from 'lucide-react';
 import {useAppStore} from '@/stores/appStore';
 import {supabase} from '@/lib/supabase';
-import {incomingEnabled,incomingPreview,loadCalls,loadSettings,liveCalls,maqsamPhoneUrl,type IncomingCall} from '@/lib/maqsamIncoming/client';
+import {startPoll} from '@/lib/poll';
+import {incomingEnabled,incomingPreview,loadCalls,loadSettings,liveCalls,maqsamPhoneUrl,SETTINGS_SAVED_EVENT,type IncomingCall,type IncomingSettings} from '@/lib/maqsamIncoming/client';
 import {armRingtone,resetRingtone,soundReady,startRingtone,stopRingtone} from '@/lib/maqsamIncoming/ringtone';
 import {healDevice} from '@/lib/maqsamIncoming/device';
 import {openVoicePhone,useVoicePhone} from '@/lib/maqsamVoice/store';
 import {voiceEnabled} from '@/lib/maqsamVoice/client';
 
+// Realtime (filtered to this recipient) delivers a ring at once; this poll is only a safety net.
+const SAFETY_POLL_MS=30_000;
+// Routing changes rarely: it is reread on a realtime, push or local save signal, or after this long.
+const SETTINGS_MAX_AGE_MS=5*60_000;
+// The synthetic dev preview has no realtime, so it keeps the old cadence and always rereads settings.
+const PREVIEW_POLL_MS=2_000;
+
 export default function MaqsamIncomingAlerts(){
  const user=useAppStore(s=>s.currentUserId),isAr=useAppStore(s=>s.language==='ar');
  const voice=useVoicePhone(s=>s.owner===user?s.status:null);
  const [calls,setCalls]=useState<IncomingCall[]>([]),[eligible,setEligible]=useState(false),[connected,setConnected]=useState(true),[armed,setArmed]=useState(false),[message,setMessage]=useState(''),[muted,setMuted]=useState<Set<string>>(()=>new Set());
+ const [clock,setClock]=useState(0);
  const now=Date.now();const visibleCalls=liveCalls(calls,now),ringing=visibleCalls.filter(c=>!muted.has(c.provider_id));
  const key=ringing.map(c=>c.provider_id).sort().join(',');
+ const nextExpiry=Math.min(...visibleCalls.map(c=>Date.parse(c.expires_at)));
  const eligibleRef=useRef(false);
  useEffect(()=>{
   setCalls([]);setEligible(false);eligibleRef.current=false;setArmed(false);setMuted(new Set());void resetRingtone();
   if(!incomingEnabled()||!user)return;
-  let alive=true,busy=false,healed=false;
+  const previewing=incomingPreview(),settingsMaxAge=previewing?0:SETTINGS_MAX_AGE_MS;
+  let alive=true,healed=false,signalled=false,settings:IncomingSettings|null=null,settingsAt=-Infinity;
   const refresh=async()=>{
-   if(busy)return;busy=true;
+   // A signal can mean routing just moved to this user, so it rereads the settings alongside the calls: one round trip.
+   const fresh=signalled;signalled=false;
    try{
-    const settings=await loadSettings();const canRing=!!settings?.enabled&&settings.recipient_id===user;
-    const rows=canRing?await loadCalls(user):[];
+    const pending=fresh?loadCalls(user):null;void pending?.catch(()=>{});
+    if(fresh||Date.now()-settingsAt>=settingsMaxAge){settings=await loadSettings();settingsAt=Date.now();}
+    const canRing=!!settings?.enabled&&settings.recipient_id===user;
+    const rows=canRing?await (pending??loadCalls(user)):[];
     if(alive){eligibleRef.current=canRing;setEligible(canRing);setCalls(liveCalls(rows));setConnected(true);if(canRing&&!healed){healed=true;void healDevice().catch(()=>{if(alive)setMessage(isAr?'أعد تفعيل إشعارات هذا الجهاز':'Re-enable this device’s notifications');});}}
-   }catch{if(alive){setConnected(false);setCalls([]);}}finally{busy=false;}
+   }catch{settingsAt=-Infinity;if(alive){setConnected(false);setCalls([]);}}
   };
-  const refreshIfVisible=()=>{if(document.visibilityState==='visible')void refresh();else stopRingtone();};
-  void refresh();const timer=setInterval(refreshIfVisible,2000);
-  document.addEventListener('visibilitychange',refreshIfVisible);window.addEventListener('online',refreshIfVisible);
-  const workerMessage=(e:MessageEvent)=>{if(e.data?.type==='maqsam-call-refresh')refreshIfVisible();};
-  navigator.serviceWorker?.addEventListener('message',workerMessage);
-  const channel=!incomingPreview()?supabase?.channel(`maqsam-incoming-${user}`).on('postgres_changes',{event:'*',schema:'public',table:'alk_maqsam_incoming_calls',filter:`recipient_id=eq.${user}`},()=>void refresh()).subscribe():null;
-  return()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',refreshIfVisible);window.removeEventListener('online',refreshIfVisible);navigator.serviceWorker?.removeEventListener('message',workerMessage);if(channel)void supabase?.removeChannel(channel);void resetRingtone();};
+  const poll=startPoll(refresh,{intervalMs:previewing?PREVIEW_POLL_MS:SAFETY_POLL_MS,refreshOn:['online'],onHidden:stopRingtone});
+  const signal=()=>{signalled=true;poll.refresh();};
+  poll.refresh();
+  const workerMessage=(e:MessageEvent)=>{if(e.data?.type!=='maqsam-call-refresh')return;if(document.visibilityState==='visible')signal();else stopRingtone();};
+  navigator.serviceWorker?.addEventListener('message',workerMessage);window.addEventListener(SETTINGS_SAVED_EVENT,signal);
+  const channel=!previewing?supabase?.channel(`maqsam-incoming-${user}`).on('postgres_changes',{event:'*',schema:'public',table:'alk_maqsam_incoming_calls',filter:`recipient_id=eq.${user}`},signal).subscribe():null;
+  return()=>{alive=false;poll.stop();navigator.serviceWorker?.removeEventListener('message',workerMessage);window.removeEventListener(SETTINGS_SAVED_EVENT,signal);if(channel)void supabase?.removeChannel(channel);void resetRingtone();};
  },[user]);
+ // Polling is slow now, so a call leaves the screen (and stops ringing) the moment its ring window ends.
+ useEffect(()=>{
+  if(!Number.isFinite(nextExpiry))return;
+  const timer=setTimeout(()=>setClock(Date.now()),Math.max(0,nextExpiry-Date.now())+50);
+  return()=>clearTimeout(timer);
+ },[nextExpiry,clock]);
  useEffect(()=>{
   const updateSound=()=>{stopRingtone();if(key&&eligibleRef.current&&document.visibilityState==='visible'){setArmed(soundReady());if(soundReady())startRingtone();}};
   const ready=()=>{setArmed(soundReady());if(key)updateSound();};

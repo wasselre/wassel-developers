@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useMaqsamDialer } from '@/lib/maqsam/store';
 import { maqsamApi, maqsamEnabled, syncAgentCalls, syncCalls, type AgentStatus } from '@/lib/maqsam/client';
 import { openMaqsamDialer, receiverRemembered, rememberReceiver } from '@/lib/maqsam/session';
+import { startPoll } from '@/lib/poll';
 import MaqsamReceiver from './MaqsamReceiver';
 import './maqsam.css';
 
@@ -58,12 +59,15 @@ export default function MaqsamDock() {
   }, []);
   useEffect(() => {
     if (!state.url) return;
-    void checkStatus();
-    const statusTimer = setInterval(() => { if (navigator.onLine) void checkStatus(); }, 20_000);
-    const syncTimer = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) void sync(); }, 30_000);
+    // No realtime covers the provider's agent status or call history. Both keep
+    // their period while visible, stop while hidden and, on return, run at once
+    // only if a tick came due meanwhile (so tab switching never adds requests).
+    const statusPoll = startPoll(() => navigator.onLine ? checkStatus() : undefined, { intervalMs: 20_000, catchUpOnly: true });
+    const syncPoll = startPoll(() => navigator.onLine ? sync() : undefined, { intervalMs: 30_000, catchUpOnly: true });
+    statusPoll.refresh();
     const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', unload);
-    return () => { clearInterval(statusTimer); clearInterval(syncTimer); window.removeEventListener('beforeunload', unload); };
+    return () => { statusPoll.stop(); syncPoll.stop(); window.removeEventListener('beforeunload', unload); };
   }, [state.url]);
   const close = () => {
     if (state.url) void sync();

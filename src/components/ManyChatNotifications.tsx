@@ -6,6 +6,7 @@ import { isDeviceSubscribed } from '@/lib/push/client';
 import { createNotificationFeed, emptyNotifications, unifiedChatUrl, type IncomingAlert } from '@/lib/manychatNotifications/feed';
 import { notificationsApi } from '@/lib/manychatNotifications/client';
 import { onNotificationsRefresh, publishNotifications } from '@/lib/manychatNotifications/store';
+import { startPoll } from '@/lib/poll';
 export default function ManyChatNotifications() {
   const user = useAppStore(s => s.currentUserId), language = useAppStore(s => s.language);
   const addToast = useAppStore(s => s.addToast), navigate = useNavigate(), allowed = useIsAdmin();
@@ -31,15 +32,14 @@ export default function ManyChatNotifications() {
     publishNotifications(emptyNotifications);
     if (!user || !allowed) return;
     const feed = createNotificationFeed(notificationsApi, publishNotifications, (events, push) => alert.current(events, push));
-    const refresh = () => { if (!document.hidden) void feed.refresh().catch(() => {}); };
+    // No realtime channel carries these events, so the 5 s cadence stays; it
+    // stops while the tab is hidden and refreshes on return and on focus.
+    const poll = startPoll(() => feed.refresh(), { intervalMs: 5000, refreshOn: ['focus'] });
+    const refresh = () => { if (!document.hidden) poll.refresh(); };
     refresh();
-    const timer = window.setInterval(refresh, 5000);
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
     const off = onNotificationsRefresh(refresh);
     return () => {
-      feed.dispose(); off(); window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh);
+      feed.dispose(); off(); poll.stop();
       publishNotifications(emptyNotifications);
     };
   }, [user, allowed]);

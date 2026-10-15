@@ -13,9 +13,15 @@ export async function loadSettings():Promise<IncomingSettings|null>{
  if(incomingPreview())return preview!.settings();if(!incomingEnabled()||!supabase)return null;
  const {data,error}=await supabase.from('alk_maqsam_incoming_settings').select('enabled,recipient_id').eq('singleton',true).maybeSingle();if(error)throw new Error('Call alert settings unavailable');return data;
 }
+/** Window event after routing is saved here, so this tab's alerts reread it at once. */
+export const SETTINGS_SAVED_EVENT='maqsam-incoming-settings-saved';
 export async function saveSettings(value:IncomingSettings){
- if(incomingPreview())return preview!.save(value);if(!incomingEnabled()||!supabase)throw new Error('Call alerts not activated');
- const {data,error}=await supabase.from('alk_maqsam_incoming_settings').update(value).eq('singleton',true).select('singleton');if(error||data?.length!==1)throw new Error('Could not save call alert routing');
+ if(incomingPreview())await preview!.save(value);
+ else{
+  if(!incomingEnabled()||!supabase)throw new Error('Call alerts not activated');
+  const {data,error}=await supabase.from('alk_maqsam_incoming_settings').update(value).eq('singleton',true).select('singleton');if(error||data?.length!==1)throw new Error('Could not save call alert routing');
+ }
+ window.dispatchEvent(new Event(SETTINGS_SAVED_EVENT));
 }
 export async function loadCalls(user:string):Promise<IncomingCall[]>{
  if(incomingPreview())return preview!.calls(user);if(!incomingEnabled()||!supabase)return [];

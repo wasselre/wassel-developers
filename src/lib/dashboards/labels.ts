@@ -13,6 +13,7 @@ export const GROUPS: Record<GroupKind, Pair> = {
 export const MEASURES: Record<Measure, Pair> = {
   clients: ['Clients', 'العملاء'], events: ['What happened', 'ماذا حدث'], tasks: ['Tasks created', 'المهام المنشأة'],
   task_results: ['Task results', 'نتائج المهام'], funnel: ['Funnel', 'مسار التحويل'], journey: ['Journey', 'الرحلة'],
+  report: ['Taps, tasks and results', 'الضغطات والمهام والنتائج'],
 };
 export const BREAKDOWNS: Record<Breakdown, Pair> = {
   none: ['No breakdown', 'بدون تقسيم'], stage: ['Stage now', 'المرحلة الحالية'], status: ['Status', 'الحالة'], owner: ['Client owner', 'مسؤول العميل'],
@@ -21,6 +22,7 @@ export const BREAKDOWNS: Record<Breakdown, Pair> = {
 };
 export const VIEWS: Record<View, Pair> = {
   number: ['Number', 'رقم'], bars: ['Bars', 'أعمدة'], trend: ['Over time', 'عبر الزمن'], funnel: ['Funnel', 'مسار'], journey: ['Journey tree', 'شجرة الرحلة'], table: ['Table', 'جدول'],
+  report: ['Report', 'تقرير'],
 };
 /** Which breakdowns make sense for each measure. */
 export const BREAKDOWNS_FOR: Record<Measure, Breakdown[]> = {
@@ -28,11 +30,11 @@ export const BREAKDOWNS_FOR: Record<Measure, Breakdown[]> = {
   events: ['kind', 'person', 'day', 'week', 'none'],
   tasks: ['status', 'type', 'result', 'person', 'day', 'week'],
   task_results: ['result', 'person'],
-  funnel: ['none'], journey: ['none'],
+  funnel: ['none'], journey: ['none'], report: ['none'],
 };
 export const VIEWS_FOR: Record<Measure, View[]> = {
   clients: ['number', 'bars', 'trend', 'table'], events: ['bars', 'trend', 'table', 'number'], tasks: ['bars', 'trend', 'table', 'number'],
-  task_results: ['bars', 'table'], funnel: ['funnel'], journey: ['journey'],
+  task_results: ['bars', 'table'], funnel: ['funnel'], journey: ['journey'], report: ['report'],
 };
 const KINDS: Record<string, Pair> = {
   client_created: ['Client added', 'أضيف العميل'], whatsapp_in: ['WhatsApp from client', 'واتساب من العميل'], whatsapp_out: ['WhatsApp from the bot', 'واتساب من البوت'],
@@ -55,7 +57,20 @@ const FIELDS: Record<string, Pair> = {
   appointment_date: ['Appointment date', 'تاريخ الموعد'], reservation_status: ['Reservation status', 'حالة الحجز'], payment_status: ['Payment', 'الدفع'],
 };
 
+/** Bot buttons, by what they mean (the exact ManyChat label is kept on each tap). */
+const TAPS: Record<string, Pair> = {
+  project_view: ['Project details', 'بيانات المشروع'], location: ['Project location', 'موقع المشروع'], sales_request: ['Talk to sales', 'تحدث مع المبيعات'],
+  visit_request: ['Book a visit', 'حجز موعد زيارة'], register_interest: ['Registered interest', 'تسجيل اهتمام'], maintenance: ['Maintenance', 'الصيانة'],
+};
+const REPORT: Record<string, Pair> = {
+  '0_all': ['Everyone in the group', 'كل العملاء في المجموعة'], 'tap:none': ['Tapped nothing', 'لم يضغط شيئاً'],
+  'task:yes': ['Got a task', 'أنشئت لهم مهمة'], 'task:none': ['No task', 'بدون مهمة'], tapped_no_task: ['Tapped, but no task', 'ضغطوا ولم تُنشأ لهم مهمة'],
+};
+
 export const kindLabel = (k: string, isAr: boolean) => pick(KINDS[k], isAr, k);
+export const tapLabel = (k: string, isAr: boolean) => pick(TAPS[k], isAr, k.replace(/_/g, ' '));
+/** How a task ended: open, overdue, cancelled, or done with its result. */
+export const outcomeLabel = (o: string, isAr: boolean) => (o.startsWith('done:') ? `${pick(STATUS.completed, isAr, 'done')} · ${resultLabel(o.slice(5), isAr)}` : pick(STATUS[o], isAr, o));
 export const fieldLabel = (k: string, isAr: boolean) => pick(FIELDS[k], isAr, k);
 export const taskTypeLabel = (t: string, isAr: boolean) => {
   const c = getFollowUpTypeConfig(t);
@@ -72,6 +87,11 @@ export function resultLabel(v: string, isAr: boolean): string {
 export function rowLabel(card: Pick<CardSpec, 'measure' | 'breakdown'>, key: string, label: string | null, isAr: boolean): string {
   if (label) return label;
   if (card.measure === 'funnel') return pick(FUNNEL[key], isAr, key);
+  if (card.measure === 'report') {
+    if (key.startsWith('tap:') && key !== 'tap:none') return tapLabel(key.slice(4), isAr);
+    if (key.startsWith('out:')) return outcomeLabel(key.slice(4), isAr);
+    return pick(REPORT[key], isAr, key);
+  }
   if (card.measure === 'journey') {
     const [type = '', outcome = ''] = key.split('|');
     if (type === 'none') return isAr ? 'بدون مهمة' : 'No task';

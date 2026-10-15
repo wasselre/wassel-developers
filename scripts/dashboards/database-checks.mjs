@@ -1,6 +1,7 @@
 // Local PGlite checks for the change history (20261016090000), the client
 // timeline (20261016100000) and dashboards (20261016110000, cards on large groups
-// 20261016120000, client lists in pages 20261016130000). Synthetic data only.
+// 20261016120000, client lists in pages 20261016130000, the report 20261016140000).
+// Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql
 CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
 `);
-for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages']) {
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 
@@ -226,6 +227,30 @@ await check('campaign groups and the pickers', async () => {
   const o = (await rpc(`select public.alk_dashboard_options() r`)).r;
   assert.equal(o.broadcasts[0].label, 'سما'); assert.equal(o.campaigns[0].name, 'Samma-General.2'); assert.ok(o.owners.length >= 3);
   await assert.rejects(db.query(`select public.alk_dashboard_card('{"measure":"nope"}')`), /invalid_measure/);
+});
+
+await check('a report: every client with what they tapped, their tasks and how each ended', async () => {
+  await as(MANAGER, 'manager');
+  const B = uuid(90);
+  await db.query(`insert into alk_broadcast_recipients values ($1, 'c2', $2, 'tagged', $3)`, [B, C2, new Date(Date.now() - 3600_000).toISOString()]);
+  await db.query(`insert into alk_manychat_signal_events values ('s9','1569714','c1',null,'campaign',null,'Samma-General.2','الحملة',now())`);
+  const spec = { group: { kind: 'broadcasts', broadcast_ids: [B] }, period: period(24), measure: 'report' };
+  const r = await card(spec);
+  const by = Object.fromEntries(r.rows.map((x) => [x.key, x.clients]));
+  assert.equal(r.clients, 2);
+  assert.deepEqual([by['tap:register_interest'], by['tap:none'], by['task:yes'], by['task:none'], by['out:done:appointment_booked']], [1, 1, 1, 1, 1]);
+  assert.equal(by['tap:campaign'], undefined); // a campaign label is not a tap
+  assert.equal(by.tapped_no_task, undefined);
+  const p = await page(spec, '0_all', 0, 10);
+  assert.equal(p.total, 2);
+  assert.equal(p.clients[0].client_id, CLIENT); // the most active first
+  assert.deepEqual(p.clients[0].taps.map((x) => [x.tap, x.label]), [['register_interest', 'سجل اهتمام']]);
+  assert.deepEqual(p.clients[0].tasks.map((x) => [x.type, x.outcome]), [['appointment_booking_call', 'done:appointment_booked']]);
+  assert.ok(p.clients[0].tasks[0].rep);
+  assert.deepEqual([p.clients[1].taps, p.clients[1].tasks], [[], []]);
+  const none = await page(spec, 'task:none', 0, 10);
+  assert.deepEqual(none.clients.map((x) => x.client_id), [C2]);
+  assert.equal((await page({ ...spec, measure: 'clients' }, 'all', 0, 10)).clients[0].taps, undefined); // other cards stay lean
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

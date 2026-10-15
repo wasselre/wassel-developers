@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardRequest, periodRange, type CardSpec } from './client';
-import { BREAKDOWNS_FOR, VIEWS_FOR, resultLabel, rowLabel } from './labels';
+import { BREAKDOWNS_FOR, VIEWS_FOR, outcomeLabel, resultLabel, rowLabel } from './labels';
 import { TEMPLATES } from './templates';
 
 const now = new Date('2026-10-15T12:00:00Z');
@@ -20,6 +20,13 @@ describe('dashboard cards', () => {
     expect(rowLabel({ measure: 'funnel', breakdown: 'none' }, '5_booked', null, false)).toBe('Booked');
     expect(rowLabel({ measure: 'journey', breakdown: 'none' }, 'none|none', null, false)).toBe('No task');
     expect(rowLabel({ measure: 'tasks', breakdown: 'person' }, 'u1', 'أحمد', true)).toBe('أحمد');
+  });
+  it('names a report’s lines: buttons, tasks and how they ended', () => {
+    const report = { measure: 'report', breakdown: 'none' } as const;
+    expect(rowLabel(report, 'tap:visit_request', null, true)).toBe('حجز موعد زيارة');
+    expect(rowLabel(report, 'tapped_no_task', null, false)).toBe('Tapped, but no task');
+    expect(rowLabel(report, 'out:overdue', null, true)).toBe('متأخرة');
+    expect(outcomeLabel('done:no_answer', false)).toBe('Done · No Answer');
   });
   it('every template card uses a breakdown and view its measure allows', () => {
     for (const tp of TEMPLATES) for (const c of tp.cards()) {

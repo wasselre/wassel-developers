@@ -15,6 +15,9 @@ const hour = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const R = (key: string, value: number, clients = value, label: string | null = null) => ({ key, value, clients, label });
 function result(card: CardSpec): CardResult {
   const base = { clients: 94, events: 820, from: hour(168), to: hour(0), measure: card.measure, breakdown: card.breakdown };
+  if (card.measure === 'report') return { ...base, clients: 3645, rows: [R('0_all', 4515, 3645), R('task:none', 3432), R('tap:none', 3284), R('task:yes', 378, 213),
+    R('tap:project_view', 366, 353), R('tapped_no_task', 196, 175), R('out:cancelled', 163, 145), R('tap:location', 69), R('out:done:no_answer', 62, 46), R('out:overdue', 50),
+    R('tap:sales_request', 23, 22), R('out:done:callback_reached', 21), R('tap:visit_request', 16), R('out:open', 9), R('out:done:appointment_booked', 8), R('tap:register_interest', 7)] };
   if (card.measure === 'funnel') return { ...base, clients: 224, rows: [R('1_in_group', 224), R('2_contacted', 51), R('3_reached', 41), R('4_interested', 32), R('5_booked', 3)] };
   if (card.measure === 'journey') return { ...base, rows: [R('appointment_booking_call|done:no_answer', 39, 26), R('appointment_booking_call|done:not_interested', 16), R('appointment_booking_call|done:appointment_booked', 3),
     R('appointment_booking_call|open', 20, 18), R('whatsapp_follow_up|cancelled', 56, 50), R('whatsapp_follow_up|open', 9), R('sales_request|done:callback_reached', 12, 10), R('none|none', 28)] };
@@ -40,13 +43,22 @@ const timeline: TimelineEvent[] = [
   { at: hour(20.5), kind: 'whatsapp_out', source: 'alkhoyool_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
   { at: hour(23), kind: 'broadcast', source: 'alk_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
 ];
-let store: Dashboard[] = [{ id: 'd1', name: 'صحة المتابعة', shared: true, mine: true, cards: TEMPLATES[0]!.cards() }];
+let store: Dashboard[] = [{ id: 'd1', name: 'صحة المتابعة', shared: true, mine: true, cards: TEMPLATES[0]!.cards() },
+  { id: 'd2', name: 'تقرير البث', shared: false, mine: true, cards: TEMPLATES[1]!.cards().map((c) => ({ ...c, group: { kind: 'broadcasts' as const, broadcast_ids: ['b1'] } })) }];
 const api: DashboardsApi = {
   list: async () => { await wait(); return store; },
   save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
   remove: async (id) => { store = store.filter((x) => x.id !== id); },
   card: async (c) => { await wait(); return result(c); },
-  drill: async (_c, _k, page) => { await wait(); return { total: drill.length, offset: (page - 1) * 10, clients: drill.slice((page - 1) * 10, page * 10) }; },
+  drill: async (c, _k, page) => {
+    await wait();
+    const rows = c.measure !== 'report' ? drill : drill.map((d, i) => ({ ...d,
+      taps: i % 3 === 2 ? [] : [{ tap: 'project_view', label: 'Bcast58(3)1- بيانات المشروع', at: hour(40) }, { tap: 'project_view', label: 'ضغط بيانات المشروع', at: hour(39) },
+        ...(i % 2 ? [{ tap: 'visit_request', label: 'Bcast58(3)1- حجز موعد زيارة', at: hour(38) }] : [])],
+      tasks: i % 4 === 3 ? [] : [{ id: `t${i}`, type: 'whatsapp_follow_up', outcome: 'cancelled', at: hour(38), rep: 'أحمد النعماني' },
+        ...(i % 2 ? [{ id: `u${i}`, type: 'appointment_booking_call', outcome: i % 3 ? 'done:no_answer' : 'overdue', at: hour(30), rep: 'أحمد النعماني' }] : [])] }));
+    return { total: rows.length, offset: (page - 1) * 10, clients: rows.slice((page - 1) * 10, page * 10) };
+  },
   options: async () => ({ broadcasts: [{ id: 'b1', label: 'Samma-d4-g-1', tag: 'BC-2026-10-14-Samma-d4-g-1', at: hour(30) }],
     campaigns: [{ name: 'Samma-General.2', clients: 224, last: hour(5) }, { name: 'Samma-OldCst-2', clients: 122, last: hour(80) }],
     owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),

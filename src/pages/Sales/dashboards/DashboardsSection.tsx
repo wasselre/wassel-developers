@@ -9,9 +9,9 @@ import { ArrowLeft, ArrowRight, Copy, LayoutDashboard, Loader2, Pencil, Plus, Re
 import { useAppStore } from '@/stores/appStore';
 import {
   dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
-  DRILL_PAGE_SIZE, type DrillClient, type DrillPage, type GroupKind, type Measure, type TimelineEvent, type View,
+  DRILL_PAGE_SIZE, type DrillClient, type DrillPage, type GroupKind, type ReportTap, type Measure, type TimelineEvent, type View,
 } from '@/lib/dashboards/client';
-import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, kindLabel, resultLabel, rowLabel, taskTypeLabel } from '@/lib/dashboards/labels';
+import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, kindLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { TEMPLATES } from '@/lib/dashboards/templates';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 
@@ -111,6 +111,42 @@ function Journey({ rows, total, onPick }: { rows: CardResult['rows']; total: num
   </div>;
 }
 
+/** A report's summary: what the group tapped, who got a task, and how the tasks ended. Each line opens its clients. */
+function ReportSummary({ rows, total, active, labelOf, onPick }: { rows: CardResult['rows']; total: number; active: string | null; labelOf: (k: string, l: string | null) => string; onPick: (k: string) => void }) {
+  const { isAr, t } = useT();
+  const of = (pred: (k: string) => boolean) => rows.filter((r) => pred(r.key)).sort((a, b) => b.clients - a.clients);
+  const asClients = (rs: CardResult['rows']) => rs.map((r) => ({ ...r, value: r.clients }));
+  const taps = [...of((k) => k.startsWith('tap:') && k !== 'tap:none'), ...of((k) => k === 'tap:none')];
+  const tasks = ['task:yes', 'tapped_no_task', 'task:none'].flatMap((k) => rows.filter((r) => r.key === k));
+  const outcomes = of((k) => k.startsWith('out:')).sort((a, b) => b.value - a.value);
+  const block = (title: string, hint: string, body: JSX.Element) => <div className="rounded-xl border border-sand p-3 space-y-2">
+    <div><b className="text-sm text-chocolate">{title}</b><p className="text-[11px] text-charcoal/55">{hint}</p></div>{body}</div>;
+  return <div className="space-y-3">
+    <button type="button" onClick={() => onPick('0_all')} className={`rounded-xl px-3 py-2 text-start ${active === '0_all' ? 'bg-chocolate text-white' : 'bg-copper/10 text-chocolate hover:bg-copper/20'}`}>
+      <span className="text-2xl font-bold tabular-nums">{num(total, isAr)}</span> <span className="text-sm">{t('clients in the group', 'عميل في المجموعة')}</span></button>
+    <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      {block(t('What they tapped', 'ماذا ضغطوا'), t('Bot buttons after joining the group · clients', 'أزرار البوت بعد دخول المجموعة · عملاء'),
+        taps.length ? <Bars rows={asClients(taps)} labelOf={labelOf} onPick={onPick} ofTotal={total} /> : <p className="text-xs text-charcoal/50">{t('No taps.', 'لا ضغطات.')}</p>)}
+      {block(t('What happened in the app', 'ماذا حدث في التطبيق'), t('Tasks created for them since · clients', 'المهام التي أنشئت لهم منذ ذلك · عملاء'),
+        <Bars rows={asClients(tasks)} labelOf={labelOf} onPick={onPick} ofTotal={total} />)}
+      {block(t('How the tasks ended', 'نتائج المهام'), t('Tasks · clients', 'مهام · عملاء'),
+        outcomes.length ? <Bars rows={outcomes} labelOf={labelOf} onPick={onPick} /> : <p className="text-xs text-charcoal/50">{t('No tasks yet.', 'لا مهام بعد.')}</p>)}
+    </div>
+  </div>;
+}
+
+/** A client's taps as chips, repeats folded into ×n; hover shows the exact ManyChat label and when. */
+function TapChips({ taps }: { taps: ReportTap[] }) {
+  const { isAr } = useT();
+  const folded: { tap: ReportTap; n: number }[] = [];
+  for (const tap of taps) { const last = folded[folded.length - 1]; if (last && last.tap.tap === tap.tap) last.n += 1; else folded.push({ tap, n: 1 }); }
+  if (!folded.length) return <span className="text-charcoal/40">—</span>;
+  return <span className="flex flex-wrap gap-1">{folded.map(({ tap, n }, i) => <span key={`${tap.at}-${i}`} title={`${tap.label ?? ''} · ${when(tap.at, isAr)}`}
+    className="rounded-full bg-copper/10 text-chocolate px-2 py-0.5 text-[11px] whitespace-nowrap">{tapLabel(tap.tap, isAr)}{n > 1 ? ` ×${n}` : ''}</span>)}</span>;
+}
+
+const outcomeTone = (o: string) => (o === 'overdue' ? 'text-red-700' : o === 'cancelled' ? 'text-charcoal/50' : o === 'open' ? 'text-amber-700' : 'text-emerald-700');
+
 function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card: CardSpec; api: DashboardsApi; editable: boolean; onEdit: () => void; onRemove: () => void; onDuplicate: () => void }) {
   const { isAr, t } = useT();
   const [res, setRes] = useState<CardResult | null>(null);
@@ -128,6 +164,8 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
       .then((data) => { if (seq === drillSeq.current) setDrill({ key, page, data }); }, (e) => setError(err(e)));
   };
   const pickKey = (key: string) => { setTimeline(null); openDrill(key, 1); };
+  const isReport = card.measure === 'report';
+  useEffect(() => { if (res && card.measure === 'report') pickKey('0_all'); }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = (k: string, l: string | null) => rowLabel(card, k, l, isAr);
   const first = res?.rows.find((r) => r.key === '1_in_group')?.value ?? res?.clients ?? 0;
   return <section className="card p-4 space-y-3">
@@ -144,7 +182,8 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
     </div>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {!res && !error && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Counting…', 'جارٍ الحساب…')}</p>}
-    {res && (card.view === 'number'
+    {res && (card.view === 'report' || isReport ? <ReportSummary rows={res.rows} total={res.clients} active={drill?.key ?? null} labelOf={label} onPick={pickKey} />
+      : card.view === 'number'
       ? <button type="button" className="text-start" onClick={() => pickKey(res.rows[0]?.key ?? 'all')}><span className="text-3xl font-bold text-chocolate tabular-nums">{num(card.measure === 'clients' ? res.clients : res.rows.reduce((n, r) => n + r.value, 0), isAr)}</span></button>
       : card.view === 'trend' ? <Trend rows={res.rows} onPick={pickKey} />
       : card.view === 'journey' ? <Journey rows={res.rows} total={res.clients} onPick={pickKey} />
@@ -152,17 +191,31 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
       : card.view === 'table' ? <table className="w-full text-sm"><tbody>{res.rows.map((r) => <tr key={r.key} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => pickKey(r.key)}>
           <td className="py-1 px-1">{label(r.key, r.label)}</td><td className="py-1 px-1 tabular-nums text-end">{num(r.value, isAr)}</td><td className="py-1 px-1 tabular-nums text-end text-charcoal/55">{num(r.clients, isAr)} {t('clients', 'عميل')}</td></tr>)}</tbody></table>
       : <Bars rows={res.rows} labelOf={label} onPick={pickKey} />)}
-    {res && !res.rows.length && <p className="text-sm text-charcoal/50">{t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
+    {res && !res.rows.length && <p className="text-sm text-charcoal/50">{(card.group.kind === 'broadcasts' && !card.group.broadcast_ids?.length) || (card.group.kind === 'campaigns' && !card.group.campaigns?.length)
+      ? t('Edit the card to choose which broadcasts or campaigns.', 'عدّل البطاقة لاختيار البث أو الحملات.') : t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
     {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
       <div className="flex items-center justify-between text-xs"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
-        <button type="button" aria-label={t('Close', 'إغلاق')} onClick={() => setDrill(null)}><X size={14} /></button></div>
+        {isReport ? (drill.key !== '0_all' && <button type="button" className="text-copper hover:underline" onClick={() => pickKey('0_all')}>{t('Show everyone', 'عرض الجميع')}</button>)
+          : <button type="button" aria-label={t('Close', 'إغلاق')} onClick={() => setDrill(null)}><X size={14} /></button>}</div>
       {!drill.data ? <Loader2 size={14} className="animate-spin" /> : <div className={`overflow-x-auto space-y-2 ${drill.page !== Math.floor(drill.data.offset / DRILL_PAGE_SIZE) + 1 ? 'opacity-60' : ''}`}><table className="w-full text-sm">
+        {isReport ? <>
+        <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('What they tapped', 'ماذا ضغط'), t('Tasks and results', 'المهام ونتائجها')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
+        <tbody>{drill.data.clients.map((c) => <tr key={c.client_id} className="border-t border-sand/40 align-top">
+          <td className="py-1.5 px-1 min-w-[9rem]"><button type="button" className="text-copper hover:underline text-start" onClick={() => setTimeline(c)}>{c.name ?? '—'}</button>
+            <span className="block text-[11px] text-charcoal/55">{c.stage ?? '—'}{c.owner ? ` · ${c.owner}` : ''} · {when(c.since, isAr)}</span></td>
+          <td className="py-1.5 px-1 min-w-[10rem]"><TapChips taps={c.taps ?? []} /></td>
+          <td className="py-1.5 px-1 min-w-[12rem] text-xs">{c.tasks?.length ? <ul className="space-y-1">{c.tasks.map((x) => <li key={x.id}>
+            <b className="font-semibold">{taskTypeLabel(x.type, isAr)}</b> → <span className={outcomeTone(x.outcome)}>{outcomeLabel(x.outcome, isAr)}</span>
+            <span className="block text-[11px] text-charcoal/50">{x.rep ?? t('Unassigned', 'غير مسندة')} · {when(x.at, isAr)}</span></li>)}</ul>
+            : <span className="text-charcoal/40">{t('No task', 'بدون مهمة')}</span>}</td>
+        </tr>)}</tbody></> : <>
         <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('Stage', 'المرحلة'), t('Owner', 'المسؤول'), t('Since', 'منذ'), t('Count', 'العدد')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
         <tbody>{drill.data.clients.map((c) => <tr key={c.client_id} className="border-t border-sand/40">
           <td className="py-1 px-1"><button type="button" className="text-copper hover:underline text-start" onClick={() => setTimeline(c)}>{c.name ?? '—'}</button></td>
           <td className="py-1 px-1 text-xs">{c.stage ?? '—'}{c.status ? <span className="text-charcoal/50"> · {c.status}</span> : null}</td>
           <td className="py-1 px-1 text-xs">{c.owner ?? '—'}</td><td className="py-1 px-1 text-xs">{when(c.since, isAr)}</td><td className="py-1 px-1 text-xs tabular-nums">{num(c.n, isAr)}</td>
-        </tr>)}</tbody></table>
+        </tr>)}</tbody></>}</table>
+        {!drill.data.total && <p className="text-xs text-charcoal/50">{t('No clients.', 'لا عملاء.')}</p>}
         {drill.data.total > DRILL_PAGE_SIZE && (() => {
           const total = drill.data.total, pageCount = Math.ceil(total / DRILL_PAGE_SIZE), page = drill.page;
           return <ClientPagination page={page} pageSize={DRILL_PAGE_SIZE} pageCount={pageCount} total={total}

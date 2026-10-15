@@ -60,8 +60,9 @@ A dashboard is a named list of cards (`alk_dashboards`). It is private by defaul
    - tasks created, by status (open, done, cancelled, overdue = open past its due time), type, result, person, day or week;
    - task results;
    - a funnel;
-   - the journey.
-4. **Show as:** a number, bars, over time, a funnel, a journey tree, or a table.
+   - the journey;
+   - a report: taps, tasks and results (below).
+4. **Show as:** a number, bars, over time, a funnel, a journey tree, a table, or a report.
 
 **The funnel's steps:** in the group, we contacted, reached, interested, booked, visited, reserved. Each step counts clients who did it at least once. Clients do not always pass through them in order, so the funnel shows counts, not a path:
 - **We contacted:** a staff WhatsApp message, an outbound call, or a task done.
@@ -72,7 +73,17 @@ The journey is the client group, then the task types created for them, then what
 
 Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. People only count clients they may see: managers who read all clients see everyone; others see their own.
 
+**The report** (migration `20261016140000`, owner request 15 October): for a group, usually a broadcast's recipients, every client with:
+- **what they tapped** in the bot after joining the group. Taps are grouped by what the button means (project details, location, talk to sales, book a visit, registered interest, maintenance); the exact ManyChat label and time show on each tap. Campaign labels (`meaning = campaign`) are not taps.
+- **the tasks created for them** in the app since then;
+- **how each task ended:** open, overdue, cancelled, or done with its result.
+
+The summary on top counts clients per button, who got a task, who tapped but got no task, and task results (tasks · clients). Each line filters the client list below it, 10 per page with the most active clients first.
+
+Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1.4 s for the summary and for each page. 361 tapped a button, 213 got a task, and 175 tapped but got no task.
+
 **Templates:**
+- **Broadcast report:** one report card; pick the broadcasts.
 - **Follow-up health:** new arrivals by day, their tasks by status, their results, their journey.
 - **Campaign results:** pick the campaigns; funnel, results, tasks.
 - **Team activity:** tasks and results by person, what happened, tasks per day.

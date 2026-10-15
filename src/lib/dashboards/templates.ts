@@ -15,6 +15,12 @@ export const TEMPLATES: { key: string; en: string; ar: string; cards: () => Card
     ],
   },
   {
+    key: 'broadcast', en: 'Broadcast report', ar: 'تقرير البث',
+    cards: () => [
+      card('عملاء البث: ماذا ضغطوا وماذا حدث لهم', { group: { kind: 'broadcasts', broadcast_ids: [] }, period: { preset: '30d' }, measure: 'report', breakdown: 'none', view: 'report' }),
+    ],
+  },
+  {
     key: 'campaign', en: 'Campaign results', ar: 'نتائج حملة',
     cards: () => [
       card('مسار التحويل', { group: { kind: 'campaigns', campaigns: [] }, period: { preset: '30d' }, measure: 'funnel', breakdown: 'none', view: 'funnel' }),

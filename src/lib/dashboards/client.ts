@@ -7,9 +7,9 @@
 import { supabase } from '@/lib/supabase';
 
 export type GroupKind = 'all' | 'new_arrivals' | 'broadcasts' | 'campaigns';
-export type Measure = 'clients' | 'events' | 'tasks' | 'task_results' | 'funnel' | 'journey';
+export type Measure = 'clients' | 'events' | 'tasks' | 'task_results' | 'funnel' | 'journey' | 'report';
 export type Breakdown = 'none' | 'stage' | 'status' | 'owner' | 'person' | 'type' | 'result' | 'kind' | 'day' | 'week';
-export type View = 'number' | 'bars' | 'trend' | 'funnel' | 'journey' | 'table';
+export type View = 'number' | 'bars' | 'trend' | 'funnel' | 'journey' | 'table' | 'report';
 export type PeriodPreset = '7d' | '30d' | '90d' | 'custom';
 
 export interface CardSpec {
@@ -26,7 +26,11 @@ export interface CardSpec {
 export interface Dashboard { id: string; name: string; shared: boolean; cards: CardSpec[]; mine: boolean; owner?: string | null; updated_at?: string }
 export interface CardRow { key: string; value: number; clients: number; label: string | null }
 export interface CardResult { clients: number; events: number; from: string; to: string; measure: Measure; breakdown: Breakdown; rows: CardRow[] }
-export interface DrillClient { client_id: string; name: string | null; phone: string | null; stage: string | null; status: string | null; owner: string | null; since: string; n: number }
+/** On a report: a bot button the client tapped, and a task created for them with how it ended. */
+export interface ReportTap { tap: string; label: string | null; at: string }
+export interface ReportTask { id: string; type: string; outcome: string; at: string; rep: string | null }
+export interface DrillClient { client_id: string; name: string | null; phone: string | null; stage: string | null; status: string | null; owner: string | null; since: string; n: number;
+  taps?: ReportTap[]; tasks?: ReportTask[] }
 /** One page of the clients behind a row, and how many there are in all. */
 export interface DrillPage { total: number; offset: number; clients: DrillClient[] }
 export const DRILL_PAGE_SIZE = 10;

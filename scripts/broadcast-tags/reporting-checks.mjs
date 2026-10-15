@@ -36,7 +36,7 @@ BEGIN IF coalesce(current_setting('test.manager', true), '') <> 'yes' THEN RAISE
 `);
 for (const m of ['20261011180000_alkhoyool_broadcast_tags', '20261011190000_alkhoyool_broadcast_groups', '20261011200000_alkhoyool_broadcast_contacts',
   '20261011223000_alkhoyool_broadcast_missing_list', '20261011234500_alkhoyool_broadcast_button_options', '20261012143000_alkhoyool_manychat_watch',
-  '20261012213500_alkhoyool_broadcast_cap', '20261013093000_alkhoyool_broadcast_once', '20261015160000_alkhoyool_broadcast_reporting', '20261015170000_alkhoyool_broadcast_report_speed']) {
+  '20261012213500_alkhoyool_broadcast_cap', '20261013093000_alkhoyool_broadcast_once', '20261015160000_alkhoyool_broadcast_reporting', '20261015170000_alkhoyool_broadcast_report_speed', '20261015180000_alkhoyool_broadcast_message_posts_only']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 
@@ -137,7 +137,10 @@ await check('the collector finds the ManyChat broadcast by its tag and reads the
   const posts = [
     { post_id: 31204074, name: 'Samma-General.2 - BC-…-سما', timestamp: Math.floor(Date.parse(T(0)) / 1000), content_holder: 'post20261014142352_082403',
       content_id: 1294742238, tags: [777, 98765], stats: { sent: 7, delivered: 5, read: 3, clicked: 3 } },
-    { post_id: 1, name: 'another', timestamp: Math.floor(Date.now() / 1000), content_holder: 'post20261014142352_000001', content_id: 5, tags: [555] },
+    { post_id: 1, name: 'another', timestamp: Math.floor(Date.now() / 1000), content_holder: 'post20261014142352_000001', content_id: 5, tags: [555], stats: { delivered: 0 } },
+    // An actions-only broadcast (sets fields) that targets the tag too: no delivery numbers, not this broadcast's message.
+    { post_id: 2, name: 'تحديث اوقات الاستهداف', timestamp: Math.floor(Date.now() / 1000), content_holder: 'post20261014142352_000002', content_id: 6, tags: [777],
+      stats: { sent: 1959, delivered: null, read: null, clicked: null } },
   ];
   assert.equal((await rpc(`select public.alk_broadcast_posts_found($1, $2) n`, [[B], JSON.stringify(posts)])).n, 1);
   job = (await rpc(`select public.alk_broadcast_status_next() j`)).j;
@@ -219,7 +222,7 @@ await check('a ManyChat broadcast that targets two app broadcasts keeps each one
   await as(MANAGER, true, () => rpc(`select public.alk_broadcast_create($1,'سما-٢',null,null,$2,'{}',0) r`, [B2, [C[9]]]));
   await db.query(`insert into alk_broadcasts(id, workspace_id, tag_name, label, status, manychat_tag_id, tagged_at) values ($1, $2, 'BC-x-shared', 'مشترك', 'tagged', 888, now())
     on conflict (id) do update set status = 'tagged', manychat_tag_id = 888, tagged_at = now()`, [B2, uuid(900)]);
-  const post = [{ post_id: 42, name: 'both', timestamp: Math.floor(Date.now() / 1000) - 60, content_holder: 'post20261015120000_000042', content_id: 9, tags: [777, 888] }];
+  const post = [{ post_id: 42, name: 'both', timestamp: Math.floor(Date.now() / 1000) - 60, content_holder: 'post20261015120000_000042', content_id: 9, tags: [777, 888], stats: { delivered: 0 } }];
   await rpc(`select public.alk_broadcast_posts_found($1, $2) n`, [[B, B2], JSON.stringify(post)]);
   assert.equal((await db.query(`select shared_with from alk_broadcast_posts where broadcast_id = $1 and post_id = 42`, [B])).rows[0].shared_with, 2);
   await db.query(`update alk_broadcast_posts set sync_state = 'sent' where post_id = 42`);

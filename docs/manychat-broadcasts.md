@@ -61,7 +61,7 @@ Evidence and reconciliation: `docs/manychat-broadcast-reporting-discovery.md`.
 
 ManyChat's broadcast screen lists, for each broadcast, the contacts it was sent to, delivered to, read by and clicked by. The app reads those lists through the collector's existing ManyChat session (internal UI calls, read only):
 
-1. `broadcasting/loadHistory` (GET): ManyChat broadcasts, newest first. A broadcast belongs to an app broadcast when its targeting filter has **Tag is** that broadcast's tag id. Saved in `alk_broadcast_posts` (send time, aggregate stats).
+1. `broadcasting/loadHistory` (GET): ManyChat broadcasts, newest first. A broadcast belongs to an app broadcast when its targeting filter has **Tag is** that broadcast's tag id and it sends a message (ManyChat reports delivery for it). Actions-only broadcasts that target the tag, such as the team's field updates, are ignored (migration `20261015180000`). Saved in `alk_broadcast_posts` (send time, aggregate stats).
 2. `subscribers/search` (POST) with `content:<sent|delivered|read|clicked>_<message id>|<content holder>`, 40 contacts a page. Saved per contact in `alk_broadcast_contact_states` with when we first saw each state (ManyChat gives no per-contact times) and the contact's last interaction.
 
 Totals matched ManyChat exactly on 15 October (Samma-OldCst-2: 366 / 314 / 230 / 120), and Delivered ⊂ Sent, Read ⊂ Delivered, Clicked ⊂ Read.

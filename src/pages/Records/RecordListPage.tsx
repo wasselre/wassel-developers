@@ -21,6 +21,7 @@ import { PageSizeSelector, PageNavigator } from './components/PaginationControls
 import { applyConditions } from '@/lib/dashboardUtils';
 import { buildRecordSearchText, buildExpandedFieldSearchText, normalizeForSearch } from '@/lib/recordSearch';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
+import { useRecordsMemo } from '@/lib/records/trackedRecords';
 import { collectViewFields, type ExpandedField } from '@/lib/sectionMirrorExpand';
 import {
   adhocStorageKey,
@@ -261,7 +262,11 @@ export default function RecordListPage() {
   // picked field, or ALL fields (resolving dropdown labels + lookup/mirror
   // display values + Arabic/ASCII digits). The keystroke filter below just does
   // a Map lookup + substring test, so typing stays fast even on large models.
-  const searchIndex = useMemo(() => {
+  // Keyed on this model's rows plus only the other models' rows the build
+  // actually read (lookup / mirror / location / unit targets), so a record
+  // change in an unrelated model no longer rebuilds it. The result is the
+  // same as a fresh build: every input it read is unchanged.
+  const searchIndex = useRecordsMemo((trackedRecords) => {
     const idx = new Map<string, string>();
     if (!model) return idx;
     // Summary models (market_listings, ~46k rows): the normal per-record
@@ -284,7 +289,7 @@ export default function RecordListPage() {
     // cross-language query matches. `getEntityFieldText` also enqueues any
     // un-hydrated record for translation fetch; when those land the store's
     // version bumps and this memo (keyed on translationVersion) rebuilds.
-    const ctx = { models, records, users, translate: getEntityFieldText };
+    const ctx = { models, records: trackedRecords, users, translate: getEntityFieldText };
     const scopedField =
       searchField === 'all' ? null : expandedSearchFields.find((f) => f.id === searchField) ?? null;
     for (const rec of modelRecords) {
@@ -294,7 +299,7 @@ export default function RecordListPage() {
       idx.set(rec.id, normalizeForSearch(text));
     }
     return idx;
-  }, [isSummary, modelRecords, model, models, records, users, searchField, expandedSearchFields, translationVersion]);
+  }, records, [isSummary, modelRecords, model, models, users, searchField, expandedSearchFields, translationVersion]);
 
   const searchPlaceholder = (() => {
     if (searchField === 'all') return t('records.search_placeholder');
@@ -304,7 +309,9 @@ export default function RecordListPage() {
     return isAr ? `بحث في «${label}»…` : `Search ${label}…`;
   })();
 
-  const filteredRecords = useMemo(() => {
+  // Like the search index, the filter and sort below rerun only when a model
+  // whose rows they actually read changes.
+  const filteredRecords = useRecordsMemo((trackedRecords) => {
     if (!model) return modelRecords;
     const allFields = model.schema.sections.flatMap((s) => s.fields);
 
@@ -316,7 +323,7 @@ export default function RecordListPage() {
     // 2. Ad-hoc faceted filters (OR within field, AND across fields).
     //    Pass the model + all models/records so mirror fields can resolve
     //    their live value through the sibling lookup at filter time.
-    out = applyAdhocFilters(out, adhocFilters, model, models, records);
+    out = applyAdhocFilters(out, adhocFilters, model, models, trackedRecords);
 
     // 3. Text search (top-of-page search box) — matches the scoped field, or ALL
     //    fields, via the prebuilt `searchIndex` (resolves dropdown labels,
@@ -326,7 +333,7 @@ export default function RecordListPage() {
       out = out.filter((rec) => (searchIndex.get(rec.id) ?? '').includes(q));
     }
     return out;
-  }, [search, modelRecords, model, models, records, activeView, adhocFilters, searchIndex]);
+  }, records, [search, modelRecords, model, models, activeView, adhocFilters, searchIndex]);
 
   // Sort the FULL filtered list before pagination, using the lifted
   // column-header sort (seeded from the active view's default sort). This is
@@ -336,13 +343,13 @@ export default function RecordListPage() {
   // type-aware comparator keys them by field type just like stored values.
   // Also drives prev/next nav context, so the record form's arrows follow
   // whatever the user sorted by here.
-  const orderedFilteredRecords = useMemo(() => {
+  const orderedFilteredRecords = useRecordsMemo((trackedRecords) => {
     if (!model) return filteredRecords;
     // W5: sort text/lookup columns by their translated display in the current
     // language (re-sorts as translations hydrate via translationVersion).
-    const ctx: SortCtx = { isAr, allRecords: records, models, users, translate: getEntityFieldText };
+    const ctx: SortCtx = { isAr, allRecords: trackedRecords, models, users, translate: getEntityFieldText };
     return sortRecordsByFieldName(filteredRecords, model, sortFieldName, sortDir, ctx);
-  }, [filteredRecords, model, sortFieldName, sortDir, isAr, records, models, users, translationVersion]);
+  }, records, [filteredRecords, model, sortFieldName, sortDir, isAr, models, users, translationVersion]);
 
   // One property, many broker listings: collapse rows the database resolved to
   // the same dupe_group_id into a single representative row carrying the agent

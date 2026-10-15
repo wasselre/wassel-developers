@@ -84,6 +84,8 @@ test('ManyChat broadcast status: requests are exact, and responses are validated
   assert.throws(() => readSpec('search', { state: 'tag', content_id: '1', holder: 'post20261011150425_1' }), /status list/);
   assert.throws(() => readSpec('search', { state: 'sent', content_id: '1', holder: 'x|content:sent_2' }), /status list/);
   assert.throws(() => readSpec('history', { limiter: '1;drop' }), /cursor/);
+  // ManyChat's contact-search cursors are long integers (16+ digits).
+  assert.equal(readRequest('search', { state: 'sent', content_id: '1294742238', holder: 'post20261014142352_082403', limiter: '1792074953123456' }).body.limiter, 1792074953123456);
   assert.equal(readRequest('history', { limiter: '1738859400:27343819' }).method, 'GET');
   assert.throws(() => validatePage('search', { state: true, users: [{ user_id: 'x' }], limiter: null }), /identity/);
   assert.throws(() => validatePage('history', { state: true, posts: [{ post_id: 1, timestamp: 2, flow: { page_id: '999' } }], limiter: null }), /identity/);

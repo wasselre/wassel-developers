@@ -38,7 +38,7 @@ export function readSpec(kind, params = {}) {
   }
   if (kind === 'search') {
     if (!STATUS_LISTS.includes(params.state) || !/^\d{1,15}$/.test(String(params.content_id)) || !/^[a-z]+\d{14}_\d{1,12}$/.test(String(params.holder))
-      || (params.limiter != null && !/^\d{1,15}$/.test(String(params.limiter)))) throw new Error('Invalid ManyChat status list.');
+      || (params.limiter != null && !/^\d{1,20}$/.test(String(params.limiter)))) throw new Error('Invalid ManyChat status list.');
     return spec;
   }
   if (kind !== 'threads' && !/^\d+$/.test(String(params.user_id))) throw new Error('Invalid ManyChat contact.');

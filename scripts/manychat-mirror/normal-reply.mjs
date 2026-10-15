@@ -75,7 +75,9 @@ export async function installReplyRehearsalBarrier(page) {
   let sealed = false;
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    const readPost = request.method() === 'POST' && url.origin === ORIGIN && url.pathname === `/fb${ACCOUNT_ID}/im/loadThreads`;
+    // The only POSTs allowed are the two reads: the Inbox thread list and the contacts search.
+    const readPost = request.method() === 'POST' && url.origin === ORIGIN
+      && [`/fb${ACCOUNT_ID}/im/loadThreads`, `/fb${ACCOUNT_ID}/subscribers/search`].includes(url.pathname);
     if (sealed || (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !readPost)) {
       blocked.push({ method: request.method(), origin: url.origin, path: url.pathname });
       await route.abort('blockedbyclient'); return;

@@ -88,3 +88,16 @@ for about 16 hours. Now:
 Checks: `npx vitest run scripts/manychat-mirror/cloud-retry.test.mjs`,
 `node --test scripts/manychat-mirror/cloud-checks.mjs`,
 `node scripts/test-channel-outage-reminders-database.mjs`.
+
+## Coverage and throughput (migration `20261015160000`, 15 October 2026)
+
+Measured from the database on 15 October (Fly logs were not reachable): a run every ~80 s; the Inbox scan stayed busy for the whole 10-minute sample (queue 7 → 1 → 27) after two ManyChat field-update broadcasts (223 and 140 contacts); watched contacts only ran when the Inbox was idle, so 130 were overdue. A 1,959-contact field-update broadcast on 14 October matches that day's long ingestion tail (p90 ≈ 4.8 h).
+
+Each run now, in order:
+1. **ManyChat broadcast status** (≤ `broadcastReadsPerCycle` = 6 reads): find app broadcasts' ManyChat broadcasts (`broadcasting/loadHistory`) or read a page of a sent/delivered/read/clicked list (`subscribers/search`, POST — the only POST besides `im/loadThreads` the network barrier allows). A list that fails is set aside and retried; it never stops message collection. Skipped while a reply is queued.
+2. **Watched contacts** (≤ `watchPerCycle` = 4), queued before the Inbox work.
+3. **Inbox scan and changed conversations**, as before.
+
+Budgets: `cycleBudgetMs` 30 s (was 15 s) and `maxReadsPerCycle` 48 (was 24), inside the unchanged 45 s session budget.
+
+New mirror items get `first_observed_at` (first insert; the upsert never overwrites it). Items imported before 15 October keep it empty: their first ingestion time is unknown. `observed_at` remains the last time an item was seen.

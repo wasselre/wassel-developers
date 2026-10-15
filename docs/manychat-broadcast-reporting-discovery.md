@@ -372,12 +372,12 @@ Performance: unchanged. Same queries, around 0.1–0.5 s per broadcast.
 
 ## 7. Open questions and access limits
 
-1. **Per-contact delivered and read.**
+1. **Per-contact delivered and read.** *Resolved 15 October:* ManyChat's contacts search returns the per-contact sent, delivered, read and clicked lists (totals matched exactly); now collected — see `docs/manychat-broadcasts.md`.
    - ManyChat's UI shows a per-contact "Sends" list for each broadcast (verified on d4-g-4).
    - It was **not verified** whether Delivered, Read or Clicked open contact lists.
    - The mirror's template item has no delivery or read field. The fields stored are `_mid`, `_oid`, `content`, `keyboard`, `type` and `error_code`.
    - The public API has none (verified in its spec; ManyChat's community confirms there are no broadcast metrics in the API).
-2. **The meaning of `model.error_code`** (`0`, `1`, `2`, `58_4`, `58_6`) on template messages. It needs ManyChat or Meta confirmation, or a look at those chats in ManyChat.
+2. **The meaning of `model.error_code`** (`0`, `1`, `2`) on template messages. *Resolved 15 October:* ManyChat's own app code defines 0 undeliverable, 1 Meta experiment, 2 Meta chose not to deliver, 3 something went wrong. (`58_4`/`58_6` in the first draft were template names from a query column clash, not codes.)
 3. **Why ManyChat sent 5–15 fewer than the opted-in count** on 10-13 and 10-14, and **why Priv-2 sent to 66** when the app had 62 recipients.
 4. **Fly collector logs** for per-cycle timing were not read. `fly` needs the owner's login, which another session keeps clearing.
 5. **Retention of ManyChat history:** how long ManyChat keeps per-contact broadcast messages and per-broadcast statistics was not verified. This limits backfill.

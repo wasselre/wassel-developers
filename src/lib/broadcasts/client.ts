@@ -6,14 +6,33 @@ import { supabase } from '@/lib/supabase';
 
 export interface BroadcastProgress { status: BroadcastStatus; total: number; tagged: number; failed: number; remaining: number; last_error?: string | null }
 export type BroadcastStatus = 'ready' | 'tagging' | 'tagged';
+/** Stored and reported totals. Counts are clients (unique recipients of the app list) unless named "…_events". */
 export interface BroadcastTotals {
-  recipients: number; tagged: number; failed: number; seen_sent: number; reacted: number; tapped: number; typed: number;
-  sales_requests: number; interest: number; called: number; appointments: number; nothing: number;
-  buttons: { caption: string; count: number; typed?: number; bot?: number; sales_requests?: number; interest?: number; called?: number; appointments?: number }[];
+  window_days?: number;
+  recipients: number; tagged: number; failed: number;
+  /** ManyChat's per-contact status lists have been read for every ManyChat broadcast of this one. */
+  status_known?: boolean; manychat_extra?: number;
+  sent?: number; delivered?: number; read?: number; clicked?: number;
+  not_sent?: number; not_delivered?: number; failed_reported?: number; seen_in_chat?: number;
+  responded?: number; no_response?: number; pending?: number; unknown?: number;
+  tapped: number; tap_events?: number; multi_button?: number; typed: number; typed_events?: number; bot?: number;
+  sales_requests: number; interest: number; linked_requests?: number;
+  called_in?: number; called_in_connected?: number; call_attempted?: number; call_connected?: number; reached?: number;
+  booked?: number; booked_linked?: number; visited?: number; reserved?: number;
+  prior_open_appointment?: number; prior_visit?: number; prior_reservation?: number;
+  anchors?: Partial<Record<AnchorSource, number>>;
+  groups?: Partial<Record<FollowUpGroup, number>>;
+  buttons: { caption: string; clients?: number; taps?: number; count?: number }[];
   /** Every button of the broadcast's template, in its order (untapped ones too). */
   button_options?: string[];
   templates: string[];
+  /** Earlier names, kept for stored totals. */
+  seen_sent: number; reacted: number; called: number; appointments: number; nothing: number;
 }
+export type AnchorSource = 'recipient_message' | 'manychat_send' | 'group_message' | 'tagging_estimate';
+export type Response = 'responded' | 'pending' | 'not_tagged' | 'not_sent' | 'not_delivered' | 'no_response' | 'failed_reported' | 'unknown';
+export type FollowUpGroup = 'requested_no_attempt' | 'tapped_not_contacted' | 'attempted_not_reached' | 'wrote_no_staff_reply' | 'booked_outcome_missing' | 'data_pending';
+export interface ManyChatPost { post_id: number; name: string | null; sent_at: string | null; stats: { sent?: number; delivered?: number; read?: number; clicked?: number } | null; synced_at: string | null; syncing: string | null; last_error: string | null }
 export interface Broadcast {
   id: string; tag_name: string; label: string; project_id: string | null; project_name: string | null; note: string | null; status: BroadcastStatus;
   client_count: number; recipient_count: number; unreachable_count: number; skipped_recent: number; skip_recent_days: number; cap_limit?: number | null; capped_out?: number;
@@ -23,14 +42,32 @@ export interface Broadcast {
   filter?: unknown;
   /** Matched clients with no ManyChat WhatsApp contact, and their creation. */
   missing?: { recorded: number; pending: number; created: number; failed: number; no_phone: number; last_error: string | null } | null;
+  window_days?: number;
+  /** The ManyChat broadcast(s) that targeted this one's tag, found by the collector. */
+  manychat?: { checked_at: string | null; posts: ManyChatPost[] } | null;
   totals?: BroadcastTotals | null; totals_at?: string | null;
 }
 export interface BroadcastRecipient {
-  contact_id: string; client_id: string | null; name: string | null; phone: string | null; tag_status: 'pending' | 'tagging' | 'tagged' | 'failed';
-  sent_at: string | null; tapped: string | null; tapped_at: string | null; bot_replies: number; typed: number; first_reply_at: string | null;
-  sales_request: boolean; interest: boolean; called: boolean; appointment: boolean;
+  contact_id: string; client_id: string | null; in_app_list: boolean; name: string | null; phone: string | null; tag_status: 'pending' | 'tagging' | 'tagged' | 'failed' | null;
+  response: Response; groups: FollowUpGroup[];
+  mc: { known: boolean; sent: boolean; delivered: boolean; read: boolean; clicked: boolean; last_interaction_at: string | null };
+  message_at: string | null; message_error: number | null; anchor_at: string; anchor_source: AnchorSource; window_end: string;
+  taps: { caption: string; at: string }[]; tap_count: number; first_tap_at: string | null; typed: number; bot_replies: number;
+  first_reply_at: string | null; staff_reply_after_typed: boolean;
+  bot_events: { event: string; at: string }[]; linked_requests: { event: string; at: string; task_id: string | null }[]; first_request_at: string | null;
+  sales_request: boolean; interest: boolean;
+  calls: { inbound: number; inbound_connected: number; outbound: number; outbound_connected: number; after_request: number; last_at: string | null };
+  booked: { id: string; created_at: string; date: string | null; status: string | null; linked: boolean }[];
+  visits: { id: string; at: string; result: string | null }[]; reservations: { id: string; at: string; status: string | null }[];
+  prior: { open_appointment: boolean; visit: boolean; reservation: boolean };
+  linked_tasks: { id: string; type: string | null; status: string; result: string | null; created_at: string; scheduled_at: string | null }[]; open_tasks: number;
+  checked_at: string | null; pending_check: boolean;
+  client: { stage: string | null; status: string | null; owner: string | null; last_activity_at: string | null; next_action_due_at: string | null;
+    next: { id: string; type: string | null; at: string | null; status: string; rep: string | null } | null } | null;
 }
-export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[] }
+export interface CollectorHealth { state: 'ok' | 'stale' | 'degraded' | 'off'; heartbeat_at: string | null; last_cycle_at: string | null; last_source_read_at: string | null; error_code: string | null; backlog: number; scanning: boolean }
+export interface BroadcastCoverage { recipients: number; checked_since_send: number; never_checked: number; pending: number; oldest_check: string | null; newest_check: string | null }
+export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[]; collector: CollectorHealth | null; coverage: BroadcastCoverage | null; generated_at: string }
 /** What a recipient did in the bot after the broadcast, and their call / reply tasks (alk_broadcast_followup). */
 export interface FollowUpTask {
   id: string; type: string; status: string; scheduled_at: string | null; result: string | null; reason: string | null; created_at: string; rep: string | null;
@@ -65,7 +102,10 @@ async function tagsRoute<T>(body: Record<string, unknown>): Promise<T> {
 
 export const broadcastsApi = {
   list: () => rpc<Broadcast[]>('alk_broadcasts_list', {}),
-  report: (id: string) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id }),
+  /** The report over a window of days after each recipient's send time (default: the broadcast's own window). */
+  report: (id: string, days?: number | null) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id, p_days: days ?? null }),
+  /** Saves the broadcast's default window (days). */
+  setWindow: (id: string, days: number) => rpc<Broadcast>('alk_broadcast_set_window', { p_id: id, p_days: days }),
   /** Per recipient: bot actions after the broadcast and the call / reply tasks they led to. */
   followup: (id: string) => rpc<BroadcastFollowUp>('alk_broadcast_followup', { p_id: id }),
   create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {

@@ -32,22 +32,47 @@ function FakeFilters({ isAr, onChange }: AudienceFiltersProps) {
 const wait = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 const now = new Date().toISOString();
 const progress = (total: number, tagged: number, failed = 0): BroadcastProgress => ({ status: tagged + failed >= total ? 'tagged' : tagged ? 'tagging' : 'ready', total, tagged, failed, remaining: total - tagged - failed });
-const recipients: BroadcastRecipient[] = Array.from({ length: 180 }, (_, i) => ({
-  contact_id: String(1000 + i), client_id: CLIENTS[i]!.id, name: CLIENTS[i]!.name, phone: CLIENTS[i]!.phone, tag_status: i === 179 ? 'failed' : 'tagged',
-  sent_at: i < 150 ? now : null, tapped: i % 4 === 0 ? 'بيانات المشروع' : i % 9 === 0 ? 'تحدث مع المبيعات' : i % 13 === 0 ? 'حجز موعد زيارة' : null, tapped_at: null,
-  bot_replies: i % 4 === 0 ? 2 : 0, typed: i % 11 === 0 ? 1 : 0, first_reply_at: i % 4 === 0 || i % 9 === 0 ? now : null,
-  sales_request: i % 9 === 0, interest: i % 13 === 0, called: i % 17 === 0, appointment: i % 26 === 0,
-}));
+const hour = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+const CAPTIONS = ['بيانات المشروع', 'حجز موعد زيارة', 'تحدث مع المبيعات'];
+// Synthetic recipients covering every state: several taps, typed replies, not sent / not delivered / pending / unknown, calls, bookings, visits.
+const recipients: BroadcastRecipient[] = Array.from({ length: 180 }, (_, i) => {
+  const taps = i % 4 === 0 ? [{ caption: CAPTIONS[0]!, at: hour(20) }, ...(i % 8 === 0 ? [{ caption: CAPTIONS[1]!, at: hour(19.9) }] : [])]
+    : i % 9 === 0 ? [{ caption: CAPTIONS[2]!, at: hour(18) }] : [];
+  const sent = i % 30 !== 5, delivered = sent && i % 7 !== 3;
+  const typed = i % 11 === 0 ? 1 : 0, responded = taps.length > 0 || typed > 0;
+  const pending = !responded && i % 37 === 2;
+  const booked = i % 26 === 0 ? [{ id: `a${i}`, created_at: hour(10), date: hour(i % 52 === 0 ? 2 : -30), status: 'scheduled', linked: i % 52 === 0 }] : [];
+  return {
+    contact_id: String(1000 + i), client_id: CLIENTS[i]!.id, in_app_list: true, name: CLIENTS[i]!.name, phone: CLIENTS[i]!.phone, tag_status: i === 179 ? 'failed' : 'tagged',
+    response: i === 179 ? 'not_tagged' : responded ? 'responded' : pending ? 'pending' : !sent ? 'not_sent' : !delivered ? 'not_delivered' : 'no_response',
+    groups: [...(i % 9 === 0 && i % 17 !== 0 ? ['requested_no_attempt' as const] : []), ...(taps.length && i % 17 !== 0 && !booked.length ? ['tapped_not_contacted' as const] : []),
+      ...(typed ? ['wrote_no_staff_reply' as const] : []), ...(booked.length && i % 52 === 0 ? ['booked_outcome_missing' as const] : []), ...(pending ? ['data_pending' as const] : [])],
+    mc: { known: true, sent, delivered, read: delivered && i % 2 === 0, clicked: taps.length > 0, last_interaction_at: responded ? hour(18) : null },
+    message_at: responded ? hour(20.5) : null, message_error: !delivered && i % 3 === 0 ? 2 : null, anchor_at: hour(20.5), anchor_source: responded ? 'recipient_message' : 'manychat_send', window_end: hour(-147.5),
+    taps, tap_count: taps.length, first_tap_at: taps[0]?.at ?? null, typed, bot_replies: i % 4 === 0 ? 2 : 0, first_reply_at: responded ? hour(19) : null, staff_reply_after_typed: false,
+    bot_events: i % 4 === 0 ? [{ event: 'location', at: hour(19.5) }] : [], linked_requests: i % 13 === 0 ? [{ event: 'visit_request', at: hour(19), task_id: `t${i}` }] : [],
+    first_request_at: i % 9 === 0 ? hour(18) : null, sales_request: i % 9 === 0, interest: i % 13 === 0,
+    calls: { inbound: i % 23 === 0 ? 1 : 0, inbound_connected: i % 23 === 0 ? 1 : 0, outbound: i % 17 === 0 ? 2 : 0, outbound_connected: i % 34 === 0 ? 1 : 0, after_request: i % 17 === 0 ? 2 : 0, last_at: null },
+    booked, visits: i % 52 === 26 ? [{ id: `v${i}`, at: hour(5), result: 'interested' }] : [], reservations: [],
+    prior: { open_appointment: i % 40 === 1, visit: false, reservation: false }, linked_tasks: [], open_tasks: i % 5 === 0 ? 1 : 0,
+    checked_at: hour(1), pending_check: pending,
+    client: { stage: 'مهتم', status: 'مهتم', owner: 'أحمد النعماني', last_activity_at: hour(3), next_action_due_at: null, next: i % 5 === 0 ? { id: `n${i}`, type: 'appointment_booking_call', at: hour(-2), status: 'open', rep: 'أحمد النعماني' } : null },
+  };
+});
 const totals = (rs: BroadcastRecipient[]): BroadcastTotals => {
-  const tagged = rs.filter((r) => r.tag_status === 'tagged');
   const count = (f: (r: BroadcastRecipient) => boolean) => rs.filter(f).length;
-  const buttons = new Map<string, number>();
-  rs.forEach((r) => r.tapped && buttons.set(r.tapped, (buttons.get(r.tapped) ?? 0) + 1));
-  return { recipients: rs.length, tagged: tagged.length, failed: count((r) => r.tag_status === 'failed'), seen_sent: count((r) => !!r.sent_at),
-    reacted: count((r) => !!r.tapped || r.typed > 0 || r.bot_replies > 0), tapped: count((r) => !!r.tapped), typed: count((r) => r.typed > 0),
-    sales_requests: count((r) => r.sales_request), interest: count((r) => r.interest), called: count((r) => r.called), appointments: count((r) => r.appointment),
-    nothing: count((r) => r.tag_status === 'tagged' && !r.tapped && !r.typed && !r.bot_replies && !r.sales_request && !r.called && !r.appointment && !r.interest),
-    buttons: [...buttons].map(([caption, n]) => ({ caption, count: n })).sort((a, b) => b.count - a.count), templates: ['samma_oldcst_2'] };
+  const groups: Record<string, number> = {};
+  rs.forEach((r) => r.groups.forEach((g) => { groups[g] = (groups[g] ?? 0) + 1; }));
+  return { window_days: 7, recipients: rs.length, tagged: count((r) => r.tag_status === 'tagged'), failed: count((r) => r.tag_status === 'failed'), status_known: true, manychat_extra: 4,
+    sent: count((r) => r.mc.sent), delivered: count((r) => r.mc.delivered), read: count((r) => r.mc.read), clicked: count((r) => r.mc.clicked),
+    not_sent: count((r) => r.response === 'not_sent'), not_delivered: count((r) => r.response === 'not_delivered'), responded: count((r) => r.response === 'responded'),
+    no_response: count((r) => r.response === 'no_response'), pending: count((r) => r.response === 'pending'), unknown: 0,
+    tapped: count((r) => r.tap_count > 0), tap_events: rs.reduce((n, r) => n + r.tap_count, 0), multi_button: count((r) => r.tap_count > 1), typed: count((r) => r.typed > 0),
+    sales_requests: count((r) => r.sales_request), interest: count((r) => r.interest), reached: count((r) => r.calls.outbound_connected > 0 || r.calls.inbound_connected > 0),
+    booked: count((r) => r.booked.length > 0), anchors: { recipient_message: count((r) => r.anchor_source === 'recipient_message'), manychat_send: count((r) => r.anchor_source === 'manychat_send') },
+    groups, buttons: [], button_options: CAPTIONS, templates: ['samma_general_2'],
+    seen_sent: count((r) => !!r.message_at), reacted: count((r) => r.response === 'responded'), called: count((r) => r.calls.inbound > 0), appointments: count((r) => r.booked.length > 0),
+    nothing: count((r) => r.response === 'no_response') };
 };
 const base = (id: string, label: string, n: number, p: BroadcastProgress): Broadcast => ({
   id, tag_name: `BC-2026-10-10-${label}`, label, project_id: 'p1', project_name: 'سما الخيول العربية', note: 'قالب samma_oldcst_2', status: p.status,
@@ -55,12 +80,18 @@ const base = (id: string, label: string, n: number, p: BroadcastProgress): Broad
 let list: Broadcast[] = [{ ...base('b1', 'سما-قدامى', 180, progress(180, 179, 1)), totals: totals(recipients) }];
 const api = (fail: boolean): BroadcastsApi => ({
   list: async () => { await wait(); return list; },
-  report: async (id) => { await wait(); return { ...list.find((b) => b.id === id)!, totals: totals(recipients), recipients } as BroadcastReport; },
+  report: async (id) => {
+    await wait();
+    return { ...list.find((b) => b.id === id)!, totals: totals(recipients), recipients, generated_at: new Date().toISOString(),
+      manychat: { checked_at: hour(0.5), posts: [{ post_id: 1, name: 'Samma-General.2 - BC-2026-10-14-سما', sent_at: hour(20.5), stats: null, synced_at: hour(0.2), syncing: null, last_error: null }] },
+      collector: { state: 'ok', heartbeat_at: hour(0.01), last_cycle_at: hour(0.02), last_source_read_at: hour(0.02), error_code: null, backlog: 3, scanning: true },
+      coverage: { recipients: 180, checked_since_send: 120, never_checked: 0, pending: 4, oldest_check: hour(20), newest_check: hour(0.1) } } as BroadcastReport;
+  },
+  setWindow: async (id) => { await wait(); return list.find((b) => b.id === id)!; },
   followup: async (id) => {
     await wait();
-    const hour = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
     const reps = ['أحمد النعماني', 'أحمد النعماني', 'نورة'];
-    const rows = recipients.filter((r) => r.tapped || r.sales_request).slice(0, 40).map((r, i) => {
+    const rows = recipients.filter((r) => r.tap_count > 0 || r.sales_request).slice(0, 40).map((r, i) => {
       const events = r.sales_request ? [{ event: 'sales_request' as const, at: hour(5) }]
         : i % 3 === 0 ? [{ event: 'location' as const, at: hour(6) }, { event: 'register_interest' as const, at: hour(5.9) }]
           : i % 3 === 1 ? [{ event: 'location' as const, at: hour(4) }] : [];

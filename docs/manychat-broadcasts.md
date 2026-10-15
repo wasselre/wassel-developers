@@ -15,28 +15,64 @@ Owner decision, 11 October 2026. Migration `20261011180000_alkhoyool_broadcast_t
 4. **Send in ManyChat.** The team sends the broadcast in ManyChat to that tag. The app never sends.
 5. **Read the results** on the broadcast's page.
 
-## Results
+## Results (migration `20261015160000`, 15 October 2026)
 
-For each recipient, during the 7 days after their tag was added:
+Evidence and reconciliation: `docs/manychat-broadcast-reporting-discovery.md`.
 
-| Result | Where it comes from |
-|---|---|
-| Broadcast seen sent | the first ManyChat template sent to them after tagging began (mirror) |
-| Tapped a button | their reply to that exact message (`model.reply._mid`); the text is the button |
-| Used the bot | replies to other bot messages (lists, menus) |
-| Wrote | messages without a reply context (typed text, voice, photos) |
-| Asked for Sales | `alk_sales_requests` |
-| Registered interest | ManyChat signals `register_interest` / `visit_request` |
-| Called us | inbound Maqsam calls linked to the client |
-| Booked | appointments or visits created for the client |
-| Did nothing | tagged, and none of the above |
+### Where each number comes from
 
-Totals are stored on the broadcast. Opening a broadcast recalculates it. The list recalculates up to five broadcasts older than 15 minutes, and stops recalculating 8 days after tagging. On production data the results for 2,000 recipients take under a second.
+| Shown | Source | Counted as |
+|---|---|---|
+| Targeted | the app's frozen list (`alk_broadcast_recipients`) | clients in the list |
+| Sent / Delivered / Read | ManyChat's own per-contact lists for the broadcast (see "ManyChat send status" below) | clients; "Not available yet" until the lists are read |
+| Not sent / Not delivered | in the app list but not in ManyChat's sent list / sent but not in its delivered list | clients |
+| Unknown | no delivery evidence yet (lists not read, nothing seen in the chat) | never counted as "no response" |
+| Responded | tapped the broadcast's message, wrote, or used the bot after it | clients |
+| No response | ManyChat delivered it and shows no activity from them since | needs ManyChat's lists |
+| Being checked | ManyChat shows activity after the send that the app has not read yet (re-read is queued) | clients |
+| Tapped (clients / taps) | every reply to the broadcast's own message (`reply._mid`); the caption is the button | unique clients and tap events, separately |
+| Wrote | inbound messages with no reply context (`reply` missing or JSON null) | clients and messages |
+| Asked for Sales, bot steps | `alk_sales_requests`, ManyChat signals (location, register interest, visit request) | clients |
+| Called us / We called / Call connected | Maqsam calls linked to the client: inbound, outbound, and `status = 'completed'` (Maqsam `completed`/`serviced`, with talk time) | clients |
+| Booked an appointment | an `appointments` record created in the window | clients; 🔗 when made from a task linked to this broadcast |
+| Visit recorded / Reservation recorded | a `visits` / `reservations` record created in the window | clients; nothing is assumed from a passed appointment date |
+
+**The broadcast's message** is the ManyChat template the recipients received after tagging, identified by its ManyChat template identity (`_oid`) shared across recipients. A stray template to a few people (a different identity) is not it.
+
+**Time window.** Activity counts from each client's send time over a window the manager picks (3, 7, 14 or 30 days; saved per broadcast, `alk_broadcast_set_window`). The send time is, in order: the message in that client's own chat; ManyChat's send time for the broadcast; (labelled as an estimate) another recipient's message time; (labelled) the tagging time. The page says how many clients use an estimate.
+
+**After versus linked.** Everything is "after": the same client did it later, which is not proof the broadcast caused it. "Linked" (🔗) means a ManyChat bot request or a follow-up task that carries this broadcast's id, or an appointment made from such a task. A client who had an appointment open before the broadcast is marked.
+
+**By button.** One row per button of the template (untapped ones too), then "No button tapped". A client who tapped two buttons is in both rows. The columns are what those clients did later (client-level). Any count opens the clients behind it.
+
+**Needs follow-up** (defined in `alkhoyool_private.broadcast_rows`):
+- *Asked for a call — no call attempt since*: asked for Sales, a call or a visit; no outbound call after the request, no connected call, no booking, no task with a result.
+- *Tapped — not contacted, no open task*.
+- *We called — not reached*: outbound calls, none connected, no booking.
+- *Wrote — no staff reply*: no Live Chat message from the team after their message.
+- *Appointment passed — outcome not recorded*: date passed, status still open, no visit.
+- *Data still being collected*.
+
+**Client list**: delivery and response, every button with its time, later activity, the client's stage and status, owner, and next follow-up (date and person).
+
+**Freshness** is shown in two separate parts: the collector (heartbeat, last completed cycle, queue) and this broadcast's data (when ManyChat's lists were last read, how many chats were read since the send, how many have new activity being collected). The report refreshes every 3 minutes while the page is visible. The list shows stored totals (recomputed when older than 15 minutes, up to 20 per open).
+
+### ManyChat send status
+
+ManyChat's broadcast screen lists, for each broadcast, the contacts it was sent to, delivered to, read by and clicked by. The app reads those lists through the collector's existing ManyChat session (internal UI calls, read only):
+
+1. `broadcasting/loadHistory` (GET): ManyChat broadcasts, newest first. A broadcast belongs to an app broadcast when its targeting filter has **Tag is** that broadcast's tag id. Saved in `alk_broadcast_posts` (send time, aggregate stats).
+2. `subscribers/search` (POST) with `content:<sent|delivered|read|clicked>_<message id>|<content holder>`, 40 contacts a page. Saved per contact in `alk_broadcast_contact_states` with when we first saw each state (ManyChat gives no per-contact times) and the contact's last interaction.
+
+Totals matched ManyChat exactly on 15 October (Samma-OldCst-2: 366 / 314 / 230 / 120), and Delivered ⊂ Sent, Read ⊂ Delivered, Clicked ⊂ Read.
+
+Status lists are re-read every 10 minutes for 6 hours after the send, every 30 minutes for 2 days, then every 3 hours until the window + 2 days. ManyChat broadcasts are looked for every 20 minutes until found, then every 3 hours.
+
+**Failure codes on a message** (`model.error_code`, from ManyChat's own app code): 0 undeliverable, 1 the number is part of a Meta experiment, 2 Meta chose not to deliver, 3 something went wrong. ManyChat shows any of them as "Message failed to send". On 15 October all 20 messages with code 1 or 2 were in ManyChat's sent list and none was delivered. One message with code 0 was delivered and tapped, so a code is "failure reported", and a tap on the exact message outranks it.
 
 **Not available:**
-- WhatsApp delivered and read status (ManyChat shows only totals in its broadcast screen).
-- Taps on link buttons, which open a website instead of replying.
-- A recipient who never reacts is never seen receiving the message, so "seen sent" counts only people who reacted.
+- Per-contact times for delivered/read (only when we first saw the state).
+- Before the collector reads the lists: delivery states show "Not available yet" and undelivered recipients are "Unknown".
 
 ## Safety
 
@@ -67,7 +103,10 @@ Totals are stored on the broadcast. Opening a broadcast recalculates it. The lis
 
 ## Checks
 
-- `node scripts/broadcast-tags/database-checks.mjs` (10 PGlite checks; per-button results since migration `20261011234500`)
+- `node scripts/broadcast-tags/database-checks.mjs` (13 PGlite checks: audiences, tagging, groups, missing contacts, cap)
+- `node scripts/broadcast-tags/reporting-checks.mjs` (9 PGlite checks: ManyChat send status, all taps, typed replies, anchors, calls/bookings/visits/reservations, follow-up groups, collector status jobs, watch tiers)
+- `npx vitest run src/lib/broadcasts` (branches and client filters)
+- `node --test scripts/manychat-mirror/watch-checks.mjs` (watch share, status step)
 - `npx vitest run api/_lib/manychatTags src/lib/isolation`
 - Preview: `/broadcasts-preview.html` (synthetic data, nothing sent)
 
@@ -79,7 +118,7 @@ The ManyChat collector finds conversations through ManyChat's Inbox thread list.
 - contacts the app created, for 30 days;
 - recipients of a broadcast tagged in the last 8 days whose conversation the collector never read.
 
-After its Inbox scan, each collector run reads up to 5 watched contacts (details and messages; `watchPerCycle`), each about every 30 minutes. Their messages then reach the mirror, broadcast results and Level Zero like any other conversation. Checks: `node --test scripts/manychat-mirror/watch-checks.mjs`.
+Since migration `20261015160000`, each collector run starts with up to 4 watched contacts (`watchPerCycle`), before the Inbox scan, so an Inbox backlog cannot starve them (on 15 October it had: 130 watched contacts were overdue). Order: contacts ManyChat shows as active since our last read (`manychat_activity`, from the broadcast status lists), contacts never read, then app-created contacts — every 30 minutes while they wrote in the last 3 days, otherwise every 4 hours. Their messages then reach the mirror, broadcast results and Level Zero like any other conversation. Checks: `node --test scripts/manychat-mirror/watch-checks.mjs`.
 
 **ManyChat's "Clicked"** counts unique people. The template flow adds the campaign tag (e.g. `Samma-OldCst-2`) when someone taps, so "Clicked" equals the contacts with both the broadcast tag and the campaign tag.
 

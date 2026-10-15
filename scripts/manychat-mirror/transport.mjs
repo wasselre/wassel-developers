@@ -1,13 +1,29 @@
 import { ACCOUNT_ID, assertSourceUrl, selectAllChats } from './collector.mjs';
 
-// These three reads were observed in this account's Inbox on 7 Oct 2026.
+// These three reads were observed in this account's Inbox on 7 Oct 2026; the
+// broadcast history and the contacts search behind a broadcast's Sent /
+// Delivered / Read / Clicked lists on 15 Oct 2026 (Broadcasts > History).
 // This is an internal UI transport, not a supported ManyChat public API.
 const ROOT = `/fb${ACCOUNT_ID}/`;
 const READS = {
   messages: { path: `${ROOT}im/loadMessages`, method: 'GET', keys: ['user_id', 'limit', 'type', 'limiter', 'limiter_type'] },
   threads: { path: `${ROOT}im/loadThreads`, method: 'POST', keys: ['limiter', 'limiter_type'] },
   details: { path: `${ROOT}subscribers/details`, method: 'GET', keys: ['user_id'] },
+  history: { path: `${ROOT}broadcasting/loadHistory`, method: 'GET', keys: ['limiter'] },
+  search: { path: `${ROOT}subscribers/search`, method: 'POST', keys: ['state', 'content_id', 'holder', 'limiter'] },
 };
+export const STATUS_LISTS = ['sent', 'delivered', 'read', 'clicked'];
+/** The exact request a read makes: query string for GETs, the fixed JSON body for the two POSTs. */
+export function readRequest(kind, params = {}) {
+  const spec = readSpec(kind, params);
+  if (kind === 'threads') return { path: spec.path, method: spec.method, query: params, body: ALL_THREADS };
+  if (kind === 'search') {
+    const item = `content:${params.state}_${params.content_id}|${params.holder}`;
+    return { path: spec.path, method: spec.method, query: {}, body: { filter: { operator: 'OR', groups: [{ operator: 'OR', items: [{ item }] }] },
+      ...(params.limiter != null ? { limiter: Number(params.limiter) } : {}) } };
+  }
+  return { path: spec.path, method: spec.method, query: params, body: undefined };
+}
 const CHANNELS = ['facebook', 'whatsapp', 'sms', 'instagram', 'telegram', 'tiktok'];
 export const ALL_THREADS = { limit: 100, sorting: 'newest', filter: { operator: 'AND', groups: [
   { operator: 'OR', items: [{ type: 'thread:status', field: 'thread:status', operator: 'IS', value: 'all' }] },
@@ -16,6 +32,15 @@ export const ALL_THREADS = { limit: 100, sorting: 'newest', filter: { operator: 
 export function readSpec(kind, params = {}) {
   const spec = READS[kind];
   if (!spec || Object.keys(params).some(k => !spec.keys.includes(k))) throw new Error('Unapproved ManyChat read.');
+  if (kind === 'history') {
+    if (params.limiter != null && !/^\d{1,12}:\d{1,12}$/.test(String(params.limiter))) throw new Error('Invalid ManyChat cursor.');
+    return spec;
+  }
+  if (kind === 'search') {
+    if (!STATUS_LISTS.includes(params.state) || !/^\d{1,15}$/.test(String(params.content_id)) || !/^[a-z]+\d{14}_\d{1,12}$/.test(String(params.holder))
+      || (params.limiter != null && !/^\d{1,15}$/.test(String(params.limiter)))) throw new Error('Invalid ManyChat status list.');
+    return spec;
+  }
   if (kind !== 'threads' && !/^\d+$/.test(String(params.user_id))) throw new Error('Invalid ManyChat contact.');
   if (kind === 'messages' && (!CHANNELS.includes(params.type) || Number(params.limit) !== 50)) throw new Error('Invalid ManyChat history parameters.');
   if (params.limiter != null && (!/^\d+$/.test(String(params.limiter)) || params.limiter_type !== 'early')) throw new Error('Invalid ManyChat cursor.');
@@ -24,6 +49,21 @@ export function readSpec(kind, params = {}) {
 
 export function validatePage(kind, data, contactId) {
   if (data?.state !== true) throw new Error('ManyChat read rejected or login expired.');
+  if (kind === 'history') {
+    if (!Array.isArray(data.posts) || !Object.hasOwn(data, 'limiter')) throw new Error('ManyChat read schema changed.');
+    for (const post of data.posts) {
+      if (!Number.isSafeInteger(post?.post_id) || !Number.isSafeInteger(post?.timestamp) || (post.flow?.page_id != null && String(post.flow.page_id) !== ACCOUNT_ID))
+        throw new Error('ManyChat broadcast identity missing.');
+    }
+    if (data.limiter !== null && !/^\d{1,12}:\d{1,12}$/.test(String(data.limiter))) throw new Error('ManyChat pagination cursor changed.');
+    return;
+  }
+  if (kind === 'search') {
+    if (!Array.isArray(data.users) || !Object.hasOwn(data, 'limiter')) throw new Error('ManyChat read schema changed.');
+    if (data.users.some(user => !/^\d{1,20}$/.test(String(user?.user_id)))) throw new Error('ManyChat contact identity missing.');
+    if (data.limiter !== null && !Number.isSafeInteger(data.limiter)) throw new Error('ManyChat pagination cursor changed.');
+    return;
+  }
   if (kind === 'details') {
     if (String(data.user?.user_id) !== String(contactId)) throw new Error('ManyChat contact response mismatch.');
     return;
@@ -72,7 +112,7 @@ export class InboxTransport {
     await selectAllChats(this.page);
   }
   async read(kind, params = {}) {
-    const spec = readSpec(kind, params);
+    const request = readRequest(kind, params);
     assertSourceUrl(this.page.url(), '395533224');
     for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
       // Reserve slots synchronously before awaiting, including concurrent callers.
@@ -81,15 +121,16 @@ export class InboxTransport {
       await new Promise(resolve => setTimeout(resolve, Math.max(0, slot - Date.now())));
       let result;
       try {
-        result = await this.page.evaluate(async ({ spec, params, body, headers, timeoutMs }) => {
+        result = await this.page.evaluate(async ({ request, headers, timeoutMs }) => {
           if (location.origin !== 'https://app.manychat.com' || !location.pathname.startsWith('/fb1569714/chat/')) throw new Error('Source changed');
-          const response = await fetch(spec.path + (Object.keys(params).length ? '?' + new URLSearchParams(params) : ''), {
-            method: spec.method, credentials: 'same-origin', redirect: 'error',
+          const { path, method, query, body } = request;
+          const response = await fetch(path + (Object.keys(query).length ? '?' + new URLSearchParams(query) : ''), {
+            method, credentials: 'same-origin', redirect: 'error',
             headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
             body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
           });
           return { status: response.status, data: response.ok ? await response.json() : null };
-        }, { spec, params, headers: this.headers, timeoutMs: this.timeoutMs, body: kind === 'threads' ? ALL_THREADS : undefined });
+        }, { request, headers: this.headers, timeoutMs: this.timeoutMs });
       } catch (error) {
         const reason = /closed|disconnected/i.test(error.message) ? 'browser disconnected' : /context.*destroyed/i.test(error.message) ? 'source page reloaded' :
           /abort|timeout/i.test(error.message) ? 'read timed out' : /json|unexpected token/i.test(error.message) ? 'response was not JSON' : 'browser evaluation failed';

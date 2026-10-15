@@ -5,21 +5,18 @@
  * ManyChat to that tag, and this page shows what each recipient did.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowRight, ArrowLeft, Check, Copy, Loader2, Megaphone, Plus, Tag, Trash2, TriangleAlert, UserPlus, Users } from 'lucide-react';
+import { Check, Copy, Loader2, Megaphone, Plus, Tag, Trash2, TriangleAlert, UserPlus, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import AudienceFilters, { useSalesAudience, type AudienceFiltersProps, type AudienceState } from './AudienceFilters';
-import BroadcastFollowUp from './BroadcastFollowUp';
+import BroadcastReport from './BroadcastReport';
 import type { SalesClientFilters } from '@/pages/Sales/lib/salesClientFilters';
 import { applyTagRules, clientTags, EMPTY_TAG_RULES, tagRulesActive, type TagRules } from '@/lib/broadcasts/tagRules';
 import {
   broadcastError, broadcastsApi, missingReason, previewTagName, type MissingClient,
-  type Broadcast, type BroadcastProgress, type BroadcastRecipient, type BroadcastReport, type BroadcastsApi, type BroadcastTotals,
+  type Broadcast, type BroadcastProgress, type BroadcastsApi,
 } from '@/lib/broadcasts/client';
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
-const when = (iso: string | null, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
-  timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
 /** A share in the reader's digits and percent sign (٣٢٪ / 32%); "<1%" when small but not zero. */
 const share = (n: number, of: number, isAr: boolean) => {
@@ -353,132 +350,6 @@ function ReadyCard({ b, api, isAr, onChanged }: { b: Broadcast; api: BroadcastsA
   </section>;
 }
 
-const OUTCOMES = [
-  { key: 'all', en: 'All', ar: 'الكل', test: () => true },
-  { key: 'appointment', en: 'Booked', ar: 'حجز موعد', test: (r: BroadcastRecipient) => r.appointment },
-  { key: 'sales', en: 'Asked for Sales', ar: 'طلب المبيعات', test: (r: BroadcastRecipient) => r.sales_request },
-  { key: 'called', en: 'Called us', ar: 'اتصل بنا', test: (r: BroadcastRecipient) => r.called },
-  { key: 'typed', en: 'Wrote', ar: 'كتب رسالة', test: (r: BroadcastRecipient) => r.typed > 0 },
-  { key: 'tapped', en: 'Tapped a button', ar: 'ضغط زراً', test: (r: BroadcastRecipient) => !!r.tapped },
-  { key: 'nothing', en: 'Did nothing', ar: 'لم يتفاعل', test: (r: BroadcastRecipient) => r.tag_status === 'tagged' && !r.tapped && !r.typed && !r.bot_replies && !r.sales_request && !r.called && !r.appointment && !r.interest },
-  { key: 'failed', en: 'Tag failed', ar: 'تعذّر الوسم', test: (r: BroadcastRecipient) => r.tag_status === 'failed' },
-] as const;
-
-function Tiles({ totals, isAr }: { totals: BroadcastTotals; isAr: boolean }) {
-  const base = totals.tagged;
-  const tiles: [string, string, number][] = [
-    ['Tagged', 'استلم الوسم', totals.tagged], ['Reacted', 'تفاعل', totals.reacted], ['Tapped a button', 'ضغط زراً', totals.tapped],
-    ['Wrote', 'كتب رسالة', totals.typed], ['Asked for Sales', 'طلب المبيعات', totals.sales_requests], ['Called us', 'اتصل بنا', totals.called],
-    ['Booked', 'حجز موعد', totals.appointments], ['Did nothing', 'لم يتفاعل', totals.nothing],
-  ];
-  return <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{tiles.map(([en, ar, n], i) =>
-    <div key={en} className="rounded-xl border border-sand bg-white p-3">
-      <p className="text-[11px] text-charcoal/60">{isAr ? ar : en}</p>
-      <p><Count n={n} of={i > 0 ? base : undefined} isAr={isAr} big /></p>
-    </div>)}</div>;
-}
-
-const NO_BUTTON = '__no_button__';
-
-/**
- * Results per button: each button of the broadcast's template (untapped ones
- * too), how many tapped it, and what those people did next; plus everyone who
- * tapped nothing. Selecting a row filters the customer list below.
- */
-function ButtonResults({ report, isAr, selected, onSelect }: { report: BroadcastReport; isAr: boolean; selected: string | null; onSelect: (b: string | null) => void }) {
-  const t = (en: string, ar: string) => (isAr ? ar : en);
-  const base = report.totals.tagged;
-  const captions = [...(report.totals.button_options ?? [])];
-  report.recipients.forEach((r) => { if (r.tapped && !captions.includes(r.tapped)) captions.push(r.tapped); });
-  if (!captions.length) return null;
-  const sum = (rs: BroadcastRecipient[]) => ({
-    count: rs.length, typed: rs.filter((r) => r.typed > 0).length, bot: rs.filter((r) => r.bot_replies > 0).length,
-    sales: rs.filter((r) => r.sales_request).length, called: rs.filter((r) => r.called).length, booked: rs.filter((r) => r.appointment).length,
-  });
-  const rows = [
-    ...captions.map((c) => ({ key: c, label: c, ...sum(report.recipients.filter((r) => r.tapped === c)) })),
-    { key: NO_BUTTON, label: t('No button tapped', 'لم يضغط أي زر'), ...sum(report.recipients.filter((r) => r.tag_status === 'tagged' && !r.tapped)) },
-  ];
-  const cell = (n: number, of: number) => <td className="py-2 px-2"><Count n={n} of={of} isAr={isAr} /></td>;
-  return <section className="card p-5 space-y-2">
-    <h3 className="font-bold text-chocolate text-sm">{t('Results per button', 'النتائج حسب الزر')}</h3>
-    <div className="overflow-x-auto"><table className="w-full text-sm">
-      <thead><tr className="text-xs text-charcoal/55">{[t('Button', 'الزر'), t('Tapped', 'ضغط'), t('Used the bot', 'تابع مع البوت'), t('Wrote', 'كتب'),
-        t('Asked for Sales', 'طلب المبيعات'), t('Called us', 'اتصل بنا'), t('Booked', 'حجز موعد')].map((h) => <th key={h} className="text-start font-semibold py-1.5 px-2 whitespace-nowrap">{h}</th>)}</tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.key} onClick={() => onSelect(selected === r.key ? null : r.key)}
-        className={`border-t border-sand/40 cursor-pointer ${selected === r.key ? 'bg-copper/10' : 'hover:bg-cream'} ${r.key === NO_BUTTON ? 'text-charcoal/70' : ''}`}>
-        <td className="py-2 px-2 font-semibold min-w-36">{r.label}
-          <span className="block h-1.5 rounded-full bg-sand/40 mt-1 overflow-hidden"><span className={`block h-full ${r.key === NO_BUTTON ? 'bg-charcoal/30' : 'bg-copper'}`} style={{ width: `${pct(r.count, base)}%` }} /></span></td>
-        {cell(r.count, base)}{cell(r.bot, r.count)}{cell(r.typed, r.count)}{cell(r.sales, r.count)}{cell(r.called, r.count)}{cell(r.booked, r.count)}
-      </tr>)}</tbody>
-    </table></div>
-    <p className="text-[11px] text-charcoal/50">{t('"Tapped" is out of everyone tagged; the other columns are out of those who tapped that button. Select a row to see those customers.',
-      '«ضغط» من إجمالي من استلم الوسم؛ بقية الأعمدة من الذين ضغطوا ذلك الزر. اختر صفاً لعرض العملاء.')}</p>
-  </section>;
-}
-
-function Report({ id, api, isAr, onBack }: { id: string; api: BroadcastsApi; isAr: boolean; onBack: () => void }) {
-  const navigate = useNavigate();
-  const [report, setReport] = useState<BroadcastReport | null>(null);
-  const [error, setError] = useState('');
-  const [outcome, setOutcome] = useState<(typeof OUTCOMES)[number]['key']>('all');
-  const [button, setButton] = useState<string | null>(null);
-  const [view, setView] = useState<'results' | 'followup'>('results');
-  const t = (en: string, ar: string) => (isAr ? ar : en);
-  useEffect(() => { let live = true; api.report(id).then((r) => { if (live) setReport(r); }, (e) => { if (live) setError(broadcastError(e, isAr)); }); return () => { live = false; }; }, [api, id, isAr]);
-  if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
-  if (!report) return <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={15} className="animate-spin" />{t('Loading results…', 'جارٍ تحميل النتائج…')}</p>;
-  const test = OUTCOMES.find((o) => o.key === outcome)!.test;
-  const rows = report.recipients.filter((r) => test(r) && (!button || (button === NO_BUTTON ? r.tag_status === 'tagged' && !r.tapped : r.tapped === button)));
-  const Back = isAr ? ArrowRight : ArrowLeft;
-  return <div className="space-y-4">
-    <button type="button" className="text-sm text-copper inline-flex items-center gap-1" onClick={onBack}><Back size={14} />{t('All broadcasts', 'كل البث')}</button>
-    <section className="card p-5 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold text-chocolate text-lg">{report.label}{report.project_name ? ` · ${report.project_name}` : ''}</h2><StatusChip b={report} isAr={isAr} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-charcoal/60"><CopyTag tag={report.tag_name} isAr={isAr} />
-        <span>{t('Tagged', 'أضيف الوسم')} {when(report.tagged_at, isAr)}</span>{report.created_by_name && <span>· {report.created_by_name}</span>}
-        {report.totals.templates.length > 0 && <span dir="ltr">· {report.totals.templates.join(', ')}</span>}</div>
-      {report.note && <p className="text-sm text-charcoal/70">{report.note}</p>}
-      <Tiles totals={report.totals} isAr={isAr} />
-      <p className="text-[11px] text-charcoal/50">{t('Results cover 7 days after the tag. Taps are matched to the broadcast message itself; WhatsApp delivered/read is not available.',
-        'النتائج خلال ٧ أيام من إضافة الوسم. الضغطات مرتبطة برسالة البث نفسها؛ حالة التسليم والقراءة في واتساب غير متاحة.')}</p>
-    </section>
-    <div role="tablist" className="flex gap-1 border-b border-sand/50">
-      {([['results', 'Results', 'النتائج'], ['followup', 'Follow-up', 'المتابعة']] as const).map(([key, en, ar]) =>
-        <button key={key} role="tab" type="button" aria-selected={view === key} onClick={() => setView(key)}
-          className={`px-3.5 py-2 text-sm border-b-2 -mb-px ${view === key ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>{isAr ? ar : en}</button>)}
-    </div>
-    {view === 'followup' ? <BroadcastFollowUp id={id} api={api} isAr={isAr} /> : <>
-    <ButtonResults report={report} isAr={isAr} selected={button} onSelect={setButton} />
-    <section className="card p-5 space-y-3">
-      <div className="flex flex-wrap gap-1.5">{OUTCOMES.map((o) => {
-        const n = report.recipients.filter(o.test).length;
-        return <button key={o.key} type="button" onClick={() => setOutcome(o.key)}
-          className={`rounded-full px-3 py-1 text-xs font-semibold border ${outcome === o.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand text-charcoal/70'}`}>{isAr ? o.ar : o.en} ({num(n, isAr)})</button>;
-      })}{button && <button type="button" className="rounded-full px-3 py-1 text-xs font-semibold bg-copper/10 text-copper" onClick={() => setButton(null)}>{button === NO_BUTTON ? t('No button tapped', 'لم يضغط أي زر') : button} ✕</button>}</div>
-      <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="text-xs text-charcoal/55 text-start">{[t('Client', 'العميل'), t('Phone', 'الجوال'), t('Button', 'الزر'), t('What happened', 'ماذا حدث'), t('First reply', 'أول رد')].map((h) => <th key={h} className="text-start font-semibold py-1.5 px-2">{h}</th>)}</tr></thead>
-        <tbody>{rows.slice(0, 500).map((r) => <tr key={r.contact_id} className="border-t border-sand/40">
-          <td className="py-1.5 px-2">{r.client_id ? <button type="button" className="text-copper hover:underline text-start" onClick={() => navigate(`/model/clients/${r.client_id}`)}>{r.name ?? '—'}</button> : r.name ?? '—'}</td>
-          <td className="py-1.5 px-2 text-xs tabular-nums" dir="ltr">{r.phone}</td>
-          <td className="py-1.5 px-2 text-xs">{r.tapped ?? ''}</td>
-          <td className="py-1.5 px-2"><span className="flex flex-wrap gap-1">{[
-            r.appointment && t('Booked', 'حجز موعد'), r.sales_request && t('Asked for Sales', 'طلب المبيعات'), r.called && t('Called', 'اتصل'),
-            r.interest && t('Registered interest', 'سجّل اهتمامه'), r.typed > 0 && t('Wrote', 'كتب'), r.bot_replies > 0 && t('Used the bot', 'تابع مع البوت'),
-            r.tag_status === 'failed' && t('Tag failed', 'تعذّر الوسم'),
-          ].filter(Boolean).map((x) => <span key={String(x)} className="text-[11px] rounded-full bg-cream border border-sand px-2 py-0.5">{x}</span>)}</span></td>
-          <td className="py-1.5 px-2 text-xs text-charcoal/55">{when(r.first_reply_at, isAr)}</td>
-        </tr>)}</tbody>
-      </table></div>
-      {rows.length > 500 && <p className="text-xs text-charcoal/50">{t(`Showing 500 of ${rows.length}.`, `يظهر 500 من ${rows.length}.`)}</p>}
-      {!rows.length && <p className="text-sm text-charcoal/50">{t('No one here.', 'لا أحد هنا.')}</p>}
-    </section>
-    </>}
-  </div>;
-}
-
 export default function BroadcastsPage({ api = broadcastsApi, Filters = AudienceFilters }: { api?: BroadcastsApi; Filters?: ComponentType<AudienceFiltersProps> }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const [list, setList] = useState<Broadcast[] | null>(null);
@@ -489,9 +360,10 @@ export default function BroadcastsPage({ api = broadcastsApi, Filters = Audience
   const load = useCallback(() => { api.list().then(setList, (e) => setError(broadcastError(e, isAr))); }, [api, isAr]);
   useEffect(() => { load(); }, [load]);
 
-  if (openId) return <Report id={openId} api={api} isAr={isAr} onBack={() => { setOpenId(null); load(); }} />;
-  // A tagged broadcast stays on top (with its tag to copy) until ManyChat is seen sending it, for up to 2 days.
-  const awaitingSend = (b: Broadcast) => b.status === 'tagged' && !b.totals?.seen_sent && !!b.tagged_at && Date.now() - Date.parse(b.tagged_at) < 2 * 86_400_000;
+  if (openId) return <BroadcastReport id={openId} api={api} isAr={isAr} onBack={() => { setOpenId(null); load(); }} />;
+  // A tagged broadcast stays on top (with its tag to copy) until its ManyChat broadcast is found or seen, for up to 2 days.
+  const awaitingSend = (b: Broadcast) => b.status === 'tagged' && !b.manychat?.posts?.length && !b.totals?.seen_sent && !!b.tagged_at
+    && Date.now() - Date.parse(b.tagged_at) < 2 * 86_400_000;
   const pending = (list ?? []).filter((b) => b.status !== 'tagged' || awaitingSend(b));
   const done = (list ?? []).filter((b) => b.status === 'tagged');
   return <div className="space-y-4">
@@ -510,12 +382,13 @@ export default function BroadcastsPage({ api = broadcastsApi, Filters = Audience
     {list && !list.length && !composing && <p className="text-sm text-charcoal/60">{t('No broadcasts yet.', 'لا يوجد بث بعد.')}</p>}
     {done.length > 0 && <section className="card p-0 overflow-x-auto">
       <table className="w-full text-sm">
-        <thead><tr className="text-xs text-charcoal/55">{[t('Broadcast', 'البث'), t('Tagged', 'استلم'), t('Reacted', 'تفاعل'), t('Tapped', 'ضغط'), t('Sales', 'المبيعات'), t('Calls', 'اتصالات'), t('Booked', 'مواعيد'), t('Nothing', 'لم يتفاعل')]
+        <thead><tr className="text-xs text-charcoal/55">{[t('Broadcast', 'البث'), t('Targeted', 'المستهدفون'), t('Delivered', 'سُلّم'), t('Responded', 'تفاعل'), t('Tapped', 'ضغط'), t('Wrote', 'كتب'),
+          t('Asked for Sales', 'طلب المبيعات'), t('Reached by call', 'تم الوصول'), t('Booked', 'حجز موعد')]
           .map((h) => <th key={h} className="text-start font-semibold py-2 px-3 whitespace-nowrap">{h}</th>)}</tr></thead>
         <tbody>{done.map((b) => { const x = b.totals; return <tr key={b.id} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => setOpenId(b.id)}>
           <td className="py-2 px-3 min-w-56"><span className="font-semibold text-chocolate block">{b.label}{b.project_name ? ` · ${b.project_name}` : ''}</span><span className="text-[11px] text-charcoal/50 whitespace-nowrap" dir="ltr">{b.tag_name}</span></td>
-          {x ? [x.tagged, x.reacted, x.tapped, x.sales_requests, x.called, x.appointments, x.nothing].map((n, i) =>
-            <td key={i} className="py-2 px-3"><Count n={n} of={i > 0 ? x.tagged : undefined} isAr={isAr} /></td>) : <td colSpan={7} />}
+          {x ? [x.recipients, x.status_known ? x.delivered ?? 0 : null, x.responded ?? x.reacted, x.tapped, x.typed, x.sales_requests, x.reached ?? 0, x.booked ?? x.appointments].map((n, i) =>
+            <td key={i} className="py-2 px-3">{n === null ? <span className="text-xs text-charcoal/40">{t('pending', 'قيد الجمع')}</span> : <Count n={n} of={i > 0 ? x.recipients : undefined} isAr={isAr} />}</td>) : <td colSpan={8} />}
         </tr>; })}</tbody>
       </table>
     </section>}

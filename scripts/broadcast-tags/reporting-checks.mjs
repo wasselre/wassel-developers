@@ -17,7 +17,7 @@ CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model
 CREATE TABLE public.alkhoyool_manychat_contacts(account_id text, contact_id text, display_name text NOT NULL DEFAULT '', phone text, whatsapp_id text, profile jsonb NOT NULL DEFAULT '{}',
   history_complete boolean NOT NULL DEFAULT false, updated_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
 CREATE TABLE public.alkhoyool_manychat_client_links(account_id text, contact_id text, client_id uuid, matched_phone text, match_method text DEFAULT 'exact_normalized_phone', linked_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
-CREATE TABLE public.alkhoyool_manychat_items(account_id text, contact_id text, source_key text, item_kind text, direction text, sort_id bigint, occurred_at timestamptz, text_content text, payload jsonb,
+CREATE TABLE public.alkhoyool_manychat_items(account_id text, contact_id text, channel text NOT NULL DEFAULT 'whatsapp', source_key text, item_kind text, direction text, sort_id bigint, occurred_at timestamptz, text_content text, payload jsonb,
   PRIMARY KEY(account_id, contact_id, source_key));
 CREATE TABLE public.alkhoyool_manychat_collector(account_id text PRIMARY KEY, enabled boolean, heartbeat_at timestamptz, last_cycle_at timestamptz, last_source_read_at timestamptz, error_code text, checkpoint jsonb);
 INSERT INTO public.alkhoyool_manychat_collector VALUES ('1569714', true, now(), now() - interval '20 minutes', now(), null, '{"pending":[],"scanActive":false}');
@@ -75,7 +75,7 @@ const item = (contact, key, kind, direction, min, text, payload) => db.query(
   [contact, key, kind, direction, sort++, T(min), text, payload]);
 const KEYBOARD = [{ caption: 'بيانات المشروع' }, { caption: 'حجز موعد زيارة' }, { caption: 'تحدث مع المبيعات' }];
 const template = (contact, mid, min, extra = {}, oid = 'O1') => item(contact, `t-${mid}`, 'message', 'out', min, 'نص', {
-  sourceId: mid, sourceEventType: 'msgout_whatsapp', model: { type: 'template', _mid: mid, _oid: oid, keyboard: KEYBOARD, content: { name: 'samma_general_2' }, ...extra } });
+  sourceId: mid, kind: 'template', sourceEventType: 'msgout_whatsapp', model: { type: 'template', _mid: mid, _oid: oid, keyboard: KEYBOARD, content: { name: 'samma_general_2' }, ...extra } });
 const reply = (contact, key, min, text, mid) => item(contact, key, 'message', 'in', min, text, { model: { type: 'text', text, reply: mid ? { _mid: mid } : null } });
 
 // c101: taps two buttons on the broadcast message, uses the bot, types; a teammate replies in Live Chat.

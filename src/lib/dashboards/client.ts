@@ -27,6 +27,9 @@ export interface Dashboard { id: string; name: string; shared: boolean; cards: C
 export interface CardRow { key: string; value: number; clients: number; label: string | null }
 export interface CardResult { clients: number; events: number; from: string; to: string; measure: Measure; breakdown: Breakdown; rows: CardRow[] }
 export interface DrillClient { client_id: string; name: string | null; phone: string | null; stage: string | null; status: string | null; owner: string | null; since: string; n: number }
+/** One page of the clients behind a row, and how many there are in all. */
+export interface DrillPage { total: number; offset: number; clients: DrillClient[] }
+export const DRILL_PAGE_SIZE = 10;
 export interface TimelineEvent { at: string; kind: string; source: string; source_id: string; detail: Record<string, unknown>; by: string | null }
 export interface DashboardOptions {
   broadcasts: { id: string; label: string; tag: string; at: string }[];
@@ -59,7 +62,9 @@ export const dashboardsApi = {
   save: (d: Pick<Dashboard, 'id' | 'name' | 'shared' | 'cards'>) => rpc<Dashboard>('alk_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards }),
   remove: (id: string) => rpc<void>('alk_dashboard_delete', { p_id: id }),
   card: (card: CardSpec) => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }),
-  drill: (card: CardSpec, key: string) => rpc<DrillClient[]>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: key }),
+  /** A page of the clients behind a row; `range` keeps every page on the period the card was counted for. */
+  drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('alk_dashboard_card', {
+    p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),
   options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
   timeline: (clientId: string) => rpc<TimelineEvent[]>('alk_client_timeline', { p_client: clientId, p_limit: 500 }),
 };

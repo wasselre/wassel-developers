@@ -28,7 +28,7 @@ function result(card: CardSpec): CardResult {
   if (card.breakdown === 'stage') return { ...base, rows: [R('جديد', 60), R('مهتم', 25), R('موعد زيارة', 9)] };
   return { ...base, rows: [R('cancelled', 62, 58), R('completed', 29, 24), R('overdue', 9), R('open', 3)] };
 }
-const drill: DrillClient[] = Array.from({ length: 12 }, (_, i) => ({ client_id: `c${i}`, name: `عميل ${i + 1}`, phone: null, stage: i % 2 ? 'مهتم' : 'جديد', status: null, owner: 'أحمد النعماني', since: hour(30 + i), n: 1 + (i % 3) }));
+const drill: DrillClient[] = Array.from({ length: 37 }, (_, i) => ({ client_id: `c${i}`, name: `عميل ${i + 1}`, phone: null, stage: i % 2 ? 'مهتم' : 'جديد', status: null, owner: 'أحمد النعماني', since: hour(30 + i), n: 1 + (i % 3) }));
 const timeline: TimelineEvent[] = [
   { at: hour(1), kind: 'change', source: 'alk_record_history', source_id: '1', detail: { field: 'client_stage', before: 'جديد', after: 'مهتم' }, by: 'أحمد النعماني' },
   { at: hour(2), kind: 'task_done', source: 'records', source_id: 't', detail: { type: 'appointment_booking_call', result: 'interested' }, by: 'أحمد النعماني' },
@@ -46,7 +46,7 @@ const api: DashboardsApi = {
   save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
   remove: async (id) => { store = store.filter((x) => x.id !== id); },
   card: async (c) => { await wait(); return result(c); },
-  drill: async () => { await wait(); return drill; },
+  drill: async (_c, _k, page) => { await wait(); return { total: drill.length, offset: (page - 1) * 10, clients: drill.slice((page - 1) * 10, page * 10) }; },
   options: async () => ({ broadcasts: [{ id: 'b1', label: 'Samma-d4-g-1', tag: 'BC-2026-10-14-Samma-d4-g-1', at: hour(30) }],
     campaigns: [{ name: 'Samma-General.2', clients: 224, last: hour(5) }, { name: 'Samma-OldCst-2', clients: 122, last: hour(80) }],
     owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),

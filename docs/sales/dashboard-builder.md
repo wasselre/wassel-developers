@@ -70,7 +70,7 @@ A dashboard is a named list of cards (`alk_dashboards`). It is private by defaul
 
 The journey is the client group, then the task types created for them, then what happened to each type (open, cancelled, done with each result), plus clients with no task.
 
-Every number opens the clients behind it (up to 500), showing stage, owner and since when, and each client opens their timeline. People only count clients they may see: managers who read all clients see everyone; others see their own.
+Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. People only count clients they may see: managers who read all clients see everyone; others see their own.
 
 **Templates:**
 - **Follow-up health:** new arrivals by day, their tasks by status, their results, their journey.

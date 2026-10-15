@@ -1,6 +1,6 @@
 // Local PGlite checks for the change history (20261016090000), the client
 // timeline (20261016100000) and dashboards (20261016110000, cards on large groups
-// 20261016120000). Synthetic data only.
+// 20261016120000, client lists in pages 20261016130000). Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql
 CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
 `);
-for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed']) {
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 
@@ -136,6 +136,7 @@ await check('a large group reads WhatsApp by time and gives the same events', as
 
 // ------------------------------------------------------------------ dashboards
 const card = async (spec, key) => (await rpc(`select public.alk_dashboard_card($1, $2) r`, [JSON.stringify(spec), key ?? null])).r;
+const page = async (spec, key, offset, limit) => (await rpc(`select public.alk_dashboard_card($1, $2, $3, $4) r`, [JSON.stringify(spec), key, offset, limit])).r;
 const period = (hoursBack) => ({ from: new Date(Date.now() - hoursBack * 3600_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString() });
 let C2, C3;
 await check('dashboards are saved per manager, shared on purpose, edited only by their owner', async () => {
@@ -165,6 +166,15 @@ await check('a card counts only clients the person may see', async () => {
   assert.equal((await card({ group: { kind: 'all' }, period: period(48), measure: 'clients' })).clients, 1); // only their own
   const drill = await card({ group: { kind: 'all' }, period: period(48), measure: 'clients' }, 'all');
   assert.deepEqual(drill.map((x) => x.client_id), [CLIENT]);
+  // In pages: the total, one page at a time, every client reachable once.
+  await as(MANAGER, 'manager');
+  const spec = { group: { kind: 'all' }, period: period(48), measure: 'clients' };
+  const [p1, p2, p3] = [await page(spec, 'all', 0, 1), await page(spec, 'all', 1, 1), await page(spec, 'all', 2, 1)];
+  assert.deepEqual([p1.total, p1.clients.length, p2.offset, p2.clients.length, p3.clients.length], [2, 1, 1, 1, 0]);
+  assert.deepEqual(new Set([p1.clients[0].client_id, p2.clients[0].client_id]), new Set([CLIENT, C2]));
+  assert.equal((await page(spec, 'all', 0, 1000)).clients.length, 2); // a page is capped, never an error
+  await as(REP, 'rep');
+  assert.equal((await page(spec, 'all', 0, 10)).total, 1); // still only their own
 });
 
 await check('new arrivals are counted by their first contact, not when the record was created', async () => {

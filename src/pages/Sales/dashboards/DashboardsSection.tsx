@@ -9,10 +9,11 @@ import { ArrowLeft, ArrowRight, Copy, LayoutDashboard, Loader2, Pencil, Plus, Re
 import { useAppStore } from '@/stores/appStore';
 import {
   dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
-  type DrillClient, type GroupKind, type Measure, type TimelineEvent, type View,
+  DRILL_PAGE_SIZE, type DrillClient, type DrillPage, type GroupKind, type Measure, type TimelineEvent, type View,
 } from '@/lib/dashboards/client';
 import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, kindLabel, resultLabel, rowLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { TEMPLATES } from '@/lib/dashboards/templates';
+import ClientPagination from '@/pages/Clients/components/ClientPagination';
 
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
 const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
@@ -115,11 +116,18 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
   const [res, setRes] = useState<CardResult | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [drill, setDrill] = useState<{ key: string; rows: DrillClient[] | null } | null>(null);
+  const [drill, setDrill] = useState<{ key: string; page: number; data: DrillPage | null } | null>(null);
   const [timeline, setTimeline] = useState<DrillClient | null>(null);
   const load = useCallback(() => { setLoading(true); setError(''); api.card(card).then(setRes, (e) => setError(err(e))).finally(() => setLoading(false)); }, [api, card]);
   useEffect(() => { load(); }, [load]);
-  const pickKey = (key: string) => { setTimeline(null); setDrill({ key, rows: null }); api.drill(card, key).then((rows) => setDrill({ key, rows }), (e) => setError(err(e))); };
+  const drillSeq = useRef(0);
+  const openDrill = (key: string, page: number) => {
+    const seq = ++drillSeq.current;
+    setDrill((d) => ({ key, page, data: d?.key === key ? d.data : null }));
+    api.drill(card, key, page, res ? { from: res.from, to: res.to } : undefined)
+      .then((data) => { if (seq === drillSeq.current) setDrill({ key, page, data }); }, (e) => setError(err(e)));
+  };
+  const pickKey = (key: string) => { setTimeline(null); openDrill(key, 1); };
   const label = (k: string, l: string | null) => rowLabel(card, k, l, isAr);
   const first = res?.rows.find((r) => r.key === '1_in_group')?.value ?? res?.clients ?? 0;
   return <section className="card p-4 space-y-3">
@@ -148,13 +156,20 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
     {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
       <div className="flex items-center justify-between text-xs"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
         <button type="button" aria-label={t('Close', 'إغلاق')} onClick={() => setDrill(null)}><X size={14} /></button></div>
-      {!drill.rows ? <Loader2 size={14} className="animate-spin" /> : <div className="overflow-x-auto"><table className="w-full text-sm">
+      {!drill.data ? <Loader2 size={14} className="animate-spin" /> : <div className={`overflow-x-auto space-y-2 ${drill.page !== Math.floor(drill.data.offset / DRILL_PAGE_SIZE) + 1 ? 'opacity-60' : ''}`}><table className="w-full text-sm">
         <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('Stage', 'المرحلة'), t('Owner', 'المسؤول'), t('Since', 'منذ'), t('Count', 'العدد')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
-        <tbody>{drill.rows.map((c) => <tr key={c.client_id} className="border-t border-sand/40">
+        <tbody>{drill.data.clients.map((c) => <tr key={c.client_id} className="border-t border-sand/40">
           <td className="py-1 px-1"><button type="button" className="text-copper hover:underline text-start" onClick={() => setTimeline(c)}>{c.name ?? '—'}</button></td>
           <td className="py-1 px-1 text-xs">{c.stage ?? '—'}{c.status ? <span className="text-charcoal/50"> · {c.status}</span> : null}</td>
           <td className="py-1 px-1 text-xs">{c.owner ?? '—'}</td><td className="py-1 px-1 text-xs">{when(c.since, isAr)}</td><td className="py-1 px-1 text-xs tabular-nums">{num(c.n, isAr)}</td>
-        </tr>)}</tbody></table>{drill.rows.length >= 500 && <p className="text-xs text-charcoal/50">{t('Showing the first 500.', 'يظهر أول 500.')}</p>}</div>}
+        </tr>)}</tbody></table>
+        {drill.data.total > DRILL_PAGE_SIZE && (() => {
+          const total = drill.data.total, pageCount = Math.ceil(total / DRILL_PAGE_SIZE), page = drill.page;
+          return <ClientPagination page={page} pageSize={DRILL_PAGE_SIZE} pageCount={pageCount} total={total}
+            start={(page - 1) * DRILL_PAGE_SIZE + 1} end={Math.min(page * DRILL_PAGE_SIZE, total)} isAr={isAr} hidePageSize
+            label={t('Client pages', 'صفحات العملاء')} onPageSizeChange={() => undefined}
+            onPageChange={(p) => { if (Number.isFinite(p)) openDrill(drill.key, Math.min(Math.max(Math.trunc(p), 1), pageCount)); }} />;
+        })()}</div>}
     </div>}
     {timeline && <ClientTimeline clientId={timeline.client_id} name={timeline.name} api={api} onClose={() => setTimeline(null)} />}
   </section>;

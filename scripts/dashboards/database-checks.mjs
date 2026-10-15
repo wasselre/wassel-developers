@@ -1,5 +1,6 @@
 // Local PGlite checks for the change history (20261016090000), the client
-// timeline (20261016100000) and dashboards (20261016110000). Synthetic data only.
+// timeline (20261016100000) and dashboards (20261016110000, cards on large groups
+// 20261016120000). Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql
 CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
 `);
-for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards']) {
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 

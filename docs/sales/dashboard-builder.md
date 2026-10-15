@@ -87,6 +87,8 @@ Every number opens the clients behind it (up to 500), showing stage, owner and s
 | Samma-General.2 funnel | 1.2 s | 224 → contacted 51 → reached 41 → interested 32 → booked 3 |
 | Every event, 30 days | 3.1 s | 28,807 events |
 
+**Large groups (migration `20261016120000`):** a funnel on all 18 broadcasts (3,645 clients) hit the 8-second limit, and the journey took 8.7 s. Both checked each client's events one client at a time. They now group the events once per client, with the same results. Measured as a manager on 15 October (rolled back): funnel 1.6 s, journey 1.6 s, tasks 1.6 s.
+
 ## Checks
 
 - `node scripts/dashboards/database-checks.mjs`: 10 PGlite checks. History capture, actor and no-blocking; access; the timeline's sources and order; the large-group path; dashboard ownership and sharing; access scope on cards; new arrivals by first contact; tasks, results, funnel and journey from each client's start; campaigns; pickers.

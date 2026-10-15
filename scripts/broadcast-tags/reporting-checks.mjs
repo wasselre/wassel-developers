@@ -208,6 +208,25 @@ await check('totals only: ManyChat’s numbers or a manager’s, gaps derived; n
   assert.equal((await report()).totals.manychat_totals.source, 'manychat');
 });
 
+await check('totals refresh every 5 minutes for 24 hours after the send, then only when asked', async () => {
+  await db.exec(readFileSync('supabase/migrations/20261015200000_alkhoyool_broadcast_refresh_on_request.sql', 'utf8'));
+  const next = async () => (await rpc(`select public.alk_broadcast_status_next() j`)).j;
+  await db.query(`update alk_broadcasts set manychat_checked_at = now() - interval '6 minutes' where id = $1`, [B]);
+  assert.equal((await next()).kind, 'discover'); // sent 50 minutes ago: due after 5 minutes
+  await db.query(`update alk_broadcasts set manychat_checked_at = now() - interval '4 minutes' where id = $1`, [B]);
+  assert.equal(await next(), null);
+  await db.query(`update alk_broadcast_posts set sent_at = now() - interval '30 hours' where broadcast_id = $1`, [B]);
+  await db.query(`update alk_broadcasts set manychat_checked_at = now() - interval '5 hours' where id = $1`, [B]);
+  assert.equal(await next(), null); // past 24 hours: never by itself
+  const s = (await as(MANAGER, true, () => rpc(`select public.alk_broadcast_request_refresh($1) r`, [B]))).r;
+  assert.ok(s.manychat.refresh_requested_at);
+  assert.deepEqual((await next()).broadcasts.map((b) => b.id), [B]); // asked: read on the next run
+  await rpc(`select public.alk_broadcast_posts_found($1, '[]') n`, [[B]]);
+  assert.equal(await next(), null); // read once, then quiet again
+  await assert.rejects(as(OTHER, false, () => rpc(`select public.alk_broadcast_request_refresh($1) r`, [B])), /Permission required/);
+  await db.query(`update alk_broadcast_posts set sent_at = now() - interval '50 minutes' where broadcast_id = $1`, [B]);
+});
+
 await check('calls, bookings, visits and reservations are kept apart; linked differs from after', async () => {
   const x = by(await report());
   const c7 = x['107'];

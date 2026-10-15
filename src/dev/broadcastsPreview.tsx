@@ -90,6 +90,7 @@ const api = (fail: boolean): BroadcastsApi => ({
   },
   setWindow: async (id) => { await wait(); return list.find((b) => b.id === id)!; },
   setStats: async (id) => { await wait(); return list.find((b) => b.id === id)!; },
+  requestRefresh: async (id) => { await wait(); return list.find((b) => b.id === id)!; },
   followup: async (id) => {
     await wait();
     const reps = ['أحمد النعماني', 'أحمد النعماني', 'نورة'];

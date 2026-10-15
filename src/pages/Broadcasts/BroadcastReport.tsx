@@ -34,12 +34,17 @@ function Tile({ label, n, of, isAr, hint, onClick, active, muted }: { label: str
 }
 
 /** Collector health and this broadcast's coverage, kept apart: a healthy collector does not mean every recipient is current. */
-function Freshness({ report, isAr }: { report: Report; isAr: boolean }) {
+function Freshness({ report, isAr, api, onRequested }: { report: Report; isAr: boolean; api: BroadcastsApi; onRequested: () => void }) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const c = report.collector, cov = report.coverage, posts = report.manychat?.posts ?? [];
   const tone = c?.state === 'ok' ? 'bg-emerald-50 text-emerald-900 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200';
   const state = { ok: t('working', 'يعمل'), stale: t('no heartbeat — stopped?', 'لا نبض — متوقف؟'), degraded: t('behind or failing', 'متأخر أو يواجه أخطاء'), off: t('off', 'متوقف') }[c?.state ?? 'stale'];
   const mt = report.totals.manychat_totals;
+  const mc = report.manychat;
+  const [asking, setAsking] = useState(false);
+  const auto = !!mc?.auto_until && Date.parse(mc.auto_until) > Date.now();
+  const waiting = !!mc?.refresh_requested_at && (!mc.checked_at || Date.parse(mc.refresh_requested_at) > Date.parse(mc.checked_at));
+  const ask = async () => { setAsking(true); try { await api.requestRefresh(report.id); onRequested(); } finally { setAsking(false); } };
   return <div className="grid gap-2 md:grid-cols-2 text-xs">
     <div className={`rounded-xl border px-3 py-2 ${tone}`}>
       <p className="font-bold">{t('ManyChat collector', 'جامع بيانات ManyChat')}: {state}</p>
@@ -52,6 +57,11 @@ function Freshness({ report, isAr }: { report: Report; isAr: boolean }) {
         : posts.length ? t(`Delivery numbers from ManyChat, read ${when(mt?.at, isAr)}`, `أرقام التسليم من ManyChat، قُرئت ${when(mt?.at, isAr)}`)
         : t('ManyChat broadcast not found yet (send it to this tag in ManyChat)', 'لم يُعثر على البث في ManyChat بعد (أرسله لهذا الوسم من ManyChat)')}
         {cov ? ` · ${t(`${cov.checked_since_send} of ${cov.recipients} chats read since the send`, `قُرئت ${num(cov.checked_since_send, isAr)} من ${num(cov.recipients, isAr)} محادثة منذ الإرسال`)}` : ''}</p>
+      <p className="mt-1 flex flex-wrap items-center gap-2">{auto
+        ? <span>{t(`Refreshes from ManyChat every 5 minutes until ${when(mc!.auto_until, isAr)}.`, `يُحدَّث من ManyChat كل ٥ دقائق حتى ${when(mc!.auto_until, isAr)}.`)}</span>
+        : waiting ? <span>{t('Refresh requested — ManyChat is read on the next run (about 1–2 minutes).', 'طُلب التحديث — يُقرأ من ManyChat في الدورة القادمة (حوالي دقيقة أو دقيقتين).')}</span>
+        : <button type="button" disabled={asking} className="text-copper font-semibold hover:underline inline-flex items-center gap-1" onClick={() => void ask()}>
+            <RefreshCw size={12} />{t('Refresh from ManyChat', 'تحديث من ManyChat')}</button>}</p>
     </div>
   </div>;
 }
@@ -149,7 +159,7 @@ export default function BroadcastReport({ id, api, isAr, onBack }: { id: string;
         {(report.manychat?.posts ?? []).map((p) => <span key={p.post_id}>· {t('ManyChat sent', 'أرسله ManyChat')} {when(p.sent_at, isAr)}</span>)}
         {x.templates.length > 0 && <span dir="ltr">· {x.templates.join(', ')}</span>}
       </div>
-      <Freshness report={report} isAr={isAr} />
+      <Freshness report={report} isAr={isAr} api={api} onRequested={load} />
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-charcoal/70">{t('Count activity for', 'احسب النشاط خلال')}</span>
         {WINDOWS.map((d) => <button key={d} type="button" onClick={() => void saveWindow(d)}

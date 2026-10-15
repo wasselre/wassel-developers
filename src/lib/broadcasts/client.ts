@@ -46,7 +46,7 @@ export interface Broadcast {
   missing?: { recorded: number; pending: number; created: number; failed: number; no_phone: number; last_error: string | null } | null;
   window_days?: number;
   /** The ManyChat broadcast(s) that targeted this one's tag, found by the collector. */
-  manychat?: { checked_at: string | null; posts: ManyChatPost[] } | null;
+  manychat?: { checked_at: string | null; refresh_requested_at?: string | null; auto_until?: string | null; posts: ManyChatPost[] } | null;
   totals?: BroadcastTotals | null; totals_at?: string | null;
 }
 export interface BroadcastRecipient {
@@ -108,6 +108,8 @@ export const broadcastsApi = {
   report: (id: string, days?: number | null) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id, p_days: days ?? null }),
   /** Saves the broadcast's default window (days). */
   setWindow: (id: string, days: number) => rpc<Broadcast>('alk_broadcast_set_window', { p_id: id, p_days: days }),
+  /** Asks the collector to read this broadcast's ManyChat totals on its next run. */
+  requestRefresh: (id: string) => rpc<Broadcast>('alk_broadcast_request_refresh', { p_id: id }),
   /** ManyChat's Sent / Delivered / Read typed in by a manager; null goes back to the numbers read from ManyChat. */
   setStats: (id: string, stats: { sent: number; delivered: number; read: number } | null) => rpc<Broadcast>('alk_broadcast_set_stats',
     { p_id: id, p_sent: stats?.sent ?? null, p_delivered: stats?.delivered ?? null, p_read: stats?.read ?? null }),

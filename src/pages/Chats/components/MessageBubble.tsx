@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Image as ImageIcon, Mic, Video, MapPin, Sticker, Download, Loader2, AlertCircle, MessageSquare, ListChecks, User, RotateCcw, Building2, BookmarkPlus, Check, LayoutGrid } from 'lucide-react';
 import AckIndicator from './AckIndicator';
 import LinkEngagementChip from './LinkEngagementChip';
-import { fetchFileBlob, HaberchatClientError } from '@/lib/haberchat/client';
-import { isLegacyHaberchatRef } from '@/lib/chat/legacyMedia';
+import { initialMediaState, loadMedia, type MediaState } from '@/lib/chat/mediaBlobs';
 import { deviceIdString } from '@/lib/haberchat/normalize';
 import { useAppStore } from '@/stores/appStore';
 import type { ChatMessage, TrackedLinkEngagement } from '@/types';
@@ -16,6 +15,7 @@ import type { ChatMessage, TrackedLinkEngagement } from '@/types';
  * Renders inline media via an authenticated blob fetch (see
  * useMediaBlob). Download URLs never leave the server; <img src> would
  * bypass the auth header and can't access the Haberchat token anyway.
+ * Documents download only when tapped (see DocumentChip).
  */
 /** Finder-style actions for a PROJECT message, resolved by the thread's owner
  *  (ChatDetail) which knows the linked client. Rendered as a button strip under
@@ -277,14 +277,19 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
     return rec ? deviceIdString((rec.data as Record<string, unknown>).device_id) ?? undefined : undefined;
   });
 
-  const { url, status, error } = useMediaBlob(message.media_file_id, deviceId, message.chat_wid);
-
   const mime = message.media_mime ?? '';
   const kind = message.kind;
+  const isImage = kind === 'image' || mime.startsWith('image/');
+  const isVideo = kind === 'video' || mime.startsWith('video/');
+  const isAudio = kind === 'audio' || mime.startsWith('audio/');
+  // Images, video and audio load with the bubble; anything else is a
+  // document, which waits for a tap.
+  const media = useMediaBlob(message.media_file_id, deviceId, message.chat_wid, !isImage && !isVideo && !isAudio);
+  const { url, status, error } = media;
   const caption = message.media_caption ?? message.body ?? null;
 
   // Image
-  if (kind === 'image' || mime.startsWith('image/')) {
+  if (isImage) {
     return (
       <div className="-mx-1">
         {status === 'loading' && <MediaLoadingSkeleton />}
@@ -308,7 +313,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
   }
 
   // Video
-  if (kind === 'video' || mime.startsWith('video/')) {
+  if (isVideo) {
     return (
       <div className="-mx-1">
         {status === 'loading' && <MediaLoadingSkeleton />}
@@ -325,7 +330,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
   }
 
   // Audio — compact inline player + voice-note transcription (fal wizper).
-  if (kind === 'audio' || mime.startsWith('audio/')) {
+  if (isAudio) {
     return (
       <div>
         {status === 'loading' && <MediaLoadingSkeleton compact />}
@@ -346,35 +351,88 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
     );
   }
 
-  // Document / generic file — styled as a download chip.
+  return <DocumentChip message={message} isAr={isAr} media={media} caption={caption} />;
+}
+
+/**
+ * Document / generic file — a download chip. Nothing is downloaded until it
+ * is tapped (see mediaBlobs.ts): the name and size show straight away; a tap
+ * shows a spinner and saves the file the moment it arrives. From then on the
+ * chip links to the bytes already in memory, so another tap saves them again
+ * without downloading.
+ */
+function DocumentChip({ message, isAr, media, caption }: {
+  message: ChatMessage;
+  isAr: boolean;
+  media: MediaBlob;
+  caption: string | null;
+}) {
+  const { url, status, error, load } = media;
   const filename = deriveFilename(message);
+  const link = useRef<HTMLAnchorElement>(null);
+  // Set by the tap that asked for the file, which is then saved once, on arrival.
+  const saveOnArrival = useRef(false);
+
+  useEffect(() => {
+    if (status === 'loading') return;
+    if (status === 'ready' && saveOnArrival.current) link.current?.click();
+    saveOnArrival.current = false;
+  }, [status]);
+
+  const chip = (
+    <>
+      <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center shrink-0">
+        {status === 'loading'
+          ? <Loader2 size={18} className="animate-spin text-charcoal/60" />
+          : status === 'error'
+            ? <AlertCircle size={18} className="text-red-500" />
+            : <FileText size={18} className="text-charcoal/70" />}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-medium truncate">{filename ?? (isAr ? 'مستند' : 'Document')}</div>
+        <div className="text-[10px] text-charcoal/50">
+          {formatFileSize(message.media_size, isAr)}
+          {status === 'error' && <span className="ms-1 text-red-600">· {error}</span>}
+          {status === 'unavailable' && <span className="ms-1">· {isAr ? 'لم يعد الملف محفوظًا على واتساب' : 'No longer stored on WhatsApp'}</span>}
+        </div>
+      </div>
+      {status !== 'loading' && status !== 'unavailable' && <Download size={14} className="text-charcoal/40 shrink-0" />}
+    </>
+  );
+  const chipClass = 'flex w-full items-center gap-2.5 rounded-xl bg-charcoal/5 px-3 py-2 text-start transition-colors';
+
   return (
     <div>
-      <a
-        href={url ?? '#'}
-        download={filename ?? undefined}
-        target="_blank"
-        rel="noreferrer"
-        className={`flex items-center gap-2.5 rounded-xl bg-charcoal/5 hover:bg-charcoal/10 px-3 py-2 transition-colors ${
-          status === 'ready' ? '' : 'pointer-events-none opacity-70'
-        }`}
-      >
-        <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center shrink-0">
-          {status === 'loading'
-            ? <Loader2 size={18} className="animate-spin text-charcoal/60" />
-            : status === 'error'
-              ? <AlertCircle size={18} className="text-red-500" />
-              : <FileText size={18} className="text-charcoal/70" />}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium truncate">{filename ?? (isAr ? 'مستند' : 'Document')}</div>
-          <div className="text-[10px] text-charcoal/50">
-            {formatFileSize(message.media_size, isAr)}
-            {status === 'error' && <span className="ms-1 text-red-600">· {error}</span>}
-          </div>
-        </div>
-        {status === 'ready' && url && <Download size={14} className="text-charcoal/40 shrink-0" />}
-      </a>
+      {status === 'ready' && url ? (
+        // Always `download`, never a new tab: the first click is ours, made
+        // when the bytes arrive, maybe seconds after the tap, and browsers
+        // block a late new tab but let a download through.
+        <a
+          ref={link}
+          href={url}
+          download={saveName(message)}
+          target="_blank"
+          rel="noreferrer"
+          className={`${chipClass} hover:bg-charcoal/10`}
+        >
+          {chip}
+        </a>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            saveOnArrival.current = true;
+            load();
+          }}
+          disabled={status === 'loading' || status === 'unavailable'}
+          aria-busy={status === 'loading'}
+          className={`${chipClass} cursor-pointer enabled:hover:bg-charcoal/10 disabled:cursor-default ${
+            status === 'unavailable' ? 'opacity-70' : ''
+          }`}
+        >
+          {chip}
+        </button>
+      )}
       {caption && (
         <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
       )}
@@ -433,84 +491,37 @@ function AudioTranscript({ message, isAr }: { message: ChatMessage; isAr: boolea
 
 // ─── Media fetching hook ────────────────────────────────────────────
 
-type MediaState = { url: string | null; status: 'loading' | 'ready' | 'error' | 'unavailable'; error: string | null };
+type MediaBlob = MediaState & { load: () => void };
 
 /**
- * Fetch a media blob via the authenticated proxy and expose it as a
- * blob: URL. Revokes the URL on unmount / input change so we don't
- * leak memory. A tiny in-memory cache keyed by (fileId, deviceId)
- * avoids re-fetching when the user scrolls the same message back into
- * view. deviceId matters because the same id can resolve to different
- * content (or not resolve at all) across namespaces.
+ * A bubble's media as a blob: URL, through the shared in-memory cache (see
+ * mediaBlobs.ts). Fetches as the bubble renders, unless `onDemand`: then
+ * nothing is requested until load() — the tap on a document. load() after a
+ * failure tries again; a file that is cached, gone or already downloading is
+ * never fetched twice.
  */
-const mediaCache = new Map<string, string>(); // key = fileId|deviceId, value = blob: URL
-/**
- * Files the gateway answered 404 / 410 for — gone for good (WhatsApp drops old
- * media). Remembered for the session so a voice note or video that no longer
- * exists is not downloaded again on every re-render and every visit: measured
- * 2026-10-05 on a phone, five dead files in one thread were requested up to
- * 25 times each. Only 404/410 — a 5xx or a network drop is retried next time.
- */
-const goneMedia = new Set<string>();
-
-function useMediaBlob(fileId: string | null, deviceId: string | undefined, chatWid?: string): MediaState {
-  const cacheKey = fileId ? `${fileId}|${deviceId ?? ''}` : null;
-  const initial = useMemo<MediaState>(() => {
-    if (!fileId) {
-      return { url: null, status: 'error', error: 'missing file id' };
-    }
-    // A Haberchat-era attachment is gone for good (see legacyMedia.ts). Say so
-    // straight away rather than spending a request per bubble to be told 403 —
-    // one thread alone holds 34 of these.
-    if (isLegacyHaberchatRef(fileId)) {
-      return { url: null, status: 'unavailable', error: null };
-    }
-    if (cacheKey && goneMedia.has(cacheKey)) {
-      return { url: null, status: 'unavailable', error: null };
-    }
-    const cached = cacheKey ? mediaCache.get(cacheKey) : null;
-    if (cached) return { url: cached, status: 'ready', error: null };
-    return { url: null, status: 'loading', error: null };
-  }, [fileId, cacheKey]);
+function useMediaBlob(fileId: string | null, deviceId: string | undefined, chatWid: string | undefined, onDemand: boolean): MediaBlob {
+  const [requests, setRequests] = useState(0);
+  const initial = useMemo(
+    () => initialMediaState(fileId, deviceId, onDemand && requests === 0),
+    [fileId, deviceId, onDemand, requests],
+  );
   const [state, setState] = useState<MediaState>(initial);
 
   useEffect(() => {
     setState(initial);
-    if (initial.status !== 'loading' || !fileId || !cacheKey) return;
+    if (initial.status !== 'loading' || !fileId) return;
     let cancelled = false;
-    let createdUrl: string | null = null;
-    void (async () => {
-      try {
-        const blob = await fetchFileBlob(fileId, deviceId, chatWid);
-        if (cancelled) return;
-        const objectUrl = URL.createObjectURL(blob);
-        createdUrl = objectUrl;
-        mediaCache.set(cacheKey, objectUrl);
-        setState({ url: objectUrl, status: 'ready', error: null });
-      } catch (err) {
-        if (err instanceof HaberchatClientError && (err.status === 404 || err.status === 410)) {
-          goneMedia.add(cacheKey);
-          if (!cancelled) setState({ url: null, status: 'unavailable', error: null });
-          return;
-        }
-        if (cancelled) return;
-        setState({
-          url: null,
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    })();
+    void loadMedia(fileId, deviceId, chatWid).then((next) => {
+      if (!cancelled) setState(next);
+    });
     return () => {
       cancelled = true;
-      // Don't revoke cached URLs — other bubbles may still be using them.
-      // The blob stays alive until the page unloads; acceptable trade-off
-      // for avoiding re-fetches while scrolling.
-      if (createdUrl && !mediaCache.has(cacheKey)) URL.revokeObjectURL(createdUrl);
     };
-  }, [fileId, deviceId, chatWid, cacheKey, initial]);
+  }, [fileId, deviceId, chatWid, initial]);
 
-  return state;
+  const load = useCallback(() => setRequests((n) => n + 1), []);
+  return { ...state, load };
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
@@ -642,6 +653,11 @@ function deriveFilename(message: ChatMessage): string | null {
     return `${message.media_file_id ?? 'file'}.${ext}`;
   }
   return message.media_file_id ?? null;
+}
+
+/** The name a saved document gets: the chip's name, else the file's own. */
+function saveName(message: ChatMessage): string {
+  return deriveFilename(message) ?? message.media_file_id?.split('/').pop() ?? 'document';
 }
 
 function formatFileSize(bytes: number | null, isAr: boolean): string {

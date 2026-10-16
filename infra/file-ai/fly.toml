@@ -1,5 +1,6 @@
 app = 'alkhoyool-file-ai'
-primary_region = 'sin'
+# Next to the Sydney database: from Singapore every database call took ~300 ms.
+primary_region = 'syd'
 kill_signal = 'SIGTERM'
 kill_timeout = 300
 

@@ -2,6 +2,7 @@
   "application": "alkhoyool-os",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "functionName": "maqsam-incoming-alerts",
+  "functionRegion": "ap-southeast-2",
   "portalOrigin": "https://portal.mq.maqsam.com",
   "apiOrigin": "https://api.mq.maqsam.com",
   "enabled": true

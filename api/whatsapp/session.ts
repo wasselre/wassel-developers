@@ -20,6 +20,7 @@ import { createSession, startSession, restartSession, stopSession, requestPairin
 
 export const config = {
   runtime: 'edge',
+  regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
 };
 
 function webhookUrl(): string {

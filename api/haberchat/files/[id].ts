@@ -24,6 +24,7 @@ import { downloadFile, HaberchatError } from '../../_lib/whatsappGateway.js';
 
 export const config = {
   runtime: 'edge',
+  regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
 };
 
 async function handler(req: Request): Promise<Response> {

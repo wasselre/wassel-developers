@@ -29,6 +29,17 @@ export function loadBalancerOrigin(value: string | undefined, projectRef: string
   return exact ? url.origin : null;
 }
 
+/**
+ * The browser's network guard (isolation/network.ts) only lets requests reach
+ * the primary project URL. This admits the load balancer too, for exactly
+ * the requests makeReadRoutingFetch sends there: GET/HEAD under /rest/v1/.
+ */
+export function permitsLoadBalancerReads(readOrigin: string | null): ((url: URL, method: string) => boolean) | undefined {
+  if (!readOrigin) return undefined;
+  return (url, method) => url.origin === readOrigin && (method === 'GET' || method === 'HEAD')
+    && url.pathname.startsWith('/rest/v1/') && !url.username && !url.password;
+}
+
 export function makeReadRoutingFetch(
   primaryOrigin: string,
   readOrigin: string | null,

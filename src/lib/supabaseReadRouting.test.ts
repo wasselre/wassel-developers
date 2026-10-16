@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadBalancerOrigin, makeReadRoutingFetch } from './supabaseReadRouting';
+import { guardedFetch } from './isolation/network';
+import { loadBalancerOrigin, makeReadRoutingFetch, permitsLoadBalancerReads } from './supabaseReadRouting';
 
 const REF = 'bcarvwvdwybriatohjoz';
 const PRIMARY = `https://${REF}.supabase.co`;
@@ -79,5 +80,43 @@ describe('makeReadRoutingFetch', () => {
   it('is the plain fetch when no load balancer is configured', () => {
     const { base } = recorder();
     expect(makeReadRoutingFetch(PRIMARY, null, base)).toBe(base);
+  });
+});
+
+// The browser installs the network guard as the global fetch (isolation/browser.ts),
+// so every routed read passes through it. 2026-10-16: without the guard admitting
+// the load balancer, every table read in production failed until rolled back.
+describe('routed reads through the browser network guard', () => {
+  const OWN = 'https://alkhoyool.wassel.re';
+
+  it('lets routed table and RPC reads reach the load balancer', async () => {
+    const { calls, base } = recorder();
+    const guarded = guardedFetch(base, OWN, permitsLoadBalancerReads(BALANCER));
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, guarded);
+    await routed(`${PRIMARY}/rest/v1/clients?select=id`, { method: 'GET' });
+    await routed(`${PRIMARY}/rest/v1/clients?select=id`, { method: 'HEAD' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_access_me`, { method: 'GET' });
+    expect(calls).toEqual([
+      { url: `${BALANCER}/rest/v1/clients?select=id`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/clients?select=id`, method: 'HEAD' },
+      { url: `${BALANCER}/rest/v1/rpc/alk_access_me`, method: 'GET' },
+    ]);
+  });
+
+  it('keeps writes on the primary and refuses anything but reads at the load balancer', async () => {
+    const { calls, base } = recorder();
+    const guarded = guardedFetch(base, OWN, permitsLoadBalancerReads(BALANCER));
+    await makeReadRoutingFetch(PRIMARY, BALANCER, guarded)(`${PRIMARY}/rest/v1/clients`, { method: 'POST', body: '{}' });
+    expect(calls).toEqual([{ url: `${PRIMARY}/rest/v1/clients`, method: 'POST' }]);
+    const refused = 'External network actions are disabled';
+    await expect(guarded(`${BALANCER}/rest/v1/clients`, { method: 'POST', body: '{}' })).rejects.toThrow(refused);
+    await expect(guarded(`${BALANCER}/auth/v1/user`)).rejects.toThrow(refused);
+    await expect(guarded('https://otherproject-all.supabase.co/rest/v1/clients')).rejects.toThrow(refused);
+  });
+
+  it('admits nothing extra when no load balancer is configured', async () => {
+    const { base } = recorder();
+    const guarded = guardedFetch(base, OWN, permitsLoadBalancerReads(null));
+    await expect(guarded(`${BALANCER}/rest/v1/clients`)).rejects.toThrow('External network actions are disabled');
   });
 });

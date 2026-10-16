@@ -140,5 +140,32 @@ Without the header, or with a wrong one, the message's conversations take a seco
 round. The cache-through mirror copy now asks the bucket first instead of sending
 the bytes to Sydney on every view.
 
-After the release: not yet measured. Re-measure the same way and expect
-`x-vercel-id: bom1::bom1::…`.
+### After the release (a4b26df, 16 Oct)
+
+Measured around 13:05 UTC the same way, with the `X-Chat-Wid` header the app now
+sends. Every response was `x-vercel-id: bom1::bom1::…`. The JPEGs had two rounds of
+6 loads each; the medians below are over all 12.
+
+| File | Before | After, median | Until headers | Body |
+| --- | --- | --- | --- | --- |
+| JPEG 118 KB | 2,244 ms | 1,210 ms (range 564–2,119) | 1,007 ms | 184 ms |
+| JPEG 270 KB | 2,877 ms | 1,339 ms (range 716–1,962) | 983 ms | 345 ms |
+| PDF 410 KB, 2 loads | 3,098 ms (first load 4,713) | 1,381 ms (first load 2,404) | 956 ms | 425 ms |
+| PDF 5.2 MB, 1 load | 6,629 ms | 4,238 ms | 1,143 ms | 3,096 ms |
+
+- Images load in about half the time. Most of what is left is the wait for headers
+  (median about 1.0 s), nearly all of it the parallel database round from Mumbai,
+  which varies from load to load.
+- The 5.2 MB PDF is now limited by the download to the browser (about 13 Mbit/s).
+  Its wait until headers fell from 3.0 s to 1.1 s.
+- Server time (`activity_log`, status 200 since the release, n=7): p50 940 ms, p90
+  1,348 ms, against about 1.4 s in `syd1` (n=25, 11–12 UTC). The log keeps only some
+  requests, as noted above.
+- Without the header, as in tabs opened before the release, the images took
+  1,388–1,529 ms (118 KB) and 932–1,109 ms (270 KB) over 3 loads each. That is no
+  slower in this small sample: the second database round seems cheap once the first
+  has opened the connection.
+- A conversation with 8 images (115–264 KB): fetching all 8 together, as the app
+  does, took 1.85 s in all on an idle page (each 1.2–1.9 s). When the conversation
+  was opened by a full page load, the app's own requests took 2.0–4.9 s each, because
+  its start-up data downloads at the same time. All 8 rendered, with no errors.

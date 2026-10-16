@@ -61,9 +61,25 @@ Real traffic before the change, server time only:
   p50 3,156 ms, p90 3,683 ms, n=47. It makes 3 sequential Supabase calls, then lists
   Maqsam agents.
 
-After the pins, each of those Supabase calls drops from roughly 0.4–0.7 s to well
-under 0.1 s. The WAHA download and the Maqsam lookup get somewhat slower from Sydney,
-and the fixed cost above is added once.
+## After the release (c34b846, 16 Oct)
+
+All seven pinned routes answer as `x-vercel-id: bom1::syd1::…`. Measured the same day:
+
+| | Mumbai (before) | Sydney (after) |
+| --- | --- | --- |
+| Edge route, one Auth call (probe above) | 840 ms | 398 ms |
+| `voice-status`, owner's Chrome, signed in, 6 alternating calls each | 3,166 ms median | 1,595 ms median |
+| `voice-status`, server time for those calls | p50 3,048 ms | p50 1,698 ms |
+| Media bubble, server time | p50 3,451 ms (real traffic above) | about 1.4 s (10 loads of two images) |
+| Media bubble, owner's Chrome, end to end | not measured | 2.57 s (118 KB), 3.12 s (270 KB) |
+
+The phone status call takes half the time. Media bubbles gained less: the server time
+fell by about 2 s, but WAHA-hosted bytes now travel from the WAHA gateway to Sydney
+and back to the user. Carrying 118–270 KB back from Sydney costs 1.2–1.7 s of the
+end-to-end time. Repeat views come from the browser cache (`max-age=86400`).
+`activity_log` keeps only some edge requests: `withAuth` logs without awaiting, and
+the Mumbai runtime dropped most inserts. The before sample (n=33) may lean towards
+slow loads.
 
 Re-measure with the same sources:
 

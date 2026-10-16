@@ -1,9 +1,11 @@
-import { assertProjectUrl, CACHE_NAMESPACE } from './isolation/policy';
+import { assertProjectUrl, CACHE_NAMESPACE, PROJECT_REF } from './isolation/policy';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { makeLoginRecoveryFetch, shareRenewal } from './loginRecoveryFetch';
+import { loadBalancerOrigin, makeReadRoutingFetch } from './supabaseReadRouting';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const projectOrigin = supabaseUrl && supabaseKey ? assertProjectUrl(supabaseUrl) : null;
 
 // Per-tab + build identifiers attached to EVERY PostgREST request as headers.
 // PostgREST forwards request headers into the `request.headers` GUC, so
@@ -25,6 +27,13 @@ export const CLIENT_TAB_ID: string =
 export const CLIENT_BUILD_ID: string =
   typeof __BUILD_VERSION__ === 'string' ? __BUILD_VERSION__ : 'unknown';
 
+// Plain reads go to the nearest database when a read replica is configured —
+// see supabaseReadRouting.ts.
+const fetchRoutingReads = makeReadRoutingFetch(
+  projectOrigin ?? '',
+  projectOrigin ? loadBalancerOrigin(import.meta.env.VITE_SUPABASE_READ_URL as string | undefined, PROJECT_REF) : null,
+);
+
 // An expired login renews itself instead of failing every request — see
 // loginRecoveryFetch.ts for why the laptop clock cannot be trusted for this.
 const fetchWithLoginRecovery = makeLoginRecoveryFetch(shareRenewal(async () => {
@@ -35,11 +44,11 @@ const fetchWithLoginRecovery = makeLoginRecoveryFetch(shareRenewal(async () => {
     return null;
   }
   return data.session?.access_token ?? null;
-}));
+}), fetchRoutingReads);
 
 export const supabase: SupabaseClient | null =
-  supabaseUrl && supabaseKey
-    ? createClient(assertProjectUrl(supabaseUrl), supabaseKey, {
+  projectOrigin && supabaseKey
+    ? createClient(projectOrigin, supabaseKey, {
         auth: { storageKey: CACHE_NAMESPACE + 'auth' },
         // NOTE (2026-08-20): a `auth: { lock: processLock }` override was tried
         // here to fix the iOS "key stolen"/slow-send auth issue, but it caused

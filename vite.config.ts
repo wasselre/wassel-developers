@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import isolation from './config/isolation.json';
+import { loadBalancerOrigin } from './src/lib/supabaseReadRouting';
 
 // Build version stamp — used by the in-app update detector.
 // On Vercel git deploys: `VERCEL_GIT_COMMIT_SHA` is set automatically per build.
@@ -63,11 +64,16 @@ export default defineConfig(({ mode }) => {
   // tab at PRODUCTION data.
   const devEnv = loadEnv(mode, process.cwd(), '');
   const deploymentEnvironment = process.env.VERCEL_ENV ?? process.env.APP_ENVIRONMENT ?? 'development';
-  for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
+  for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL', 'VITE_SUPABASE_READ_URL']) {
     const value = process.env[name] ?? devEnv[name];
-    if (value && new URL(value).hostname === 'bcarvwvdwybriatohjoz.supabase.co' && deploymentEnvironment !== 'production') {
+    if (value && ['bcarvwvdwybriatohjoz.supabase.co', 'bcarvwvdwybriatohjoz-all.supabase.co'].includes(new URL(value).hostname) && deploymentEnvironment !== 'production') {
       throw new Error('Production database settings are prohibited in preview/development. Use synthetic fixtures.');
     }
+  }
+  // The read-replica load balancer must be the bound project's own (see src/lib/supabaseReadRouting.ts).
+  const readUrl = process.env.VITE_SUPABASE_READ_URL ?? devEnv.VITE_SUPABASE_READ_URL;
+  if (readUrl && !loadBalancerOrigin(readUrl, isolation.supabaseProjectRef)) {
+    throw new Error('VITE_SUPABASE_READ_URL does not match the bound Alkhoyool project.');
   }
   for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
     const value = process.env[name] ?? devEnv[name];

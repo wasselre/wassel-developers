@@ -1017,7 +1017,30 @@ export async function uploadFile(formData: FormData): Promise<{ fileId: string; 
 
 // ─── File download (proxy streams media back to the browser) ─────────
 
-export async function downloadFile(fileId: string, _deviceId?: string): Promise<Response> {
+/** WAHA's own copy of a WAHA-hosted file, `<session>/<filename>`. */
+function fetchWahaHosted(path: string): Promise<Response> {
+  return fetch(`${wahaUrl()}/api/files/${path}`, { headers: wahaAuthHeaders() });
+}
+
+/**
+ * Start fetching a WAHA-hosted file (`wf_`) while the caller's access check is still running, so
+ * the bytes cross the short hop from the gateway while the check crosses the long one to the
+ * database. Fetch only: nobody receives the bytes and nothing is mirrored until downloadFile is
+ * given this response after the check passes. Other refs return undefined.
+ */
+export function prefetchFile(fileId: string): Promise<Response> | undefined {
+  if (!fileId.startsWith(WAHA_REF)) return undefined;
+  const early = Promise.resolve().then(() => fetchWahaHosted(fileId.slice(WAHA_REF.length)));
+  early.catch(() => {}); // surfaces in downloadFile, or is dropped with a refused request
+  return early;
+}
+
+/** Release a prefetched file the caller may not see. */
+export function discardPrefetch(early: Promise<Response> | undefined): void {
+  void early?.then((res) => res.body?.cancel()).catch(() => {});
+}
+
+export async function downloadFile(fileId: string, _deviceId?: string, early?: Promise<Response>): Promise<Response> {
   if (!fileId) throw new WahaError(400, 'fileId is required');
 
   // Temp outbound object (pre-webhook optimistic bubble) → stream from storage.
@@ -1037,7 +1060,7 @@ export async function downloadFile(fileId: string, _deviceId?: string): Promise<
   // WAHA-hosted media `wf_<session>/<filename>` → fetch WAHA's file endpoint
   // with the API key (the browser can't send the key, so we proxy it).
   const path = fileId.startsWith(WAHA_REF) ? fileId.slice(WAHA_REF.length) : fileId;
-  const res = await fetch(`${wahaUrl()}/api/files/${path}`, { headers: wahaAuthHeaders() });
+  const res = await (early ?? fetchWahaHosted(path));
   if (!res.ok) {
     // The gateway no longer has it (retired host, re-pair, restart — WAHA's file
     // dir is per-gateway). Serve the mirror if we took a copy; only report the
@@ -1056,15 +1079,28 @@ export async function downloadFile(fileId: string, _deviceId?: string): Promise<
   // mirroring failure must not break the download the user asked for.
   const bytes = new Uint8Array(await res.arrayBuffer());
   const contentType = res.headers.get('content-type') || 'application/octet-stream';
-  void svc().storage.from(OUTBOUND_BUCKET)
-    .upload(`${MIRROR_PREFIX}/${path}`, bytes, { contentType, upsert: false })
-    .then(({ error }) => {
-      // "already exists" is the steady state once mirrored, not a problem.
-      if (error && !/exists/i.test(error.message)) {
-        console.error('[waha.downloadFile] mirror upload failed for', path, error.message);
-      }
-    });
+  void mirrorIfMissing(path, bytes, contentType);
   return new Response(bytes, { headers: { 'Content-Type': contentType } });
+}
+
+/**
+ * The cache-through copy, asked for first: the webhook mirrors nearly every file
+ * already, and the media route runs far from the bucket, so sending the bytes
+ * on every view (to be refused as a duplicate) was wasted traffic.
+ */
+async function mirrorIfMissing(path: string, bytes: Uint8Array, contentType: string): Promise<void> {
+  try {
+    const bucket = svc().storage.from(OUTBOUND_BUCKET);
+    const { data: present } = await bucket.exists(`${MIRROR_PREFIX}/${path}`);
+    if (present) return;
+    const { error } = await bucket.upload(`${MIRROR_PREFIX}/${path}`, bytes, { contentType, upsert: false });
+    // "already exists" is a benign race with the webhook mirror, not a problem.
+    if (error && !/exists/i.test(error.message)) {
+      console.error('[waha.downloadFile] mirror upload failed for', path, error.message);
+    }
+  } catch (err) {
+    console.error('[waha.downloadFile] mirror check failed for', path, err instanceof Error ? err.message : String(err));
+  }
 }
 
 /** Stream mirrored bytes for `<session>/<filename>`; throws if we hold no copy. */

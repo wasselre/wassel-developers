@@ -277,7 +277,7 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
     return rec ? deviceIdString((rec.data as Record<string, unknown>).device_id) ?? undefined : undefined;
   });
 
-  const { url, status, error } = useMediaBlob(message.media_file_id, deviceId);
+  const { url, status, error } = useMediaBlob(message.media_file_id, deviceId, message.chat_wid);
 
   const mime = message.media_mime ?? '';
   const kind = message.kind;
@@ -453,7 +453,7 @@ const mediaCache = new Map<string, string>(); // key = fileId|deviceId, value = 
  */
 const goneMedia = new Set<string>();
 
-function useMediaBlob(fileId: string | null, deviceId: string | undefined): MediaState {
+function useMediaBlob(fileId: string | null, deviceId: string | undefined, chatWid?: string): MediaState {
   const cacheKey = fileId ? `${fileId}|${deviceId ?? ''}` : null;
   const initial = useMemo<MediaState>(() => {
     if (!fileId) {
@@ -481,7 +481,7 @@ function useMediaBlob(fileId: string | null, deviceId: string | undefined): Medi
     let createdUrl: string | null = null;
     void (async () => {
       try {
-        const blob = await fetchFileBlob(fileId, deviceId);
+        const blob = await fetchFileBlob(fileId, deviceId, chatWid);
         if (cancelled) return;
         const objectUrl = URL.createObjectURL(blob);
         createdUrl = objectUrl;
@@ -508,7 +508,7 @@ function useMediaBlob(fileId: string | null, deviceId: string | undefined): Medi
       // for avoiding re-fetches while scrolling.
       if (createdUrl && !mediaCache.has(cacheKey)) URL.revokeObjectURL(createdUrl);
     };
-  }, [fileId, deviceId, cacheKey, initial]);
+  }, [fileId, deviceId, chatWid, cacheKey, initial]);
 
   return state;
 }

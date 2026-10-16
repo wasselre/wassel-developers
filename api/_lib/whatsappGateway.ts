@@ -307,15 +307,23 @@ export async function uploadFile(
  */
 const HABERCHAT_OBJECT_ID = /^[0-9a-f]{24}$/i;
 
-export async function downloadFile(fileId: string, deviceId?: string): Promise<Response> {
+/** Start fetching a gateway-hosted file before access is confirmed; see waha.prefetchFile. */
+export function prefetchFile(fileId: string): Promise<Response> | undefined {
+  return HABERCHAT_OBJECT_ID.test(fileId) ? undefined : waha.prefetchFile(fileId);
+}
+
+export const discardPrefetch = waha.discardPrefetch;
+
+/** `early` is prefetchFile's response for the same file, used once access is confirmed. */
+export async function downloadFile(fileId: string, deviceId?: string, early?: Promise<Response>): Promise<Response> {
   return dispatch(async () => {
     if (HABERCHAT_OBJECT_ID.test(fileId)) {
       throw new HaberchatError(410, 'legacy_media_unavailable: attachment predates the WhatsApp provider change and is no longer stored');
     }
     // WAHA media refs carry their own prefix (`wt_`/`wf_`), so route on the ref
     // shape first, then fall back to the device's provider.
-    if (fileId.startsWith('wt_') || fileId.startsWith('wf_')) return waha.downloadFile(fileId, deviceId);
-    return waha.downloadFile(fileId, deviceId);
+    if (fileId.startsWith('wt_') || fileId.startsWith('wf_')) return waha.downloadFile(fileId, deviceId, early);
+    return waha.downloadFile(fileId, deviceId, early);
   });
 }
 

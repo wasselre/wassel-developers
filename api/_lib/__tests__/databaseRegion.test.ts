@@ -15,6 +15,16 @@ const root = process.cwd();
 const vercelRegions: string[] = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')).regions;
 /** Vercel region -> the Supabase (AWS) region beside it. Add the pair when the database moves elsewhere. */
 const supabaseRegionBeside: Record<string, string> = { syd1: 'ap-southeast-2', fra1: 'eu-central-1', bom1: 'ap-south-1', sin1: 'ap-southeast-1' };
+/**
+ * Enabled edge routes that run beside something other than the database, and why. Such a route
+ * must make its database reads in one parallel round (its own tests check that).
+ */
+const awayFromDatabase: Record<string, { regions: string[]; why: string }> = {
+  'api/haberchat/files/[id].ts': {
+    regions: ['bom1'],
+    why: 'media bytes come from the WAHA gateway in Doha and go to users in Saudi Arabia; carrying them through Sydney cost more than the access check saves there',
+  },
+};
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -36,10 +46,15 @@ describe('database region pins', () => {
     expect(vercelRegions).toHaveLength(1);
   });
 
-  it('pins every enabled edge route to the Vercel functions region', () => {
+  it('pins every enabled edge route to the Vercel functions region, or to its listed exception', () => {
     const enabled = routeFiles(join(root, 'api')).filter((file) => edgeRegions(file) && apiPathEnabled(routePath(file)));
-    expect(enabled.map(name)).toContain('api/haberchat/files/[id].ts');
-    for (const file of enabled) expect({ route: name(file), regions: edgeRegions(file) }).toEqual({ route: name(file), regions: vercelRegions });
+    expect(enabled.map(name)).toContain('api/haberchat/chats/[wid].ts');
+    for (const file of enabled) {
+      const regions = awayFromDatabase[name(file)]?.regions ?? vercelRegions;
+      expect({ route: name(file), regions: edgeRegions(file) }).toEqual({ route: name(file), regions });
+    }
+    // An exception for a route that is gone or disabled must not linger.
+    for (const route of Object.keys(awayFromDatabase)) expect(enabled.map(name)).toContain(route);
   });
 
   it('runs the receiving phone Edge Function beside the same database', () => {

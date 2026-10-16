@@ -1,4 +1,4 @@
-import { assertWhatsAppMediaAccess } from '../../_lib/whatsappChatAccess.js';
+import { prepareWhatsAppMediaAccess } from '../../_lib/whatsappChatAccess.js';
 import { isolatedHandler } from '../../_lib/isolation.js';
 /**
  * GET /api/haberchat/files/:id[?deviceId=<24-hex>]
@@ -14,33 +14,56 @@ import { isolatedHandler } from '../../_lib/isolation.js';
  * The browser decides which path to take — MessageBubble passes the
  * conversation's device_id so bubble-media resolves correctly;
  * ChatTemplateFormPage (if it ever needs to re-download) passes no
- * deviceId so the template's own uploaded file resolves.
+ * deviceId so the template's own uploaded file resolves. MessageBubble
+ * also sends the conversation id as `X-Chat-Wid` (a header, so phone-based
+ * ids stay out of URLs and request logs); it only speeds up the check.
  *
  * The Token header is added server-side so the browser never holds it.
  */
 
 import { withAuth, jsonError } from '../../_lib/auth.js';
-import { downloadFile, HaberchatError } from '../../_lib/whatsappGateway.js';
+import { discardPrefetch, downloadFile, prefetchFile, HaberchatError } from '../../_lib/whatsappGateway.js';
 
+// Beside the caller and the WAHA gateway (Doha), not the Sydney database: the
+// bytes are most of the wait, and the access check is one parallel round trip
+// to the database. See docs/database-region.md.
 export const config = {
   runtime: 'edge',
-  regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
+  regions: ['bom1'],
 };
+
+/** The conversation the browser shows the file in: chooses what the check reads first, grants nothing. */
+function chatHint(req: Request): string | undefined {
+  const chat = req.headers.get('X-Chat-Wid')?.trim();
+  return chat && chat.length <= 200 ? chat : undefined;
+}
 
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return jsonError(405, `Method ${req.method} not allowed`);
   }
-  return withAuth(req, async () => {
-    const url = new URL(req.url);
-    const match = url.pathname.match(/\/api\/haberchat\/files\/([^/]+)\/?$/);
-    const fileId = match?.[1] ? decodeURIComponent(match[1]) : '';
-    if (!fileId) return jsonError(400, 'fileId is missing from path');
-    const deviceId = url.searchParams.get('deviceId') || undefined;
+  const url = new URL(req.url);
+  const match = url.pathname.match(/\/api\/haberchat\/files\/([^/]+)\/?$/);
+  let fileId = '';
+  let badPath: unknown;
+  try { fileId = match?.[1] ? decodeURIComponent(match[1]) : ''; }
+  catch (error) { badPath = error; }
+  const deviceId = url.searchParams.get('deviceId') || undefined;
 
-    await assertWhatsAppMediaAccess(req, fileId, deviceId);
+  // Start the access reads and the gateway download now, while withAuth checks
+  // the token: the request then waits for one round trip to the database rather
+  // than one per read. The bytes go out only after every check has passed.
+  const access = fileId ? prepareWhatsAppMediaAccess(req, fileId, deviceId, chatHint(req)) : null;
+  const early = access && /^bearer\s+\S/i.test(req.headers.get('Authorization') ?? '') ? prefetchFile(fileId) : undefined;
+  let delivered = false;
+  const response = await withAuth(req, async () => {
+    if (badPath) throw badPath;
+    if (!access) return jsonError(400, 'fileId is missing from path');
+
+    await access();
+    delivered = true;
     try {
-      const upstream = await downloadFile(fileId, deviceId);
+      const upstream = await downloadFile(fileId, deviceId, early);
       // Copy through content-type + size + cache headers. Haberchat URLs
       // resolve to immutable file content so a long private cache is
       // safe and saves repeat round-trips when the user scrolls back up.
@@ -58,6 +81,8 @@ async function handler(req: Request): Promise<Response> {
       return jsonError(500, err instanceof Error ? err.message : String(err));
     }
   });
+  if (!delivered) discardPrefetch(early);
+  return response;
 }
 
 export default isolatedHandler(handler);

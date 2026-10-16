@@ -234,11 +234,15 @@ export async function uploadFile(
  *  Pass deviceId for bubble-media (Haberchat stores transcoded /
  *  inbound media in a device-scoped namespace). Omit deviceId for
  *  template-uploaded files (account-scoped). See downloadFile() in
- *  api/_lib/haberchat.ts for the namespace split. */
-export async function fetchFileBlob(fileId: string, deviceId?: string): Promise<Blob> {
+ *  api/_lib/haberchat.ts for the namespace split.
+ *
+ *  Pass chatWid (the conversation the bubble is in) so the server checks
+ *  access in one round trip to the database instead of two. It travels as a
+ *  header, keeping the phone-based id out of URLs and request logs. */
+export async function fetchFileBlob(fileId: string, deviceId?: string, chatWid?: string): Promise<Blob> {
   const qs = deviceId ? `?${new URLSearchParams({ deviceId }).toString()}` : '';
   const res = await fetch(`/api/haberchat/files/${encodeURIComponent(fileId)}${qs}`, {
-    headers: await authHeader(),
+    headers: { ...(await authHeader()), ...(chatWid ? { 'X-Chat-Wid': chatWid } : {}) },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));

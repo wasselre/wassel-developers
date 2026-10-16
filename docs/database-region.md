@@ -9,6 +9,7 @@ per query.
 | --- | --- | --- |
 | Vercel Node functions | `vercel.json` `regions: ["syd1"]` | (always pinned) |
 | Vercel edge routes enabled by `apiPathEnabled` | `regions: ['syd1']` in each route's `config` | the edge region nearest the caller (`bom1`, Mumbai, for Saudi users); `vercel.json` `regions` does not apply to edge functions |
+| Exception: media bubbles, `api/haberchat/files/[id].ts` | `regions: ['bom1']`, beside the users and the WAHA gateway (Doha) | see [Media bubbles](#media-bubbles-run-beside-the-user) |
 | Edge Function `maqsam-incoming-alerts`, called from the browser | `config/maqsam-voice.json` `functionRegion`, sent as `?forceFunctionRegion=` | the Supabase region nearest the caller (`ap-south-1`, Mumbai) |
 
 The browser uses the documented `forceFunctionRegion` query parameter, not the
@@ -17,7 +18,8 @@ so the header would fail the preflight. The routing middleware also runs at the 
 but it makes no database calls.
 
 `api/_lib/__tests__/databaseRegion.test.ts` keeps these together: every edge route
-that `apiPathEnabled` allows must pin the `vercel.json` region, and `functionRegion`
+that `apiPathEnabled` allows must pin the `vercel.json` region, or the region its entry
+in the test's `awayFromDatabase` list gives with a reason, and `functionRegion`
 must be the Supabase region beside it. Disabled edge routes (`api/haberchat/chats.ts`,
 `api/haberchat/chats/[wid]/messages.ts`, `api/haberchat/devices.ts`,
 `api/client-summary.ts`, `api/webhook/maqsam-call.ts`) are not pinned; enabling one
@@ -29,10 +31,11 @@ Change `vercel.json` `regions`, the `regions` of every pinned edge route, and
 `functionRegion` together (for Frankfurt: `fra1` and `eu-central-1`). Add the pair to
 the test's `supabaseRegionBeside` if it is missing. Check where routes run with the
 `x-vercel-id` header (`<entry>::<function region>::<id>`) and the Edge Function with
-`x-sb-edge-region`.
+`x-sb-edge-region`. The media route stays beside the users and the WAHA gateway; move
+it only if they move, and re-measure it as below.
 
-Not pinned here: the WAHA gateway (`alkhoyool-34-18-30-200.sslip.io`, about 50 ms
-from Saudi Arabia), the Fly workers (`sin`), and Maqsam's own webhook calls to
+Not pinned here: the WAHA gateway (`alkhoyool-34-18-30-200.sslip.io`, GCP
+`me-central1-a` in Doha, about 50 ms from Saudi Arabia), the Fly workers (`sin`), and Maqsam's own webhook calls to
 `maqsam-incoming-alerts`, which run in the region nearest Maqsam.
 
 ## Measurements, 2026-10-16
@@ -95,3 +98,47 @@ where category = 'api' and details->>'path' like '/api/haberchat/files/%'
 For `voice-status`, query the `function_edge_logs` source for
 `/functions/v1/maqsam-incoming-alerts` POSTs with `request.headers.content_length` 25
 and status 200, grouped by `response.headers.x_sb_edge_region`.
+
+## Media bubbles run beside the user
+
+Measured 16 Oct around 12:15 UTC in the owner's signed-in Chrome in Saudi Arabia:
+`fetch` with `cache: 'no-store'`, timed until `blob()` finished; the same two `wf_`
+JPEGs as above, alternating, 6 loads each, then two PDFs; all on line
+`alkhoyool_rep_554435451`. Every `wf_` message (72 of 72) also has a copy in the
+Storage mirror. Document bubbles download as soon as a conversation opens, like images.
+
+Before, route in `syd1` (`x-vercel-id: bom1::syd1::…`):
+
+| File | End to end, median | Until headers | Body |
+| --- | --- | --- | --- |
+| JPEG 118 KB | 2,244 ms | 1,472 ms | 776 ms |
+| JPEG 270 KB | 2,877 ms | 1,758 ms | 1,064 ms |
+| PDF 410 KB, 2 loads | 3,098 ms (first load 4,713) | 1,741 ms | 1,358 ms |
+| PDF 5.2 MB, 1 load | 6,629 ms | 2,998 ms | 3,631 ms |
+
+The options:
+
+- **Signed Storage URL**, the browser downloading from Supabase Storage: no faster
+  for a first view. With a fresh token each time the download alone took
+  2,073–2,229 ms for 118 KB and 874–2,666 ms for 270 KB (8 loads). Cloudflare caches
+  per token: the same URL again took 185 ms, a new token for the same file did not.
+- **Storage mirror first, still in `syd1`:** removes the gateway leg, which grows with
+  the file (headers 286 ms later for 270 KB than for 118 KB), but the body alone
+  takes 0.8–1.1 s on its way back from Sydney. Floor about 1.2–1.5 s.
+- **Beside the user (chosen):** `bom1` is about 108 ms from the owner's PC and close
+  to the gateway in Doha, but each database call from there costs about 730 ms. So
+  the route makes every database read in one parallel round: the token
+  (`auth.getUser`), the line registry, the message carrying the file, the `chats`
+  model and the conversation's chat record. The gateway download starts at the
+  same time. The bytes go out only after every check passes; a refused request drops
+  them.
+
+The browser names the conversation in an `X-Chat-Wid` header, which stays out of URLs
+and request logs. It only chooses which chat record is read in the first round:
+access still needs a visible message carrying the file, in a visible conversation.
+Without the header, or with a wrong one, the message's conversations take a second
+round. The cache-through mirror copy now asks the bucket first instead of sending
+the bytes to Sydney on every view.
+
+After the release: not yet measured. Re-measure the same way and expect
+`x-vercel-id: bom1::bom1::…`.

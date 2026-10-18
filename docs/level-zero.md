@@ -715,3 +715,15 @@ Owner decision. Migration `20261018120000`:
 - **Old appointments closed.** The 65 appointments from before go-live (2025-07-20 → 2026-02-14, created before `task_scope.automatic_since`) still «مجدول / مؤكد / معاد جدولته» became «منتهي» (`completed`) with `closed_reason` `legacy_unresolved` and `status_before_close`. `completed` is the quiet status: no milestone, client status or task (a cancellation would start a booking call). Checked on production in a rolled-back transaction: 65 closed, follow-ups unchanged.
 
 Checks: `node scripts/test-appointment-noshow-database.mjs` (9).
+
+## A WhatsApp message from us handles a due WhatsApp follow-up (2026-10-18)
+
+Owner decision. A «متابعة واتساب» task stayed open until the rep recorded a result, even after they had messaged the client. Migration `20261018140000`, trigger `zz_alk_whatsapp_followup_sent` on `alk_contacts`:
+
+- **What counts:** a person's WhatsApp message to the client (`channel` whatsapp, `direction` outbound, `outcome` reply): typed in ManyChat Live Chat, a flow sent from Live Chat, or a sales line on the gateway (including a project send). Bot messages, flows and broadcasts (`automated`) do not.
+- **Which tasks:** the client's open WhatsApp follow-ups made before the message and due on or before its day (workspace timezone), including ones the client replied to.
+- **What happens:** the task is marked sent exactly as a send from the app: `whatsapp_state` message_sent_waiting_response, `in_progress`, `sent_at`, `first_whatsapp_sent_at`, `sent_by_contact_id`, and a reply deadline `whatsapp_wait_hours` (24) later. The engine takes the next step: a client reply marks it «العميل رد»; no reply by the deadline completes it as `no_response` (`sales_sweep`), which creates the configured next step (the sequence's next message, the second attempt, or the booking call). Until then it shows «بانتظار رد العميل» in the WhatsApp tab.
+- **Backfill:** open follow-ups that already had such a message were marked from the latest one, unless the client wrote after it. On production that was 1 task: the recorded messages to the other open tasks were sent before their due day (the project files sent during the call).
+- Only captured messages count: a reply typed on a phone the gateway does not record is not seen.
+
+Checks: `node scripts/test-whatsapp-followup-sent-database.mjs` (8).

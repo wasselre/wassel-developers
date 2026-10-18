@@ -492,17 +492,32 @@ async function handleReaction(event: WahaEvent, session: string): Promise<void> 
   // OWN number and filed every reaction into the self-chat (live 2026-07-19).
   const rawChat = String(p.from ?? '') || (chatIdFromMessageId(targetId) ?? '');
   const reactionGroup = rawChat.endsWith('@g.us') ? rawChat : (chatIdFromMessageId(targetId)?.endsWith('@g.us') ? chatIdFromMessageId(targetId) : null);
-  let counterpartyPhone = phoneFromJid(rawChat) ?? resolveWahaCounterpartyPhone(p, flow);
-  if (!counterpartyPhone && rawChat.endsWith('@lid')) {
-    counterpartyPhone = await resolveLidToPhone(session, rawChat);
+
+  let chatWid: string;
+  let counterpartyPhone: string | null;
+  let reactorKey: string;
+  if (reactionGroup) {
+    // A reaction inside a group stays in the group's chat, not the reactor's DM.
+    // The group wid is no phone, so the chat never depends on resolving one: the
+    // reactor's phone only fills from_phone. These were all dropped until
+    // 2026-10-18 because the chat waited on a phone a group cannot give.
+    chatWid = reactionGroup;
+    const reactor = flow === 'in' ? await resolveGroupReactor(p, session) : null;
+    counterpartyPhone = reactor?.phone ?? null;
+    reactorKey = flow === 'out' ? 'me' : (reactor?.phone?.replace(/\D/g, '') || reactor?.jid || 'unknown');
+  } else {
+    counterpartyPhone = phoneFromJid(rawChat) ?? resolveWahaCounterpartyPhone(p, flow);
+    if (!counterpartyPhone && rawChat.endsWith('@lid')) {
+      counterpartyPhone = await resolveLidToPhone(session, rawChat);
+    }
+    if (!counterpartyPhone) {
+      console.warn('[webhook.waha] reaction: could not resolve chat for target', targetId, 'rawChat=', rawChat);
+      return;
+    }
+    chatWid = `${counterpartyPhone.replace(/\D/g, '')}@c.us`;
+    reactorKey = flow === 'out' ? 'me' : counterpartyPhone.replace(/\D/g, '');
   }
-  if (!counterpartyPhone) {
-    console.warn('[webhook.waha] reaction: could not resolve chat for target', targetId, 'rawChat=', rawChat);
-    return;
-  }
-  // A reaction inside a group stays in the group's chat, not the reactor's DM.
-  const chatWid = reactionGroup ?? `${counterpartyPhone.replace(/\D/g, '')}@c.us`;
-  const rowId = `reaction_${targetId}_${flow === 'out' ? 'me' : counterpartyPhone.replace(/\D/g, '')}`;
+  const rowId = `reaction_${targetId}_${reactorKey}`;
 
   // Reaction REMOVED — drop the stored reaction rather than leaving a stale one.
   if (!emoji) {
@@ -523,7 +538,7 @@ async function handleReaction(event: WahaEvent, session: string): Promise<void> 
     subtype: null,
     body: emoji,
     from_phone: flow === 'in' ? counterpartyPhone : null,
-    to_phone: flow === 'out' ? counterpartyPhone : null,
+    to_phone: flow === 'out' && !reactionGroup ? counterpartyPhone : null,
     ack: null,
     date: new Date(ts * 1000).toISOString(),
     media_file_id: null,
@@ -590,6 +605,27 @@ async function handleAck(event: WahaEvent): Promise<void> {
 function phoneFromJid(jid: string): string | null {
   const m = jid.match(/^\+?(\d+)@c\.us$/) ?? jid.match(/^\+?(\d+)@s\.whatsapp\.net$/);
   return m ? `+${m[1]}` : null;
+}
+
+/**
+ * Who reacted inside a group. GOWS names the member in `participant` and
+ * `_data.Info.Sender` (usually a LID), with the phone, when it has one, in
+ * `_data.Info.SenderAlt`. Ladder: a phone in any of them → WAHA's LID map.
+ * `jid` is the member's own id, kept so an unresolved reactor still gets a
+ * stable row of their own. Never reads `from`: in a group that is the group.
+ */
+async function resolveGroupReactor(p: WahaMessageRaw, session: string): Promise<{ phone: string | null; jid: string | null }> {
+  const info = p._data?.Info;
+  const candidates = [info?.SenderAlt, typeof p.participant === 'string' ? p.participant : null, info?.Sender]
+    .filter((c): c is string => typeof c === 'string' && c.length > 0)
+    .map((c) => c.replace(/:\d+@/, '@')); // drop a device suffix ("<n>:12@s.whatsapp.net")
+  for (const c of candidates) {
+    const phone = phoneFromJid(c);
+    if (phone) return { phone, jid: c };
+  }
+  const lid = candidates.find((c) => c.endsWith('@lid')) ?? null;
+  const phone = lid ? await resolveLidToPhone(session, lid) : null;
+  return { phone, jid: lid ?? candidates[0] ?? null };
 }
 
 /**

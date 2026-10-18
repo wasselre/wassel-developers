@@ -31,7 +31,11 @@ Change `vercel.json` `regions`, the `regions` of every pinned edge route, and
 `functionRegion` together (for Frankfurt: `fra1` and `eu-central-1`). Add the pair to
 the test's `supabaseRegionBeside` if it is missing. Check where routes run with the
 `x-vercel-id` header (`<entry>::<function region>::<id>`) and the Edge Function with
-`x-sb-edge-region`. The media route stays beside the users and the WAHA gateway; move
+`x-sb-edge-region`. Do not use the `region` of a Vercel runtime log line: it is the
+entry region (`bom1` for Saudi traffic and the WAHA gateway), not where the function
+ran, and `runtime` reads `nodejs24.x` for these edge routes too. On 2026-10-18 the
+logs for `POST /api/webhook/waha` and the Node route `send-project` both said
+`region=bom1`, while both answer as `x-vercel-id: bom1::syd1::…`. The media route stays beside the users and the WAHA gateway; move
 it only if they move, and re-measure it as below.
 
 Not pinned here: the WAHA gateway (`alkhoyool-34-18-30-200.sslip.io`, GCP

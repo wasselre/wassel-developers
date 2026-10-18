@@ -213,6 +213,8 @@ describe('when the replica cannot answer', () => {
     ['is unavailable', () => new Response('upstream', { status: 503 })],
     ['has no replica', () => new Response('Load balancer does not seem to be configured properly.', { status: 400 })],
     ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['has not loaded a new table yet', () => Response.json({ code: 'PGRST205', message: "Could not find the table 'public.clients' in the schema cache" }, { status: 404 })],
+    ['has not loaded a new function yet', () => Response.json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })],
   ])('repeats a table read on the primary when the load balancer %s', async (_label, balancer) => {
     const { calls, base } = failing(balancer);
     const response = await makeReadRoutingFetch(PRIMARY, BALANCER, base)(`${PRIMARY}/rest/v1/clients?select=id`);

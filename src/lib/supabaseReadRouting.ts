@@ -138,12 +138,15 @@ function queryValue(value: unknown): string | null {
   return null;
 }
 
-/** The load balancer has no replica to use, or the replica refused the call. */
+/** The load balancer has no replica to use, or the replica refused the call.
+ * PGRST205/PGRST202 (no such table or function): the replica's API can reload
+ * its schema before a new table, view or function has replicated (seen
+ * 2026-10-18 for records_boot), so the primary is asked as well. */
 async function refusedByReplica(response: Response): Promise<boolean> {
   if ([502, 503, 504].includes(response.status)) return true;
   if (response.status < 400) return false;
   const text = await response.clone().text().catch(() => '');
-  return /Load balancer does not seem to be configured|read-only transaction|"25006"/.test(text);
+  return /Load balancer does not seem to be configured|read-only transaction|"25006"|"PGRST20[25]"/.test(text);
 }
 
 export function makeReadRoutingFetch(

@@ -3,7 +3,8 @@
 // 20261016120000, client lists in pages 20261016130000, the report 20261016140000,
 // groups that follow the period 20261018090000, everyone sees all 20261018100000,
 // imported records dated by their real dates 20261018150000,
-// cheaper events for large groups 20261018180000, checked against the previous events function).
+// cheaper events for large groups 20261018180000, checked against the previous events function),
+// and the home page's functions (20261018233000).
 // Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -26,6 +27,8 @@ CREATE TABLE public.alk_manychat_signal_events(source_key text PRIMARY KEY, acco
 CREATE TABLE public.alk_broadcasts(id uuid PRIMARY KEY, label text, tag_name text, created_by uuid, status text DEFAULT 'tagged', created_at timestamptz DEFAULT now(), tagged_at timestamptz DEFAULT now());
 CREATE TABLE public.alk_broadcast_recipients(broadcast_id uuid, contact_id text, client_id uuid, status text, tagged_at timestamptz);
 CREATE TABLE public.alk_sales_allocations(task_id uuid, agent_id uuid, working_day date, reason text, project_id uuid, allocated_at timestamptz);
+CREATE TABLE public.alk_contacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_phone text, arrived_at timestamptz, client_id uuid, outcome text, task_id uuid);
+CREATE TABLE public.call_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), direction text, status text, agent_user_id uuid, creation_time timestamptz, created_at timestamptz DEFAULT now());
 CREATE FUNCTION public._link_client_id_of(d jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN jsonb_typeof(d->'client_link') = 'array' THEN nullif(d->'client_link'->>0, '') ELSE nullif(d->>'client_link', '') END $$;
 CREATE FUNCTION alkhoyool_private.sales_id(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
@@ -52,12 +55,13 @@ const showAll = (on) => db.query(`select set_config('test.show_all', $1, false)`
   await db.exec(src.slice(start, src.indexOf('$$;', start) + 3).replace('alkhoyool_private.timeline_events(', 'alkhoyool_private.timeline_events_before('));
 }
 await db.exec(readFileSync('supabase/migrations/20261018180000_alkhoyool_dashboard_events_speed.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261018233000_alkhoyool_home.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), REP = uuid(2), OTHER_REP = uuid(3);
 await db.query(`insert into users(id, name_ar) values ($1, 'مدير'), ($2, 'أحمد'), ($3, 'نورة')`, [MANAGER, REP, OTHER_REP]);
 const M = {};
-for (const name of ['clients', 'followups', 'phone_calls', 'appointments', 'visits', 'reservations', 'units']) {
+for (const name of ['clients', 'followups', 'phone_calls', 'appointments', 'visits', 'reservations', 'units', 'all_projects']) {
   M[name] = (await db.query('insert into models(name) values ($1) returning id', [name])).rows[0].id;
 }
 const as = async (user, role) => db.query(`select set_config('test.user', $1, false), set_config('test.role', $2, false)`, [user ?? '', role ?? '']);
@@ -370,6 +374,54 @@ await check('the cheaper events function gives exactly the events of the previou
   for (const k of ['client_created', 'client_imported', 'whatsapp_in', 'bot_signal', 'broadcast', 'call_out', 'task_created', 'task_done', 'task_cancelled', 'task_assigned', 'appointment', 'visit', 'reservation', 'change']) {
     assert.ok(kinds.has(k), `no ${k} event compared`);
   }
+});
+
+await check('the home page: what needs attention now, and how today went', async () => {
+  await as(MANAGER, 'manager');
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const C4 = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.clients, { client_name: 'كاتب', client_stage: 'جديد', source_import: 'x' }])).id;
+  const P = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.all_projects, { project_name: 'سما' }])).id;
+  const late = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.followups,
+    { client_id: C2, followup_type: 'whatsapp_follow_up', followup_status: 'open', sales_rep: REP, scheduled_datetime: ago(120) }])).id;
+  const callback = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.followups,
+    { client_id: C2, followup_type: 'missed_call_callback', followup_status: 'open', sales_rep: REP, scheduled_datetime: ago(-60) }])).id;
+  await db.query(`insert into alk_contacts(customer_phone, arrived_at, client_id, outcome, task_id) values ('0500', $1, $2, 'missed', $3)`, [ago(30), C2, callback]);
+  // C4 wrote two hours ago, nobody answered, and has no task
+  await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', 'c9', $1)`, [C4]);
+  await db.query(`insert into alkhoyool_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values ('1569714','c9','h1','message','in',$1,'كم السعر؟','{}')`, [ago(120)]);
+  await db.query(`insert into alk_manychat_signal_events values ('h-visit','1569714',null,$1,'visit_request',$2,null,'حجز موعد زيارة',$3)`, [C2, P, ago(60)]);
+  let n = (await rpc(`select public.alk_home_now() r`)).r;
+  assert.ok(n.overdue.rows.some((r) => r.task_id === late && r.rep === 'أحمد'));
+  assert.ok(n.waiting.rows.some((r) => r.client_id === C4 && r.text === 'كم السعر؟'));
+  assert.deepEqual(n.missed_calls.rows.map((r) => r.task_id), [callback]);
+  assert.ok(n.no_task.rows.some((r) => r.client_id === C4)); // C2 has open tasks, so not here
+  assert.ok(!n.no_task.rows.some((r) => r.client_id === C2));
+  assert.ok(n.hot.some((r) => r.client_id === C2 && r.why === 'visit_request'));
+  const base = { today: (await rpc(`select public.alk_home_period('today') r`)).r, week: (await rpc(`select public.alk_home_period('week') r`)).r };
+  // booking C2 for tomorrow takes them off the hot list and onto the visits list
+  const tomorrow = new Date(Date.now() + 26 * 3600_000).toISOString();
+  await as(REP, 'rep');
+  await db.query(`insert into records(model_id, data) values ($1, $2)`, [M.appointments, { client_id: C2, project_id: P, appointment_status: 'confirmed', appointment_date: tomorrow, sales_rep: REP }]);
+  await db.query(`insert into records(model_id, data) values ($1, $2)`, [M.appointments, { client_id: C3, project_id: P, appointment_status: 'completed', appointment_date: ago(60 * 24 * 90), source_import: { file: 'x' } }]);
+  await as(MANAGER, 'manager');
+  n = (await rpc(`select public.alk_home_now() r`)).r;
+  assert.ok(!n.hot.some((r) => r.client_id === C2));
+  assert.ok(n.visits.some((v) => v.client_id === C2 && v.project === 'سما' && v.status === 'confirmed' && v.rep === 'أحمد'));
+  // today: the app booking counts, the imported one does not; the person and the project get it
+  const d = (await rpc(`select public.alk_home_period('today') r`)).r;
+  const w = (await rpc(`select public.alk_home_period('week') r`)).r;
+  const rep = (p) => p.team.find((t) => t.user_id === REP) ?? { booked: 0, overdue: 0 };
+  for (const [p, b] of [[d, base.today], [w, base.week]]) {
+    assert.equal(p.now.booked - b.now.booked, 1); // the app booking; the imported one is not counted
+    assert.equal(rep(p).booked - rep(b).booked, 1);
+    assert.ok(rep(p).overdue >= 1);
+    const proj = p.projects.find((x) => x.id === P);
+    assert.deepEqual([proj.booked, proj.interest], [1, 1]);
+  }
+  assert.ok(w.now.new_clients >= 1 && w.sources.length >= 1);
+  await assert.rejects(db.query(`select public.alk_home_period('month')`), /invalid_range/);
+  await as(null, null);
+  await assert.rejects(db.query(`select public.alk_home_now()`), /Permission required/);
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

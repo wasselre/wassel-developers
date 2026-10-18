@@ -27,7 +27,10 @@ vi.mock('../serviceClient', () => ({
 }));
 // The row the send path records in chat_messages.
 vi.mock('../supabaseServer', () => ({
-  getServiceSupabase: () => ({ from: () => ({ upsert: async (row: Record<string, unknown>) => { f.rows.push(row); return { error: null }; } }) }),
+  getServiceSupabase: () => ({ from: () => ({ upsert: (row: Record<string, unknown>) => {
+    f.rows.push(row);
+    return { select: async () => ({ data: [{ id: row.id }], error: null }) };
+  } }) }),
 }));
 vi.mock('../whatsappSendAuth', async () => {
   const actual = await vi.importActual<typeof import('../whatsappSendAuth')>('../whatsappSendAuth');

@@ -274,6 +274,15 @@ export async function findPriorSendByReference(
  * the hash-dedupe added on 2026-07-27 catches it even if the echo comes back
  * under the other addressing mode.
  *
+ * The echo can also be stored FIRST: a media send returns only after its
+ * mirror upload (waha.sendMessage), and both composer documents sent on
+ * 2026-10-13 were echoed about a second before this ran. Overwriting the echo
+ * replaced WhatsApp's `wf_` file with our upload ref and blanked its mime and
+ * size; it would also give a project send the `crm-file:` id no bubble can
+ * open, make a photo a document and take a delivered tick back to sent. So
+ * this only inserts; when the echo is already there it adds what the send alone
+ * knows, as the echo does for this row, and either order ends with the same row.
+ *
  * A FAILED send is persisted too, under a synthetic `failed:<key>` id. That is
  * the whole of WA-15: the old code marked the bubble failed in memory only, so
  * it vanished on refresh and the rep could not tell a failed send from one they
@@ -306,8 +315,9 @@ export async function recordOutboundMessage(args: {
     || (args.outcome === 'accepted' ? `sent:${args.reference}` : `failed:${args.reference}`);
   const kind = args.mediaFileId ? 'document' : 'text';
   const fileName = args.mediaFileId ? outgoingFileName(args.mediaFileName, null) : undefined;
+  const ack = args.outcome === 'accepted' ? 'sent' : 'failed';
 
-  const { error } = await supa.from('chat_messages').upsert({
+  const { data: inserted, error } = await supa.from('chat_messages').upsert({
     id,
     chat_wid: args.chatWid,
     conversation_record_id: uuidV5FromWidSync(args.chatWid),
@@ -320,7 +330,7 @@ export async function recordOutboundMessage(args: {
     to_phone: `+${digits}`,
     // 'sent' is what we can honestly claim: the gateway accepted it. The
     // delivered/read progression arrives later on the ack webhook.
-    ack: args.outcome === 'accepted' ? 'sent' : 'failed',
+    ack,
     date: new Date().toISOString(),
     media_file_id: args.mediaFileId ?? null,
     media_mime: null,
@@ -329,16 +339,26 @@ export async function recordOutboundMessage(args: {
     reference: args.reference,
     send_source: args.sendSource ?? null,
     quoted: args.quotedWid ? { wid: args.quotedWid, body: null, kind: 'text' } : null,
-    // Only with a name: the echo can land first, and its row's meta (on an
-    // outbound message, only the same name) must not be blanked.
     ...(fileName ? { meta: { media_filename: fileName } } : {}),
-  }, { onConflict: 'id', ignoreDuplicates: false });
+  }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
 
   if (error) {
     // Loud, but never fatal: the message HAS gone to the customer at this
     // point, and failing the request would tell the rep the opposite.
     console.error('[whatsappSendAuth] could not persist outbound message:', error.message, id);
+    return;
   }
+  if (inserted?.length) return;
+
+  // The echo got here first. The reference (idempotency, the browser's swap)
+  // and the send source are ours alone; the name and a pending tick only fill gaps.
+  const { data: held } = await supa.from('chat_messages').select('ack, meta').eq('id', id).maybeSingle();
+  const prev = held as { ack: string | null; meta: Record<string, unknown> | null } | null;
+  const fill: Record<string, unknown> = { reference: args.reference, send_source: args.sendSource ?? null };
+  if (prev && fileName && !prev.meta?.media_filename) fill.meta = { ...prev.meta, media_filename: fileName };
+  if (prev && ack === 'sent' && (!prev.ack || prev.ack === 'pending')) fill.ack = ack;
+  const { error: fillError } = await supa.from('chat_messages').update(fill).eq('id', id);
+  if (fillError) console.error('[whatsappSendAuth] could not add the send to its echo:', fillError.message, id);
 }
 
 /**

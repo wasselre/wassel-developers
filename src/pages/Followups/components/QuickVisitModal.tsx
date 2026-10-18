@@ -12,6 +12,7 @@ import ClientSearch, { type PickedToolClient } from '@/pages/Sales/components/Cl
 import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Records/components/ProjectUnitsPicker';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord, ModelField } from '@/types';
+import { riyadhNowWithOffset, withRiyadhOffset } from '@/lib/time/riyadhInput';
 
 // Project visited (+ units) is one control (ProjectUnitsSummaryButton → the
 // chat's Projects & Units browser, Our Projects only); then date · result (the
@@ -43,7 +44,8 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
 
   const [data, setData] = useState<Record<string, unknown>>(() => {
     const p: Record<string, unknown> = {
-      scheduled_datetime: new Date().toISOString(),
+      // Riyadh wall clock with its offset: a UTC time showed three hours early in the picker.
+      scheduled_datetime: riyadhNowWithOffset(),
       sales_representative: salesRep ?? currentUserId ?? undefined,
     };
     if (followupId) p.source_followup_id = followupId;
@@ -96,7 +98,8 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     }
     setSaving(true);
     const now = new Date().toISOString();
-    const rec: AppRecord = { id: recordId, model_id: visitsModel.id, data, created_at: now, updated_at: now };
+    // A picked time has no offset: it is Riyadh time (2026-10-18).
+    const rec: AppRecord = { id: recordId, model_id: visitsModel.id, data: { ...data, scheduled_datetime: withRiyadhOffset(data.scheduled_datetime) }, created_at: now, updated_at: now };
     const res = await saveRecord(rec, { expectedVersion: null });
     setSaving(false);
     // Only a saved visit exists: a queued or refused save is not reported as recorded.

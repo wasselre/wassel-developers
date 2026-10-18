@@ -18,6 +18,7 @@ import {
   CALLER_KINDS, callResultMessage, refreshRecords, saveCallResult,
   type CallResultAction, type CallResultPayload, type CallResultSaved, type CallerKind, type ClientNeed,
 } from '@/lib/callResult';
+import { fromRiyadhInput } from '@/lib/time/riyadhInput';
 
 interface Props {
   record: AppRecord;
@@ -44,10 +45,8 @@ function retryAt(choice: string, custom: string): string | null {
     const day = new Date(now + 24 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
     return new Date(`${day}T10:00:00+03:00`).toISOString();
   }
-  if (choice === 'custom' && custom) {
-    const d = new Date(custom);
-    return Number.isNaN(d.getTime()) ? null : d.toISOString();
-  }
+  // The picked time is Riyadh time, whatever the browser's timezone.
+  if (choice === 'custom' && custom) return fromRiyadhInput(custom) || null;
   return null;
 }
 

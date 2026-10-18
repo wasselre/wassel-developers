@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import Button from '@/components/ui/Button';
 import type { AppRecord, NoteEntry } from '@/types';
+import { riyadhNowWithOffset } from '@/lib/time/riyadhInput';
 
 interface RegisterVisitActionProps {
   /** The follow-up record this action runs from — stamped onto the visit as source_followup_id. */
@@ -87,7 +88,9 @@ export default function RegisterVisitAction({
   const prefill = useMemo<Record<string, unknown>>(() => {
     const p: Record<string, unknown> = {
       // RecordFormModal does not resolve `default_dynamic`, so seed the date + rep explicitly.
-      scheduled_datetime: new Date().toISOString(),
+      // Riyadh wall clock with its offset, so the picker shows Riyadh time; a
+      // time picked in the form is saved with the offset by the database.
+      scheduled_datetime: riyadhNowWithOffset(),
       sales_representative: salesRep ?? currentUserId ?? undefined,
       source_followup_id: followupId,
       // `visit_notes` is a `notes` field — seed a proper NoteEntry so it renders.

@@ -14,6 +14,7 @@ import { choiceLabel } from '@/lib/salesProcess/outcomes';
 import CallEvidence from './CallEvidence';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import NextActionChoice from './NextActionChoice';
+import { fromRiyadhInput, riyadhInputValue } from '@/lib/time/riyadhInput';
 
 interface OutcomePanelProps {
   /** Equal-size, brand-colored choices for the simplified booking call. */
@@ -51,19 +52,9 @@ interface OutcomePanelProps {
   onRequestReservation?: () => void;
 }
 
-// datetime-local <-> ISO helpers (local wall-clock <-> UTC ISO).
-function toLocalInput(iso: unknown): string {
-  if (typeof iso !== 'string' || !iso.trim()) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-function fromLocalInput(local: string): string {
-  if (!local) return '';
-  const d = new Date(local);
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
-}
+// datetime-local <-> ISO in Riyadh time, not the browser's timezone (2026-10-18).
+const toLocalInput = riyadhInputValue;
+const fromLocalInput = fromRiyadhInput;
 
 const toneClasses: Record<string, string> = {
   positive: 'border-[#10B981] text-[#10B981] data-[on=true]:bg-[#10B981] data-[on=true]:text-white',

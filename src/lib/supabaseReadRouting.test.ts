@@ -189,6 +189,23 @@ describe('reads right after this tab writes', () => {
   });
 });
 
+describe('activity log writes', () => {
+  it('do not keep the login reads on the primary, while a record save still does', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
+    await routed(`${PRIMARY}/rest/v1/activity_log?on_conflict=id`, { method: 'POST', body: '{}' });
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*`);
+    await routed(`${PRIMARY}/rest/v1/rpc/record_save`, { method: 'POST', body: '{}' });
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*`);
+    expect(calls).toEqual([
+      { url: `${PRIMARY}/rest/v1/activity_log?on_conflict=id`, method: 'POST' },
+      { url: `${BALANCER}/rest/v1/records_boot?select=*`, method: 'GET' },
+      { url: `${PRIMARY}/rest/v1/rpc/record_save`, method: 'POST' },
+      { url: `${PRIMARY}/rest/v1/records_boot?select=*`, method: 'GET' },
+    ]);
+  });
+});
+
 describe('when the replica cannot answer', () => {
   const failing = (balancer: () => Response | Promise<Response>) => recorder((url) => (url.startsWith(BALANCER) ? balancer() : new Response('[]', { status: 200 })));
 

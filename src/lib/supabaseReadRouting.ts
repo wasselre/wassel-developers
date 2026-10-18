@@ -16,7 +16,8 @@
  * Reads made while this tab is writing, or within READ_YOUR_WRITES_MS after,
  * stay on the primary: replication to Frankfurt takes about half a second, and
  * a refresh after saving must not see the replica before the change reaches
- * it. When the load balancer cannot be reached or the replica refuses a call,
+ * it. Writes to append-only logs (UNTRACKED_WRITE_TABLES) are the exception.
+ * When the load balancer cannot be reached or the replica refuses a call,
  * the original request is repeated on the primary.
  *
  * VITE_SUPABASE_READ_URL switches this on; unset, every request goes to the
@@ -70,6 +71,12 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
 
 /** How long after this tab's last write its reads stay on the primary. */
 export const READ_YOUR_WRITES_MS = 2000;
+
+/** Tables whose writes do not keep this tab's reads on the primary: append-only
+ * logs that nothing reads back at once (the tab already holds its own entry).
+ * The app logs a sign-in on every page load, so before 2026-10-18 the first
+ * 2 s of every login's reads went to Sydney. */
+const UNTRACKED_WRITE_TABLES: ReadonlySet<string> = new Set(['activity_log']);
 const MAX_GET_URL = 4000;
 
 /** The load-balancer origin when `value` is exactly the bound project's; otherwise null. */
@@ -176,6 +183,7 @@ export function makeReadRoutingFetch(
     const isRead = method === 'GET' || method === 'HEAD';
     const asGet = !isRead && method === 'POST' && url.startsWith(rpcs) && !(input instanceof Request) ? rpcAsGet(url, init) : null;
     if (!isRead && !asGet) {
+      if (UNTRACKED_WRITE_TABLES.has(url.slice(reads.length).split(/[/?]/)[0]!)) return baseFetch(input, init);
       writesInFlight++;
       try {
         return await baseFetch(input, init);

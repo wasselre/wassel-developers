@@ -101,11 +101,12 @@ const media = (n: number, flow: 'in' | 'out', kind: string, file: string, mime: 
 });
 const messages: ChatMessage[] = [
   text(1, 'in', 'السلام عليكم، ممكن بروشور المشروع؟'),
-  media(2, 'out', 'document', '3EB0B1.pdf', 'application/pdf', 5_452_595),
-  media(3, 'out', 'document', '3EB0B2.pdf', 'application/pdf', 5_452_595, 'بروشور مساكن لافندر · نموذج'),
+  { ...media(2, 'out', 'document', '3EB0B1.pdf', 'application/pdf', 5_205_732), media_filename: 'مساكن لافندر · الملف التعريفي.pdf' },
+  { ...media(3, 'out', 'document', '3EB0B2.pdf', 'application/pdf', 409_563, 'الأسعار المعتمدة لهذا الشهر'), media_filename: 'قائمة الأسعار · نموذج.pdf' },
   media(4, 'in', 'image', '3EB0B3.jpeg', 'image/jpeg', 118_000),
   { ...media(5, 'in', 'audio', '3EB0B4.oga', 'audio/ogg', 9_000), transcript: 'تمام وصلني، شكراً', transcript_lang: 'ar', transcript_status: 'done' },
-  media(6, 'out', 'document', '3EB0B5.pdf', 'application/pdf', 410_000),
+  // Stored before names were kept (no name, no size), and gone from WhatsApp.
+  { ...media(6, 'out', 'document', '3EB0B5.pdf', 'application/pdf', 0), media_size: null },
 ];
 
 useAppStore.setState({

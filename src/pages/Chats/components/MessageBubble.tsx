@@ -368,7 +368,7 @@ function DocumentChip({ message, isAr, media, caption }: {
   caption: string | null;
 }) {
   const { url, status, error, load } = media;
-  const filename = deriveFilename(message);
+  const name = documentName(message, isAr);
   const link = useRef<HTMLAnchorElement>(null);
   // Set by the tap that asked for the file, which is then saved once, on arrival.
   const saveOnArrival = useRef(false);
@@ -389,7 +389,7 @@ function DocumentChip({ message, isAr, media, caption }: {
             : <FileText size={18} className="text-charcoal/70" />}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium truncate">{filename ?? (isAr ? 'مستند' : 'Document')}</div>
+        <div className="text-sm font-medium truncate" dir="auto">{name.label}</div>
         <div className="text-[10px] text-charcoal/50">
           {formatFileSize(message.media_size, isAr)}
           {status === 'error' && <span className="ms-1 text-red-600">· {error}</span>}
@@ -410,7 +410,7 @@ function DocumentChip({ message, isAr, media, caption }: {
         <a
           ref={link}
           href={url}
-          download={saveName(message)}
+          download={name.saveAs}
           target="_blank"
           rel="noreferrer"
           className={`${chipClass} hover:bg-charcoal/10`}
@@ -643,21 +643,29 @@ function systemNoticeText(message: ChatMessage, isAr: boolean): string | null {
   return isAr ? 'إشعار من واتساب' : 'WhatsApp notification';
 }
 
-function deriveFilename(message: ChatMessage): string | null {
-  // Haberchat message payloads sometimes include a filename in media;
-  // our normalizer currently drops it — fall back to the mime-derived
-  // default or the file id.
-  if (message.body) return null;
-  if (message.media_mime) {
-    const ext = message.media_mime.split('/')[1] ?? 'bin';
-    return `${message.media_file_id ?? 'file'}.${ext}`;
-  }
-  return message.media_file_id ?? null;
+/**
+ * A document's name for the chip and for the saved file: its own name as
+ * WhatsApp records it, else its type — «مستند PDF» / "PDF document". Never the
+ * storage ref (`wf_<session>/<message>.pdf`), which is all an older row has.
+ */
+function documentName(message: ChatMessage, isAr: boolean): { label: string; saveAs: string } {
+  const own = message.media_filename?.trim();
+  const ext = documentExtension(message);
+  if (own) return { label: own, saveAs: ext && !own.toLowerCase().endsWith(`.${ext}`) ? `${own}.${ext}` : own };
+  const type = ext?.toUpperCase();
+  if (isAr) return { label: type ? `مستند ${type}` : 'مستند', saveAs: ext ? `مستند.${ext}` : 'مستند' };
+  return { label: type ? `${type} document` : 'Document', saveAs: ext ? `document.${ext}` : 'document' };
 }
 
-/** The name a saved document gets: the chip's name, else the file's own. */
-function saveName(message: ChatMessage): string {
-  return deriveFilename(message) ?? message.media_file_id?.split('/').pop() ?? 'document';
+/** The file type as an extension: from the document's name, else the stored
+ *  file's (`…/3EB0….pdf`), else the MIME subtype when it is a short one. */
+function documentExtension(message: ChatMessage): string | null {
+  for (const name of [message.media_filename, message.media_file_id]) {
+    const match = name ? /\.([A-Za-z0-9]{1,5})$/.exec(name.trim()) : null;
+    if (match) return match[1]!.toLowerCase();
+  }
+  const subtype = message.media_mime?.split('/')[1];
+  return subtype && /^[a-z0-9]{1,5}$/.test(subtype) ? subtype : null;
 }
 
 function formatFileSize(bytes: number | null, isAr: boolean): string {

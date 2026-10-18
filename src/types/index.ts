@@ -2277,6 +2277,10 @@ export interface ChatMessage {
   media_mime: string | null;
   media_size: number | null;
   media_caption: string | null;
+  /** A document's own file name as WhatsApp records it (chat_messages.meta
+   *  .media_filename). Absent when it has none, and on rows stored before
+   *  2026-10-18. */
+  media_filename?: string | null;
   reference: string | null;
   quoted: { wid: string; body: string | null; kind: string } | null;
   /** Voice-note transcription (inbound audio, fal wizper via the Fly worker).

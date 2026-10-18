@@ -29,6 +29,7 @@ import agentConfig from '../../config/whatsapp-agent.json';
 
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { logWebhookReceipt } from '../_lib/activityLogger.js';
+import { wahaMediaFacts } from '../_lib/whatsappMediaFacts.js';
 import {
   upsertChatMessage,
   bumpConversationRecord,
@@ -240,6 +241,9 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     const fname = p.media.url.split('/').pop() ?? '';
     if (fname) mediaFileId = `wf_${session}/${fname}`;
   }
+  // The document's own name and the file's size, as WhatsApp records them —
+  // the bubble shows both before anything is downloaded.
+  const file = mediaFileId ? wahaMediaFacts(p) : { fileName: null, fileSize: null };
 
   const ts = typeof p.timestamp === 'number' ? p.timestamp : (typeof event.timestamp === 'number' ? Math.floor(event.timestamp / 1000) : null);
   const date = ts ? new Date(ts * 1000).toISOString() : new Date().toISOString();
@@ -295,11 +299,13 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     date,
     media_file_id: mediaFileId,
     media_mime: mime,
-    media_size: null,
+    media_size: file.fileSize,
     media_caption: null,
     reference: null, // WAHA has no send-time reference; optimistic swap uses the send-response wid
     quoted: p.replyTo?.id ? { wid: p.replyTo.id, body: p.replyTo.body ?? null, kind: 'text' } : null,
-    meta: adMeta ? { ad: adMeta } : undefined,
+    meta: adMeta || file.fileName
+      ? { ...(adMeta ? { ad: adMeta } : {}), ...(file.fileName ? { media_filename: file.fileName } : {}) }
+      : undefined,
   };
 
   const { isNew } = await upsertChatMessage(row);

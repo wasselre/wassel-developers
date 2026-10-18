@@ -50,4 +50,13 @@ describe('chat bubble media', () => {
       expect(html).not.toContain('<button');
     }
   });
+
+  it('names a document by its own file name, else by its type, never by its storage ref', () => {
+    const named = renderToStaticMarkup(<MessageBubble message={message({ media_filename: 'مساكن لافندر · الملف التعريفي.pdf' })} isAr />);
+    expect(named).toContain('مساكن لافندر · الملف التعريفي.pdf');
+    const unnamed = renderToStaticMarkup(<MessageBubble message={message({})} isAr />);
+    expect(unnamed).toContain('مستند PDF');
+    expect(unnamed).not.toContain('wf_');
+    expect(renderToStaticMarkup(<MessageBubble message={message({ body: 'بروشور المشروع' })} isAr={false} />)).toContain('PDF document');
+  });
 });

@@ -30,6 +30,7 @@ import { makeServiceClient } from './serviceClient.js';
 import { gatewayTransport, assertSendingEnabled } from './whatsappConnection.js';
 import { buildWhatsAppSessionConfig } from './whatsappSessionConfig.js';
 import { pairingPhone, safePairingCode } from '../../src/lib/whatsappSetup/pairing.js';
+import { outgoingFileName } from './whatsappMediaFacts.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
 
 const OUTBOUND_BUCKET = 'wassel-files';
@@ -680,6 +681,9 @@ export async function sendMessage(input: {
   channel?: string;
   body?: string;
   mediaFileId?: string;
+  /** The file's own name. WhatsApp shows it on a document; without one the
+   *  client receives "Untitled" (see whatsappMediaFacts.ts). */
+  mediaFileName?: string;
   mediaCaption?: string;
   quotedWid?: string;
   reference?: string;
@@ -703,6 +707,8 @@ export async function sendMessage(input: {
 
   if (input.mediaFileId) {
     const file = await resolveMediaFile(input.mediaFileId);
+    const fileName = outgoingFileName(input.mediaFileName, file.mimetype);
+    if (fileName) file.filename = fileName;
     resolvedMedia = file;
     const caption = input.mediaCaption ?? input.body ?? undefined;
     // 'sticker' (image/webp) is sent as an IMAGE — there is no separate sticker

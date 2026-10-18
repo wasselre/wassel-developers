@@ -183,7 +183,7 @@ export async function upsertChatMessage(row: ChatMessageRow): Promise<{ isNew: b
   const supa = getServiceSupabase();
   const { data: existing, error: existingError } = await supa
     .from('chat_messages')
-    .select('id, ack')
+    .select('id, ack, meta')
     .eq('id', row.id)
     .maybeSingle();
   if (existingError) throw new Error(`WhatsApp message lookup: ${existingError.message}`);
@@ -203,11 +203,23 @@ export async function upsertChatMessage(row: ChatMessageRow): Promise<{ isNew: b
     // send path owns.
     const patch: Record<string, unknown> = { ...row };
     if (row.reference == null) delete patch.reference;
+    if (row.media_size == null) delete patch.media_size;
     // `meta` is write-once (set at insert on the opening message — e.g. ad
     // attribution). An echo/ack/edit re-upsert must never blank or overwrite it,
     // exactly like the `reference` protection above. So the merge never touches
     // meta; only the original insert writes it.
     delete patch.meta;
+    // One exception: the file name of a document WE sent. The send path records
+    // the row before WhatsApp's echo, and the echo is the first to carry the
+    // name, so it adds `media_filename` when the row has none and touches
+    // nothing else in meta. Outbound only: an inbound row is inserted by the
+    // webhook itself with its name, and its meta also holds ad attribution that
+    // mos_reresolve_first_touch back-fills.
+    const prevMeta = (existing as { meta?: Record<string, unknown> | null }).meta ?? {};
+    const fileName = row.meta?.media_filename;
+    if (row.flow === 'out' && typeof fileName === 'string' && !prevMeta.media_filename) {
+      patch.meta = { ...prevMeta, media_filename: fileName };
+    }
     const prevAck = (existing as { ack?: string | null }).ack ?? null;
     const prevRank = prevAck ? (ACK_ORDER[prevAck as keyof typeof ACK_ORDER] ?? -1) : -1;
     const nextRank = row.ack ? (ACK_ORDER[row.ack as keyof typeof ACK_ORDER] ?? -1) : -1;

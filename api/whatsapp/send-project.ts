@@ -20,6 +20,7 @@ import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 import { sendMessage, HaberchatError } from '../_lib/whatsappGateway.js';
 import { authorizeWhatsappSend, logSendAttempt, recordOutboundMessage } from '../_lib/whatsappSendAuth.js';
+import { outgoingFileName } from '../_lib/whatsappMediaFacts.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge, MAX_REQUEST_BODY_BYTES } from '../_lib/httpBody.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 120 };
@@ -109,9 +110,9 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     }
 
     const results: PartResult[] = [];
-    const sendPart = async (part: PartResult['part'], ref: string, args: { body?: string; mediaFileId?: string; recordedMedia?: string; fileId?: string }) => {
+    const sendPart = async (part: PartResult['part'], ref: string, args: { body?: string; mediaFileId?: string; mediaFileName?: string; recordedMedia?: string; fileId?: string }) => {
       try {
-        const result = await sendMessage({ deviceId, phone, body: args.body, mediaFileId: args.mediaFileId, reference: ref });
+        const result = await sendMessage({ deviceId, phone, body: args.body, mediaFileId: args.mediaFileId, mediaFileName: args.mediaFileName, reference: ref });
         await recordOutboundMessage({ chatWid: auth.chatWid, deviceId, body: args.body ?? null, mediaFileId: args.recordedMedia ?? null,
           reference: ref, messageWid: result.wid, outcome: 'accepted', sendSource: 'project_send' });
         await logSendAttempt({ user, chatWid: auth.chatWid, clientId: auth.clientId, conversationId: auth.conversationId, deviceId,
@@ -139,7 +140,8 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
       await sleep(PART_GAP_MS);
       const { data: signed, error: signErr } = await svc.storage.from(file.bucket ?? 'wassel-files').createSignedUrl(file.path, SIGNED_URL_TTL_S);
       if (signErr || !signed?.signedUrl) { results.push({ part: 'file', file_id: file.id, outcome: 'failed', error: 'file unavailable' }); continue; }
-      await sendPart('file', `${reference}-f${i + 1}`, { mediaFileId: signed.signedUrl, recordedMedia: `crm-file:${file.id}`, fileId: file.id });
+      // The file's own name goes with it: without one the client receives "Untitled".
+      await sendPart('file', `${reference}-f${i + 1}`, { mediaFileId: signed.signedUrl, mediaFileName: outgoingFileName(file.name, file.mime), recordedMedia: `crm-file:${file.id}`, fileId: file.id });
     }
     const send = await finish(results, results.some((r) => r.outcome === 'failed') ? 'some parts were not sent' : null);
     return jsonOk({ send, results });

@@ -99,7 +99,24 @@ They stay current without edits because of three group options (migration `20261
 - **campaigns, every campaign in the period** (`in_period`): campaigns tapped in the period.
 - **all clients, active only** (`active`): clients someone did something with in the period: a message from them or the team, a bot tap, a call, a task created or done, a booking or visit, or a client added in the app. Imports, broadcasts, bot messages and field changes alone do not count. On 18 October that was 1,811 of 11,611 clients over 30 days.
 
-**Cards load one at a time.** A card over every client takes about 3.5 s of database work. Measured 18 October as a manager (rolled back): two such cards at once took 4.8 s each, and three or four at once all passed the 8-second limit. So a dashboard fills card by card (`oneAtATime` in `client.ts`), and a card that is no longer on screen is skipped. Every standard card loads in 0.7 to 3.5 s on its own.
+**Cards load three at a time** (`fewAtATime` in `client.ts`); a waiting card that is no longer on screen is skipped. Until migration `20261018180000` a card over every client took 2–3.5 s of database work, and three at once took 5–7 s each, close to the 8-second limit, so cards loaded one at a time.
+
+**Cheaper events for large groups (migration `20261018180000`, applied after `20261018150000`, whose events it keeps).** `timeline_events` took ~2.7 s for all 11,611 clients over 30 days. As a SQL function its queries were planned as if the client list held 10 clients. So WhatsApp messages were read contact by contact (11,266 lookups, ~294k buffer hits), and each task assignment was compared with the 11k ids one by one. Also, `sales_id()`, `as_uuid()` and `ts_or()` carry their own search path, so they are not inlined; ~10 calls per task row cost ~0.45 s. It is now plpgsql planned for each call's own clients (`plan_cache_mode = force_custom_plan`). Clients are matched by joins, not long id lists, which kept planning at 4 ms instead of 0.34 s. The per-row helpers are written out inline, and each call's link is worked out once. The card analyses only the event columns plans use. The events are the same: `scripts/dashboards/database-checks.mjs` compares them with the previous function. Live, all 25 checked cards, their first drill pages and 60 client timelines were identical inside one snapshot.
+
+Measured 18 October as a manager (Ahmed, rolled back, 8-second limit, times seen by the caller):
+
+| | Before | After |
+|---|---|---|
+| `timeline_events`, all clients, 30 days | 2.7 s | 1.0 s |
+| Pipeline card (594 active clients, 30 days), alone | 2.3 s | 1.3 s |
+| Team card (all clients, 7 days), alone | 1.9–2.2 s | 0.8 s |
+| Pipeline, 3 cards at once | 4.5–5.1 s each | 2.2–2.4 s each |
+| Pipeline, all 4 at once | | 3.3–3.4 s each |
+| Team, 3 cards at once | 4.9–5.1 s each | 1.7–2.0 s each |
+| Team, all 5 at once | | 2.8–3.0 s each |
+| A client's timeline (60 clients) | 163 ms average | 146 ms |
+
+A short-lived cache of a group's events (one per access scope, card and rounded period) was considered. So was one call per dashboard. Neither was needed for three cards at once, so cards stay stateless.
 
 **Measured live on 15 October, as a signed-in manager (rolled back):**
 

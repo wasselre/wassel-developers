@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STALE, cardRequest, oneAtATime, periodRange, type CardSpec } from './client';
+import { STALE, cardRequest, fewAtATime, periodRange, type CardSpec } from './client';
 import { BREAKDOWNS_FOR, VIEWS_FOR, groupMembersLabel, outcomeLabel, resultLabel, rowLabel } from './labels';
 import { STANDARD_DASHBOARDS, copyCards } from './templates';
 
@@ -7,16 +7,26 @@ const now = new Date('2026-10-15T12:00:00Z');
 const card: CardSpec = { id: 'c', title: 't', group: { kind: 'new_arrivals', channel: 'any' }, period: { preset: '7d' }, measure: 'tasks', breakdown: 'status', view: 'bars' };
 
 describe('dashboard cards', () => {
-  it('counts cards one at a time and skips a card no longer on screen', async () => {
+  it('counts up to three cards at once and skips a waiting card no longer on screen', async () => {
     const log: string[] = [];
-    const job = (name: string) => async () => { log.push(`start ${name}`); await new Promise((r) => setTimeout(r, 5)); log.push(`end ${name}`); return name; };
+    let now = 0, peak = 0;
+    const job = (name: string, ms: number) => async () => {
+      log.push(`start ${name}`); peak = Math.max(peak, ++now);
+      await new Promise((r) => setTimeout(r, ms));
+      now--; log.push(`end ${name}`); return name;
+    };
     const gone = { cancelled: false };
-    const a = oneAtATime(job('a')), b = oneAtATime(job('b'), gone), c = oneAtATime(job('c'));
+    const a = fewAtATime(job('a', 5)), b = fewAtATime(job('b', 30)), c = fewAtATime(job('c', 30));
+    const d = fewAtATime(job('d', 5), gone), e = fewAtATime(job('e', 5));
+    const f = fewAtATime(() => Promise.reject(new Error('boom')));
     gone.cancelled = true;
     await expect(a).resolves.toBe('a');
-    await expect(b).rejects.toThrow(STALE);
-    await expect(c).resolves.toBe('c');
-    expect(log).toEqual(['start a', 'end a', 'start c', 'end c']);
+    await expect(d).rejects.toThrow(STALE);
+    await expect(f).rejects.toThrow('boom');
+    await expect(Promise.all([b, c, e])).resolves.toEqual(['b', 'c', 'e']);
+    expect(peak).toBe(3);
+    expect(log.slice(0, 5)).toEqual(['start a', 'start b', 'start c', 'end a', 'start e']);
+    await expect(fewAtATime(async () => 'next')).resolves.toBe('next'); // a failed card frees its place
   });
   it('turns a period preset into dates', () => {
     expect(periodRange({ preset: '7d' }, now)).toEqual({ from: '2026-10-08T12:00:00.000Z', to: '2026-10-15T12:00:00.000Z' });

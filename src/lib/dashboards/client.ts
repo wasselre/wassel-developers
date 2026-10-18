@@ -50,18 +50,28 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 /**
- * Cards are counted one at a time. A card over every client takes about 3.5 s
- * of database work; three at once on the current database pass the 8-second
- * limit (measured 18 October 2026), so a dashboard fills card by card instead.
- * A card that is no longer on screen (`ticket.cancelled`) is skipped.
+ * Up to three cards are counted at once, the rest wait their turn. A card over
+ * every client took about 3.5 s of database work and three at once passed the
+ * 8-second limit; since migration 20261018180000 one takes about 1.3 s, and
+ * three at once 2.2-2.4 s each (measured 18 October 2026). A waiting card
+ * that is no longer on screen (`ticket.cancelled`) is skipped.
  */
 export interface Ticket { cancelled: boolean }
 export const STALE = 'stale_card_request';
-let queue: Promise<unknown> = Promise.resolve();
-export function oneAtATime<T>(run: () => Promise<T>, ticket?: Ticket): Promise<T> {
-  const next = queue.then(() => (ticket?.cancelled ? Promise.reject(new Error(STALE)) : run()));
-  queue = next.catch(() => undefined);
-  return next;
+export const CARDS_AT_ONCE = 3;
+let running = 0;
+const waiting: (() => void)[] = [];
+const startWaiting = () => { while (running < CARDS_AT_ONCE && waiting.length) waiting.shift()!(); };
+export function fewAtATime<T>(run: () => Promise<T>, ticket?: Ticket): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      if (ticket?.cancelled) { reject(new Error(STALE)); return; }
+      running++;
+      Promise.resolve().then(run).then(resolve, reject).finally(() => { running--; startWaiting(); });
+    };
+    waiting.push(start);
+    startWaiting();
+  });
 }
 
 /** The period a card covers, as dates the database reads. */
@@ -81,7 +91,7 @@ export const dashboardsApi = {
   list: () => rpc<Dashboard[]>('alk_dashboards_list', {}),
   save: (d: Pick<Dashboard, 'id' | 'name' | 'shared' | 'cards'>) => rpc<Dashboard>('alk_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards }),
   remove: (id: string) => rpc<void>('alk_dashboard_delete', { p_id: id }),
-  card: (card: CardSpec, ticket?: Ticket) => oneAtATime(() => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }), ticket),
+  card: (card: CardSpec, ticket?: Ticket) => fewAtATime(() => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }), ticket),
   /** A page of the clients behind a row; `range` keeps every page on the period the card was counted for. */
   drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('alk_dashboard_card', {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),

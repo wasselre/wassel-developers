@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
 import DashboardsSection from '@/pages/Sales/dashboards/DashboardsSection';
-import { oneAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type TimelineEvent } from '@/lib/dashboards/client';
+import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type TimelineEvent } from '@/lib/dashboards/client';
 import { STANDARD_DASHBOARDS, copyCards } from '@/lib/dashboards/templates';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
@@ -49,7 +49,7 @@ const api: DashboardsApi = {
   list: async () => { await wait(); return store; },
   save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
   remove: async (id) => { store = store.filter((x) => x.id !== id); },
-  card: (c, ticket) => oneAtATime(async () => { await wait(); return result(c); }, ticket),
+  card: (c, ticket) => fewAtATime(async () => { await wait(); return result(c); }, ticket),
   drill: async (c, _k, page) => {
     await wait();
     const rows = c.measure !== 'report' ? drill : drill.map((d, i) => ({ ...d,

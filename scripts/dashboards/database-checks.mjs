@@ -2,7 +2,8 @@
 // timeline (20261016100000) and dashboards (20261016110000, cards on large groups
 // 20261016120000, client lists in pages 20261016130000, the report 20261016140000,
 // groups that follow the period 20261018090000, everyone sees all 20261018100000,
-// imported records dated by their real dates 20261018150000).
+// imported records dated by their real dates 20261018150000,
+// cheaper events for large groups 20261018180000, checked against the previous events function).
 // Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -44,6 +45,13 @@ for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkh
 await db.exec(`CREATE OR REPLACE FUNCTION alkhoyool_private.dashboards_show_all() RETURNS boolean LANGUAGE sql STABLE
   AS $$ SELECT coalesce(current_setting('test.show_all', true), 'on') <> 'off' $$`);
 const showAll = (on) => db.query(`select set_config('test.show_all', $1, false)`, [on ? 'on' : 'off']);
+// the events function as it was before 20261018180000, to compare with
+{
+  const src = readFileSync('supabase/migrations/20261018150000_alkhoyool_timeline_import_dates.sql', 'utf8');
+  const start = src.indexOf('CREATE OR REPLACE FUNCTION alkhoyool_private.timeline_events(');
+  await db.exec(src.slice(start, src.indexOf('$$;', start) + 3).replace('alkhoyool_private.timeline_events(', 'alkhoyool_private.timeline_events_before('));
+}
+await db.exec(readFileSync('supabase/migrations/20261018180000_alkhoyool_dashboard_events_speed.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), REP = uuid(2), OTHER_REP = uuid(3);
@@ -329,6 +337,39 @@ await check('imported records count when they really happened, not on the import
   assert.ok(active.clients.every((c) => c.since && Date.parse(c.since) > Date.now() - 24 * 3600_000 + 60_000));
   const everyone = await page({ group: { kind: 'all' }, period: period(24), measure: 'clients' }, 'all', 0, 10);
   assert.ok(everyone.clients.every((c) => c.since === null));
+});
+
+await check('the cheaper events function gives exactly the events of the previous one', async () => {
+  // odd shapes the old function handled: client ids as objects and lists, a call linked with capital letters
+  // (no match, as before), a tap whose contact is linked but whose client is someone else, and repeated ids
+  await as(null, null);
+  const t2 = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.followups,
+    { client_id: { id: C2 }, followup_type: ['missed_call_callback'], followup_status: 'cancelled', cancelled_at: new Date().toISOString(), sales_rep: { user_id: REP } }])).id;
+  await db.query(`insert into records(model_id, data) values ($1, $2)`, [M.followups, { client_id: [C3], followup_status: 'completed', actual_datetime: 'soon', completed_by_user: 'nobody' }]);
+  await db.query(`insert into alk_sales_allocations values ($1, $2, current_date, 'rotation', null, now())`, [t2, OTHER_REP]);
+  await db.query(`insert into records(model_id, data) values ($1, $2), ($1, $3), ($4, $5), ($6, $7)`, [M.phone_calls,
+    { client_link: CLIENT.toUpperCase(), direction: 'inbound', status: 'missed', call_time: new Date().toISOString() },
+    { client_link: [C2], direction: 'inbound', status: 'completed', call_time: 'yesterday' },
+    M.visits, { client_id: C2, visit_result: 'interested', sales_representative: [REP] }, M.reservations, { client_id: [C3], reservation_status: 'confirmed', agreed_price: 900000 }]);
+  await db.query(`insert into alk_manychat_signal_events values ('s-other','1569714','c1',$1,'visit_request',null,null,'زيارة',now()), ('s-free','1569714','c1',null,'sales_request',null,null,'مبيعات',now())`, [C2]);
+  const all = (await db.query(`select array_agg(id) ids from records where model_id = $1`, [M.clients])).rows[0].ids;
+  const many = [...all, ...Array.from({ length: 600 }, (_, i) => uuid(5000 + i))]; // more than 500: WhatsApp by time
+  const rows = async (fn, ids, from, to) => (await db.query(
+    `select coalesce(jsonb_agg(to_jsonb(e) order by to_jsonb(e)::text), '[]') r from alkhoyool_private.${fn}($1, $2, $3) e`, [ids, from, to])).rows[0].r;
+  const hour = new Date(Date.now() - 3600_000).toISOString(), soon = new Date(Date.now() + 60_000).toISOString();
+  let compared = 0;
+  for (const ids of [[CLIENT], [CLIENT, CLIENT], [C2], [C3], [], null, all, many]) {
+    for (const [from, to] of [['-infinity', 'infinity'], [hour, soon]]) {
+      const before = await rows('timeline_events_before', ids, from, to), after = await rows('timeline_events', ids, from, to);
+      assert.deepEqual(after, before, `different events for ${ids === null ? 'null' : ids.length} ids from ${from}`);
+      compared += before.length;
+    }
+  }
+  assert.ok(compared > 100, `only ${compared} events compared`);
+  const kinds = new Set((await rows('timeline_events', many, '-infinity', 'infinity')).map((e) => e.kind));
+  for (const k of ['client_created', 'client_imported', 'whatsapp_in', 'bot_signal', 'broadcast', 'call_out', 'task_created', 'task_done', 'task_cancelled', 'task_assigned', 'appointment', 'visit', 'reservation', 'change']) {
+    assert.ok(kinds.has(k), `no ${k} event compared`);
+  }
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

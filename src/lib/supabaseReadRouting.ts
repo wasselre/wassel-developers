@@ -30,6 +30,11 @@
  * replica cannot write, so a function here must never start writing; remove it
  * from this list first. The parameters listed with a function default to NULL,
  * so a null argument for them is simply left out of the GET.
+ *
+ * An RPC missing from this list counts as a write and keeps the next 2 s of
+ * reads on the primary. The home page's two functions (call trees checked the
+ * same way, 2026-10-18: 28 STABLE/IMMUTABLE functions) were missing, so a
+ * third of the login's records ranges went to Sydney.
  */
 const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_access_me: [],
@@ -39,6 +44,8 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_coverage_windows: [],
   alk_dashboard_options: [],
   alk_dashboards_list: [],
+  alk_home_now: [],
+  alk_home_period: [],
   alk_my_duty: ['p_at'],
   alk_project_send_context: [],
   alk_project_send_context_task: [],

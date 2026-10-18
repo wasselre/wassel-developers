@@ -143,6 +143,19 @@ describe('read-only RPCs over the load balancer', () => {
     expect(detail[0].headers.get('Authorization')).toBe('Bearer t');
   });
 
+  it('serves the home page from the replica without holding the login reads on the primary', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_home_now`, { method: 'POST', body: '{}' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_home_period`, { method: 'POST', body: '{"p_range":"week"}' });
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*&limit=1000`, { method: 'GET' });
+    expect(calls).toEqual([
+      { url: `${BALANCER}/rest/v1/rpc/alk_home_now`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/rpc/alk_home_period?p_range=week`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/records_boot?select=*&limit=1000`, method: 'GET' },
+    ]);
+  });
+
   it('keeps a call too long for a URL as a POST to the primary', async () => {
     const { calls, base } = recorder();
     const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base);

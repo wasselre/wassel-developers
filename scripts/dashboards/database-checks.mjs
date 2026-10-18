@@ -56,6 +56,7 @@ const showAll = (on) => db.query(`select set_config('test.show_all', $1, false)`
 }
 await db.exec(readFileSync('supabase/migrations/20261018180000_alkhoyool_dashboard_events_speed.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261018233000_alkhoyool_home.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261019090000_alkhoyool_dashboard_pins.sql', 'utf8'));
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), REP = uuid(2), OTHER_REP = uuid(3);
@@ -422,6 +423,30 @@ await check('the home page: what needs attention now, and how today went', async
   await assert.rejects(db.query(`select public.alk_home_period('month')`), /invalid_range/);
   await as(null, null);
   await assert.rejects(db.query(`select public.alk_home_now()`), /Permission required/);
+});
+
+await check('«my dashboards»: each person’s own list, in their order', async () => {
+  await as(MANAGER, 'manager');
+  const pins = async () => (await rpc(`select public.alk_dashboard_pins_list() r`)).r;
+  const before = await pins();
+  const D = (await rpc(`select public.alk_dashboard_save(gen_random_uuid(), 'لوحة للتثبيت', false, '[]') r`)).r.id;
+  await rpc(`select public.alk_dashboard_pin('std:sales-pipeline', true) r`);
+  const after = (await rpc(`select public.alk_dashboard_pin($1, true) r`, [`dash:${D}`])).r;
+  assert.deepEqual(after.slice(before.length), ['std:sales-pipeline', `dash:${D}`]); // added at the end
+  assert.deepEqual((await rpc(`select public.alk_dashboard_pin('std:sales-pipeline', true) r`)).r, after); // adding twice changes nothing
+  const reordered = (await rpc(`select public.alk_dashboard_pins_order($1) r`, [[`dash:${D}`, 'std:sales-pipeline']])).r;
+  assert.deepEqual(reordered.slice(0, 2), [`dash:${D}`, 'std:sales-pipeline']);
+  await assert.rejects(db.query(`select public.alk_dashboard_pin('drop table x', true)`), /check/i);
+  // someone else's list is their own
+  await as(REP, 'rep');
+  assert.ok(!(await pins()).includes('std:sales-pipeline'));
+  await as(MANAGER, 'manager');
+  // deleting the dashboard takes it off every list; removing a ready-made one works too
+  await rpc(`select public.alk_dashboard_delete($1) r`, [D]);
+  assert.ok(!(await pins()).includes(`dash:${D}`));
+  assert.ok(!(await rpc(`select public.alk_dashboard_pin('std:sales-pipeline', false) r`)).r.includes('std:sales-pipeline'));
+  await as(null, null);
+  await assert.rejects(db.query(`select public.alk_dashboard_pins_list()`), /Permission required/);
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

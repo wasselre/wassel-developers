@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STALE, cardRequest, fewAtATime, periodRange, type CardSpec } from './client';
 import { BREAKDOWNS_FOR, VIEWS_FOR, groupMembersLabel, outcomeLabel, resultLabel, rowLabel } from './labels';
-import { STANDARD_DASHBOARDS, copyCards } from './templates';
+import { CATALOG, TABS, cardPeriod, cardsFor, copyCards } from './catalog';
 
 const now = new Date('2026-10-15T12:00:00Z');
 const card: CardSpec = { id: 'c', title: 't', group: { kind: 'new_arrivals', channel: 'any' }, period: { preset: '7d' }, measure: 'tasks', breakdown: 'status', view: 'bars' };
@@ -54,18 +54,30 @@ describe('dashboard cards', () => {
     expect(rowLabel(report, 'out:overdue', null, true)).toBe('متأخرة');
     expect(outcomeLabel('done:no_answer', false)).toBe('Done · No Answer');
   });
-  it('every standard card uses a breakdown and view its measure allows, with ids that never change', () => {
-    const ids = STANDARD_DASHBOARDS.flatMap((d) => [d.id, ...d.cards.map((c) => c.id)]);
+  it('every ready-made dashboard sits in a tab, uses allowed breakdowns and views, and has ids that never change', () => {
+    const ids = CATALOG.flatMap((d) => [d.id, ...(d.cards ?? []).map((c) => c.id)]);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(STANDARD_DASHBOARDS.map((d) => d.ar)).toEqual(['متابعة العملاء الجدد', 'تقرير البث', 'نتائج الحملات', 'أداء الفريق', 'مسار المبيعات']);
-    for (const d of STANDARD_DASHBOARDS) for (const c of d.cards) {
-      expect(BREAKDOWNS_FOR[c.measure]).toContain(c.breakdown);
-      expect(VIEWS_FOR[c.measure]).toContain(c.view);
-      if (c.group.kind === 'broadcasts' || c.group.kind === 'campaigns') expect(c.group.in_period).toBe(true); // stays current without edits
+    expect(TABS.map((x) => x.ar)).toEqual(['لوحاتي', 'المبيعات', 'البث', 'التسويق', 'خدمة العملاء']);
+    expect(CATALOG.filter((d) => d.tab === 'sales').map((d) => d.ar)).toEqual(['مسار المبيعات', 'متابعة العملاء الجدد', 'أداء الفريق', 'نتائج المبيعات وتقدم العملاء']);
+    expect(CATALOG.filter((d) => d.tab === 'service').map((d) => d.component)).toEqual(['waiting', 'calls', 'whatsapp']);
+    for (const d of CATALOG) {
+      expect(!!d.cards !== !!d.component).toBe(true); // either cards or an existing report
+      for (const c of d.cards ?? []) {
+        expect(BREAKDOWNS_FOR[c.measure]).toContain(c.breakdown);
+        expect(VIEWS_FOR[c.measure]).toContain(c.view);
+        if (c.group.kind === 'broadcasts' || c.group.kind === 'campaigns') expect(c.group.in_period).toBe(true); // stays current without edits
+      }
     }
   });
-  it('a copy gets its own card ids, leaving the standard dashboard untouched', () => {
-    const source = STANDARD_DASHBOARDS[1]!.cards;
+  it('the tab period sets every card’s period; today starts at midnight in Riyadh', () => {
+    const at = new Date('2026-10-18T22:30:00Z'); // 01:30 on the 19th in Riyadh
+    expect(cardPeriod('today', at)).toEqual({ preset: 'custom', from: '2026-10-19T00:00:00+03:00' });
+    const pipeline = CATALOG.find((d) => d.id === 'sales-pipeline')!;
+    expect(cardsFor(pipeline, '7d').every((c) => c.period.preset === '7d')).toBe(true);
+    expect(pipeline.cards!.every((c) => c.period.preset === '30d')).toBe(true); // the catalog itself is untouched
+  });
+  it('a copy gets its own card ids, leaving the ready-made dashboard untouched', () => {
+    const source = CATALOG.find((d) => d.id === 'bc-report')!.cards!;
     const copy = copyCards(source);
     expect(copy.map((c) => c.id)).not.toContain(source[0]!.id);
     copy[0]!.group.in_period = false;

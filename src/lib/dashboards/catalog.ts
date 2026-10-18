@@ -1,0 +1,137 @@
+/**
+ * Every ready-made dashboard, by tab, most important first (owner request,
+ * 18 October 2026). A tab shows all of its dashboards at once; any of them can
+ * be added to «لوحاتي». A dashboard is either cards from the dashboard builder
+ * (counted for the tab's period) or one of the app's existing reports.
+ * Ids are stored in people's «لوحاتي» lists ('std:<id>'), so never rename one.
+ */
+import type { CardSpec } from './client';
+
+export type TabKey = 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
+export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting';
+export type TabPeriod = 'today' | '7d' | '30d' | '90d';
+
+export interface CatalogDashboard {
+  id: string; tab: Exclude<TabKey, 'mine'>; en: string; ar: string; aboutEn: string; aboutAr: string;
+  cards?: CardSpec[]; component?: ComponentKey;
+}
+
+export const TABS: { key: TabKey; en: string; ar: string }[] = [
+  { key: 'mine', en: 'My dashboards', ar: 'لوحاتي' },
+  { key: 'sales', en: 'Sales', ar: 'المبيعات' },
+  { key: 'broadcasts', en: 'Broadcasts', ar: 'البث' },
+  { key: 'marketing', en: 'Marketing', ar: 'التسويق' },
+  { key: 'service', en: 'Customer service', ar: 'خدمة العملاء' },
+];
+
+const card = (id: string, title: string, c: Omit<CardSpec, 'id' | 'title' | 'period'>): CardSpec => ({ id, title, period: { preset: '30d' }, ...c });
+const arrivals = { kind: 'new_arrivals' as const, channel: 'any' as const };
+const broadcasts = { kind: 'broadcasts' as const, in_period: true };
+const campaigns = { kind: 'campaigns' as const, in_period: true };
+const active = { kind: 'all' as const, active: true };
+const all = { kind: 'all' as const };
+
+export const CATALOG: CatalogDashboard[] = [
+  // ---------------------------------------------------------------- sales
+  {
+    id: 'sales-pipeline', tab: 'sales', en: 'Sales pipeline', ar: 'مسار المبيعات',
+    aboutEn: 'Clients someone did something with in the period: how far they got, and where they are now.', aboutAr: 'العملاء الذين حدث معهم شيء في الفترة: إلى أين وصلوا، وأين هم الآن.',
+    cards: [
+      card('sp-funnel', 'مسار التحويل', { group: active, measure: 'funnel', breakdown: 'none', view: 'funnel' }),
+      card('sp-stage', 'العملاء النشطون حسب المرحلة', { group: active, measure: 'clients', breakdown: 'stage', view: 'bars' }),
+      card('sp-owner', 'العملاء النشطون حسب المسؤول', { group: active, measure: 'clients', breakdown: 'owner', view: 'bars' }),
+      card('sp-results', 'نتائج المهام', { group: active, measure: 'task_results', breakdown: 'result', view: 'bars' }),
+    ],
+  },
+  {
+    id: 'sales-new-arrivals', tab: 'sales', en: 'New arrivals follow-up', ar: 'متابعة العملاء الجدد',
+    aboutEn: 'Clients whose first contact was in the period, and what we did for them.', aboutAr: 'العملاء الذين تواصلوا أول مرة في الفترة، وماذا فعلنا لهم.',
+    cards: [
+      card('sn-days', 'العملاء الجدد يوماً بيوم', { group: arrivals, measure: 'clients', breakdown: 'day', view: 'trend' }),
+      card('sn-tasks', 'مهامهم: منجزة، مفتوحة، متأخرة، ملغاة', { group: arrivals, measure: 'tasks', breakdown: 'status', view: 'bars' }),
+      card('sn-results', 'نتائج مهامهم', { group: arrivals, measure: 'task_results', breakdown: 'result', view: 'bars' }),
+      card('sn-report', 'ماذا ضغطوا وماذا حدث لهم', { group: arrivals, measure: 'report', breakdown: 'none', view: 'report' }),
+      card('sn-journey', 'رحلة العملاء الجدد', { group: arrivals, measure: 'journey', breakdown: 'none', view: 'journey' }),
+    ],
+  },
+  {
+    id: 'sales-team', tab: 'sales', en: 'Team activity', ar: 'أداء الفريق',
+    aboutEn: 'Tasks and results in the period, by person and by day.', aboutAr: 'المهام ونتائجها في الفترة، حسب الموظف واليوم.',
+    cards: [
+      card('st-person', 'المهام حسب الموظف', { group: all, measure: 'tasks', breakdown: 'person', view: 'bars' }),
+      card('st-results', 'النتائج حسب الموظف', { group: all, measure: 'task_results', breakdown: 'person', view: 'bars' }),
+      card('st-status', 'المهام حسب الحالة', { group: all, measure: 'tasks', breakdown: 'status', view: 'bars' }),
+      card('st-days', 'المهام يوماً بيوم', { group: all, measure: 'tasks', breakdown: 'day', view: 'trend' }),
+      card('st-events', 'ماذا حدث', { group: all, measure: 'events', breakdown: 'kind', view: 'bars' }),
+    ],
+  },
+  {
+    id: 'sales-results', tab: 'sales', en: 'Sales results and client progress', ar: 'نتائج المبيعات وتقدم العملاء', component: 'sales_results',
+    aboutEn: 'Stages, appointments, visit results, reservations, staff performance and lost reasons.', aboutAr: 'المراحل والمواعيد ونتائج الزيارات والحجوزات وأداء الموظفين وأسباب الخسارة.',
+  },
+  // ---------------------------------------------------------------- broadcasts
+  {
+    id: 'bc-report', tab: 'broadcasts', en: 'Broadcast report', ar: 'تقرير البث',
+    aboutEn: 'Every broadcast sent in the period: what clients tapped, the tasks created, and how they ended.', aboutAr: 'كل بث أُرسل في الفترة: ماذا ضغط العملاء، والمهام التي أنشئت، ونتائجها.',
+    cards: [card('br-report', 'عملاء البث: ماذا ضغطوا وماذا حدث لهم', { group: broadcasts, measure: 'report', breakdown: 'none', view: 'report' })],
+  },
+  {
+    id: 'bc-funnel', tab: 'broadcasts', en: 'Broadcast funnel', ar: 'مسار تحويل البث',
+    aboutEn: 'From receiving a broadcast to being contacted, reached, booked and visiting.', aboutAr: 'من وصول البث إلى التواصل والوصول والحجز والزيارة.',
+    cards: [
+      card('bf-funnel', 'مسار التحويل', { group: broadcasts, measure: 'funnel', breakdown: 'none', view: 'funnel' }),
+      card('bf-results', 'نتائج المهام', { group: broadcasts, measure: 'task_results', breakdown: 'result', view: 'bars' }),
+    ],
+  },
+  {
+    id: 'bc-recent', tab: 'broadcasts', en: 'Recent broadcasts', ar: 'آخر البثوث', component: 'recent_broadcasts',
+    aboutEn: 'Each broadcast with ManyChat delivery, reads and responses.', aboutAr: 'كل بث مع أرقام التسليم والقراءة في ManyChat والاستجابة.',
+  },
+  // ---------------------------------------------------------------- marketing
+  {
+    id: 'mk-campaigns', tab: 'marketing', en: 'ManyChat campaign results', ar: 'نتائج حملات ManyChat',
+    aboutEn: 'Clients who tapped a ManyChat campaign in the period, and what happened to them.', aboutAr: 'العملاء الذين ضغطوا في حملة ManyChat خلال الفترة، وماذا حدث لهم.',
+    cards: [
+      card('mc-funnel', 'مسار التحويل', { group: campaigns, measure: 'funnel', breakdown: 'none', view: 'funnel' }),
+      card('mc-report', 'ماذا ضغطوا وماذا حدث لهم', { group: campaigns, measure: 'report', breakdown: 'none', view: 'report' }),
+      card('mc-results', 'نتائج المهام', { group: campaigns, measure: 'task_results', breakdown: 'result', view: 'bars' }),
+    ],
+  },
+  {
+    id: 'mk-paid', tab: 'marketing', en: 'Paid ads', ar: 'الإعلانات المدفوعة', component: 'paid_ads',
+    aboutEn: 'Spend, leads and cost per lead in the period, from the marketing workspace.', aboutAr: 'الإنفاق والعملاء المحتملون وتكلفة العميل في الفترة، من مساحة التسويق.',
+  },
+  {
+    id: 'mk-organic', tab: 'marketing', en: 'Social accounts pulse', ar: 'نبض المنصات', component: 'organic',
+    aboutEn: 'Followers, reach and engagement per social account.', aboutAr: 'المتابعون والوصول والتفاعل لكل حساب.',
+  },
+  // ---------------------------------------------------------------- customer service
+  {
+    id: 'cs-waiting', tab: 'service', en: 'Waiting for us', ar: 'ينتظر رداً', component: 'waiting',
+    aboutEn: 'Clients waiting over an hour for a WhatsApp reply, and missed calls not returned.', aboutAr: 'عملاء ينتظرون رداً على واتساب أكثر من ساعة، ومكالمات فائتة بلا رد.',
+  },
+  {
+    id: 'cs-calls', tab: 'service', en: 'Calls', ar: 'المكالمات', component: 'calls',
+    aboutEn: 'Answered and unanswered calls, trends, sentiment, busy hours and each agent.', aboutAr: 'المجابة وغير المجابة، والاتجاهات، والانطباع، وأوقات الذروة، وكل موظف.',
+  },
+  {
+    id: 'cs-whatsapp', tab: 'service', en: 'WhatsApp', ar: 'واتساب', component: 'whatsapp',
+    aboutEn: 'Who wrote, how fast sales replied, and what clients ask about.', aboutAr: 'من تواصل، وسرعة رد المبيعات، وعن ماذا يسأل العملاء.',
+  },
+];
+
+export const catalogItem = (id: string) => CATALOG.find((d) => d.id === id);
+
+/** The tab's period as a card period (today = since midnight in Riyadh). */
+export function cardPeriod(p: TabPeriod, now = new Date()): CardSpec['period'] {
+  if (p !== 'today') return { preset: p };
+  const day = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
+  return { preset: 'custom', from: `${day}T00:00:00+03:00` };
+}
+
+/** A catalog dashboard's cards, counted for this period. */
+export const cardsFor = (d: CatalogDashboard, p: TabPeriod, now = new Date()): CardSpec[] =>
+  (d.cards ?? []).map((c) => ({ ...c, period: cardPeriod(p, now) }));
+
+/** A copy of cards for someone's own dashboard (new ids, so their changes are theirs). */
+export const copyCards = (cards: CardSpec[]): CardSpec[] => cards.map((c) => ({ ...c, id: crypto.randomUUID(), group: { ...c.group } }));

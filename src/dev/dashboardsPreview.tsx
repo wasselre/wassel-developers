@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
-import DashboardsSection from '@/pages/Sales/dashboards/DashboardsSection';
+import DashboardTabs, { type Slots } from '@/pages/Sales/dashboards/DashboardsSection';
 import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type TimelineEvent } from '@/lib/dashboards/client';
-import { STANDARD_DASHBOARDS, copyCards } from '@/lib/dashboards/templates';
+import { catalogItem, copyCards } from '@/lib/dashboards/catalog';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
 
@@ -43,8 +43,9 @@ const timeline: TimelineEvent[] = [
   { at: hour(20.5), kind: 'whatsapp_out', source: 'alkhoyool_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
   { at: hour(23), kind: 'broadcast', source: 'alk_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
 ];
-let store: Dashboard[] = [{ id: 'd1', name: 'لوحتي', shared: false, mine: true, cards: copyCards(STANDARD_DASHBOARDS[0]!.cards).slice(0, 2) },
-  { id: 'd2', name: 'متابعة أحمد', shared: true, mine: false, owner: 'مدير المبيعات', cards: copyCards(STANDARD_DASHBOARDS[3]!.cards).slice(0, 2) }];
+let store: Dashboard[] = [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'لوحتي', shared: false, mine: true, cards: copyCards(catalogItem('sales-new-arrivals')!.cards!).slice(0, 2) },
+  { id: '00000000-0000-4000-8000-0000000000d2', name: 'متابعة أحمد', shared: true, mine: false, owner: 'مدير المبيعات', cards: copyCards(catalogItem('sales-team')!.cards!).slice(0, 2) }];
+let pins: string[] = new URLSearchParams(location.search).has('empty') ? [] : ['std:sales-pipeline', 'dash:00000000-0000-4000-8000-0000000000d1'];
 const api: DashboardsApi = {
   list: async () => { await wait(); return store; },
   save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
@@ -63,7 +64,12 @@ const api: DashboardsApi = {
     campaigns: [{ name: 'Samma-General.2', clients: 224, last: hour(5) }, { name: 'Samma-OldCst-2', clients: 122, last: hour(80) }],
     owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),
   timeline: async () => { await wait(); return timeline; },
+  pins: async () => { await wait(); return pins; },
+  pin: async (item, on) => { await wait(80); pins = on ? [...pins.filter((x) => x !== item), item] : pins.filter((x) => x !== item); return pins; },
+  pinOrder: async (items) => { pins = items; return pins; },
 };
+const fake = (label: string) => () => <div className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-charcoal/50">{label} · synthetic placeholder</div>;
+const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
 
 function Preview() {
   const [ar, setAr] = useState(true);
@@ -71,7 +77,7 @@ function Preview() {
   return <MemoryRouter><main dir={ar ? 'rtl' : 'ltr'} className="max-w-[1400px] mx-auto p-4 space-y-3">
     <div className="flex gap-3 items-center text-sm bg-amber-50 rounded-xl p-2"><b>Synthetic preview · no customer data or writes</b>
       <button type="button" className="border rounded px-2" onClick={() => setAr((v) => !v)}>{ar ? 'English' : 'العربية'}</button></div>
-    <DashboardsSection api={api} />
+    <DashboardTabs api={api} slots={slots} />
   </main></MemoryRouter>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

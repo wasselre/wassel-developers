@@ -84,15 +84,26 @@ The summary on top counts clients per button, who got a task, who tapped but got
 
 Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1.4 s for the summary and for each page. 361 tapped a button, 213 got a task, and 175 tapped but got no task.
 
-**Standard dashboards** (owner request, 18 October 2026; defined in `src/lib/dashboards/templates.ts`). Everyone in the Sales team, and administrators, sees them at the top of «لوحاتي» without creating anything. They are read-only; **Copy to my dashboards** makes a personal copy to change. Everyone sees all clients for now (see **Who sees which clients**).
+**The dashboard page as tabs** (owner request, 18 October 2026; migration `20261019090000`). Sales → «لوحة المؤشرات» has five tabs: لوحاتي، المبيعات، البث، التسويق، خدمة العملاء. A tab shows all of its dashboards at once, most important first; there is no clicking into a dashboard to open it. The ready-made dashboards are defined in `src/lib/dashboards/catalog.ts`. Each is either builder cards, counted for the tab's period (اليوم، ٧، ٣٠ أو ٩٠ يوماً), or one of the app's existing reports, which keep their own filters.
 
-| Dashboard | Group and period | Cards |
-|---|---|---|
-| متابعة العملاء الجدد | new arrivals, 7 days | per day; their tasks by status; results; taps, tasks and results; journey |
-| تقرير البث | every broadcast in the last 30 days | taps, tasks and results; funnel; task results |
-| نتائج الحملات | every ManyChat campaign tapped in the last 30 days | funnel; taps, tasks and results; task results |
-| أداء الفريق | all clients, 7 days | tasks by person; results by person; tasks by status; tasks per day; what happened |
-| مسار المبيعات | clients active in the last 30 days | funnel; by stage; by owner; task results |
+| Tab | Dashboards, most important first |
+|---|---|
+| المبيعات | مسار المبيعات; متابعة العملاء الجدد; أداء الفريق; نتائج المبيعات وتقدم العملاء (the existing sales report) |
+| البث | تقرير البث; مسار تحويل البث; آخر البثوث (ManyChat delivered, read, responded) |
+| التسويق | نتائج حملات ManyChat; الإعلانات المدفوعة; نبض المنصات (summaries of the marketing workspace's pages, with a link to each) |
+| خدمة العملاء | ينتظر رداً (WhatsApp unanswered over an hour, missed calls not returned); المكالمات; واتساب (the existing reports) |
+
+**«لوحاتي»** is each person's own list (`alk_dashboard_pins`), and it starts empty:
+- **Adding:** «أضف إلى لوحاتي» on any dashboard adds it; a dashboard someone builds is added to theirs. Dashboards people had already built were added to their owners' lists by the migration.
+- **On the page:** items show open, in the person's order, with move up, move down and remove.
+- **Adding back:** the dashboards you built or that the team shares, but that aren't in your list, are listed underneath to add back.
+- **Deleting:** a deleted dashboard leaves everyone's list.
+
+**Who sees which report:**
+- آخر البثوث: only people who can manage broadcasts.
+- The marketing summaries: only people with marketing access.
+
+The earlier standard dashboards are now the المبيعات, البث and التسويق dashboards.
 
 They stay current without edits because of three group options (migration `20261018090000`):
 - **broadcasts, every broadcast in the period** (`in_period`): broadcasts tagged in the card's period.

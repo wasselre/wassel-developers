@@ -3,16 +3,16 @@
  * group of clients, a period, what to measure and a breakdown; every number
  * opens the clients behind it, and every client opens their timeline.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Copy, LayoutDashboard, Loader2, Pencil, Plus, RefreshCw, Share2, Star, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Loader2, Pencil, Plus, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import {
   dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
   DRILL_PAGE_SIZE, STALE, type DrillClient, type Ticket, type DrillPage, type GroupKind, type ReportTap, type Measure, type TimelineEvent, type View,
 } from '@/lib/dashboards/client';
 import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, groupMembersLabel, kindLabel, sinceLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
-import { STANDARD_DASHBOARDS, copyCards } from '@/lib/dashboards/templates';
+import { CATALOG, TABS, cardsFor, catalogItem, copyCards, type CatalogDashboard, type ComponentKey, type TabKey, type TabPeriod } from '@/lib/dashboards/catalog';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
@@ -147,7 +147,7 @@ function TapChips({ taps }: { taps: ReportTap[] }) {
 
 const outcomeTone = (o: string) => (o === 'overdue' ? 'text-red-700' : o === 'cancelled' ? 'text-charcoal/50' : o === 'open' ? 'text-amber-700' : 'text-emerald-700');
 
-function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card: CardSpec; api: DashboardsApi; editable: boolean; onEdit: () => void; onRemove: () => void; onDuplicate: () => void }) {
+export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card: CardSpec; api: DashboardsApi; editable: boolean; onEdit: () => void; onRemove: () => void; onDuplicate?: () => void }) {
   const { isAr, t } = useT();
   const [res, setRes] = useState<CardResult | null>(null);
   const [error, setError] = useState('');
@@ -182,7 +182,7 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
           {res ? ` · ${num(res.clients, isAr)} ${t('clients', 'عميل')} · ${when(res.from, isAr)} – ${when(res.to, isAr)}` : ''}</p></div>
       <span className="flex items-center gap-2 text-charcoal/55">
         <button type="button" aria-label={t('Refresh', 'تحديث')} onClick={() => load()}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
-        <button type="button" aria-label={t('Duplicate', 'نسخ')} onClick={onDuplicate}><Copy size={14} /></button>
+        {onDuplicate && <button type="button" aria-label={t('Duplicate', 'نسخ')} onClick={onDuplicate}><Copy size={14} /></button>}
         {editable && <><button type="button" aria-label={t('Edit', 'تعديل')} onClick={onEdit}><Pencil size={14} /></button>
           <button type="button" aria-label={t('Remove', 'حذف')} onClick={onRemove}><Trash2 size={14} /></button></>}
       </span>
@@ -291,12 +291,16 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
   </section>;
 }
 
-// ------------------------------------------------------------------ dashboard
+// ------------------------------------------------------------------ a dashboard someone built
 const newCard = (): CardSpec => ({ id: crypto.randomUUID(), title: '', group: { kind: 'all' }, period: { preset: '7d' }, measure: 'tasks', breakdown: 'status', view: 'bars' });
 
-function DashboardView({ dash, api, options, onChange, onDelete, onBack, onCopy }: { dash: Dashboard; api: DashboardsApi; options: DashboardOptions | null; onChange: (d: Dashboard) => void; onDelete: () => void; onBack: () => void; onCopy: () => void }) {
-  const { isAr, t } = useT();
-  const [editing, setEditing] = useState<CardSpec | null>(null);
+/** A built dashboard, open on the page: its owner edits it here; others see it and can copy it. */
+function BuiltDashboard({ dash, api, options, controls, startEditing, onChange, onDelete, onCopy }: {
+  dash: Dashboard; api: DashboardsApi; options: DashboardOptions | null; controls: ReactNode; startEditing?: boolean;
+  onChange: (d: Dashboard) => void; onDelete: () => void; onCopy: () => void;
+}) {
+  const { t } = useT();
+  const [editing, setEditing] = useState<CardSpec | null>(startEditing ? newCard() : null);
   const [name, setName] = useState(dash.name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -308,73 +312,166 @@ function DashboardView({ dash, api, options, onChange, onDelete, onBack, onCopy 
     try { await api.save(next); } catch (e) { setError(err(e)); } finally { setSaving(false); }
   };
   const putCard = (c: CardSpec) => { const exists = dash.cards.some((x) => x.id === c.id); void save({ cards: exists ? dash.cards.map((x) => (x.id === c.id ? c : x)) : [...dash.cards, c] }); setEditing(null); };
-  const Back = isAr ? ArrowRight : ArrowLeft;
-  return <div className="space-y-4">
-    <button type="button" className="text-sm text-copper inline-flex items-center gap-1" onClick={onBack}><Back size={14} />{t('All dashboards', 'كل اللوحات')}</button>
+  return <section className="space-y-3 rounded-2xl border border-sand/60 bg-cream/30 p-3 sm:p-4">
     <div className="flex flex-wrap items-center gap-3">
-      {dash.mine ? <input className="form-input text-lg font-bold max-w-md" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== dash.name && void save({ name: name.trim() })} />
+      {dash.mine ? <input className="form-input text-lg font-bold max-w-md" value={name} maxLength={80} aria-label={t('Dashboard name', 'اسم اللوحة')} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== dash.name && void save({ name: name.trim() })} />
         : <h3 className="text-lg font-bold text-chocolate">{dash.name}{dash.owner ? <span className="text-xs font-normal text-charcoal/55"> · {dash.owner}</span> : null}</h3>}
-      {!dash.mine && <button type="button" className="rounded-xl px-3 py-1.5 border border-copper/40 text-copper font-semibold text-xs inline-flex items-center gap-1.5" onClick={onCopy}><Copy size={13} />{t('Copy to my dashboards', 'نسخ إلى لوحاتي')}</button>}
       {dash.mine && <label className="text-xs flex items-center gap-1.5"><input type="checkbox" checked={dash.shared} onChange={(e) => void save({ shared: e.target.checked })} /><Share2 size={13} />{t('Shared with the team', 'مشاركة مع الفريق')}</label>}
+      {!dash.mine && <button type="button" className="rounded-xl px-3 py-1.5 border border-copper/40 text-copper font-semibold text-xs inline-flex items-center gap-1.5" onClick={onCopy}><Copy size={13} />{t('Make my own copy', 'انسخها لأعدّلها')}</button>}
       {saving && <Loader2 size={14} className="animate-spin text-charcoal/50" />}
-      {dash.mine && <button type="button" className="ms-auto text-xs text-red-700 inline-flex items-center gap-1" onClick={onDelete}><Trash2 size={13} />{t('Delete dashboard', 'حذف اللوحة')}</button>}
+      <span className="ms-auto flex items-center gap-2">
+        {dash.mine && <button type="button" className="text-xs text-red-700 inline-flex items-center gap-1" onClick={onDelete}><Trash2 size={13} />{t('Delete dashboard', 'حذف اللوحة')}</button>}
+        {controls}
+      </span>
     </div>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    {dash.standard ? <p className="text-xs text-charcoal/55">{dash.about} {t('A standard dashboard for everyone in Sales; everyone sees all clients. Copy it to change it.', 'لوحة أساسية لكل فريق المبيعات، ويرى الجميع كل العملاء. انسخها لتعدّلها.')}</p>
-      : !dash.mine && <p className="text-xs text-charcoal/55">{t('Shared by its owner. Copy it, or duplicate a card, to keep your own.', 'مشاركة من صاحبها. انسخها أو انسخ أي بطاقة لتحتفظ بنسختك.')}</p>}
     <div className="grid gap-4 lg:grid-cols-2">
       {dash.cards.map((c) => editing?.id === c.id
         ? <CardEditor key={c.id} initial={c} options={options} onSave={putCard} onCancel={() => setEditing(null)} />
         : <CardView key={c.id} card={c} api={api} editable={dash.mine} onEdit={() => setEditing(c)} onRemove={() => void save({ cards: dash.cards.filter((x) => x.id !== c.id) })}
-            onDuplicate={() => (dash.mine ? void save({ cards: [...dash.cards, { ...c, id: crypto.randomUUID(), title: `${c.title} (2)` }] }) : setEditing({ ...c, id: crypto.randomUUID() }))} />)}
-      {editing && !dash.cards.some((c) => c.id === editing.id) && (dash.mine
-        ? <CardEditor initial={editing} options={options} onSave={putCard} onCancel={() => setEditing(null)} />
-        : <p className="text-xs text-charcoal/60">{t('Create your own dashboard to keep this card.', 'أنشئ لوحتك لتحتفظ بهذه البطاقة.')}</p>)}
+            onDuplicate={dash.mine ? () => void save({ cards: [...dash.cards, { ...c, id: crypto.randomUUID(), title: `${c.title} (2)` }] }) : undefined} />)}
+      {editing && dash.mine && !dash.cards.some((c) => c.id === editing.id) && <CardEditor initial={editing} options={options} onSave={putCard} onCancel={() => setEditing(null)} />}
     </div>
     {dash.mine && !editing && <button type="button" className="rounded-xl px-4 py-2.5 border-2 border-dashed border-copper/40 text-copper font-semibold text-sm inline-flex items-center gap-2" onClick={() => setEditing(newCard())}>
       <Plus size={15} />{t('Add a card', 'إضافة بطاقة')}</button>}
-  </div>;
+  </section>;
 }
 
-export default function DashboardsSection({ api = dashboardsApi }: { api?: DashboardsApi }) {
+// ------------------------------------------------------------------ a ready-made dashboard
+export type Slots = Partial<Record<ComponentKey, (period: TabPeriod) => ReactNode>>;
+
+function ReadyDashboard({ d, period, api, slots, controls }: { d: CatalogDashboard; period: TabPeriod; api: DashboardsApi; slots: Slots; controls: ReactNode }) {
+  const { isAr } = useT();
+  const cards = useMemo(() => cardsFor(d, period), [d, period]);
+  return <section className="space-y-3 rounded-2xl border border-sand/60 bg-cream/30 p-3 sm:p-4" aria-label={isAr ? d.ar : d.en}>
+    <div className="flex flex-wrap items-start gap-3">
+      <div className="min-w-0"><h3 className="text-lg font-bold text-chocolate">{isAr ? d.ar : d.en}</h3><p className="text-xs text-charcoal/55">{isAr ? d.aboutAr : d.aboutEn}</p></div>
+      <span className="ms-auto flex items-center gap-2">{controls}</span>
+    </div>
+    {d.component ? slots[d.component]?.(period) : <div className="grid gap-4 lg:grid-cols-2">{cards.map((c) => <CardView key={c.id} card={c} api={api} editable={false} onEdit={() => undefined} onRemove={() => undefined} />)}</div>}
+  </section>;
+}
+
+// ------------------------------------------------------------------ the page
+const PERIODS: { key: TabPeriod; en: string; ar: string }[] = [
+  { key: 'today', en: 'Today', ar: 'اليوم' }, { key: '7d', en: '7 days', ar: '٧ أيام' }, { key: '30d', en: '30 days', ar: '٣٠ يوماً' }, { key: '90d', en: '90 days', ar: '٩٠ يوماً' },
+];
+const readLocal = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
+  try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : fallback; } catch { return fallback; }
+};
+const writeLocal = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private window */ } };
+
+/**
+ * The dashboard page (owner request, 18 October 2026): tabs for لوحاتي، المبيعات،
+ * البث، التسويق، خدمة العملاء. A tab shows all of its dashboards at once, most
+ * important first; each can be added to «لوحاتي», which starts empty for everyone.
+ * `slots` renders the app's existing reports; a report without a slot (no
+ * access) is left out.
+ */
+export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api?: DashboardsApi; slots?: Slots }) {
   const { isAr, t } = useT();
+  const [tab, setTabState] = useState<TabKey>(() => readLocal('alk.dashboards.tab', TABS.map((x) => x.key), 'mine'));
+  const [period, setPeriodState] = useState<TabPeriod>(() => readLocal('alk.dashboards.period', PERIODS.map((x) => x.key), '30d'));
+  const setTab = (k: TabKey) => { setTabState(k); writeLocal('alk.dashboards.tab', k); };
+  const setPeriod = (p: TabPeriod) => { setPeriodState(p); writeLocal('alk.dashboards.period', p); };
+  const [pins, setPins] = useState<string[] | null>(null);
   const [list, setList] = useState<Dashboard[] | null>(null);
   const [options, setOptions] = useState<DashboardOptions | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState('');
   const loaded = useRef(false);
   useEffect(() => {
     if (loaded.current) return; loaded.current = true;
-    api.list().then(setList, (e) => setError(err(e)));
+    api.pins().then(setPins, (e) => { setPins([]); setError(err(e)); });
+    api.list().then(setList, (e) => { setList([]); setError(err(e)); });
     api.options().then(setOptions, () => setOptions(null));
   }, [api]);
+
+  const available = useMemo(() => CATALOG.filter((d) => !d.component || slots[d.component]), [slots]);
+  const pinned = new Set(pins ?? []);
+  const pin = async (item: string, on: boolean) => {
+    setPins((p) => (on ? [...(p ?? []).filter((x) => x !== item), item] : (p ?? []).filter((x) => x !== item)));
+    try { setPins(await api.pin(item, on)); } catch (e) { setError(err(e)); }
+  };
+  const move = async (item: string, by: -1 | 1) => {
+    const order = [...(pins ?? [])]; const i = order.indexOf(item); const j = i + by;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j]!, order[i]!];
+    setPins(order);
+    try { setPins(await api.pinOrder(order)); } catch (e) { setError(err(e)); }
+  };
   const create = async (name: string, cards: CardSpec[]) => {
     const d: Dashboard = { id: crypto.randomUUID(), name, shared: false, cards, mine: true };
-    try { const saved = await api.save(d); setList((l) => [{ ...d, ...saved }, ...(l ?? [])]); setOpenId(d.id); } catch (e) { setError(err(e)); }
+    try {
+      const saved = await api.save(d);
+      setList((l) => [{ ...d, ...saved }, ...(l ?? [])]);
+      setFresh(cards.length ? null : d.id);
+      await pin(`dash:${d.id}`, true);
+      setTab('mine');
+    } catch (e) { setError(err(e)); }
   };
-  const standard = useMemo<Dashboard[]>(() => STANDARD_DASHBOARDS.map((s) => ({ id: s.id, name: isAr ? s.ar : s.en, about: isAr ? s.aboutAr : s.aboutEn, shared: true, mine: false, standard: true, cards: s.cards })), [isAr]);
-  const open = useMemo(() => standard.find((d) => d.id === openId) ?? list?.find((d) => d.id === openId) ?? null, [standard, list, openId]);
-  if (open) return <DashboardView key={open.id} dash={open} api={api} options={options} onBack={() => setOpenId(null)} onCopy={() => void create(open.name, copyCards(open.cards))}
-    onChange={(d) => setList((l) => (l ?? []).map((x) => (x.id === d.id ? d : x)))}
-    onDelete={async () => { try { await api.remove(open.id); setList((l) => (l ?? []).filter((x) => x.id !== open.id)); setOpenId(null); } catch (e) { setError(err(e)); } }} />;
-  return <div className="space-y-4">
-    <p className="text-sm text-charcoal/65 max-w-3xl">{t('Start with a standard dashboard, or build your own: pick which clients, a period, and what you want to see. Every number opens the clients behind it, and every client opens their full timeline.',
-      'ابدأ بلوحة أساسية، أو ابنِ لوحتك: اختر العملاء والفترة وما تريد رؤيته. كل رقم يفتح العملاء خلفه، وكل عميل يفتح سجله الكامل.')}</p>
-    <h3 className="text-sm font-bold text-chocolate flex items-center gap-1.5"><Star size={14} className="text-copper" />{t('Standard dashboards', 'اللوحات الأساسية')}</h3>
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{standard.map((d) => <button key={d.id} type="button" onClick={() => setOpenId(d.id)} className="card p-4 text-start hover:border-copper/50 border-copper/30">
-      <span className="flex items-center gap-2 font-bold text-chocolate"><LayoutDashboard size={16} className="text-copper" />{d.name}</span>
-      <span className="block text-xs text-charcoal/60 mt-1">{d.about}</span>
-      <span className="text-[11px] text-charcoal/45">{num(d.cards.length, isAr)} {t('cards', 'بطاقة')}</span>
-    </button>)}</div>
-    <h3 className="text-sm font-bold text-chocolate pt-2">{t('My dashboards and shared ones', 'لوحاتي واللوحات المشاركة')}</h3>
+  const remove = async (d: Dashboard) => {
+    try { await api.remove(d.id); setList((l) => (l ?? []).filter((x) => x.id !== d.id)); setPins((p) => (p ?? []).filter((x) => x !== `dash:${d.id}`)); } catch (e) { setError(err(e)); }
+  };
+
+  const pinButton = (item: string) => pinned.has(item)
+    ? <button type="button" className="rounded-xl px-3 py-1.5 text-xs font-semibold border border-emerald-300 bg-emerald-50 text-emerald-800 inline-flex items-center gap-1.5" onClick={() => void pin(item, false)} title={t('Remove from my dashboards', 'إزالة من لوحاتي')}><Check size={13} />{t('In my dashboards', 'في لوحاتي')}</button>
+    : <button type="button" className="rounded-xl px-3 py-1.5 text-xs font-semibold border border-copper/40 text-copper inline-flex items-center gap-1.5" onClick={() => void pin(item, true)}><Plus size={13} />{t('Add to my dashboards', 'أضف إلى لوحاتي')}</button>;
+  const mineControls = (item: string, i: number, n: number) => <span className="flex items-center gap-1 text-charcoal/55">
+    <button type="button" aria-label={t('Move up', 'إلى الأعلى')} disabled={i === 0} className="p-1 disabled:opacity-30" onClick={() => void move(item, -1)}><ArrowUp size={15} /></button>
+    <button type="button" aria-label={t('Move down', 'إلى الأسفل')} disabled={i === n - 1} className="p-1 disabled:opacity-30" onClick={() => void move(item, 1)}><ArrowDown size={15} /></button>
+    <button type="button" aria-label={t('Remove from my dashboards', 'إزالة من لوحاتي')} className="p-1" onClick={() => void pin(item, false)}><X size={15} /></button>
+  </span>;
+
+  const tabDashboards = tab === 'mine' ? [] : available.filter((d) => d.tab === tab);
+  const mineItems = (pins ?? []).filter((p) => (p.startsWith('std:') ? available.some((d) => d.id === p.slice(4)) : list?.some((d) => d.id === p.slice(5))));
+  const usesPeriod = (d: CatalogDashboard | undefined) => !!d && (!!d.cards || d.component === 'paid_ads');
+  const showPeriod = tab === 'mine' ? mineItems.some((p) => p.startsWith('std:') && usesPeriod(catalogItem(p.slice(4)))) : tabDashboards.some(usesPeriod);
+  const others = (list ?? []).filter((d) => !pinned.has(`dash:${d.id}`));
+
+  return <div className="space-y-4 py-4">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl font-bold text-chocolate">{t('Dashboards', 'لوحة المؤشرات')}</h2>
+      <button type="button" className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm inline-flex items-center gap-2" onClick={() => void create(t('My dashboard', 'لوحتي'), [])}><Plus size={15} />{t('New dashboard', 'لوحة جديدة')}</button>
+    </header>
+    <nav className="flex gap-1 overflow-x-auto border-b border-sand/50" role="tablist" aria-label={t('Dashboard groups', 'مجموعات اللوحات')}>
+      {TABS.map((x) => <button key={x.key} type="button" role="tab" aria-selected={tab === x.key} onClick={() => setTab(x.key)}
+        className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px ${tab === x.key ? 'border-copper text-copper' : 'border-transparent text-charcoal/60 hover:text-chocolate'}`}>
+        {isAr ? x.ar : x.en}{x.key === 'mine' && pins ? <span className="ms-1.5 text-[11px] rounded-full bg-sand/60 px-1.5">{num(mineItems.length, isAr)}</span> : null}</button>)}
+    </nav>
+    {showPeriod && <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="text-charcoal/60">{t('Period', 'الفترة')}</span>
+      {PERIODS.map((p) => <button key={p.key} type="button" onClick={() => setPeriod(p.key)}
+        className={`rounded-full px-3 py-1 border ${period === p.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`}>{isAr ? p.ar : p.en}</button>)}
+      <span className="text-charcoal/45">{t('The detailed reports keep their own filters.', 'التقارير التفصيلية لها فلاترها الخاصة.')}</span>
+    </div>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className="rounded-xl px-4 py-2.5 bg-copper text-white font-semibold text-sm inline-flex items-center gap-2" onClick={() => void create(t('My dashboard', 'لوحتي'), [])}><Plus size={15} />{t('New dashboard', 'لوحة جديدة')}</button>
-    </div>
-    {!list && !error && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>}
-    {list && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{list.map((d) => <button key={d.id} type="button" onClick={() => setOpenId(d.id)} className="card p-4 text-start hover:border-copper/50">
-      <span className="flex items-center gap-2 font-bold text-chocolate"><LayoutDashboard size={16} className="text-copper" />{d.name}</span>
-      <span className="text-xs text-charcoal/55">{num(d.cards.length, isAr)} {t('cards', 'بطاقة')} · {d.mine ? (d.shared ? t('Mine, shared', 'لي، مشاركة') : t('Mine', 'لي')) : t(`Shared by ${d.owner ?? ''}`, `مشاركة من ${d.owner ?? ''}`)}</span>
-    </button>)}{!list.length && <p className="text-sm text-charcoal/55">{t('None yet. Copy a standard dashboard, or start a blank one.', 'لا شيء بعد. انسخ لوحة أساسية، أو ابدأ لوحة فارغة.')}</p>}</div>}
+
+    {tab !== 'mine' && <div className="space-y-5">
+      {tabDashboards.map((d) => <ReadyDashboard key={d.id} d={d} period={period} api={api} slots={slots} controls={pinButton(`std:${d.id}`)} />)}
+      {!tabDashboards.length && <p className="text-sm text-charcoal/55">{t('Nothing here for your account.', 'لا شيء هنا لحسابك.')}</p>}
+    </div>}
+
+    {tab === 'mine' && <div className="space-y-5">
+      {(!pins || !list) && <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{t('Loading…', 'جارٍ التحميل…')}</p>}
+      {pins && list && !mineItems.length && <div className="rounded-2xl border-2 border-dashed border-sand p-6 text-center space-y-3">
+        <p className="font-semibold text-chocolate">{t('Your dashboards are empty', 'لوحاتك فارغة')}</p>
+        <p className="text-sm text-charcoal/60">{t('Open a tab and press «Add to my dashboards» on any dashboard, or build your own.', 'افتح أي تبويب واضغط «أضف إلى لوحاتي» على أي لوحة، أو ابنِ لوحتك الخاصة.')}</p>
+        <div className="flex flex-wrap justify-center gap-2">{TABS.filter((x) => x.key !== 'mine').map((x) => <button key={x.key} type="button" className="rounded-xl px-3 py-1.5 border border-sand text-sm" onClick={() => setTab(x.key)}>{isAr ? x.ar : x.en}</button>)}</div>
+      </div>}
+      {list && mineItems.map((item, i) => {
+        const controls = mineControls(item, i, mineItems.length);
+        if (item.startsWith('std:')) { const d = catalogItem(item.slice(4))!; return <ReadyDashboard key={item} d={d} period={period} api={api} slots={slots} controls={controls} />; }
+        const d = list.find((x) => x.id === item.slice(5))!;
+        return <BuiltDashboard key={item} dash={d} api={api} options={options} controls={controls} startEditing={fresh === d.id}
+          onChange={(n) => setList((l) => (l ?? []).map((x) => (x.id === n.id ? n : x)))} onDelete={() => void remove(d)}
+          onCopy={() => void create(`${d.name} (${t('copy', 'نسخة')})`, copyCards(d.cards))} />;
+      })}
+      {!!others.length && <section className="space-y-2">
+        <h3 className="text-sm font-bold text-chocolate">{t('Other dashboards you can add', 'لوحات أخرى يمكنك إضافتها')}</h3>
+        <div className="flex flex-wrap gap-2">{others.map((d) => <span key={d.id} className="inline-flex items-center gap-2 rounded-xl border border-sand bg-white px-3 py-1.5 text-sm">
+          {d.name}<span className="text-[11px] text-charcoal/50">{d.mine ? t('yours', 'لك') : t(`shared by ${d.owner ?? ''}`, `مشاركة من ${d.owner ?? ''}`)}</span>{pinButton(`dash:${d.id}`)}</span>)}</div>
+      </section>}
+    </div>}
   </div>;
 }

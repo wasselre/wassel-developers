@@ -1,22 +1,40 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { BarChart3, ChevronDown, LayoutDashboard, MessageCircle, Phone } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
+import { useCanAccessPage } from '@/hooks/usePermission';
+import { useAccessStore } from '@/lib/access/useAccess';
 import SalesDashboard from './dashboard/SalesDashboard';
 import WhatsAppReports from './whatsappReports/WhatsAppReports';
 import SalesReports from './salesReports/SalesReports';
-import DashboardsSection from './dashboards/DashboardsSection';
+import DashboardTabs, { type Slots } from './dashboards/DashboardsSection';
+import { OrganicSummary, PaidAdsSummary, RecentBroadcasts, WaitingSummary } from './dashboards/ReportBlocks';
 import './whatsappReports/reporting.css';
 
+/**
+ * Sales → «لوحة المؤشرات»: dashboards in tabs (لوحاتي، المبيعات، البث، التسويق،
+ * خدمة العملاء). The app's existing reports are slots; a report the person may
+ * not see is not given, so it does not appear. The Calls component keeps its
+ * own data, permissions and controls.
+ */
 export default function SalesReportingDashboard() {
-  const isAr=useAppStore(s=>s.language)==='ar';
-  // Compose the existing Calls component in this owned wrapper; its data,
-  // permissions, charts and controls continue to belong to the Calls session.
-  return <ReportingSections isAr={isAr} calls={<div className="sales-report-embedded-calls"><SalesDashboard/></div>} whatsapp={<WhatsAppReports/>} sales={<SalesReports/>} dashboards={<DashboardsSection/>}/>;
+  const canMarketing = useCanAccessPage('marketing_management');
+  const me = useAccessStore(s => s.me);
+  const loadAccess = useAccessStore(s => s.load);
+  useEffect(() => { void loadAccess(); }, [loadAccess]);
+  const canBroadcasts = !!me?.workspaces.some(w => w.kind === 'sales' && w.can_configure);
+  const slots = useMemo<Slots>(() => ({
+    sales_results: () => <SalesReports/>,
+    calls: () => <div className="sales-report-embedded-calls"><SalesDashboard/></div>,
+    whatsapp: () => <WhatsAppReports/>,
+    waiting: () => <WaitingSummary/>,
+    ...(canBroadcasts ? { recent_broadcasts: () => <RecentBroadcasts/> } : {}),
+    ...(canMarketing ? { paid_ads: (period) => <PaidAdsSummary period={period}/>, organic: () => <OrganicSummary/> } : {}),
+  }), [canBroadcasts, canMarketing]);
+  return <DashboardTabs slots={slots}/>;
 }
 
 type SectionKey='dashboards'|'calls'|'whatsapp'|'sales';
 
-/** One section opens at a time. Keep visited panels mounted so date/chart
+/** The earlier accordion (still used by the report previews). One section opens at a time. Keep visited panels mounted so date/chart
  * preferences survive toggling. Unvisited panels make no data requests. */
 export function ReportingSections({isAr,calls,whatsapp,sales,dashboards}:{isAr:boolean;calls:ReactNode;whatsapp:ReactNode;sales?:ReactNode;dashboards?:ReactNode}) {
   const [open,setOpen]=useState<SectionKey|null>(null);

@@ -96,6 +96,10 @@ export const dashboardsApi = {
   drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('alk_dashboard_card', {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),
   options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
+  /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
+  pins: () => rpc<string[]>('alk_dashboard_pins_list', {}),
+  pin: (item: string, on: boolean) => rpc<string[]>('alk_dashboard_pin', { p_item: item, p_on: on }),
+  pinOrder: (items: string[]) => rpc<string[]>('alk_dashboard_pins_order', { p_items: items }),
   timeline: (clientId: string) => rpc<TimelineEvent[]>('alk_client_timeline', { p_client: clientId, p_limit: 500 }),
 };
 export type DashboardsApi = typeof dashboardsApi;

@@ -68,6 +68,17 @@ const REPORT: Record<string, Pair> = {
 };
 
 export const kindLabel = (k: string, isAr: boolean) => pick(KINDS[k], isAr, k);
+/** Who a card's first funnel step counts, in plain words (not "in the group"). */
+export function groupMembersLabel(g: CardSpec['group'], isAr: boolean): string {
+  const inPeriod = g.in_period ? (isAr ? ' في الفترة' : ' in the period') : '';
+  switch (g.kind) {
+    case 'all': return g.active ? (isAr ? 'العملاء النشطون في الفترة' : 'Clients active in the period') : (isAr ? 'كل العملاء' : 'All clients');
+    case 'new_arrivals': return isAr ? 'العملاء الجدد' : 'New arrivals';
+    case 'broadcasts': return (isAr ? 'عملاء البث' : 'Broadcast clients') + inPeriod;
+    default: return (isAr ? 'عملاء الحملات' : 'Campaign clients') + inPeriod;
+  }
+}
+
 /** The group's name on a card, with how it follows the period. */
 export function groupLabel(g: CardSpec['group'], isAr: boolean): string {
   const base = pick(GROUPS[g.kind], isAr, g.kind);

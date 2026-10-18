@@ -1,8 +1,8 @@
 /**
  * The standard dashboards everyone in Sales sees (owner request, 18 October
  * 2026). They are read-only; anyone can copy one into their own dashboards and
- * change it. Each person's numbers count only the clients they may see, so a
- * manager sees the company and a rep sees their own work. Broadcast and
+ * change it. For now everyone in Sales sees all clients (owner decision,
+ * 18 October; alkhoyool_private.dashboards_show_all). Broadcast and
  * campaign groups follow the period, and the pipeline counts only clients
  * someone did something with, so nobody has to edit these to keep them current.
  */

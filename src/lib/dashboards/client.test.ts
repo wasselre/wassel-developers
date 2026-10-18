@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STALE, cardRequest, oneAtATime, periodRange, type CardSpec } from './client';
-import { BREAKDOWNS_FOR, VIEWS_FOR, outcomeLabel, resultLabel, rowLabel } from './labels';
+import { BREAKDOWNS_FOR, VIEWS_FOR, groupMembersLabel, outcomeLabel, resultLabel, rowLabel } from './labels';
 import { STANDARD_DASHBOARDS, copyCards } from './templates';
 
 const now = new Date('2026-10-15T12:00:00Z');
@@ -31,6 +31,11 @@ describe('dashboard cards', () => {
     expect(rowLabel({ measure: 'funnel', breakdown: 'none' }, '5_booked', null, false)).toBe('Booked');
     expect(rowLabel({ measure: 'journey', breakdown: 'none' }, 'none|none', null, false)).toBe('No task');
     expect(rowLabel({ measure: 'tasks', breakdown: 'person' }, 'u1', 'أحمد', true)).toBe('أحمد');
+  });
+  it('names the funnel’s first step after the group, not “in the group”', () => {
+    expect(groupMembersLabel({ kind: 'all', active: true }, true)).toBe('العملاء النشطون في الفترة');
+    expect(groupMembersLabel({ kind: 'broadcasts', in_period: true }, true)).toBe('عملاء البث في الفترة');
+    expect(groupMembersLabel({ kind: 'campaigns', campaigns: ['x'] }, false)).toBe('Campaign clients');
   });
   it('names a report’s lines: buttons, tasks and how they ended', () => {
     const report = { measure: 'report', breakdown: 'none' } as const;

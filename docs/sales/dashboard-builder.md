@@ -64,14 +64,14 @@ A dashboard is a named list of cards (`alk_dashboards`). It is private by defaul
    - a report: taps, tasks and results (below).
 4. **Show as:** a number, bars, over time, a funnel, a journey tree, a table, or a report.
 
-**The funnel's steps:** in the group, we contacted, reached, interested, booked, visited, reserved. Each step counts clients who did it at least once. Clients do not always pass through them in order, so the funnel shows counts, not a path:
+**The funnel's steps:** the card's clients (named after the group, e.g. «العملاء النشطون في الفترة»), we contacted, reached, interested, booked, visited, reserved. Each step counts clients who did it at least once. Clients do not always pass through them in order, so the funnel shows counts, not a path:
 - **We contacted:** a staff WhatsApp message, an outbound call, or a task done.
 - **Reached:** a connected call, or a task result other than no answer.
 - **Interested:** the result interested or booked, or a bot interest or visit request.
 
 The journey is the client group, then the task types created for them, then what happened to each type (open, cancelled, done with each result), plus clients with no task.
 
-Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. People only count clients they may see: managers who read all clients see everyone; others see their own.
+Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. **Who sees which clients:** for now everyone in the Sales team, and administrators, sees every client on dashboards and can open any client's timeline (owner decision 18 October 2026; migration `20261018100000`, switch `alkhoyool_private.dashboards_show_all()`). Client pages, lists, tasks and change history keep their own access rules. With the switch off, people count only clients they may see: managers who read all clients see everyone, and others see their own.
 
 **The report** (migration `20261016140000`, owner request 15 October): for a group, usually a broadcast's recipients, every client with:
 - **what they tapped** in the bot after joining the group. Taps are grouped by what the button means (project details, location, talk to sales, book a visit, registered interest, maintenance); the exact ManyChat label and time show on each tap. Campaign labels (`meaning = campaign`) are not taps.
@@ -82,7 +82,7 @@ The summary on top counts clients per button, who got a task, who tapped but got
 
 Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1.4 s for the summary and for each page. 361 tapped a button, 213 got a task, and 175 tapped but got no task.
 
-**Standard dashboards** (owner request, 18 October 2026; defined in `src/lib/dashboards/templates.ts`). Everyone in the Sales team, and administrators, sees them at the top of «لوحاتي» without creating anything. They are read-only; **Copy to my dashboards** makes a personal copy to change. Each person's numbers count only the clients they may see, so a manager sees the company and a rep sees their own work.
+**Standard dashboards** (owner request, 18 October 2026; defined in `src/lib/dashboards/templates.ts`). Everyone in the Sales team, and administrators, sees them at the top of «لوحاتي» without creating anything. They are read-only; **Copy to my dashboards** makes a personal copy to change. Everyone sees all clients for now (see **Who sees which clients**).
 
 | Dashboard | Group and period | Cards |
 |---|---|---|

@@ -1,7 +1,7 @@
 // Local PGlite checks for the change history (20261016090000), the client
 // timeline (20261016100000) and dashboards (20261016110000, cards on large groups
 // 20261016120000, client lists in pages 20261016130000, the report 20261016140000,
-// groups that follow the period 20261018090000).
+// groups that follow the period 20261018090000, everyone sees all 20261018100000).
 // Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -35,9 +35,14 @@ CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql
 CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
 `);
-for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report', '20261018090000_alkhoyool_standard_dashboards']) {
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report', '20261018090000_alkhoyool_standard_dashboards', '20261018100000_alkhoyool_dashboards_show_all']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
+// The switch as the migration ships it returns true; here a setting turns it off to check the
+// "own clients only" rule that comes back when the switch is turned off.
+await db.exec(`CREATE OR REPLACE FUNCTION alkhoyool_private.dashboards_show_all() RETURNS boolean LANGUAGE sql STABLE
+  AS $$ SELECT coalesce(current_setting('test.show_all', true), 'on') <> 'off' $$`);
+const showAll = (on) => db.query(`select set_config('test.show_all', $1, false)`, [on ? 'on' : 'off']);
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), REP = uuid(2), OTHER_REP = uuid(3);
@@ -85,7 +90,8 @@ await check('history never blocks a save', async () => {
   await db.exec(`alter table alk_record_history drop constraint broken`);
 });
 
-await check('history and the timeline follow the client’s access', async () => {
+await check('history and the timeline follow the client’s access (switch off)', async () => {
+  await showAll(false);
   await as(OTHER_REP, 'rep');
   await assert.rejects(db.query(`select public.alk_record_history_for($1)`, [CLIENT]), /Permission required/);
   await assert.rejects(db.query(`select public.alk_client_timeline($1)`, [CLIENT]), /Permission required/);
@@ -156,9 +162,11 @@ await check('dashboards are saved per manager, shared on purpose, edited only by
   assert.deepEqual([list.length, list[0].mine, list[0].owner], [1, false, 'مدير']);
   await as(null, null);
   await assert.rejects(db.query(`select public.alk_dashboards_list()`), /Permission required/);
+  await showAll(true);
 });
 
-await check('a card counts only clients the person may see', async () => {
+await check('with the switch off, a card counts only clients the person may see', async () => {
+  await showAll(false);
   await as(MANAGER, 'manager');
   C2 = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.clients, { client_name: 'ثاني', client_stage: 'جديد', client_owner: OTHER_REP }])).id;
   const all = await card({ group: { kind: 'all' }, period: period(48), measure: 'clients', breakdown: 'stage' });
@@ -177,6 +185,20 @@ await check('a card counts only clients the person may see', async () => {
   assert.equal((await page(spec, 'all', 0, 1000)).clients.length, 2); // a page is capped, never an error
   await as(REP, 'rep');
   assert.equal((await page(spec, 'all', 0, 10)).total, 1); // still only their own
+  await showAll(true);
+});
+
+await check('with the switch on (owner decision, 18 October): everyone in Sales sees every client', async () => {
+  await as(REP, 'rep');
+  const spec = { group: { kind: 'all' }, period: period(48), measure: 'clients' };
+  assert.equal((await card(spec)).clients, 2); // their own and OTHER_REP's
+  assert.deepEqual((await page(spec, 'all', 0, 10)).clients.map((x) => x.client_id).sort(), [CLIENT, C2].sort());
+  await as(OTHER_REP, 'rep');
+  assert.ok((await rpc(`select public.alk_client_timeline($1) t`, [CLIENT])).t.length > 0); // another rep's client opens
+  await assert.rejects(db.query(`select public.alk_record_history_for($1)`, [CLIENT]), /Permission required/); // history keeps its own rule
+  await as(null, null);
+  await assert.rejects(db.query(`select public.alk_client_timeline($1)`, [CLIENT]), /Permission required/); // not outside Sales
+  await assert.rejects(db.query(`select public.alk_dashboard_card('{}')`), /Permission required/);
 });
 
 await check('new arrivals are counted by their first contact, not when the record was created', async () => {

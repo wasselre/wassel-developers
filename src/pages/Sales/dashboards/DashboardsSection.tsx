@@ -11,7 +11,7 @@ import {
   dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
   DRILL_PAGE_SIZE, STALE, type DrillClient, type Ticket, type DrillPage, type GroupKind, type ReportTap, type Measure, type TimelineEvent, type View,
 } from '@/lib/dashboards/client';
-import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, kindLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
+import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, groupMembersLabel, kindLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { STANDARD_DASHBOARDS, copyCards } from '@/lib/dashboards/templates';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 
@@ -170,7 +170,7 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
   const pickKey = (key: string) => { setTimeline(null); openDrill(key, 1); };
   const isReport = card.measure === 'report';
   useEffect(() => { if (res && card.measure === 'report') pickKey('0_all'); }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
-  const label = (k: string, l: string | null) => rowLabel(card, k, l, isAr);
+  const label = (k: string, l: string | null) => (card.measure === 'funnel' && k === '1_in_group' ? groupMembersLabel(card.group, isAr) : rowLabel(card, k, l, isAr));
   const first = res?.rows.find((r) => r.key === '1_in_group')?.value ?? res?.clients ?? 0;
   return <section className={`card p-4 space-y-3 ${isReport ? 'lg:col-span-2' : ''}`}>
     <div className="flex items-start justify-between gap-2">
@@ -317,7 +317,7 @@ function DashboardView({ dash, api, options, onChange, onDelete, onBack, onCopy 
       {dash.mine && <button type="button" className="ms-auto text-xs text-red-700 inline-flex items-center gap-1" onClick={onDelete}><Trash2 size={13} />{t('Delete dashboard', 'حذف اللوحة')}</button>}
     </div>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    {dash.standard ? <p className="text-xs text-charcoal/55">{dash.about} {t('A standard dashboard for everyone in Sales: each person sees only the clients they may see. Copy it to change it.', 'لوحة أساسية لكل فريق المبيعات: يرى كل شخص العملاء المسموح له بهم فقط. انسخها لتعدّلها.')}</p>
+    {dash.standard ? <p className="text-xs text-charcoal/55">{dash.about} {t('A standard dashboard for everyone in Sales; everyone sees all clients. Copy it to change it.', 'لوحة أساسية لكل فريق المبيعات، ويرى الجميع كل العملاء. انسخها لتعدّلها.')}</p>
       : !dash.mine && <p className="text-xs text-charcoal/55">{t('Shared by its owner. Copy it, or duplicate a card, to keep your own.', 'مشاركة من صاحبها. انسخها أو انسخ أي بطاقة لتحتفظ بنسختك.')}</p>}
     <div className="grid gap-4 lg:grid-cols-2">
       {dash.cards.map((c) => editing?.id === c.id

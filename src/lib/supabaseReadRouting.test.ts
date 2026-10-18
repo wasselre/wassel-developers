@@ -246,6 +246,15 @@ describe('routed reads through the browser network guard', () => {
     await expect(guarded('https://otherproject-all.supabase.co/rest/v1/clients')).rejects.toThrow(refused);
   });
 
+  it('lets the login records read (records_boot ranges) reach the load balancer', async () => {
+    const { calls, base } = recorder();
+    const guarded = guardedFetch(base, OWN, permitsLoadBalancerReads(BALANCER));
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, guarded);
+    const query = '?select=*&order=id.asc&limit=1000&id=lte.08000000-0000-0000-0000-000000000000&model_id=not.in.%28a%2Cb%29';
+    await routed(`${PRIMARY}/rest/v1/records_boot${query}`, { method: 'GET' });
+    expect(calls).toEqual([{ url: `${BALANCER}/rest/v1/records_boot${query}`, method: 'GET' }]);
+  });
+
   it('admits nothing extra when no load balancer is configured', async () => {
     const { base } = recorder();
     const guarded = guardedFetch(base, OWN, permitsLoadBalancerReads(null));

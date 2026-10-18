@@ -39,6 +39,26 @@ export const bulkReadBudget = createReadBudget(BULK_READ_CONCURRENCY);
 export const BULK_PAGE_SIZE = 1000;
 export interface KeysetPage { after?: string; through?: string; limit: number }
 
+/** Every row with after < key <= through (no bound when undefined), in key
+ * order, one full page at a time. */
+async function walkRange<T>(
+  page: (request: KeysetPage) => Promise<T[]>,
+  key: (row: T) => string,
+  after: string | undefined,
+  through: string | undefined,
+): Promise<T[]> {
+  const out: T[] = [];
+  let cursor = after;
+  for (;;) {
+    const rows = await page({ after: cursor, through, limit: BULK_PAGE_SIZE });
+    out.push(...rows);
+    if (rows.length < BULK_PAGE_SIZE) return out;
+    const next = key(rows[rows.length - 1]!);
+    if (!next || (cursor !== undefined && next <= cursor)) throw new Error('Bulk read cursor did not advance.');
+    cursor = next;
+  }
+}
+
 /** Complete reads with no OFFSET and no silent 1000-row truncation. The
  * transport must sort by the same unique key used for after/through. UUID
  * tables use disjoint ranges; string keys walk sequentially, without UUID
@@ -52,18 +72,7 @@ export async function readKeysetRows<T>(
   const head = await page({ limit: BULK_PAGE_SIZE });
   if (head.length < BULK_PAGE_SIZE) return head;
   const last = key(head[head.length - 1]!);
-  const walk = async (after: string, through?: string): Promise<T[]> => {
-    const out: T[] = [];
-    let cursor = after;
-    for (;;) {
-      const rows = await page({ after: cursor, through, limit: BULK_PAGE_SIZE });
-      out.push(...rows);
-      if (rows.length < BULK_PAGE_SIZE) return out;
-      const next = key(rows[rows.length - 1]!);
-      if (!next || next <= cursor) throw new Error('Bulk read cursor did not advance.');
-      cursor = next;
-    }
-  };
+  const walk = (after: string, through?: string) => walkRange(page, key, after, through);
   if (!shardUuid || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(last)) {
     return head.concat(await walk(last));
   }
@@ -77,4 +86,34 @@ export async function readKeysetRows<T>(
   }
   const rest = await Promise.all(ranges.map(r => walk(r.after, r.through)));
   return head.concat(...rest);
+}
+
+const MAX_UUID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+
+/** `count` (a power of two, 2 to 256) equal UUID ranges covering every UUID:
+ * (none, b1], (b1, b2], …, (bN-1, ffffffff-…]. */
+export function uuidShards(count: number): Array<{ after?: string; through: string }> {
+  if (!Number.isInteger(count) || count < 2 || count > 256 || (count & (count - 1)) !== 0) {
+    throw new Error(`uuidShards: ${count} is not a power of two between 2 and 256`);
+  }
+  const step = 256 / count;
+  const bound = (i: number) => `${(i * step).toString(16).padStart(2, '0')}000000-0000-0000-0000-000000000000`;
+  return Array.from({ length: count }, (_, i) => ({
+    after: i === 0 ? undefined : bound(i),
+    through: i === count - 1 ? MAX_UUID : bound(i + 1),
+  }));
+}
+
+/** readKeysetRows for a UUID table known to be large (2026-10-18): every range
+ * is requested at once instead of after a first page, so the walk saves a
+ * round trip and, with ranges of about one page, no range waits on its own
+ * earlier pages. The page function should apply the shared read budget. Same
+ * guarantees: complete, in key order, and a failed page rejects the whole read. */
+export async function readShardedKeysetRows<T>(
+  page: (request: KeysetPage) => Promise<T[]>,
+  key: (row: T) => string,
+  shards: number,
+): Promise<T[]> {
+  const parts = await Promise.all(uuidShards(shards).map(r => walkRange(page, key, r.after, r.through)));
+  return ([] as T[]).concat(...parts);
 }

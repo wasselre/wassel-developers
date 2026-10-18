@@ -20,6 +20,12 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="الخيول" />
     <meta name="theme-color" content="#4C3C70" />
+    <!-- Open the connections to the database (sign-in, then the Frankfurt
+         read replica for every read) while the app's script downloads, instead
+         of after it: three round trips saved per host on a phone network.
+         Vite fills both from the build's settings. -->
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
+    <link rel="preconnect" href="%VITE_SUPABASE_READ_URL%" crossorigin />
     <title>الخيول العربية | Alkhoyool Alarabia</title>
   </head>
   <body>

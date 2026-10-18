@@ -1,4 +1,4 @@
-import { bulkReadBudget, createSingleFlight, readKeysetRows } from '@/lib/volumeReadiness/loading';
+import { bulkReadBudget, createSingleFlight, readKeysetRows, readShardedKeysetRows, type KeysetPage } from '@/lib/volumeReadiness/loading';
 import { createThreadMemory, createChatEventWindow } from '@/lib/volumeReadiness/chatMemory';
 import { SALES_MODEL_NAMES } from '@/lib/alkhoyoolSales/routing';
 import { mergeSalesRefresh, salesClientId, salesRefreshFilter } from './salesRefresh';
@@ -52,6 +52,7 @@ import {
 } from '@/lib/recordsCache';
 import type { PaginatedRecordsByModel, RecordsPageCache } from '@/lib/recordsCache';
 import { bootExcludedModelIds, bootDeferredModelIds, isSummaryModelName, summaryViewName } from '@/lib/lazyModels';
+import { BOOT_RECORDS_VIEW, bootRecordsPlan, bootShardCount, frozenAmong, samePlan, type BootRecordsPlan } from '@/lib/bootRecords';
 import { isRetiredModel } from '@/lib/featureFlags';
 import type {
   TrackedLinkEngagement,
@@ -1302,21 +1303,28 @@ const bulkLoads = createSingleFlight<unknown[] | null>();
 
 async function supabaseLoad<T>(
   table: string,
-  opts?: { excludeModelIds?: string[]; includeModelIds?: string[]; idColumn?: string },
+  opts?: {
+    excludeModelIds?: string[]; includeModelIds?: string[]; idColumn?: string;
+    /** Request this many id ranges at once (readShardedKeysetRows) instead of a first page and then ranges. */
+    shards?: number;
+    /** Log a failure without the error toast: the caller has a fallback. */
+    quiet?: boolean;
+  },
 ): Promise<T[] | null> {
   if (!supabase) return null;
   const idCol = opts?.idColumn ?? 'id';
   const exclude = [...(opts?.excludeModelIds ?? [])].sort();
   const include = [...(opts?.includeModelIds ?? [])].sort();
-  const requestKey = JSON.stringify([table, idCol, exclude, include]);
+  const shards = idCol === 'id' ? opts?.shards ?? 0 : 0;
+  const requestKey = JSON.stringify([table, idCol, exclude, include, shards]);
   return bulkLoads(requestKey, async () => {
     try {
-      return await readKeysetRows<T>(async ({ after, through, limit }) => {
+      const page = async ({ after, through, limit }: KeysetPage): Promise<T[]> => {
         // A table's first page goes out at once: the ~20 small boot tables are
         // a single page each, and queuing them behind the records walk held
         // the chrome (and the records head page itself) back 2–3 round trips.
-        // Only the follow-on pages of large tables share the bulk budget.
-        const run = after ? bulkReadBudget : <R,>(read: () => Promise<R>) => read();
+        // Only the follow-on pages and ranges of large tables share the bulk budget.
+        const run = after || through ? bulkReadBudget : <R,>(read: () => Promise<R>) => read();
         const { data, error } = await run(async () => {
           let q = supabase!.from(table).select('*').order(idCol, { ascending: true }).limit(limit);
           if (after) q = q.gt(idCol, after);
@@ -1327,12 +1335,64 @@ async function supabaseLoad<T>(
         });
         if (error) throw new Error(error.message ?? String(error));
         return (data ?? []) as T[];
-      }, row => (row as unknown as Record<string, string>)[idCol] ?? '', idCol === 'id');
+      };
+      const key = (row: T) => (row as unknown as Record<string, string>)[idCol] ?? '';
+      return shards > 0
+        ? await readShardedKeysetRows<T>(page, key, shards)
+        : await readKeysetRows<T>(page, key, idCol === 'id');
     } catch (err) {
-      reportSupabaseError(table, 'load', err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (opts?.quiet) console.warn(`[supabase] load failed on ${table}: ${message}`);
+      else reportSupabaseError(table, 'load', message);
       return null;
     }
   }) as Promise<T[] | null>;
+}
+
+/** Previous login's wave-1 row count, which sizes the next login's ranges. */
+const BOOT_ROW_COUNT_KEY = 'wassell_boot_row_count';
+
+/** Records for the login waves (lib/bootRecords.ts): ordinary models from
+ *  records_boot, which leaves out the server-only keys, and frozen models from
+ *  unified_records. Either every model except `exclude` (wave 1) or only
+ *  `include` (the second wave). If records_boot cannot be read — say, a
+ *  replica that has not picked the view up yet — the same rows come in full
+ *  from unified_records, as before. Null when the read fails, as supabaseLoad. */
+async function loadLoginRecords(opts: {
+  include?: string[]; exclude?: string[]; frozen: string[]; shards?: number;
+}): Promise<AppRecord[] | null> {
+  const { include, exclude = [], frozen, shards = 0 } = opts;
+  const frozenSet = new Set(frozen);
+  const plainInclude = include?.filter((id) => !frozenSet.has(id));
+  const [plain, frozenRows] = await Promise.all([
+    plainInclude && plainInclude.length === 0
+      ? Promise.resolve([] as AppRecord[])
+      : supabaseLoad<AppRecord>(BOOT_RECORDS_VIEW, {
+        ...(plainInclude ? { includeModelIds: plainInclude } : { excludeModelIds: [...exclude, ...frozen] }),
+        shards,
+        quiet: true,
+      }),
+    frozen.length > 0
+      ? supabaseLoad<AppRecord>('unified_records', { includeModelIds: frozen })
+      : Promise.resolve([] as AppRecord[]),
+  ]);
+  if (plain === null) {
+    console.warn(`[init] ${BOOT_RECORDS_VIEW} could not be read; loading full rows from unified_records instead`);
+    return supabaseLoad<AppRecord>('unified_records', include ? { includeModelIds: include } : { excludeModelIds: exclude });
+  }
+  if (frozenRows === null) return null;
+  return frozenRows.length > 0 ? plain.concat(frozenRows) : plain;
+}
+
+/** Wave 1 for a plan, ranges sized from the previous login's row count. */
+async function loadWaveOneRecords(plan: BootRecordsPlan): Promise<AppRecord[] | null> {
+  const rows = await loadLoginRecords({
+    exclude: plan.excluded,
+    frozen: plan.frozen,
+    shards: bootShardCount(loadLocal<number>(BOOT_ROW_COUNT_KEY)),
+  });
+  if (rows) saveLocal(BOOT_ROW_COUNT_KEY, rows.length);
+  return rows;
 }
 
 // ─── Chats Realtime plumbing ────────────────────────────────────────
@@ -1970,15 +2030,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const modelsP            = supabaseLoad<AppModel>('models');
     // Large models (summary + lazy) must never enter the boot payload —
     // their rows would bloat the main records tail that gates clients /
-    // followups / units. We need the model list to map name → id, so the
-    // unified-records load awaits modelsP first (the other parallel loads
-    // are unaffected — modelsP itself is already in flight above). When
-    // models fail to load we exclude nothing (fail-safe). Summary models'
-    // slim full set is background-loaded after `initialized` (see below).
+    // followups / units. Mapping their names to ids needs a model list: wave 1
+    // starts at once from the list the previous login saved, compares it with
+    // the fresh `models` when that lands, and reads again in the rare case the
+    // plan changed (lib/bootRecords.ts). With no list at all it waits for
+    // `models`; when models fail to load too it excludes nothing (fail-safe).
+    // Summary models' slim full set loads on demand (see below).
+    const cachedModelsAtBoot = loadLocal<AppModel[]>('wassell_models');
+    const earlyBootPlan = cachedModelsAtBoot && cachedModelsAtBoot.length > 0 ? bootRecordsPlan(cachedModelsAtBoot) : null;
+    const earlyRecordsP = earlyBootPlan ? loadWaveOneRecords(earlyBootPlan) : null;
     const unifiedRecordsP    = (async () => {
       const loadedModels = await modelsP;
-      const excludeModelIds = loadedModels ? bootExcludedModelIds(loadedModels) : [];
-      return supabaseLoad<AppRecord>('unified_records', { excludeModelIds });
+      const freshPlan = loadedModels && loadedModels.length > 0 ? bootRecordsPlan(loadedModels) : null;
+      if (earlyRecordsP && earlyBootPlan && (!freshPlan || samePlan(earlyBootPlan, freshPlan))) return earlyRecordsP;
+      if (freshPlan) return loadWaveOneRecords(freshPlan);
+      return supabaseLoad<AppRecord>('unified_records', { excludeModelIds: loadedModels ? bootExcludedModelIds(loadedModels) : [] });
     })();
     // ROUTE-FIRST: when the app opens straight onto one model's page
     // (/model/chats — a rep tapping the home-screen icon, or a WhatsApp push),
@@ -1993,19 +2059,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     })();
     const routeRecordsP = (async () => {
       if (!routeModelName) return null;
-      const loadedModels = await modelsP;
+      // The saved model list when it knows the model, so this starts at once.
+      const loadedModels = cachedModelsAtBoot?.some((m) => m.name === routeModelName) ? cachedModelsAtBoot : await modelsP;
       const target = loadedModels?.find((m) => m.name === routeModelName);
       // Only models wave 1 carries (excluded ones load on their own paths).
       if (!target || (loadedModels && bootExcludedModelIds(loadedModels).includes(target.id))) return null;
-      const rows = await supabaseLoad<AppRecord>('unified_records', { includeModelIds: [target.id] });
+      const rows = await loadLoginRecords({ include: [target.id], frozen: target.is_hardcoded ? [target.id] : [] });
       return rows ? { modelId: target.id, rows } : null;
     })();
     // SECOND BOOT WAVE: the heavy deferred models (units, ~7.9k heavy rows —
     // ~60% of the boot record count) are pulled OUT of the wave-1 payload above
     // (via bootExcludedModelIds) so the light user-facing models paint first,
     // then loaded on their own here in parallel and merged in a moment later.
-    // The rows are NOT slimmed — units end up fully in memory, same as before;
-    // only the ARRIVAL ORDER changes so units no longer gate clients/projects.
+    // The rows are NOT projected like summary models — units end up fully in
+    // memory (less only the server-only keys, as in wave 1); only the ARRIVAL
+    // ORDER changes so units no longer gate clients/projects.
     const deferredModelIdsForBoot = (async () => {
       const loadedModels = await modelsP;
       return loadedModels ? bootDeferredModelIds(loadedModels) : [];
@@ -2019,7 +2087,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // the app becomes usable — which is the only number a user waits on.
       // A failed first wave must not stop the second, hence the catch.
       await unifiedRecordsP.catch(() => null);
-      return supabaseLoad<AppRecord>('unified_records', { includeModelIds });
+      return loadLoginRecords({ include: includeModelIds, frozen: frozenAmong((await modelsP) ?? [], includeModelIds) });
     })();
     const workflowsP         = supabaseLoad<Workflow>('workflows');
     const workflowGroupsP    = (async () => {
@@ -2112,7 +2180,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     // backfill any system models missing from Supabase (matched by `name`,
     // which is UNIQUE in the schema) so subsequent loads see the full set.
     const supabaseModels = await modelsP;
-    const cachedModels = loadLocal<AppModel[]>('wassell_models');
+    const cachedModels = cachedModelsAtBoot; // read once at the kickoff above
     const hadCachedModels = (cachedModels?.length ?? 0) > 0;
     let models: AppModel[];
     if (supabaseModels && supabaseModels.length > 0) {

@@ -27,6 +27,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getServiceSupabase } from './supabaseServer.js';
 import { uuidV5FromWidSync } from './chatIngest.js';
 import { logServerActivity } from './activityLogger.js';
+import { outgoingFileName } from './whatsappMediaFacts.js';
 
 /** Keep the country code and the last two digits: `+9665•••••67`. */
 export function maskPhone(raw: string | null | undefined): string {
@@ -283,6 +284,9 @@ export async function recordOutboundMessage(args: {
   deviceId: string;
   body?: string | null;
   mediaFileId?: string | null;
+  /** The attachment's own name, kept as meta.media_filename so the bubble names
+   *  the document from this row on, not only once WhatsApp's echo arrives. */
+  mediaFileName?: string | null;
   mediaCaption?: string | null;
   quotedWid?: string | null;
   reference: string;
@@ -301,6 +305,7 @@ export async function recordOutboundMessage(args: {
   const id = args.messageWid
     || (args.outcome === 'accepted' ? `sent:${args.reference}` : `failed:${args.reference}`);
   const kind = args.mediaFileId ? 'document' : 'text';
+  const fileName = args.mediaFileId ? outgoingFileName(args.mediaFileName, null) : undefined;
 
   const { error } = await supa.from('chat_messages').upsert({
     id,
@@ -324,6 +329,9 @@ export async function recordOutboundMessage(args: {
     reference: args.reference,
     send_source: args.sendSource ?? null,
     quoted: args.quotedWid ? { wid: args.quotedWid, body: null, kind: 'text' } : null,
+    // Only with a name: the echo can land first, and its row's meta (on an
+    // outbound message, only the same name) must not be blanked.
+    ...(fileName ? { meta: { media_filename: fileName } } : {}),
   }, { onConflict: 'id', ignoreDuplicates: false });
 
   if (error) {

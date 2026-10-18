@@ -102,6 +102,8 @@ export async function sendPdfToChat(
     // (non-scheduled path); the scheduled path throws on identity failure.
     await sendChatMessage(chatWid, {
       mediaFileId: uploaded.fileId,
+      // The client's WhatsApp shows this name, not the stored `<uuid>.pdf`.
+      mediaFileName: uploaded.filename ?? filename,
       mediaCaption: caption.trim() || undefined,
       kind: 'document',
       mediaMime: 'application/pdf',

@@ -10,6 +10,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
  *     channel:    "...@newsletter",    // reserved for v2
  *     body:       "text to send",      // required unless mediaFileId is given
  *     mediaFileId:"..." (optional),    // from /api/haberchat/files; Step 9
+ *     mediaFileName: "..." (optional), // the attachment's own name; WhatsApp shows it on a document
  *     mediaCaption: "..." (optional),
  *     quotedWid:  "..." (optional),    // reply-to
  *     reference:  "uuid"               // optional; generated here if missing
@@ -51,6 +52,7 @@ async function handler(req: Request): Promise<Response> {
     const channel = typeof input.channel === 'string' ? input.channel : undefined;
     const body    = typeof input.body    === 'string' ? input.body    : undefined;
     const mediaFileId  = typeof input.mediaFileId  === 'string' ? input.mediaFileId  : undefined;
+    const mediaFileName = typeof input.mediaFileName === 'string' ? input.mediaFileName : undefined;
     const mediaCaption = typeof input.mediaCaption === 'string' ? input.mediaCaption : undefined;
     const quotedWid    = typeof input.quotedWid    === 'string' ? input.quotedWid    : undefined;
     const reference    = typeof input.reference    === 'string' ? input.reference    : crypto.randomUUID();
@@ -129,12 +131,14 @@ async function handler(req: Request): Promise<Response> {
           return jsonOk(scheduled);
         }
 
+        // The upload is stored as `<uuid>.<ext>`; mediaFileName is the name the
+        // rep's file had, which the client's WhatsApp shows on a document.
         const result = await sendMessage({
-          deviceId, phone, group, channel, body, mediaFileId, mediaCaption, quotedWid, reference, deliverAt,
+          deviceId, phone, group, channel, body, mediaFileId, mediaFileName, mediaCaption, quotedWid, reference, deliverAt,
         });
         // The message now exists for the CRM whether or not the echo returns.
         await recordOutboundMessage({
-          chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaCaption, quotedWid,
+          chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaFileName, mediaCaption, quotedWid,
           reference, messageWid: result.wid, outcome: 'accepted', sendSource: source,
         });
         await logSendAttempt({
@@ -147,7 +151,7 @@ async function handler(req: Request): Promise<Response> {
         // A failed send survives a refresh now — it used to be marked failed in
         // the browser's memory only and disappear entirely on reload.
         await recordOutboundMessage({
-          chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaCaption, quotedWid,
+          chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaFileName, mediaCaption, quotedWid,
           reference, outcome: 'failed', sendSource: source,
         });
         // Recorded BEFORE returning: a send that failed at the gateway is

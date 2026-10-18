@@ -2810,6 +2810,10 @@ export interface AppState {
       /** Haberchat file id from POST /api/haberchat/files. Required
        *  when `body` is empty. */
       mediaFileId?: string;
+      /** The attachment's own name (the upload's `filename`). The stored copy
+       *  is `<uuid>.<ext>`; this is the name the client's WhatsApp shows on a
+       *  document, and the placeholder bubble's `media_filename`. */
+      mediaFileName?: string;
       /** Optional caption to display with the media attachment. */
       mediaCaption?: string;
       /** Haberchat kind for the outbound bubble (image | document | audio |

@@ -5137,6 +5137,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       body?: string;
       quotedWid?: string;
       mediaFileId?: string;
+      /** The attachment's own name — what the client's WhatsApp shows on a
+       *  document instead of the stored `<uuid>.<ext>`. */
+      mediaFileName?: string;
       mediaCaption?: string;
       kind?: ChatMessage['kind'];
       mediaMime?: string | null;
@@ -5311,6 +5314,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       media_mime: input.mediaMime ?? null,
       media_size: input.mediaSize ?? null,
       media_caption: input.mediaCaption ?? null,
+      // The document chip shows the file's own name while it uploads and sends.
+      media_filename: input.mediaFileName ?? null,
       reference: clientId,
       quoted: null,
       // Project messages carry their all_projects id so the bubble's action
@@ -5366,6 +5371,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         phone: identity.phone,
         body,
         mediaFileId,
+        mediaFileName: input.mediaFileName,
         mediaCaption: input.mediaCaption,
         quotedWid: input.quotedWid,
         reference: clientId,
@@ -5439,6 +5445,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().sendChatMessage(chatWid, {
         body: failed.body ?? undefined,
         mediaFileId: failed.media_file_id ?? undefined,
+        mediaFileName: failed.media_filename ?? undefined,
         mediaCaption: failed.media_caption ?? undefined,
         kind: failed.kind,
         mediaMime: failed.media_mime,

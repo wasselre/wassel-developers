@@ -247,10 +247,11 @@ function slugForFilename(s: string | null | undefined, fallback: string): string
  * The payment-plans PDF's filename. Deliberately lives in THIS light module,
  * not next to `buildPaymentPlansPdf`: the send dialog needs the name up front
  * while the ~600 KB PDF stack is only imported when the rep actually builds a
- * document.
+ * document. Sent to a client, it is the name their WhatsApp shows, so it
+ * carries Alkhoyool's name like the units PDFs.
  */
 export function paymentPlansPdfFilename(project: Pick<ProjectView, 'id' | 'projectId' | 'name'>): string {
-  return `wassel-payment-plans-${slugForFilename(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
+  return `alkhoyool-payment-plans-${slugForFilename(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
 }
 
 export const planRowTitle = (r: PaymentPlanRow, isAr: boolean): string =>

@@ -127,6 +127,9 @@ export async function sendMessage(input: {
   channel?: string;
   body?: string;
   mediaFileId?: string;
+  /** The attachment's own name (the upload's `filename`). The stored copy is
+   *  `<uuid>.<ext>`, so without it the client's WhatsApp shows that instead. */
+  mediaFileName?: string;
   mediaCaption?: string;
   quotedWid?: string;
   reference?: string;

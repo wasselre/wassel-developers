@@ -282,6 +282,9 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
         await sendChatMessage(wid, {
           body: body || undefined,
           mediaFileId: up0.fileId,
+          // The upload is stored as `<uuid>.<ext>`: the file's own name goes
+          // with it, so the client's WhatsApp shows the name the rep's file had.
+          mediaFileName: up0.filename ?? first.name,
           mediaCaption: body || undefined,
           kind: kindForLocalFile(first),
           mediaMime: up0.mime ?? first.type,
@@ -308,6 +311,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
                     : undefined;
                   await sendChatMessage(wid, {
                     mediaFileId: up.fileId,
+                    mediaFileName: up.filename ?? f.name,
                     kind: kindForLocalFile(f),
                     mediaMime: up.mime ?? f.type,
                     mediaSize: up.size ?? f.size,
@@ -352,6 +356,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
         await sendChatMessage(wid, {
           body: body || undefined,
           mediaFileId: tmpl.fileId,
+          mediaFileName: tmpl.filename ?? undefined,
           mediaCaption: body || undefined,
           kind,
           mediaMime: tmpl.mime,

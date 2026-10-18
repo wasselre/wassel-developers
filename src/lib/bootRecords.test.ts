@@ -29,17 +29,18 @@ describe('login records plan', () => {
 });
 
 describe('login range count', () => {
-  it('sizes ranges to about 900 rows from the previous login', () => {
+  it('sizes ranges to about one full page from the previous login', () => {
     expect(bootShardCount(null)).toBe(32);
     expect(bootShardCount(undefined)).toBe(32);
     expect(bootShardCount(Number.NaN)).toBe(32);
     expect(bootShardCount(0)).toBe(0);
     expect(bootShardCount(1499)).toBe(0);
-    expect(bootShardCount(1500)).toBe(16);
-    expect(bootShardCount(14400)).toBe(16);
-    expect(bootShardCount(15464)).toBe(32);
-    expect(bootShardCount(28800)).toBe(32);
-    expect(bootShardCount(29560)).toBe(64);
+    expect(bootShardCount(1500)).toBe(8);
+    expect(bootShardCount(8000)).toBe(8);
+    expect(bootShardCount(15464)).toBe(16);
+    expect(bootShardCount(29276)).toBe(32);
+    expect(bootShardCount(32000)).toBe(32);
+    expect(bootShardCount(32001)).toBe(64);
     expect(bootShardCount(500000)).toBe(64);
   });
 });

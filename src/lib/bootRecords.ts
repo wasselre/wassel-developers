@@ -52,12 +52,14 @@ export function frozenAmong(models: PlanModel[], modelIds: string[]): string[] {
 
 /** How many id ranges the login read requests at once, from the previous
  * login's row count: 0 (one first page, then ranges, as before) for a small
- * set, otherwise a power of two from 16 to 64 giving about 900 rows a range.
- * 32 when the count is unknown (a first login: most people see everything). */
+ * set, otherwise the fewest of 8, 16, 32 or 64 that keep a range to about
+ * one 1,000-row page. Fewer, fuller requests won on 2026-10-18 for the
+ * owner's 29,276 rows: 32 ranges 5.5 s, 16 ranges (two pages each) 5.9 s,
+ * 64 ranges 6.1 s. 32 when the count is unknown (a first login). */
 export function bootShardCount(lastRowCount: number | null | undefined): number {
   if (lastRowCount == null || !Number.isFinite(lastRowCount)) return 32;
   if (lastRowCount < 1500) return 0;
-  let shards = 16;
-  while (shards < 64 && lastRowCount / shards > 900) shards *= 2;
+  let shards = 8;
+  while (shards < 64 && lastRowCount / shards > 1000) shards *= 2;
   return shards;
 }

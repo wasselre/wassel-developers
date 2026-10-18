@@ -13,6 +13,7 @@ import { isolatedHandler } from './_lib/isolation.js';
  *  - none   (nothing new): the request is dropped.
  * The summary is saved with the watermark the claim computed (covered_until).
  */
+import type { IncomingMessage, ServerResponse } from 'http';
 import { getServiceSupabase } from './_lib/supabaseServer.js';
 import { SYSTEM_PROMPT, UPDATE_PROMPT, kimiSummary, summaryUserContent } from './_lib/clientSummaryAi.js';
 import { fitFacts } from '../src/lib/clientSummary/timelineFacts.js';
@@ -29,10 +30,10 @@ const LISTS = ['followups', 'appointments', 'visits', 'calls', 'whatsapp', 'many
 const counts = (f: Facts) => Object.fromEntries(LISTS.map((k) => [k, Array.isArray(f[k]) ? (f[k] as unknown[]).length : 0]));
 const hasHistory = (f: Facts) => LISTS.some((k) => Array.isArray(f[k]) && (f[k] as unknown[]).length > 0);
 
-async function handler(req: Request): Promise<Response> {
+async function work(authorization: string | undefined): Promise<Response> {
   const secret = process.env.CLIENT_SUMMARY_WORKER_SECRET;
   if (!secret) return Response.json({ error: 'Client summary worker is not configured' }, { status: 503 });
-  if (req.headers.get('authorization') !== `Bearer ${secret}`) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  if (authorization !== `Bearer ${secret}`) return Response.json({ error: 'Unauthorized' }, { status: 401 });
   const db = getServiceSupabase();
   const started = Date.now();
   const done = { full: 0, update: 0, none: 0, failed: 0 };
@@ -76,6 +77,16 @@ async function handler(req: Request): Promise<Response> {
     await Promise.all(jobs.map(run));
   }
   return Response.json({ done, ms: Date.now() - started });
+}
+
+// The Node runtime hands over Node's request and response objects.
+async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promise<void> {
+  const auth = nodeReq.headers.authorization;
+  const resp = await work(typeof auth === 'string' ? auth : undefined);
+  nodeRes.statusCode = resp.status;
+  nodeRes.setHeader('Content-Type', 'application/json');
+  nodeRes.setHeader('Cache-Control', 'no-store');
+  nodeRes.end(Buffer.from(await resp.arrayBuffer()));
 }
 
 export default isolatedHandler(handler);

@@ -1,18 +1,69 @@
 /**
- * Plain reads go to the nearest database (2026-10-16).
+ * Plain reads go to the nearest database (2026-10-16; read-only RPCs 2026-10-18).
  *
  * The primary database is in Sydney, about 400 ms per request from Saudi
  * Arabia. A read replica in Frankfurt answers in about 120 ms, and Supabase's
  * API load balancer sends each GET to whichever database is closest to the
  * caller (a Frankfurt read replica for Saudi users). Only PostgREST reads
- * (GET/HEAD under /rest/v1/) are routed there. Writes, RPC POSTs, Auth,
- * Storage, Realtime and Edge Functions keep the primary URL, so public and
- * signed file URLs never carry the load-balancer host, which stops existing
- * when the replica is removed.
+ * (GET/HEAD under /rest/v1/) are routed there. Writes, Auth, Storage, Realtime
+ * and Edge Functions keep the primary URL, so public and signed file URLs
+ * never carry the load-balancer host, which stops existing when the replica
+ * is removed.
+ *
+ * supabase-js sends every .rpc() as POST. Calls to the database functions in
+ * READ_ONLY_RPCS are re-sent as GET, so the replica answers them too.
+ *
+ * Reads made while this tab is writing, or within READ_YOUR_WRITES_MS after,
+ * stay on the primary: replication to Frankfurt takes about half a second, and
+ * a refresh after saving must not see the replica before the change reaches
+ * it. When the load balancer cannot be reached or the replica refuses a call,
+ * the original request is repeated on the primary.
  *
  * VITE_SUPABASE_READ_URL switches this on; unset, every request goes to the
  * primary as before.
  */
+
+/**
+ * Database functions the browser calls that only read. Each one's whole call
+ * tree was checked in pg_proc on 2026-10-18: no INSERT/UPDATE/DELETE, sequence,
+ * NOTIFY, lock, HTTP or cron calls, and no server-local state (pg_stat_*). A
+ * replica cannot write, so a function here must never start writing; remove it
+ * from this list first. The parameters listed with a function default to NULL,
+ * so a null argument for them is simply left out of the GET.
+ */
+const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
+  alk_access_me: [],
+  alk_access_workspace: [],
+  alk_callback_lookup: [],
+  alk_client_timeline: ['p_from', 'p_to'],
+  alk_coverage_windows: [],
+  alk_dashboard_options: [],
+  alk_dashboards_list: [],
+  alk_my_duty: ['p_at'],
+  alk_project_send_context: [],
+  alk_project_send_context_task: [],
+  alk_quality_my_reviews: [],
+  alk_response_board: [],
+  alk_sales_catalog: [],
+  alk_sales_policy_read: [],
+  alk_sales_requests_report: [],
+  alk_sales_settings: [],
+  alk_task_calls: [],
+  alkhoyool_inventory_snapshot_lean: [],
+  alkhoyool_manychat_client_contacts: [],
+  alkhoyool_manychat_client_items: ['p_sort', 'p_part', 'p_key'],
+  alkhoyool_manychat_inbox_context: [],
+  alkhoyool_manychat_inbox_list: [],
+  alkhoyool_manychat_notifications: ['p_cursor'],
+  alkhoyool_whatsapp_insights: [],
+  file_enrichment_peek: [],
+  tracked_interest_timeline: [],
+  wassell_effective_file_roles: [],
+};
+
+/** How long after this tab's last write its reads stay on the primary. */
+export const READ_YOUR_WRITES_MS = 2000;
+const MAX_GET_URL = 4000;
 
 /** The load-balancer origin when `value` is exactly the bound project's; otherwise null. */
 export function loadBalancerOrigin(value: string | undefined, projectRef: string | null): string | null {
@@ -40,18 +91,105 @@ export function permitsLoadBalancerReads(readOrigin: string | null): ((url: URL,
     && url.pathname.startsWith('/rest/v1/') && !url.username && !url.password;
 }
 
+/** GET query parameters for a read-only RPC's JSON body, or null when the call must stay a POST. */
+export function readRpcQuery(name: string, body: BodyInit | null | undefined): URLSearchParams | null {
+  const nullDefaults = Object.prototype.hasOwnProperty.call(READ_ONLY_RPCS, name) ? READ_ONLY_RPCS[name] : undefined;
+  if (!nullDefaults) return null;
+  if (body != null && typeof body !== 'string') return null;
+  let args: unknown;
+  try {
+    args = body ? JSON.parse(body) : {};
+  } catch {
+    return null;
+  }
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return null;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(args)) {
+    if (!/^p_[a-z0-9_]+$/.test(key)) return null;
+    if (value === null && nullDefaults.includes(key)) continue;
+    const text = queryValue(value);
+    if (text === null) return null;
+    query.append(key, text);
+  }
+  return query;
+}
+
+/** A GET argument as PostgREST reads it: scalars as text, arrays as {a,b}. Anything else stays a POST. */
+function queryValue(value: unknown): string | null {
+  if (typeof value === 'string' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : null;
+  const plainItem = (item: unknown) => (typeof item === 'string' && /^[A-Za-z0-9_.:-]+$/.test(item))
+    || (typeof item === 'number' && Number.isFinite(item));
+  if (Array.isArray(value) && value.every(plainItem)) return `{${value.join(',')}}`;
+  return null;
+}
+
+/** The load balancer has no replica to use, or the replica refused the call. */
+async function refusedByReplica(response: Response): Promise<boolean> {
+  if ([502, 503, 504].includes(response.status)) return true;
+  if (response.status < 400) return false;
+  const text = await response.clone().text().catch(() => '');
+  return /Load balancer does not seem to be configured|read-only transaction|"25006"/.test(text);
+}
+
 export function makeReadRoutingFetch(
   primaryOrigin: string,
   readOrigin: string | null,
   baseFetch: typeof fetch = (...args) => fetch(...args),
+  now: () => number = () => Date.now(),
 ): typeof fetch {
   if (!readOrigin) return baseFetch;
   const reads = `${primaryOrigin}/rest/v1/`;
-  return (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const rpcs = `${reads}rpc/`;
+  let writesInFlight = 0;
+  let lastWriteAt = -Infinity;
+
+  /** A read-only RPC POST re-sent as GET to the load balancer, or null to keep it a POST. */
+  const rpcAsGet = (url: string, init: RequestInit | undefined): { url: string; init: RequestInit } | null => {
+    const target = new URL(url);
+    const query = readRpcQuery(target.pathname.slice('/rest/v1/rpc/'.length), init?.body);
+    if (!query) return null;
+    for (const [key, value] of query) target.searchParams.append(key, value);
+    const routed = readOrigin + target.pathname + target.search;
+    if (routed.length > MAX_GET_URL) return null;
+    const headers = new Headers(init?.headers);
+    headers.delete('Content-Type');
+    const profile = headers.get('Content-Profile');
+    if (profile) {
+      headers.delete('Content-Profile');
+      headers.set('Accept-Profile', profile);
+    }
+    return { url: routed, init: { ...init, method: 'GET', body: undefined, headers } };
+  };
+
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if ((method !== 'GET' && method !== 'HEAD') || !url.startsWith(reads)) return baseFetch(input, init);
-    const routed = readOrigin + url.slice(primaryOrigin.length);
-    return baseFetch(input instanceof Request ? new Request(routed, input) : routed, init);
+    if (!url.startsWith(reads)) return baseFetch(input, init);
+    const isRead = method === 'GET' || method === 'HEAD';
+    const asGet = !isRead && method === 'POST' && url.startsWith(rpcs) && !(input instanceof Request) ? rpcAsGet(url, init) : null;
+    if (!isRead && !asGet) {
+      writesInFlight++;
+      try {
+        return await baseFetch(input, init);
+      } finally {
+        writesInFlight--;
+        lastWriteAt = now();
+      }
+    }
+    if (writesInFlight > 0 || now() - lastWriteAt < READ_YOUR_WRITES_MS) return baseFetch(input, init);
+    let response: Response;
+    try {
+      if (asGet) {
+        response = await baseFetch(asGet.url, asGet.init);
+      } else {
+        const routed = readOrigin + url.slice(primaryOrigin.length);
+        response = await baseFetch(input instanceof Request ? new Request(routed, input) : routed, init);
+      }
+    } catch (error) {
+      if (init?.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+      return baseFetch(input, init);
+    }
+    return await refusedByReplica(response) ? baseFetch(input, init) : response;
   };
 }

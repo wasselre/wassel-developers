@@ -1,19 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 import { guardedFetch } from './isolation/network';
-import { loadBalancerOrigin, makeReadRoutingFetch, permitsLoadBalancerReads } from './supabaseReadRouting';
+import {
+  loadBalancerOrigin, makeReadRoutingFetch, permitsLoadBalancerReads, READ_YOUR_WRITES_MS, readRpcQuery,
+} from './supabaseReadRouting';
 
 const REF = 'bcarvwvdwybriatohjoz';
 const PRIMARY = `https://${REF}.supabase.co`;
 const BALANCER = `https://${REF}-all.supabase.co`;
 
-function recorder() {
+type Call = { url: string; method: string; headers: Headers; body: unknown };
+
+function recorder(respond: (url: string, method: string) => Response | Promise<Response> = () => new Response('[]', { status: 200 })) {
   const calls: { url: string; method: string }[] = [];
+  const detail: Call[] = [];
   const base = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    calls.push({ url, method: (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase() });
-    return new Response('[]', { status: 200 });
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    calls.push({ url, method });
+    detail.push({ url, method, headers: new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)), body: init?.body });
+    return respond(url, method);
   });
-  return { calls, base: base as unknown as typeof fetch };
+  return { calls, detail, base: base as unknown as typeof fetch };
 }
 
 describe('loadBalancerOrigin', () => {
@@ -59,7 +66,7 @@ describe('makeReadRoutingFetch', () => {
   it('keeps writes, Auth, Storage and Functions on the primary', async () => {
     const { calls, base } = recorder();
     const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base);
-    await routed(`${PRIMARY}/rest/v1/rpc/alk_access_me`, { method: 'POST', body: '{}' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_sales_record_save`, { method: 'POST', body: '{}' });
     await routed(`${PRIMARY}/rest/v1/clients?id=eq.1`, { method: 'PATCH', body: '{}' });
     await routed(`${PRIMARY}/rest/v1/clients`, { method: 'post', body: '{}' });
     await routed(`${PRIMARY}/auth/v1/user`);
@@ -83,6 +90,129 @@ describe('makeReadRoutingFetch', () => {
   });
 });
 
+describe('readRpcQuery', () => {
+  const query = (name: string, body?: BodyInit | null) => readRpcQuery(name, body)?.toString() ?? null;
+
+  it('turns a read-only call into GET arguments', () => {
+    expect(query('alk_access_me', '{}')).toBe('');
+    expect(query('alk_access_me', undefined)).toBe('');
+    expect(query('alk_response_board', '{"p_all":false}')).toBe('p_all=false');
+    expect(query('alkhoyool_manychat_inbox_list', '{"p_offset":20,"p_search":"أحمد +966","p_state":"all","p_kind":"all"}'))
+      .toBe(new URLSearchParams({ p_offset: '20', p_search: 'أحمد +966', p_state: 'all', p_kind: 'all' }).toString());
+    expect(query('alk_coverage_windows', JSON.stringify({ p_kind: 'sales', p_coverages: ['whatsapp_replies', 'calls'], p_from: '2026-10-18T00:00:00.000Z', p_to: '2026-10-19T00:00:00.000Z' })))
+      .toBe('p_kind=sales&p_coverages=%7Bwhatsapp_replies%2Ccalls%7D&p_from=2026-10-18T00%3A00%3A00.000Z&p_to=2026-10-19T00%3A00%3A00.000Z');
+  });
+
+  it('leaves out null only where the database default is null', () => {
+    expect(query('alk_my_duty', '{"p_at":null}')).toBe('');
+    expect(query('alkhoyool_manychat_notifications', '{"p_cursor":null,"p_offset":0}')).toBe('p_offset=0');
+    expect(query('alkhoyool_manychat_inbox_list', '{"p_offset":0,"p_search":null}')).toBeNull();
+    expect(query('alk_project_send_context', '{"p_client":null}')).toBeNull();
+  });
+
+  it('keeps writing, unknown and awkward calls as POST', () => {
+    expect(query('alk_sales_record_save', '{}')).toBeNull();
+    expect(query('alk_broadcasts_list', '{}')).toBeNull();
+    expect(query('constructor', '{}')).toBeNull();
+    expect(query('alk_access_me', 'not json')).toBeNull();
+    expect(query('alk_access_me', '[]')).toBeNull();
+    expect(query('alk_access_me', new Blob(['{}']))).toBeNull();
+    expect(query('alk_access_workspace', '{"select":"x"}')).toBeNull();
+    expect(query('alk_client_timeline', '{"p_client":{"id":"x"}}')).toBeNull();
+    expect(query('file_enrichment_peek', '{"p_file_ids":["a,b"]}')).toBeNull();
+    expect(query('file_enrichment_peek', '{"p_file_ids":[null]}')).toBeNull();
+  });
+});
+
+describe('read-only RPCs over the load balancer', () => {
+  it('re-sends a read-only RPC POST as a GET with its arguments', async () => {
+    const { detail, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base);
+    await routed(`${PRIMARY}/rest/v1/rpc/alkhoyool_manychat_notifications`, {
+      method: 'POST', body: '{"p_cursor":"c-1","p_offset":0}',
+      headers: { 'Content-Type': 'application/json', 'Content-Profile': 'public', Authorization: 'Bearer t' },
+    });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_my_duty?select=on_duty`, { method: 'POST', body: '{}' });
+    expect(detail.map(({ url, method, body }) => ({ url, method, body }))).toEqual([
+      { url: `${BALANCER}/rest/v1/rpc/alkhoyool_manychat_notifications?p_cursor=c-1&p_offset=0`, method: 'GET', body: undefined },
+      { url: `${BALANCER}/rest/v1/rpc/alk_my_duty?select=on_duty`, method: 'GET', body: undefined },
+    ]);
+    expect(detail[0].headers.get('Content-Type')).toBeNull();
+    expect(detail[0].headers.get('Content-Profile')).toBeNull();
+    expect(detail[0].headers.get('Accept-Profile')).toBe('public');
+    expect(detail[0].headers.get('Authorization')).toBe('Bearer t');
+  });
+
+  it('keeps a call too long for a URL as a POST to the primary', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base);
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_callback_lookup`, { method: 'POST', body: JSON.stringify({ p_phone: '9'.repeat(5000) }) });
+    expect(calls).toEqual([{ url: `${PRIMARY}/rest/v1/rpc/alk_callback_lookup`, method: 'POST' }]);
+  });
+});
+
+describe('reads right after this tab writes', () => {
+  it('stay on the primary while a write runs and for a moment after', async () => {
+    let clock = 0;
+    let finishWrite: (r: Response) => void = () => {};
+    const { calls, base } = recorder((url, method) => method === 'PATCH'
+      ? new Promise<Response>((resolve) => { finishWrite = resolve; })
+      : new Response('[]', { status: 200 }));
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => clock);
+    const write = routed(`${PRIMARY}/rest/v1/clients?id=eq.1`, { method: 'PATCH', body: '{}' });
+    await routed(`${PRIMARY}/rest/v1/clients?select=id`);
+    finishWrite(new Response(null, { status: 204 }));
+    await write;
+    clock = READ_YOUR_WRITES_MS - 1;
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_response_board`, { method: 'POST', body: '{"p_all":false}' });
+    clock = READ_YOUR_WRITES_MS + 1;
+    await routed(`${PRIMARY}/rest/v1/clients?select=id`);
+    expect(calls).toEqual([
+      { url: `${PRIMARY}/rest/v1/clients?id=eq.1`, method: 'PATCH' },
+      { url: `${PRIMARY}/rest/v1/clients?select=id`, method: 'GET' },
+      { url: `${PRIMARY}/rest/v1/rpc/alk_response_board`, method: 'POST' },
+      { url: `${BALANCER}/rest/v1/clients?select=id`, method: 'GET' },
+    ]);
+  });
+});
+
+describe('when the replica cannot answer', () => {
+  const failing = (balancer: () => Response | Promise<Response>) => recorder((url) => (url.startsWith(BALANCER) ? balancer() : new Response('[]', { status: 200 })));
+
+  it.each([
+    ['is unavailable', () => new Response('upstream', { status: 503 })],
+    ['has no replica', () => new Response('Load balancer does not seem to be configured properly.', { status: 400 })],
+    ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('repeats a table read on the primary when the load balancer %s', async (_label, balancer) => {
+    const { calls, base } = failing(balancer);
+    const response = await makeReadRoutingFetch(PRIMARY, BALANCER, base)(`${PRIMARY}/rest/v1/clients?select=id`);
+    expect(response.status).toBe(200);
+    expect(calls).toEqual([
+      { url: `${BALANCER}/rest/v1/clients?select=id`, method: 'GET' },
+      { url: `${PRIMARY}/rest/v1/clients?select=id`, method: 'GET' },
+    ]);
+  });
+
+  it('repeats an RPC as the original POST when the replica refuses to run it', async () => {
+    const { detail, base } = failing(() => Response.json({ code: '25006', message: 'cannot execute INSERT in a read-only transaction' }, { status: 405 }));
+    const response = await makeReadRoutingFetch(PRIMARY, BALANCER, base)(`${PRIMARY}/rest/v1/rpc/alk_my_duty`, { method: 'POST', body: '{}' });
+    expect(response.status).toBe(200);
+    expect(detail.map(({ url, method, body }) => ({ url, method, body }))).toEqual([
+      { url: `${BALANCER}/rest/v1/rpc/alk_my_duty`, method: 'GET', body: undefined },
+      { url: `${PRIMARY}/rest/v1/rpc/alk_my_duty`, method: 'POST', body: '{}' },
+    ]);
+  });
+
+  it('returns ordinary errors as they are and never retries an aborted read', async () => {
+    const denied = failing(() => Response.json({ code: '42501', message: 'permission denied' }, { status: 401 }));
+    expect((await makeReadRoutingFetch(PRIMARY, BALANCER, denied.base)(`${PRIMARY}/rest/v1/clients`)).status).toBe(401);
+    expect(denied.calls).toHaveLength(1);
+    const aborted = failing(() => Promise.reject(new DOMException('aborted', 'AbortError')));
+    await expect(makeReadRoutingFetch(PRIMARY, BALANCER, aborted.base)(`${PRIMARY}/rest/v1/clients`)).rejects.toThrow('aborted');
+    expect(aborted.calls).toHaveLength(1);
+  });
+});
+
 // The browser installs the network guard as the global fetch (isolation/browser.ts),
 // so every routed read passes through it. 2026-10-16: without the guard admitting
 // the load balancer, every table read in production failed until rolled back.
@@ -96,10 +226,12 @@ describe('routed reads through the browser network guard', () => {
     await routed(`${PRIMARY}/rest/v1/clients?select=id`, { method: 'GET' });
     await routed(`${PRIMARY}/rest/v1/clients?select=id`, { method: 'HEAD' });
     await routed(`${PRIMARY}/rest/v1/rpc/alk_access_me`, { method: 'GET' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_my_duty`, { method: 'POST', body: '{}' });
     expect(calls).toEqual([
       { url: `${BALANCER}/rest/v1/clients?select=id`, method: 'GET' },
       { url: `${BALANCER}/rest/v1/clients?select=id`, method: 'HEAD' },
       { url: `${BALANCER}/rest/v1/rpc/alk_access_me`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/rpc/alk_my_duty`, method: 'GET' },
     ]);
   });
 

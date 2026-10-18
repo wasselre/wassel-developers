@@ -37,6 +37,18 @@ Use fresh Git history. Record source provenance in config/provenance.json.
 
 Live status on Fly/Supabase not verified by this table.
 
+## Read replica (2026-10-16)
+
+With Vercel Production `VITE_SUPABASE_READ_URL` set to the API load balancer, the browser reads from a Frankfurt read replica (`src/lib/supabaseReadRouting.ts`):
+- table GET/HEAD requests;
+- calls to the database functions listed in `READ_ONLY_RPCS`, which are re-sent as GET.
+
+A replica cannot write. A function in that list must never write, directly or through anything it calls: remove it from the list before adding a write.
+
+The browser network guard (`src/lib/isolation/browser.ts`) admits the load balancer for reads only.
+
+Rollback: unset the variable and redeploy before removing the replica.
+
 ## Shared process for Claude and Codex
 
 Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before working. `CLAUDE.md` points Claude to these same rules. Preserve the independence and capability rules above.

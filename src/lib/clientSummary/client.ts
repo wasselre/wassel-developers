@@ -12,6 +12,8 @@ import { listCallsForPhone } from '@/lib/hatif/client';
 import { getOutcome, getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { buildDetailedClientPrefChips, buildGeoNameMap } from '@/pages/Chats/lib/prefChips';
 import type { AppRecord } from '@/types';
+import { dashboardsApi } from '@/lib/dashboards/client';
+import { fitFacts, unifiedNumberFacts, type UnifiedMessageFact, type BotTapFact, type BroadcastFact } from './timelineFacts';
 
 // Keep the payload well under the endpoint's 24k-char cap while still covering
 // the meaningful history. Newest items are kept; long text is truncated.
@@ -34,6 +36,10 @@ export interface ClientFacts {
   visits: VisitFact[];
   calls: CallFact[];
   whatsapp: MessageFact[];
+  /** The unified number (ManyChat): messages, the bot buttons the client tapped, broadcasts received. */
+  manychat: UnifiedMessageFact[];
+  botTaps: BotTapFact[];
+  broadcasts: BroadcastFact[];
 }
 
 const str = (v: unknown): string =>
@@ -174,8 +180,15 @@ export async function gatherClientFacts(clientId: string, phones: string[]): Pro
       .reverse(); // oldest→newest for readability
   }
 
+  // ── Unified number (ManyChat): messages, bot taps, broadcasts — from the client timeline ──
+  let unified = { manychat: [] as UnifiedMessageFact[], botTaps: [] as BotTapFact[], broadcasts: [] as BroadcastFact[] };
+  if (supabase) {
+    try { unified = unifiedNumberFacts(await dashboardsApi.timeline(clientId)); }
+    catch { unavailable.push('unified-number (ManyChat) history'); }
+  }
+
   if (!supabase) unavailable.push('call and WhatsApp backend');
-  return { unavailable: [...new Set(unavailable)], client, followups, appointments, visits, calls, whatsapp };
+  return fitFacts({ unavailable: [...new Set(unavailable)], client, followups, appointments, visits, calls, whatsapp, ...unified });
 }
 
 /** Whether there is any real history to summarize (avoids a pointless LLM call). */
@@ -186,6 +199,9 @@ export function hasSummarizableHistory(f: ClientFacts): boolean {
     f.visits.length > 0 ||
     f.calls.length > 0 ||
     f.whatsapp.length > 0 ||
+    f.manychat.length > 0 ||
+    f.botTaps.length > 0 ||
+    f.broadcasts.length > 0 ||
     Object.keys(f.client).length > 2 // more than just stage/status
   );
 }

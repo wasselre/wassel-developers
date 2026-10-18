@@ -15,6 +15,7 @@ import { describeFollowup } from '@/pages/Clients/lib/followupTimeline';
 import TaskCallsCard, { taskCallIds } from '@/pages/Followups/components/TaskCallsCard';
 import { ClientTimeline } from '@/pages/Sales/dashboards/DashboardsSection';
 import { dashboardsApi } from '@/lib/dashboards/client';
+import ClientContextCard from '@/pages/Followups/components/ClientContextCard';
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
@@ -37,7 +38,11 @@ export default function FollowupContextPanel({ task, clientId, clientName, isAr,
     const m = s.models.find((x) => x.name === 'followups');
     return m ? (s.records[m.id] ?? []).find((r) => r.id === prevId) ?? null : null;
   });
-  const [timelineOpen, setTimelineOpen] = useState(true);
+  const client = useAppStore((s) => {
+    const m = s.models.find((x) => x.name === 'clients');
+    return m ? (s.records[m.id] ?? []).find((r) => r.id === clientId) ?? null : null;
+  });
+  const [timelineOpen, setTimelineOpen] = useState(false);
 
   const d = task.data as Record<string, unknown>;
   const reason = followupReason(d, salesProcess.sequences, me);
@@ -48,6 +53,9 @@ export default function FollowupContextPanel({ task, clientId, clientName, isAr,
 
   return (
     <div className="space-y-3 text-sm" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* The AI summary of everything with this client, first (owner, 2026-10-18). */}
+      <ClientContextCard clientId={clientId} client={(client?.data ?? null) as Record<string, unknown> | null} currentFollowupId={task.id}
+        phones={[...new Set([str((client?.data as Record<string, unknown> | undefined)?.phone_number), str(d.client_phone)].filter((p): p is string => !!p))]} />
       <section className="rounded-xl border border-[#C09B5F]/40 bg-[#C09B5F]/10 p-3" aria-label={isAr ? 'سبب المتابعة' : 'Why this follow-up'}>
         <p className="flex items-center gap-1.5 text-xs font-bold text-[#8E4E3A]"><Info size={13} />{isAr ? 'سبب المتابعة' : 'Why this follow-up'}</p>
         <p className="mt-1 font-semibold text-chocolate">{reason ? (isAr ? reason.ar : reason.en) : (isAr ? 'متابعة واتساب' : 'WhatsApp follow-up')}</p>

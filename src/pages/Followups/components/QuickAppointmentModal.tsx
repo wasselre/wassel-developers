@@ -14,6 +14,7 @@ import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Record
 import { useAppStore } from '@/stores/appStore';
 import { bookingProjectLookupValue } from '@/lib/matching/bookingProjects';
 import { withDefaultVisitTime } from '@/lib/appointments/defaultVisitTime';
+import { appointmentTimeWithOffset } from '@/lib/appointments/appointmentTime';
 import type { AppRecord, ModelField } from '@/types';
 
 // Project + units are one control (ProjectUnitsSummaryButton → the chat's
@@ -111,13 +112,16 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
       addToast(isAr ? 'اختر تاريخ ووقت الموعد' : 'Pick the appointment date and time', 'error');
       return;
     }
-    if (Date.parse(String(data.appointment_date)) < Date.now() - 5 * 60_000) {
+    // Saved with the Riyadh offset: without one the database read the picked
+    // time as UTC, three hours late (2026-10-18).
+    const appointmentDate = appointmentTimeWithOffset(data.appointment_date);
+    if (Date.parse(String(appointmentDate)) < Date.now() - 5 * 60_000) {
       addToast(isAr ? 'وقت الموعد في الماضي — اختر وقت الزيارة' : 'The appointment time is in the past — pick the visit time', 'error');
       return;
     }
     setSaving(true);
     const now = new Date().toISOString();
-    const rec: AppRecord = { id: recordId, model_id: apptModel.id, data, created_at: now, updated_at: now };
+    const rec: AppRecord = { id: recordId, model_id: apptModel.id, data: { ...data, appointment_date: appointmentDate }, created_at: now, updated_at: now };
     const res = await saveRecord(rec, { expectedVersion: null });
     setSaving(false);
     // Only a saved appointment exists: a queued or refused save must not be

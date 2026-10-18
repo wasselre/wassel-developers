@@ -727,3 +727,14 @@ Owner decision. A «متابعة واتساب» task stayed open until the rep r
 - Only captured messages count: a reply typed on a phone the gateway does not record is not seen.
 
 Checks: `node scripts/test-whatsapp-followup-sent-database.mjs` (8).
+
+## What counts as a WhatsApp reply; a reached call replaces check-ins (2026-10-18)
+
+Owner decision. Migration `20261018210000`:
+
+- **Only a message after the task.** `sales_intake` marks a WhatsApp follow-up «العميل ردّ» only with a client message sent at or after the task was made. The ManyChat copy can arrive late: on 2026-10-13 a 20:01 tap was captured at 20:26 and marked the check-in made at 20:24 (after a «مهتم» call) as replied and due at once.
+- **Taps are not replies.** `capture_manychat` passes `bot_tap` (`mc_is_button_tap` or `mc_answers_bot_question`); for those, `sales_intake` marks no follow-up, ends no sequence and supersedes nothing (reply tracking already ignored them).
+- **A reached call replaces older check-ins.** Trigger `zz_alk_reached_call_checkins` (before `zz_alk_sales_effects`): when a call-channel task is completed with a result other than `no_answer`, `invalid_number` or `caller_unreached`, the client's open WhatsApp follow-ups are cancelled (`call_reached`, `replaced_by_call_task`) and their WhatsApp sequence ends. The engine then creates the result's own next step fresh (for «مهتم», a new 2-day check-in).
+- **Data.** The 2 follow-ups marked replied by an older message went back to normal check-ins at their planned time (`reply_marking_corrected`); then the rule above was applied to open check-ins a later reached call had answered (2 on production, one of them a corrected one).
+
+Checks: `node scripts/test-whatsapp-reply-rules-database.mjs` (8).

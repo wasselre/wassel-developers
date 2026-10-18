@@ -1,7 +1,8 @@
 // Local PGlite checks for the change history (20261016090000), the client
 // timeline (20261016100000) and dashboards (20261016110000, cards on large groups
 // 20261016120000, client lists in pages 20261016130000, the report 20261016140000,
-// groups that follow the period 20261018090000, everyone sees all 20261018100000).
+// groups that follow the period 20261018090000, everyone sees all 20261018100000,
+// imported records dated by their real dates 20261018150000).
 // Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -35,7 +36,7 @@ CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql
 CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
 `);
-for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report', '20261018090000_alkhoyool_standard_dashboards', '20261018100000_alkhoyool_dashboards_show_all']) {
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report', '20261018090000_alkhoyool_standard_dashboards', '20261018100000_alkhoyool_dashboards_show_all', '20261018150000_alkhoyool_timeline_import_dates']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 // The switch as the migration ships it returns true; here a setting turns it off to check the
@@ -299,6 +300,35 @@ await check('groups that follow the period: broadcasts and campaigns in it, clie
   const funnel = await card({ group: { kind: 'all', active: true }, period: period(24), measure: 'funnel' });
   assert.equal(funnel.clients, 3);
   assert.equal(funnel.rows.find((r) => r.key === '1_in_group').value, 3);
+});
+
+await check('imported records count when they really happened, not on the import day', async () => {
+  await as(MANAGER, 'manager');
+  const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  const imp = { source_import: { file: 'x.xlsx' } };
+  // saved today by the import, but they happened 60 days ago (or on an unknown day)
+  await db.query(`insert into records(model_id, data) values ($1, $2), ($3, $4), ($5, $6), ($5, $7)`, [
+    M.appointments, { ...imp, client_id: C3, appointment_date: old, appointment_status: 'completed' },
+    M.followups, { ...imp, client_id: C3, followup_type: 'appointment_booking_call', followup_status: 'completed', call_result: 'interested', scheduled_datetime: old, actual_datetime: old },
+    M.visits, { ...imp, client_id: C3, scheduled_datetime: old, visit_result: 'visited' },
+    { ...imp, client_id: C3, visit_result: 'visited' }]); // no date at all
+  const kinds = async (hours) => Object.fromEntries((await card({ group: { kind: 'all' }, period: period(hours), measure: 'events', breakdown: 'kind' })).rows.map((r) => [r.key, r.value]));
+  const today = await kinds(24);
+  assert.equal(today.client_imported, 2); // C3 and C4: imported, not "added"
+  assert.equal(today.client_created, 2); // CLIENT and C2 were added in the app
+  const c3 = (await rpc(`select public.alk_client_timeline($1) t`, [C3])).t;
+  assert.ok(!c3.some((e) => ['appointment', 'visit'].includes(e.kind) && Date.parse(e.at) > Date.now() - 86_400_000)); // nothing on the import day
+  const tasksToday = (await card({ group: { kind: 'all' }, period: period(24), measure: 'tasks', breakdown: 'status' })).rows.reduce((n, r) => n + r.value, 0);
+  const wide = await kinds(24 * 90);
+  assert.equal(wide.appointment - (today.appointment ?? 0), 1); // the old appointment, on its own date
+  assert.equal(wide.visit - (today.visit ?? 0), 1); // the dated visit; the undated one is in no period
+  const tasksWide = (await card({ group: { kind: 'all' }, period: period(24 * 90), measure: 'tasks', breakdown: 'status' })).rows.reduce((n, r) => n + r.value, 0);
+  assert.equal(tasksWide - tasksToday, 1); // the imported task counts 60 days ago
+  // "since": first activity for active clients; nothing for every client
+  const active = await page({ group: { kind: 'all', active: true }, period: period(24), measure: 'clients' }, 'all', 0, 10);
+  assert.ok(active.clients.every((c) => c.since && Date.parse(c.since) > Date.now() - 24 * 3600_000 + 60_000));
+  const everyone = await page({ group: { kind: 'all' }, period: period(24), measure: 'clients' }, 'all', 0, 10);
+  assert.ok(everyone.clients.every((c) => c.since === null));
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

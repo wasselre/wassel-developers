@@ -11,7 +11,7 @@ import {
   dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
   DRILL_PAGE_SIZE, STALE, type DrillClient, type Ticket, type DrillPage, type GroupKind, type ReportTap, type Measure, type TimelineEvent, type View,
 } from '@/lib/dashboards/client';
-import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, groupMembersLabel, kindLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
+import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, groupMembersLabel, kindLabel, sinceLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { STANDARD_DASHBOARDS, copyCards } from '@/lib/dashboards/templates';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 
@@ -169,6 +169,9 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
   };
   const pickKey = (key: string) => { setTimeline(null); openDrill(key, 1); };
   const isReport = card.measure === 'report';
+  const since = sinceLabel(card.group, isAr);
+  // "How many" only when it differs between clients (a funnel or group row is always 1)
+  const showCount = !!drill?.data?.clients.some((c) => c.n > 1);
   useEffect(() => { if (res && card.measure === 'report') pickKey('0_all'); }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = (k: string, l: string | null) => (card.measure === 'funnel' && k === '1_in_group' ? groupMembersLabel(card.group, isAr) : rowLabel(card, k, l, isAr));
   const first = res?.rows.find((r) => r.key === '1_in_group')?.value ?? res?.clients ?? 0;
@@ -206,18 +209,18 @@ function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card
         <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('What they tapped', 'ماذا ضغط'), t('Tasks and results', 'المهام ونتائجها')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
         <tbody>{drill.data.clients.map((c) => <tr key={c.client_id} className="border-t border-sand/40 align-top">
           <td className="py-1.5 px-1 min-w-[9rem]"><button type="button" className="text-copper hover:underline text-start" onClick={() => setTimeline(c)}>{c.name ?? '—'}</button>
-            <span className="block text-[11px] text-charcoal/55">{c.stage ?? '—'}{c.owner ? ` · ${c.owner}` : ''} · {when(c.since, isAr)}</span></td>
+            <span className="block text-[11px] text-charcoal/55">{c.stage ?? '—'}{c.owner ? ` · ${c.owner}` : ''}{since && c.since ? ` · ${since}: ${when(c.since, isAr)}` : ''}</span></td>
           <td className="py-1.5 px-1 min-w-[10rem]"><TapChips taps={c.taps ?? []} /></td>
           <td className="py-1.5 px-1 min-w-[12rem] text-xs">{c.tasks?.length ? <ul className="space-y-1">{c.tasks.map((x) => <li key={x.id}>
             <b className="font-semibold">{taskTypeLabel(x.type, isAr)}</b> → <span className={outcomeTone(x.outcome)}>{outcomeLabel(x.outcome, isAr)}</span>
             <span className="block text-[11px] text-charcoal/50">{x.rep ?? t('Unassigned', 'غير مسندة')} · {when(x.at, isAr)}</span></li>)}</ul>
             : <span className="text-charcoal/40">{t('No task', 'بدون مهمة')}</span>}</td>
         </tr>)}</tbody></> : <>
-        <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('Stage', 'المرحلة'), t('Owner', 'المسؤول'), t('Since', 'منذ'), t('Count', 'العدد')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
+        <thead><tr className="text-xs text-charcoal/55">{[t('Client', 'العميل'), t('Stage', 'المرحلة'), t('Owner', 'المسؤول'), since, showCount ? t('How many', 'كم مرة') : null].filter(Boolean).map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
         <tbody>{drill.data.clients.map((c) => <tr key={c.client_id} className="border-t border-sand/40">
           <td className="py-1 px-1"><button type="button" className="text-copper hover:underline text-start" onClick={() => setTimeline(c)}>{c.name ?? '—'}</button></td>
           <td className="py-1 px-1 text-xs">{c.stage ?? '—'}{c.status ? <span className="text-charcoal/50"> · {c.status}</span> : null}</td>
-          <td className="py-1 px-1 text-xs">{c.owner ?? '—'}</td><td className="py-1 px-1 text-xs">{when(c.since, isAr)}</td><td className="py-1 px-1 text-xs tabular-nums">{num(c.n, isAr)}</td>
+          <td className="py-1 px-1 text-xs">{c.owner ?? '—'}</td>{since && <td className="py-1 px-1 text-xs">{when(c.since, isAr)}</td>}{showCount && <td className="py-1 px-1 text-xs tabular-nums">{num(c.n, isAr)}</td>}
         </tr>)}</tbody></>}</table>
         {!drill.data.total && <p className="text-xs text-charcoal/50">{t('No clients.', 'لا عملاء.')}</p>}
         {drill.data.total > DRILL_PAGE_SIZE && (() => {

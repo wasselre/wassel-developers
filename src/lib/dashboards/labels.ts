@@ -37,7 +37,7 @@ export const VIEWS_FOR: Record<Measure, View[]> = {
   task_results: ['bars', 'table'], funnel: ['funnel'], journey: ['journey'], report: ['report'],
 };
 const KINDS: Record<string, Pair> = {
-  client_created: ['Client added', 'أضيف العميل'], whatsapp_in: ['WhatsApp from client', 'واتساب من العميل'], whatsapp_out: ['WhatsApp from the bot', 'واتساب من البوت'],
+  client_created: ['Client added', 'أضيف العميل'], client_imported: ['Client imported', 'استيراد العميل'], whatsapp_in: ['WhatsApp from client', 'واتساب من العميل'], whatsapp_out: ['WhatsApp from the bot', 'واتساب من البوت'],
   whatsapp_staff: ['WhatsApp from the team', 'واتساب من الفريق'], bot_signal: ['Bot step', 'خطوة في البوت'], broadcast: ['Broadcast', 'بث'],
   call_in: ['Call in', 'اتصال وارد'], call_out: ['Call out', 'اتصال صادر'], task_created: ['Task created', 'أنشئت مهمة'], task_assigned: ['Task assigned', 'أسندت مهمة'],
   task_done: ['Task done', 'أنجزت مهمة'], task_cancelled: ['Task cancelled', 'ألغيت مهمة'], appointment: ['Appointment booked', 'حجز موعد'],
@@ -68,6 +68,16 @@ const REPORT: Record<string, Pair> = {
 };
 
 export const kindLabel = (k: string, isAr: boolean) => pick(KINDS[k], isAr, k);
+/** What a client's "since" time means for this group; null when it means nothing (every client). */
+export function sinceLabel(g: CardSpec['group'], isAr: boolean): string | null {
+  switch (g.kind) {
+    case 'all': return g.active ? (isAr ? 'أول نشاط' : 'First activity') : null;
+    case 'new_arrivals': return isAr ? 'أول تواصل' : 'First contact';
+    case 'broadcasts': return isAr ? 'وصله البث' : 'Got the broadcast';
+    default: return isAr ? 'أول ضغطة' : 'First tap';
+  }
+}
+
 /** Who a card's first funnel step counts, in plain words (not "in the group"). */
 export function groupMembersLabel(g: CardSpec['group'], isAr: boolean): string {
   const inPeriod = g.in_period ? (isAr ? ' في الفترة' : ' in the period') : '';

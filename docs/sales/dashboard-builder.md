@@ -40,7 +40,7 @@ For more than 500 clients, WhatsApp is read by time instead of contact by contac
 
 **Known gaps:**
 - Calls before 11 October are mostly not linked to clients (21 of 1,162).
-- Tasks imported on 7 October carry the import date.
+- Fixed 18 October (migration `20261018150000`): records imported on 8 October were dated by the import day, so 82 old appointments, 274 old visits and 2,506 old tasks counted as booked, visited and created in any period that included it. Imported records are now dated by when they happened: tasks by their due time (and their assignment with them), appointments by the appointment date, visits by the visit time. An imported client shows as «استيراد العميل» (`client_imported`), not as added. An imported record with no date (20 visits) is in no period. Over the 30 days to 18 October this took the pipeline from 1,811 active clients, 75 booked and 278 visited to 594, 11 and 8.
 - There is no Meta ad data in the app.
 
 ## 3. Dashboards (migration `20261016110000`, Sales → Dashboard → **My dashboards**)
@@ -70,6 +70,8 @@ A dashboard is a named list of cards (`alk_dashboards`). It is private by defaul
 - **Interested:** the result interested or booked, or a bot interest or visit request.
 
 The journey is the client group, then the task types created for them, then what happened to each type (open, cancelled, done with each result), plus clients with no task.
+
+**The client list's columns:** stage and owner are the client's now. The time column says what it means for the group: «أول تواصل» (new arrivals), «وصله البث» (broadcasts), «أول ضغطة» (campaigns), «أول نشاط» (clients active in the period). It is hidden for every client, where it would only be the period start. «كم مرة» shows how many of the row's items (tasks, events) a client has, and is hidden when that is always one.
 
 Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. **Who sees which clients:** for now everyone in the Sales team, and administrators, sees every client on dashboards and can open any client's timeline (owner decision 18 October 2026; migration `20261018100000`, switch `alkhoyool_private.dashboards_show_all()`). Client pages, lists, tasks and change history keep their own access rules. With the switch off, people count only clients they may see: managers who read all clients see everyone, and others see their own.
 

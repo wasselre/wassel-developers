@@ -114,6 +114,11 @@ export interface FollowupTask {
   callerKind: string | null;
   /** Made by a «إعادة تواصل لاحقًا» result: the client asked to be called at this time. */
   recontactLater: boolean;
+  /** The engine rule that made the task (next_action_rule): drives the reason shown (followupReason). */
+  nextActionRule?: string | null;
+  /** WhatsApp attempt number (the second attempt after no reply). */
+  whatsappAttempt?: number | null;
+  escalationReason?: string | null;
 }
 
 /**
@@ -240,7 +245,8 @@ function str(v: unknown): string | null {
 
 function callFields(d: Record<string, unknown>, typeKey: string | null) {
   return { callSlot: callSlotOf(d, typeKey), clientCalledAt: str(d.client_called_at), callerKind: str(d.caller_kind),
-    recontactLater: /\.recontact_later$/.test(str(d.next_action_rule) ?? '') };
+    recontactLater: /\.recontact_later$/.test(str(d.next_action_rule) ?? ''),
+    nextActionRule: str(d.next_action_rule), whatsappAttempt: Number(d.whatsapp_attempt_number) || null, escalationReason: str(d.escalation_reason) };
 }
 
 /**

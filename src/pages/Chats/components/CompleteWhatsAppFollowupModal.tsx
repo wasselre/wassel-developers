@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord } from '@/types';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
+import { followupReason } from '@/lib/salesProcess/followupReason';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import OutcomePanel from '@/pages/Followups/components/OutcomePanel';
 import { resolveChatSuggestion, type ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
@@ -77,6 +78,8 @@ export default function CompleteWhatsAppFollowupModal({
   const typeKey = readFollowupType(followup.data);
   const salesProcess = useLiveSalesProcess();
   const typeConfig = getFollowUpTypeConfig(typeKey, salesProcess);
+  const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
+  const reason = followupReason(followup.data as Record<string, unknown>, salesProcess.sequences, me);
 
   // Local editable draft, seeded from the follow-up's real state. The panel then
   // shows the honest choice ("did the client reply?"): send a check-in, mark as
@@ -193,6 +196,7 @@ export default function CompleteWhatsAppFollowupModal({
               {typeConfig ? (isAr ? typeConfig.label_ar : typeConfig.label_en) : (typeKey ?? '')}
               {scheduledISO ? ` · ${new Date(scheduledISO).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'medium' })}` : ''}
             </p>
+            {reason && <p className="mt-1 text-xs font-semibold text-[#8E4E3A]">{isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}</p>}
           </div>
           <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-1 text-charcoal/50 hover:bg-sand/40 hover:text-charcoal">
             <X size={18} />

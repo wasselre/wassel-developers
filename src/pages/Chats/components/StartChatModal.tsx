@@ -12,6 +12,7 @@ import Button from '@/components/ui/Button';
 import ClientPicker, { type PickedClient, resolveClientSlugs, recordToPickedClient } from './ClientPicker';
 import TemplatePickerModal from './TemplatePickerModal';
 import SchedulePopover, { formatScheduleTime } from './SchedulePopover';
+import type { FollowupReason } from '@/lib/salesProcess/followupReason';
 
 type Mode = 'client' | 'manual';
 
@@ -36,7 +37,10 @@ export default function StartChatModal({
   initialBody,
   initialImageFileIds,
   onSent,
+  note,
 }: {
+  /** Why this message is being written (a follow-up task's reason), shown above the form. */
+  note?: FollowupReason | null;
   onClose: () => void;
   /** Pre-select a client (opens in "existing client" mode, conversation linked). */
   initialClient?: PickedClient | null;
@@ -261,6 +265,17 @@ export default function StartChatModal({
             </button>
           </div>
 
+          {/* Why this message (a follow-up task's reason), when opened from a task */}
+          {note && (
+            <div className="shrink-0 border-b border-[#C09B5F]/30 bg-[#C09B5F]/10 px-5 py-2.5 text-sm text-[#8E4E3A]">
+              <p className="font-semibold">{isAr ? note.ar : note.en}</p>
+              {(isAr ? note.suggestion_ar : note.suggestion_en ?? note.suggestion_ar) && (
+                <p className="mt-1 text-xs text-charcoal/60">
+                  {isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}<span className="italic">{isAr ? note.suggestion_ar : note.suggestion_en ?? note.suggestion_ar}</span>
+                </p>
+              )}
+            </div>
+          )}
           {/* Form */}
           <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
             {/* Recipient mode toggle */}

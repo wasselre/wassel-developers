@@ -3,7 +3,7 @@ import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 import { loadSalesPolicy } from '@/lib/alkhoyoolSales/client';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Phone, MessageCircle, CalendarDays, Inbox, Plus, History } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -18,6 +18,9 @@ import QualityCorrections from './components/QualityCorrections';
 import DutyLine from './components/DutyLine';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import './workQueueTabs.css';
+import { followupReason } from '@/lib/salesProcess/followupReason';
+import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
+const ChatThreadModal = lazy(() => import('@/pages/Chats/components/ChatThreadModal'));
 
 type Lane = 'calls' | 'whatsapp' | 'appointments' | 'all';
 const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
@@ -27,6 +30,9 @@ export default function AlkhoyoolMyWork() {
     const navigate = useNavigate();
     const canOverview = useCanAccessPage('sw_overview');
     const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
+    const openChatComposer = useAppStore(s => s.openChatComposer);
+    const salesProcess = useLiveSalesProcess();
+    const [chatThread, setChatThread] = useState<string | null>(null);
     const [lane, setLane] = useState<Lane>('calls');
     const [team, setTeam] = useState(false);
     const [search, setSearch] = useState('');
@@ -50,6 +56,16 @@ export default function AlkhoyoolMyWork() {
     const tasks = useMemo(() => scope(buildFollowupTasks(followups, clients, now)).filter(t => !isWaitingForCustomer(t)).sort(byPriority(now)), [followups, clients, now, team, canOverview, currentUserId]);
     const waiting = useMemo(() => scope(buildWaitingTasks(followups, clients, now)), [followups, clients, now, team, canOverview, currentUserId]);
     const rawTasks = rowsById(followups);
+    // A WhatsApp task opens the client's chat on the sales line (owner, 2026-10-18): the latest
+    // conversation linked to the client, else a new one with the task's reason shown. Closing the
+    // chat in that popup records the follow-up's result (CompleteWhatsAppFollowupModal).
+    const openTaskChat = (t: FollowupTask) => {
+        const chat = rows('chats').filter(r => idOf(r.data.client_link) === t.clientId && r.data.kind !== 'group')
+            .sort((a, b) => String(b.data.last_message_at ?? '').localeCompare(String(a.data.last_message_at ?? '')))[0];
+        if (chat) { setChatThread(chat.id); return; }
+        const raw = rawTasks.get(t.followupId)?.data as Record<string, unknown> | undefined;
+        openChatComposer({ clientRecordId: t.clientId ?? undefined, phone: t.phone || undefined, note: raw ? followupReason(raw, salesProcess.sequences, users.find(u => u.id === currentUserId)?.name_ar ?? null) : null });
+    };
     // The Calls section (top): calls to register, missed calls, clients who called about a task.
     const callWork = [...tasks, ...waiting].filter(t => t.callSlot).sort(byCallSlot);
     const buckets: Record<Exclude<Lane, 'appointments' | 'all'>, FollowupTask[]> = {
@@ -98,10 +114,11 @@ export default function AlkhoyoolMyWork() {
     : lane === 'appointments' ? <div className="alk-record-list">{visibleAppointments.length ? appointmentPage.items.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="alk-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>
             : <ul className="alk-task-list">{visible.length ? workPage.items.map(t => <Fragment key={t.followupId}>
       {rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true && <li className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة — سجّل النتيجة، لا يلزم اتصال أول آخر.' : 'Inbound call answered — record its outcome. Another initial call is unnecessary.'}</li>}
-      <FollowupTaskCard callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true} hotLeadMinutes={hotLeadMinutes} task={t} tier={priorityTier(t, now)} isAr={isAr} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
+      <FollowupTaskCard onOpenChat={openTaskChat} callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true} hotLeadMinutes={hotLeadMinutes} task={t} tier={priorityTier(t, now)} isAr={isAr} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
     </Fragment>) : <li><Empty isAr={isAr}/></li>}</ul>}
     </section>
     {whatsAppModals}
+    {chatThread && <Suspense fallback={null}><ChatThreadModal recordId={chatThread} onClose={() => setChatThread(null)}/></Suspense>}
   </div>;
 }
 function Empty({ isAr }: {

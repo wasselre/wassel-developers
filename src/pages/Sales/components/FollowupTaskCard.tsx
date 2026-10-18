@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, AlertTriangle, Clock, Flame, BellRing, PhoneIncoming, CalendarClock } from 'lucide-react';
+import { MessageCircle, AlertTriangle, Clock, Flame, BellRing, PhoneIncoming, CalendarClock, ArrowUpRight } from 'lucide-react';
 import type { FollowupTask, PriorityTier } from '../lib/myWork';
 import { HOT_LEAD_SLA_MS, isCampaignReplied, isHotLead } from '../lib/myWork';
 import { whatsappUrl } from '@/lib/phone';
 import PhoneCallButton from '@/components/PhoneCallButton';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
+import { followupReason } from '@/lib/salesProcess/followupReason';
+import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
+import { useAppStore } from '@/stores/appStore';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
 import { CALLER_KINDS } from '@/lib/callResult';
 
@@ -17,6 +20,12 @@ interface Props {
   navigate: (to: string) => void;
   /** Opens the in-app WhatsApp popup (existing thread or composer). */
   onWhatsApp: (clientId: string | null, phone: string | null) => void;
+  /**
+   * A WhatsApp task's chat on the sales line (owner, 2026-10-18): when given,
+   * the WhatsApp button and the card itself open the conversation popup, where
+   * the rep writes the follow-up; closing the chat records the result.
+   */
+  onOpenChat?: (task: FollowupTask) => void;
   /** Priority tier (1 hot … 5 quiet) — drives the stripe + badges. Optional so
    * other consumers (Sales Queue) keep the legacy late/channel stripe. */
   tier?: PriorityTier;
@@ -84,12 +93,19 @@ function fmt(iso: string | null, isAr: boolean): string {
  * A single follow-up task in the My Tasks queue. The left action button is the
  * channel (Call vs WhatsApp); a colored accent + pills give fast scanning.
  */
-export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWhatsApp, tier, hotLeadMinutes = HOT_LEAD_SLA_MS / 60_000, callback = false, contactSatisfied = false }: Props) {
+export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWhatsApp, onOpenChat, tier, hotLeadMinutes = HOT_LEAD_SLA_MS / 60_000, callback = false, contactSatisfied = false }: Props) {
+  const salesProcess = useLiveSalesProcess();
+  const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
   const cfg = getFollowUpTypeConfig(task.typeKey);
   const typeLabel = cfg ? (isAr ? cfg.label_ar : cfg.label_en) : (task.typeKey ?? '');
-  const objective = cfg ? (isAr ? cfg.objective_ar : cfg.objective_en) : '';
   const late = task.bucket === 'late';
   const isWhatsApp = task.channel === 'whatsapp';
+  // Why this WhatsApp follow-up exists and what to write (owner, 2026-10-18).
+  const reason = isWhatsApp ? followupReason({ next_action_rule: task.nextActionRule, whatsapp_state: task.whatsappState,
+    whatsapp_attempt_number: task.whatsappAttempt, escalation_reason: task.escalationReason }, salesProcess.sequences, me) : null;
+  const objective = reason ? (isAr ? reason.ar : reason.en) : cfg ? (isAr ? cfg.objective_ar : cfg.objective_en) : '';
+  const openTask = () => navigate(withReturnTo(`/model/followups/${task.followupId}`, returnTo));
+  const chat = isWhatsApp && task.clientId && onOpenChat ? () => onOpenChat(task) : null;
   const wa = whatsappUrl(task.phone);
   const stripe = tier ? TIER_STRIPE[tier] : late ? '#B5462F' : isWhatsApp ? '#25D366' : '#B8734F';
   const isHot = tier === 1;
@@ -123,7 +139,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
             task.clientId ? (
               <button
                 type="button"
-                onClick={() => onWhatsApp(task.clientId, task.phone)}
+                onClick={() => (chat ? chat() : onWhatsApp(task.clientId, task.phone))}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-bold text-white transition-opacity hover:opacity-90"
               >
                 <MessageCircle size={16} /> {isAr ? 'واتساب' : 'WhatsApp'}
@@ -140,10 +156,10 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
           )}
         </div>
 
-        {/* Details — opens the Follow-up Workspace */}
+        {/* Details — a WhatsApp task opens its chat popup; any other task the Follow-up Workspace */}
         <button
           type="button"
-          onClick={() => navigate(withReturnTo(`/model/followups/${task.followupId}`, returnTo))}
+          onClick={chat ?? openTask}
           className="flex-1 text-start"
         >
           <div className="flex flex-wrap items-center gap-2">
@@ -211,6 +227,12 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
             <span className="font-bold text-copper">{typeLabel}</span>
             {objective ? ` — ${objective}` : ''}
           </div>
+          {reason?.suggestion_ar && (
+            <div className="mt-1 text-xs text-charcoal/60">
+              {isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}
+              <span className="italic">{isAr ? reason.suggestion_ar : reason.suggestion_en ?? reason.suggestion_ar}</span>
+            </div>
+          )}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-charcoal/70">
             {task.scheduledISO && (
               <span className="inline-flex items-center gap-1">
@@ -246,6 +268,12 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
             )}
           </div>
         </button>
+        {chat && (
+          <button type="button" onClick={openTask} className="self-start inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-copper hover:bg-copper/10"
+            title={isAr ? 'فتح صفحة المهمة' : 'Open the task page'}>
+            {isAr ? 'المهمة' : 'Task'} <ArrowUpRight size={13} />
+          </button>
+        )}
       </div>
     </li>
   );

@@ -56,6 +56,7 @@ export default function GlobalChatComposer() {
           onClose={closeChatComposer}
           initialClient={initialClient}
           initialPhone={target.phone}
+          note={target.note}
           onSent={(id) => { closeChatComposer(); setThreadId(id); }}
         />
       )}

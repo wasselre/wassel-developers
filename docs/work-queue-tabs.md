@@ -46,3 +46,13 @@ Sources:
 - Chrome: https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en
 - Installability: https://web.dev/articles/install-criteria
 - Android native dialer: https://developer.android.com/guide/components/intents-common#Phone
+
+## WhatsApp follow-ups open their chat (2026-10-18)
+
+Owner decision. In My Work a WhatsApp follow-up says why it exists and opens the client's chat on the rep's sales line:
+
+- **Reason:** `src/lib/salesProcess/followupReason.ts` reads the task's `next_action_rule`, sequence step, attempt and WhatsApp state: marked interested on the booking call (2-day check-in), didn't answer two calls (introduction), never reached (message N of 5, day D), interested then silent (message N of 6, day D), no reply to our message (second attempt), missed call we could not return, the client replied. A sequence step also shows the catalog's suggested message, with `{{salesperson}}` filled in. The card, the chat's task bar, the new-conversation popup and the result form all show it.
+- **Chat popup:** clicking the card or its WhatsApp button opens the client's latest sales-line conversation (`ChatThreadModal`); with none, the new-conversation popup (`openChatComposer`, with the reason as `note`) and then the conversation. The small «المهمة» link still opens the task page.
+- **Result:** «إنهاء المحادثة» in that popup (or closing the chat in the Chats view) opens «إنهاء متابعة واتساب» for the client's open WhatsApp follow-up, as before. A message sent on the sales line also marks the due follow-up sent (migration 20261018140000).
+
+Preview: `sales-preview.html` → WhatsApp messages: Noura's task opens a synthetic conversation, Munira's opens the new-conversation popup.

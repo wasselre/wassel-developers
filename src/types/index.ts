@@ -1854,6 +1854,8 @@ export interface ClientSalesProcessAssignment {
 export interface ChatComposerTarget {
   phone?: string;
   clientRecordId?: string;
+  /** Why the message is being written (a follow-up task's reason), shown in the popup. */
+  note?: { ar: string; en: string; suggestion_ar?: string; suggestion_en?: string } | null;
 }
 
 /**

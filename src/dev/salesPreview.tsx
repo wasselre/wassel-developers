@@ -15,6 +15,7 @@ import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
+import GlobalChatComposer from '@/pages/Chats/components/GlobalChatComposer';
 import type { AppRecord, User, Profile } from '@/types';
 import '@/index.css';
 import '@/lib/i18n';
@@ -39,9 +40,9 @@ const specs = [
   { type: 'appointment_booking_call', at: -1, extras: { missed_call_id: id(900), priority: 'high' } },
   { type: 'same_day_appointment_confirmation', at: 0, extras: { appointment_id: id(401) } },
   { type: 'follow_up_call_after_visit', at: -30, extras: {} },
-  { type: 'whatsapp_follow_up', at: 20, extras: { whatsapp_state: 'message_sent_waiting_response' } },
+  { type: 'whatsapp_follow_up', at: 20, extras: { whatsapp_state: 'message_sent_waiting_response', next_action_rule: 'catalog:appointment_booking_call.interested' } },
   // Level Zero phase 4: a sequence step (task mode) with its suggested message.
-  { type: 'whatsapp_follow_up', at: 2, extras: { sequence_run_id: id(950), sequence_key: 'unknown_interest', sequence_step: 2, sequence_steps: 5, sequence_day: 7, suggested_template: 'weekly_check_in',
+  { type: 'whatsapp_follow_up', at: -2, extras: { next_action_rule: 'sequence:unknown_interest:step2', sequence_run_id: id(950), sequence_key: 'unknown_interest', sequence_step: 2, sequence_steps: 5, sequence_day: 7, suggested_template: 'weekly_check_in',
     suggested_message_ar: 'السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟', suggested_message_en: 'Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property?' } },
 ];
 specs.forEach((s, i) => row('followups', 301 + i, { client_id: id(201 + i), client_name: names[i], client_phone: `+96650000000${i}`, sales_rep: id(1), followup_type: [s.type], followup_status: i === 5 ? 'in_progress' : 'open', scheduled_datetime: stamp(s.at), followup_number: 1, sales_event_key: i === 0 ? `initial:${id(201)}` : `synthetic:${i}`, ...s.extras }));
@@ -56,6 +57,8 @@ row('followups', 322, { client_name: 'مؤسسة التوريد · نموذج', 
   call_at: stamp(-0.6), last_call_at: stamp(-0.5), call_count: 2 });
 row('followups', 323, { client_id: id(207), client_name: names[6], client_phone: '+966500000006', sales_rep: id(1), followup_type: ['follow_up_call_after_visit'], followup_status: 'open',
   scheduled_datetime: stamp(30), client_called_at: stamp(-0.1), client_called_by: id(1) });
+// A sales-line conversation for client 202, so its WhatsApp task opens the chat popup.
+row('chats', 601, { client_link: id(202), wid: '966500000001@c.us', phone: '+966500000001', device_id: 'synthetic_line', last_message_at: stamp(-1), last_message_flow: 'in', last_message_preview: 'هل ما زالت الشقة متاحة؟', unread_count: 1 });
 row('units', 501, { project_id: id(101), unit_number: 'A-12 · نموذج' });
 const users = [{ id: id(1), name_ar: 'سلمان · نموذج', name_en: 'Salman · sample' }, { id: id(2), name_ar: 'هند · نموذج', name_en: 'Hind · sample' }].map(u => ({ ...u, email: 'synthetic@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp(-2), updated_at: stamp(-2) })) as User[];
 const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp(-2), updated_at: stamp(-2) } as Profile;
@@ -164,6 +167,6 @@ installDutyPreviewRpc((name) => {
 function Preview() {
   const language = useAppStore(s => s.language);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
-  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter><Routes><Route path="/model/chats" element={<ChatsSplitPage/>}/><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes></HashRouter></>;
+  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter><Routes><Route path="/model/chats" element={<ChatsSplitPage/>}/><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes><GlobalChatComposer/></HashRouter></>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

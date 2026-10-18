@@ -5,6 +5,8 @@ import type { AppRecord } from '@/types';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import type { ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
 import { outcomeLabel, taskTypeLabel } from '../lib/useChatOutcomeSuggestion';
+import { followupReason } from '@/lib/salesProcess/followupReason';
+import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 
 /**
  * ChatTaskBar — the client's open follow-up, shown where the rep actually works.
@@ -39,9 +41,14 @@ export default function ChatTaskBar({
 }) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const { t } = useTranslation();
+  const salesProcess = useLiveSalesProcess();
+  const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
 
   const d = task.data as Record<string, unknown>;
   const typeLabel = taskTypeLabel(task, isAr);
+  // Why this follow-up exists and what to write (owner, 2026-10-18).
+  const reason = followupReason(d, salesProcess.sequences, me);
+  const suggestion = reason ? (isAr ? reason.suggestion_ar : reason.suggestion_en ?? reason.suggestion_ar) : undefined;
 
   const waState = typeof d.whatsapp_state === 'string' ? d.whatsapp_state : null;
   const stateLabel =
@@ -102,6 +109,12 @@ export default function ChatTaskBar({
           </button>
         )}
       </div>
+      {reason && (
+        <p className="mt-1.5 text-xs font-semibold text-[#8E4E3A]">
+          {isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}
+          {suggestion && <span className="block font-normal text-charcoal/60">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}<span className="italic">{suggestion}</span></span>}
+        </p>
+      )}
     </div>
   );
 }

@@ -13,11 +13,11 @@ function pulse(){
  }
  return true;
 }
-/** Call from an explicit user gesture. An earlier session's flag cannot unlock audio. */
-export async function armRingtone(){
+/** Call from an explicit user gesture. An earlier session's flag cannot unlock audio. silent: no test beep (unlocking on any click). */
+export async function armRingtone({silent=false}:{silent?:boolean}={}){
  const Constructor=window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
  if(!Constructor)throw new Error('Sound is not supported on this device');
- context??=new Constructor();await context.resume();if(!soundReady())throw new Error('Allow sound on this device');pulse();window.dispatchEvent(new Event('maqsam-sound-ready'));
+ context??=new Constructor();await context.resume();if(!soundReady())throw new Error('Allow sound on this device');if(!silent)pulse();window.dispatchEvent(new Event('maqsam-sound-ready'));
 }
 export function startRingtone(){stopRingtone();if(!pulse())return false;interval=setInterval(pulse,1500);return true;}
 export function stopRingtone(){if(interval)clearInterval(interval);interval=null;for(const oscillator of active){try{oscillator.stop();}catch{/* already stopped */}}active.clear();}

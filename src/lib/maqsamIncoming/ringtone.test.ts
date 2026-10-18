@@ -12,5 +12,6 @@ afterEach(async()=>{await resetRingtone();vi.useRealTimers();vi.unstubAllGlobals
 describe('foreground call ringtone',()=>{
  it('never claims audio ready before a user gesture',()=>{expect(soundReady()).toBe(false);expect(startRingtone()).toBe(false);});
  it('rings repeatedly only after arming, then stops immediately on mute',async()=>{vi.useFakeTimers();vi.stubGlobal('window',{AudioContext:FakeAudio,dispatchEvent:vi.fn()});await armRingtone();expect(soundReady()).toBe(true);expect(startRingtone()).toBe(true);const first=started;vi.advanceTimersByTime(3000);expect(started).toBe(first+4);stopRingtone();const after=started;vi.advanceTimersByTime(10000);expect(started).toBe(after);expect(stopped).toBeGreaterThan(0);});
+ it('a silent unlock (first click anywhere) arms without a test beep',async()=>{vi.stubGlobal('window',{AudioContext:FakeAudio,dispatchEvent:vi.fn()});await resetRingtone();const before=started;await armRingtone({silent:true});expect(soundReady()).toBe(true);expect(started).toBe(before);});
  it('requires a new unlock after logout/reset',async()=>{vi.stubGlobal('window',{AudioContext:FakeAudio,dispatchEvent:vi.fn()});await armRingtone();await resetRingtone();expect(soundReady()).toBe(false);expect(startRingtone()).toBe(false);});
 });

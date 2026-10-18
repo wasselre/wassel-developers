@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -25,6 +25,21 @@ import {
 } from "./StudioWorkspace";
 import { Field, Modal } from "./StudioForms";
 import { InstagramConnection } from './InstagramConnection';
+import { supabase } from "@/lib/supabase";
+import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
+import { fitsPlacement } from "@/lib/marketingOS/formats";
+import { marketingErrorText } from "@/lib/marketingOS/errors";
+
+/** "Instagram story" for a publication's placement, or the platform alone for older ones. */
+function placementLabel(p: Publication, catalog: Placement[], ar: boolean) {
+  const place = catalog.find((x) => x.key === p.placement);
+  return place ? (ar ? place.name_ar : place.name_en) : p.platform;
+}
+function usePlacementCatalog() {
+  const [catalog, setCatalog] = useState<Placement[]>([]);
+  useEffect(() => { void loadPlacements().then(setCatalog).catch((e) => console.error("placements", e)); }, []);
+  return catalog;
+}
 
 export function riyadhISO(value: string) {
   return value ? new Date(`${value}:00+03:00`).toISOString() : null;
@@ -66,6 +81,14 @@ export function SchedulePublication({
   );
   const content = eligible.find((c) => c.id === id);
   const platform = 'instagram';
+  const catalog = usePlacementCatalog();
+  // Each placement is its own publication with the files of its shape.
+  const choices = catalog.filter((p) => p.platform === platform && (content?.placements ?? []).includes(p.key));
+  const [placementKey, setPlacementKey] = useState(publication?.placement ?? "");
+  const placement = choices.find((p) => p.key === placementKey) ?? (choices.length === 1 ? choices[0] : undefined);
+  const placed = Boolean(content?.placements?.length);
+  const showsCaption = placement ? placement.shows_caption !== false : true;
+  const [dims, setDims] = useState<Record<string, { width: number; height: number; kind: string | null }>>({});
   const [account, setAccount] = useState(publication?.account_id ?? s.instagram.accountId ?? "");
   const [date, setDate] = useState(
     riyadhInput(
@@ -80,11 +103,30 @@ export function SchedulePublication({
     )
     .map((l) => s.data.assets.find((a) => a.id === l.asset_id))
     .filter((a) => Boolean(a));
+  const fileKey = assets.map((a) => a?.file_id ?? "").join(",");
+  useEffect(() => {
+    let active = true;
+    const ids = assets.flatMap((a) => (a?.file_id ? [a.file_id] : []));
+    if (!supabase || !ids.length) { setDims({}); return; }
+    void supabase.from("files").select("id,width_px,height_px,kind").in("id", ids).then(({ data, error: readError }) => {
+      if (!active) return;
+      if (readError) { setError(readError.message); return; }
+      setDims(Object.fromEntries((data ?? []).map((f) => [f.id as string, { width: Number(f.width_px), height: Number(f.height_px), kind: f.kind as string | null }])));
+    });
+    return () => { active = false; };
+  }, [fileKey]);
+  // Only the files of the chosen placement's shape are sent.
+  const sent = placement
+    ? assets.filter((a) => {
+        const d = a?.file_id ? dims[a.file_id] : undefined;
+        return Boolean(d && (!d.kind || placement.media.includes(d.kind)) && fitsPlacement(d.width, d.height, placement));
+      })
+    : assets;
   const rules = preflightPublishSet(
     platform,
-    assets.filter((a) => a !== undefined).map(a=>({...a,rendered:Boolean(a.file_id && ['photo','design'].includes(a.kind) && /^image\/(jpeg|png|webp)$/.test(a.mime_type ?? ''))})),
-    String(content?.data.caption ?? ""),
-    { captionRequired: true },
+    sent.filter((a) => a !== undefined).map(a=>({...a,rendered:Boolean(a.file_id && ['photo','design'].includes(a.kind) && /^image\/(jpeg|png|webp)$/.test(a.mime_type ?? ''))})),
+    showsCaption ? String(content?.data.caption ?? "") : "",
+    { captionRequired: showsCaption },
   );
   const connected =
     s.data.accounts.find((a) => a.id === account)?.is_connected ?? false;
@@ -98,6 +140,8 @@ export function SchedulePublication({
             "Choose approved content and a publication time.",
           ),
         );
+      if (placed && !placement)
+        throw new Error(s.text("اختر الموضع الذي يُنشر فيه.", "Choose which placement to publish to."));
       if (!rules.ok)
         throw new Error(
           s.text(
@@ -109,12 +153,13 @@ export function SchedulePublication({
         publication_id: publication?.id,
         content_id: id,
         platform,
+        ...(placement ? { placement: placement.key } : {}),
         account_id: account,
         scheduled_at: riyadhISO(date),
       });
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(marketingErrorText(e, s.ar));
     }
   }
   return (
@@ -132,7 +177,7 @@ export function SchedulePublication({
           </button>
           <button
             className="alk-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok || !s.instagram.ready || !connected}
+            disabled={s.busy || !eligible.length || !rules.ok || !s.instagram.ready || !connected || (placed && !placement)}
             onClick={() => void schedule()}
           >
             {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
@@ -169,6 +214,16 @@ export function SchedulePublication({
                 ))}
               </select>
             </Field>
+            {placed && (
+              <Field label={s.text("الموضع", "Placement")} hint={choices.length ? undefined : s.text("هذا المحتوى غير مخطط لإنستغرام.", "This content is not planned for Instagram.")}>
+                <select value={placement?.key ?? ""} disabled={Boolean(publication?.placement)} onChange={(e) => setPlacementKey(e.target.value)}>
+                  {choices.length !== 1 && <option value="">{s.text("اختر الموضع", "Choose placement")}</option>}
+                  {choices.map((p) => (
+                    <option key={p.key} value={p.key}>{s.ar ? p.name_ar : p.name_en}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label={s.text("حساب الوجهة", "Destination account")}>
               <select
                 value={account}
@@ -210,16 +265,15 @@ export function SchedulePublication({
               s.text("المحتوى معتمد نهائياً", "Creative has final approval"),
             ],
             [
-              Boolean(
+              !showsCaption || Boolean(
                 content?.data.caption === content?.data.caption_confirmed_text,
               ),
-              s.text(
-                "التعليق يطابق النسخة المؤكدة",
-                "Caption matches the confirmed version",
-              ),
+              showsCaption
+                ? s.text("التعليق يطابق النسخة المؤكدة", "Caption matches the confirmed version")
+                : s.text("هذا الموضع لا يعرض تعليقاً", "This placement shows no caption"),
             ],
             [
-              assets.length > 0,
+              sent.length > 0,
               s.text(
                 "الملفات النهائية متاحة",
                 "Finished creative is available",
@@ -290,6 +344,7 @@ export function SchedulePublication({
 }
 export function OrganicPublishing() {
   const s = useStudio();
+  const catalog = usePlacementCatalog();
   const [view, setView] = useState("calendar");
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
@@ -504,7 +559,7 @@ export function OrganicPublishing() {
                       key={p.id}
                       onClick={() => setSelected(p)}
                     >
-                      <b>{p.platform}</b>
+                      <b>{placementLabel(p, catalog, s.ar)}</b>
                       <br />
                       {s.data.content.find((c) => c.id === p.content_id)?.title}
                       <br />
@@ -550,7 +605,7 @@ export function OrganicPublishing() {
                       <ProjectChip id={c?.project_id ?? null} />
                     </td>
                     <td>
-                      {p.platform}
+                      {placementLabel(p, catalog, s.ar)}
                       <br />
                       <span className="alk-muted">
                         {s.data.accounts.find((a) => a.id === p.account_id)
@@ -676,7 +731,7 @@ export function OrganicPublishing() {
               {label(state(selected))}
             </Status>
             <p>
-              {selected.platform} ·{" "}
+              {placementLabel(selected, catalog, s.ar)} ·{" "}
               {dateText(selected.scheduled_at, s.ar, true)}
             </p>
             {reason(selected) && (

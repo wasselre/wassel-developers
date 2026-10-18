@@ -33,6 +33,11 @@ describe('Alkhoyool Instagram capability',()=>{
     expect(f.writes.map(w=>w.action)).toEqual(['attempt','finish']);
     expect(f.writes[1]!.payload.status).toBe('scheduled');
   });
+  it('publishes a story placement as a story, without a caption',async()=>{
+    const f=fixture();await runJob(f.db,{...job,snapshot:{...job.snapshot,placement:'instagram_story',caption:null}},f.fake);
+    expect(f.fake.create).toHaveBeenCalledWith(post.referenceKey,job.snapshot.scheduled_at,{INSTAGRAM:{type:'STORY',uploadIds:[uuid(9)]}});
+    expect(f.writes[1]!.payload.status).toBe('scheduled');
+  });
   it('recovers an existing reference without uploading or creating again',async()=>{
     const f=fixture();f.fake.findPost.mockResolvedValue(post);await runJob(f.db,job,f.fake);expect(f.fake.create).not.toHaveBeenCalled();expect(f.fake.upload).not.toHaveBeenCalled();
   });

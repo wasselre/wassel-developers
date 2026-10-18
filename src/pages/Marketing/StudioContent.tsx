@@ -33,6 +33,8 @@ import { Modal, Field } from "./StudioForms";
 import { ExecutionCard } from "./StudioPages";
 import { SchedulePublication } from "./StudioPublishing";
 import { ContentFilesPanel } from "./ContentFilesPanel";
+import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
+import { FORMAT_LABEL, needsCaption } from "@/lib/marketingOS/formats";
 
 function CreativePreview({ asset }: { asset: Asset }) {
   const s = useStudio();
@@ -106,6 +108,13 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
   const step = steps.find((x) => x.key === task?.step_key);
   const type = s.data.types.find((t) => t.id === c.content_type_id);
   const video = type?.key === "video";
+  // Placements that show no caption (stories) need none written or confirmed.
+  const [catalog, setCatalog] = useState<Placement[]>([]);
+  useEffect(() => { void loadPlacements().then(setCatalog).catch((e) => console.error("placements", e)); }, []);
+  const noCaption = Boolean(c.placements?.length) && catalog.length > 0 && !needsCaption(c.placements ?? [], catalog);
+  const formatText = c.format
+    ? `${FORMAT_LABEL[c.format][s.ar ? 1 : 0]}${c.format === "carousel" && c.slides ? s.text(` · ${c.slides} شرائح`, ` · ${c.slides} slides`) : ""}`
+    : null;
   const isApproved = approved(c, s.data.tasks);
   const finalApproval =
     task && steps[steps.length - 1]?.key === task.step_key && step?.is_approval;
@@ -243,7 +252,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       <div className="alk-section-head">
         <div>
           <span className="alk-eyebrow">
-            {c.ref} · {type ? (s.ar ? type.label_ar : type.label_en) : ""}
+            {c.ref} · {formatText ?? (type ? (s.ar ? type.label_ar : type.label_en) : "")}
           </span>
           <h2>{c.title}</h2>
           <div className="alk-meta-row" style={{ marginTop: 10 }}>
@@ -358,7 +367,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </div>
             )}
           </section>
-          <ContentFilesPanel placements={c.placements ?? []} finalFileIds={finalAssets.flatMap((a) => (a.file_id ? [a.file_id] : []))} />
+          <ContentFilesPanel placements={c.placements ?? []} format={c.format ?? null} slides={c.slides ?? null} finalFileIds={finalAssets.flatMap((a) => (a.file_id ? [a.file_id] : []))} />
           {!brief && (
             <section className="alk-card">
               <div className="alk-section-head">
@@ -407,6 +416,12 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 ))}
               </div>
               <div className="alk-divider" />
+              {noCaption ? (
+                <p className="alk-sidebar-note" style={{ margin: 0 }}>
+                  {s.text("لا تعليق لهذا المحتوى: مواضعه (الستوري) لا تعرض نصاً.", "No caption for this content: its placements (stories) show no text.")}
+                </p>
+              ) : (
+              <>
               <Field
                 full
                 label={s.text("التعليق للنشر", "Publication caption")}
@@ -453,6 +468,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   </Status>
                 )}
               </div>
+              </>
+              )}
             </section>
           )}
           {!brief && (

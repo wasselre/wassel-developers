@@ -13,7 +13,8 @@ import { useNavigate } from "react-router-dom";
 import { loadDefaultWorkflowSteps, type WorkflowStepSummary } from "@/lib/access/client";
 import { createPlacedContent, loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
-import { PlacementPicker } from "./PlacementPicker";
+import { PostSpecEditor } from "./PlacementPicker";
+import { FORMAT_TYPE, formatProblem, normalizeSpec, type PostSpec } from "@/lib/marketingOS/formats";
 import {
   type CampaignSettings,
   type Preset,
@@ -542,7 +543,9 @@ export function NewContent({
   const [assignees, setAssignees] = useState<Record<string, string>>({});
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepSummary[]>([]);
   const [catalog, setCatalog] = useState<Placement[]>([]);
-  const [placements, setPlacements] = useState<string[]>(["instagram_feed", "facebook_feed"]);
+  // Platforms, then placements; the format follows (and with it the content type).
+  const [spec, setSpec] = useState<PostSpec>({ placements: ["instagram_feed", "facebook_feed"], format: "image" });
+  const placements = spec.placements;
   // A failed load must not fall back to creating content without placements
   // (that skips the size rules); it is shown, retried, and blocks creation.
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -561,6 +564,9 @@ export function NewContent({
       : null;
   const [error, setError] = useState<string | null>(null);
   const [id] = useState(() => crypto.randomUUID());
+  // With placements the format decides the type; the type picker remains only for the channel-only fallback.
+  const typeId = catalog.length ? s.data.types.find((t) => t.key === FORMAT_TYPE[spec.format ?? "image"])?.id ?? "" : type;
+  const specProblem = catalog.length ? formatProblem(placements, catalog, spec.format, spec.slides) : null;
   async function submit() {
     setError(null);
     if (catalogError) {
@@ -570,7 +576,7 @@ export function NewContent({
     if (
       !title.trim() ||
       !brief.trim() ||
-      !type ||
+      !typeId ||
       ((purpose === "paid" || purpose === "both") && !campaign) ||
       ((purpose === "organic" || purpose === "both") && !channels.length && !placements.length) ||
       (catalog.length > 0 && !placements.length)
@@ -583,15 +589,19 @@ export function NewContent({
       );
       return;
     }
+    if (specProblem) {
+      setError(marketingErrorText(`MARKETING:${specProblem.code} ${specProblem.detail ?? ""}`, s.ar));
+      return;
+    }
     try {
-      // Placements decide the required sizes and the publishing channels.
+      // Placements decide the format, the required sizes and the publishing channels.
       const create = catalog.length
-        ? (payload: Record<string, unknown>) => createPlacedContent({ ...payload, placements })
+        ? (payload: Record<string, unknown>) => createPlacedContent({ ...payload, placements, format: spec.format, ...(spec.format === "carousel" ? { slides: spec.slides } : {}) })
         : (payload: Record<string, unknown>) => s.act("content_create", payload);
       const r = await create({
         id,
         title,
-        content_type_id: type,
+        content_type_id: typeId,
         project_id: project,
         campaign_id: campaign,
         purpose,
@@ -651,15 +661,17 @@ export function NewContent({
             ))}
           </select>
         </Field>
-        <Field label={s.text("نوع المحتوى", "Content type")}>
-          <select value={type} onChange={(e) => setType(e.target.value)}>
-            {s.data.types.map((t) => (
-              <option key={t.id} value={t.id}>
-                {s.ar ? t.label_ar : t.label_en}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!catalog.length && !catalogError && (
+          <Field label={s.text("نوع المحتوى", "Content type")}>
+            <select value={type} onChange={(e) => setType(e.target.value)}>
+              {s.data.types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {s.ar ? t.label_ar : t.label_en}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label={s.text("الغرض", "Purpose")}>
           <select
             value={purpose}
@@ -685,7 +697,7 @@ export function NewContent({
                 setProject(chosen?.project_id ?? "");
                 // Paid content may only use the campaign's placements.
                 const allowed = chosen?.requirements.execution_settings?.placements;
-                if (allowed?.length) setPlacements((current) => current.filter((k) => allowed.includes(k)));
+                if (allowed?.length) setSpec((current) => normalizeSpec({ ...current, placements: current.placements.filter((k) => allowed.includes(k)) }, catalog));
               }}
             >
               <option value="">
@@ -774,7 +786,7 @@ export function NewContent({
         )}
         {catalog.length > 0 && (
           <Field full label={s.text("المنصات والمواضع", "Platforms & placements")} hint={campaignPlacements ? s.text("المدفوع يتبع مواضع قالب الحملة.", "Paid content follows the campaign preset's placements.") : undefined}>
-            <PlacementPicker ar={s.ar} catalog={catalog} value={placements} onChange={setPlacements} allowed={campaignPlacements} />
+            <PostSpecEditor ar={s.ar} catalog={catalog} value={spec} onChange={setSpec} allowed={campaignPlacements} />
           </Field>
         )}
       </div>

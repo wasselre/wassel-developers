@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { calendarWeeks, cleanPlan, copyToWorkdays, expandPlan, fits, isVideoOnly, planProblems, rangeDays, requiredSizes, restrictPlan, type BatchPlan, type Placement } from './planning';
+import { calendarWeeks, cleanPlan, copyToWorkdays, expandPlan, fits, planProblems, rangeDays, requiredSizes, restrictPlan, type BatchPlan, type Placement } from './planning';
 
 const p = (key: string, width: number, height: number, aspect: string, sort: number, media = ['image', 'video'], min_width = 1080, tolerance = 0.01): Placement =>
-  ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect, media, sort, min_width, tolerance });
+  ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect, media, sort, min_width, tolerance,
+    // As seeded: Reels take video only, stories take no carousel and show no caption.
+    formats: key.endsWith('_reels') ? ['video'] : key.endsWith('_story') ? ['image', 'video'] : ['image', 'carousel', 'video'],
+    shows_caption: !key.endsWith('_story'), max_slides: key.endsWith('_reels') || key.endsWith('_story') ? null : key === 'x_post' ? 4 : 10 });
 const catalog = [p('instagram_feed', 1440, 1800, '4:5', 1), p('instagram_story', 1440, 2560, '9:16', 2), p('facebook_feed', 1440, 1800, '4:5', 3, undefined, 1080, 0.03),
   p('x_post', 1920, 1080, '16:9', 4, undefined, 1200), p('instagram_reels', 1440, 2560, '9:16', 5, ['video']), p('tiktok_feed', 1080, 1920, '9:16', 6, undefined, 720),
   p('linkedin_post', 1080, 1350, '4:5', 7, undefined, 720)];
@@ -115,10 +118,10 @@ describe('restrictPlan', () => {
 
 describe('planProblems', () => {
   const base: BatchPlan = {
-    name: 'November', starts_on: '2026-11-01', ends_on: '2026-11-14', time: '10:00', content_type_key: 'post', purpose: 'organic',
-    project_id: 'p1', campaign_id: null, brief: '', week: { 0: [{ placements: ['instagram_feed'] }] }, overrides: {},
+    name: 'November', starts_on: '2026-11-01', ends_on: '2026-11-14', time: '10:00', purpose: 'organic',
+    project_id: 'p1', campaign_id: null, brief: '', week: { 0: [{ placements: ['instagram_feed'], format: 'image' }] }, overrides: {},
   };
-  const ctx = { campaign: null, typeKeys: ['post', 'video'], catalog };
+  const ctx = { campaign: null, catalog };
   const codes = (plan: BatchPlan, c = ctx) => planProblems(plan, c).map((p) => p.code);
   it('accepts a complete organic plan', () => {
     expect(planProblems(base, ctx)).toEqual([]);
@@ -138,17 +141,17 @@ describe('planProblems', () => {
   it('points at the weekly post once, and at a changed date by its date', () => {
     const campaign = { project_id: 'p1', placements: ['instagram_feed'] };
     const plan = { ...base, purpose: 'paid' as const, campaign_id: 'c1',
-      week: { 0: [{ placements: ['instagram_feed'] }, { placements: ['instagram_story'] }] }, overrides: { '2026-11-03': [{ placements: [] }] } };
+      week: { 0: [{ placements: ['instagram_feed'], format: 'image' as const }, { placements: ['instagram_story'], format: 'image' as const }] }, overrides: { '2026-11-03': [{ placements: [] }] } };
     expect(planProblems(plan, { ...ctx, campaign })).toEqual([
       { code: 'PLACEMENT_NOT_IN_CAMPAIGN', where: { weekday: 0, n: 2 }, detail: 'instagram_story' },
       { code: 'PLACEMENTS_REQUIRED', where: { day: '2026-11-03', n: 1 } },
     ]);
   });
-  it('warns when a video-only post is not of the video type', () => {
-    expect(isVideoOnly(['instagram_reels'], catalog)).toBe(true);
-    expect(isVideoOnly(['instagram_story'], catalog)).toBe(false);
-    const reel = { ...base, week: { 2: [{ placements: ['instagram_reels'] }, { placements: ['instagram_reels'], content_type_key: 'video' }] } };
-    expect(planProblems(reel, ctx)).toEqual([{ code: 'VIDEO_TYPE_SUGGESTED', warning: true, where: { weekday: 2, n: 1 } }]);
-    expect(codes({ ...base, week: { 0: [{ placements: ['instagram_feed'], content_type_key: 'reels', time: '25:00' }] } })).toEqual(['TIME_REQUIRED', 'UNKNOWN_CONTENT_TYPE']);
+  it('checks each post format against its placements', () => {
+    const reel = { ...base, week: { 2: [{ placements: ['instagram_reels'], format: 'image' as const }, { placements: ['instagram_reels'], format: 'video' as const }] } };
+    expect(planProblems(reel, ctx)).toEqual([{ code: 'FORMAT_NOT_ALLOWED', detail: 'image (video)', where: { weekday: 2, n: 1 } }]);
+    const carousel = { ...base, week: { 0: [{ placements: ['instagram_feed', 'x_post'], format: 'carousel' as const, slides: 6 }] } };
+    expect(planProblems(carousel, ctx)).toEqual([{ code: 'SLIDES_REQUIRED', detail: '2-4', where: { weekday: 0, n: 1 } }]);
+    expect(codes({ ...base, week: { 0: [{ placements: ['instagram_feed'], time: '25:00' }] } })).toEqual(['TIME_REQUIRED', 'FORMAT_REQUIRED']);
   });
 });

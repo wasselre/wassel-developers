@@ -1,5 +1,6 @@
 /** Content planning: placements, required sizes and weekly batches. */
 import { supabase } from '@/lib/supabase';
+import { formatProblem, type Format } from './formats';
 
 export interface Placement {
   key: string;
@@ -16,6 +17,12 @@ export interface Placement {
   tolerance?: number;
   /** The platform's own spec page these values come from. */
   source_url?: string | null;
+  /** Formats this placement accepts; a post's format must fit all of its placements. */
+  formats?: Format[];
+  /** Whether the placement shows a caption (stories do not). */
+  shows_caption?: boolean;
+  /** Most slides a carousel may have here; null when it takes no carousel. */
+  max_slides?: number | null;
 }
 /**
  * One file per shape. width×height is the recommended size; any file at least
@@ -25,9 +32,15 @@ export interface Placement {
 export interface RequiredSize {
   aspect: string; ratio: number; width: number; height: number;
   min_width: number; tolerance: number; placements: string[]; media: string[];
+  /** How many files of this shape (a carousel's slides); one when absent. */
+  count?: number;
 }
-/** `brief` describes this post; without one the item gets the batch's default brief. */
-export interface PlannedPost { placements: string[]; time?: string; content_type_key?: string; brief?: string }
+/**
+ * One planned post: where it goes, its format (one of those all its placements
+ * accept) and, for a carousel, its slides. `brief` describes it; without one
+ * the item gets the batch's brief. `content_type_key` is only in older plans.
+ */
+export interface PlannedPost { placements: string[]; format?: Format; slides?: number; time?: string; content_type_key?: string; brief?: string }
 /** 0 = Sunday … 6 = Saturday. */
 export type WeekPattern = Partial<Record<'0' | '1' | '2' | '3' | '4' | '5' | '6', PlannedPost[]>>;
 export interface BatchPlan {
@@ -37,7 +50,8 @@ export interface BatchPlan {
   starts_on: string;
   ends_on: string;
   time: string;
-  content_type_key: string;
+  /** Older plans only: posts now carry their own format. */
+  content_type_key?: string;
   purpose: 'organic' | 'paid' | 'both';
   project_id: string | null;
   campaign_id: string | null;
@@ -181,11 +195,6 @@ export function restrictPlan<P extends Pick<BatchPlan, 'week' | 'overrides'>>(pl
   return removed ? { plan: { ...plan, week, overrides }, removed } : { plan, removed: 0 };
 }
 
-/** Whether a set of placements can only take a video file (Reels, TikTok, Shorts). */
-export function isVideoOnly(placements: string[], catalog: Placement[]): boolean {
-  return requiredSizes(placements, catalog).some((z) => z.media.length === 1 && z.media[0] === 'video');
-}
-
 export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_BATCH_DAYS = 93;
 export const MAX_BATCH_ITEMS = 300;
@@ -195,13 +204,11 @@ export const MAX_BATCH_ITEMS = 300;
  * the calendar; `n` is the post's position that day, from 1.
  */
 export interface PlanPlace { weekday?: number; day?: string; n: number }
-/** A reason the plan cannot be previewed (or, with `warning`, a likely mistake). Codes match the server's MARKETING:* errors. */
+/** A reason the plan cannot be previewed. Codes match the server's MARKETING:* errors. */
 export interface PlanProblem { code: string; warning?: boolean; where?: PlanPlace; detail?: string }
 export interface PlanContext {
   /** The chosen campaign, if any. */
   campaign: { project_id: string | null; placements: string[] | null } | null;
-  /** Active content type keys; empty skips the type check. */
-  typeKeys: string[];
   catalog: Placement[];
 }
 
@@ -234,9 +241,8 @@ export function planProblems(plan: BatchPlan, ctx: PlanContext): PlanProblem[] {
       const outside = allowed ? post.placements.filter((k) => !allowed.includes(k)) : [];
       if (outside.length) out.push({ code: 'PLACEMENT_NOT_IN_CAMPAIGN', where, detail: outside.join(', ') });
       if (post.time !== undefined && !TIME_PATTERN.test(post.time)) out.push({ code: 'TIME_REQUIRED', where });
-      const type = post.content_type_key ?? plan.content_type_key;
-      if (ctx.typeKeys.length && !ctx.typeKeys.includes(type)) out.push({ code: 'UNKNOWN_CONTENT_TYPE', where, detail: type });
-      else if (type !== 'video' && post.placements.length && isVideoOnly(post.placements, ctx.catalog)) out.push({ code: 'VIDEO_TYPE_SUGGESTED', warning: true, where });
+      const problem = post.placements.length ? formatProblem(post.placements, ctx.catalog, post.format, post.slides) : null;
+      if (problem) out.push({ ...problem, where });
     });
   }
   return out;
@@ -248,11 +254,17 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   if (error) throw new Error(error.message);
   return data as T;
 }
-export async function loadPlacements(): Promise<Placement[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.from('alk_placements').select('*').order('sort');
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Placement[];
+// The catalog changes only with a migration: one read per page load, retried after a failure.
+let placementsLoad: Promise<Placement[]> | null = null;
+export function loadPlacements(): Promise<Placement[]> {
+  if (!supabase) return Promise.resolve([]);
+  const client = supabase;
+  placementsLoad ??= (async () => {
+    const { data, error } = await client.from('alk_placements').select('*').order('sort');
+    if (error) throw new Error(error.message);
+    return (data ?? []) as Placement[];
+  })().catch((e) => { placementsLoad = null; throw e; });
+  return placementsLoad;
 }
 export const previewBatch = (plan: BatchPlan) => rpc<BatchPreview>('alk_marketing_batch', { p_action: 'preview', p_plan: cleanPlan(plan) });
 export const createBatch = (plan: BatchPlan) => rpc<{ batch_id: string; content_ids: string[] }>('alk_marketing_batch', { p_action: 'create', p_plan: cleanPlan(plan) });

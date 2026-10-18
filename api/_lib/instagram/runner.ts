@@ -6,7 +6,8 @@ import * as liveProvider from './provider.js';
 export interface Job {
   id: string; execution_id: string; content_id: string; publication_id: string;
   status: string; lease_token: string; create_attempted_at: string | null; provider_id: string | null;
-  snapshot: { caption: string; scheduled_at: string; platform: string; files: ApprovedFile[] };
+  /** placement: the alk_placements key; the queue already kept only its files (and no caption for a story). */
+  snapshot: { caption: string | null; scheduled_at: string; platform: string; placement?: string | null; files: ApprovedFile[] };
 }
 interface ApprovedFile { asset_id: string; file_id: string; bucket: string; path: string; mime_type: string; size_bytes: number; etag: string | null }
 export async function service<T>(db: SupabaseClient, action: string, payload: Record<string,unknown> = {}): Promise<T> {
@@ -66,7 +67,9 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       verifyFile(approved,f.data,a.data);
       media.push({approved,file:f.data,asset:a.data,rendered:isRenderableImage(a.data)});
     }
-    const rules = preflightPublishSet('instagram',media.map(m=>({...m.asset,kind:String(m.asset.kind),mime_type:m.approved.mime_type,size_bytes:Number(m.approved.size_bytes),rendered:m.rendered})),job.snapshot.caption,{captionRequired:true,placement:'feed'});
+    // A story is one file and no caption; feed and Reels carry the approved caption.
+    const placement = job.snapshot.placement?.endsWith('_story') ? 'story' : 'feed';
+    const rules = preflightPublishSet('instagram',media.map(m=>({...m.asset,kind:String(m.asset.kind),mime_type:m.approved.mime_type,size_bytes:Number(m.approved.size_bytes),rendered:m.rendered})),job.snapshot.caption,{captionRequired:placement==='feed',placement});
     if (!rules.ok) throw new Error(rules.issues.filter(i=>i.level==='block').map(i=>i.en).join(' '));
     const uploads: PlatformUpload[] = [];
     for (const m of media) {
@@ -74,7 +77,7 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
       if (signed.error || !signed.data?.signedUrl) throw new Error('Unable to prepare approved media for Instagram.');
       uploads.push({id:await provider.upload(signed.data.signedUrl),kind:m.asset.kind as PlatformUpload['kind']});
     }
-    const built = buildPlatformData('instagram',{text:job.snapshot.caption,uploads,placement:'feed'});
+    const built = buildPlatformData('instagram',{text:job.snapshot.caption ?? '',uploads,placement});
     if (!built) throw new Error('Instagram requires approved media.');
     if (Date.parse(job.snapshot.scheduled_at) < Date.now()+60_000) throw new Error('Media preparation took too long. Choose a later publication time.');
     // Persist uncertainty before the HTTP side effect. If saving the result fails, recovery looks it up.

@@ -78,7 +78,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       return reply({cancelled:true});
     }
     if (action==='schedule') {
-      const result=await userDb!.rpc('alkhoyool_marketing',{p_action:'publication_schedule',p_payload:{publication_id:publicationId,content_id:payload.content_id,platform:'instagram',account_id:account.account_id,scheduled_at:payload.scheduled_at}});
+      const result=await userDb!.rpc('alkhoyool_marketing',{p_action:'publication_schedule',p_payload:{publication_id:publicationId,content_id:payload.content_id,platform:'instagram',placement:typeof payload.placement==='string' ? payload.placement : undefined,account_id:account.account_id,scheduled_at:payload.scheduled_at}});
       if (result.error) throw new Error(result.error.message);
       publicationId=result.data.id;
     }

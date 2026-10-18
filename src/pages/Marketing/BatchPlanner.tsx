@@ -3,19 +3,20 @@
  * each weekday and where), per-day changes on the calendar, then a preview of
  * every item with its sizes and the team's capacity before anything is made.
  * The plan is checked here with the server's own rules, so a problem points at
- * its post before preview instead of failing at create.
+ * its post before preview instead of failing at create. Each post picks its
+ * platforms, then placements; its format follows from them.
  */
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarRange, Copy, Plus, Trash2, Undo2 } from "lucide-react";
 import {
-  calendarWeeks, copyToWorkdays, createBatch, expandPlan, isVideoOnly, loadPlacements, MAX_BATCH_DAYS, planProblems, previewBatch, rangeDays, restrictPlan,
+  calendarWeeks, copyToWorkdays, createBatch, expandPlan, loadPlacements, MAX_BATCH_DAYS, planProblems, previewBatch, rangeDays, restrictPlan,
   type BatchPlan, type BatchPreview, type Placement, type PlanPlace, type PlanProblem, type PlannedPost, type WeekPattern,
 } from "@/lib/marketingOS/planning";
+import { normalizeSpec } from "@/lib/marketingOS/formats";
 import { marketingCodeText, marketingErrorText } from "@/lib/marketingOS/errors";
-import type { ContentType } from "@/lib/marketingOS/alkhoyool";
 import { useStudio } from "./StudioWorkspace";
 import { Field, Modal } from "./StudioForms";
-import { PlacementPicker } from "./PlacementPicker";
+import { PostSpecEditor } from "./PlacementPicker";
 
 const WEEKDAYS: Array<[string, string]> = [["Sun", "الأحد"], ["Mon", "الإثنين"], ["Tue", "الثلاثاء"], ["Wed", "الأربعاء"], ["Thu", "الخميس"], ["Fri", "الجمعة"], ["Sat", "السبت"]];
 const firstOfNextMonth = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)); };
@@ -31,34 +32,14 @@ export function PostBrief({ value, fallback, ar, onChange }: { value?: string; f
   );
 }
 
-/** This post's content type; empty follows the batch's type. Warns when the platforms take only video. */
-function PostType({ post, batchType, types, catalog, ar, onChange }: {
-  post: PlannedPost; batchType: string; types: ContentType[]; catalog: Placement[]; ar: boolean; onChange: (key: string | undefined) => void;
-}) {
-  const fallback = types.find((t) => t.key === batchType);
-  const type = post.content_type_key ?? batchType;
-  return (
-    <>
-      <select aria-label={ar ? "نوع المحتوى" : "Content type"} value={post.content_type_key ?? ""} onChange={(e) => onChange(e.target.value || undefined)}
-        className="w-full mt-1.5 text-[11px] border border-sand rounded-lg px-1.5 py-1 bg-white">
-        <option value="">{ar ? `نوع الدفعة (${fallback?.label_ar ?? batchType})` : `Batch type (${fallback?.label_en ?? batchType})`}</option>
-        {types.map((t) => <option key={t.id} value={t.key}>{ar ? t.label_ar : t.label_en}</option>)}
-      </select>
-      {type !== "video" && isVideoOnly(post.placements, catalog) && (
-        <p className="text-[11px] text-amber-700 mt-1 mb-0">{marketingCodeText("VIDEO_TYPE_SUGGESTED", ar)}</p>
-      )}
-    </>
-  );
-}
-
 export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const s = useStudio();
   const start = firstOfNextMonth();
   const [plan, setPlan] = useState<BatchPlan>({
     id: crypto.randomUUID(),
     name: "", starts_on: iso(start), ends_on: iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0))),
-    time: "10:00", content_type_key: "post", purpose: "organic", project_id: s.project || null, campaign_id: null, brief: "",
-    week: { 0: [{ placements: ["instagram_feed", "facebook_feed"] }] }, overrides: {},
+    time: "10:00", purpose: "organic", project_id: s.project || null, campaign_id: null, brief: "",
+    week: { 0: [{ placements: ["instagram_feed", "facebook_feed"], format: "image" }] }, overrides: {},
   });
   const [catalog, setCatalog] = useState<Placement[]>([]);
   const [day, setDay] = useState<string | null>(null);
@@ -71,15 +52,19 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
 
   const campaign = plan.purpose !== "organic" ? s.data.campaigns.find((c) => c.id === plan.campaign_id) : undefined;
   const allowed = campaign?.requirements.execution_settings?.placements ?? null;
-  const newPlacements = (posts: PlannedPost[]) => posts[posts.length - 1]?.placements ?? (allowed?.length ? [allowed[0]!] : ["instagram_feed"]);
+  // A new post repeats the last one's platforms and format.
+  const newPost = (posts: PlannedPost[]): PlannedPost => {
+    const last = posts[posts.length - 1];
+    return last ? { placements: [...last.placements], format: last.format, ...(last.slides ? { slides: last.slides } : {}) }
+      : normalizeSpec({ placements: allowed?.length ? [allowed[0]!] : ["instagram_feed"], format: "image" }, catalog);
+  };
   const days = useMemo(() => expandPlan(plan), [plan]);
   const weeks = useMemo(() => calendarWeeks(days), [days]);
   const total = days.reduce((n, d) => n + d.posts.length, 0);
   const tooLong = rangeDays(plan.starts_on, plan.ends_on) > MAX_BATCH_DAYS;
   const problems = useMemo(() => planProblems(plan, {
-    campaign: campaign ? { project_id: campaign.project_id, placements: allowed } : null,
-    typeKeys: s.data.types.map((t) => t.key), catalog,
-  }), [plan, campaign, allowed, s.data.types, catalog]);
+    campaign: campaign ? { project_id: campaign.project_id, placements: allowed } : null, catalog,
+  }), [plan, campaign, allowed, catalog]);
   const blocking = problems.filter((p) => !p.warning);
 
   const setWeekday = (wd: number, posts: PlannedPost[]) => setPlan((p) => ({ ...p, week: { ...p.week, [String(wd)]: posts } as WeekPattern }));
@@ -92,7 +77,10 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const chooseCampaign = (id: string) => {
     const next = s.data.campaigns.find((c) => c.id === id);
     const { plan: kept, removed } = restrictPlan(plan, next?.requirements.execution_settings?.placements);
-    setPlan({ ...kept, campaign_id: id || null, project_id: next ? next.project_id : plan.project_id });
+    const fit = (posts: PlannedPost[]) => posts.map((post) => normalizeSpec(post, catalog));
+    setPlan({ ...kept, campaign_id: id || null, project_id: next ? next.project_id : plan.project_id,
+      week: Object.fromEntries(Object.entries(kept.week).map(([d, posts]) => [d, fit(posts ?? [])])) as WeekPattern,
+      overrides: Object.fromEntries(Object.entries(kept.overrides).map(([d, posts]) => [d, fit(posts)])) });
     setNotice(removed ? s.text(`أُزيلت ${removed} من المنصات لأن الحملة لا تسمح بها.`, `Removed ${removed} placement(s) the campaign does not allow.`) : null);
   };
   const chooseProject = (id: string) => {
@@ -125,8 +113,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   };
   const postEditor = (post: PlannedPost, onChange: (next: PlannedPost) => void) => (
     <>
-      <PlacementPicker compact ar={s.ar} catalog={catalog} allowed={allowed} value={post.placements} onChange={(placements) => onChange({ ...post, placements })} />
-      <PostType post={post} batchType={plan.content_type_key} types={s.data.types} catalog={catalog} ar={s.ar} onChange={(content_type_key) => onChange({ ...post, content_type_key })} />
+      <PostSpecEditor ar={s.ar} catalog={catalog} allowed={allowed} value={post} onChange={onChange} />
       <PostBrief value={post.brief} fallback={plan.brief} ar={s.ar} onChange={(brief) => onChange({ ...post, brief })} />
     </>
   );
@@ -174,11 +161,6 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
           </Field>
         )}
         <Field label={s.text("وقت النشر الافتراضي", "Default posting time")}><input type="time" required value={plan.time} onChange={(e) => setPlan({ ...plan, time: e.target.value })} /></Field>
-        <Field label={s.text("نوع المحتوى", "Content type")} hint={s.text("لكل منشور أن يختار نوعاً آخر.", "Any post can choose another type.")}>
-          <select value={plan.content_type_key} onChange={(e) => setPlan({ ...plan, content_type_key: e.target.value })}>
-            {s.data.types.map((t) => <option key={t.id} value={t.key}>{s.ar ? t.label_ar : t.label_en}</option>)}
-          </select>
-        </Field>
         <Field full label={s.text("الموجز الافتراضي", "Default brief")} hint={s.text("يُستخدم لأي منشور بلا وصف خاص به.", "Used for any post without its own description.")}><textarea rows={2} value={plan.brief} onChange={(e) => setPlan({ ...plan, brief: e.target.value })} /></Field>
       </div>
 
@@ -196,7 +178,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                 <strong className="text-sm">{s.ar ? ar : en}</strong>
                 <span className="flex gap-1">
                   <button className="alk-btn icon" title={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} aria-label={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} onClick={() => setPlan((p) => ({ ...p, week: copyToWorkdays(p.week, wd) }))}><Copy size={13} /></button>
-                  <button className="alk-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, { placements: newPlacements(posts) }])}><Plus size={13} /></button>
+                  <button className="alk-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, newPost(posts)])}><Plus size={13} /></button>
                 </span>
               </div>
               {!posts.length && <p className="alk-muted" style={{ margin: 0 }}>{s.text("لا نشر", "No posts")}</p>}
@@ -247,7 +229,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
             <div className="flex items-center justify-between mb-2">
               <strong className="text-sm">{day} {d.overridden && <span className="alk-muted">· {s.text("معدّل", "changed")}</span>}</strong>
               <span className="flex gap-1">
-                <button className="alk-btn" onClick={() => setDayPosts(day, [...d.posts, { placements: newPlacements(d.posts) }])}><Plus size={13} />{s.text("منشور", "Post")}</button>
+                <button className="alk-btn" onClick={() => setDayPosts(day, [...d.posts, newPost(d.posts)])}><Plus size={13} />{s.text("منشور", "Post")}</button>
                 <button className="alk-btn" onClick={() => setDayPosts(day, [])}>{s.text("بدون نشر", "No posts")}</button>
                 {d.overridden && <button className="alk-btn" onClick={() => setDayPosts(day, null)}><Undo2 size={13} />{s.text("رجوع للنمط", "Back to pattern")}</button>}
               </span>
@@ -290,7 +272,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
           <h3 className="alk-panel-title">{s.text("المعاينة", "Preview")}</h3>
           <div className="alk-kpis" style={{ marginBottom: 12 }}>
             <div className="alk-kpi"><label>{s.text("عناصر", "Items")}</label><strong>{preview.total}</strong></div>
-            <div className="alk-kpi"><label>{s.text("ملفات مطلوبة", "Files to produce")}</label><strong>{preview.items.reduce((n, i) => n + i.sizes.length, 0)}</strong></div>
+            <div className="alk-kpi"><label>{s.text("ملفات مطلوبة", "Files to produce")}</label><strong>{preview.items.reduce((n, i) => n + i.sizes.reduce((m, z) => m + (z.count ?? 1), 0), 0)}</strong></div>
             <div className="alk-kpi"><label>{s.text("أيام فوق الطاقة", "Days over capacity")}</label><strong>{new Set(overloads.map((o) => o.day)).size}</strong></div>
             <div className="alk-kpi"><label>{s.text("تبدأ متأخرة", "Start too late")}</label><strong>{preview.items.filter((i) => i.late).length}</strong></div>
           </div>

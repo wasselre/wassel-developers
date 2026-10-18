@@ -25,6 +25,10 @@ export interface Content {
   organic_platforms: string[];
   /** alk_placements keys; their sizes are the final files this item needs. */
   placements?: string[];
+  /** How the post is made (image, carousel, video); null on content made before formats. */
+  format?: "image" | "carousel" | "video" | null;
+  /** A carousel's slides. */
+  slides?: number | null;
   data: Record<string, unknown>;
   updated_at: string;
   created_at: string;
@@ -108,6 +112,8 @@ export interface Publication {
   hold_detail: string | null;
   bundle_status: string | null;
   bundle_error: string | null;
+  /** The placement (alk_placements key) this publication is for. */
+  placement?: string | null;
 }
 export interface Person {
   id: string;

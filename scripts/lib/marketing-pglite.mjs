@@ -61,7 +61,8 @@ export async function marketingDatabase({ through = '_alkhoyool_marketing_access
   const PROJECT = uuid(500);
   await db.query(`insert into records(id,model_id,data) select $1, id, '{"project_name":"Synthetic project"}' from models where name='all_projects'`, [PROJECT]);
 
-  for (const m of ['_alkhoyool_workspaces_access.sql', '_alkhoyool_marketing_workspace.sql', '_alkhoyool_marketing_integrity.sql', '_alkhoyool_marketing_access.sql', '_alkhoyool_content_planning.sql']) {
+  for (const m of ['_alkhoyool_workspaces_access.sql', '_alkhoyool_marketing_workspace.sql', '_alkhoyool_marketing_integrity.sql', '_alkhoyool_marketing_access.sql', '_alkhoyool_content_planning.sql',
+    '_alkhoyool_placement_shapes.sql', '_alkhoyool_never_raise_40001.sql', '_alkhoyool_batch_planner_checks.sql']) {
     await db.exec(read(m));
     if (m === through) break;
   }

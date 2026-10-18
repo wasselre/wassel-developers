@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarWeeks, cleanPlan, expandPlan, fits, rangeDays, requiredSizes, type BatchPlan, type Placement } from './planning';
+import { calendarWeeks, cleanPlan, copyToWorkdays, expandPlan, fits, isVideoOnly, planProblems, rangeDays, requiredSizes, restrictPlan, type BatchPlan, type Placement } from './planning';
 
 const p = (key: string, width: number, height: number, aspect: string, sort: number, media = ['image', 'video'], min_width = 1080, tolerance = 0.01): Placement =>
   ({ key, platform: key.split('_')[0]!, name_en: key, name_ar: key, width, height, aspect, media, sort, min_width, tolerance });
@@ -83,5 +83,72 @@ describe('cleanPlan', () => {
     expect(out.week[0]).toEqual([{ placements: ['x_post'] }, { placements: ['x_post'], brief: 'Launch teaser' }]);
     expect(out.overrides['2026-11-02']).toEqual([{ placements: ['x_post'] }]);
     expect(out.brief).toBe('Batch brief');
+  });
+});
+
+describe('copyToWorkdays', () => {
+  it('copies one weekday to Sunday–Thursday and leaves Friday and Saturday alone', () => {
+    const week = { 1: [{ placements: ['instagram_feed'], time: '09:00' }], 5: [{ placements: ['x_post'] }], 6: [{ placements: ['instagram_story'] }] };
+    const out = copyToWorkdays(week, 1);
+    expect([0, 1, 2, 3, 4].map((d) => out[String(d) as '0']![0]!.placements)).toEqual(Array(5).fill(['instagram_feed']));
+    expect(out[5]).toEqual([{ placements: ['x_post'] }]);
+    expect(out[6]).toEqual([{ placements: ['instagram_story'] }]);
+    out[0]![0]!.placements.push('x_post');
+    expect(out[2]![0]!.placements).toEqual(['instagram_feed']);
+    expect(week[1][0]!.placements).toEqual(['instagram_feed']);
+  });
+});
+
+describe('restrictPlan', () => {
+  const plan = { week: { 0: [{ placements: ['instagram_feed', 'instagram_story'] }] }, overrides: { '2026-11-03': [{ placements: ['instagram_story', 'facebook_feed'] }] } };
+  it('drops placements the campaign does not allow, everywhere, and counts them', () => {
+    const { plan: out, removed } = restrictPlan(plan, ['instagram_feed', 'facebook_feed']);
+    expect(removed).toBe(2);
+    expect(out.week[0]![0]!.placements).toEqual(['instagram_feed']);
+    expect(out.overrides['2026-11-03']![0]!.placements).toEqual(['facebook_feed']);
+  });
+  it('allows everything without a campaign list', () => {
+    expect(restrictPlan(plan, null)).toEqual({ plan, removed: 0 });
+    expect(restrictPlan(plan, [])).toEqual({ plan, removed: 0 });
+  });
+});
+
+describe('planProblems', () => {
+  const base: BatchPlan = {
+    name: 'November', starts_on: '2026-11-01', ends_on: '2026-11-14', time: '10:00', content_type_key: 'post', purpose: 'organic',
+    project_id: 'p1', campaign_id: null, brief: '', week: { 0: [{ placements: ['instagram_feed'] }] }, overrides: {},
+  };
+  const ctx = { campaign: null, typeKeys: ['post', 'video'], catalog };
+  const codes = (plan: BatchPlan, c = ctx) => planProblems(plan, c).map((p) => p.code);
+  it('accepts a complete organic plan', () => {
+    expect(planProblems(base, ctx)).toEqual([]);
+  });
+  it('needs a name, a valid time and a range of three months at most', () => {
+    expect(codes({ ...base, name: ' ', time: '' })).toEqual(['NAME_REQUIRED', 'TIME_REQUIRED']);
+    expect(codes({ ...base, ends_on: '2026-10-01' })).toEqual(['DATE_RANGE_REQUIRED']);
+    expect(codes({ ...base, ends_on: '2027-03-01' })).toEqual(['RANGE_TOO_LONG']);
+    expect(codes({ ...base, week: {} })).toEqual(['EMPTY_PLAN']);
+  });
+  it('needs a campaign of the same project for paid posts', () => {
+    expect(codes({ ...base, purpose: 'paid' })).toEqual(['CAMPAIGN_REQUIRED']);
+    const campaign = { project_id: 'p2', placements: ['instagram_feed'] };
+    expect(codes({ ...base, purpose: 'both', campaign_id: 'c1' }, { ...ctx, campaign })).toEqual(['PROJECT_CAMPAIGN_MISMATCH']);
+    expect(codes({ ...base, purpose: 'both', campaign_id: 'c1', project_id: 'p2' }, { ...ctx, campaign })).toEqual([]);
+  });
+  it('points at the weekly post once, and at a changed date by its date', () => {
+    const campaign = { project_id: 'p1', placements: ['instagram_feed'] };
+    const plan = { ...base, purpose: 'paid' as const, campaign_id: 'c1',
+      week: { 0: [{ placements: ['instagram_feed'] }, { placements: ['instagram_story'] }] }, overrides: { '2026-11-03': [{ placements: [] }] } };
+    expect(planProblems(plan, { ...ctx, campaign })).toEqual([
+      { code: 'PLACEMENT_NOT_IN_CAMPAIGN', where: { weekday: 0, n: 2 }, detail: 'instagram_story' },
+      { code: 'PLACEMENTS_REQUIRED', where: { day: '2026-11-03', n: 1 } },
+    ]);
+  });
+  it('warns when a video-only post is not of the video type', () => {
+    expect(isVideoOnly(['instagram_reels'], catalog)).toBe(true);
+    expect(isVideoOnly(['instagram_story'], catalog)).toBe(false);
+    const reel = { ...base, week: { 2: [{ placements: ['instagram_reels'] }, { placements: ['instagram_reels'], content_type_key: 'video' }] } };
+    expect(planProblems(reel, ctx)).toEqual([{ code: 'VIDEO_TYPE_SUGGESTED', warning: true, where: { weekday: 2, n: 1 } }]);
+    expect(codes({ ...base, week: { 0: [{ placements: ['instagram_feed'], content_type_key: 'reels', time: '25:00' }] } })).toEqual(['TIME_REQUIRED', 'UNKNOWN_CONTENT_TYPE']);
   });
 });

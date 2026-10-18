@@ -13,25 +13,43 @@ export function ContentFilesPanel({ placements, finalFileIds }: { placements: st
   const s = useStudio();
   const [catalog, setCatalog] = useState<Placement[]>([]);
   const [uploaded, setUploaded] = useState<Array<{ width: number; height: number }>>([]);
+  // A failed read is shown, never counted as "no files uploaded".
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [filesError, setFilesError] = useState<string | null>(null);
   const idsKey = finalFileIds.join(",");
-  useEffect(() => { void loadPlacements().then(setCatalog).catch(() => setCatalog([])); }, []);
+  useEffect(() => { void loadPlacements().then(setCatalog).catch((e) => setCatalogError(e instanceof Error ? e.message : String(e))); }, []);
   useEffect(() => {
     let active = true;
+    setFilesError(null);
     if (!supabase || !finalFileIds.length) { setUploaded([]); return; }
-    void supabase.from("files").select("width_px,height_px").in("id", finalFileIds).then(({ data }) => {
-      if (active) setUploaded((data ?? []).map((f) => ({ width: Number(f.width_px), height: Number(f.height_px) })));
+    void supabase.from("files").select("id,width_px,height_px").in("id", finalFileIds).then(({ data, error }) => {
+      if (!active) return;
+      if (error) { setFilesError(error.message); return; }
+      const rows = data ?? [];
+      setUploaded(rows.map((f) => ({ width: Number(f.width_px), height: Number(f.height_px) })));
+      if (rows.length < finalFileIds.length) setFilesError(s.text("بعض الملفات النهائية غير مرئية لك.", "Some final files are not visible to you."));
     });
     return () => { active = false; };
   }, [idsKey]);
 
-  return <ContentFilesView placements={placements} catalog={catalog} uploaded={uploaded} ar={s.ar} />;
+  if (placements.length && catalogError) {
+    return (
+      <section className="alk-card">
+        <div className="alk-section-head"><h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3></div>
+        <p className="alk-notice danger" role="alert">{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</p>
+      </section>
+    );
+  }
+  return <ContentFilesView placements={placements} catalog={catalog} uploaded={uploaded} ar={s.ar} filesError={filesError} />;
 }
 
-export function ContentFilesView({ placements, catalog, uploaded, ar }: {
+export function ContentFilesView({ placements, catalog, uploaded, ar, filesError = null }: {
   placements: string[];
   catalog: Placement[];
   uploaded: Array<{ width: number; height: number }>;
   ar: boolean;
+  /** The final files could not all be read; the count below is then incomplete. */
+  filesError?: string | null;
 }) {
   const s = { ar, text: (a: string, e: string) => (ar ? a : e) };
   if (!placements.length || !catalog.length) return null;
@@ -49,6 +67,11 @@ export function ContentFilesView({ placements, catalog, uploaded, ar }: {
         <h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3>
         <Status tone={done === sizes.length ? "success" : "attention"}>{done} / {sizes.length} {s.text("ملفات", "files")}</Status>
       </div>
+      {filesError && (
+        <p className="alk-notice danger" role="alert" style={{ marginBottom: 10 }}>
+          {s.text("تعذّرت قراءة الملفات النهائية — العدد قد يكون ناقصاً: ", "Could not read the final files — the count may be short: ")}{filesError}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5 mb-3">
         {chosen.map((p) => <span key={p.key} className="rounded-full bg-chocolate text-white text-xs px-2.5 py-0.5">{s.ar ? p.name_ar : p.name_en}</span>)}
       </div>

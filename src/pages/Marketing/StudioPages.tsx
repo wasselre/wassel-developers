@@ -6,6 +6,7 @@ import { StudioMetaWorkflow } from './StudioMetaWorkflow';
 import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { BatchPlanner } from "./BatchPlanner";
+import { BatchList } from "./BatchList";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -18,6 +19,7 @@ import {
   Plus,
   ExternalLink,
   CalendarRange,
+  Layers,
 } from "lucide-react";
 import {
   approved,
@@ -695,6 +697,7 @@ export function ContentTasks() {
   const s = useStudio();
   const canPlan = useHas("marketing", "content.plan");
   const [planning, setPlanning] = useState(false);
+  const [listing, setListing] = useState(false);
   const location = useLocation();
   const [mine, setMine] = useState(location.pathname === "/m/my-work");
   const [creating, setCreating] = useState(false);
@@ -737,6 +740,10 @@ export function ContentTasks() {
           </p>
         </div>
         {canPlan && <div className="alk-actions">
+          <button className="alk-btn" onClick={() => setListing(true)}>
+            <Layers size={15} />
+            {s.text("الدفعات", "Batches")}
+          </button>
           <button className="alk-btn" onClick={() => setPlanning(true)}>
             <CalendarRange size={15} />
             {s.text("تخطيط دفعة", "Plan a batch")}
@@ -913,6 +920,7 @@ export function ContentTasks() {
       )}
       {creating && <NewContent onClose={() => setCreating(false)} />}
       {planning && <BatchPlanner onClose={() => setPlanning(false)} />}
+      {listing && <BatchList onClose={() => setListing(false)} />}
     </>
   );
 }

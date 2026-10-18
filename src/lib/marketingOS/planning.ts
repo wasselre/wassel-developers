@@ -31,6 +31,8 @@ export interface PlannedPost { placements: string[]; time?: string; content_type
 /** 0 = Sunday … 6 = Saturday. */
 export type WeekPattern = Partial<Record<'0' | '1' | '2' | '3' | '4' | '5' | '6', PlannedPost[]>>;
 export interface BatchPlan {
+  /** Chosen when the planner opens; sending the same plan again returns the batch it made. */
+  id?: string;
   name: string;
   starts_on: string;
   ends_on: string;
@@ -59,7 +61,26 @@ export interface BatchPreview {
   total: number;
   items: Array<{ day: string; n: number; title: string; publish_at: string; placements: string[]; sizes: RequiredSize[]; starts_at: string | null; late: boolean }>;
   demand: DemandRow[];
+  /** Step key → its name, for the capacity list. */
+  step_labels?: Record<string, { en: string; ar: string }>;
 }
+/** A batch as listed for review and undo; counts come from its content items. */
+export interface BatchSummary {
+  id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  project_id: string | null;
+  campaign_id: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  undone_at: string | null;
+  /** Items created, including any archived since. */
+  items: number;
+  /** Items still in the studio. */
+  live: number;
+}
+export interface UndoResult { batch_id: string; removed: number; kept: Array<{ id: string; title: string }> }
 
 export const PLATFORM_ORDER = ['instagram', 'facebook', 'tiktok', 'snapchat', 'youtube', 'linkedin', 'x'];
 
@@ -138,6 +159,89 @@ export function rangeDays(starts: string, ends: string): number {
   return Math.round((parseDay(ends).getTime() - parseDay(starts).getTime()) / 86_400_000) + 1;
 }
 
+const clonePosts = (posts: PlannedPost[]) => posts.map((x) => ({ ...x, placements: [...x.placements] }));
+
+/** Sunday–Thursday get a copy of one weekday's posts; Friday and Saturday keep theirs. */
+export function copyToWorkdays(week: WeekPattern, from: number): WeekPattern {
+  const posts = week[String(from) as keyof WeekPattern] ?? [];
+  return { ...week, ...Object.fromEntries([0, 1, 2, 3, 4].map((d) => [String(d), clonePosts(posts)])) };
+}
+
+/** Drops placements a campaign does not allow from every post; `allowed` null or empty allows all. */
+export function restrictPlan<P extends Pick<BatchPlan, 'week' | 'overrides'>>(plan: P, allowed: string[] | null | undefined): { plan: P; removed: number } {
+  if (!allowed?.length) return { plan, removed: 0 };
+  let removed = 0;
+  const keep = (posts: PlannedPost[]) => posts.map((post) => {
+    const placements = post.placements.filter((k) => allowed.includes(k));
+    removed += post.placements.length - placements.length;
+    return { ...post, placements };
+  });
+  const week = Object.fromEntries(Object.entries(plan.week).map(([d, posts]) => [d, keep(posts ?? [])])) as WeekPattern;
+  const overrides = Object.fromEntries(Object.entries(plan.overrides).map(([d, posts]) => [d, keep(posts)]));
+  return removed ? { plan: { ...plan, week, overrides }, removed } : { plan, removed: 0 };
+}
+
+/** Whether a set of placements can only take a video file (Reels, TikTok, Shorts). */
+export function isVideoOnly(placements: string[], catalog: Placement[]): boolean {
+  return requiredSizes(placements, catalog).some((z) => z.media.length === 1 && z.media[0] === 'video');
+}
+
+export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const MAX_BATCH_DAYS = 93;
+export const MAX_BATCH_ITEMS = 300;
+
+/**
+ * Where a problem is: a weekday of the weekly pattern, or a date changed on
+ * the calendar; `n` is the post's position that day, from 1.
+ */
+export interface PlanPlace { weekday?: number; day?: string; n: number }
+/** A reason the plan cannot be previewed (or, with `warning`, a likely mistake). Codes match the server's MARKETING:* errors. */
+export interface PlanProblem { code: string; warning?: boolean; where?: PlanPlace; detail?: string }
+export interface PlanContext {
+  /** The chosen campaign, if any. */
+  campaign: { project_id: string | null; placements: string[] | null } | null;
+  /** Active content type keys; empty skips the type check. */
+  typeKeys: string[];
+  catalog: Placement[];
+}
+
+/** The same checks the server runs before a preview or create, so the planner can point at the post before asking. */
+export function planProblems(plan: BatchPlan, ctx: PlanContext): PlanProblem[] {
+  const out: PlanProblem[] = [];
+  if (!plan.name.trim()) out.push({ code: 'NAME_REQUIRED' });
+  if (!TIME_PATTERN.test(plan.time)) out.push({ code: 'TIME_REQUIRED' });
+  const rangeOk = !!plan.starts_on && !!plan.ends_on && plan.ends_on >= plan.starts_on;
+  if (!rangeOk) out.push({ code: 'DATE_RANGE_REQUIRED' });
+  else if (rangeDays(plan.starts_on, plan.ends_on) > MAX_BATCH_DAYS) out.push({ code: 'RANGE_TOO_LONG' });
+  if (plan.purpose !== 'organic' && !ctx.campaign) out.push({ code: 'CAMPAIGN_REQUIRED' });
+  if (ctx.campaign && (ctx.campaign.project_id ?? null) !== (plan.project_id || null)) out.push({ code: 'PROJECT_CAMPAIGN_MISMATCH' });
+  if (!rangeOk || rangeDays(plan.starts_on, plan.ends_on) > MAX_BATCH_DAYS) return out;
+
+  const days = expandPlan(plan);
+  const total = days.reduce((n, d) => n + d.posts.length, 0);
+  if (!total) out.push({ code: 'EMPTY_PLAN' });
+  if (total > MAX_BATCH_ITEMS) out.push({ code: 'PLAN_TOO_LARGE', detail: String(total) });
+  const allowed = ctx.campaign?.placements?.length ? ctx.campaign.placements : null;
+  // A weekly post repeats on every matching date; report it once, by weekday.
+  const seen = new Set<string>();
+  for (const d of days) {
+    d.posts.forEach((post, i) => {
+      const key = d.overridden ? `day:${d.day}:${i}` : `week:${d.weekday}:${i}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const where: PlanPlace = d.overridden ? { day: d.day, n: i + 1 } : { weekday: d.weekday, n: i + 1 };
+      if (!post.placements.length) out.push({ code: 'PLACEMENTS_REQUIRED', where });
+      const outside = allowed ? post.placements.filter((k) => !allowed.includes(k)) : [];
+      if (outside.length) out.push({ code: 'PLACEMENT_NOT_IN_CAMPAIGN', where, detail: outside.join(', ') });
+      if (post.time !== undefined && !TIME_PATTERN.test(post.time)) out.push({ code: 'TIME_REQUIRED', where });
+      const type = post.content_type_key ?? plan.content_type_key;
+      if (ctx.typeKeys.length && !ctx.typeKeys.includes(type)) out.push({ code: 'UNKNOWN_CONTENT_TYPE', where, detail: type });
+      else if (type !== 'video' && post.placements.length && isVideoOnly(post.placements, ctx.catalog)) out.push({ code: 'VIDEO_TYPE_SUGGESTED', warning: true, where });
+    });
+  }
+  return out;
+}
+
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured');
   const { data, error } = await supabase.rpc(name, args);
@@ -154,3 +258,33 @@ export const previewBatch = (plan: BatchPlan) => rpc<BatchPreview>('alk_marketin
 export const createBatch = (plan: BatchPlan) => rpc<{ batch_id: string; content_ids: string[] }>('alk_marketing_batch', { p_action: 'create', p_plan: cleanPlan(plan) });
 export const createPlacedContent = (payload: Record<string, unknown>) =>
   rpc<{ id: string; required_sizes: RequiredSize[] }>('alk_marketing_content_create', { p_payload: payload });
+/** Archives the batch's untouched items; items with work on them are kept and listed. */
+export const undoBatch = (batchId: string) => rpc<UndoResult>('alk_marketing_batch_undo', { p_batch: batchId });
+
+/** Every page of a query ordered by a total order (PostgREST answers at most 1,000 rows). */
+async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if ((data?.length ?? 0) < 1000) return out;
+  }
+}
+
+/** Batches, newest first, with how many items each made and how many are still in the studio. */
+export async function loadBatches(): Promise<BatchSummary[]> {
+  const client = supabase;
+  if (!client) throw new Error('Supabase is not configured');
+  const [batches, items] = await Promise.all([
+    allPages<Omit<BatchSummary, 'items' | 'live'>>((from, to) => client.from('alk_content_batches')
+      .select('id,name,starts_on,ends_on,project_id,campaign_id,created_by_user_id,created_at,undone_at')
+      .order('created_at', { ascending: false }).order('id').range(from, to)),
+    allPages<{ id: string; batch_id: string; archived_at: string | null }>((from, to) => client.from('mos_content')
+      .select('id,batch_id,archived_at').not('batch_id', 'is', null).order('id').range(from, to)),
+  ]);
+  return batches.map((b) => {
+    const mine = items.filter((i) => i.batch_id === b.id);
+    return { ...b, items: mine.length, live: mine.filter((i) => !i.archived_at).length };
+  });
+}

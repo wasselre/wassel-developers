@@ -12,6 +12,7 @@ import { X, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { loadDefaultWorkflowSteps, type WorkflowStepSummary } from "@/lib/access/client";
 import { createPlacedContent, loadPlacements, type Placement } from "@/lib/marketingOS/planning";
+import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { PlacementPicker } from "./PlacementPicker";
 import {
   type CampaignSettings,
@@ -542,9 +543,17 @@ export function NewContent({
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStepSummary[]>([]);
   const [catalog, setCatalog] = useState<Placement[]>([]);
   const [placements, setPlacements] = useState<string[]>(["instagram_feed", "facebook_feed"]);
+  // A failed load must not fall back to creating content without placements
+  // (that skips the size rules); it is shown, retried, and blocks creation.
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const loadCatalog = () => {
+    setCatalogError(null);
+    void loadPlacements().then(setCatalog).catch((e) => setCatalogError(marketingErrorText(e, s.ar)));
+  };
   useEffect(() => {
-    void loadDefaultWorkflowSteps("marketing").then(setWorkflowSteps);
-    void loadPlacements().then(setCatalog).catch(() => setCatalog([]));
+    void loadDefaultWorkflowSteps("marketing").then(setWorkflowSteps).catch((e) =>
+      setError(s.text("تعذّر تحميل مراحل العمل: ", "Could not load the workflow steps: ") + marketingErrorText(e, s.ar)));
+    loadCatalog();
   }, []);
   const campaignPlacements =
     purpose !== "organic"
@@ -554,6 +563,10 @@ export function NewContent({
   const [id] = useState(() => crypto.randomUUID());
   async function submit() {
     setError(null);
+    if (catalogError) {
+      setError(s.text("تعذّر تحميل المنصات — أعد المحاولة قبل الإنشاء.", "Platforms could not be loaded — retry before creating."));
+      return;
+    }
     if (
       !title.trim() ||
       !brief.trim() ||
@@ -594,7 +607,7 @@ export function NewContent({
       onClose();
       nav(s.href(`/m/content/${r.id}`));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(marketingErrorText(e, s.ar));
     }
   }
   return (
@@ -667,11 +680,12 @@ export function NewContent({
             <select
               value={campaign}
               onChange={(e) => {
+                const chosen = s.data.campaigns.find((c) => c.id === e.target.value);
                 setCampaign(e.target.value);
-                setProject(
-                  s.data.campaigns.find((c) => c.id === e.target.value)
-                    ?.project_id ?? "",
-                );
+                setProject(chosen?.project_id ?? "");
+                // Paid content may only use the campaign's placements.
+                const allowed = chosen?.requirements.execution_settings?.placements;
+                if (allowed?.length) setPlacements((current) => current.filter((k) => allowed.includes(k)));
               }}
             >
               <option value="">
@@ -718,7 +732,7 @@ export function NewContent({
                 onChange={(e) => setTarget(e.target.value)}
               />
             </Field>
-            {!catalog.length && (
+            {!catalog.length && !catalogError && (
             <Field label={s.text("القنوات المقصودة", "Intended channels")} full>
               <div className="alk-meta-row">
                 {[
@@ -749,6 +763,14 @@ export function NewContent({
             </Field>
             )}
           </>
+        )}
+        {catalogError && (
+          <Field full label={s.text("المنصات والمواضع", "Platforms & placements")}>
+            <div className="alk-notice danger" role="alert">
+              <span>{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</span>{" "}
+              <button type="button" className="alk-btn" onClick={loadCatalog}>{s.text("أعد المحاولة", "Retry")}</button>
+            </div>
+          </Field>
         )}
         {catalog.length > 0 && (
           <Field full label={s.text("المنصات والمواضع", "Platforms & placements")} hint={campaignPlacements ? s.text("المدفوع يتبع مواضع قالب الحملة.", "Paid content follows the campaign preset's placements.") : undefined}>

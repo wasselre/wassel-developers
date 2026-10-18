@@ -15,7 +15,8 @@ export type PeriodPreset = '7d' | '30d' | '90d' | 'custom';
 export interface CardSpec {
   id: string;
   title: string;
-  group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; broadcast_ids?: string[]; campaigns?: string[] };
+  /** in_period: every broadcast or campaign in the card's period (instead of picked ones); active: only clients someone did something with. */
+  group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; broadcast_ids?: string[]; campaigns?: string[]; in_period?: boolean; active?: boolean };
   filters?: { stages?: string[]; owners?: string[] };
   period: { preset: PeriodPreset; from?: string; to?: string };
   measure: Measure;
@@ -23,7 +24,7 @@ export interface CardSpec {
   view: View;
   kinds?: string[];
 }
-export interface Dashboard { id: string; name: string; shared: boolean; cards: CardSpec[]; mine: boolean; owner?: string | null; updated_at?: string }
+export interface Dashboard { id: string; name: string; shared: boolean; cards: CardSpec[]; mine: boolean; owner?: string | null; updated_at?: string; standard?: boolean; about?: string }
 export interface CardRow { key: string; value: number; clients: number; label: string | null }
 export interface CardResult { clients: number; events: number; from: string; to: string; measure: Measure; breakdown: Breakdown; rows: CardRow[] }
 /** On a report: a bot button the client tapped, and a task created for them with how it ended. */
@@ -48,6 +49,21 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+/**
+ * Cards are counted one at a time. A card over every client takes about 3.5 s
+ * of database work; three at once on the current database pass the 8-second
+ * limit (measured 18 October 2026), so a dashboard fills card by card instead.
+ * A card that is no longer on screen (`ticket.cancelled`) is skipped.
+ */
+export interface Ticket { cancelled: boolean }
+export const STALE = 'stale_card_request';
+let queue: Promise<unknown> = Promise.resolve();
+export function oneAtATime<T>(run: () => Promise<T>, ticket?: Ticket): Promise<T> {
+  const next = queue.then(() => (ticket?.cancelled ? Promise.reject(new Error(STALE)) : run()));
+  queue = next.catch(() => undefined);
+  return next;
+}
+
 /** The period a card covers, as dates the database reads. */
 export function periodRange(p: CardSpec['period'], now = new Date()): { from: string; to: string } {
   if (p.preset === 'custom' && p.from) return { from: p.from, to: p.to || now.toISOString() };
@@ -65,7 +81,7 @@ export const dashboardsApi = {
   list: () => rpc<Dashboard[]>('alk_dashboards_list', {}),
   save: (d: Pick<Dashboard, 'id' | 'name' | 'shared' | 'cards'>) => rpc<Dashboard>('alk_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards }),
   remove: (id: string) => rpc<void>('alk_dashboard_delete', { p_id: id }),
-  card: (card: CardSpec) => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }),
+  card: (card: CardSpec, ticket?: Ticket) => oneAtATime(() => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }), ticket),
   /** A page of the clients behind a row; `range` keeps every page on the period the card was counted for. */
   drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('alk_dashboard_card', {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),

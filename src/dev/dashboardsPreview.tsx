@@ -4,8 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
 import DashboardsSection from '@/pages/Sales/dashboards/DashboardsSection';
-import type { CardResult, CardSpec, Dashboard, DashboardsApi, DrillClient, TimelineEvent } from '@/lib/dashboards/client';
-import { TEMPLATES } from '@/lib/dashboards/templates';
+import { oneAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type TimelineEvent } from '@/lib/dashboards/client';
+import { STANDARD_DASHBOARDS, copyCards } from '@/lib/dashboards/templates';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
 
@@ -43,13 +43,13 @@ const timeline: TimelineEvent[] = [
   { at: hour(20.5), kind: 'whatsapp_out', source: 'alkhoyool_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
   { at: hour(23), kind: 'broadcast', source: 'alk_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
 ];
-let store: Dashboard[] = [{ id: 'd1', name: 'صحة المتابعة', shared: true, mine: true, cards: TEMPLATES[0]!.cards() },
-  { id: 'd2', name: 'تقرير البث', shared: false, mine: true, cards: TEMPLATES[1]!.cards().map((c) => ({ ...c, group: { kind: 'broadcasts' as const, broadcast_ids: ['b1'] } })) }];
+let store: Dashboard[] = [{ id: 'd1', name: 'لوحتي', shared: false, mine: true, cards: copyCards(STANDARD_DASHBOARDS[0]!.cards).slice(0, 2) },
+  { id: 'd2', name: 'متابعة أحمد', shared: true, mine: false, owner: 'مدير المبيعات', cards: copyCards(STANDARD_DASHBOARDS[3]!.cards).slice(0, 2) }];
 const api: DashboardsApi = {
   list: async () => { await wait(); return store; },
   save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
   remove: async (id) => { store = store.filter((x) => x.id !== id); },
-  card: async (c) => { await wait(); return result(c); },
+  card: (c, ticket) => oneAtATime(async () => { await wait(); return result(c); }, ticket),
   drill: async (c, _k, page) => {
     await wait();
     const rows = c.measure !== 'report' ? drill : drill.map((d, i) => ({ ...d,

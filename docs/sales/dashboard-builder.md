@@ -82,11 +82,22 @@ The summary on top counts clients per button, who got a task, who tapped but got
 
 Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1.4 s for the summary and for each page. 361 tapped a button, 213 got a task, and 175 tapped but got no task.
 
-**Templates:**
-- **Broadcast report:** one report card; pick the broadcasts.
-- **Follow-up health:** new arrivals by day, their tasks by status, their results, their journey.
-- **Campaign results:** pick the campaigns; funnel, results, tasks.
-- **Team activity:** tasks and results by person, what happened, tasks per day.
+**Standard dashboards** (owner request, 18 October 2026; defined in `src/lib/dashboards/templates.ts`). Everyone in the Sales team, and administrators, sees them at the top of «لوحاتي» without creating anything. They are read-only; **Copy to my dashboards** makes a personal copy to change. Each person's numbers count only the clients they may see, so a manager sees the company and a rep sees their own work.
+
+| Dashboard | Group and period | Cards |
+|---|---|---|
+| متابعة العملاء الجدد | new arrivals, 7 days | per day; their tasks by status; results; taps, tasks and results; journey |
+| تقرير البث | every broadcast in the last 30 days | taps, tasks and results; funnel; task results |
+| نتائج الحملات | every ManyChat campaign tapped in the last 30 days | funnel; taps, tasks and results; task results |
+| أداء الفريق | all clients, 7 days | tasks by person; results by person; tasks by status; tasks per day; what happened |
+| مسار المبيعات | clients active in the last 30 days | funnel; by stage; by owner; task results |
+
+They stay current without edits because of three group options (migration `20261018090000`):
+- **broadcasts, every broadcast in the period** (`in_period`): broadcasts tagged in the card's period.
+- **campaigns, every campaign in the period** (`in_period`): campaigns tapped in the period.
+- **all clients, active only** (`active`): clients someone did something with in the period: a message from them or the team, a bot tap, a call, a task created or done, a booking or visit, or a client added in the app. Imports, broadcasts, bot messages and field changes alone do not count. On 18 October that was 1,811 of 11,611 clients over 30 days.
+
+**Cards load one at a time.** A card over every client takes about 3.5 s of database work. Measured 18 October as a manager (rolled back): two such cards at once took 4.8 s each, and three or four at once all passed the 8-second limit. So a dashboard fills card by card (`oneAtATime` in `client.ts`), and a card that is no longer on screen is skipped. Every standard card loads in 0.7 to 3.5 s on its own.
 
 **Measured live on 15 October, as a signed-in manager (rolled back):**
 

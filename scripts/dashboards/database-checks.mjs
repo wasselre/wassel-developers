@@ -1,6 +1,7 @@
 // Local PGlite checks for the change history (20261016090000), the client
 // timeline (20261016100000) and dashboards (20261016110000, cards on large groups
-// 20261016120000, client lists in pages 20261016130000, the report 20261016140000).
+// 20261016120000, client lists in pages 20261016130000, the report 20261016140000,
+// groups that follow the period 20261018090000).
 // Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -34,7 +35,7 @@ CREATE FUNCTION alkhoyool_private.sales_reads_all() RETURNS boolean LANGUAGE sql
 CREATE FUNCTION alkhoyool_private.sales_record_access(p_model uuid, p_id uuid, p_data jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT p_data->>'client_owner' = current_setting('test.user', true) $$;
 `);
-for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report']) {
+for (const m of ['20261016090000_alkhoyool_record_history', '20261016100000_alkhoyool_client_timeline', '20261016110000_alkhoyool_dashboards', '20261016120000_alkhoyool_dashboard_card_speed', '20261016130000_alkhoyool_dashboard_drill_pages', '20261016140000_alkhoyool_dashboard_report', '20261018090000_alkhoyool_standard_dashboards']) {
   await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
 }
 
@@ -251,6 +252,31 @@ await check('a report: every client with what they tapped, their tasks and how e
   const none = await page(spec, 'task:none', 0, 10);
   assert.deepEqual(none.clients.map((x) => x.client_id), [C2]);
   assert.equal((await page({ ...spec, measure: 'clients' }, 'all', 0, 10)).clients[0].taps, undefined); // other cards stay lean
+});
+
+await check('groups that follow the period: broadcasts and campaigns in it, clients active in it', async () => {
+  await as(MANAGER, 'manager');
+  const OLD = uuid(91);
+  const old = new Date(Date.now() - 40 * 86_400_000).toISOString();
+  await db.query(`insert into alk_broadcasts(id, label, tag_name, created_by, created_at, tagged_at) values ($1, 'قديم', 'BC-old', $2, $3, $3)`, [OLD, MANAGER, old]);
+  await db.query(`insert into alk_broadcast_recipients values ($1, 'c3', $2, 'tagged', $3)`, [OLD, C3, old]);
+  await db.query(`insert into alk_manychat_signal_events values ('s-old','1569714','c3',null,'campaign',null,'Old-1','Old-1',$1)`, [old]);
+  const ids = async (group, hours) => (await page({ group, period: period(hours), measure: 'clients' }, 'all', 0, 100)).clients.map((x) => x.client_id).sort();
+  // broadcasts in the period: today's broadcast only; a wider period reaches the old one
+  assert.deepEqual(await ids({ kind: 'broadcasts', in_period: true }, 24), [CLIENT, C2].sort());
+  assert.ok((await ids({ kind: 'broadcasts', in_period: true }, 24 * 45)).includes(C3));
+  // campaigns tapped in the period; the old campaign only when picked by name
+  assert.deepEqual(await ids({ kind: 'campaigns', in_period: true }, 24), [CLIENT]);
+  assert.deepEqual(await ids({ kind: 'campaigns', campaigns: ['Old-1'] }, 24), [C3]);
+  // active: a message, a tap, a task or a client added in the app; an untouched import is not
+  const C4 = (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M.clients, { client_name: 'مستورد', client_stage: 'جديد', source_import: 'x' }])).id;
+  const everyone = await ids({ kind: 'all' }, 24);
+  const active = await ids({ kind: 'all', active: true }, 24);
+  assert.ok(everyone.includes(C4) && !active.includes(C4));
+  assert.deepEqual(active, [CLIENT, C2, C3].sort());
+  const funnel = await card({ group: { kind: 'all', active: true }, period: period(24), measure: 'funnel' });
+  assert.equal(funnel.clients, 3);
+  assert.equal(funnel.rows.find((r) => r.key === '1_in_group').value, 3);
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

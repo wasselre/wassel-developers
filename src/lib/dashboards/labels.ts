@@ -68,6 +68,13 @@ const REPORT: Record<string, Pair> = {
 };
 
 export const kindLabel = (k: string, isAr: boolean) => pick(KINDS[k], isAr, k);
+/** The group's name on a card, with how it follows the period. */
+export function groupLabel(g: CardSpec['group'], isAr: boolean): string {
+  const base = pick(GROUPS[g.kind], isAr, g.kind);
+  if (g.kind === 'all' && g.active) return isAr ? 'العملاء النشطون في الفترة' : 'Clients active in the period';
+  if ((g.kind === 'broadcasts' || g.kind === 'campaigns') && g.in_period) return isAr ? `${base} في الفترة` : `${base} in the period`;
+  return base;
+}
 export const tapLabel = (k: string, isAr: boolean) => pick(TAPS[k], isAr, k.replace(/_/g, ' '));
 /** How a task ended: open, overdue, cancelled, or done with its result. */
 export const outcomeLabel = (o: string, isAr: boolean) => (o.startsWith('done:') ? `${pick(STATUS.completed, isAr, 'done')} · ${resultLabel(o.slice(5), isAr)}` : pick(STATUS[o], isAr, o));

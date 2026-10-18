@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users } from 'lucide-react';
+import { Columns3, List, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import {
@@ -26,6 +26,8 @@ import {
   type SalesClientFilters,
 } from './lib/salesClientFilters';
 import MyClientCard from './components/MyClientCard';
+import ClientBoard from './components/ClientBoard';
+import { buildBoard, type BoardGrouping } from './lib/clientBoard';
 import SalesClientsFilterBar, { type SalesFilterOptions } from './components/SalesClientsFilterBar';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 import { useClientPagination } from '@/pages/Clients/lib/clientPagination';
@@ -52,10 +54,49 @@ function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v : null;
 }
 
+function strings(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(str).filter((x): x is string => !!x);
+  const s = str(v);
+  return s ? [s] : [];
+}
+
+type Layout = 'list' | 'board';
+const LAYOUT_KEY = 'sales_clients_layout';
+const GROUPING_KEY = 'sales_clients_board_grouping';
+
+const GROUPINGS: { key: BoardGrouping; ar: string; en: string; managerOnly?: boolean }[] = [
+  { key: 'action', ar: 'ما يحتاج عمل', en: 'What needs doing' },
+  { key: 'stage', ar: 'المرحلة', en: 'Stage' },
+  { key: 'project', ar: 'المشروع', en: 'Project' },
+  { key: 'rep', ar: 'مسؤول المبيعات', en: 'Sales rep', managerOnly: true },
+  { key: 'source', ar: 'مصدر العميل', en: 'Lead source' },
+  { key: 'budget', ar: 'الميزانية', en: 'Budget' },
+  { key: 'age', ar: 'العملاء الجدد', en: 'New clients' },
+];
+
+/** A choice remembered per browser; storage can be missing or blocked. */
+function readChoice<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveChoice(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* not remembered — the choice still applies for this visit */
+  }
+}
+
 /**
  * My Clients — the sales rep's own book of business. Reps see clients they own;
  * managers/admins can switch to everyone's clients. One list, narrowed by the
- * name/phone search and the field filters.
+ * name/phone search and the field filters — shown as a paged list or as a
+ * board of columns (components/ClientBoard.tsx).
  */
 export default function MyClientsPage() {
   const navigate = useNavigate();
@@ -79,6 +120,15 @@ export default function MyClientsPage() {
   const [scope, setScope] = useState<'mine' | 'all'>(isManager ? 'all' : 'mine');
 
   const now = useClientListClock();
+
+  // List or board, and how the board groups — remembered per browser.
+  const [layout, setLayoutState] = useState<Layout>(() => readChoice<Layout>(LAYOUT_KEY, ['list', 'board'], 'list'));
+  const [groupingChoice, setGroupingState] = useState<BoardGrouping>(() =>
+    readChoice<BoardGrouping>(GROUPING_KEY, GROUPINGS.map((g) => g.key), 'action'));
+  const setLayout = (l: Layout) => { setLayoutState(l); saveChoice(LAYOUT_KEY, l); };
+  const setGrouping = (g: BoardGrouping) => { setGroupingState(g); saveChoice(GROUPING_KEY, g); };
+  const groupings = GROUPINGS.filter((g) => !g.managerOnly || isManager);
+  const grouping: BoardGrouping = groupings.some((g) => g.key === groupingChoice) ? groupingChoice : 'action';
 
   // Scope the raw client records. Retired clients are excluded everywhere here
   // (list, counts, header) — they reappear only if they message us again.
@@ -122,6 +172,56 @@ export default function MyClientsPage() {
   }, [sales, facts, filters, isAr]);
 
   const pagination = useClientPagination(visible, JSON.stringify([filters, scope, isManager, currentUserId, language]));
+
+  // What the board reads beyond the client view: projects (main project
+  // first, then the client's other project options), sources, created date.
+  const boardFacts = useMemo(() => {
+    const byId = new Map(scopedRecords.map((r) => [r.id, r]));
+    const projectsModel = models.find((m) => m.name === 'all_projects');
+    const projectNames = new Map(
+      (projectsModel ? records[projectsModel.id] ?? [] : []).map((r) => [r.id, str((r.data as Record<string, unknown>).project_name)]),
+    );
+    const projects = new Map<string, { key: string; label: string }[]>();
+    for (const sc of sales) {
+      const out: { key: string; label: string }[] = [];
+      const add = (pid: string | null, name: string | null) => {
+        if (!pid || out.some((p) => p.key === pid)) return;
+        out.push({ key: pid, label: projectNames.get(pid) ?? name ?? (isAr ? 'مشروع' : 'Project') });
+      };
+      add(ownerIdOf((byId.get(sc.view.id)?.data as Record<string, unknown> | undefined)?.main_project_id), null);
+      sc.view.preferredProjects.forEach((p) => add(p.id, p.name));
+      projects.set(sc.view.id, out);
+    }
+    return {
+      projectsOf: (id: string) => projects.get(id) ?? [],
+      createdAt: (id: string) => byId.get(id)?.created_at ?? null,
+      sourcesOf: (id: string) => strings((byId.get(id)?.data as Record<string, unknown> | undefined)?.client_sources),
+    };
+  }, [scopedRecords, models, records, sales, isAr]);
+
+  // Board columns — the same filtered, sorted clients as the list, all of them
+  // (each column shows more on demand).
+  const columns = useMemo(() => {
+    if (layout !== 'board' || !clientsModel) return [];
+    const toOpts = (slug: string) =>
+      (fieldBySlug(clientsModel, slug)?.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }));
+    // Stage columns follow the sales process (lifecycle order and labels);
+    // any other schema option is a leftover, shown only while someone is in it.
+    const processStages = getSalesProcessConfig().stages;
+    const processValues = new Set<string>(processStages.map((s) => s.value));
+    const stageOptions = [
+      ...processStages.map((s) => ({ value: s.value as string, label: isAr ? s.label_ar : s.label_en })),
+      ...toOpts('client_stage').filter((o) => !processValues.has(o.value)).map((o) => ({ ...o, optional: true })),
+    ];
+    return buildBoard(grouping, {
+      rows: visible,
+      stageOptions,
+      sourceOptions: toOpts('client_sources'),
+      ...boardFacts,
+      now,
+      isAr,
+    });
+  }, [layout, clientsModel, grouping, visible, boardFacts, now, isAr]);
 
   // Filter dropdown sources. Stage / status / preference values come from the
   // live schema; projects, units, places and next actions from the scoped set.
@@ -223,20 +323,36 @@ export default function MyClientsPage() {
             ({visible.length === sales.length ? sales.length : `${visible.length} / ${sales.length}`})
           </span>
         </h1>
-        {isManager && (
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg border border-sand/50 p-0.5 text-xs font-bold">
-            {(['mine', 'all'] as const).map((s) => (
+            {(['list', 'board'] as const).map((l) => (
               <button
-                key={s}
+                key={l}
                 type="button"
-                onClick={() => setScope(s)}
-                className={`rounded-md px-2.5 py-1 transition ${scope === s ? 'bg-copper text-white' : 'text-charcoal/55 hover:text-charcoal'}`}
+                onClick={() => setLayout(l)}
+                aria-pressed={layout === l}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${layout === l ? 'bg-copper text-white' : 'text-charcoal/55 hover:text-charcoal'}`}
               >
-                {s === 'mine' ? (isAr ? 'عملائي' : 'Mine') : (isAr ? 'كل العملاء' : 'All clients')}
+                {l === 'list' ? <List size={13} /> : <Columns3 size={13} />}
+                {l === 'list' ? (isAr ? 'قائمة' : 'List') : (isAr ? 'لوحة' : 'Board')}
               </button>
             ))}
           </div>
-        )}
+          {isManager && (
+            <div className="inline-flex rounded-lg border border-sand/50 p-0.5 text-xs font-bold">
+              {(['mine', 'all'] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setScope(s)}
+                  className={`rounded-md px-2.5 py-1 transition ${scope === s ? 'bg-copper text-white' : 'text-charcoal/55 hover:text-charcoal'}`}
+                >
+                  {s === 'mine' ? (isAr ? 'عملائي' : 'Mine') : (isAr ? 'كل العملاء' : 'All clients')}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <SalesClientsFilterBar
@@ -246,7 +362,26 @@ export default function MyClientsPage() {
         isAr={isAr}
       />
 
-      <ClientPagination {...pagination} isAr={isAr} />
+      {layout === 'board' ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+          <span className="text-charcoal/50">{isAr ? 'تجميع حسب' : 'Group by'}</span>
+          {groupings.map((g) => (
+            <button
+              key={g.key}
+              type="button"
+              onClick={() => setGrouping(g.key)}
+              aria-pressed={grouping === g.key}
+              className={`rounded-full border px-2.5 py-1 transition ${
+                grouping === g.key ? 'border-copper bg-copper text-white' : 'border-sand/60 bg-white text-charcoal/65 hover:border-copper/60'
+              }`}
+            >
+              {isAr ? g.ar : g.en}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <ClientPagination {...pagination} isAr={isAr} />
+      )}
 
       {sales.length === 0 ? (
         <div className="card p-10 text-center text-sm text-charcoal/50">
@@ -256,6 +391,18 @@ export default function MyClientsPage() {
         <div className="card p-10 text-center text-sm text-charcoal/50">
           {isAr ? 'لا يوجد عملاء مطابقون في هذا العرض.' : 'No clients match this view.'}
         </div>
+      ) : layout === 'board' ? (
+        <ClientBoard
+          columns={columns}
+          projectName={(id) => boardFacts.projectsOf(id)[0]?.label ?? null}
+          isAr={isAr}
+          now={now}
+          showOwner={isManager && scope === 'all'}
+          showStage={grouping !== 'stage'}
+          returnTo="/sales-workspace/clients"
+          onOpen={(id) => navigate(`/model/clients/${id}`)}
+          onWhatsApp={openWhatsApp}
+        />
       ) : (
         <div className="space-y-2">
           {pagination.items.map((sc) => (
@@ -271,7 +418,7 @@ export default function MyClientsPage() {
           ))}
         </div>
       )}
-      {visible.length > pagination.pageSize && <ClientPagination {...pagination} isAr={isAr} />}
+      {layout === 'list' && visible.length > pagination.pageSize && <ClientPagination {...pagination} isAr={isAr} />}
     </div>
   );
 }

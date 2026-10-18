@@ -7,7 +7,7 @@ import { isolatedHandler } from './_lib/isolation.js';
  * queue has due work) with Authorization: Bearer CLIENT_SUMMARY_WORKER_SECRET.
  * For each claimed client:
  *  - full   (no summary yet, «تحديث», or 10 updates since the last full one):
- *            the whole history → Kimi K3 with thinking;
+ *            the whole history → Kimi K3 (thinking off since the short format, 2026-10-18);
  *  - update (activity after the watermark): the saved summary plus only the new
  *            items → Kimi K3 without thinking;
  *  - none   (nothing new): the request is dropped.
@@ -23,7 +23,7 @@ export const config = { runtime: 'nodejs', maxDuration: 300 };
 interface Job { client_id: string; claimed_at: string; mode: 'full' | 'update' | 'none'; latest: string | null; summary: string | null; covered_until: string | null }
 type Facts = Record<string, unknown> & { calls: { transcript: string }[]; whatsapp: unknown[]; manychat: unknown[]; followups: unknown[]; botTaps: unknown[] };
 
-const BATCH = 4;
+const BATCH = 6;
 const BUDGET_MS = 240_000;
 
 const LISTS = ['followups', 'appointments', 'visits', 'calls', 'whatsapp', 'manychat', 'botTaps', 'broadcasts', 'changes', 'reservations'] as const;
@@ -55,7 +55,7 @@ async function work(authorization: string | undefined): Promise<Response> {
         return;
       }
       const summary = job.mode === 'full'
-        ? await kimiSummary({ system: SYSTEM_PROMPT, user: summaryUserContent('ar', facts), thinking: true, callSite: 'api/client-summary-worker', operation: 'full' })
+        ? await kimiSummary({ system: SYSTEM_PROMPT, user: summaryUserContent('ar', facts), thinking: false, callSite: 'api/client-summary-worker', operation: 'full' })
         : await kimiSummary({ system: UPDATE_PROMPT, user: summaryUserContent('ar', { covered_until: job.covered_until, current_summary: job.summary, new_facts: facts }, 'update'),
             thinking: false, callSite: 'api/client-summary-worker', operation: 'update' });
       const saved = await db.rpc('alk_client_summary_save', { p_client: job.client_id, p_claimed_at: job.claimed_at, p_summary: summary,
@@ -68,7 +68,7 @@ async function work(authorization: string | undefined): Promise<Response> {
     }
   };
 
-  // Batches while there is time for another (a full summary with thinking takes up to a minute).
+  // Batches while there is time for another (a summary takes about 5–10 s without thinking).
   while (Date.now() - started < BUDGET_MS - 90_000) {
     const { data, error } = await db.rpc('alk_client_summary_claim', { p_limit: BATCH });
     if (error) return Response.json({ error: error.message, done }, { status: 500 });

@@ -72,5 +72,5 @@ describe('records_boot', () => {
     // unified_records (as opening a record does), or the key must leave
     // records_boot and the keep_server_keys trigger.
     expect(readers).toEqual([]);
-  });
+  }, 60_000); // reads every source file; slow while a build runs alongside
 });

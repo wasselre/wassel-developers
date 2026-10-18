@@ -39,7 +39,8 @@ export default function CompleteWhatsAppFollowupModal({
 }: {
   followup: AppRecord;
   followupModel: AppModel;
-  chatRecordId: string;
+  /** The sales-line conversation, or null when the result is recorded for a unified-number (ManyChat) conversation. */
+  chatRecordId: string | null;
   clientId: string | null;
   clientStage: string | null;
   clientStatus: string | null;
@@ -119,7 +120,7 @@ export default function CompleteWhatsAppFollowupModal({
       followup_status: 'completed',
       completed_by_user: currentUserId ?? (draft.completed_by_user as string) ?? null,
       // Evidence: this conversation completed the task.
-      completed_by_chat_id: chatRecordId,
+      completed_by_chat_id: chatRecordId ?? undefined,
       // A completed row must never keep a waiting/replied flag (see the same
       // clear in the Follow-up Workspace's handleComplete).
       whatsapp_state: null,

@@ -25,8 +25,8 @@ function MessageBody({ item, isAr }: { item: MirrorItem; isAr: boolean }) {
   </>;
 }
 
-/** Read-only popup of a client's unified-number (ManyChat) conversations. */
-export default function ClientManyChatModal({ clientId, contactId, clientName, isAr, onClose, api: suppliedApi }: ClientManyChatModalProps) {
+/** A client's unified-number (ManyChat) conversations, read-only, with the Open in ManyChat footer — embeddable (the follow-up popup) or inside ClientManyChatModal. */
+export function ClientManyChatThread({ clientId, contactId, clientName, isAr, api: suppliedApi, className = 'h-full' }: Omit<ClientManyChatModalProps, 'onClose'> & { className?: string }) {
   // Client launches keep the permission-checked client RPCs. Dashboard contacts
   // without a linked client use the same RLS-protected history as the inbox.
   const api = useMemo<ClientHistoryApi>(() => suppliedApi ?? (clientId ? clientHistory : {
@@ -47,26 +47,9 @@ export default function ClientManyChatModal({ clientId, contactId, clientName, i
   const [historyError, setHistoryError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const viewport = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
   const keepFromBottom = useRef<number | null>(null);
   const historyGeneration = useRef(0);
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    const box = dialog.current?.closest('.modal-box');
-    document.body.style.overflow = 'hidden'; dialog.current?.focus();
-    const trapFocus = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return;
-      const nodes = Array.from(box?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],[tabindex="0"]') ?? []).filter(node => node.getClientRects().length);
-      if (!nodes.length) { event.preventDefault(); return; }
-      const first = nodes[0]!, last = nodes[nodes.length - 1]!;
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', trapFocus);
-    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', trapFocus); if (previous?.isConnected) previous.focus(); };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -113,10 +96,8 @@ export default function ClientManyChatModal({ clientId, contactId, clientName, i
   }, [items]);
 
   const messages = items.filter(item => item.item_kind === 'message');
-  const title = `${isAr ? 'محادثة الرقم الموحد' : 'Unified number chat'}${clientName ? ` · ${clientName}` : ''}`;
   const selectedContact = contacts?.find(contact => contact.contact_id === selected);
-  return <Modal open onClose={onClose} title={title} maxWidth="max-w-2xl w-full">
-    <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="h-[min(65dvh,calc(100dvh-10rem))] min-h-0 -m-5 flex flex-col focus:outline-none" dir={isAr ? 'rtl' : 'ltr'}>
+  return <div className={`${className} min-h-0 flex flex-col`} dir={isAr ? 'rtl' : 'ltr'}>
       {contacts && contacts.length > 1 && <div role="tablist" aria-label={isAr ? 'المحادثات' : 'Conversations'} className="flex gap-2 overflow-x-auto px-4 py-2 border-b border-sand/20 shrink-0">
         {contacts.map(c => <button key={c.contact_id} type="button" role="tab" aria-selected={selected === c.contact_id} onClick={() => setSelected(c.contact_id)}
           className={`shrink-0 px-3 py-1.5 rounded-xl text-xs transition-colors ${selected === c.contact_id ? 'bg-copper text-white' : 'bg-sand/10 text-charcoal/60 hover:bg-sand/20'}`}>
@@ -146,6 +127,32 @@ export default function ClientManyChatModal({ clientId, contactId, clientName, i
         </div>
       </div>
       {selectedContact && <ManyChatReplyComposer accountId={selectedContact.account_id} contactId={selectedContact.contact_id} isAr={isAr} />}
+    </div>;
+}
+
+/** Read-only popup of a client's unified-number (ManyChat) conversations. */
+export default function ClientManyChatModal({ clientName, isAr, onClose, ...rest }: ClientManyChatModalProps) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    const box = dialog.current?.closest('.modal-box');
+    document.body.style.overflow = 'hidden'; dialog.current?.focus();
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const nodes = Array.from(box?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],[tabindex="0"]') ?? []).filter(node => node.getClientRects().length);
+      if (!nodes.length) { event.preventDefault(); return; }
+      const first = nodes[0]!, last = nodes[nodes.length - 1]!;
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', trapFocus);
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', trapFocus); if (previous?.isConnected) previous.focus(); };
+  }, []);
+  const title = `${isAr ? 'محادثة الرقم الموحد' : 'Unified number chat'}${clientName ? ` · ${clientName}` : ''}`;
+  return <Modal open onClose={onClose} title={title} maxWidth="max-w-2xl w-full">
+    <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="h-[min(65dvh,calc(100dvh-10rem))] min-h-0 -m-5 flex flex-col focus:outline-none">
+      <ClientManyChatThread clientName={clientName} isAr={isAr} {...rest} />
     </div>
   </Modal>;
 }

@@ -94,3 +94,20 @@ export function followupReason(data: Record<string, unknown>, sequences?: Record
   }
   return null;
 }
+
+/** The number a WhatsApp follow-up is answered on: the rep's sales line, or the unified number (ManyChat). */
+export type AnswerLine = 'sales' | 'official';
+const ms = (v: unknown) => (typeof v === 'string' ? Date.parse(v) : NaN);
+
+/**
+ * Which number to answer on: the unified number when the client replied there
+ * (a «العميل ردّ» task with no later client message on the sales line), the
+ * sales line otherwise.
+ */
+export function answerLine(task: Record<string, unknown>, salesChat: Record<string, unknown> | null): AnswerLine {
+  if (task.whatsapp_state !== 'replied') return 'sales';
+  const replied = ms(task.client_messaged_at);
+  const salesIn = salesChat && salesChat.last_message_flow === 'in' ? ms(salesChat.last_message_at) : NaN;
+  if (!Number.isNaN(salesIn) && (Number.isNaN(replied) || salesIn >= replied - 5 * 60_000)) return 'sales';
+  return 'official';
+}

@@ -18,9 +18,7 @@ import QualityCorrections from './components/QualityCorrections';
 import DutyLine from './components/DutyLine';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import './workQueueTabs.css';
-import { followupReason } from '@/lib/salesProcess/followupReason';
-import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
-const ChatThreadModal = lazy(() => import('@/pages/Chats/components/ChatThreadModal'));
+const TaskChatModal = lazy(() => import('./components/TaskChatModal'));
 
 type Lane = 'calls' | 'whatsapp' | 'appointments' | 'all';
 const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
@@ -30,9 +28,7 @@ export default function AlkhoyoolMyWork() {
     const navigate = useNavigate();
     const canOverview = useCanAccessPage('sw_overview');
     const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
-    const openChatComposer = useAppStore(s => s.openChatComposer);
-    const salesProcess = useLiveSalesProcess();
-    const [chatThread, setChatThread] = useState<string | null>(null);
+    const [taskPopup, setTaskPopup] = useState<string | null>(null);
     const [lane, setLane] = useState<Lane>('calls');
     const [team, setTeam] = useState(false);
     const [search, setSearch] = useState('');
@@ -56,16 +52,9 @@ export default function AlkhoyoolMyWork() {
     const tasks = useMemo(() => scope(buildFollowupTasks(followups, clients, now)).filter(t => !isWaitingForCustomer(t)).sort(byPriority(now)), [followups, clients, now, team, canOverview, currentUserId]);
     const waiting = useMemo(() => scope(buildWaitingTasks(followups, clients, now)), [followups, clients, now, team, canOverview, currentUserId]);
     const rawTasks = rowsById(followups);
-    // A WhatsApp task opens the client's chat on the sales line (owner, 2026-10-18): the latest
-    // conversation linked to the client, else a new one with the task's reason shown. Closing the
-    // chat in that popup records the follow-up's result (CompleteWhatsAppFollowupModal).
-    const openTaskChat = (t: FollowupTask) => {
-        const chat = rows('chats').filter(r => idOf(r.data.client_link) === t.clientId && r.data.kind !== 'group')
-            .sort((a, b) => String(b.data.last_message_at ?? '').localeCompare(String(a.data.last_message_at ?? '')))[0];
-        if (chat) { setChatThread(chat.id); return; }
-        const raw = rawTasks.get(t.followupId)?.data as Record<string, unknown> | undefined;
-        openChatComposer({ clientRecordId: t.clientId ?? undefined, phone: t.phone || undefined, note: raw ? followupReason(raw, salesProcess.sequences, users.find(u => u.id === currentUserId)?.name_ar ?? null) : null });
-    };
+    // A WhatsApp task opens its follow-up popup (owner, 2026-10-18): the context first, then the
+    // conversation on the number to answer on (TaskChatModal).
+    const openTaskChat = (t: FollowupTask) => setTaskPopup(t.followupId);
     // The Calls section (top): calls to register, missed calls, clients who called about a task.
     const callWork = [...tasks, ...waiting].filter(t => t.callSlot).sort(byCallSlot);
     const buckets: Record<Exclude<Lane, 'appointments' | 'all'>, FollowupTask[]> = {
@@ -118,7 +107,7 @@ export default function AlkhoyoolMyWork() {
     </Fragment>) : <li><Empty isAr={isAr}/></li>}</ul>}
     </section>
     {whatsAppModals}
-    {chatThread && <Suspense fallback={null}><ChatThreadModal recordId={chatThread} onClose={() => setChatThread(null)}/></Suspense>}
+    {taskPopup && <Suspense fallback={null}><TaskChatModal taskId={taskPopup} onClose={() => setTaskPopup(null)}/></Suspense>}
   </div>;
 }
 function Empty({ isAr }: {

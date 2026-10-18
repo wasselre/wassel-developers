@@ -12,6 +12,7 @@ import { buildFollowupTasks, buildWaitingTasks, byCallSlot, byPriority, isWaitin
 import FollowupTaskCard from './components/FollowupTaskCard';
 import AllFollowupsList from './components/AllFollowupsList';
 import { matchesNameOrPhone } from './lib/salesClientFilters';
+import { ALL_KINDS, callKind, kindTabs, whatsappKind } from './lib/taskKinds';
 import CallsSection from './components/CallsSection';
 import ObligationsPanel from './components/ObligationCard';
 import QualityCorrections from './components/QualityCorrections';
@@ -29,7 +30,10 @@ export default function AlkhoyoolMyWork() {
     const canOverview = useCanAccessPage('sw_overview');
     const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
     const [taskPopup, setTaskPopup] = useState<string | null>(null);
-    const [lane, setLane] = useState<Lane>('calls');
+    const [lane, setLaneState] = useState<Lane>('calls');
+    // The kind tab inside the calls / WhatsApp lane (owner, 2026-10-18); a new lane starts on «All».
+    const [kind, setKind] = useState<string>(ALL_KINDS);
+    const setLane = (l: Lane) => { setLaneState(l); setKind(ALL_KINDS); };
     const [team, setTeam] = useState(false);
     const [search, setSearch] = useState('');
     const [hotLeadMinutes, setHotLeadMinutes] = useState(5);
@@ -74,12 +78,17 @@ export default function AlkhoyoolMyWork() {
     ] as const;
     // Same rule as the Clients page: 05…, 9665…, +9665… and Arabic digits all find the client.
     const matchesSearch = (name: unknown, phone: unknown = '') => matchesNameOrPhone(name == null ? null : String(name), phone == null ? null : String(phone), search);
-    const visible = lane === 'appointments' || lane === 'all' ? [] : buckets[lane].filter(t => matchesSearch(t.clientName, t.phone));
+    const kindOf = lane === 'whatsapp' ? whatsappKind : callKind;
+    const laneTasks = lane === 'appointments' || lane === 'all' ? [] : buckets[lane].filter(t => matchesSearch(t.clientName, t.phone));
+    const kinds = kindTabs(laneTasks, kindOf);
+    // A kind that emptied (its last task done, or the search hides it) falls back to «All».
+    const activeKind = kinds.some(k => k.key === kind) ? kind : ALL_KINDS;
+    const visible = activeKind === ALL_KINDS ? laneTasks : laneTasks.filter(t => kindOf(t).key === activeKind);
     const visibleAppointments = appointments.filter(r => {
         const client = clients.get(idOf(r.data.client_id));
         return matchesSearch(r.data.client_name ?? client?.data.client_name, client?.data.phone_number);
     });
-    const workPage = useCollectionPagination(visible, JSON.stringify([lane, team, search, currentUserId, isAr]));
+    const workPage = useCollectionPagination(visible, JSON.stringify([lane, activeKind, team, search, currentUserId, isAr]));
     const appointmentPage = useCollectionPagination(visibleAppointments, JSON.stringify([lane, team, search, currentUserId, isAr]));
     if (!initialized)
         return <p role="status">{isAr ? 'جارٍ تحميل العمل…' : 'Loading your work…'}</p>;
@@ -98,6 +107,7 @@ export default function AlkhoyoolMyWork() {
     <QualityCorrections isAr={isAr}/>
     <nav className="alk-work-tabs" aria-label={isAr ? 'أقسام العمل' : 'Work categories'}>{lanes.map(l => <button type="button" key={l.id} aria-current={lane === l.id ? 'page' : undefined} className={lane === l.id ? 'active' : ''} onClick={() => setLane(l.id)}><l.icon size={17}/><span>{isAr ? l.ar : l.en}</span><b>{l.count}</b></button>)}</nav>
     <section aria-label={isAr ? lanes.find(l => l.id === lane)!.ar : lanes.find(l => l.id === lane)!.en}>
+    {(lane === 'calls' || lane === 'whatsapp') && kinds.length > 2 && <div className="alk-af-when" role="group" aria-label={isAr ? 'نوع المهمة' : 'Task type'}>{kinds.map(k => <button type="button" key={k.key} aria-pressed={activeKind === k.key} className={activeKind === k.key ? 'active' : ''} onClick={() => setKind(k.key)}>{isAr ? k.ar : k.en}<b>{k.count}</b></button>)}</div>}
     {lane !== 'all' && <CollectionPager pagination={lane === 'appointments' ? appointmentPage : workPage} isAr={isAr} />}
     {lane === 'all' ? <AllFollowupsList followups={followups} clients={clients} users={users} now={now} search={search} isAr={isAr} navigate={navigate}/>
     : lane === 'appointments' ? <div className="alk-record-list">{visibleAppointments.length ? appointmentPage.items.map(r => <button key={r.id} onClick={() => navigate(`/model/appointments/${r.id}`)}><CalendarDays size={18}/><span><strong>{String(r.data.client_name ?? clients.get(idOf(r.data.client_id))?.data.client_name ?? '')}</strong><small>{new Date(String(r.data.appointment_date)).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</small></span><span className="alk-chip">{String(r.data.appointment_status ?? 'scheduled')}</span><ArrowUpRight size={18}/></button>) : <Empty isAr={isAr}/>}</div>

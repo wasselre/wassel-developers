@@ -5,8 +5,9 @@ const off = { ...on, enabled: false } as const;
 const url = (s: string) => new URL(s);
 
 describe('client summary capability', () => {
-  it('opens only /api/client-summary, and only while enabled', () => {
+  it('opens only the summary and worker routes, and only while enabled', () => {
     expect(clientSummaryPathEnabled('/api/client-summary', on)).toBe(true);
+    expect(clientSummaryPathEnabled('/api/client-summary-worker', on)).toBe(true);
     expect(clientSummaryPathEnabled('/api/project-ai', on)).toBe(false);
     expect(clientSummaryPathEnabled('/api/client-summary', off)).toBe(false);
   });

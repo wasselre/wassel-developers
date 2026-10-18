@@ -2,34 +2,44 @@
 
 Owner decision, 2026-10-18. Before a follow-up, the rep reads one AI briefing of everything that happened with the client.
 
+## Saved summaries, kept up to date
+
+Migration `20261018230000`, worker route `api/client-summary-worker.ts`, Kimi helper `api/_lib/clientSummaryAi.ts`.
+
+- **One summary per client** (`alk_client_summaries`) with its **watermark** `covered_until`: the newest activity it includes — calls, WhatsApp on both numbers, bot taps, broadcasts, task results, appointments, visits, reservations, client stage/status changes (`client_summary_latest`; task creation, assignment and cancellation do not count).
+- **A new task queues its client** (`zz_alk_client_summary_task` → `alk_client_summary_queue`). Every minute, while the queue has due work, pg_cron (`alk-client-summary-worker`) calls the worker with the vault secret `client_summary_worker_secret` (the same value as Vercel's `CLIENT_SUMMARY_WORKER_SECRET`). The worker claims up to 4 clients at a time:
+  - **full** (no summary, «تحديث», or 10 updates since the last full one): the whole history (`alk_client_summary_facts(client, null)`) → Kimi K3 **with thinking**;
+  - **update** (activity after the watermark): the saved summary plus only the new items (`alk_client_summary_facts(client, covered_until)`) → Kimi K3 **without thinking**, told to keep what is still true, revise what changed and refresh the next step;
+  - **none**: the request is dropped.
+  Failures retry after 1, 5, 15, 60 minutes, then every 6 hours (`last_error`).
+- **Opening a task**: the card reads the saved summary at once (`alk_client_summary(client, false)`), then checks for newer activity (`alk_client_summary(client, true)`, about 1 s), which queues an update; the card follows the queue every 8 s and shows «يُحدَّث الملخص بآخر ما حدث…» until the new version lands, then «محدّث حتى …». «تحديث» asks for a full rewrite.
+- **Backfill**: the migration queued every client with an open task (96 on 2026-10-18).
+
 ## Where it shows
 
 - **Task page** (`FollowUpWorkspacePage`): «ملخص العميل» under the task header (`ClientContextCard`).
 - **My Work WhatsApp popup** (`TaskChatModal` → `FollowupContextPanel`): the same card first, above the reason and the previous step.
 
-It is generated when the card opens, kept for 5 minutes in the browser, and «إعادة توليد الملخص» regenerates it.
-
 ## What it reads
 
-`gatherClientFacts` (`src/lib/clientSummary/client.ts`), under the rep's own access:
+`alk_client_summary_facts` (service role, in the worker):
 
-- client stage, status, preferences;
-- tasks (type, result, notes, rep), appointments, visits;
-- calls from `call_logs` (Maqsam): direction, sentiment, Maqsam's summary and transcript;
+- client name, stage, status, preferences, lost reason;
+- tasks (type, status, result, notes, cancel reason, rep) — in a full summary also the open ones;
+- appointments, visits, reservations, and client/appointment/reservation changes;
+- calls from `call_logs` (Maqsam): direction, status, length, agent, sentiment, Maqsam's summary and transcript;
 - WhatsApp on the sales number (`chat_messages` of the client's chats);
-- the unified number (ManyChat) from `alk_client_timeline` (`timelineFacts.ts`): messages (client, bot, staff), the bot buttons the client tapped, the broadcasts they received.
+- the unified number (ManyChat) from the client timeline: messages (client, bot, staff), the bot buttons the client tapped, the broadcasts they received.
 
 `fitFacts` keeps the facts under 55,000 characters: old call transcripts go first (summaries stay), then the oldest messages of the longer WhatsApp history, then old bot taps and tasks.
 
-## Provider and switch
+The on-demand route `/api/client-summary` (facts sent by the caller, Kimi K3 without thinking) stays for callers that hold their facts.
 
-- `/api/client-summary` (edge, `syd1`) sends the facts and the fixed instructions to **Moonshot Kimi K3** (`kimi-k3`, `https://api.moonshot.ai/v1/chat/completions`) and returns the briefing. Usage is recorded as provider `moonshot`.
-- Capability: `src/lib/isolation/clientSummary.ts`. The route is allowed by `apiPathEnabled`; the server may make only that one POST, and only while `ALKHOYOOL_CLIENT_SUMMARY_ENABLED=true`. The key is the server variable `KIMI_API_KEY`.
-- The model gets only the facts and must not invent anything; a missing source is listed as unavailable.
-- Kimi K3 reasons before answering: a briefing takes about 30 seconds (synthetic test 2026-10-18: ~2,100 tokens).
+## Provider and switches
 
-## Going live
+- **Moonshot Kimi K3** (`kimi-k3`, `https://api.moonshot.ai/v1/chat/completions`), key `KIMI_API_KEY`. Usage is recorded as provider `moonshot` (call sites `api/client-summary`, `api/client-summary-worker`, operations `full` / `update`).
+- Capability: `src/lib/isolation/clientSummary.ts`. Both routes are allowed by `apiPathEnabled`; the server may make only that one POST, and only while `ALKHOYOOL_CLIENT_SUMMARY_ENABLED=true`.
+- The model gets only the facts, must not invent anything, and quotes short or unclear notes as written.
+- Timing (2026-10-18, real client): a full summary with thinking about 35–45 s in the background; an update without thinking about 5–10 s.
 
-Set `KIMI_API_KEY` and `ALKHOYOOL_CLIENT_SUMMARY_ENABLED=true` in the Vercel production environment, then deploy. Without them the card shows «تعذّر توليد الملخص».
-
-Checks: `src/lib/isolation/clientSummary.test.ts`, `src/lib/clientSummary/timelineFacts.test.ts`.
+Checks: `src/lib/isolation/clientSummary.test.ts`, `src/lib/clientSummary/timelineFacts.test.ts`; the queue cycle was checked on production in a rolled-back transaction (11 checks).

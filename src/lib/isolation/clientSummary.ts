@@ -1,4 +1,5 @@
-// The AI client summary (owner, 2026-10-18): /api/client-summary may run, and
+// The AI client summary (owner, 2026-10-18): /api/client-summary and the saved
+// summaries' worker /api/client-summary-worker (pg_cron, its own secret) may run, and
 // the server may make exactly one kind of outbound request — a chat completion
 // on Moonshot (Kimi K3) — with the KIMI_API_KEY server variable, only while the
 // server variable ALKHOYOOL_CLIENT_SUMMARY_ENABLED is 'true'.
@@ -8,7 +9,7 @@
 
 export const clientSummaryCapability = {
   enabled: true,
-  apiPaths: ['/api/client-summary'],
+  apiPaths: ['/api/client-summary', '/api/client-summary-worker'],
   provider: 'moonshot',
   apiOrigin: 'https://api.moonshot.ai',
   chatPath: '/v1/chat/completions',

@@ -242,3 +242,35 @@ export const clientSummaryCache = {
   set: (clientId: string, summary: string) => cache.set(clientId, { text: summary, at: Date.now() }),
   clear: (clientId: string) => cache.delete(clientId),
 };
+
+// ── Saved summaries (owner, 2026-10-18) ──────────────────────────────────────
+// The summary is written in the background (/api/client-summary-worker) and
+// saved per client with its watermark; the card reads it at once and asks the
+// database to check for newer activity (which queues an update).
+
+export interface SavedClientSummary {
+  summary: string | null;
+  covered_until: string | null;
+  generated_at: string | null;
+  mode: 'full' | 'update' | null;
+  /** Something happened after the watermark (or there is no summary yet). */
+  stale: boolean;
+  /** Queued for the worker: a first summary, an update or a rewrite. */
+  pending: boolean;
+  last_error: string | null;
+}
+
+/** The saved summary; with `check`, also look for newer activity and queue an update. */
+export async function loadSavedSummary(clientId: string, check: boolean): Promise<SavedClientSummary> {
+  if (!supabase) throw new Error('Sales backend is not configured.');
+  const { data, error } = await supabase.rpc('alk_client_summary', { p_client: clientId, p_check: check });
+  if (error) throw new Error(error.message);
+  return data as SavedClientSummary;
+}
+
+/** «تحديث»: a full rewrite from the whole history, in the background. */
+export async function requestSummaryRewrite(clientId: string): Promise<void> {
+  if (!supabase) throw new Error('Sales backend is not configured.');
+  const { error } = await supabase.rpc('alk_client_summary_refresh', { p_client: clientId });
+  if (error) throw new Error(error.message);
+}

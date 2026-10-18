@@ -1,6 +1,7 @@
 {
   "wrappedEntryPoints": [
     "api/client-summary.ts",
+    "api/client-summary-worker.ts",
     "api/haberchat/chats.ts",
     "api/haberchat/chats/[wid].ts",
     "api/haberchat/chats/[wid]/messages.ts",

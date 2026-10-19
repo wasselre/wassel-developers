@@ -14,6 +14,7 @@ import {
 import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, groupMembersLabel, kindLabel, sinceLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 import { CATALOG, TABS, cardsFor, catalogItem, copyCards, type CatalogDashboard, type ComponentKey, type TabKey, type TabPeriod } from '@/lib/dashboards/catalog';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
+import { adAttributionApi, type AdLink } from '@/lib/adAttribution/client';
 
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
 const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
@@ -199,6 +200,7 @@ export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }:
           <td className="py-1 px-1">{label(r.key, r.label)}</td><td className="py-1 px-1 tabular-nums text-end">{num(r.value, isAr)}</td><td className="py-1 px-1 tabular-nums text-end text-charcoal/55">{num(r.clients, isAr)} {t('clients', 'عميل')}</td></tr>)}</tbody></table>
       : <Bars rows={res.rows} labelOf={label} onPick={pickKey} />)}
     {res && !res.rows.length && <p className="text-sm text-charcoal/50">{(card.group.kind === 'broadcasts' && !card.group.in_period && !card.group.broadcast_ids?.length) || (card.group.kind === 'campaigns' && !card.group.in_period && !card.group.campaigns?.length)
+      || (card.group.kind === 'ads' && !card.group.in_period && !card.group.ad_tag_ids?.length && !card.group.campaign_ids?.length)
       ? t('Edit the card to choose which broadcasts or campaigns.', 'عدّل البطاقة لاختيار البث أو الحملات.') : t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
     {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
       <div className="flex items-center justify-between text-xs"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
@@ -244,8 +246,12 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
   const toggle = (list: string[] | undefined, v: string) => (list?.includes(v) ? list.filter((x) => x !== v) : [...(list ?? []), v]);
   const chip = (on: boolean) => `rounded-full px-3 py-1 text-xs border ${on ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`;
   const pair = (p: [string, string]) => (isAr ? p[1] : p[0]);
-  const valid = c.title.trim() && (c.group.kind !== 'broadcasts' || c.group.in_period || c.group.broadcast_ids?.length) && (c.group.kind !== 'campaigns' || c.group.in_period || c.group.campaigns?.length);
+  const valid = c.title.trim() && (c.group.kind !== 'broadcasts' || c.group.in_period || c.group.broadcast_ids?.length) && (c.group.kind !== 'campaigns' || c.group.in_period || c.group.campaigns?.length)
+    && (c.group.kind !== 'ads' || c.group.in_period || c.group.ad_tag_ids?.length || c.group.campaign_ids?.length);
   const followPeriod = (on: boolean) => set({ group: { ...c.group, in_period: on || undefined } });
+  // The linked ads (docs/ad-attribution.md), loaded when the card is about ads.
+  const [ads, setAds] = useState<AdLink[] | null>(null);
+  useEffect(() => { if (c.group.kind === 'ads' && ads === null) void adAttributionApi.links().then((r) => setAds(r.links)).catch(() => setAds([])); }, [c.group.kind, ads]);
   return <section className="card p-4 space-y-4 border-2 border-copper/30">
     <label className="grid gap-1 text-xs font-semibold text-charcoal/70">{t('Card title', 'عنوان البطاقة')}
       <input className="form-input" maxLength={80} value={c.title} onChange={(e) => set({ title: e.target.value })} placeholder={t('What happened to last week’s new clients', 'ماذا حدث للعملاء الجدد الأسبوع الماضي')} /></label>
@@ -256,13 +262,21 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
       {c.group.kind === 'all' && <div className="flex flex-wrap gap-1.5 text-xs">
         <button type="button" className={chip(!c.group.active)} onClick={() => set({ group: { ...c.group, active: undefined } })}>{t('Everyone', 'الجميع')}</button>
         <button type="button" className={chip(!!c.group.active)} onClick={() => set({ group: { ...c.group, active: true } })}>{t('Only clients active in the period', 'النشطون في الفترة فقط')}</button></div>}
-      {(c.group.kind === 'broadcasts' || c.group.kind === 'campaigns') && <div className="flex flex-wrap gap-1.5 text-xs">
-        <button type="button" className={chip(!!c.group.in_period)} onClick={() => followPeriod(true)}>{c.group.kind === 'broadcasts' ? t('Every broadcast in the period', 'كل بث في الفترة') : t('Every campaign in the period', 'كل حملة في الفترة')}</button>
+      {(c.group.kind === 'broadcasts' || c.group.kind === 'campaigns' || c.group.kind === 'ads') && <div className="flex flex-wrap gap-1.5 text-xs">
+        <button type="button" className={chip(!!c.group.in_period)} onClick={() => followPeriod(true)}>{c.group.kind === 'broadcasts' ? t('Every broadcast in the period', 'كل بث في الفترة') : c.group.kind === 'ads' ? t('Everyone who came from an ad in the period', 'كل من جاء من إعلان في الفترة') : t('Every campaign in the period', 'كل حملة في الفترة')}</button>
         <button type="button" className={chip(!c.group.in_period)} onClick={() => followPeriod(false)}>{t('Choose…', 'اختيار…')}</button></div>}
       {c.group.kind === 'broadcasts' && !c.group.in_period && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(options?.broadcasts ?? []).map((b) => <button key={b.id} type="button" className={chip(!!c.group.broadcast_ids?.includes(b.id))}
         onClick={() => set({ group: { ...c.group, broadcast_ids: toggle(c.group.broadcast_ids, b.id) } })}><span dir="ltr">{b.tag}</span></button>)}</div>}
       {c.group.kind === 'campaigns' && !c.group.in_period && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(options?.campaigns ?? []).map((x) => <button key={x.name} type="button" className={chip(!!c.group.campaigns?.includes(x.name))}
         onClick={() => set({ group: { ...c.group, campaigns: toggle(c.group.campaigns, x.name) } })}>{x.name} <span className="opacity-60">({num(x.clients, isAr)})</span></button>)}</div>}
+      {c.group.kind === 'ads' && !c.group.in_period && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+        {ads === null && <span className="text-xs text-charcoal/50">{t('Loading ads…', 'جارٍ تحميل الإعلانات…')}</span>}
+        {ads?.length === 0 && <span className="text-xs text-charcoal/50">{t('No ads are linked yet (Marketing → campaign → Ad leads).', 'لا إعلانات مربوطة بعد (التسويق ← الحملة ← عملاء الإعلانات).')}</span>}
+        {[...new Map((ads ?? []).filter((a) => a.campaign_id).map((a) => [a.campaign_id as string, a.campaign_name ?? ''])).entries()].map(([id, name]) =>
+          <button key={'c' + id} type="button" className={chip(!!c.group.campaign_ids?.includes(id))}
+            onClick={() => set({ group: { ...c.group, campaign_ids: toggle(c.group.campaign_ids, id) } })}>{t('All ads of', 'كل إعلانات')} {name}</button>)}
+        {(ads ?? []).map((a) => <button key={a.id} type="button" className={chip(!!c.group.ad_tag_ids?.includes(a.id))}
+          onClick={() => set({ group: { ...c.group, ad_tag_ids: toggle(c.group.ad_tag_ids, a.id) } })}>{a.label} <span className="opacity-60">({num(a.contacts, isAr)})</span></button>)}</div>}
       {!!options?.owners.length && <details className="text-xs"><summary className="cursor-pointer text-charcoal/60">{t('Only clients owned by…', 'فقط عملاء…')}{c.filters?.owners?.length ? ` (${c.filters.owners.length})` : ''}</summary>
         <div className="flex flex-wrap gap-1.5 mt-1">{options.owners.map((o) => <button key={o.id} type="button" className={chip(!!c.filters?.owners?.includes(o.id))}
           onClick={() => set({ filters: { ...c.filters, owners: toggle(c.filters?.owners, o.id) } })}>{o.name}</button>)}</div></details>}

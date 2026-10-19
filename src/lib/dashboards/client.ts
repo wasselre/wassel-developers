@@ -6,7 +6,7 @@
  */
 import { supabase } from '@/lib/supabase';
 
-export type GroupKind = 'all' | 'new_arrivals' | 'broadcasts' | 'campaigns';
+export type GroupKind = 'all' | 'new_arrivals' | 'broadcasts' | 'campaigns' | 'ads';
 export type Measure = 'clients' | 'events' | 'tasks' | 'task_results' | 'funnel' | 'journey' | 'report';
 export type Breakdown = 'none' | 'stage' | 'status' | 'owner' | 'person' | 'type' | 'result' | 'kind' | 'day' | 'week';
 export type View = 'number' | 'bars' | 'trend' | 'funnel' | 'journey' | 'table' | 'report';
@@ -16,7 +16,9 @@ export interface CardSpec {
   id: string;
   title: string;
   /** in_period: every broadcast or campaign in the card's period (instead of picked ones); active: only clients someone did something with. */
-  group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; broadcast_ids?: string[]; campaigns?: string[]; in_period?: boolean; active?: boolean };
+  /** ads: clients who arrived from these linked ad tags (alk_ad_tags ids) or these campaigns' ads (docs/ad-attribution.md). */
+  group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; broadcast_ids?: string[]; campaigns?: string[]; ad_tag_ids?: string[];
+    campaign_ids?: string[]; in_period?: boolean; active?: boolean };
   filters?: { stages?: string[]; owners?: string[] };
   period: { preset: PeriodPreset; from?: string; to?: string };
   measure: Measure;

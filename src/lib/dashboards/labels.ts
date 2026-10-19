@@ -8,7 +8,7 @@ const pick = (p: Pair | undefined, isAr: boolean, fallback: string) => (p ? (isA
 
 export const GROUPS: Record<GroupKind, Pair> = {
   all: ['All clients', 'كل العملاء'], new_arrivals: ['New arrivals', 'العملاء الجدد'],
-  broadcasts: ['Broadcasts', 'البث'], campaigns: ['ManyChat campaigns', 'حملات ManyChat'],
+  broadcasts: ['Broadcasts', 'البث'], campaigns: ['ManyChat campaigns', 'حملات ManyChat'], ads: ['Ads', 'الإعلانات'],
 };
 export const MEASURES: Record<Measure, Pair> = {
   clients: ['Clients', 'العملاء'], events: ['What happened', 'ماذا حدث'], tasks: ['Tasks created', 'المهام المنشأة'],
@@ -85,6 +85,7 @@ export function groupMembersLabel(g: CardSpec['group'], isAr: boolean): string {
     case 'all': return g.active ? (isAr ? 'العملاء النشطون في الفترة' : 'Clients active in the period') : (isAr ? 'كل العملاء' : 'All clients');
     case 'new_arrivals': return isAr ? 'العملاء الجدد' : 'New arrivals';
     case 'broadcasts': return (isAr ? 'عملاء البث' : 'Broadcast clients') + inPeriod;
+    case 'ads': return (isAr ? 'عملاء الإعلانات' : 'Ad clients') + inPeriod;
     default: return (isAr ? 'عملاء الحملات' : 'Campaign clients') + inPeriod;
   }
 }
@@ -93,7 +94,7 @@ export function groupMembersLabel(g: CardSpec['group'], isAr: boolean): string {
 export function groupLabel(g: CardSpec['group'], isAr: boolean): string {
   const base = pick(GROUPS[g.kind], isAr, g.kind);
   if (g.kind === 'all' && g.active) return isAr ? 'العملاء النشطون في الفترة' : 'Clients active in the period';
-  if ((g.kind === 'broadcasts' || g.kind === 'campaigns') && g.in_period) return isAr ? `${base} في الفترة` : `${base} in the period`;
+  if ((g.kind === 'broadcasts' || g.kind === 'campaigns' || g.kind === 'ads') && g.in_period) return isAr ? `${base} في الفترة` : `${base} in the period`;
   return base;
 }
 export const tapLabel = (k: string, isAr: boolean) => pick(TAPS[k], isAr, k.replace(/_/g, ' '));

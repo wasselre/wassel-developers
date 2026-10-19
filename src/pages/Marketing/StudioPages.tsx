@@ -3,6 +3,7 @@ import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow } from './StudioMetaWorkflow';
+import { StudioAdLeads } from './StudioAdLeads';
 import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { BatchPlanner } from "./BatchPlanner";
@@ -413,6 +414,7 @@ export function CampaignDetail() {
         {[
           ["overview", "نظرة عامة", "Overview"],
           ["content", "المحتوى والإعلانات", "Content & Ads"],
+          ["ad_leads", "عملاء الإعلانات", "Ad leads"],
           ["results", "النتائج", "Results"],
         ].map(([key, a, en]) => (
           <button
@@ -496,6 +498,12 @@ export function CampaignDetail() {
             <StudioMetaWorkflow campaignId={c.id} />
           </div>
         </div>
+      ) : tab === "ad_leads" ? (
+        <StudioAdLeads
+          campaignId={c.id}
+          projectId={c.project_id}
+          since={new Date(Math.min(Date.parse(c.starts_on ?? c.created_at) || Date.now(), Date.now() - 86_400_000)).toISOString()}
+        />
       ) : tab === "content" ? (
         <div className="alk-stack">
           {content.length ? (

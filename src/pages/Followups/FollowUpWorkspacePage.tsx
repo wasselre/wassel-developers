@@ -21,6 +21,7 @@ import * as qualificationSession from '@/lib/salesProcess/qualificationSession';
 import ClientContextCard from './components/ClientContextCard';
 import QuickVisitModal from './components/QuickVisitModal';
 import QuickAppointmentModal from './components/QuickAppointmentModal';
+import AppointmentStepCard, { appointmentStepMode } from './components/AppointmentStepCard';
 import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
@@ -107,6 +108,10 @@ export default function FollowUpWorkspacePage() {
   // Every task uses the booking call's one-page layout; only booking calls
   // require a project when an appointment or visit is recorded.
   const isBookingCall = ctx.typeKey === 'appointment_booking_call' || (isCallResult && !classifying);
+  // A call after an appointment (missed, confirmation, after the visit): its appointment card,
+  // and «حجز موعد» moves that appointment instead of creating a second one (owner, 2026-10-19).
+  const stepMode = appointmentStepMode(ctx.typeKey);
+  const [pickOutcome, setPickOutcome] = useState<{ value: string; n: number } | null>(null);
   const salesConfig = useLiveSalesProcess();
   const typeConfig = getFollowUpTypeConfig(ctx.typeKey, salesConfig);
   const clientsModel = models.find((m) => m.name === 'clients');
@@ -283,6 +288,16 @@ export default function FollowUpWorkspacePage() {
     );
   }
 
+  const canMoveAppointment = (stepMode === 'recovery' || stepMode === 'confirmation') && typeof draft.appointment_id === 'string' && !!draft.appointment_id;
+  // «موعد جديد» / «تغيير الموعد»: select the result that moves the task's appointment and
+  // bring its time field into view.
+  const pickReschedule = () => {
+    if (readOnly) return;
+    patchDraft({ call_result: 'rescheduled', ...(draft.actual_datetime ? {} : { actual_datetime: new Date().toISOString() }) });
+    setPickOutcome((p) => ({ value: 'rescheduled', n: (p?.n ?? 0) + 1 }));
+    requestAnimationFrame(() => document.querySelector('[aria-label="نتيجة المكالمة"], [aria-label="Call result"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
+
   return (
     <div className="mx-auto max-w-[1100px] p-4 pb-28 sm:p-6 sm:pb-28">
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
@@ -369,7 +384,15 @@ export default function FollowUpWorkspacePage() {
           </section>
         )}
 
+        {stepMode && !readOnly && draft.followup_status !== 'completed' && (
+          <AppointmentStepCard mode={stepMode} appointmentId={typeof draft.appointment_id === 'string' ? draft.appointment_id : null} isAr={isAr}
+            onReschedule={pickReschedule} onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
+            onBookAnother={() => { setShowVisit(false); setShowApptModal(true); }} />
+        )}
+
         <OutcomePanel
+          key={pickOutcome?.n ?? 0}
+          suggestedOutcome={pickOutcome?.value ?? null}
           uniformButtons
           followupModel={model}
           typeKey={ctx.typeKey}
@@ -399,7 +422,7 @@ export default function FollowUpWorkspacePage() {
       {/* Preferences are edited inline; the corner button books or records a visit. */}
       {!readOnly && <BookingQuickActions
         isAr={isAr}
-        onBookAppointment={() => { setShowVisit(false); setShowApptModal(true); }}
+        onBookAppointment={() => { if (canMoveAppointment) { pickReschedule(); return; } setShowVisit(false); setShowApptModal(true); }}
         onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
       />}
 

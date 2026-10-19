@@ -139,3 +139,14 @@ preservation/clearing, advanced districts, master-project resolution, deduplicat
 and permission-scoped result intersections.
 
 No migrations, push, or deployment are part of this local change.
+
+## Rebooking from the calls after an appointment (2026-10-19)
+
+Owner decision. On a missed-appointment call («استعادة موعد فائت»), a confirmation call and an after-visit call, the task page shows the appointment and what to do with it (`AppointmentStepCard`):
+
+- **Missed appointment:** «موعد جديد» selects «تمت إعادة الجدولة» and opens «موعد الزيارة الجديد». Saving moves this appointment to the new time (status `rescheduled`) and recreates its reminders. «زار المشروع — سجّل الزيارة» opens the visit form; the visit completes the appointment and creates the after-visit call.
+- **Confirmation call:** «تغيير الموعد» does the same move.
+- **After-visit call:** «حجز زيارة أخرى» books a new appointment. Migration `20261019100000` adds «تم حجز موعد» to this call's results (requires `appointment_created`), so the booking completes the call.
+- **The corner «حجز موعد»** on a missed-appointment or confirmation call moves the task's appointment instead of creating a second one.
+
+Recorded «لا يزال مهتمًا» with a day in the notes left the old appointment missed and created a booking call (Faisal, 18 Oct). Booking a second appointment from these calls left stray no-shows.

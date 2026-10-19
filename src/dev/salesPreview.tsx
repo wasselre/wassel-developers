@@ -59,6 +59,10 @@ row('followups', 323, { client_id: id(207), client_name: names[6], client_phone:
   scheduled_datetime: stamp(30), client_called_at: stamp(-0.1), client_called_by: id(1) });
 // A sales-line conversation for client 202, so its WhatsApp task opens the chat popup.
 row('chats', 601, { client_link: id(202), wid: '966500000001@c.us', phone: '+966500000001', device_id: 'synthetic_line', last_message_at: stamp(-1), last_message_flow: 'in', last_message_preview: 'هل ما زالت الشقة متاحة؟', unread_count: 1 });
+// A missed appointment and its recovery call (rebooking from the call, 2026-10-19).
+row('appointments', 402, { client_id: id(205), appointment_date: stamp(-20), appointment_status: 'no_show', project_id: id(101), sales_rep: id(1) });
+row('followups', 324, { client_id: id(205), client_name: names[4], client_phone: '+966500000004', sales_rep: id(1), followup_type: ['no_show_recovery_call'], followup_status: 'open',
+  scheduled_datetime: stamp(-1), appointment_id: id(402), next_action_rule: 'milestone:appointment_no_show:1' });
 row('units', 501, { project_id: id(101), unit_number: 'A-12 · نموذج' });
 const users = [{ id: id(1), name_ar: 'سلمان · نموذج', name_en: 'Salman · sample' }, { id: id(2), name_ar: 'هند · نموذج', name_en: 'Hind · sample' }].map(u => ({ ...u, email: 'synthetic@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp(-2), updated_at: stamp(-2) })) as User[];
 const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp(-2), updated_at: stamp(-2) } as Profile;

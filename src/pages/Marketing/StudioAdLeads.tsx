@@ -9,8 +9,10 @@ import {
   type AdLeadRow,
   type AdLink,
   type AdLinkInput,
+  type AdAttributionApi,
   type FunnelStep,
 } from "@/lib/adAttribution/client";
+import { outcomeLabel as taskStatusLabel, resultLabel } from "@/lib/dashboards/labels";
 import { Field } from "./StudioForms";
 import { Status, dateText, useStudio } from "./StudioWorkspace";
 
@@ -23,8 +25,16 @@ const EMPTY: AdLinkInput = { tag_id: "", tag_name: "", meta_ad_id: "", label: ""
  * ad's ManyChat tag linked to its Meta ad, what came of the customers it
  * brought, and the latest arrivals with their call task.
  */
-export function StudioAdLeads({ campaignId, projectId, since }: { campaignId: string; projectId: string | null; since: string }) {
-  const s = useStudio();
+export function StudioAdLeads(props: { campaignId: string; projectId: string | null; since: string }) {
+  const { ar } = useStudio();
+  return <AdLeadsPanel {...props} ar={ar} />;
+}
+
+/** The panel itself; `api` is replaceable for the development preview. */
+export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttributionApi }: {
+  campaignId: string; projectId: string | null; since: string; ar: boolean; api?: AdAttributionApi;
+}) {
+  const s = { ar, text: (a: string, e: string) => (ar ? a : e) };
   const [links, setLinks] = useState<AdLink[] | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [recent, setRecent] = useState<AdLeadRow[]>([]);
@@ -38,15 +48,15 @@ export function StudioAdLeads({ campaignId, projectId, since }: { campaignId: st
   const load = useCallback(async () => {
     setError("");
     try {
-      const [l, r] = await Promise.all([adAttributionApi.links(), adAttributionApi.recent({ campaignId, limit: 50 })]);
+      const [l, r] = await Promise.all([api.links(), api.recent({ campaignId, limit: 50 })]);
       const mine = l.links.filter((x) => x.campaign_id === campaignId);
       setLinks(mine);
       setCanManage(l.can_manage);
       setRecent(r);
       // Sales results come from the Sales dashboards; someone outside Sales sees "—".
-      void adAttributionApi.funnel({ campaign_ids: [campaignId] }, since).then(setTotal).catch(() => setTotal(null));
+      void api.funnel({ campaign_ids: [campaignId] }, since).then(setTotal).catch(() => setTotal(null));
       for (const x of mine) {
-        void adAttributionApi
+        void api
           .funnel({ ad_tag_ids: [x.id] }, since)
           .then((f) => setFunnels((m) => ({ ...m, [x.id]: f })))
           .catch(() => setFunnels((m) => ({ ...m, [x.id]: null })));
@@ -55,7 +65,7 @@ export function StudioAdLeads({ campaignId, projectId, since }: { campaignId: st
       setLinks([]);
       setError(e instanceof Error ? e.message : s.text("تعذر تحميل عملاء الإعلانات.", "Ad leads could not be loaded."));
     }
-  }, [campaignId, since]);
+  }, [campaignId, since, api, ar]);
   useEffect(() => { void load(); }, [load]);
 
   async function save() {
@@ -64,7 +74,7 @@ export function StudioAdLeads({ campaignId, projectId, since }: { campaignId: st
     if (problems.length) { setFormError(problems.join(" ")); return; }
     setSaving(true); setFormError("");
     try {
-      await adAttributionApi.save({ ...form, tag_id: form.tag_id.trim(), meta_ad_id: form.meta_ad_id.trim(), label: form.label.trim(),
+      await api.save({ ...form, tag_id: form.tag_id.trim(), meta_ad_id: form.meta_ad_id.trim(), label: form.label.trim(),
         tag_name: form.tag_name?.trim() || null, campaign_id: campaignId, project_id: form.project_id ?? projectId });
       setForm(null);
       await load();
@@ -205,7 +215,7 @@ export function StudioAdLeads({ campaignId, projectId, since }: { campaignId: st
                   </td>
                   <td>{r.label ?? "—"}</td>
                   <td><Status tone={outcomeTone(r.outcome)}>{outcomeLabel(r.outcome, s.ar)}</Status></td>
-                  <td>{r.task_id ? `${r.task_status ?? "—"}${r.task_result ? " · " + r.task_result : ""}${r.task_rep ? " · " + r.task_rep : ""}` : "—"}</td>
+                  <td>{r.task_id ? [taskStatusLabel(r.task_status ?? "open", ar), r.task_result && resultLabel(r.task_result, ar), r.task_rep].filter(Boolean).join(" · ") : "—"}</td>
                 </tr>
               ))}
             </tbody>

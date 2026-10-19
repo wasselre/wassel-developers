@@ -306,6 +306,26 @@ export class MetaMarketingClient {
     });
   }
 
+  /**
+   * Meta's numbers for the app (docs/ad-attribution.md): the account-wide
+   * insights edge at one level, any reviewed parameters, every page. GET only.
+   */
+  async insightRows(params: { level: MetaInsightLevel; fields: string; time_range?: { since: string; until: string };
+    time_increment?: 1; date_preset?: 'maximum'; breakdowns?: string }, maxPages = 50): Promise<Record<string, unknown>[]> {
+    return this.getAll<Record<string, unknown>>(`${this.act}/insights`, {
+      level: params.level, fields: params.fields,
+      ...(params.time_range ? { time_range: JSON.stringify(params.time_range) } : {}),
+      ...(params.time_increment ? { time_increment: String(params.time_increment) } : {}),
+      ...(params.date_preset ? { date_preset: params.date_preset } : {}),
+      ...(params.breakdowns ? { breakdowns: params.breakdowns } : {}),
+    }, maxPages);
+  }
+
+  /** The account's campaigns, ad sets or ads with the requested fields. GET only. */
+  async listObjects(edge: 'campaigns' | 'adsets' | 'ads', fields: string, maxPages = 25): Promise<Record<string, unknown>[]> {
+    return this.getAll<Record<string, unknown>>(`${this.act}/${edge}`, { fields }, maxPages);
+  }
+
   // ----- WRITE (ads_management) --------------------------------------------
   async createReviewed(edge:WorkflowEdge,payload:Record<string,unknown>,validateOnly=false):Promise<Record<string,unknown>> {
     return this.request('POST',`${this.act}/${edge}`,this.withValidate(payload,validateOnly),this.cfg.token,true);

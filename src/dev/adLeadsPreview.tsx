@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { AdLeadsPanel } from '../pages/Marketing/StudioAdLeads';
 import type { AdAttributionApi, AdLeadRow, AdLink, AdLinkInput, FunnelStep } from '../lib/adAttribution/client';
+import type { MetaCampaignNumbers, MetaInsightsApi, MetaObject, MetaSums } from '../lib/metaInsights/client';
 import '../pages/Marketing/studio.css';
 // A DEV-only exercise of the campaign «Ad leads» tab (docs/ad-attribution.md). Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -17,7 +18,7 @@ const link = (n: string, tag: string, ad: string, contacts: number, fresh: numbe
 });
 let links: AdLink[] = [
   link('1', '70000001', '120252390372720732', 9, 7, true), link('3', '70000003', '120252392129360732', 6, 5, true),
-  link('7', '70000007', '120252392132630732', 4, 4, false), link('8', '70000008', '120252392136440732', 0, 0, false),
+  link('7', '70000007', '120252401027550732', 4, 4, false), link('8', '70000008', '120252392136440732', 0, 0, false),
 ];
 const recent: AdLeadRow[] = [
   { id: 'r1', event_at: at(3), received_at: at(3), source: 'manychat_request', outcome: 'task_updated', detail: null, label: 'Samma Ad3', meta_ad_id: '120252392129360732',
@@ -43,13 +44,54 @@ const api: AdAttributionApi = {
   },
 };
 
+// Meta's numbers for the same ads (synthetic): two ad sets, one unlinked ad, one linked ad Meta does not report.
+const sums = (spend: number, k = 1): MetaSums => ({ days: 9, spend, impressions: Math.round(spend * 80), clicks: Math.round(spend * 1.6),
+  link_clicks: Math.round(spend * 1.1), outbound_clicks: null, conversations: Math.round(spend / 9 * k), first_replies: Math.round(spend / 12 * k),
+  depth2: Math.round(spend / 15 * k), depth3: Math.round(spend / 25 * k), post_engagement: Math.round(spend * 2), reactions: Math.round(spend / 6),
+  comments: 3, saves: 4, shares: 2, profile_visits: 7, video_plays: 0, video_p25: 0, video_p50: 0, video_p75: 0, video_p95: 0, video_p100: 0, thruplays: 0,
+  video_watch_seconds: 0, actions: { 'onsite_conversion.messaging_conversation_started_7d': Math.round(spend / 9 * k), post_engagement: Math.round(spend * 2),
+    'onsite_conversion.total_messaging_connection': Math.round(spend / 8), ig_profile_visit: 7 } });
+const obj = (meta_id: string, level: MetaObject['level'], name: string, spend: number | null, extra: Partial<MetaObject> = {}): MetaObject => ({
+  meta_id, level, name, campaign_meta_id: '120248871281800732', adset_meta_id: level === 'ad' ? extra.adset_meta_id ?? null : level === 'adset' ? meta_id : null,
+  status: 'ACTIVE', effective_status: 'ACTIVE', objective: 'OUTCOME_ENGAGEMENT', optimization_goal: null, daily_budget: null, lifetime_budget: null,
+  budget_remaining: null, learning_stage: null, issues: [], listed_at: at(10), period: spend == null ? null : sums(spend), today: spend == null ? null : sums(spend / 9),
+  total: spend == null ? null : { reach: Math.round(spend * 55), frequency: 1.45, date_start: '2026-10-10', date_stop: '2026-10-19', quality_ranking: 'AVERAGE',
+    engagement_rate_ranking: 'ABOVE_AVERAGE', conversion_rate_ranking: null, fetched_at: at(10), impressions: Math.round(spend * 80) },
+  link: null, ...extra });
+const metaNumbers: MetaCampaignNumbers = {
+  enabled: true, timezone: 'Asia/Riyadh', currency: 'SAR', today: '2026-10-19', from: '2026-10-10', to: '2026-10-19', updated_at: at(7), running: false,
+  next_allowed_at: null, last_run: { id: 'run', trigger: 'schedule', started_at: at(7), finished_at: at(7), status: 'ok', error: null, warnings: [] },
+  meta_campaign_ids: ['120248871281800732'],
+  objects: [
+    obj('120248871281800732', 'campaign', 'Samma - IG1', 1450),
+    obj('120248871281790732', 'adset', 'Samma - IG1 - G1', 900, { daily_budget: 150, budget_remaining: 42.5, learning_stage: 'LEARNING' }),
+    obj('120248871281790999', 'adset', 'Samma - IG1 - Option1', 550, { daily_budget: 100, budget_remaining: 61, effective_status: 'ACTIVE' }),
+    obj('120252390372720732', 'ad', 'Samma - IG1 - G1 - Ad1', 520, { adset_meta_id: '120248871281790732' }),
+    obj('120252392129360732', 'ad', 'Samma - IG1 - G1 - Ad3', 380, { adset_meta_id: '120248871281790732' }),
+    obj('120252401027550732', 'ad', 'Option1 - Ad1', 410, { adset_meta_id: '120248871281790999' }),
+    obj('120252401027880732', 'ad', 'Option1 - Ad3', 140, { adset_meta_id: '120248871281790999', effective_status: 'WITH_ISSUES',
+      issues: [{ summary: 'Ad not delivering in some placements', message: null }] }),
+  ],
+  days: Array.from({ length: 9 }, (_, i) => ({ ...sums(120 + i * 15), day: `2026-10-${String(19 - i).padStart(2, '0')}` })),
+  placements: [
+    { platform: 'instagram', position: 'instagram_stories', spend: 760, impressions: 61000, clicks: 900, link_clicks: 640, conversations: 92 },
+    { platform: 'instagram', position: 'feed', spend: 520, impressions: 40000, clicks: 700, link_clicks: 520, conversations: 61 },
+    { platform: 'instagram', position: 'instagram_reels', spend: 170, impressions: 15000, clicks: 160, link_clicks: 110, conversations: 9 },
+  ],
+};
+const metaApi: MetaInsightsApi = {
+  campaign: async () => metaNumbers,
+  refresh: async () => { await new Promise((r) => setTimeout(r, 400)); metaNumbers.updated_at = new Date().toISOString(); return { outcome: 'ok' }; },
+  spend: async () => ({ spend: 1450, days: 9, currency: 'SAR', updated_at: at(7), covered: true, scope: 'chosen' }),
+};
+
 function Preview() {
   const [ar, setAr] = React.useState(true);
   return <main className="alk-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '30px auto', padding: 24, fontFamily: 'Arial', background: '#f5f2ee' }}>
     <div className="alk-header"><div><span className="alk-eyebrow">ALKHOYOOL · DEV QA</span><h1>Samma - IG1</h1>
       <p>{ar ? 'بيانات تجريبية — لا اتصال بالحساب' : 'Synthetic data — no account requests'}</p></div>
       <button className="alk-btn" onClick={() => setAr(!ar)}>العربية / English</button></div>
-    <MemoryRouter><AdLeadsPanel key={String(ar)} campaignId={CAMPAIGN} projectId="p" since={at(60 * 24 * 30)} ar={ar} api={api} /></MemoryRouter>
+    <MemoryRouter><AdLeadsPanel key={String(ar)} campaignId={CAMPAIGN} projectId="p" since={at(60 * 24 * 30)} ar={ar} api={api} metaApi={metaApi} /></MemoryRouter>
   </main>;
 }
 createRoot(document.getElementById('root')!).render(<Preview />);

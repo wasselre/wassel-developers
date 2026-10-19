@@ -10,6 +10,7 @@
     "api/haberchat/files/[id].ts",
     "api/haberchat/messages.ts",
     "api/maqsam/sync-calls.ts",
+    "api/meta-insights.ts",
     "api/maqsam/session.ts",
     "api/maqsam/settings.ts",
     "api/maqsam/recording.ts",

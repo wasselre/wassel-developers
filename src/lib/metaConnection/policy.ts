@@ -1,11 +1,16 @@
 import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaInsightsPathEnabled, permitsMetaInsightsRead } from '../isolation/metaInsights.js';
 
 export function metaPathEnabled(path: string): boolean {
-  return metaAds.connectionChecksEnabled && metaAds.apiPaths.includes(path);
+  return (metaAds.connectionChecksEnabled && metaAds.apiPaths.includes(path)) || metaInsightsPathEnabled(path);
 }
 
-/** Server-only exception: read the bound account and its Instagram identities. */
+/** Server-only exception: read the bound account and its Instagram identities; Insights reads (src/lib/isolation/metaInsights.ts). */
 export function permitsMetaRead(url: URL, method: string): boolean {
+  return permitsMetaInsightsRead(url, method) || permitsMetaConnectionRead(url, method);
+}
+
+function permitsMetaConnectionRead(url: URL, method: string): boolean {
   if (!metaAds.connectionChecksEnabled || method !== 'GET' || url.origin !== 'https://graph.facebook.com'
     || url.username || url.password || url.hash) return false;
   const account = `/${metaAds.graphVersion}/act_${metaAds.adAccountId}`;

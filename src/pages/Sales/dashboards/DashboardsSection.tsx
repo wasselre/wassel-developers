@@ -15,6 +15,7 @@ import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLa
 import { CATALOG, TABS, cardsFor, catalogItem, copyCards, type CatalogDashboard, type ComponentKey, type TabKey, type TabPeriod } from '@/lib/dashboards/catalog';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 import { adAttributionApi, type AdLink } from '@/lib/adAttribution/client';
+import { costPer, metaInsightsApi, type MetaSpend } from '@/lib/metaInsights/client';
 
 const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
 const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
@@ -148,6 +149,41 @@ function TapChips({ taps }: { taps: ReportTap[] }) {
 
 const outcomeTone = (o: string) => (o === 'overdue' ? 'text-red-700' : o === 'cancelled' ? 'text-charcoal/50' : o === 'open' ? 'text-amber-700' : 'text-emerald-700');
 
+/**
+ * Under an «ads» funnel: Meta's spend for the same ads and period, and what each
+ * step cost (docs/ad-attribution.md). «Everyone who came from an ad» uses the
+ * whole account's spend. Nothing shows until Meta's numbers are imported.
+ */
+function AdCosts({ card, res }: { card: CardSpec; res: CardResult }) {
+  const { isAr, t } = useT();
+  const [spend, setSpend] = useState<MetaSpend | null>(null);
+  const g = card.group;
+  const key = JSON.stringify([g.in_period, g.ad_tag_ids, g.campaign_ids, res.from, res.to]);
+  useEffect(() => {
+    let live = true;
+    const group = g.in_period ? {} : { ad_tag_ids: g.ad_tag_ids ?? [], campaign_ids: g.campaign_ids ?? [] };
+    metaInsightsApi.spend(group, res.from, res.to).then((r) => { if (live) setSpend(r); }, () => { if (live) setSpend(null); });
+    return () => { live = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!spend?.covered || !spend.updated_at) return null;
+  let fmt: Intl.NumberFormat;
+  try { fmt = new Intl.NumberFormat(isAr ? 'ar-SA' : 'en-US', { style: 'currency', currency: spend.currency || 'SAR', maximumFractionDigits: 2 }); }
+  catch { fmt = new Intl.NumberFormat(isAr ? 'ar-SA' : 'en-US', { maximumFractionDigits: 2 }); }
+  const money = (v: number | null) => (v == null ? '—' : fmt.format(v));
+  const step = (k: string) => res.rows.find((r) => r.key === k)?.clients;
+  const items: [string, string][] = [
+    [t('Meta spend', 'صرف Meta'), money(spend.spend)],
+    [t('per client', 'لكل عميل'), money(costPer(spend.spend, step('1_in_group')))],
+    [t('per booking', 'لكل موعد'), money(costPer(spend.spend, step('5_booked')))],
+    [t('per visit', 'لكل زيارة'), money(costPer(spend.spend, step('6_visited')))],
+    [t('per reservation', 'لكل حجز'), money(costPer(spend.spend, step('7_reserved')))],
+  ];
+  return <p className="text-xs text-charcoal/70 flex flex-wrap gap-x-3 gap-y-1" title={`${t('Meta numbers updated', 'آخر تحديث لأرقام Meta')} ${when(spend.updated_at, isAr)}`}>
+    {items.map(([l, v]) => <span key={l}>{l}: <b className="tabular-nums text-chocolate">{v}</b></span>)}
+    {spend.scope === 'account' && <span className="text-charcoal/50">{t('(whole ad account)', '(كامل الحساب الإعلاني)')}</span>}
+  </p>;
+}
+
 export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }: { card: CardSpec; api: DashboardsApi; editable: boolean; onEdit: () => void; onRemove: () => void; onDuplicate?: () => void }) {
   const { isAr, t } = useT();
   const [res, setRes] = useState<CardResult | null>(null);
@@ -199,6 +235,7 @@ export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate }:
       : card.view === 'table' ? <table className="w-full text-sm"><tbody>{res.rows.map((r) => <tr key={r.key} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => pickKey(r.key)}>
           <td className="py-1 px-1">{label(r.key, r.label)}</td><td className="py-1 px-1 tabular-nums text-end">{num(r.value, isAr)}</td><td className="py-1 px-1 tabular-nums text-end text-charcoal/55">{num(r.clients, isAr)} {t('clients', 'عميل')}</td></tr>)}</tbody></table>
       : <Bars rows={res.rows} labelOf={label} onPick={pickKey} />)}
+    {res && card.group.kind === 'ads' && card.measure === 'funnel' && <AdCosts card={card} res={res} />}
     {res && !res.rows.length && <p className="text-sm text-charcoal/50">{(card.group.kind === 'broadcasts' && !card.group.in_period && !card.group.broadcast_ids?.length) || (card.group.kind === 'campaigns' && !card.group.in_period && !card.group.campaigns?.length)
       || (card.group.kind === 'ads' && !card.group.in_period && !card.group.ad_tag_ids?.length && !card.group.campaign_ids?.length)
       ? t('Edit the card to choose which broadcasts or campaigns.', 'عدّل البطاقة لاختيار البث أو الحملات.') : t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}

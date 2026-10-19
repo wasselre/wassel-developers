@@ -2,14 +2,16 @@ import { isolatedHandler } from './_lib/isolation.js';
 /**
  * POST /api/manychat-call-request — ManyChat's External Request from the bot
  * (docs/bot-call-tasks.md). Body: { event, contact_id, project_id? } where event
- * is location | register_interest | visit_request | call_request.
+ * is location | register_interest | visit_request | call_request; or, from an
+ * ad's automation (docs/ad-attribution.md), { event: "ad", contact_id, tag_id }.
  *
  * There is no secret: the request only says "look at this contact now". The
  * route reads the contact from ManyChat's own API (getInfo: its tags and
  * fields) and the database acts only when ManyChat shows the tag or field
- * behind the event, so a forged request cannot make a task. Switched off in
- * the database (Settings → Sales → Bot call tasks) nothing is read from
- * ManyChat; the database also caps the requests per minute.
+ * behind the event (for "ad": a linked ad tag), so a forged request cannot make
+ * a task. Switched off in the database (Settings → Sales → Bot call tasks; for
+ * "ad", no linked ads) nothing is read from ManyChat; the database also caps
+ * the requests per minute.
  */
 import type { IncomingMessage, ServerResponse } from 'http';
 import { jsonOk, jsonError } from './_lib/auth.js';
@@ -29,7 +31,8 @@ async function handle(body: string): Promise<Response> {
   const svc = makeServiceClient('api:manychat-call-request');
   if (!svc) return jsonError(500, 'Server database settings are missing.');
 
-  const gate = await svc.rpc('alk_bot_call_gate', { p_event: req.event });
+  const ad = req.event === 'ad';
+  const gate = ad ? await svc.rpc('alk_ad_lead_gate') : await svc.rpc('alk_bot_call_gate', { p_event: req.event });
   if (gate.error) return jsonError(500, 'Unable to check the settings now.');
   if (gate.data !== 'ok') return jsonOk({ ok: true, outcome: gate.data });
 
@@ -42,9 +45,9 @@ async function handle(body: string): Promise<Response> {
     const status = e instanceof ManyChatTagError && e.status === 429 ? 429 : 502;
     return Response.json({ error: e instanceof ManyChatTagError ? e.message : 'ManyChat did not respond.' }, { status });
   }
-  const { data, error } = await svc.rpc('alk_bot_call_request', {
-    p: { event: req.event, contact_id: req.contactId, project_id: req.projectId, contact },
-  });
+  const { data, error } = ad
+    ? await svc.rpc('alk_ad_lead_request', { p: { contact_id: req.contactId, tag_id: req.tagId, contact } })
+    : await svc.rpc('alk_bot_call_request', { p: { event: req.event, contact_id: req.contactId, project_id: req.projectId, contact } });
   if (error) return jsonError(500, 'Unable to record the request now.');
   return jsonOk({ ok: true, outcome: (data as { outcome?: string } | null)?.outcome ?? null });
 }

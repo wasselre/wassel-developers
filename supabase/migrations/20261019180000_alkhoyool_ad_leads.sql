@@ -409,9 +409,11 @@ BEGIN
 END $$;
 
 -- p: {id?, tag_id, tag_name?, meta_ad_id, label, campaign_id?, project_id?, active?}.
--- Also maps the tag as a «campaign» signal (label = the ad's label) so the
--- ManyChat sync carries the backup and the Sales dashboards' campaign groups
--- include it.
+-- Also maps the tag as a «campaign» signal so the ManyChat sync carries the
+-- backup and the Sales dashboards' campaign groups include it. Its campaign
+-- name is the app campaign's name (else the ad's label); a tag already mapped
+-- as a campaign keeps its campaign name, project and switch. Switching a link
+-- off stops its leads and tasks; the campaign signal keeps counting taps.
 CREATE FUNCTION public.alk_ad_tags_save(p jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, alkhoyool_private, pg_temp
 AS $$
@@ -420,7 +422,7 @@ DECLARE
   v_id uuid := nullif(p->>'id', '')::uuid; v_tag text := btrim(coalesce(p->>'tag_id', '')); v_ad text := btrim(coalesce(p->>'meta_ad_id', ''));
   v_label text := btrim(coalesce(p->>'label', '')); v_name text := nullif(btrim(coalesce(p->>'tag_name', '')), '');
   v_campaign uuid := nullif(p->>'campaign_id', '')::uuid; v_proj uuid := nullif(p->>'project_id', '')::uuid;
-  v_active boolean := coalesce((p->>'active')::boolean, true); a public.alk_ad_tags; sig uuid; prev public.alk_ad_tags;
+  v_active boolean := coalesce((p->>'active')::boolean, true); a public.alk_ad_tags; sig uuid; prev public.alk_ad_tags; v_cname text;
 BEGIN
   IF v_tag !~ '^[0-9]{1,20}$' THEN RAISE EXCEPTION 'The ManyChat tag ID is a number' USING ERRCODE = '22023'; END IF;
   IF v_ad !~ '^[0-9]{5,25}$' THEN RAISE EXCEPTION 'The Meta ad ID is a number' USING ERRCODE = '22023'; END IF;
@@ -441,10 +443,14 @@ BEGIN
                AND s.meaning <> 'campaign') THEN
     RAISE EXCEPTION 'This ManyChat tag already has another meaning in Settings → ManyChat' USING ERRCODE = '23505';
   END IF;
+  SELECT left(btrim(k.name), 120) INTO v_cname FROM public.mos_campaigns k
+   WHERE k.id = coalesce(v_campaign, (SELECT r.campaign_id FROM public.mos_resolve_ad(v_ad) r));
   INSERT INTO public.alk_manychat_signals(workspace_id, source_kind, source_id, field_value, label, meaning, project_id, campaign, active, updated_at, updated_by)
-  VALUES (ws, 'tag', v_tag, '', left(coalesce(v_name, v_label), 200), 'campaign', v_proj, left(v_label, 120), v_active, now(), me)
+  VALUES (ws, 'tag', v_tag, '', left(coalesce(v_name, v_label), 200), 'campaign', v_proj, coalesce(nullif(v_cname, ''), left(v_label, 120)), true, now(), me)
   ON CONFLICT (workspace_id, source_kind, source_id, field_value) DO UPDATE
-    SET label = EXCLUDED.label, project_id = EXCLUDED.project_id, campaign = EXCLUDED.campaign, active = EXCLUDED.active, updated_at = now(), updated_by = me
+    SET label = coalesce(nullif(alk_manychat_signals.label, ''), EXCLUDED.label),
+        project_id = coalesce(alk_manychat_signals.project_id, EXCLUDED.project_id),
+        campaign = coalesce(alk_manychat_signals.campaign, EXCLUDED.campaign), updated_at = now(), updated_by = me
   RETURNING id INTO sig;
   -- A tag that moved: its old «campaign» signal is switched off.
   IF prev.id IS NOT NULL AND prev.tag_id <> v_tag THEN

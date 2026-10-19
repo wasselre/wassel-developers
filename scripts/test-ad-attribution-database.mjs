@@ -404,9 +404,18 @@ await test('linking: only a settings manager; a tag once; a tag with another mea
   await rejects(saveLink(U.manager, { tag_id: TAG3, meta_ad_id: '120252392129360732', label: 'again' }), /already linked/);
   await rejects(saveLink(U.manager, { tag_id: LOCATION, meta_ad_id: '120252392129360732', label: 'x' }), /another meaning/);
   await rejects(saveLink(U.manager, { tag_id: 'abc', meta_ad_id: '1', label: 'x' }), /tag ID is a number/);
-  const sig = (await q(`select * from alk_manychat_signals where source_kind='tag' and source_id=$1`, [TAG3]))[0];
+  const sigOf = async (tag) => (await q(`select * from alk_manychat_signals where source_kind='tag' and source_id=$1`, [tag]))[0];
+  const sig = await sigOf(TAG3);
   assert.equal(sig.meaning, 'campaign');
-  assert.equal(sig.campaign, 'Samma Ad3');
+  assert.equal(sig.campaign, 'Samma - IG1', 'the app campaign of the Meta ad');
+  assert.equal((await sigOf(TAG9)).campaign, 'Samma - IG1');
+  // A tag already mapped as a campaign in Settings → ManyChat keeps its campaign name and project.
+  await q(`insert into alk_manychat_signals(workspace_id, source_kind, source_id, label, meaning, campaign, project_id) values($1,'tag','70000099','Samma-Old','campaign','Samma-Old',$2)`, [SALES, P.p58]);
+  await saveLink(U.manager, { tag_id: '70000099', meta_ad_id: '99999999999', label: 'Old ad' });
+  const kept = await sigOf('70000099');
+  assert.deepEqual([kept.campaign, kept.project_id, kept.label], ['Samma-Old', P.p58, 'Samma-Old']);
+  await saveLink(U.manager, { id: (await links(U.manager)).links.find((x) => x.tag_id === '70000099').id, tag_id: '70000099', meta_ad_id: '99999999999', label: 'Old ad', active: false });
+  assert.equal((await sigOf('70000099')).active, true, 'switching the link off leaves the campaign signal on');
   assert.equal(await adGate(), 'ok');
   const list = await links(U.manager);
   assert.equal(list.can_manage, true);
@@ -419,7 +428,7 @@ await test('linking: only a settings manager; a tag once; a tag with another mea
   assert.equal(l7.campaign_name, 'Samma - IG1');
   const readOnly = await links(U.yusuf);
   assert.equal(readOnly.can_manage, false);
-  assert.equal(readOnly.links.length, 3);
+  assert.equal(readOnly.links.length, 4);
 });
 
 await test('a new number from an ad (ManyChat request): a «whatsapp_ad» client with the campaign and ad, one high-priority booking call labelled with the ad, source history, "call now"', async () => {

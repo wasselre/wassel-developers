@@ -150,11 +150,13 @@ export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
     const spend = o?.period?.spend ?? null;
     const isShown = n.level === "campaign" || !!shown[n.key];
     const isOpen = !!open[n.key];
+    // A budget shows where it is set: on the campaign or on each ad set (Meta sends 0 for the other).
+    const budget = o?.daily_budget ? t(`${f.money(o.daily_budget)} يومياً`, `${f.money(o.daily_budget)} a day`)
+      : o?.lifetime_budget ? t(`ميزانية ${f.money(o.lifetime_budget)}`, `budget ${f.money(o.lifetime_budget)}`) : null;
     const sub = n.level === "campaign"
-      ? t(`حملة · ${f.n(n.children.length)} مجموعات`, `Campaign · ${n.children.length} ad sets`)
+      ? [t(`حملة · ${f.n(n.children.length)} مجموعات`, `Campaign · ${n.children.length} ad sets`), budget].filter(Boolean).join(" · ")
       : n.level === "adset"
-        ? [t(`مجموعة · ${f.n(n.children.length)} إعلانات`, `Ad set · ${n.children.length} ads`),
-          o?.daily_budget != null ? t(`${f.money(o.daily_budget)} يومياً`, `${f.money(o.daily_budget)} a day`) : null].filter(Boolean).join(" · ")
+        ? [t(`مجموعة · ${f.n(n.children.length)} إعلانات`, `Ad set · ${n.children.length} ads`), budget].filter(Boolean).join(" · ")
         : n.link ? null : t("بلا وسم ManyChat — لا يُحسب عملاؤه", "No ManyChat tag — customers not counted");
     rows.push(
       <tr key={n.key} className={`alk-simple-row alk-tree-${n.level}`}>

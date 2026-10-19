@@ -57,6 +57,17 @@ if(LEVEL_ZERO)for(const suffix of ['_alkhoyool_level_zero_coverage.sql','_alkhoy
 // The allocation scenarios below run at the real current time; the service rules (20261010200100) would re-time
 // new leads by the time of day, so they are switched off here (they are tested in test-service-rules-database).
 if(LEVEL_ZERO)await db.exec('UPDATE alk_service_rules SET enabled=false');
+// The Sales read rule as production has it (sales_id executable by callers, all-scope branch, per-record
+// fallback, client options), then 20261019130454: a member held to a scope has the person's part worked out
+// once per statement. Every scenario below runs on that rule; the last one compares it with the per-record
+// rule it replaced.
+for(const suffix of ['_alkhoyool_sales_id_execute.sql','_alkhoyool_sales_read_all_fast.sql','_alkhoyool_sales_read_scoped_fallback.sql','_alkhoyool_sales_read_client_options.sql'])await db.exec(migrationFile(suffix));
+const salesReadQual=async()=>Object.values((await db.query("select pg_get_expr(polqual,polrelid) from pg_policy where polrelid='public.records'::regclass and polname='alk_sales_read'")).rows[0])[0];
+const perRecordQual=await salesReadQual();
+// The migration refuses any records policy set other than production's; this suite has alk_sales_read alone.
+const otherRecordPolicies=Object.values((await db.query(`select md5(string_agg(p.polname::text||':'||p.polcmd::text||':'||p.polpermissive::text||':'||p.polroles::regrole[]::text||':'||coalesce(pg_get_expr(p.polqual,p.polrelid),'')||':'||coalesce(pg_get_expr(p.polwithcheck,p.polrelid),''),'|' order by p.polname)) from pg_policy p where p.polrelid='public.records'::regclass and p.polname<>'alk_sales_read'`)).rows[0])[0];
+await db.exec(migrationFile('_alkhoyool_sales_read_scope_once.sql').replace("'9c122ab11919139c70a97bde2f9d3b1c'",otherRecordPolicies===null?'NULL':`'${otherRecordPolicies}'`));
+const scopeOnceQual=await salesReadQual();
 // Before the working schedules the seeded shifts had nobody on them; keep that (the roles' hours stay, every member is off duty)
 // so allocation here never depends on the time of day the suite runs.
 const offDuty=async()=>{if(LEVEL_ZERO)await db.exec(`INSERT INTO alk_member_schedules(workspace_id,user_id,mode,days,start_time,end_time,note)
@@ -266,6 +277,85 @@ await test('workspace roles: removing a legacy agent row removes the membership'
  await db.exec(`delete from alk_sales_agents where user_id='${agentB}'`);
  assert.equal(await scalar('select status from alk_workspace_members where workspace_id=$1 and user_id=$2',[ws,agentB]),'removed');
  assert.equal(await scalar('select count(*)::int from alk_workspace_member_roles mr join alk_workspace_members m on m.id=mr.member_id where m.workspace_id=$1 and m.user_id=$2',[ws,agentB]),0);
+});
+// 20261019130454 (2026-10-19): a rep held to their own scope paid ~5 ms of row security per record. The rule
+// now works the person's scope out once per statement. For every kind of caller and scope, the rows readable
+// through row security, the rule's verdict on every row (true / false / null), the reads the ::uuid cast
+// rejects and the outcome of direct writes all equal those of the per-record rule, restored for each comparison
+// inside a rolled-back transaction. The records policies production has around it are added first.
+await test('scoped reps: the scope worked out once per statement admits exactly what the per-record rule admitted',async()=>{
+ const ws=await scalar("select id from alk_workspaces where kind='sales'");
+ await db.exec(`CREATE POLICY alkhoyool_account_boundary ON public.records AS RESTRICTIVE FOR ALL TO anon,authenticated USING ((SELECT alkhoyool_private.is_authorized_actor())) WITH CHECK ((SELECT alkhoyool_private.is_authorized_actor()));
+  CREATE POLICY alkhoyool_foundation_administrator ON public.records FOR ALL TO authenticated USING ((SELECT alkhoyool_private.is_foundation_administrator())) WITH CHECK ((SELECT alkhoyool_private.is_foundation_administrator()));
+  GRANT INSERT,UPDATE,DELETE ON public.records TO authenticated;`);
+ for(const name of ['client_property_options','project_details','regions','cities','districts','countries'])await q('insert into models(name) values($1) on conflict (name) do nothing',[name]);
+ const mkUser=async(n,active=true)=>{const id=uuid(n);await q('insert into users(id,auth_uid,is_active,profile_id) values($1,$1,$2,$3)',[id,active,uuid(11)]);return id;};
+ const mkRole=async(name,perms)=>{const r=await scalar('insert into alk_workspace_roles(workspace_id,name_en,name_ar) values($1,$2,$2) returning id',[ws,name]);for(const [k,s] of Object.entries(perms))await q('insert into alk_workspace_role_permissions values($1,$2,$3)',[r,k,s]);return r;};
+ const join=async(user,role,team=null)=>{const m=await scalar("insert into alk_workspace_members(workspace_id,user_id,team_id) values($1,$2,$3) on conflict (workspace_id,user_id) do update set status='active',team_id=excluded.team_id returning id",[ws,user,team]);if(role)await q('insert into alk_workspace_member_roles values($1,$2) on conflict do nothing',[m,role]);};
+ const own={'clients.view':'own','conversations.view':'own','followups.view':'own'};
+ const agentRole=await scalar("select id from alk_workspace_roles where workspace_id=$1 and key='agent'",[ws]);
+ const clientsAll=await mkRole('Clients all',{...own,'clients.view':'all'}),convAll=await mkRole('Conversations all',{...own,'conversations.view':'all'});
+ const followAll=await mkRole('Follow-ups all',{...own,'followups.view':'all'}),assigner=await mkRole('Assigner',{...own,'followups.assign':'own'});
+ const noClients=await mkRole('No clients',{'conversations.view':'own','followups.view':'own'}),teamRole=await mkRole('Team scope',{'clients.view':'team','conversations.view':'team','followups.view':'team'});
+ const everything=await mkRole('Everything',{'clients.view':'all','conversations.view':'all','followups.view':'all'});
+ // Ids with letters, so an upper-case copy is a different text (the suite's numbered ids have none).
+ const lettered='abcdef00-0000-4000-8000-00000000abcd';await q('insert into users(id,auth_uid,is_active,profile_id) values($1,$1,true,$2)',[lettered,uuid(11)]);
+ const e=await mkUser(601),f=await mkUser(602),fa=await mkUser(603),g=await mkUser(604),h=await mkUser(605),lead=await mkUser(606),mate=await mkUser(607),cs=await mkUser(608),outsider=await mkUser(609),retired=await mkUser(610,false),viaDefault=await mkUser(611);
+ const teamS=await scalar("insert into alk_workspace_teams(workspace_id,name_en,name_ar,leader_user_id) values($1,'Team S','الفريق س',$2) returning id",[ws,lead]);
+ await join(e,clientsAll);await join(f,convAll);await join(fa,followAll);await join(g,assigner);await join(h,noClients);await join(lead,teamRole);await join(mate,teamRole,teamS);await join(cs,everything);await join(retired,agentRole);await join(lettered,agentRole);
+ // Records for every branch, written without the Sales engine's triggers (they would add their own work).
+ await db.exec('ALTER TABLE records DISABLE TRIGGER USER');
+ const U=s=>s.toUpperCase();let phone=900;const C={};
+ const client=async(label,owner)=>{C[label]=await insert('clients',{phone_number:'0500000'+(phone++),initial_action:'none',...(owner===undefined?{}:{client_owner:owner})});};
+ await client('a1',agentA);await client('a2',[agentA]);await client('a3',{user_id:agentA});await client('a4',{id:agentA});await client('aUpper',U(agentA));
+ await client('b',agentB);await client('c',agentC);await client('mate',mate);await client('lead',lead);await client('e',e);await client('f',f);await client('g',g);await client('h',h);await client('none');await client('lettered',lettered);await client('letteredUpper',U(lettered));await client('upperWork');
+ const ownedNonClient=await insert('unrelated',{client_owner:agentA});const missing=crypto.randomUUID();
+ for(const [cid,rep,status] of [[C.b,agentA,'open'],[C.c,agentA,'in_progress'],[C.g,agentA,'completed'],[C.e,agentA,undefined],[C.f,[agentA],'open'],[C.h,{user_id:agentA},'open'],[U(C.none),agentA,'open'],[[C.lead],agentA,'open'],
+   [C.none,mate,'open'],[C.b,lead,'cancelled'],[C.c,null,'open'],[C.e,'','open'],[C.f,f,'open'],[C.g,g,'in_progress'],[C.a1,agentB,'open'],[C.h,h,'open'],[missing,agentA,'open'],[C.upperWork,U(lettered),'open']])
+  await insert('followups',{client_id:cid,...(rep===undefined?{}:{sales_rep:rep}),...(status===undefined?{}:{followup_status:status}),followup_type:['whatsapp_follow_up']});
+ const refs=[C.a1,[C.b],{id:C.c},U(C.a2),ownedNonClient,missing,C.mate,C.lead,C.e,C.f,C.g,C.h,C.none];
+ for(const name of ['appointments','visits','offer_prices','reservations','financing','ownership_transfer','client_property_options'])for(const cid of [...refs,undefined])await insert(name,cid===undefined?{note:'no client'}:{client_id:cid});
+ for(const name of ['phone_calls','chats'])for(const cid of [...refs,undefined])await insert(name,cid===undefined?{direction:'inbound'}:{client_link:cid});
+ for(const name of ['our_projects','project_details','units','regions','cities','districts','countries','unrelated'])await insert(name,{label:'reference '+name});
+ await db.exec('ALTER TABLE records ENABLE TRIGGER USER');
+ const asCaller=uid=>`SET ROLE authenticated;SELECT set_config('test.auth_uid','${uid}',false);`;
+ const readable=async(uid,perRecord)=>{await db.exec('BEGIN');try{if(perRecord)await db.exec(`ALTER POLICY alk_sales_read ON public.records USING (${perRecordQual})`);await db.exec(asCaller(uid));return (await q('select id from records order by id')).map(r=>r.id);}finally{await db.exec('ROLLBACK');}};
+ const attempt=async(uid,perRecord,sql,args)=>{await db.exec('BEGIN');try{if(perRecord)await db.exec(`ALTER POLICY alk_sales_read ON public.records USING (${perRecordQual})`);await db.exec(asCaller(uid));return 'rows:'+(await q(sql,args)).length;}catch(err){return 'error:'+(err.code??err.message);}finally{await db.exec('ROLLBACK');}};
+ const sample=[C.a1,C.b,C.none,ownedNonClient];const fm=await model('followups');
+ const compare=async(who,uid)=>{
+  const now=await readable(uid,false),before=await readable(uid,true);
+  assert.deepEqual(now,before,`${who}: readable records differ`);
+  await db.exec(`SELECT set_config('test.auth_uid','${uid}',false)`);
+  const verdicts=(await q(`select count(*) filter (where (${perRecordQual}) is true and (${scopeOnceQual}) is not true)::int as lost,count(*) filter (where (${perRecordQual}) is not true and (${scopeOnceQual}) is true)::int as gained,count(*) filter (where (${perRecordQual}) is distinct from (${scopeOnceQual}))::int as differ from records`))[0];
+  assert.deepEqual(verdicts,{lost:0,gained:0,differ:0},`${who}: a record's verdict differs`);
+  for(const [sql,args] of [['update records set data=data where id=any($1::uuid[]) returning id',[sample]],['delete from records where id=any($1::uuid[]) returning id',[sample]],["insert into records(model_id,data) values($1,'{}') returning id",[fm]]])
+   assert.equal(await attempt(uid,false,sql,args),await attempt(uid,true,sql,args),`${who}: write outcome differs for ${sql.split(' ')[0]}`);
+  return now.length;
+ };
+ const callers={agentLettered:lettered,agentOwn:agentA,agentWithTeamLead:agentC,clientsAll:e,conversationsAll:f,followupsAll:fa,assigner:g,noClients:h,teamLead:lead,teamMate:mate,readsAll:cs,owner:manager,nonMember:outsider,inactive:retired,unapproved:crypto.randomUUID(),signedOut:''};
+ const counts={};for(const [who,uid] of Object.entries(callers))counts[who]=await compare(who,uid);
+ console.log('  readable records per caller, identical under both rules: '+JSON.stringify(counts));
+ // The scoped paths really ran: a rep sees reference rows, own clients, clients of open work and their records, but not the rest.
+ const agentRows=new Set(await readable(agentA,false));
+ for(const id of [C.a1,C.a2,C.a3,C.a4,C.b,C.c,C.e,C.f,C.h,C.lead])assert.ok(agentRows.has(id),'own clients and clients of open work readable');
+ for(const [label,id] of Object.entries({g:C.g,none:C.none,mate:C.mate}))assert.ok(!agentRows.has(id),`other client ${label} not readable`);
+ // Owners and follow-up clients compare as text; a follow-up's rep compares as a uuid.
+ const letteredRows=new Set(await readable(lettered,false));
+ assert.ok(letteredRows.has(C.lettered)&&!letteredRows.has(C.letteredUpper)&&!letteredRows.has(C.upperWork),'text comparisons');
+ assert.equal(await scalar("select count(*)::int from records where data->>'client_id'=$1 and id=any($2::uuid[])",[C.upperWork,[...letteredRows]]),1,'the upper-case follow-up itself is readable');
+ assert.ok(counts.agentOwn>0&&counts.teamLead>counts.teamMate&&counts.clientsAll>counts.agentOwn&&counts.readsAll>counts.clientsAll&&counts.unapproved===0&&counts.signedOut===0&&counts.inactive===0,JSON.stringify(counts));
+ // A sales default role reaches members without a membership row.
+ await q('update alk_workspaces set default_role_id=$2 where id=$1',[ws,agentRole]);
+ for(const [who,uid] of Object.entries({defaultAgent:viaDefault,defaultNonMember:outsider}))assert.ok(await compare(who,uid)>0,who);
+ await q('update alk_workspaces set default_role_id=null where id=$1',[ws]);
+ // A reference the ::uuid cast rejects fails the read before and after, on the set, the all-scope and the empty-set paths.
+ for(const [name,data,uids] of [['appointments',{client_id:'not-a-uuid'},[agentA,e,h]],['phone_calls',{client_link:'not-a-uuid'},[agentA,f]],['followups',{client_id:C.a1,sales_rep:'nobody'},[agentA,fa,g]]]){
+  await db.exec('ALTER TABLE records DISABLE TRIGGER USER');const bad=await insert(name,data);await db.exec('ALTER TABLE records ENABLE TRIGGER USER');
+  for(const uid of uids)for(const perRecord of [false,true])await assert.rejects(readable(uid,perRecord),/invalid input syntax for type uuid/,`${name} cast for ${uid} (${perRecord?'per-record':'once'})`);
+  for(const uid of [cs,manager])assert.deepEqual(await readable(uid,false),await readable(uid,true));
+  await q('delete from records where id=$1',[bad]);
+ }
+ await db.exec('RESET ROLE');await db.exec(`SELECT set_config('test.auth_uid','',false)`);
 });
 console.log(`\n${passed} database scenarios passed${LEVEL_ZERO?" on the Level Zero engine":""}. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
 await db.close();

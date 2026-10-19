@@ -23,6 +23,8 @@
 --    it stays requested until it is confirmed or cancelled.
 -- 6. The manual route stays: attach a paper-signed form and a receipt, confirm.
 
+BEGIN;
+
 -- ---------------------------------------------------------------- tables
 CREATE TABLE public.alk_reservation_form_versions(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1179,3 +1181,5 @@ BEGIN
  END IF;
  RETURN NULL;
 END $function$;
+
+COMMIT;

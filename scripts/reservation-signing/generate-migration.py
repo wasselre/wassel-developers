@@ -76,6 +76,10 @@ parts = [
   '\n-- inventory_reconcile: a held reservation keeps the unit requested.\n', rec,
   '\n-- sales_effects: a signature on the customer link counts as the signed form.\n', eff,
 ]
+marker = '-- ---------------------------------------------------------------- tables\n'
+assert parts[0].count(marker) == 1
+parts[0] = parts[0].replace(marker, 'BEGIN;\n\n' + marker)
+parts.append('COMMIT;\n')
 out = root / 'supabase' / 'migrations' / '20261020090000_alkhoyool_reservation_signing.sql'
 out.write_text('\n'.join(parts), encoding='utf8', newline='\n')
 print('wrote', out, out.stat().st_size)

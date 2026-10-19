@@ -12,7 +12,7 @@ import { useAppStore } from '@/stores/appStore';
 import SignaturePad from '@/components/SignaturePad';
 import { buildPhotoReservationTemplate } from '@/lib/reservations/template';
 import { reservationDocumentHtml } from '@/lib/reservations/pdf';
-import { getReservationForm, saveReservationForm, type ReservationFormSettings, type ReservationFormVersion } from '@/lib/reservations/signing';
+import { getReservationForm, saveReservationForm, sendTestCode, type ReservationFormSettings, type ReservationFormVersion } from '@/lib/reservations/signing';
 import { Button, Field, Panel, inputClass, useIsAr, type SectionProps } from './ui';
 
 const MAX_IMAGE = 500 * 1024;
@@ -130,6 +130,8 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
           </div>
         </Panel>
 
+        {canEdit && <TestCode isAr={isAr} />}
+
         <Panel title={t('الرسوم والمدة', 'Fee and duration')} hint={t('لا يمكن لموظف المبيعات تغييرها عند إنشاء الحجز. اترك قيمة المشروع فارغة لاستخدام القيمة الافتراضية.', 'Agents cannot change these when they create a reservation. Leave a project empty to use the default.')}>
           <div className="grid sm:grid-cols-2 gap-3 mb-4">
             <Field label={t('رسوم الحجز الافتراضية شاملة الضريبة (ر.س)', 'Default reservation fee incl. VAT (SAR)')}><input type="number" min={0} step="0.01" className={inputClass} value={form.fee} disabled={!canEdit} onChange={(e) => set({ fee: Number(e.target.value) })} /></Field>
@@ -177,4 +179,25 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
       </div>
     </div>
   </div>;
+}
+
+/** Sends one code message, as customers receive it, to check the WhatsApp setup. */
+function TestCode({ isAr }: { isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const send = async () => {
+    setBusy(true); setMsg(null);
+    try { const r = await sendTestCode(phone); setMsg({ ok: true, text: r.channel === 'sms' ? t('أُرسل رمز تجريبي برسالة نصية.', 'Test code sent by SMS.') : t('أُرسل رمز تجريبي عبر واتساب.', 'Test code sent by WhatsApp.') }); }
+    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
+    finally { setBusy(false); }
+  };
+  return <Panel title={t('اختبار رسالة الرمز', 'Test the code message')} hint={t('يرسل رمزاً كما يصل للعميل إلى رقم تختاره، للتأكد من إعداد واتساب.', 'Sends a code, as customers receive it, to a number you choose, to check the WhatsApp setup.')}>
+    <div className="flex flex-wrap items-end gap-2">
+      <Field label={t('رقم الجوال', 'Mobile number')}><input className={`${inputClass} w-48`} dir="ltr" inputMode="tel" placeholder="05XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+      <Button disabled={busy || !/^05\d{8}$/.test(phone.replace(/\D/g, ''))} onClick={() => void send()}>{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إرسال رمز تجريبي', 'Send a test code')}</Button>
+    </div>
+    {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-2 text-xs ${msg.ok ? 'text-copper' : 'text-red-600'}`}>{msg.text}</p>}
+  </Panel>;
 }

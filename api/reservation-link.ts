@@ -12,6 +12,8 @@ import { isolatedHandler } from './_lib/isolation.js';
  * Staff actions (signed-in, the caller's own access decides):
  *   staff_send_link · staff_send_copy — make a fresh link and send it to the
  *   phone frozen on the reservation.
+ *   staff_test_code — whoever may edit the reservation form sends one code
+ *   message to a Saudi mobile to check the WhatsApp (or SMS) setup.
  *
  * Messages go by official WhatsApp (Meta Cloud API templates) when it is set
  * up, else by SMS when that is set up (src/lib/isolation/reservationLink.ts).
@@ -170,6 +172,30 @@ async function staffSend(req: Request, body: Body): Promise<Response> {
   return jsonOk({ ok: true, phone_masked, channel });
 }
 
+/** Settings check: one code message to a number the form editor chooses (no reservation involved). */
+async function staffTestCode(req: Request, body: Body): Promise<Response> {
+  await verifySupabaseJWT(req);
+  const digits = String(body.phone ?? '').replace(/\D/g, '');
+  const phone = digits.startsWith('05') && digits.length === 10 ? `966${digits.slice(1)}` : digits.startsWith('9665') && digits.length === 12 ? digits : '';
+  if (!phone) return jsonError(400, 'Enter a Saudi mobile number (05…).');
+  const wa = whatsappConfig(), sms = smsConfig();
+  if (!wa && !sms) return Response.json({ error: 'Sending codes is not switched on yet.', code: 'SEND_DISABLED' }, { status: 503 });
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return jsonError(500, 'Server database settings are missing.');
+  const scoped = createClient(assertProjectUrl(url), anonKey, {
+    auth: { persistSession: false },
+    global: { headers: { Authorization: req.headers.get('Authorization')!, ...serviceIdentityHeaders('api:reservation-link:test') } },
+  });
+  const form = await scoped.rpc('alk_reservation_form_get');
+  if (form.error || !(form.data as { can_edit?: boolean } | null)?.can_edit) return jsonError(403, 'Only an administrator or a sales manager can send a test.');
+  try {
+    if (wa) return jsonOk({ ok: true, channel: 'whatsapp', message_id: await sendWhatsAppTemplate(wa, phone, 'code', newCode()) });
+    await sendSms(sms!, phone, smsText.code(newCode()));
+    return jsonOk({ ok: true, channel: 'sms' });
+  } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, e instanceof Error ? e.message : 'The message could not be sent.'); }
+}
+
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, 'POST required');
   const raw = await req.text();
@@ -177,7 +203,8 @@ async function handler(req: Request): Promise<Response> {
   let body: Body;
   try { body = JSON.parse(raw || '{}') as Body; } catch { return jsonError(400, 'invalid JSON body'); }
   try {
-    const res = body.action === 'staff_send_link' || body.action === 'staff_send_copy' ? await staffSend(req, body) : await customer(req, body);
+    const res = body.action === 'staff_send_link' || body.action === 'staff_send_copy' ? await staffSend(req, body)
+      : body.action === 'staff_test_code' ? await staffTestCode(req, body) : await customer(req, body);
     res.headers.set('Cache-Control', 'no-store');
     return res;
   } catch (e) {

@@ -92,6 +92,18 @@ export async function sendReservationSms(transactionId: string, kind: 'link' | '
   return { phone_masked: body.phone_masked ?? '', channel: body.channel };
 }
 
+/** Settings: one test code message to check the WhatsApp (or SMS) setup. */
+export async function sendTestCode(phone: string): Promise<{ channel: 'whatsapp' | 'sms' }> {
+  const res = await fetch('/api/reservation-link', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ action: 'staff_test_code', phone }),
+  });
+  const body = await res.json().catch(() => ({})) as { error?: string; code?: string; channel?: 'whatsapp' | 'sms' };
+  if (body.code === 'SEND_DISABLED' || body.code === 'CAPABILITY_DISABLED') throw new SmsDisabledError(body.error ?? 'Sending is not switched on yet.');
+  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  return { channel: body.channel ?? 'whatsapp' };
+}
+
 // ---------------------------------------------------------------- the customer's page
 export interface CustomerView {
   template_json: Record<string, unknown>;

@@ -8,11 +8,9 @@
 -- signed-in callers read the two device-cache flags and no other flag. Reads
 -- only; outputs counts only.
 --
--- A participant held to their own scope pays the per-record scope check for
--- every record, visible or not: about 5 ms each (measured 2026-10-19, ~150 s
--- over every record). Their check covers the models outside the four large
--- ones (client options, clients, follow-ups, calls) so it stays well inside the
--- statement timeout; the other callers cover every model.
+-- Every caller covers every model. (Before 20261019130454 a participant held
+-- to their own scope paid ~5 ms of row security per record, ~150 s over every
+-- record; since then their whole digest takes ~0.35 s, measured 2026-10-19.)
 begin;
 do $$
 begin
@@ -68,7 +66,7 @@ declare
   direct bigint; paged bigint := 0; page_rows int; cur_ts timestamptz := since; cur_id uuid := '00000000-0000-0000-0000-000000000000';
   leaked bigint := 0; ordered boolean := true; prev_ts timestamptz; prev_id uuid;
   opt uuid := (select id from public.models where name = sample_model);
-  -- Filtered on model_id itself, so a scoped caller's check reads only these models.
+  -- Filtered on model_id itself, so the counts read only these models.
   plain uuid[] := array(select id from public.models where id = any (ids) and not is_hardcoded);
   frozen uuid[] := array(select id from public.models where id = any (ids) and is_hardcoded);
   ids_n bigint; opt_n bigint; rows_n bigint; flags text;
@@ -118,9 +116,7 @@ begin
   perform set_config('rc_check.' || who, concat_ws('|', boot_n, paged, opt_n, flags), true);
 end $$;
 
-select set_config('rc_check.all_models', (select string_agg(id::text, ',') from public.models), true),
-       set_config('rc_check.small_models', (select string_agg(id::text, ',') from public.models
-         where name not in ('client_property_options', 'clients', 'followups', 'phone_calls')), true);
+select set_config('rc_check.all_models', (select string_agg(id::text, ',') from public.models), true);
 
 select set_config('request.jwt.claims', jsonb_build_object('sub', current_setting('rc_check.nobody_uid'), 'role', 'authenticated')::text, true);
 set local role authenticated;
@@ -140,7 +136,7 @@ reset role;
 
 select set_config('request.jwt.claims', jsonb_build_object('sub', coalesce(nullif(current_setting('rc_check.restricted_uid'), ''), current_setting('rc_check.nobody_uid')), 'role', 'authenticated')::text, true);
 set local role authenticated;
-select pg_temp.rc_check('restricted', string_to_array(current_setting('rc_check.small_models'), ',')::uuid[], 'visits')
+select pg_temp.rc_check('restricted', string_to_array(current_setting('rc_check.all_models'), ',')::uuid[], 'client_property_options')
  where current_setting('rc_check.restricted_uid') <> '';
 reset role;
 

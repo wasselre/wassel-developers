@@ -27,8 +27,12 @@
   if (!ns) throw new Error('no signed-in session in this tab');
   const DB = ns + 'record-cache';
   const SS = 'rcc_scenario';
+  // Never create the app's database: opening a name that does not exist would
+  // create it empty at version 1, and the app (which creates its stores while
+  // upgrading to version 1) could then never use it. Abort such an upgrade.
   const open = () => new Promise((resolve, reject) => {
     const req = indexedDB.open(DB);
+    req.onupgradeneeded = () => req.transaction.abort();
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -42,8 +46,9 @@
       return out;
     } finally { db.close(); }
   };
-  const metas = () => tx(['meta'], 'readonly', (t) => done(t.objectStore('meta').getAll()));
-  const buckets = (scope) => tx(['buckets'], 'readonly', (t) => done(t.objectStore('buckets').getAll(IDBKeyRange.bound([scope], [scope, []]))));
+  const exists = async () => (await indexedDB.databases()).some((d) => d.name === DB);
+  const metas = async () => ((await exists()) ? tx(['meta'], 'readonly', (t) => done(t.objectStore('meta').getAll())) : []);
+  const buckets = async (scope) => ((await exists()) ? tx(['buckets'], 'readonly', (t) => done(t.objectStore('buckets').getAll(IDBKeyRange.bound([scope], [scope, []])))) : []);
   const remember = (v) => sessionStorage.setItem(SS, JSON.stringify(v));
   const recall = () => JSON.parse(sessionStorage.getItem(SS) || 'null');
   const stats = () => (globalThis.__wasselRecordCache ? globalThis.__wasselRecordCache() : null);
@@ -119,7 +124,8 @@
     async verify(kind) {
       const memo = recall();
       if (!memo || memo.scenario !== kind) throw new Error('tamper first');
-      const s = await waitVerified();
+      // With the device switched off there is no session to wait for.
+      const s = kind === 'off' ? stats() : await waitVerified();
       const res = { scenario: kind, state: s && s.state, plannedCached: s && s.plannedCached, lastSync: s && s.lastSync && { mismatched: s.lastSync.mismatched.length, repaired: s.lastSync.repairedRows, removed: s.lastSync.removedRows, error: s.lastSync.error } };
       if (kind === 'deleted') {
         await new Promise((r) => setTimeout(r, 4000));

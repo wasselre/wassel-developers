@@ -47,14 +47,32 @@ With the config copy (`src/lib/configCache/`) the chrome — models, profiles, u
 
 A late load that fails is retried after 3, 10 and 30 s and stays pending (readers keep waiting) — never released onto an empty list.
 
-## Known limit: sales reps held to their own scope
+## Sales reps held to their own scope
 
-Row security costs such a rep about 5 ms for every record, visible or not (measured 2026-10-19 on production, rolled back): `alkhoyool_private.sales_member()` (~2.2 ms) and `can()` (~2.4 ms) are evaluated per record inside `sales_record_access` / `sales_client_scope`, although they depend only on the person. Over ~28.4k records that is ~150 s of database time for one login read or one digest, far past the 8 s statement timeout: `records_boot` ranges from an iPhone failed with `57014` on 2026-10-19 10:15–10:26 UTC. For these people the record cache keeps no copy (rule above) and client options after the first paint only shorten the first wave. The fix is in row security (compute the person's scope once per query); until then the device cache helps owners, administrators and reps who read every client.
+Until 20261019130454 (`f4f8998`) row security cost such a rep about 5 ms for every record, visible or not: ~150 s of database time for one login read or one digest, far past the 8 s statement timeout (`records_boot` ranges from an iPhone failed with `57014` on 2026-10-19 10:15–10:26 UTC). Row security now works out the person's scope once per query: their whole digest takes 0.35 s, the delta 0.07 s (measured on production, rolled back). The one-day back-off after a statement timeout stays as a safety net.
+
+## Measurements (2026-10-19, owner, production, Chrome)
+
+The window could not be resized (maximized on a second display), so these are 1440×791 like the earlier baseline; times are `performance` marks from navigation start, ranges over 3–5 reloads (a new tab's first, cold load left out).
+
+| | Before (flags off) | Record cache only | Both caches (normal reload, no override) |
+| --- | --- | --- | --- |
+| Usable (`init:ready`) | 4.6–5.1 s | 1.6–2.4 s (forced), 2.9 s (via flag) | **1.26–1.45 s** |
+| Records complete (`init:all-records`) | 5.0–5.5 s | 2.5–3.1 s | **1.5–2.6 s** |
+| Verified against the server (`cache:verified`) | — | 3.6–6.2 s | 2.9–3.7 s |
+| Supabase REST requests | 66 | 35 | 35 |
+| Record requests | 34 (`records_boot` ranges + `unified_records`) | 3 (clock, delta, digest) | 3 |
+| Record JSON per reload | 36.4 MB (29,721 rows) | ~1.2 KB + changed rows | ~1.2 KB + changed rows |
+
+- First open on a device with no copy (record cache forced): usable 4.7–6.1 s, records complete 6.0–7.5 s, 99–101 REST requests: client options load in their own 32 ranges after the paint because the device has no row count for them yet. Same bytes as before; once per device.
+- `/sales-workspace/clients` on a normal reload: usable 1.31 s, client options painted from the device at 1.57 s, every record at 1.65 s.
+- Browser scenarios (`scripts/record-cache-check/browser-check.js`), all passed: a record deleted on the server leaves the copy (1 model repaired, 1 row removed); a stale version is fetched again; a changed model reloads alone (41 of 42 painted); changed permissions discard the copy before painting; another person's copy is deleted; the device switch `'0'` clears the copy; the server flag off clears it at the next boot. Config copy: a tampered copy (a model's `updated_at`, an extra workflow group) painted, then the server's answer replaced it in memory and in the copy; the changed model was handed back to the record cache and reloaded.
+- Flags switched on: `record_cache` 2026-10-19 14:11 UTC, `config_cache` 14:13 UTC.
 
 ## Switches
 
 - `feature_flags.record_cache` — the kill switch for the record cache and for loading client options after the first paint. Missing or false = off; switching it off clears the copies devices built from each device's next load. Signed-in users may read this row and `config_cache` (and no other flag).
-- `feature_flags.config_cache` — the config copy.
+- `feature_flags.config_cache` — the config copy. Both are on since 2026-10-19 (see Measurements).
 - Per device (localStorage, prefixed with the app's namespace): `wassell_record_cache` / `wassell_config_cache` = `'1'` (always on) or `'0'` (always off and cleared); `wassell_paint_deferred` = `''` reads client options before the paint again; `wassell_device_prefetch` = `'0'` turns the pre-render prefetch off.
 - A device remembers the last flag value (`wassell_record_cache_flag`, `wassell_config_cache_flag`): the first boot after the flag turns on keeps a copy, the next paints from it.
 

@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import MaqsamDock from '@/components/MaqsamDock';
+import { isReservationHost } from '@/lib/isolation/reservationLink';
 import { useEffect, lazy, Suspense, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { isAuthAvailable } from '@/lib/auth';
@@ -331,6 +332,9 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 /** Public pages that need neither the CRM store nor the app's language. */
+// sign.alkhoyool.com serves only the customer's reservation pages (/r/…).
+if (isReservationHost(window.location.hostname) && !window.location.pathname.startsWith('/r/')) window.location.replace('https://alkhoyool.com');
+
 function isSelfContainedPublicPath(): boolean {
   const p = window.location.pathname;
   // /v/ = tracked project/unit links sent to customers (they own their own dir/lang).

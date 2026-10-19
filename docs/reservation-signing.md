@@ -44,6 +44,10 @@ The progress card (unit → Commercial actions, and the client's follow-up task 
 
 ## Switching on official WhatsApp (Meta Cloud API)
 
+**Done on 2026-10-19 (owner's Chrome, owner approved each submit):** the WhatsApp account «الخيول العربية» (ID 501357543062916) is owned by the business Alkhoyool Alarabia; sending number +966 9200 06015, **Phone number ID 571204222741608** (the same number ManyChat uses). Templates: `reservation_code` (Authentication, Arabic, copy code, 5-minute expiry and validity) — active; `reservation_link` and `reservation_signed_copy` (Utility, Arabic, dynamic button `https://sign.alkhoyool.com/r/{{1}}`, Meta link tracking off) — in review.
+
+**Customer address:** `https://sign.alkhoyool.com` (`publicOrigin` in `src/lib/isolation/reservationLink.ts`). On that host the app serves only `/r/…` and sends anything else to alkhoyool.com. alkhoyool.com's DNS is at **Bluehost**: add the record Vercel shows when the domain is added to the project (normally `CNAME sign → cname.vercel-dns.com`). Links do not work until the domain resolves, so switch on only after that.
+
 In Meta Business Manager, in the business that owns the WhatsApp Business Account:
 
 1. **Templates** (WhatsApp Manager → Message templates), Arabic:

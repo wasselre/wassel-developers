@@ -19,7 +19,8 @@ import { isolatedHandler } from './_lib/isolation.js';
 import { createClient } from '@supabase/supabase-js';
 import { jsonError, jsonOk, verifySupabaseJWT, AuthError } from './_lib/auth.js';
 import { makeServiceClient, serviceIdentityHeaders } from './_lib/serviceClient.js';
-import { assertProjectUrl, requireAppUrl } from '../src/lib/isolation/policy.js';
+import { assertProjectUrl } from '../src/lib/isolation/policy.js';
+import { reservationLinkFor } from '../src/lib/isolation/reservationLink.js';
 import { sendSms, smsConfig, SmsError } from './_lib/sms.js';
 import { sendWhatsAppTemplate, whatsappConfig, WhatsAppTemplateError } from './_lib/whatsappTemplates.js';
 
@@ -157,7 +158,7 @@ async function staffSend(req: Request, body: Body): Promise<Response> {
   const made = await scoped.rpc('alk_reservation_staff', { p_action: 'create_link', p_tx: tx, p_payload: { channel } });
   if (made.error) return jsonError(400, made.error.message);
   const { token, phone, phone_masked } = made.data as { token: string; phone: string; phone_masked: string };
-  const link = `${requireAppUrl(process.env.APP_URL)}/r/${token}`;
+  const link = reservationLinkFor(token);
   try {
     if (channel === 'whatsapp_api') await sendWhatsAppTemplate(whatsappConfig()!, phone, kind, token);
     else await sendSms(smsConfig()!, phone, kind === 'copy' ? smsText.copy(link) : smsText.link(link));

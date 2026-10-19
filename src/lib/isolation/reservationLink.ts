@@ -17,6 +17,8 @@
 export const reservationLinkCapability = {
   enabled: true,
   apiPaths: ['/api/reservation-link'],
+  // Customers see this address; the approved WhatsApp templates link to <publicOrigin>/r/{{1}}.
+  publicOrigin: 'https://sign.alkhoyool.com',
   whatsapp: { origin: 'https://graph.facebook.com', version: 'v26.0', enableEnvironmentVariable: 'ALKHOYOOL_WA_TEMPLATES_ENABLED', phoneNumberIdEnvironmentVariable: 'ALKHOYOOL_WA_PHONE_NUMBER_ID' },
   enableEnvironmentVariable: 'ALKHOYOOL_SMS_ENABLED',
   providerEnvironmentVariable: 'ALKHOYOOL_SMS_PROVIDER',
@@ -30,6 +32,12 @@ export const reservationLinkCapability = {
 export type SmsProvider = keyof typeof reservationLinkCapability.smsProviders;
 
 type Capability = Pick<typeof reservationLinkCapability, 'enabled' | 'apiPaths' | 'smsProviders' | 'whatsapp'>;
+
+/** The customer's link: always on the public address the WhatsApp templates point to. */
+export const reservationLinkFor = (token: string, origin: string = reservationLinkCapability.publicOrigin) => `${origin}/r/${token}`;
+
+/** On the public address only the customer pages are served; anything else goes to the company site. */
+export const isReservationHost = (hostname: string) => hostname === new URL(reservationLinkCapability.publicOrigin).hostname;
 
 export function isSmsProvider(value: string | undefined): value is SmsProvider {
   return !!value && Object.prototype.hasOwnProperty.call(reservationLinkCapability.smsProviders, value);

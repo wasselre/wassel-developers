@@ -66,6 +66,69 @@
   cursor: pointer;
   text-align: start;
 }
+/* Campaign → ad set → ad: each level its own weight and tint. */
+.alk-tree-campaign td {
+  background: #efe9f6;
+  border-top: 2px solid var(--alk-lavender);
+}
+.alk-tree-campaign .alk-meta-name strong {
+  font-size: 14px;
+  color: var(--alk-purple);
+}
+.alk-tree-adset td {
+  background: #f8f5fb;
+}
+.alk-tree-adset .alk-meta-name strong {
+  font-size: 13px;
+}
+.alk-tree-ad .alk-meta-name strong {
+  font-weight: 600;
+}
+.alk-meta-table .alk-tree-row .alk-title-cell {
+  min-width: 330px;
+  max-width: 420px;
+}
+.alk-tree-row .alk-sidebar-note {
+  margin-top: 2px;
+  line-height: 1.5;
+}
+.alk-tree-ad .alk-sidebar-note {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 340px;
+}
+.alk-tree-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.alk-tree-fold {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--alk-line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--alk-purple);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+}
+.alk-tree-fold-space {
+  flex: none;
+  width: 22px;
+}
+.alk-tree-level {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #9a8fae;
+}
+.alk-tree-campaign .alk-tree-level {
+  color: var(--alk-purple);
+}
 .alk-meta-details-row td {
   background: #fdfbff;
   white-space: normal;

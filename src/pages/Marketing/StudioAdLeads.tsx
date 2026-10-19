@@ -24,7 +24,7 @@ import {
 } from "@/lib/metaInsights/client";
 import { Field } from "./StudioForms";
 import { Status, dateText, useStudio } from "./StudioWorkspace";
-import { AdsTable, DaysTable, PlacementsTable, RESULT_STEPS, adGroups, formats, type Funnel } from "./StudioMetaNumbers";
+import { DaysTable, PlacementsTable, RESULT_STEPS, TreeTable, buildTree, formats, linksBySet, type Funnel } from "./StudioMetaNumbers";
 
 const EMPTY: AdLinkInput = { tag_id: "", tag_name: "", meta_ad_id: "", label: "" };
 /** The tab re-reads the stored Meta numbers this often while open (the import itself runs every 15 minutes). */
@@ -106,6 +106,17 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
   }, [campaignId, since, api, ar]);
   useEffect(() => { void load(); }, [load]);
 
+  // Each Meta ad set's customers and funnel: its linked ads together (distinct clients).
+  const setKey = JSON.stringify(Object.entries(linksBySet(meta, links ?? [])).sort());
+  useEffect(() => {
+    for (const [set, ids] of JSON.parse(setKey) as [string, string[]][]) {
+      void api
+        .funnel({ ad_tag_ids: ids }, since)
+        .then((f) => setFunnels((m) => ({ ...m, ["set:" + set]: f })))
+        .catch(() => setFunnels((m) => ({ ...m, ["set:" + set]: null })));
+    }
+  }, [setKey, since, api]);
+
   async function save() {
     if (!form) return;
     const problems = linkProblems(form, s.ar);
@@ -131,7 +142,7 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
   const impressionsSinceStart = campaigns.reduce((a, o) => a + (o.total?.impressions ?? 0), 0);
   const rt = rates(period);
   const spend = period?.spend ?? (meta?.updated_at ? 0 : null);
-  const groups = adGroups(meta, links ?? [], funnels);
+  const tree = buildTree(meta, links ?? [], { byKey: funnels, total }, s.ar);
   const edit = (x: AdLink) => {
     setForm({ id: x.id, tag_id: x.tag_id, tag_name: x.tag_name, meta_ad_id: x.meta_ad_id, label: x.label, project_id: x.project_id, active: x.active });
     setFormError("");
@@ -257,18 +268,18 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
         </>
       )}
 
-      <h3>{s.text("كل إعلان", "Each ad")}</h3>
+      <h3>{s.text("الحملة ومجموعاتها وإعلاناتها", "The campaign, its ad sets and ads")}</h3>
       {links === null ? (
         <p className="alk-sidebar-note">{s.text("جارٍ التحميل…", "Loading…")}</p>
-      ) : groups.length === 0 ? (
+      ) : tree.length === 0 ? (
         <p className="alk-sidebar-note">{s.text("لا إعلانات مربوطة بهذه الحملة بعد، ولا إعلانات لها في Meta.", "No ads are linked to this campaign yet, and Meta reports none.")}</p>
       ) : (
-        <AdsTable groups={groups} ar={s.ar} f={f} canManage={canManage} onEdit={edit} />
+        <TreeTable tree={tree} ar={s.ar} f={f} canManage={canManage} onEdit={edit} />
       )}
       <p className="alk-sidebar-note">
         {s.text(
-          "التكلفة لكل نتيجة = صرف Meta على الإعلان منذ بداية الحملة ÷ عملاؤه في التطبيق الذين وصلوا لتلك الخطوة. اضغط اسم الإعلان لكل أرقامه.",
-          "Cost per result = the ad's Meta spend since the campaign started ÷ its customers in the app who reached that step. Tap an ad's name for all its numbers.",
+          "كل صف حملة أو مجموعة إعلانية أو إعلان بأرقامه في Meta منذ بداية الحملة، وعملائه في التطبيق وما وصلوا إليه. التكلفة لكل نتيجة = صرفه ÷ عملاؤه الذين وصلوا لتلك الخطوة. اضغط ▾ لطي المجموعة، واضغط الاسم لكل أرقامه.",
+          "Each row is a campaign, ad set or ad with its Meta numbers since the campaign started, and its customers in the app and how far they got. Cost per result = its spend ÷ its customers who reached that step. Tap ▾ to fold, tap a name for all its numbers.",
         )}
       </p>
 

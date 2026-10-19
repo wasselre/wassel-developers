@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accountDay, addSums, costPer, deliveryLabel, placementLabel, rates, type MetaSums } from './client';
-import { adGroups } from '../../pages/Marketing/StudioMetaNumbers';
+import { buildTree, linksBySet, type TreeNode } from '../../pages/Marketing/StudioMetaNumbers';
 import type { AdLink } from '../adAttribution/client';
 
 const sums = (spend: number, extra: Partial<MetaSums> = {}): MetaSums => ({ days: 1, spend, impressions: 1000, clicks: 20, link_clicks: 10, outbound_clicks: null,
@@ -31,17 +31,37 @@ describe('Meta numbers arithmetic', () => {
   });
 });
 
-describe('ads grouped by ad set, joined to their links', () => {
-  const ad = (id: string, set: string, spend: number) => ({ meta_id: id, level: 'ad' as const, name: id, campaign_meta_id: 'C', adset_meta_id: set, status: null,
-    effective_status: 'ACTIVE', objective: null, optimization_goal: null, daily_budget: null, lifetime_budget: null, budget_remaining: null, learning_stage: null,
-    issues: [], listed_at: null, period: sums(spend), today: null, total: null, link: null });
-  const set = (id: string) => ({ ...ad(id, id, 0), level: 'adset' as const });
-  const link = (id: string, meta: string) => ({ id, meta_ad_id: meta, label: id, contacts: 2 }) as unknown as AdLink;
-  it('puts linked ads Meta does not report at the end and sorts by spend', () => {
-    const meta = { objects: [set('S1'), ad('A1', 'S1', 5), ad('A2', 'S1', 50), ad('A3', 'S9', 1)] } as never;
-    const g = adGroups(meta, [link('L1', 'A1'), link('L2', 'GONE')], { L1: null });
-    expect(g.map((x) => [x.set?.meta_id ?? null, x.rows.map((r) => r.key)])).toEqual([['S1', ['A2', 'A1']], [null, ['A3', 'link-L2']]]);
-    expect(g[0].rows[1].link?.id).toBe('L1');
-    expect(adGroups(null, [link('L1', 'A1')], {})[0].rows[0].ad).toBeNull();
+describe('campaign → ad set → ad tree', () => {
+  const obj = (id: string, level: 'campaign' | 'adset' | 'ad', set: string | null, spend: number, campaign = 'C') => ({ meta_id: id, level, name: id,
+    campaign_meta_id: campaign, adset_meta_id: set, status: null, effective_status: 'ACTIVE', objective: null, optimization_goal: null, daily_budget: null,
+    lifetime_budget: null, budget_remaining: null, learning_stage: null, issues: [], listed_at: null, period: sums(spend), today: null, total: null, link: null });
+  const link = (id: string, meta: string, contacts: number, fresh = 1) =>
+    ({ id, meta_ad_id: meta, label: 'L-' + id, contacts, new_clients: fresh, last_at: `2026-10-1${contacts}T09:00:00Z`, active: true }) as unknown as AdLink;
+  const funnel = (n: number) => ({ '1_in_group': n, '2_contacted': n, '3_reached': n, '4_interested': 0, '5_booked': 1, '6_visited': 0, '7_reserved': 0 });
+  const meta = { objects: [obj('C', 'campaign', null, 80), obj('S1', 'adset', 'S1', 20), obj('S2', 'adset', 'S2', 60),
+    obj('A1', 'ad', 'S1', 5), obj('A2', 'ad', 'S1', 15), obj('A3', 'ad', 'S2', 60), obj('A9', 'ad', 'S-gone', 0)] } as never;
+
+  it('nests by Meta, biggest spend first, with app results at every level', () => {
+    const links = [link('L1', 'A1', 3), link('L2', 'A2', 4, 2), link('L3', 'GONE', 1)];
+    expect(linksBySet(meta, links)).toEqual({ S1: ['L1', 'L2'] });
+    const tree = buildTree(meta, links, { byKey: { L1: funnel(3), 'set:S1': funnel(6) }, total: funnel(7) }, false);
+    const shape = (n: TreeNode): unknown => [n.key, n.children.map(shape)];
+    expect(tree.map(shape)).toEqual([
+      ['C', [['S2', [['A3', []]]], ['S1', [['A2', []], ['A1', []]]], ['A9', []]]],
+      ['rest', [['link-L3', []]]],
+    ]);
+    const [c] = tree;
+    const s1 = c.children.find((n) => n.key === 'S1')!;
+    // The set counts distinct clients from its own funnel; new clients and the last arrival add up from its ads.
+    expect([s1.customers, s1.newClients, s1.lastAt, s1.funnel?.['5_booked']]).toEqual([6, 3, '2026-10-14T09:00:00Z', 1]);
+    expect([c.customers, c.funnel?.['1_in_group']]).toEqual([7, 7]);
+    expect(c.children.find((n) => n.key === 'S2')!.customers).toBeNull();
+    expect(s1.children.find((n) => n.key === 'A1')!.name).toBe('L-L1');
+  });
+
+  it('without Meta numbers, the linked ads still show', () => {
+    const tree = buildTree(null, [link('L1', 'A1', 2)], { byKey: {}, total: null }, true);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].children[0]).toMatchObject({ obj: null, customers: 2 });
   });
 });

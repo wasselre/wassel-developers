@@ -46,7 +46,7 @@ The progress card (unit → Commercial actions, and the client's follow-up task 
 
 **Done on 2026-10-19 (owner's Chrome, owner approved each submit):** the WhatsApp account «الخيول العربية» (ID 501357543062916) is owned by the business Alkhoyool Alarabia; sending number +966 9200 06015, **Phone number ID 571204222741608** (the same number ManyChat uses). Templates: `reservation_code` (Authentication, Arabic, copy code, 5-minute expiry and validity) — active; `reservation_link` and `reservation_signed_copy` (Utility, Arabic, dynamic button `https://sign.alkhoyool.com/r/{{1}}`, Meta link tracking off) — in review.
 
-**Customer address:** `https://sign.alkhoyool.com` (`publicOrigin` in `src/lib/isolation/reservationLink.ts`). On that host the app serves only `/r/…` and sends anything else to alkhoyool.com. alkhoyool.com's DNS is at **Bluehost**: add the record Vercel shows when the domain is added to the project (normally `CNAME sign → cname.vercel-dns.com`). Links do not work until the domain resolves, so switch on only after that.
+**Customer address:** `https://alkhoyool.wassel.re` for now (`publicOrigin` in `src/lib/isolation/reservationLink.ts`; owner 2026-10-19, no access to alkhoyool.com DNS yet). It is also the staff address, so nothing is redirected. The first link templates (`reservation_link`, `reservation_signed_copy`) point to `sign.alkhoyool.com` and are not used; the ones in use point to `https://alkhoyool.wassel.re/r/{{1}}`. Moving to an alkhoyool.com address later means new templates with that URL and changing `publicOrigin`.
 
 In Meta Business Manager, in the business that owns the WhatsApp Business Account:
 
@@ -65,8 +65,8 @@ Vercel Production variables, set by the owner (never in chat):
 | `ALKHOYOOL_WA_TOKEN` | the system user's permanent token |
 | `ALKHOYOOL_WA_PHONE_NUMBER_ID` | the Phone number ID |
 | `ALKHOYOOL_WA_CODE_TEMPLATE` | `reservation_code` |
-| `ALKHOYOOL_WA_LINK_TEMPLATE` | `reservation_link` (optional) |
-| `ALKHOYOOL_WA_COPY_TEMPLATE` | `reservation_signed_copy` (optional) |
+| `ALKHOYOOL_WA_LINK_TEMPLATE` | `reservation_link_v2` (optional; the wassel address) |
+| `ALKHOYOOL_WA_COPY_TEMPLATE` | `reservation_signed_copy_v2` (optional; the wassel address) |
 | `ALKHOYOOL_WA_TEMPLATE_LANGUAGE` | `ar` (default) |
 
 Without the link templates, the code still goes by WhatsApp and agents send the link from their own WhatsApp or by copying it. Meta charges per delivered template message (authentication and utility rates). After switching on, send one code to a staff phone before telling agents.

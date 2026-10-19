@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { permitsReservationSms, permitsReservationWhatsApp, reservationLinkPathEnabled, reservationLinkFor, isReservationHost } from '../../src/lib/isolation/reservationLink';
+import { permitsReservationSms, permitsReservationWhatsApp, reservationLinkPathEnabled, reservationLinkFor } from '../../src/lib/isolation/reservationLink';
 import { apiPathEnabled } from '../../src/lib/isolation/policy';
 import { smsConfig, smsRequest, smsAccepted, sendSms, SmsError } from './sms';
 import { newCode, sha256, codeChannel, linkChannel } from '../reservation-link';
@@ -117,8 +117,6 @@ describe('the Meta advertising guard', () => {
 
 describe('the customer address', () => {
   it('always links to the address the WhatsApp templates point to', () => {
-    expect(reservationLinkFor('abc')).toBe('https://sign.alkhoyool.com/r/abc');
-    expect(isReservationHost('sign.alkhoyool.com')).toBe(true);
-    expect(isReservationHost('alkhoyool-os-wassel1.vercel.app')).toBe(false);
+    expect(reservationLinkFor('abc')).toBe('https://alkhoyool.wassel.re/r/abc');
   });
 });

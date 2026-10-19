@@ -124,6 +124,7 @@ const BrokerPortalPage = lazy(() => import('@/pages/BrokerPortal/BrokerPortalPag
 const TrackedLinkPage = lazy(() => import('@/pages/TrackedLink/TrackedLinkPage'));
 // The customer's reservation page: secret link + one-time SMS code (docs/reservation-signing.md).
 const ReservationLinkPage = lazy(() => import('@/pages/ReservationLink/ReservationLinkPage'));
+const PrivacyPolicyPage = lazy(() => import('@/pages/Privacy/PrivacyPolicyPage'));
 const SalesConsultantApplicationPage = lazy(() => import('@/pages/Careers/SalesConsultantApplicationPage'));
 const JobApplicationsPage = lazy(() => import('@/pages/Careers/JobApplicationsPage'));
 // Private, per-candidate pre-interview experience (public link, no auth, RTL).
@@ -334,8 +335,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function isSelfContainedPublicPath(): boolean {
   const p = window.location.pathname;
   // /v/ = tracked project/unit links sent to customers (they own their own dir/lang).
-  // /r/ = a customer's reservation link (no account; its own RTL page).
-  return p.startsWith('/brokers/') || p.startsWith('/v/') || p.startsWith('/r/');
+  // /r/ = a customer's reservation link (no account; its own RTL page). /privacy = the public policy.
+  return p.startsWith('/brokers/') || p.startsWith('/v/') || p.startsWith('/r/') || p === '/privacy';
 }
 
 export default function App() {
@@ -394,6 +395,7 @@ export default function App() {
             / units / location, or one unit's page. What the customer does there
             is recorded (tracked_link_events) and scored in the CRM. */}
         <Route path="/r/:token" element={<ReservationLinkPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route path="/v/:token" element={<TrackedLinkPage />} />
         <Route path="/v/:token/:section" element={<TrackedLinkPage />} />
         {/* Public job-application landing (ad traffic). No auth, no layout,

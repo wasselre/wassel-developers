@@ -537,8 +537,8 @@ await test('the agent saves the signed PDF once; the customer downloads it throu
   assert.equal((await pub('open', { token_hash: TH })).state, 'gone');
   TH = await sha(fresh.token);
   assert.equal((await pub('open', { token_hash: TH })).state, 'active');
-  for (let i = 0; i < 4; i++) await staff(U.yusuf, 'create_link', TX1, { channel: 'sms' });
-  await rejects(staff(U.yusuf, 'create_link', TX1, { channel: 'sms' }), /5 times today/);
+  for (let i = 0; i < 4; i++) await staff(U.yusuf, 'create_link', TX1, { channel: i % 2 ? 'sms' : 'whatsapp_api' });
+  await rejects(staff(U.yusuf, 'create_link', TX1, { channel: 'whatsapp_api' }), /5 times today/);
   const latest = await staff(U.yusuf, 'create_link', TX1, { channel: 'whatsapp' });
   TH = await sha(latest.token);
   const s2 = await sha('session-two');

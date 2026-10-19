@@ -27,7 +27,7 @@ export interface ReservationGateActions {
   listFiles: (reservation: AppRecord) => Promise<ReservationFile[]>;
   /** Signing calls; local QA injects synthetic ones. */
   staff?: <T>(action: string, transactionId: string, payload?: Record<string, unknown>) => Promise<T>;
-  sms?: (transactionId: string, kind: 'link' | 'copy') => Promise<{ phone_masked: string }>;
+  sms?: (transactionId: string, kind: 'link' | 'copy') => Promise<{ phone_masked: string; channel?: 'whatsapp_api' | 'sms' }>;
   saveSignedCopy?: (reservation: AppRecord, pdf: Blob) => Promise<string>;
 }
 /** Disposable local QA injects actions here; production uses the panel's own. */
@@ -50,7 +50,7 @@ export function confirmationGaps(d: Record<string, unknown>, canConfirm: boolean
 }
 
 const CHANNEL: Record<string, [string, string]> = {
-  link: ['رابط', 'link'], sms: ['رسالة نصية', 'SMS'], whatsapp: ['واتساب', 'WhatsApp'], email: ['بريد', 'email'], in_person: ['حضورياً', 'in person'], other: ['يدوياً', 'manually'],
+  link: ['رابط', 'link'], sms: ['رسالة نصية', 'SMS'], whatsapp: ['واتساب الموظف', 'the agent’s WhatsApp'], whatsapp_api: ['واتساب الرسمي', 'official WhatsApp'], email: ['بريد', 'email'], in_person: ['حضورياً', 'in person'], other: ['يدوياً', 'manually'],
 };
 
 export default function ReservationGates({ reservation, isAr, canAct: canActProp, canConfirm: canConfirmProp, busy: busyProp, run }: {
@@ -97,12 +97,12 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     setWorking(true); setNote(null);
     try { const text = await work(); if (text) setNote({ ok: true, text }); await reload(); }
     catch (e) {
-      setNote({ ok: false, text: e instanceof SmsDisabledError ? t('الرسائل النصية غير مفعّلة بعد — انسخ الرابط أو أرسله بواتساب.', 'SMS is not switched on yet — copy the link or send it by WhatsApp.') : e instanceof Error ? e.message : String(e) });
+      setNote({ ok: false, text: e instanceof SmsDisabledError ? t('الإرسال التلقائي غير مفعّل بعد — انسخ الرابط أو أرسله من واتسابك.', 'Automatic sending is not switched on yet — copy the link or send it from your WhatsApp.') : e instanceof Error ? e.message : String(e) });
     } finally { setWorking(false); }
   };
   const openFile = (id: unknown) => void attempt(async () => { window.open((await signDownloadUrl(String(id))).url, '_blank', 'noopener'); });
   const freshLink = async (channel: 'link' | 'whatsapp') => staff<{ token: string; phone: string }>('create_link', reservation.id, { channel });
-  const sendSms = (kind: 'link' | 'copy') => attempt(async () => { const r = await sms(reservation.id, kind); return t(`أُرسلت الرسالة إلى \u2066${r.phone_masked}\u2069.`, `Text sent to ${r.phone_masked}.`); });
+  const sendSms = (kind: 'link' | 'copy') => attempt(async () => { const r = await sms(reservation.id, kind); const via = r.channel === 'sms' ? t('برسالة نصية', 'by SMS') : t('عبر واتساب الرسمي', 'by official WhatsApp'); return t(`أُرسل ${via} إلى \u2066${r.phone_masked}\u2069.`, `Sent ${via} to ${r.phone_masked}.`); });
   const copyLink = () => attempt(async () => {
     const { token } = await freshLink('link');
     const url = reservationLinkUrl(token);
@@ -175,8 +175,8 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     const clientSig = state?.signatures.find((s) => s.party === 'client');
     const link = state?.link;
     const sendButtons = <div className="mt-1 flex flex-wrap items-center gap-1">
-      <button type="button" disabled={disabled} onClick={() => void sendSms('link')} className={small}><MessageSquare size={12} />{t('إرسال الرابط برسالة نصية', 'Text the link')}</button>
-      <button type="button" disabled={disabled} onClick={() => void whatsapp('link')} className={small}><MessageCircle size={12} />{t('واتساب', 'WhatsApp')}</button>
+      <button type="button" disabled={disabled} onClick={() => void sendSms('link')} className={small}><MessageSquare size={12} />{t('إرسال الرابط للعميل', 'Send the link')}</button>
+      <button type="button" disabled={disabled} onClick={() => void whatsapp('link')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>
       <button type="button" disabled={disabled} onClick={() => void copyLink()} className={small}><Copy size={12} />{t('نسخ الرابط', 'Copy link')}</button>
       <button type="button" disabled={busy || !state?.document?.file_id} onClick={() => void documentPdf()} className={small}><Download size={12} />PDF</button>
       {!d.sent_at && <button type="button" disabled={disabled} onClick={() => void attempt(() => act('mark_reservation_sent', reservation.id, { channel: 'other' }))} className={small}><Send size={12} />{t('أرسلته يدوياً', 'I sent it myself')}</button>}
@@ -237,8 +237,8 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
             : <button type="button" disabled={disabled || !company} onClick={() => void attempt(async () => { await makeSignedCopy(); return t('حُفظت النسخة الموقعة.', 'Signed copy saved.'); })} className={small}><FileCheck2 size={12} />{t('إنشاء النسخة الموقعة', 'Create the signed copy')}</button>, copy?.created_at)}
           {step(!!d.signed_copy_sent_at, t('إرسال النسخة الموقعة للعميل', 'Signed copy sent to the client'), copy ? <div className="mt-1 flex flex-wrap items-center gap-1">
             {!!d.signed_copy_sent_at && <span className="text-charcoal/60 me-1">{t('عبر ', 'by ')}{(CHANNEL[String(d.signed_copy_sent_channel)] ?? CHANNEL.other!)[isAr ? 0 : 1]}</span>}
-            <button type="button" disabled={disabled} onClick={() => void sendSms('copy')} className={small}><MessageSquare size={12} />{t('رسالة نصية', 'Text')}</button>
-            <button type="button" disabled={disabled} onClick={() => void whatsapp('copy')} className={small}><MessageCircle size={12} />{t('واتساب', 'WhatsApp')}</button>
+            <button type="button" disabled={disabled} onClick={() => void sendSms('copy')} className={small}><MessageSquare size={12} />{t('إرسال للعميل', 'Send to the client')}</button>
+            <button type="button" disabled={disabled} onClick={() => void whatsapp('copy')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>
             {!d.signed_copy_sent_at && <button type="button" disabled={disabled} onClick={() => void attempt(async () => { await staff('mark_copy_sent', reservation.id, { channel: 'other' }); })} className={small}><Send size={12} />{t('أرسلتها يدوياً', 'I sent it myself')}</button>}
           </div> : undefined, d.signed_copy_sent_at)}
         </ol>

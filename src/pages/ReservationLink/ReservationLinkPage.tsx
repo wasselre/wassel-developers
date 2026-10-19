@@ -13,7 +13,7 @@ import SignaturePad from '@/components/SignaturePad';
 import { reservationDocumentHtml } from '@/lib/reservations/pdf';
 import { customerCall, uploadReceipt, type CustomerView } from '@/lib/reservations/signing';
 
-type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired'; phone_masked?: string; title?: string; sms_ready?: boolean; signed_in?: boolean };
+type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired'; phone_masked?: string; title?: string; code_channel?: 'whatsapp' | 'sms' | null; signed_in?: boolean };
 const FONTS = `@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}`;
 const money = (v: unknown) => Number(v).toLocaleString('ar-SA-u-nu-latn', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
@@ -85,7 +85,7 @@ function Verify({ token, opened, onVerified }: { token: string; opened: Opened; 
     if (r.ok) { setSent(true); setWait(60); return; }
     if (r.error === 'wait') { setSent(true); setWait(r.retry_after ?? 60); return; }
     setMsg(r.error === 'limit' ? 'تم إرسال عدد كبير من الرموز اليوم. حاول غداً أو تواصل مع موظف المبيعات.'
-      : r.code === 'SMS_DISABLED' ? 'خدمة الرسائل غير متاحة حالياً. تواصل مع موظف المبيعات.' : 'تعذر إرسال الرمز. حاول بعد دقيقة.');
+      : r.code === 'SEND_DISABLED' ? 'إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات.' : 'تعذر إرسال الرمز. حاول بعد دقيقة.');
   };
   const verify = async () => {
     setBusy(true); setMsg('');
@@ -99,10 +99,11 @@ function Verify({ token, opened, onVerified }: { token: string; opened: Opened; 
   return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
     <div>
       <h1 className="text-xl font-bold text-chocolate">{opened.title || 'نموذج حجز وحدة'}</h1>
-      <p className="mt-2 text-sm text-charcoal/70 leading-relaxed">للحفاظ على خصوصيتك، سنرسل رمز تحقق إلى رقم جوالك المسجل لدينا <b dir="ltr" className="inline-block">{opened.phone_masked}</b>.</p>
+      <p className="mt-2 text-sm text-charcoal/70 leading-relaxed">للحفاظ على خصوصيتك، سنرسل رمز تحقق {opened.code_channel === 'sms' ? 'برسالة نصية' : 'عبر واتساب من حساب الخيول العربية الرسمي'} إلى رقم جوالك المسجل لدينا <b dir="ltr" className="inline-block">{opened.phone_masked}</b>.</p>
     </div>
-    {!opened.sms_ready && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">خدمة الرسائل غير متاحة حالياً. تواصل مع موظف المبيعات لإرسال النموذج بطريقة أخرى.</p>}
-    {!sent ? <button type="button" disabled={busy || !opened.sms_ready} onClick={() => void send()} className="w-full rounded-xl bg-copper py-3 font-bold text-white disabled:opacity-50">{busy ? 'جارٍ الإرسال…' : 'أرسل رمز التحقق'}</button>
+    {!opened.code_channel && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات لإرسال النموذج بطريقة أخرى.</p>}
+    {sent && opened.code_channel === 'whatsapp' && <p className="text-sm text-charcoal/70 bg-[#f6f2ec] rounded-xl p-3">وصلك الرمز في واتساب. اضغط «نسخ الرمز» في الرسالة ثم الصقه هنا.</p>}
+    {!sent ? <button type="button" disabled={busy || !opened.code_channel} onClick={() => void send()} className="w-full rounded-xl bg-copper py-3 font-bold text-white disabled:opacity-50">{busy ? 'جارٍ الإرسال…' : 'أرسل رمز التحقق'}</button>
       : <form onSubmit={(e) => { e.preventDefault(); void verify(); }} className="space-y-3">
           <label className="block text-sm font-semibold">رمز التحقق
             <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr" autoFocus

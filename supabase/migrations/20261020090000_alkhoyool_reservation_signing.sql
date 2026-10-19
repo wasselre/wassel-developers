@@ -9,7 +9,8 @@
 --    details from the browser: they come from the current form version. Agents
 --    enter only the client's ID number, phone and email.
 -- 3. A secure customer link (alk_reservation_links): a random token stored only
---    as a hash; the customer verifies with a one-time SMS code sent to the phone
+--    as a hash; the customer verifies with a one-time code (official WhatsApp
+--    template, or SMS as a backup) sent to the phone
 --    frozen on the reservation, reads the frozen document, signs on screen and
 --    uploads the payment receipt. Every step is in alk_reservation_link_events.
 --    The public side runs only through alk_reservation_public, executable by the
@@ -332,10 +333,11 @@ BEGIN
     phone := public.ksa_phone_canon(doc.snapshot->>'client_phone');
     IF phone IS NULL OR phone !~ '^9665[0-9]{8}$' THEN RAISE EXCEPTION 'The phone on the reservation is not a Saudi mobile number; send the PDF instead'; END IF;
     channel := coalesce(nullif(p_payload->>'channel',''), 'link');
-    IF channel NOT IN ('link','sms','whatsapp') THEN RAISE EXCEPTION 'Choose how the link is sent'; END IF;
-    IF channel = 'sms' AND (SELECT count(*) FROM public.alk_reservation_link_events WHERE transaction_id = p_tx AND event = 'link_created'
-        AND details->>'channel' = 'sms' AND at > now() - interval '24 hours') >= 5 THEN
-      RAISE EXCEPTION 'This reservation was sent by SMS 5 times today; try again tomorrow or send it another way';
+    -- whatsapp = the agent's own WhatsApp; whatsapp_api = the official template sent by the app.
+    IF channel NOT IN ('link','sms','whatsapp','whatsapp_api') THEN RAISE EXCEPTION 'Choose how the link is sent'; END IF;
+    IF channel IN ('sms','whatsapp_api') AND (SELECT count(*) FROM public.alk_reservation_link_events WHERE transaction_id = p_tx AND event = 'link_created'
+        AND details->>'channel' IN ('sms','whatsapp_api') AND at > now() - interval '24 hours') >= 5 THEN
+      RAISE EXCEPTION 'This reservation was sent to the client 5 times today; try again tomorrow or send it another way';
     END IF;
     token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
     INSERT INTO public.alk_reservation_links(transaction_id, token_hash, phone, created_by)
@@ -379,7 +381,7 @@ BEGIN
   IF p_action = 'mark_copy_sent' THEN
     IF NOT EXISTS (SELECT 1 FROM public.alk_reservation_signed_copies WHERE transaction_id = p_tx) THEN RAISE EXCEPTION 'Save the signed copy first'; END IF;
     channel := coalesce(nullif(p_payload->>'channel',''), 'other');
-    IF channel NOT IN ('sms','whatsapp','email','in_person','link','other') THEN RAISE EXCEPTION 'Choose how the signed copy was sent'; END IF;
+    IF channel NOT IN ('sms','whatsapp','whatsapp_api','email','in_person','link','other') THEN RAISE EXCEPTION 'Choose how the signed copy was sent'; END IF;
     PERFORM alkhoyool_private.reservation_patch(p_tx,
       jsonb_build_object('signed_copy_sent_at', coalesce(tx.data->>'signed_copy_sent_at', now()::text), 'signed_copy_sent_channel', coalesce(tx.data->>'signed_copy_sent_channel', channel)),
       'reservation_signed_copy_sent', actor, jsonb_build_object('channel', channel));

@@ -10,17 +10,18 @@ import { isolatedHandler } from './_lib/isolation.js';
  * rate limits. Codes, links and sessions are stored only as SHA-256 hashes.
  *
  * Staff actions (signed-in, the caller's own access decides):
- *   staff_send_link · staff_send_copy — make a fresh link and text it to the
+ *   staff_send_link · staff_send_copy — make a fresh link and send it to the
  *   phone frozen on the reservation.
  *
- * The only outbound request is one SMS through the configured provider
- * (src/lib/isolation/reservationLink.ts).
+ * Messages go by official WhatsApp (Meta Cloud API templates) when it is set
+ * up, else by SMS when that is set up (src/lib/isolation/reservationLink.ts).
  */
 import { createClient } from '@supabase/supabase-js';
 import { jsonError, jsonOk, verifySupabaseJWT, AuthError } from './_lib/auth.js';
 import { makeServiceClient, serviceIdentityHeaders } from './_lib/serviceClient.js';
 import { assertProjectUrl, requireAppUrl } from '../src/lib/isolation/policy.js';
 import { sendSms, smsConfig, SmsError } from './_lib/sms.js';
+import { sendWhatsAppTemplate, whatsappConfig, WhatsAppTemplateError } from './_lib/whatsappTemplates.js';
 
 export const config = {
   runtime: 'edge',
@@ -62,6 +63,18 @@ const smsText = {
 };
 
 type Body = Record<string, unknown> & { action?: string; token?: string };
+const sendFailed = (e: unknown) => e instanceof SmsError || e instanceof WhatsAppTemplateError;
+
+/** How a code reaches the customer: official WhatsApp first, SMS as the backup. */
+export function codeChannel(env: Record<string, string | undefined> = process.env): 'whatsapp' | 'sms' | null {
+  return whatsappConfig(env) ? 'whatsapp' : smsConfig(env) ? 'sms' : null;
+}
+/** How staff send the link or the signed copy: the WhatsApp template for it, else SMS. */
+export function linkChannel(kind: 'link' | 'copy', env: Record<string, string | undefined> = process.env): 'whatsapp_api' | 'sms' | null {
+  const wa = whatsappConfig(env);
+  if (wa && (kind === 'link' ? wa.linkTemplate : wa.copyTemplate)) return 'whatsapp_api';
+  return smsConfig(env) ? 'sms' : null;
+}
 
 async function customer(req: Request, body: Body): Promise<Response> {
   const token = typeof body.token === 'string' ? body.token : '';
@@ -79,16 +92,18 @@ async function customer(req: Request, body: Body): Promise<Response> {
 
   switch (body.action) {
     case 'open':
-      return jsonOk({ ...(await rpc('open')), sms_ready: !!smsConfig(), signed_in: !!session && !(await rpc('view', { session_hash: await sha256(session) })).error });
+      return jsonOk({ ...(await rpc('open')), code_channel: codeChannel(), signed_in: !!session && !(await rpc('view', { session_hash: await sha256(session) })).error });
     case 'send_code': {
-      const sms = smsConfig();
-      if (!sms) return Response.json({ error: 'SMS is not switched on yet.', code: 'SMS_DISABLED' }, { status: 503 });
+      const wa = whatsappConfig(), sms = smsConfig();
+      if (!wa && !sms) return Response.json({ error: 'Sending codes is not switched on yet.', code: 'SEND_DISABLED' }, { status: 503 });
       const code = newCode();
       const issued = await rpc('issue_code', { code_hash: await sha256(`${token_hash}:${code}`) });
       if (issued.error) return jsonOk(issued);
-      try { await sendSms(sms, String(issued.phone), smsText.code(code)); }
-      catch (e) { return jsonError(e instanceof SmsError ? e.status : 502, 'The code could not be sent; try again in a minute.'); }
-      return jsonOk({ ok: true });
+      try {
+        if (wa) await sendWhatsAppTemplate(wa, String(issued.phone), 'code', code);
+        else await sendSms(sms!, String(issued.phone), smsText.code(code));
+      } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, 'The code could not be sent; try again in a minute.'); }
+      return jsonOk({ ok: true, channel: wa ? 'whatsapp' : 'sms' });
     }
     case 'verify': {
       const code = typeof body.code === 'string' ? body.code.replace(/\D/g, '') : '';
@@ -124,11 +139,12 @@ async function customer(req: Request, body: Body): Promise<Response> {
   return jsonError(400, 'Unknown action.');
 }
 
-/** Staff: a fresh link made under the caller's own access, then texted to the reservation's phone. */
+/** Staff: a fresh link made under the caller's own access, then sent to the reservation's phone. */
 async function staffSend(req: Request, body: Body): Promise<Response> {
   await verifySupabaseJWT(req);
-  const sms = smsConfig();
-  if (!sms) return Response.json({ error: 'SMS is not switched on yet.', code: 'SMS_DISABLED' }, { status: 503 });
+  const kind = body.action === 'staff_send_copy' ? 'copy' : 'link';
+  const channel = linkChannel(kind);
+  if (!channel) return Response.json({ error: 'Sending links is not switched on yet.', code: 'SEND_DISABLED' }, { status: 503 });
   const tx = typeof body.transaction_id === 'string' ? body.transaction_id : '';
   if (!/^[0-9a-f-]{36}$/.test(tx)) return jsonError(400, 'Choose a reservation.');
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
@@ -138,17 +154,19 @@ async function staffSend(req: Request, body: Body): Promise<Response> {
     auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('Authorization')!, ...serviceIdentityHeaders('api:reservation-link:staff') } },
   });
-  const made = await scoped.rpc('alk_reservation_staff', { p_action: 'create_link', p_tx: tx, p_payload: { channel: 'sms' } });
+  const made = await scoped.rpc('alk_reservation_staff', { p_action: 'create_link', p_tx: tx, p_payload: { channel } });
   if (made.error) return jsonError(400, made.error.message);
   const { token, phone, phone_masked } = made.data as { token: string; phone: string; phone_masked: string };
   const link = `${requireAppUrl(process.env.APP_URL)}/r/${token}`;
-  try { await sendSms(sms, phone, body.action === 'staff_send_copy' ? smsText.copy(link) : smsText.link(link)); }
-  catch (e) { return jsonError(e instanceof SmsError ? e.status : 502, 'The SMS could not be sent; try again or send the link another way.'); }
-  if (body.action === 'staff_send_copy') {
-    const marked = await scoped.rpc('alk_reservation_staff', { p_action: 'mark_copy_sent', p_tx: tx, p_payload: { channel: 'sms' } });
+  try {
+    if (channel === 'whatsapp_api') await sendWhatsAppTemplate(whatsappConfig()!, phone, kind, token);
+    else await sendSms(smsConfig()!, phone, kind === 'copy' ? smsText.copy(link) : smsText.link(link));
+  } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, 'The message could not be sent; try again or send the link another way.'); }
+  if (kind === 'copy') {
+    const marked = await scoped.rpc('alk_reservation_staff', { p_action: 'mark_copy_sent', p_tx: tx, p_payload: { channel } });
     if (marked.error) return jsonError(400, marked.error.message);
   }
-  return jsonOk({ ok: true, phone_masked });
+  return jsonOk({ ok: true, phone_masked, channel });
 }
 
 async function handler(req: Request): Promise<Response> {

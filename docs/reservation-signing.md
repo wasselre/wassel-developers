@@ -1,20 +1,20 @@
 # Digital reservation signing
 
-Owner request, 2026-10-19. Built on branch `claude/reservation-form-v2-7649c837`; **not released** (migration `20261020090000_alkhoyool_reservation_signing.sql` is not applied, SMS is not switched on).
+Owner request, 2026-10-19. Built on branch `claude/reservation-form-v2-7649c837`; **not released** (migration `20261020090000_alkhoyool_reservation_signing.sql` is not applied, official WhatsApp and SMS sending are not switched on).
 
-Owner decisions: one-time codes go by **SMS**; the **agent** confirms the payment (not accounting, for now); confirming applies the **company signature automatically**; a reservation with an uploaded receipt **does not expire** until confirmed or cancelled; fee and duration are a **company default with optional per-project values**. Legal review of OTP + drawn signature + audit trail: done by the owner.
+Owner decisions: one-time codes go by **official WhatsApp through Meta's Cloud API** (not ManyChat, owner 2026-10-19), SMS only as an optional backup; the **agent** confirms the payment (not accounting, for now); confirming applies the **company signature automatically**; a reservation with an uploaded receipt **does not expire** until confirmed or cancelled; fee and duration are a **company default with optional per-project values**. Legal review of OTP + drawn signature + audit trail: done by the owner.
 
 ## The process
 
 | Step | Who | Client status | Unit |
 | --- | --- | --- | --- |
 | Create the request (client ID, phone, email only) | Agent | تم إنشاء طلب حجز | طلب حجز (open for sale) |
-| Send: SMS link, WhatsApp, copy link, or download the PDF and send it yourself | Agent | تم إرسال نموذج الحجز | طلب حجز |
+| Send: «إرسال الرابط للعميل» (official WhatsApp template, else SMS), «من واتسابي» (the agent's own WhatsApp), copy link, or download the PDF | Agent | تم إرسال نموذج الحجز | طلب حجز |
 | Open the link, verify the phone with a one-time code | Customer | (unchanged; `opened_at` on the reservation) | طلب حجز |
 | Sign on screen (or the agent attaches a paper-signed form) | Customer / agent | تم توقيع نموذج الحجز | طلب حجز |
 | Upload the payment receipt (or the agent attaches it); the reservation is now held | Customer / agent | تم استلام دفعة الحجز | طلب حجز |
 | Confirm payment received → company signature and stamp applied, signed PDF saved | Agent (own request) or `reservations.confirm` | تم تأكيد الحجز | حجز (reserved) |
-| Send the signed copy: SMS, WhatsApp, or manually | Agent | — | حجز |
+| Send the signed copy: official WhatsApp template (else SMS), the agent's WhatsApp, or manually | Agent | — | حجز |
 
 The progress card (unit → Commercial actions, and the client's follow-up task page) shows every step with its time and the actions for it. Cancellation, expiry, refunds, sale and the cash/financing next steps are unchanged.
 
@@ -29,9 +29,9 @@ The progress card (unit → Commercial actions, and the client's follow-up task 
 ## Security of the customer link
 
 - Link: 256-bit random token, stored only as a SHA-256 hash, one active link per reservation (a new link revokes the old one). It works only while the request is open (or held), or after confirmation to download the signed copy.
-- One-time code: 6 digits, sent by SMS **only to the phone frozen on the reservation** (Saudi mobile numbers only), stored hashed, valid 5 minutes, 5 tries per code, 60 seconds between codes, at most 8 codes per link and 12 per phone per day, 15 wrong tries per hour lock the link.
+- One-time code: 6 digits, sent by official WhatsApp (an approved authentication template with a copy-code button), or by SMS if WhatsApp is not set up, **only to the phone frozen on the reservation** (Saudi mobile numbers only), stored hashed, valid 5 minutes, 5 tries per code, 60 seconds between codes, at most 8 codes per link and 12 per phone per day, 15 wrong tries per hour lock the link.
 - Session: 30 minutes, random token in an http-only, Secure, SameSite=Strict cookie scoped to `/api/reservation-link`, stored hashed.
-- The customer sees the frozen document only. Signing requires the document fingerprint the customer saw to match the stored one. Signatures (client and company) are immutable rows with signer name, time, phone, IP, device and the document fingerprint. Staff SMS sends are capped at 5 per reservation per day.
+- The customer sees the frozen document only. Signing requires the document fingerprint the customer saw to match the stored one. Signatures (client and company) are immutable rows with signer name, time, phone, IP, device and the document fingerprint. Automatic sends by staff (WhatsApp template or SMS) are capped at 5 per reservation per day.
 - Receipt: PDF/JPEG/PNG/WebP/HEIC up to 10 MB, uploaded straight to private storage with a one-time URL into the sales agent's file area (`<agent auth id>/<file id>.<ext>`); the server checks the stored object's size and type before linking it.
 - Every database step for the public side runs through `alk_reservation_public`, executable only by the service role; the tables have RLS on and no grants to `anon`/`authenticated`.
 - Every step is recorded in `alk_reservation_link_events` and the unit's transaction history; the signed PDF ends with a "سجل التوقيع الإلكتروني" page (signatures, times, IPs, devices, fingerprint).
@@ -39,10 +39,35 @@ The progress card (unit → Commercial actions, and the client's follow-up task 
 ## Capability change (reviewed with this branch)
 
 - New public route `/api/reservation-link` (`src/lib/isolation/reservationLink.ts`, added to `apiPathEnabled` and `config/api-isolation-inventory.json`).
-- One outbound request: a POST to the chosen SMS provider's send endpoint, only while `ALKHOYOOL_SMS_ENABLED=true`.
+- Outbound requests, each behind its own switch: a POST to `graph.facebook.com/v26.0/<ALKHOYOOL_WA_PHONE_NUMBER_ID>/messages` (template messages only) while `ALKHOYOOL_WA_TEMPLATES_ENABLED=true`; a POST to the chosen SMS provider while `ALKHOYOOL_SMS_ENABLED=true`. The Meta advertising guard (`api/_lib/meta/transport.ts`) lets only that messages edge through; every other Meta change stays blocked.
 - The customer page `/r/:token` (`src/pages/ReservationLink`).
 
-## Switching on SMS (owner provides the account)
+## Switching on official WhatsApp (Meta Cloud API)
+
+In Meta Business Manager, in the business that owns the WhatsApp Business Account:
+
+1. **Templates** (WhatsApp Manager → Message templates), Arabic:
+   - `reservation_code` — category **Authentication**, with the **Copy code** button. Meta writes the text ("… هو رمز التحقق الخاص بك") and adds the security note and expiry if you tick them (5 minutes).
+   - `reservation_link` (optional) — category **Utility**, e.g. «نموذج حجز الوحدة من الخيول العربية جاهز للمراجعة والتوقيع.», with a **Visit website** button, dynamic URL `https://<production domain>/r/{{1}}`.
+   - `reservation_signed_copy` (optional) — category **Utility**, e.g. «نسختك الموقعة من نموذج حجز الوحدة جاهزة.», same dynamic URL button.
+2. **Access**: Business settings → System users → add a system user, assign the WhatsApp account with full control, generate a **permanent token** with `whatsapp_business_messaging`.
+3. **Number**: WhatsApp Manager → Phone numbers → copy the **Phone number ID** of the sending number. The number ManyChat uses should also be able to send through the Cloud API if its WhatsApp account belongs to your own business (check under Business settings → Accounts → WhatsApp accounts; ManyChat keeps working). Not yet tested with this account. If the account is not in your business, register a second number for codes.
+
+Vercel Production variables, set by the owner (never in chat):
+
+| Variable | Value |
+| --- | --- |
+| `ALKHOYOOL_WA_TEMPLATES_ENABLED` | `true` |
+| `ALKHOYOOL_WA_TOKEN` | the system user's permanent token |
+| `ALKHOYOOL_WA_PHONE_NUMBER_ID` | the Phone number ID |
+| `ALKHOYOOL_WA_CODE_TEMPLATE` | `reservation_code` |
+| `ALKHOYOOL_WA_LINK_TEMPLATE` | `reservation_link` (optional) |
+| `ALKHOYOOL_WA_COPY_TEMPLATE` | `reservation_signed_copy` (optional) |
+| `ALKHOYOOL_WA_TEMPLATE_LANGUAGE` | `ar` (default) |
+
+Without the link templates, the code still goes by WhatsApp and agents send the link from their own WhatsApp or by copying it. Meta charges per delivered template message (authentication and utility rates). After switching on, send one code to a staff phone before telling agents.
+
+## SMS backup (optional)
 
 Vercel Production variables, set by the owner:
 
@@ -54,7 +79,7 @@ Vercel Production variables, set by the owner:
 | `ALKHOYOOL_SMS_SENDER` | the registered sender name |
 | `ALKHOYOOL_SMS_USERNAME` | Msegat only |
 
-`APP_URL` must be the production origin (links in texts). The provider request shapes are in `api/_lib/sms.ts`; confirm them against the provider's current documentation with the real account before switching on, and send one test code to a staff phone. Until SMS is on, the link can be copied or sent by WhatsApp, but the customer cannot receive a code — use the manual route.
+`APP_URL` must be the production origin (links in texts). The provider request shapes are in `api/_lib/sms.ts`; confirm them against the provider's current documentation with the real account before switching on, and send one test code to a staff phone.
 
 ## Release
 

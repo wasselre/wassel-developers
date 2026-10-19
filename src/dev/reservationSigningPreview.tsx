@@ -90,7 +90,7 @@ window.fetch = async (input, init) => {
   if (!db.link || body.token !== db.link.token) return ok({ state: 'gone' });
   const status = String(db.data.reservation_status);
   switch (body.action) {
-    case 'open': return ok({ state: 'active', phone_masked: '055•••••67', title: formRow.form.title, sms_ready: true, signed_in: db.session });
+    case 'open': return ok({ state: 'active', phone_masked: '055•••••67', title: formRow.form.title, code_channel: 'whatsapp', signed_in: db.session });
     case 'send_code': event('code_sent'); return ok({ ok: true });
     case 'verify': if (body.code !== '123456') { event('code_wrong'); return ok({ error: 'wrong', remaining: 3 }); }
       db.session = true; event('phone_verified'); if (!db.data.opened_at) patch({ opened_at: now() }); return ok({ ok: true });

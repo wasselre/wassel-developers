@@ -1,3 +1,4 @@
+import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservationLink.js';
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
 import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
@@ -7,7 +8,8 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), process.env.APP_URL);
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    if (url.origin === 'https://graph.facebook.com' && method !== 'GET') {
+    // The reservation code/link templates (src/lib/isolation/reservationLink.ts) are messages, not advertising changes.
+    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method)) {
       const edge=workflowEdge(url,method);
       const campaign=permitsMetaPausedCreation(url,method)&&process.env.ALKHOYOOL_META_DRAFTS_ENABLED==='true';
       const workflow=edge&&process.env.ALKHOYOOL_META_WORKFLOW_ENABLED==='true';

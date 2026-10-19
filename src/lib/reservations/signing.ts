@@ -77,16 +77,16 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 export class SmsDisabledError extends Error {}
 
-/** Staff: a fresh link texted to the reservation's phone (the request or, once confirmed, the signed copy). */
-export async function sendReservationSms(transactionId: string, kind: 'link' | 'copy'): Promise<{ phone_masked: string }> {
+/** Staff: a fresh link sent to the reservation's phone by official WhatsApp (or SMS) — the request or, once confirmed, the signed copy. */
+export async function sendReservationSms(transactionId: string, kind: 'link' | 'copy'): Promise<{ phone_masked: string; channel?: 'whatsapp_api' | 'sms' }> {
   const res = await fetch('/api/reservation-link', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify({ action: kind === 'copy' ? 'staff_send_copy' : 'staff_send_link', transaction_id: transactionId }),
   });
-  const body = await res.json().catch(() => ({})) as { error?: string; code?: string; phone_masked?: string };
-  if (body.code === 'SMS_DISABLED' || body.code === 'CAPABILITY_DISABLED') throw new SmsDisabledError(body.error ?? 'SMS is not switched on yet.');
+  const body = await res.json().catch(() => ({})) as { error?: string; code?: string; phone_masked?: string; channel?: 'whatsapp_api' | 'sms' };
+  if (body.code === 'SEND_DISABLED' || body.code === 'CAPABILITY_DISABLED') throw new SmsDisabledError(body.error ?? 'Sending is not switched on yet.');
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
-  return { phone_masked: body.phone_masked ?? '' };
+  return { phone_masked: body.phone_masked ?? '', channel: body.channel };
 }
 
 // ---------------------------------------------------------------- the customer's page

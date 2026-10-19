@@ -151,7 +151,7 @@ export function reservationAuditHtml(snapshot: Record<string,unknown>, state: Re
     <p>بصمة المستند (SHA-256): <span class="hash">${esc(state.document_hash ?? '')}</span></p>
     <h2>التوقيعات</h2>
     <table><tr><th style="width:18%">الطرف</th><th>الموقّع</th><th style="width:24%">الوقت (الرياض)</th><th>طريقة التوقيع</th></tr>
-      ${client ? `<tr><td>العميل</td><td>${esc(client.signer_name)}</td><td dir="ltr">${esc(riyadhTime(client.signed_at))}</td><td>توقيع إلكتروني عبر رابط آمن بعد التحقق برمز لمرة واحدة أُرسل إلى الجوال ${esc(client.phone_masked ?? '')}${client.ip ? ` · IP <span dir="ltr">${esc(client.ip)}</span>` : ''}</td></tr>`
+      ${client ? `<tr><td>العميل</td><td>${esc(client.signer_name)}</td><td dir="ltr">${esc(riyadhTime(client.signed_at))}</td><td>توقيع إلكتروني عبر رابط آمن بعد التحقق برمز لمرة واحدة أُرسل إلى الجوال <span dir="ltr">${esc(client.phone_masked ?? '')}</span>${client.ip ? ` · IP <span dir="ltr">${esc(client.ip)}</span>` : ''}</td></tr>`
         : `<tr><td>العميل</td><td colspan="3">وقّع العميل نموذجاً ورقياً مرفقاً بالحجز</td></tr>`}
       ${company ? `<tr><td>المطور</td><td>${esc(company.signer_name)}${company.signer_title ? ` — ${esc(company.signer_title)}` : ''}</td><td dir="ltr">${esc(riyadhTime(company.signed_at))}</td><td>التوقيع والختم المعتمدان في إعدادات المبيعات، طُبّقا عند تأكيد استلام الدفعة${company.signed_by ? ` بواسطة ${esc(company.signed_by)}` : ''}</td></tr>` : ''}
     </table>

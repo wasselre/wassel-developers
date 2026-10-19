@@ -75,6 +75,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
   const [refund, setRefund] = useState(String(d.reservation_amount ?? ''));
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [shownLink, setShownLink] = useState<string | null>(null);
   const busy = busyProp || working;
   const active = ['draft', 'confirmed', 'sold'].includes(status);
 
@@ -101,10 +102,13 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
   };
   const openFile = (id: unknown) => void attempt(async () => { window.open((await signDownloadUrl(String(id))).url, '_blank', 'noopener'); });
   const freshLink = async (channel: 'link' | 'whatsapp') => staff<{ token: string; phone: string }>('create_link', reservation.id, { channel });
-  const sendSms = (kind: 'link' | 'copy') => attempt(async () => { const r = await sms(reservation.id, kind); return t(`أُرسلت الرسالة إلى ${r.phone_masked}.`, `Text sent to ${r.phone_masked}.`); });
+  const sendSms = (kind: 'link' | 'copy') => attempt(async () => { const r = await sms(reservation.id, kind); return t(`أُرسلت الرسالة إلى \u2066${r.phone_masked}\u2069.`, `Text sent to ${r.phone_masked}.`); });
   const copyLink = () => attempt(async () => {
     const { token } = await freshLink('link');
-    await navigator.clipboard.writeText(reservationLinkUrl(token));
+    const url = reservationLinkUrl(token);
+    // Some browsers refuse the clipboard after a server round-trip; then the link is shown to copy by hand.
+    try { await navigator.clipboard.writeText(url); setShownLink(null); }
+    catch { setShownLink(url); return t('انسخ الرابط من المربع. كل رابط جديد يُلغي الرابط السابق.', 'Copy the link from the box. Each new link replaces the previous one.'); }
     return t('نُسخ الرابط. كل رابط جديد يُلغي الرابط السابق.', 'Link copied. Each new link replaces the previous one.');
   });
   const whatsapp = (kind: 'link' | 'copy') => attempt(async () => {
@@ -161,7 +165,10 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
       <button type="button" disabled={disabled || !pick[kind]} onClick={() => void attempt(() => act('attach_reservation_file', reservation.id, { kind, file_id: pick[kind] }))} className={small}><Paperclip size={12} />{t('إرفاق', 'Attach')}</button>
     </div>
   );
-  const notice = note && <p role={note.ok ? 'status' : 'alert'} className={`text-[11px] ${note.ok ? 'text-copper' : 'text-red-600'}`}>{note.text}</p>;
+  const notice = <>
+    {note && <p role={note.ok ? 'status' : 'alert'} className={`text-[11px] ${note.ok ? 'text-copper' : 'text-red-600'}`}>{note.text}</p>}
+    {shownLink && <input readOnly dir="ltr" value={shownLink} aria-label={t('رابط العميل', 'Client link')} onFocus={(e) => e.currentTarget.select()} className="form-input w-full text-[11px]" />}
+  </>;
 
   if (status === 'draft') {
     const gaps = confirmationGaps(d, canConfirm, state?.company_signature_ready ?? true);
@@ -180,7 +187,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
         <ol className="space-y-2">
           {step(true, t('طلب الحجز', 'Reservation requested'), <span className="text-charcoal/60">{t('الوحدة «طلب حجز» ومتاحة للبيع حتى التأكيد.', 'The unit shows “Requested reservation” and stays open for sale until confirmed.')}</span>, d.reservation_date)}
           {step(!!d.sent_at, t('إرسال النموذج للعميل', 'Form sent to the client'), <>
-            {!!d.sent_at && <span className="text-charcoal/60">{t('عبر ', 'by ')}{(CHANNEL[String(d.sent_channel)] ?? CHANNEL.other!)[isAr ? 0 : 1]}{link ? t(` · رابط نشط للجوال ${link.phone_masked}`, ` · active link for ${link.phone_masked}`) : ''}</span>}
+            {!!d.sent_at && <span className="text-charcoal/60">{t('عبر ', 'by ')}{(CHANNEL[String(d.sent_channel)] ?? CHANNEL.other!)[isAr ? 0 : 1]}{link && <>{t(' · رابط نشط للجوال ', ' · active link for ')}<bdi dir="ltr">{link.phone_masked}</bdi></>}</span>}
             {sendButtons}</>, d.sent_at)}
           {step(!!d.opened_at, t('فتح العميل النموذج وتحقق من جواله', 'Client opened it and verified the phone'), link?.last_code_at && !d.opened_at ? <span className="text-charcoal/60">{t('أُرسل رمز التحقق ', 'Code sent ')}{when(link.last_code_at)}</span> : undefined, d.opened_at)}
           {step(!!(d.client_signed_at || d.signed_document_file_id), t('توقيع العميل', 'Client signed'), clientSig

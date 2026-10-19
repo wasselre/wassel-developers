@@ -116,12 +116,19 @@ export async function customerCall<T>(token: string, action: string, extra: Reco
   return body as T & Partial<CustomerError>;
 }
 
+/** Storage for the receipt; local QA replaces it (it has no backend). */
+export const receiptStorage = {
+  upload: async (path: string, token: string, file: File): Promise<boolean> => {
+    if (!supabase) return false;
+    const { error } = await supabase.storage.from('wassel-files').uploadToSignedUrl(path, token, file, { contentType: file.type });
+    return !error;
+  },
+};
+
 /** Uploads the receipt straight to storage with the one-time URL the server prepared. */
 export async function uploadReceipt(token: string, file: File): Promise<Partial<CustomerError> & { ok?: boolean }> {
   const target = await customerCall<{ file_id: string; path: string; token: string }>(token, 'receipt_url', { mime: file.type, size: file.size });
   if (target.error) return target;
-  if (!supabase) return { error: 'network' };
-  const { error } = await supabase.storage.from('wassel-files').uploadToSignedUrl(target.path, target.token, file, { contentType: file.type });
-  if (error) return { error: 'upload' };
+  if (!(await receiptStorage.upload(target.path, target.token, file))) return { error: 'upload' };
   return customerCall<{ ok: boolean }>(token, 'receipt_done', { file_id: target.file_id, path: target.path });
 }

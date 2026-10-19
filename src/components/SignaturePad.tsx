@@ -41,7 +41,7 @@ export default function SignaturePad({ onChange, isAr = true, height = 180, labe
   const up = () => {
     if (!drawing.current) return;
     drawing.current = false; last.current = null;
-    if (strokes.current > 8) { setEmpty(false); onChange(trimmedPng(canvas.current!)); }
+    if (strokes.current >= 3) { setEmpty(false); onChange(trimmedPng(canvas.current!)); }
   };
   const clear = () => {
     const c = canvas.current!; c.getContext('2d')!.clearRect(0, 0, c.width, c.height);

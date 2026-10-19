@@ -22,7 +22,10 @@ const readImage = (file: File) => new Promise<string>((resolve, reject) => {
   const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = () => reject(r.error); r.readAsDataURL(file);
 });
 
-export default function ReservationFormSection(_props: SectionProps) {
+export interface ReservationFormApi { get: () => Promise<ReservationFormVersion>; save: (form: ReservationFormSettings, base: number) => Promise<ReservationFormVersion> }
+const realApi: ReservationFormApi = { get: getReservationForm, save: saveReservationForm };
+
+export default function ReservationFormSection({ api = realApi }: SectionProps & { api?: ReservationFormApi }) {
   const isAr = useIsAr();
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const [row, setRow] = useState<ReservationFormVersion | null>(null);
@@ -41,7 +44,7 @@ export default function ReservationFormSection(_props: SectionProps) {
 
   const load = async () => {
     setError('');
-    try { const r = await getReservationForm(); setRow(r); setForm(structuredClone(r.form)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { const r = await api.get(); setRow(r); setForm(structuredClone(r.form)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   useEffect(() => { void load(); }, []);
 
@@ -67,7 +70,7 @@ export default function ReservationFormSection(_props: SectionProps) {
   };
   const save = async () => {
     setBusy(true); setError(''); setNotice('');
-    try { const r = await saveReservationForm(form, row.version); setRow(r); setForm(structuredClone(r.form)); setNotice(t(`تم الحفظ — الإصدار ${r.version}.`, `Saved — version ${r.version}.`)); }
+    try { const r = await api.save(form, row.version); setRow(r); setForm(structuredClone(r.form)); setNotice(t(`تم الحفظ — الإصدار ${r.version}.`, `Saved — version ${r.version}.`)); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };

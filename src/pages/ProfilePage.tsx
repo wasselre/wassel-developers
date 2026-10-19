@@ -11,6 +11,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
+import { loadMyWorkspaceRoles, type MyWorkspaceRole } from '@/lib/access/fieldRep';
 import { normalizeStaffPhone } from '@/lib/users/staffPhone';
 import { useTranslation } from 'react-i18next';
 import Button from '@/components/ui/Button';
@@ -38,6 +39,14 @@ export default function ProfilePage() {
   const [nameAr, setNameAr] = useState(me?.name_ar ?? '');
   const [nameEn, setNameEn] = useState(me?.name_en ?? '');
   const [phone, setPhone] = useState(me?.phone ?? '');
+  // Team roles (Sales, Marketing) are kept per workspace, apart from the older app roles.
+  const [teamRoles, setTeamRoles] = useState<MyWorkspaceRole[] | null>(null);
+  useEffect(() => {
+    if (!currentUserId) return;
+    let cancelled = false;
+    loadMyWorkspaceRoles(currentUserId).then((r) => { if (!cancelled) setTeamRoles(r); }, () => { if (!cancelled) setTeamRoles([]); });
+    return () => { cancelled = true; };
+  }, [currentUserId]);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
 
@@ -178,9 +187,8 @@ export default function ProfilePage() {
         <Row
           label={isAr ? 'الأدوار' : 'Roles'}
           value={
-            myRoles.length === 0
-              ? '—'
-              : myRoles.map((r) => (isAr ? r.label_ar : r.label_en)).join('، ')
+            [...myRoles.map((r) => (isAr ? r.label_ar : r.label_en)), ...(teamRoles ?? []).map((r) => (isAr ? r.name_ar : r.name_en))]
+              .filter(Boolean).join('، ') || (teamRoles === null ? '…' : '—')
           }
         />
         <Row

@@ -15,6 +15,10 @@ the person's Sales role in Settings → Team & Access. No permission changes.
 `src/lib/access/fieldRep.ts` reads the person's own Sales roles and their coverage,
 which the existing access policies allow, and keeps the answer on the device
 (`localStorage` `alk.fieldRep.<user>`) so it is known at once on the next app open.
+The answer (and the person's workspace access) is read again whenever the app
+comes back to the screen, at most every 30 seconds: an installed app stays open
+for days, so a role given while it was in the background applies on return. The
+Profile page lists these team roles beside the older app roles.
 
 ## What changes
 

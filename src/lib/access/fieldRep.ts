@@ -31,21 +31,33 @@ function writeCache(userId: string, value: boolean) {
   try { localStorage.setItem(cacheKey(userId), value ? '1' : '0'); } catch { /* private mode */ }
 }
 
-async function loadSalesCoverages(userId: string, workspaceId: string): Promise<string[]> {
+export interface MyWorkspaceRole { workspace_id: string; role_id: string; name_en: string; name_ar: string; coverage: string | null }
+
+/** The signed-in person's active workspace roles (Sales, Marketing, …), with Sales coverage. */
+export async function loadMyWorkspaceRoles(userId: string): Promise<MyWorkspaceRole[]> {
   if (!supabase) return [];
-  const members = await supabase.from('alk_workspace_members').select('id')
-    .eq('user_id', userId).eq('workspace_id', workspaceId).eq('status', 'active');
+  const members = await supabase.from('alk_workspace_members').select('id, workspace_id')
+    .eq('user_id', userId).eq('status', 'active');
   if (members.error) throw new Error(members.error.message);
-  const memberIds = (members.data ?? []).map((m) => m.id as string);
-  if (!memberIds.length) return [];
-  const roles = await supabase.from('alk_workspace_member_roles').select('role_id').in('member_id', memberIds);
-  if (roles.error) throw new Error(roles.error.message);
-  const roleIds = [...new Set((roles.data ?? []).map((r) => r.role_id as string))];
+  const workspaceOf = new Map((members.data ?? []).map((m) => [m.id as string, m.workspace_id as string]));
+  if (!workspaceOf.size) return [];
+  const links = await supabase.from('alk_workspace_member_roles').select('member_id, role_id').in('member_id', [...workspaceOf.keys()]);
+  if (links.error) throw new Error(links.error.message);
+  const roleIds = [...new Set((links.data ?? []).map((r) => r.role_id as string))];
   if (!roleIds.length) return [];
-  const coverage = await supabase.from('alk_role_coverage').select('role_id, coverage').in('role_id', roleIds);
+  const [roles, coverage] = await Promise.all([
+    supabase.from('alk_workspace_roles').select('id, name_en, name_ar').in('id', roleIds),
+    supabase.from('alk_role_coverage').select('role_id, coverage').in('role_id', roleIds),
+  ]);
+  if (roles.error) throw new Error(roles.error.message);
   if (coverage.error) throw new Error(coverage.error.message);
-  const byRole = new Map((coverage.data ?? []).map((c) => [c.role_id as string, c.coverage as string]));
-  return roleIds.map((id) => byRole.get(id) ?? 'none');
+  const roleById = new Map((roles.data ?? []).map((r) => [r.id as string, r]));
+  const coverageOf = new Map((coverage.data ?? []).map((c) => [c.role_id as string, c.coverage as string]));
+  return (links.data ?? []).map((l) => {
+    const role = roleById.get(l.role_id as string);
+    return { workspace_id: workspaceOf.get(l.member_id as string) ?? '', role_id: l.role_id as string,
+      name_en: String(role?.name_en ?? ''), name_ar: String(role?.name_ar ?? ''), coverage: coverageOf.get(l.role_id as string) ?? null };
+  });
 }
 
 interface FieldRepState {
@@ -62,16 +74,22 @@ const useFieldRepStore = create<FieldRepState>((set, get) => ({
     if (get().loading[userId]) return;
     set((s) => ({ loading: { ...s.loading, [userId]: true } }));
     try {
-      const value = isFieldRepCoverage(await loadSalesCoverages(userId, workspaceId));
+      const roles = await loadMyWorkspaceRoles(userId);
+      const value = isFieldRepCoverage(roles.filter((r) => r.workspace_id === workspaceId).map((r) => r.coverage ?? 'none'));
       writeCache(userId, value);
       set((s) => ({ byUser: { ...s.byUser, [userId]: value } }));
     } catch (e) {
       // Unknown stays the full view; the next app open tries again.
       console.error('[field rep] could not read Sales roles', e);
       set((s) => ({ byUser: { ...s.byUser, [userId]: s.byUser[userId] ?? false } }));
+    } finally {
+      set((s) => ({ loading: { ...s.loading, [userId]: false } }));
     }
   },
 }));
+
+const RECHECK_MS = 30_000;
+let lastRecheck = Date.now();
 
 let previewValue: boolean | null = null;
 /** Dev-only synthetic previews. */
@@ -100,6 +118,23 @@ export function useFieldRep(): { fieldRep: boolean; known: boolean } {
     if (previewValue !== null || !userId || exempt || !salesWorkspaceId) return;
     void load(userId, salesWorkspaceId);
   }, [userId, exempt, salesWorkspaceId, load]);
+  // An installed app stays open for days: a role given or taken while it was in
+  // the background applies when it comes back to the screen (owner, 2026-10-19).
+  useEffect(() => {
+    if (previewValue !== null || !userId) return;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastRecheck < RECHECK_MS) return;
+      lastRecheck = Date.now();
+      void useAccessStore.getState().load(true).then(() => {
+        const access = useAccessStore.getState().me;
+        const ws = access?.workspaces.find((w) => w.kind === 'sales' && w.member)?.id;
+        if (ws && !access?.is_owner) void useFieldRepStore.getState().load(userId, ws);
+        else if (access) { writeCache(userId, false); useFieldRepStore.setState((s) => ({ byUser: { ...s.byUser, [userId]: false } })); }
+      });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [userId]);
 
   if (previewValue !== null) return { fieldRep: previewValue, known: true };
   if (!userId || exempt) return { fieldRep: false, known: true };

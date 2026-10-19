@@ -69,6 +69,23 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   wassell_effective_file_roles: [],
 };
 
+/**
+ * Database functions that only read but must be answered by the PRIMARY: the
+ * device record cache's catch-up and check (src/lib/recordCache/session.ts).
+ * It compares the rows this device holds with the server's own count; a
+ * replica running about half a second behind would report rows this tab
+ * already received through realtime as missing or stale and "repair" them
+ * backwards. These calls stay POSTs to the primary, and since they write
+ * nothing they do not keep this tab's other reads on the primary.
+ */
+const PRIMARY_READ_RPCS: ReadonlySet<string> = new Set([
+  'record_cache_clock',
+  'record_cache_delta',
+  'record_cache_digest',
+  'record_cache_ids',
+  'record_cache_rows',
+]);
+
 /** How long after this tab's last write its reads stay on the primary. */
 export const READ_YOUR_WRITES_MS = 2000;
 
@@ -184,6 +201,8 @@ export function makeReadRoutingFetch(
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(reads)) return baseFetch(input, init);
     const isRead = method === 'GET' || method === 'HEAD';
+    if (!isRead && method === 'POST' && url.startsWith(rpcs)
+      && PRIMARY_READ_RPCS.has(url.slice(rpcs.length).split(/[/?]/)[0]!)) return baseFetch(input, init);
     const asGet = !isRead && method === 'POST' && url.startsWith(rpcs) && !(input instanceof Request) ? rpcAsGet(url, init) : null;
     if (!isRead && !asGet) {
       if (UNTRACKED_WRITE_TABLES.has(url.slice(reads.length).split(/[/?]/)[0]!)) return baseFetch(input, init);

@@ -1,0 +1,64 @@
+# Device caches: records, settings and client options after the first paint
+
+Owner request (2026-10-19): "both apps are slow on phones — go make it better".
+
+Every login and reload downloaded every record the person may see again: about 29.3k rows / 30.6 MB of JSON for the owner, ~28.4k rows for a sales participant, and 12.8k of those rows are client options. The browser now keeps those rows on the device, paints from them, and asks the server only for what changed. Ported from Wassel CRM's device caches and adapted to Alkhoyool's row security, `records_boot` and the Frankfurt read replica.
+
+## What happens on a reload
+
+1. `src/devicePrefetch.ts` (imported right after the network guard) starts the IndexedDB reads for the stored session's account before React renders — only when the config copy is on for this device.
+2. `initialize()` makes a plan (`RecordCacheSession.plan`): which models this device holds a valid copy of. A copy is valid for the person it was written for (users row + the workspace access `alk_access_me` reports, i.e. what row security reads), for each model's definition (`models.updated_at`, frozen or not), for 14 days and for `CACHE_FORMAT`.
+3. Models the copy holds are read from IndexedDB; the rest load from the network as before (records_boot ranges, sized from the copy's row counts).
+4. `initialized` flips. Client options (`PAINT_DEFERRED_MODEL_NAMES`) are read from the device once the opened page has drawn (`src/lib/afterPageDraw.ts`), or loaded from the network right after `initialized` when the device has no copy of them. Until they land their id is in `bootPendingModelIds`.
+5. `start()`: `record_cache_delta` fetches every visible row changed since the stored cursor (minus 5 minutes, so late commits are never skipped), then `record_cache_digest` compares row count + sum of `version` per model with the device copy. A mismatch (a deleted record, a record that left the person's scope, a missed update) is repaired from `record_cache_ids` + `record_cache_rows`. The same catch-up runs on focus / online; the digest at most every 30 minutes.
+6. The result is written back to IndexedDB in small transactions (one per fully loaded model, then changed buckets, then the cursor). Realtime `records` events keep the copy fresh.
+
+With the config copy (`src/lib/configCache/`) the chrome — models, profiles, users, workflows, views, sales settings and the workspace access — paints from the device as well, and the server's answer replaces it moments later.
+
+## Correctness rules
+
+- **Only server data is stored:** full loads, deltas, digest repairs and realtime payloads (echoes of this tab's writes included) — never optimistic local edits. The server-only keys (`source_import`, `source_import_hash`, `maqsam_payload`) are left out, as `records_boot` does.
+- **Versions decide, not clocks:** a row replaces another only at a higher `version` (or a later `updated_at` after a delete and re-insert). Every UPDATE moves `version` (`records_bump_version` / `frozen_bump_version`, or the writer's own `version = version + 1`) and `updated_at` (`update_updated_at_column`); checked on production 2026-10-19: no function disables triggers, every explicit version write increments.
+- **Unsaved edits are never overwritten:** rows with a write in flight or queued for replay (`dirtyRecordIds`) are left alone in the store.
+- **A repair never moves a row backwards:** rows realtime delivered after the repair asked the server keep their copy (`touched` in `session.ts`).
+- **Primary only:** all `record_cache_*` calls go to the primary (`PRIMARY_READ_RPCS` in `src/lib/supabaseReadRouting.ts`); the Frankfurt replica runs ~0.5 s behind and would report false mismatches. They do not count as writes, so they do not hold other reads on the primary.
+- **Per person, no leakage:** the copy is keyed by the auth user; other people's rows are deleted at every boot; sign-out (here, in another tab, or the session ending) and a deactivated account delete every copy; a change in workspace access discards the copy before painting, and a change during the session stops writing and deletes it.
+- **Config copy gate:** while `configFromDevice` is true, `saveRecord` and every record write wait, writes to `CONFIG_TABLES` are refused with a toast, webhook workflows wait, admin / workflow screens render nothing and page-access denials wait. Realtime and the record cache's catch-up start only after the server's answer.
+
+## Client options after the first paint — what waits
+
+| Place | Behaviour while options are loading |
+| --- | --- |
+| `src/lib/matching/clientOptions.ts` (create unless it exists, bulk save, main option, status, eliminate, reactivate, notes) | waits; after 60 s fails with an error. Delete is refused. |
+| `saveRecord` (any model still landing, and the models its field fallbacks read) | waits |
+| Client 360 options tab, preferred projects, add-option modal | spinner / "loading"; add buttons wait |
+| Chat project messages ("add to client options"), chat project browser | button busy |
+| Booking-call project preferences | "loading" until the saved choices can seed the selection |
+| Call-result popup | appears once options are in |
+| Project finder and follow-up finder (card statuses, add / eliminate / main) | card actions busy, bulk save disabled |
+| Project units inventory "save to client" | busy |
+| AI approvals "approve main project" | busy |
+| Command Center demand, geography demand map, a project's customer demand tab | loading |
+| Client overview "projects in options" | «…» |
+| Lookup cells into a model still loading (e.g. `found_option`) | «…» instead of "deleted record" |
+| Related records panel, client timeline | "the rest is still loading" |
+| My clients (`/sales-workspace/clients`, `/sales/my-clients`) and broadcast audiences (`/sales-workspace/broadcasts`) | the page waits in `AppLayout` (`ROUTES_WAITING_FOR_CLIENT_OPTIONS`): their option filters live in files other sessions own (`src/pages/Sales/lib/salesClientFilters.ts`, `MyClientsPage.tsx`, `src/pages/Broadcasts`). Remove a route once its page waits itself. |
+
+A late load that fails is retried after 3, 10 and 30 s and stays pending (readers keep waiting) — never released onto an empty list.
+
+## Switches
+
+- `feature_flags.record_cache` — the kill switch for the record cache and for loading client options after the first paint. Missing or false = off; switching it off clears the copies devices built from each device's next load. Signed-in users may read this row and `config_cache` (and no other flag).
+- `feature_flags.config_cache` — the config copy.
+- Per device (localStorage, prefixed with the app's namespace): `wassell_record_cache` / `wassell_config_cache` = `'1'` (always on) or `'0'` (always off and cleared); `wassell_paint_deferred` = `''` reads client options before the paint again; `wassell_device_prefetch` = `'0'` turns the pre-render prefetch off.
+- A device remembers the last flag value (`wassell_record_cache_flag`, `wassell_config_cache_flag`): the first boot after the flag turns on keeps a copy, the next paints from it.
+
+## Debug
+
+`__wasselRecordCache()` (mode, state, plan, cursor, last sync, writes, errors), `__wasselRecordCacheSync()` (catch up and verify now), `__wasselRecordDigest()` (per model [rows, version sum] in memory), `__wasselConfigCache()`, `__wasselConfigDigest()`. Marks: `wassell:init:cache-plan`, `init:cache-read`, `init:cache-painted`, `init:ready`, `init:paint-later:start`, `init:paint-later`, `init:late-network`, `init:all-records`, `init:config-from-device`, `init:config-verified`, `cache:delta-applied`, `cache:verified`.
+
+## Checks
+
+- Unit: `src/lib/recordCache/__tests__/` (rules, plan / confirm, catch-up, repair races, dirty rows, permission change), `src/lib/configCache/__tests__/`, `src/lib/bootReadiness.test.ts`, `src/lib/afterPageDraw.test.ts`, `src/lib/onDemandModels.test.ts`, `src/lib/matching/clientOptions.test.ts`.
+- Database (local PGlite): `node scripts/test-record-cache-database.mjs`. Live, rolled back, counts only: `scripts/verify-record-cache.sql`.
+- In a signed-in browser tab: `scripts/record-cache-check/browser-check.js` (tampers only with that browser's own IndexedDB copy and reloads; no server writes).

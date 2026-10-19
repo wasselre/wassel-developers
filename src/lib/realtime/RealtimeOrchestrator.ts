@@ -49,6 +49,8 @@ import {
   mergeWorkflowRun, mergeModelView, mergeProfile, mergeRole, mergeUser,
 } from './mergeHandlers';
 import type { PgEvent, RealtimeOutcome } from './mergeHandlers';
+import { activeRecordCache } from '../recordCache/session';
+import { noteRecordDeleted } from '../onDemandModels';
 
 type SetState = (
   partial: AppState | Partial<AppState> | ((s: AppState) => AppState | Partial<AppState>),
@@ -196,6 +198,14 @@ export function startRealtimeOrchestrator(setState: SetState): () => void {
             // Audit fix H1: pass the incoming `updated_at` so dedup can do
             // strict updated_at comparison instead of relying on a 30s TTL.
             const id = event === 'DELETE' ? payload.old?.id : payload.new?.id;
+            // The device record cache keeps its copy fresh from every server
+            // row, echoes of this tab's own writes included (they carry the
+            // version and trigger-filled fields the optimistic copy lacks), so
+            // it is told before the echo filter below.
+            if (spec.table === 'records') activeRecordCache()?.noteRealtime(event, payload);
+            // A row deleted while a late model loads must not come back from
+            // that load's snapshot — this tab's own deletes too.
+            if (spec.table === 'records' && event === 'DELETE' && id) noteRecordDeleted(id);
             const incomingUpdatedAt =
               event === 'DELETE'
                 ? null

@@ -206,6 +206,22 @@ describe('activity log writes', () => {
   });
 });
 
+describe('device record cache calls', () => {
+  it('are answered by the primary and do not keep the next reads there', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
+    for (const fn of ['record_cache_clock', 'record_cache_delta', 'record_cache_digest', 'record_cache_ids', 'record_cache_rows']) {
+      await routed(`${PRIMARY}/rest/v1/rpc/${fn}`, { method: 'POST', body: '{"p_model_ids":["a"]}' });
+    }
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*`);
+    expect(calls).toEqual([
+      ...['record_cache_clock', 'record_cache_delta', 'record_cache_digest', 'record_cache_ids', 'record_cache_rows']
+        .map((fn) => ({ url: `${PRIMARY}/rest/v1/rpc/${fn}`, method: 'POST' })),
+      { url: `${BALANCER}/rest/v1/records_boot?select=*`, method: 'GET' },
+    ]);
+  });
+});
+
 describe('when the replica cannot answer', () => {
   const failing = (balancer: () => Response | Promise<Response>) => recorder((url) => (url.startsWith(BALANCER) ? balancer() : new Response('[]', { status: 200 })));
 

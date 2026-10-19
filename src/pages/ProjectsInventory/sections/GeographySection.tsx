@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, ArrowRight, ChevronLeft } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { modelByName, asFiniteNumber } from '@/lib/projects/projectView';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import {
@@ -49,9 +50,14 @@ function severityColor(m: DistrictMetric): string {
 
 interface Crumb { ext: string; name: string }
 
+/** Demand reads them; they land a moment after the first paint
+ *  (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const DEMAND_LATE_MODELS = ['client_property_options'];
+
 export default function GeographySection({ isAr }: { isAr: boolean }) {
   const navigate = useNavigate();
   const { models, records, users, initialized } = useAppStore();
+  const demandPending = useModelsPending(DEMAND_LATE_MODELS);
   const translationVersion = useRecordTranslationVersion();
   const allModel = modelByName(models, 'all_projects');
   const ourModel = modelByName(models, 'our_projects');
@@ -153,7 +159,7 @@ export default function GeographySection({ isAr }: { isAr: boolean }) {
     [selDistrict, districtMetric.allRecords],
   );
 
-  if (!initialized) return <div className="card p-8 text-center text-charcoal/40 text-sm">{isAr ? 'جارٍ تحميل بيانات الجغرافيا والطلب…' : 'Loading geography + demand data…'}</div>;
+  if (!initialized || demandPending) return <div className="card p-8 text-center text-charcoal/40 text-sm">{isAr ? 'جارٍ تحميل بيانات الجغرافيا والطلب…' : 'Loading geography + demand data…'}</div>;
 
   const nFmt = (v: number) => v.toLocaleString(isAr ? 'ar-SA' : 'en-US');
   const crumbBtn = 'inline-flex items-center gap-1 text-charcoal/60 hover:text-copper transition-colors';

@@ -2444,11 +2444,13 @@ export interface AppState {
    *  brief "loading listings…" state on first visit before the
    *  background load lands. Models not background-loaded are absent. */
   summaryLoadState: Record<string, SummaryLoadState>;
-  /** Model ids whose records are still loading in the SECOND boot wave
-   *  (deferred full load, e.g. units). Non-empty only during the brief gap
-   *  between the light models painting and the heavy models landing. A list
-   *  page for one of these ids shows a loading skeleton instead of its empty
-   *  state until the id clears. */
+  /** Model ids whose records are still loading after `initialized`: the
+   *  SECOND boot wave (deferred full load, e.g. units) and, with the device
+   *  record cache on, the models loaded after the first paint
+   *  (lazyModels.PAINT_DEFERRED_MODEL_NAMES: client options). Non-empty only
+   *  during the brief gap after the light models paint. A list page for one of
+   *  these ids shows a loading skeleton instead of its empty state, and
+   *  anything derived from their rows waits (src/lib/bootReadiness.ts). */
   bootPendingModelIds: string[];
   workflows: Workflow[];
   workflowGroups: WorkflowGroup[];
@@ -2529,6 +2531,10 @@ export interface AppState {
    *  soon as this flips. Page bodies that need records can show a
    *  skeleton until `initialized` flips. */
   criticalDataReady: boolean;
+  /** True while this boot shows the device config copy (src/lib/configCache)
+   *  and the server's answer has not replaced it yet: record writes wait,
+   *  config writes are refused, and admin screens and access denials wait. */
+  configFromDevice: boolean;
   initialize: () => Promise<void>;
 
   // Auth actions

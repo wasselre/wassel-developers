@@ -28,19 +28,22 @@ export default function RequirePageAccess({
 }) {
   const { t } = useTranslation();
   const initialized = useGuardReady();
+  // A denial waits for the server's profiles and access when a reload is
+  // still showing the device's saved config copy; an allowed page renders at once.
+  const configFromDevice = useAppStore((s) => s.configFromDevice);
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanAccessPage(pageId);
   const toastedRef = useRef(false);
 
   useEffect(() => {
-    if (!initialized) return;
+    if (!initialized || configFromDevice) return;
     if (allowed) return;
     if (toastedRef.current) return;
     toastedRef.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, allowed, addToast, t]);
+  }, [initialized, configFromDevice, allowed, addToast, t]);
 
   if (!initialized) return null;
-  if (!allowed) return <Navigate to="/" replace />;
+  if (!allowed) return configFromDevice ? null : <Navigate to="/" replace />;
   return <>{children}</>;
 }

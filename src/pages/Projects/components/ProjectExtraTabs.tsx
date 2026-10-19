@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AppModel, AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import Button from '@/components/ui/Button';
 import {
   modelByName, fieldByCandidates, optionFor, asString, asFiniteNumber,
@@ -164,9 +165,16 @@ function fmtBudget(r: { min: number | null; max: number | null } | null, isAr: b
   return null;
 }
 
+/** Demand reads them; they land a moment after the first paint
+ *  (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const DEMAND_LATE_MODELS = ['client_property_options'];
+
 export function CustomerDemandTab({ view, isAr }: { view: ProjectView; isAr: boolean }) {
   const navigate = useNavigate();
   const { models, records, users } = useAppStore();
+  // "In their client options" is one of the two reasons a client shows here:
+  // loading until the options are in, never a short list.
+  const demandPending = useModelsPending(DEMAND_LATE_MODELS);
   const translationVersion = useRecordTranslationVersion();
   const clientsModel = modelByName(models, 'clients');
   const allModel = modelByName(models, 'all_projects');
@@ -192,6 +200,14 @@ export function CustomerDemandTab({ view, isAr }: { view: ProjectView; isAr: boo
   }, [clientsModel, allModel, models, records, users, isAr, view.id, view.raw, translationVersion]);
 
   const resultPage = useCollectionPagination(matched, JSON.stringify([view.id, isAr]));
+
+  if (demandPending) {
+    return (
+      <div className="card p-8 text-center text-charcoal/45 text-sm" role="status">
+        {isAr ? 'جارٍ تحميل طلب العملاء…' : 'Loading client demand…'}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">

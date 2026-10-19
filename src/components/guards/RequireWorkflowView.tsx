@@ -13,7 +13,11 @@ import { useCanViewWorkflows } from '@/hooks/usePermission';
  */
 export default function RequireWorkflowView({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const initialized = useAppStore((s) => s.initialized);
+  // Workflow screens decide on the server's profiles only — not while a
+  // reload still shows the device's saved config copy.
+  const storeReady = useAppStore((s) => s.initialized);
+  const configFromDevice = useAppStore((s) => s.configFromDevice);
+  const initialized = storeReady && !configFromDevice;
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanViewWorkflows();
   const toastedRef = useRef(false);

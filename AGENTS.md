@@ -50,6 +50,15 @@ The browser network guard (`src/lib/isolation/browser.ts`) admits the load balan
 
 Rollback: unset the variable and redeploy before removing the replica.
 
+The device record cache's functions (`record_cache_*`, `PRIMARY_READ_RPCS`) only read but stay on the primary: a replica half a second behind would report false mismatches.
+
+## Device caches (2026-10-19)
+
+- **Record cache:** `src/lib/recordCache/` keeps the login's records in IndexedDB per signed-in person (flag `feature_flags.record_cache`, the kill switch; per device `wassell_record_cache = '1' | '0'` in the app's namespaced localStorage). A reload paints from it, then `record_cache_delta` fetches what changed and `record_cache_digest` (row count + sum of `version` per model, under the person's own row security) finds deletes and rows that left their scope. So every change to `records` or a frozen table must move `updated_at` and `version` — the triggers do; never bypass them. Bump `CACHE_FORMAT` in `core.ts` when the boot row shape changes. The copy is tied to the users row and `alk_access_me`; it is wiped on sign-out, for other people on a shared device, and when the flag goes off.
+- **Client options after the first paint:** with the record cache on, `client_property_options` (`PAINT_DEFERRED_MODEL_NAMES`) lands a moment after `initialized` and stays in `bootPendingModelIds` until then. Anything that writes or derives a value from them must wait — `await whenModelsReady([...])` / `useModelsPending([...])` (`src/lib/bootReadiness.ts`) — never treat "not loaded yet" as "none". `src/lib/matching/clientOptions.ts` already waits for every write.
+- **Config copy:** `src/lib/configCache/` paints settings and menus from the device (flag `feature_flags.config_cache`); until the server's answer replaces it (`configFromDevice`), record writes wait, writes to `CONFIG_TABLES` are refused and admin screens and access denials wait. Store only server data in it.
+- Details, checks and measurements: `docs/device-cache.md`.
+
 ## Shared process for Claude and Codex
 
 Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before working. `CLAUDE.md` points Claude to these same rules. Preserve the independence and capability rules above.

@@ -34,6 +34,7 @@ import { useLocation } from 'react-router-dom';
 import { Bell, Loader2, Phone, Sparkles, X } from 'lucide-react';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import OutcomePanel from './OutcomePanel';
@@ -49,6 +50,10 @@ import type { AppRecord } from '@/types';
 
 /** Property options shown to jog the rep's memory. */
 interface OptionCard { id: string; name: string; status: string | null; isMain: boolean; score: number | null }
+
+/** Models the popup reads that land a moment after the first paint
+ *  (lazyModels.PAINT_DEFERRED_MODEL_NAMES): it appears only once they are in. */
+const LATE_MODELS = ['client_property_options'];
 
 export default function CallResultConfirmHost() {
   const { models, records, language, saveRecord, addToast, currentUserId } = useAppStore();
@@ -66,8 +71,11 @@ export default function CallResultConfirmHost() {
   const synthIds = useRef<Map<string, string>>(new Map());
 
   // Oldest first — the rep confirms them one at a time, in the order the calls
-  // actually happened, so the narrative matches their memory.
-  const active = pending[0] ?? null;
+  // actually happened, so the narrative matches their memory. Shown only once
+  // the client's options are in: never a card list that reads "none" while
+  // they are still loading.
+  const lateModelsPending = useModelsPending(LATE_MODELS);
+  const active = lateModelsPending ? null : (pending[0] ?? null);
 
   const reload = useCallback(() => {
     void listPendingSuggestions()

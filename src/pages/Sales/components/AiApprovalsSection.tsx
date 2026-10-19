@@ -9,6 +9,7 @@ import type { AiAction, AppRecord } from '@/types';
 import { decideAiAction } from '@/lib/aiActions/client';
 import { resolveChatSuggestion, type ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
 import { CLIENT_OPTIONS_MODEL, saveClientOption, setMainOption } from '@/lib/matching/clientOptions';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { outcomeLabel } from '@/pages/Chats/lib/useChatOutcomeSuggestion';
 import CompleteWhatsAppFollowupModal from '@/pages/Chats/components/CompleteWhatsAppFollowupModal';
 import ChatThreadModal from '@/pages/Chats/components/ChatThreadModal';
@@ -275,6 +276,9 @@ function ResultCard({ suggestion: s, isAr, onDone }: {
   const addToast = useAppStore((st) => st.addToast);
   const [open, setOpen] = useState(false);
   const [busyMain, setBusyMain] = useState(false);
+  // The client's options land a moment after the first paint: until then
+  // "already the main project" cannot be told, so the approval waits.
+  const optionsPending = useModelsPending([CLIENT_OPTIONS_MODEL]);
   const [busyDismiss, setBusyDismiss] = useState(false);
 
   const followupsModel = models.find((m) => m.name === 'followups');
@@ -286,7 +290,7 @@ function ResultCard({ suggestion: s, isAr, onDone }: {
   const mainOption = optionsModel && s.suggested_main_project_id
     ? (records[optionsModel.id] ?? []).find((r) => r.data.client_id === s.client_id && r.data.source_type === 'project' && r.data.source_id === s.suggested_main_project_id)
     : undefined;
-  const mainAlreadySet = mainOption?.data.is_main === true;
+  const mainAlreadySet = !optionsPending && mainOption?.data.is_main === true;
 
   const approveMain = async () => {
     if (!s.suggested_main_project_id) return;
@@ -357,8 +361,8 @@ function ResultCard({ suggestion: s, isAr, onDone }: {
           {mainAlreadySet ? (
             <span className="inline-flex items-center gap-1 text-[#0f7a52]"><CheckCircle2 size={12} /> {L('محدّد', 'Set')}</span>
           ) : (
-            <Button className={BTN} variant="secondary" disabled={busyMain} onClick={() => void approveMain()}>
-              {busyMain ? <Loader2 size={12} className="animate-spin" /> : <Star size={12} />}
+            <Button className={BTN} variant="secondary" disabled={busyMain || optionsPending} onClick={() => void approveMain()}>
+              {busyMain || optionsPending ? <Loader2 size={12} className="animate-spin" /> : <Star size={12} />}
               {L('اعتمد كمشروع رئيسي', 'Approve as main project')}
             </Button>
           )}

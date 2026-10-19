@@ -8,6 +8,7 @@ import { normalizeForSearch } from '@/lib/recordSearch';
 import { modelByName, fieldByCandidates, resolveProjectView, type OptionView, type ProjectView } from '@/lib/projects/projectView';
 import { resolveUnitView, unitsForProject, sortUnits, unitOccupiesLevel, unitLevelCounts, type UnitView, type UnitSortKey } from '@/lib/projects/unitView';
 import { saveUnitToClient } from '@/lib/matching/saveUnitOption';
+import { useModelsPending } from '@/lib/bootReadiness';
 import type { ClientOptionStatus } from '@/lib/matching/clientOptions';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { buildUnitsTablePdf, unitsPdfFilename } from '@/lib/projects/unitsPdf';
@@ -57,6 +58,8 @@ interface UnitsInventoryProps {
 
 /** Drop the punctuation reps omit when typing a code by hand (B-18 -> b18). */
 const stripSeparators = (s: string) => s.replace(/[\s\-_/.]/g, '');
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
 const SAR = (n: number | null, isAr: boolean) => (n === null ? (isAr ? 'غير متوفر' : 'N/A') : `${n.toLocaleString(isAr ? 'ar-SA' : 'en-US')} ${isAr ? 'ر.س' : 'SAR'}`);
 
@@ -114,6 +117,9 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
   // mid-save, and this client's already-saved unit options → status, so a saved
   // unit shows "In options" instead of the Save button.
   const [savingUnitId, setSavingUnitId] = useState<string | null>(null);
+  // The client's options land a moment after the first paint
+  // (lazyModels.PAINT_DEFERRED_MODEL_NAMES): Save shows as busy until then.
+  const optionsPending = useModelsPending(CLIENT_OPTIONS_MODELS);
   const savedUnitStatus = useMemo(() => {
     const map = new Map<string, ClientOptionStatus>();
     if (!clientId) return map;
@@ -563,8 +569,8 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
                   {clientId && (
                     <td className="p-2 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       {(() => {
-                        const st = savedUnitStatus.get(u.id);
-                        const busy = savingUnitId === u.id;
+                        const st = optionsPending ? undefined : savedUnitStatus.get(u.id);
+                        const busy = savingUnitId === u.id || optionsPending;
                         if (st === 'eliminated') {
                           return (
                             <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700">
@@ -612,7 +618,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
         saveOptionState={
           !clientId || !drawerUnit
             ? undefined
-            : savingUnitId === drawerUnit.id
+            : savingUnitId === drawerUnit.id || optionsPending
               ? 'saving'
               : savedUnitStatus.get(drawerUnit.id) === 'eliminated'
                 ? 'eliminated'

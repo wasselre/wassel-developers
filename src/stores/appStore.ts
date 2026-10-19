@@ -53,6 +53,19 @@ import {
 import type { PaginatedRecordsByModel, RecordsPageCache } from '@/lib/recordsCache';
 import { bootExcludedModelIds, bootDeferredModelIds, isSummaryModelName, summaryViewName } from '@/lib/lazyModels';
 import { BOOT_RECORDS_VIEW, bootRecordsPlan, bootShardCount, frozenAmong, samePlan, type BootRecordsPlan } from '@/lib/bootRecords';
+import { modelIdsLanding, whenModelIdsLanded } from '@/lib/bootReadiness';
+import { afterPageDraw } from '@/lib/afterPageDraw';
+import { beginDeleteWindow, mergeLoadedRows, noteRecordDeleted } from '@/lib/onDemandModels';
+import { fallbackReadModelIds } from '@/lib/modelReads';
+import { beginRecordCacheBoot, recordCachePaintDeferredNames, recordCacheSignOut } from '@/lib/recordCache/session';
+import type { RecordCacheHost, RecordCachePlan } from '@/lib/recordCache/session';
+import { resetDeviceCacheFlags } from '@/lib/recordCache/flags';
+import { beginConfigBoot, configCacheSignOut, disableConfigCacheForThisTab } from '@/lib/configCache/session';
+import type { DeviceConfig } from '@/lib/configCache/session';
+import { CONFIG_TABLES } from '@/lib/configCache/core';
+import type { BootConfig } from '@/lib/configCache/core';
+import { useAccessStore } from '@/lib/access/useAccess';
+import type { MyAccess } from '@/lib/access/types';
 import { isRetiredModel } from '@/lib/featureFlags';
 import type {
   TrackedLinkEngagement,
@@ -445,6 +458,102 @@ function canWriteToSupabase(): boolean {
   }
 }
 
+// ─── Device config gate ──────────────────────────────────────────────
+// A boot painted from the device config copy (src/lib/configCache, flag
+// `config_cache`) shows the server's LAST answer for models, profiles, users,
+// workflows, … until initialize()'s verification applies the current one.
+// Until then nothing may act on that copy: record writes (and saveRecord as a
+// whole, workflows included) wait here, writes to the config tables are
+// refused — their rows were built from the device copy and could put an older
+// definition back over the server's — and realtime, webhook workflows and the
+// admin / config screens start only afterwards. `configFromDevice` in the
+// store mirrors this for the UI.
+//
+// States: 'server'  — the store holds the server's config (normal);
+//         'waiting' — the device copy is showing and the server's answer is
+//                     on its way: config writes refused, everything else waits;
+//         'device'  — the server's answer could not be read this boot: the
+//                     copy stays, config writes stay refused, other writes go
+//                     ahead as they do when a boot's config loads fail.
+type DeviceConfigState = 'server' | 'waiting' | 'device';
+let deviceConfigState: DeviceConfigState = 'server';
+let configFromDevice = false;
+let serverConfigWaiters: Array<() => void> = [];
+
+function setDeviceConfigState(next: DeviceConfigState): void {
+  deviceConfigState = next;
+  configFromDevice = next !== 'server';
+  if (next !== 'waiting') for (const resolve of serverConfigWaiters.splice(0)) resolve();
+}
+
+/** Resolves once the server's config has replaced the device copy (or could
+ *  not be read) — at once on a boot that never painted from the device. */
+function serverConfigReady(): Promise<void> {
+  if (deviceConfigState !== 'waiting') return Promise.resolve();
+  return new Promise((resolve) => serverConfigWaiters.push(resolve));
+}
+
+/** Bumped by every initialize() and every sign-out: a boot's later steps
+ *  apply only while their generation is still the current one. */
+let initializeGeneration = 0;
+
+/** A config-table write built while the device copy was showing: refused,
+ *  loudly. The in-memory change is replaced by the server's copy moments later. */
+function refuseDeviceConfigWrite(table: string, op: 'upsert' | 'delete'): void {
+  console.error(`[configCache] refused ${op} on ${table}: built from this device's saved settings before the server's copy replaced them`);
+  try {
+    const s = useAppStore.getState();
+    s.addToast(
+      s.language === 'ar'
+        ? 'ما زالت الإعدادات تُحدَّث من الخادم — لم يُحفظ هذا التعديل، أعد المحاولة بعد لحظة.'
+        : 'Settings are still updating from the server — this change was not saved. Try again in a moment.',
+      'error',
+    );
+  } catch (err) {
+    // Store not constructed yet — the console.error above carries the detail.
+    console.error('[configCache] could not show the refusal toast:', err);
+  }
+}
+
+/** The signed-in person's workspace access as the shared access store holds
+ *  it: undefined while unknown, null when it could not be read. */
+function currentWorkspaceAccess(): unknown {
+  const s = useAccessStore.getState();
+  if (s.status === 'ready') return s.me;
+  return s.status === 'error' ? null : undefined;
+}
+
+/**
+ * alk_access_me for this boot, read afresh (it also refreshes the shared
+ * access store the screens use). The device caches tie their copies to it:
+ * it is part of what row security reads. null when it cannot be read within
+ * 10 s — the boot then loads its records from the network as before.
+ */
+function bootWorkspaceAccess(): Promise<unknown> {
+  return new Promise<unknown>((resolve) => {
+    let done = false;
+    const finish = (v: unknown) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = setTimeout(() => {
+      console.warn('[deviceCache] workspace access took over 10 s; loading records from the network');
+      finish(null);
+    }, 10_000);
+    void useAccessStore.getState().load(true).then(() => {
+      const s = useAccessStore.getState();
+      finish(s.status === 'ready' ? s.me : null);
+    }, () => finish(null));
+  });
+}
+
+/** A different person, or nobody: forget the previous person's workspace access. */
+function resetWorkspaceAccess(): void {
+  useAccessStore.setState({ me: null, status: 'idle', error: '' });
+}
+
 // ─── Pending sync queue ──────────────────────────────────────────────
 // Persists Supabase writes that failed (or that the user wasn't signed in
 // to attempt) so they can be replayed on the next page load BEFORE
@@ -546,6 +655,23 @@ function savePendingQueue(queue: PendingWrite[]): void {
       // Store not yet ready; console message above is enough.
     }
   }
+}
+
+/** Record ids with a local write in flight or waiting in the replay queue.
+ *  The device record cache (src/lib/recordCache) never overwrites or removes
+ *  these rows in the store while it catches up with the server. */
+function dirtyRecordIds(): Set<string> {
+  const ids = new Set<string>();
+  const prefix = writeKey('records', '');
+  for (const key of pendingWrites.keys()) {
+    if (key.startsWith(prefix)) ids.add(key.slice(prefix.length));
+  }
+  for (const w of loadPendingQueue()) {
+    if (w.table !== 'records') continue;
+    const id = (w.row as { id?: string } | undefined)?.id ?? w.rowId;
+    if (id) ids.add(id);
+  }
+  return ids;
 }
 
 function enqueuePendingWrite(entry: Omit<PendingWrite, 'id' | 'enqueuedAt' | 'attempts'>): void {
@@ -718,6 +844,15 @@ async function supabaseUpsert(
   // No Supabase client at all (env not configured) → pure offline-only mode.
   // Nothing to queue, nothing to retry.
   if (!supabase) return;
+  // Device config copy still showing (see the gate above): never write it
+  // back; anything else waits for the server's copy.
+  if (configFromDevice) {
+    if (CONFIG_TABLES.has(table)) {
+      refuseDeviceConfigWrite(table, 'upsert');
+      return;
+    }
+    await serverConfigReady();
+  }
   // Signed out / mid-bootstrap → can't write to Supabase right now, but the
   // change must not be lost. Queue it; replayPendingWrites picks it up next
   // initialize() once auth is restored.
@@ -793,6 +928,13 @@ async function supabaseUpsert(
 
 async function supabaseDelete(table: string, id: string): Promise<void> {
   if (!supabase) return;
+  if (configFromDevice) {
+    if (CONFIG_TABLES.has(table)) {
+      refuseDeviceConfigWrite(table, 'delete');
+      return;
+    }
+    await serverConfigReady();
+  }
   if (!canWriteToSupabase()) {
     enqueuePendingWrite({ op: 'delete', table, rowId: id });
     return;
@@ -975,6 +1117,10 @@ async function supabaseRecordUpsert(
   opts: { expectedVersion?: number | null } = {},
 ): Promise<SaveResult> {
   if (!supabase) return { status: 'saved' };
+  // Whether the model is frozen / a sales model (which write path) is read
+  // from the store's models: wait until those are the server's (device
+  // config gate).
+  await serverConfigReady();
   // Stale-build lockout (conflict-storm layer 2): once this tab is confirmed
   // outdated AND it tripped the storm breaker, every save short-circuits here —
   // terminal + NON-silent (returns 'conflict' so the caller surfaces it; the
@@ -1231,6 +1377,7 @@ async function supabaseRecordUpsert(
 
 async function supabaseRecordDelete(modelId: string, recordId: string): Promise<void> {
   if (!supabase) return;
+  await serverConfigReady();
   if (!canWriteToSupabase()) {
     enqueuePendingWrite({
       op: 'record_delete',
@@ -1963,6 +2110,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   mapsViewState: {},
   initialized: false,
   criticalDataReady: false,
+  configFromDevice: false,
   // Phase E.2: empty paginated cache. First loadRecordsPage call per
   // (modelId, filterKey) populates this lazily — never blocks init.
   recordsByModel: {} as PaginatedRecordsByModel,
@@ -1979,6 +2127,37 @@ export const useAppStore = create<AppState>((set, get) => ({
     // marks emitted during init are observable from the console.
     installPerfMarkers();
     markEvent('init:start');
+    // Debug: per-model [row count, version sum] of the records in memory, so a
+    // boot painted from the device copy can be compared with a network boot.
+    (globalThis as unknown as { __wasselRecordDigest?: () => Record<string, [number, number]> }).__wasselRecordDigest = () => {
+      const s = get();
+      const names = new Map(s.models.map((m) => [m.id, m.name]));
+      const out: Record<string, [number, number]> = {};
+      for (const [modelId, rows] of Object.entries(s.records)) {
+        let v = 0;
+        for (const r of rows) v += r.version ?? 0;
+        out[names.get(modelId) ?? modelId] = [rows.length, v];
+      }
+      return out;
+    };
+    // Debug: the config in memory as sorted ids per table (models also by
+    // updated_at), and where it came from — so a boot painted from the device
+    // config copy can be compared with the server's rows.
+    (globalThis as unknown as { __wasselConfigDigest?: () => Record<string, unknown> }).__wasselConfigDigest = () => {
+      const s = get();
+      const ids = (rows: Array<{ id: string }>) => rows.map((r) => r.id).sort();
+      return {
+        fromDevice: s.configFromDevice,
+        currentUserId: s.currentUserId,
+        models: s.models.map((m) => `${m.id}|${m.updated_at ?? ''}`).sort(),
+        model_groups: ids(s.groups), profiles: ids(s.profiles), roles: ids(s.roles), users: ids(s.users),
+        model_views: ids(s.views), workflows: ids(s.workflows), workflow_groups: ids(s.workflowGroups),
+        metric_definitions: ids(s.metricDefinitions), sales_process_overrides: ids(s.salesProcessOverrides),
+        sales_processes: ids(s.salesProcesses), sales_process_versions: ids(s.salesProcessVersions),
+        sales_experiments: ids(s.salesExperiments), client_sales_process_assignments: ids(s.clientSalesProcessAssignments),
+        field_templates: ids(s.fieldTemplates), webhook_slugs: ids(s.webhookSlugs),
+      };
+    };
 
     // Wire the Supabase error reporter to push user-visible toasts. We do
     // this lazily (here, not at module scope) because `useAppStore` isn't
@@ -2010,6 +2189,40 @@ export const useAppStore = create<AppState>((set, get) => ({
     // handler's stale-dedup harmlessly skips rows we already have.
     const loadsStartedAtIso = new Date().toISOString();
 
+    // ─── Device caches (2026-10-19, owner: "both apps are slow on phones") ──
+    // Device record cache (src/lib/recordCache/, flag `record_cache`): when
+    // this device holds a valid copy for this person, records paint from
+    // IndexedDB and only what changed comes from the network (delta + digest,
+    // after the first paint). Null / no plan → this boot is exactly the
+    // network load below.
+    resetDeviceCacheFlags();
+    const bootAuthUid = get().authUid;
+    const bootAuthEmail = get().authEmail;
+    const recordCache = beginRecordCacheBoot(bootAuthUid);
+    // Device config copy (src/lib/configCache/, flag `config_cache`): when
+    // this device holds the server's last answer for the chrome-critical
+    // config, the boot paints from it — chrome, the record-cache plan, the
+    // records — without waiting on the network, and the server's answer
+    // replaces it a moment later (the device branch below). Null → the config
+    // comes from the network exactly as before.
+    const bootGen = ++initializeGeneration;
+    const configBoot = beginConfigBoot(bootAuthUid);
+    const deviceConfigP: Promise<DeviceConfig | null> = configBoot
+      ? configBoot.read(bootAuthUid, bootAuthEmail)
+      : Promise.resolve(null);
+    // Models loaded a moment AFTER `initialized` (lazyModels.PAINT_DEFERRED_
+    // MODEL_NAMES: client options), on a boot with the record cache on for
+    // this device: read from the device once the opened page has drawn, or
+    // from the network right after `initialized`. Everything that depends on
+    // them waits (src/lib/bootReadiness.ts). Empty → they load in the main
+    // wave as before (cache off, or a device that has not seen the flag on).
+    const lateNames: ReadonlySet<string> = recordCache && recordCache.mode !== 'probe'
+      ? recordCachePaintDeferredNames()
+      : new Set<string>();
+    // The person's workspace access (alk_access_me): row security reads it,
+    // so the device copies are tied to it. Read afresh at every boot.
+    const accessP: Promise<unknown> = recordCache || configBoot ? bootWorkspaceAccess() : Promise.resolve(null);
+
     // ─────────────────────────────────────────────────────────────────
     // Phase D.1: PARALLEL LOAD KICKOFF
     // ─────────────────────────────────────────────────────────────────
@@ -2022,12 +2235,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     // other. The FK ordering for BACKFILL upserts (groups before models,
     // profiles before users) is preserved by the awaits later in this
     // function: those still happen serially.
-    //
-    // Boot time on a 200ms-RTT link drops from ~3000ms to ~250ms.
-    // Re-instrument via performance.mark()/measure() (Phase G.2).
     performance.mark('wassell:init:loads:start');
     const groupsP            = supabaseLoad<ModelGroup>('model_groups');
     const modelsP            = supabaseLoad<AppModel>('models');
+    // Profiles + users are kicked off here (not with the other config loads
+    // below) because the record-cache plan needs them: the device copy is
+    // valid only for the permissions it was loaded under.
+    const profilesP          = supabaseLoad<Profile>('profiles');
+    const usersP             = supabaseLoad<User>('users');
+    // The models this boot plans its record loads with: the device config
+    // copy's when the boot paints from it, else the server's.
+    const bootModelsP: Promise<AppModel[] | null> = (async () => (await deviceConfigP)?.config.models ?? await modelsP)();
     // Large models (summary + lazy) must never enter the boot payload —
     // their rows would bloat the main records tail that gates clients /
     // followups / units. Mapping their names to ids needs a model list: wave 1
@@ -2037,14 +2255,127 @@ export const useAppStore = create<AppState>((set, get) => ({
     // `models`; when models fail to load too it excludes nothing (fail-safe).
     // Summary models' slim full set loads on demand (see below).
     const cachedModelsAtBoot = loadLocal<AppModel[]>('wassell_models');
-    const earlyBootPlan = cachedModelsAtBoot && cachedModelsAtBoot.length > 0 ? bootRecordsPlan(cachedModelsAtBoot) : null;
-    const earlyRecordsP = earlyBootPlan ? loadWaveOneRecords(earlyBootPlan) : null;
-    const unifiedRecordsP    = (async () => {
+    // Main-wave model ids: everything the bulk boot load carries.
+    const mainWaveIds = (loaded: AppModel[] | null | undefined): string[] => {
+      if (!loaded) return [];
+      const excluded = new Set(bootExcludedModelIds(loaded));
+      return loaded.filter((m) => !excluded.has(m.id)).map((m) => m.id);
+    };
+    // The main-wave models this boot loads after `initialized` instead.
+    const lateIdsOf = (loaded: AppModel[] | null | undefined): string[] => {
+      if (!loaded || lateNames.size === 0) return [];
+      const late = new Set(loaded.filter((m) => lateNames.has(m.name)).map((m) => m.id));
+      return mainWaveIds(loaded).filter((id) => late.has(id));
+    };
+    // Which models paint from the device copy this boot. Resolves null at
+    // once when the record cache is off, so the loads below behave exactly as
+    // before. Painting from the device config copy, the plan is provisional
+    // (made from that copy, no network wait); the device branch below
+    // confirms it against the server's models / users / profiles / access
+    // before anything syncs. A device without a copy starts its network load
+    // at once, and the session learns who this is in the background (it
+    // stores what this boot loads).
+    const identityP = (async () => {
+      const [m, u, p, a] = await Promise.all([modelsP, usersP, profilesP, accessP]);
+      return { models: m, users: u, profiles: p, access: a, authUid: bootAuthUid, authEmail: bootAuthEmail };
+    })();
+    const cachePlanP: Promise<RecordCachePlan | null> = recordCache && recordCache.mode !== 'probe'
+      ? (async () => {
+          const device = await deviceConfigP;
+          if (device) {
+            const { models: m, users: u, profiles: p } = device.config;
+            return recordCache.plan(
+              { models: m, users: u, profiles: p, access: device.access, authUid: bootAuthUid, authEmail: bootAuthEmail },
+              { provisional: true },
+            );
+          }
+          if (!(await recordCache.hasCopy())) {
+            void identityP.then((input) => recordCache.plan(input));
+            return { cached: new Set<string>() };
+          }
+          return recordCache.plan(await identityP);
+        })()
+      : Promise.resolve(null);
+    // How many id ranges a network load of some models requests at once
+    // (lib/bootRecords.ts bootShardCount), from the rows the device copy held
+    // for them; 32 when unknown. A big model the copy cannot paint (edited
+    // since, or loaded after the first paint) arrives in about one round trip
+    // instead of a page at a time.
+    const rowHintsP: Promise<Map<string, number>> = recordCache ? recordCache.storedRowCounts() : Promise.resolve(new Map());
+    const shardsFor = async (ids: string[]): Promise<number> => {
+      const hints = await rowHintsP;
+      let n = 0;
+      let known = false;
+      for (const id of ids) {
+        const c = hints.get(id);
+        if (c !== undefined) { n += c; known = true; }
+      }
+      return bootShardCount(known ? n : null);
+    };
+    // Network wave 1 as before (records_boot ranges from the saved model list),
+    // without the models loaded after `initialized`.
+    const networkWaveOne = async (): Promise<{ rows: AppRecord[] | null; ids: string[] }> => {
+      const earlyBootPlan = cachedModelsAtBoot && cachedModelsAtBoot.length > 0
+        ? bootRecordsPlan(cachedModelsAtBoot, lateIdsOf(cachedModelsAtBoot))
+        : null;
+      const earlyRecordsP = earlyBootPlan ? loadWaveOneRecords(earlyBootPlan) : null;
       const loadedModels = await modelsP;
-      const freshPlan = loadedModels && loadedModels.length > 0 ? bootRecordsPlan(loadedModels) : null;
-      if (earlyRecordsP && earlyBootPlan && (!freshPlan || samePlan(earlyBootPlan, freshPlan))) return earlyRecordsP;
-      if (freshPlan) return loadWaveOneRecords(freshPlan);
-      return supabaseLoad<AppRecord>('unified_records', { excludeModelIds: loadedModels ? bootExcludedModelIds(loadedModels) : [] });
+      const freshPlan = loadedModels && loadedModels.length > 0 ? bootRecordsPlan(loadedModels, lateIdsOf(loadedModels)) : null;
+      const late = new Set([...lateIdsOf(loadedModels), ...lateIdsOf(cachedModelsAtBoot)]);
+      const ids = mainWaveIds(loadedModels ?? cachedModelsAtBoot).filter((id) => !late.has(id));
+      if (earlyRecordsP && earlyBootPlan && (!freshPlan || samePlan(earlyBootPlan, freshPlan))) return { rows: await earlyRecordsP, ids };
+      if (freshPlan) return { rows: await loadWaveOneRecords(freshPlan), ids };
+      return {
+        rows: await supabaseLoad<AppRecord>('unified_records', { excludeModelIds: loadedModels ? [...bootExcludedModelIds(loadedModels), ...late] : [] }),
+        ids,
+      };
+    };
+    const unifiedRecordsP = (async (): Promise<AppRecord[] | null> => {
+      const plan = await cachePlanP;
+      const t0 = performance.now();
+      if (!plan || plan.cached.size === 0) {
+        const { rows, ids } = await networkWaveOne();
+        recordCache?.noteNetworkRows(ids, rows, performance.now() - t0);
+        return rows;
+      }
+      // Some models paint from the device copy: load only the others.
+      const loadedModels = await bootModelsP;
+      const late = new Set(lateIdsOf(loadedModels));
+      const cold = mainWaveIds(loadedModels).filter((id) => !plan.cached.has(id) && !late.has(id));
+      if (cold.length === 0) return [] as AppRecord[];
+      const rows = await loadLoginRecords({ include: cold, frozen: frozenAmong(loadedModels ?? [], cold), shards: await shardsFor(cold) });
+      recordCache?.noteNetworkRows(cold, rows, performance.now() - t0);
+      return rows;
+    })();
+    // The models loaded after `initialized`: those the device copy holds are
+    // read once the opened page has drawn (startPaintLater); the others come
+    // from the network right after `initialized` (startLateNetwork).
+    const lateIdsP: Promise<string[]> = (async () => (lateNames.size === 0 ? [] : lateIdsOf(await bootModelsP)))();
+    const paintLaterIdsP: Promise<string[]> = (async () => {
+      const late = await lateIdsP;
+      const plan = await cachePlanP;
+      return plan ? late.filter((id) => plan.cached.has(id)) : [];
+    })();
+    const lateNetworkIdsP: Promise<string[]> = (async () => {
+      const late = await lateIdsP;
+      const plan = await cachePlanP;
+      return late.filter((id) => !plan?.cached.has(id));
+    })();
+    // The device-held main-wave rows, read while the network loads run. If
+    // the device copy can't be read after all, those models load from the
+    // network instead (never painted empty).
+    const cachedMainWaveP = (async (): Promise<Record<string, AppRecord[]> | null> => {
+      const plan = await cachePlanP;
+      if (!recordCache || !plan || plan.cached.size === 0) return null;
+      const later = new Set(await lateIdsP);
+      const loadedModels = await bootModelsP;
+      const ids = mainWaveIds(loadedModels).filter((id) => plan.cached.has(id) && !later.has(id));
+      const byModel = await recordCache.read(ids);
+      if (!recordCache.isStopped) return byModel;
+      const rows = await loadLoginRecords({ include: ids, frozen: frozenAmong(loadedModels ?? [], ids), shards: await shardsFor(ids) });
+      const fresh: Record<string, AppRecord[]> = {};
+      for (const rec of rows ?? []) (fresh[rec.model_id] ??= []).push(rec);
+      return fresh;
     })();
     // ROUTE-FIRST: when the app opens straight onto one model's page
     // (/model/chats — a rep tapping the home-screen icon, or a WhatsApp push),
@@ -2060,10 +2391,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const routeRecordsP = (async () => {
       if (!routeModelName) return null;
       // The saved model list when it knows the model, so this starts at once.
-      const loadedModels = cachedModelsAtBoot?.some((m) => m.name === routeModelName) ? cachedModelsAtBoot : await modelsP;
+      const loadedModels = cachedModelsAtBoot?.some((m) => m.name === routeModelName) ? cachedModelsAtBoot : await bootModelsP;
       const target = loadedModels?.find((m) => m.name === routeModelName);
       // Only models wave 1 carries (excluded ones load on their own paths).
       if (!target || (loadedModels && bootExcludedModelIds(loadedModels).includes(target.id))) return null;
+      // Loaded right after `initialized` on their own, or painted from the device.
+      if (lateNames.has(target.name)) return null;
+      if ((await cachePlanP)?.cached.has(target.id)) return null;
       const rows = await loadLoginRecords({ include: [target.id], frozen: target.is_hardcoded ? [target.id] : [] });
       return rows ? { modelId: target.id, rows } : null;
     })();
@@ -2075,19 +2409,29 @@ export const useAppStore = create<AppState>((set, get) => ({
     // memory (less only the server-only keys, as in wave 1); only the ARRIVAL
     // ORDER changes so units no longer gate clients/projects.
     const deferredModelIdsForBoot = (async () => {
-      const loadedModels = await modelsP;
+      const loadedModels = await bootModelsP;
       return loadedModels ? bootDeferredModelIds(loadedModels) : [];
     })();
+    // Deferred models the device copy does NOT serve this boot (all of them
+    // when the cache is off); the device-held ones are read after the paint.
+    const coldDeferredIdsP = (async () => {
+      const ids = await deferredModelIdsForBoot;
+      const plan = await cachePlanP;
+      return plan ? ids.filter((id) => !plan.cached.has(id)) : ids;
+    })();
     const deferredRecordsP   = (async () => {
-      const includeModelIds = await deferredModelIdsForBoot;
+      const includeModelIds = await coldDeferredIdsP;
       if (includeModelIds.length === 0) return [] as AppRecord[];
       // Start the second wave only once the first has landed. Run side by side,
-      // its ~28k rows (units + the office directory) competed with the main
-      // payload for the same connection and database, and delayed the moment
-      // the app becomes usable — which is the only number a user waits on.
-      // A failed first wave must not stop the second, hence the catch.
+      // its rows competed with the main payload for the same connection and
+      // database, and delayed the moment the app becomes usable — which is the
+      // only number a user waits on. A failed first wave must not stop the
+      // second, hence the catch.
       await unifiedRecordsP.catch(() => null);
-      return loadLoginRecords({ include: includeModelIds, frozen: frozenAmong((await modelsP) ?? [], includeModelIds) });
+      const t0 = performance.now();
+      const rows = await loadLoginRecords({ include: includeModelIds, frozen: frozenAmong((await bootModelsP) ?? [], includeModelIds) });
+      recordCache?.noteNetworkRows(includeModelIds, rows, performance.now() - t0);
+      return rows;
     })();
     const workflowsP         = supabaseLoad<Workflow>('workflows');
     const workflowGroupsP    = (async () => {
@@ -2101,7 +2445,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     // 114 MB and every consumer (the Logs list) only needs recent ones; an older
     // deep-linked run is fetched on demand by WorkflowRunDetailPage. Mirrors the
     // activity_log cap below. (Newest-first + limit is a server-side top-N, so the
-    // heavy older rows never travel to the browser.)
+    // heavy older rows never travel to the browser.) Neither holds back
+    // `initialized` any more (2026-10-19): only the admin log pages read them,
+    // and they merge in when they land (mergeLogsWhenTheyLand).
     const WORKFLOW_RUNS_BOOT_LIMIT = 500;
     const workflowRunsP      = (async () => {
       if (!supabase) return null;
@@ -2129,11 +2475,526 @@ export const useAppStore = create<AppState>((set, get) => ({
     const salesExperimentsP = supabaseLoad<SalesExperiment>('sales_experiments');
     const clientSalesProcessAssignmentsP = supabaseLoad<ClientSalesProcessAssignment>('client_sales_process_assignments');
     const viewsP             = supabaseLoad<ModelView>('model_views');
-    const profilesP          = supabaseLoad<Profile>('profiles');
     const rolesP             = supabaseLoad<Role>('roles');
-    const usersP             = supabaseLoad<User>('users');
     const fieldTemplatesP    = supabaseLoad<FieldTemplate>('field_templates');
     const webhookSlugsP      = supabaseLoad<WebhookSlug>('webhook_slugs');
+
+    // ─── Shared by both boot paths ────────────────────────────────────
+    // Wave 1 lands: the opened page's own rows first (route-first), then the
+    // network rows and the device-held rows → the records map the
+    // `initialized` set carries.
+    let waveOneLanded = false;
+    const awaitWaveOne = async (): Promise<Record<string, AppRecord[]>> => {
+      // Paint the opened page's own rows as soon as they arrive — unless wave 1
+      // beat them, in which case its complete set is already on the way.
+      void routeRecordsP.then((hit) => {
+        if (!hit || waveOneLanded || bootGen !== initializeGeneration) return;
+        set((st) => ({ records: { ...st.records, [hit.modelId]: hit.rows } }));
+        markEvent('init:route-records-landed');
+      }).catch((err: unknown) => {
+        // A failed early fetch only loses the head start; wave 1 still loads it.
+        console.error('[init] route-first records load failed:', err);
+      });
+      const supabaseRecords = await unifiedRecordsP;
+      waveOneLanded = true;
+      markEvent('init:records-landed');
+      const cachedMainWave = await cachedMainWaveP;
+      let landed: Record<string, AppRecord[]> = {};
+      if (supabaseRecords) {
+        for (const rec of supabaseRecords) {
+          if (!landed[rec.model_id]) landed[rec.model_id] = [];
+          landed[rec.model_id]!.push(rec);
+        }
+      } else {
+        landed = loadLocalRecordsMap();
+      }
+      if (cachedMainWave) {
+        // Painted from the device copy; the record cache catches these up
+        // with the server (delta + digest) once startLiveSync() starts it.
+        for (const [modelId, rows] of Object.entries(cachedMainWave)) landed[modelId] = rows;
+        markEvent('init:cache-painted');
+      }
+      saveLocalRecordsMap(landed);
+      return landed;
+    };
+    // Rows already in the store when the boot's set lands: keep them.
+    //  * Boot-excluded models (SUMMARY — market_listings) are deliberately
+    //    absent from the boot query; a page may have loaded their slice while
+    //    boot was running (landing directly on /model/market_listings), and a
+    //    wholesale replace would drop it (reproduced on production 2026-07-29).
+    //  * Guarded pages render once users and access are loaded, before this
+    //    point, and may already have put rows in `records` (the inventory
+    //    snapshot after it expires holds, a save the user clicked). Those rows
+    //    are newer than the wave-1 snapshot, which was requested first: keep
+    //    them instead of resetting to the older copy. Live updates only start
+    //    after this, so nothing else would bring them back.
+    const keepEarlyRows = (landed: Record<string, AppRecord[]>, modelList: AppModel[]): Record<string, AppRecord[]> => {
+      let out = landed;
+      for (const excludedId of bootExcludedModelIds(modelList)) {
+        const early = get().records[excludedId];
+        if (early && early.length > 0 && !out[excludedId]?.length) out = { ...out, [excludedId]: early };
+      }
+      const early = get().records;
+      for (const [modelId, rows] of Object.entries(early)) {
+        const boot = out[modelId];
+        if (!boot || rows.length === 0 || rows === boot) continue;
+        const byId = new Map(boot.map((r) => [r.id, r] as const));
+        let changed = false;
+        for (const row of rows) {
+          const known = byId.get(row.id);
+          if (known && (row.version ?? 0) <= (known.version ?? 0)) continue;
+          byId.set(row.id, row);
+          changed = true;
+        }
+        if (changed) out = { ...out, [modelId]: [...byId.values()] };
+      }
+      return out;
+    };
+
+    // ─── After `initialized`: the second wave and the late models ────────
+    // Kicked off at the top of init(); merged here AFTER the light models are
+    // already on screen. A failed/empty load leaves the model absent (list
+    // shows its normal empty state) rather than blocking — same fail-open
+    // posture as the main tail; a failed LATE model keeps waiting writers
+    // honest by staying absent only after its load has failed (logged).
+    const groupByModel = (rows: AppRecord[]): Record<string, AppRecord[]> => {
+      const out: Record<string, AppRecord[]> = {};
+      for (const rec of rows) (out[rec.model_id] ??= []).push(rec);
+      return out;
+    };
+    // Models a device boot is reloading after the server check (painted rows
+    // no longer valid, or models new on the server): only that reload settles
+    // them, so an earlier merge of a stale wave leaves them pending.
+    const reloadingIds = new Set<string>();
+    // `init:all-records`: every model this boot loads is in. Marked once.
+    let allRecordsMarked = false;
+    const markAllRecordsIfDone = (): void => {
+      if (allRecordsMarked || bootGen !== initializeGeneration) return;
+      const s = get();
+      if (!s.initialized || s.bootPendingModelIds.length > 0) return;
+      allRecordsMarked = true;
+      markEvent('init:all-records');
+    };
+    // Union with anything realtime landed during the gap, the realtime row
+    // winning (the second wave: those models were absent from wave 1).
+    const mergeDeferred = (ids: string[], snap: Record<string, AppRecord[]> | null) => {
+      const deferredIds = ids.filter((id) => !reloadingIds.has(id));
+      if (deferredIds.length === 0) return;
+      set((s) => {
+        const clearPending = s.bootPendingModelIds.filter((id) => !deferredIds.includes(id));
+        if (!snap) return { bootPendingModelIds: clearPending };
+        const nextRecords = { ...s.records };
+        for (const id of deferredIds) {
+          const snapshotRows = snap[id] ?? [];
+          const existing = nextRecords[id] ?? [];
+          if (existing.length === 0) {
+            nextRecords[id] = snapshotRows;
+          } else {
+            const seen = new Set(existing.map((r) => r.id));
+            nextRecords[id] = [...existing, ...snapshotRows.filter((r) => !seen.has(r.id))];
+          }
+        }
+        return { records: nextRecords, bootPendingModelIds: clearPending };
+      });
+      markAllRecordsIfDone();
+    };
+    // A late model (client options) merged by mergeLoadedRows: per row the
+    // newer `version` wins (realtime may have landed a fresher copy), and a
+    // row deleted while the load ran stays deleted.
+    const mergeLate = (ids: string[], snap: Record<string, AppRecord[]>, deleted: ReadonlySet<string>) => {
+      const lateIds = ids.filter((id) => !reloadingIds.has(id));
+      if (lateIds.length === 0) return;
+      set((s) => {
+        const nextRecords = { ...s.records };
+        for (const id of lateIds) nextRecords[id] = mergeLoadedRows(s.records[id], snap[id] ?? [], deleted);
+        return { records: nextRecords, bootPendingModelIds: s.bootPendingModelIds.filter((id) => !lateIds.includes(id)) };
+      });
+      markAllRecordsIfDone();
+    };
+    // A late model from the network, merged by version, with retries. It
+    // stays pending until it loads: everything that reads it keeps waiting
+    // (and shows loading) rather than acting on an empty or partial list —
+    // after the last retry the person is told to reload, and writers give up
+    // with an error after their own wait.
+    const LATE_RETRY_DELAYS_MS = [3_000, 10_000, 30_000];
+    const loadLateFromNetwork = async (ids: string[], deleted: ReadonlySet<string>, track: boolean): Promise<boolean> => {
+      for (let attempt = 0; ; attempt++) {
+        if (bootGen !== initializeGeneration) return false;
+        const t0 = performance.now();
+        const rows = await loadLoginRecords({ include: ids, frozen: frozenAmong((await bootModelsP) ?? [], ids), shards: await shardsFor(ids) });
+        if (bootGen !== initializeGeneration) return false;
+        if (rows) {
+          if (track) recordCache?.noteNetworkRows(ids, rows, performance.now() - t0);
+          mergeLate(ids, groupByModel(rows), deleted);
+          return true;
+        }
+        const delay = LATE_RETRY_DELAYS_MS[attempt];
+        if (delay === undefined) break;
+        console.warn(`[init] models loaded after the first paint failed; retrying in ${delay / 1000} s`);
+        await new Promise((r) => setTimeout(r, delay));
+      }
+      console.error('[init] models loaded after the first paint could not be loaded; they stay pending until the page reloads');
+      try {
+        get().addToast(
+          get().language === 'ar'
+            ? 'تعذّر تحميل خيارات العملاء — أعد تحميل الصفحة.'
+            : 'Client options could not be loaded — reload the page.',
+          'error',
+        );
+      } catch { /* store not ready — logged above */ }
+      return false;
+    };
+    // Device reads after `initialized` wait for the opened page's first frame
+    // (afterPageDraw): deserializing rows is main-thread work, and started at
+    // `initialized` it ran ahead of the opened page's lazy module — the page
+    // drew only after every read. With no page or frame, they start after a
+    // few seconds. `paintLaterDoneP` settles once the late models the device
+    // holds are in the store (or loaded from the network when the device copy
+    // could not be read).
+    let resolvePaintLater: () => void = () => {};
+    const paintLaterDoneP = new Promise<void>((resolve) => { resolvePaintLater = resolve; });
+    const DEVICE_READ_WAIT_CAP_MS = 3000;
+    let pageDrawnP: Promise<void> | null = null;
+    const pageDrawn = (): Promise<void> => (pageDrawnP ??= afterPageDraw(DEVICE_READ_WAIT_CAP_MS));
+    const startPaintLater = (): void => {
+      void (async () => {
+        const ids = await paintLaterIdsP;
+        if (ids.length === 0) return;
+        // Inside the delete window: a row deleted while the read waits for
+        // the page stays deleted.
+        const window = beginDeleteWindow();
+        try {
+          await pageDrawn();
+          markEvent('init:paint-later:start');
+          const byModel = await recordCache!.read(ids);
+          if (bootGen !== initializeGeneration) return;
+          if (!recordCache!.isStopped) {
+            mergeLate(ids, byModel, window.deleted);
+            markEvent('init:paint-later');
+            return;
+          }
+          // The device copy could not be read: load these from the network.
+          // The device config gate does not wait for that (with retries it can
+          // take a while); these models stay pending, so whatever reads them
+          // keeps waiting on its own (bootReadiness, saveRecord).
+          resolvePaintLater();
+          await loadLateFromNetwork(ids, window.deleted, false);
+        } finally {
+          window.end();
+        }
+      })().catch((err: unknown) => {
+        console.error('[init] reading the models painted after the first paint failed:', err);
+      }).finally(() => resolvePaintLater());
+    };
+    // The late models this boot reads from the network, loaded right after
+    // `initialized` and merged by version.
+    const startLateNetwork = (): void => {
+      void (async () => {
+        const ids = await lateNetworkIdsP;
+        if (ids.length === 0) return;
+        const window = beginDeleteWindow();
+        try {
+          if (await loadLateFromNetwork(ids, window.deleted, true)) markEvent('init:late-network');
+        } finally {
+          window.end();
+        }
+      })().catch((err: unknown) => {
+        console.error('[init] models loaded after the first paint failed:', err);
+      });
+    };
+    const startDeferredWave = (bootModels: AppModel[]): void => {
+      const allDeferredIds = bootDeferredModelIds(bootModels);
+      // Otherwise the last merge marks it.
+      markAllRecordsIfDone();
+      void (async () => {
+        const plan = await cachePlanP;
+        const cachedDeferred = recordCache && plan ? allDeferredIds.filter((id) => plan.cached.has(id)) : [];
+        const coldDeferred = allDeferredIds.filter((id) => !cachedDeferred.includes(id));
+        await Promise.all([
+          (async () => {
+            if (cachedDeferred.length === 0) return;
+            // The late models are read first: writes and derived values wait
+            // for them, while the second wave can come later. Neither is read
+            // before the opened page has drawn.
+            await paintLaterDoneP;
+            await pageDrawn();
+            const byModel = await recordCache!.read(cachedDeferred);
+            if (!recordCache!.isStopped) {
+              mergeDeferred(cachedDeferred, byModel);
+              return;
+            }
+            // The device copy could not be read: load these from the network.
+            const rows = await loadLoginRecords({ include: cachedDeferred, frozen: frozenAmong(bootModels, cachedDeferred) });
+            mergeDeferred(cachedDeferred, rows ? groupByModel(rows) : null);
+          })(),
+          (async () => {
+            const deferredRows = await deferredRecordsP;
+            mergeDeferred(coldDeferred, deferredRows ? groupByModel(deferredRows) : null);
+            if (deferredRows) saveLocalRecordsMap(get().records);
+          })(),
+        ]);
+      })().catch((err: unknown) => {
+        console.error('[init] second boot wave failed:', err);
+      });
+    };
+    // Workflow runs and the activity log merge in when they land (only the
+    // admin log pages read them); a realtime row that arrived first stays.
+    const mergeLogsWhenTheyLand = (): void => {
+      void workflowRunsP.then((loaded) => {
+        markEvent('init:runs-landed');
+        if (bootGen !== initializeGeneration) return;
+        const runs = loaded ?? loadLocal<WorkflowRun[]>('wassell_workflow_runs') ?? [];
+        saveLocal('wassell_workflow_runs', runs);
+        set((s) => {
+          if (s.workflowRuns.length === 0) return { workflowRuns: runs };
+          const seen = new Set(s.workflowRuns.map((r) => r.id));
+          return { workflowRuns: [...s.workflowRuns, ...runs.filter((r) => !seen.has(r.id))] };
+        });
+      }).catch((err: unknown) => console.error('[init] workflow runs failed to load:', err));
+      void activityLogP.then((loaded) => {
+        markEvent('init:activity-landed');
+        if (bootGen !== initializeGeneration) return;
+        const entries = loaded && loaded.length > 0 ? loaded : (loadLocal<ActivityLogEntry[]>('wassell_activity_log') ?? []);
+        saveLocal('wassell_activity_log', entries.slice(0, 200));
+        set((s) => {
+          if (s.activityLog.length === 0) return { activityLog: entries };
+          const seen = new Set(s.activityLog.map((e) => e.id));
+          return { activityLog: [...s.activityLog, ...entries.filter((e) => !seen.has(e.id))] };
+        });
+      }).catch((err: unknown) => console.error('[init] activity log failed to load:', err));
+    };
+
+    // --- Admin profile normalization ---
+    // Every profile flagged `is_admin: true` should have ALL permissions for
+    // EVERY current model. When models are added (seed backfill with fresh
+    // UUIDs from a different session, user creating a new model in the
+    // Builder, etc.) the admin profile's stored `model_permissions` array
+    // drifts out of sync. The runtime check in `permissions.ts` already
+    // bypasses the array for `is_admin` — this step keeps the stored array
+    // matching reality so the Profiles UI shows every checkbox ticked.
+    // Writes profiles: call it only with the server's models and profiles.
+    const normalizeAdminProfiles = (modelList: AppModel[], profileList: Profile[]): Profile[] => {
+      const ADMIN_ALL_PERMS: ModelPermission[] = ['view', 'create', 'edit', 'delete', 'import', 'export'];
+      const currentModelIds = new Set(modelList.map((m) => m.id));
+      const upsertedAdminProfiles: Profile[] = [];
+      const next = profileList.map((p) => {
+        if (!p.is_admin) return p;
+        // Desired state: exactly one entry per current model, all perms. Drop
+        // stale entries (pointing at models that no longer exist), refresh
+        // entries that are missing a perm, and add entries for new models.
+        const kept = p.model_permissions.filter((mp) => currentModelIds.has(mp.model_id));
+        const refreshedKept = kept.map((mp) =>
+          ADMIN_ALL_PERMS.every((perm) => mp.permissions.includes(perm))
+            ? mp
+            : { ...mp, permissions: [...ADMIN_ALL_PERMS] },
+        );
+        const keptIds = new Set(refreshedKept.map((mp) => mp.model_id));
+        const added = modelList
+          .filter((m) => !keptIds.has(m.id))
+          .map((m) => ({ model_id: m.id, permissions: [...ADMIN_ALL_PERMS] }));
+        const merged = [...refreshedKept, ...added];
+        // Any real change? If not, keep the same reference — no upsert needed.
+        const changed =
+          added.length > 0 ||
+          kept.length !== p.model_permissions.length ||
+          refreshedKept.some((mp, i) => mp !== kept[i]);
+        if (!changed) return p;
+        const updated: Profile = { ...p, model_permissions: merged, updated_at: new Date().toISOString() };
+        upsertedAdminProfiles.push(updated);
+        return updated;
+      });
+      if (upsertedAdminProfiles.length === 0) return profileList;
+      saveLocal('wassell_profiles', next);
+      for (const p of upsertedAdminProfiles) {
+        supabaseUpsert('profiles', p);
+      }
+      return next;
+    };
+
+    // Live sync, once the store holds the server's config: the record cache
+    // catches up and keeps syncing, realtime and the focus sweep keep data
+    // fresh, webhook workflows run, chats relink. `degraded` (a device boot
+    // whose server check failed) starts only the parts that act on server
+    // data alone: realtime and the sweep.
+    const startLiveSync = (degraded = false): void => {
+      if (!degraded) {
+        // Device record cache: catch up with the server (delta by cursor, then
+        // a per-model digest under this person's row security that finds
+        // deletes and rows that left their scope), write the result back, and
+        // keep syncing on focus.
+        recordCache?.start({
+          setState: set as RecordCacheHost['setState'],
+          getState: get,
+          dirtyRecordIds,
+          currentAccess: currentWorkspaceAccess,
+          whenAccess: () => accessP,
+        });
+
+        // ─── SUMMARY models (market_listings) load ON DEMAND, not on boot ──
+        // The eager background slim-full-load used to fire here for every
+        // session — ~31MB / hundreds of keyset-paged requests for all ~46k
+        // market_listings rows. It is now loaded only where it is actually
+        // used, each an idempotent call to loadSummaryRecords:
+        //   • the market_listings LIST page (RecordListPage) on mount, and
+        //   • a single-listing deep link fetches just THAT record (RecordFormPage's
+        //     summaryDetail path — no full-set dependency).
+        // The Finder matches server-side (RPC), so it needs no browser copy either.
+
+        // Realtime: watch the webhook_payloads table so incoming agent
+        // webhooks fan out to the workflow engine without a page reload.
+        get().subscribeMarketingRealtime();
+      }
+
+      // Phase C.3: subscribe to records / models / workflows / etc. so
+      // multi-user changes appear live without manual refresh. Idempotent
+      // — repeated calls are no-ops if already running. Per-table channels
+      // can be disabled via VITE_REALTIME_<TABLE>=off env vars or globally
+      // via appLocalStorage.wassell_realtime_disabled = '1'.
+      if (supabase) {
+        startRealtimeOrchestrator(set as Parameters<typeof startRealtimeOrchestrator>[0]);
+
+        // Server-authoritative workflow enrollment: load the allowlist so the
+        // client engine SKIPS models the Fly worker now owns (no client+server
+        // double-fire), and keep it fresh via a realtime channel so enroll/
+        // unenroll propagates without a hard refresh. Same singleton-channel
+        // pattern as the marketing pipeline.
+        void loadServerEnrolledModelIds().then((ids) => set({ serverEnrolledModelIds: ids }));
+        const seGlobals = globalThis as unknown as { __wasselServerEnrollChannel?: unknown };
+        if (!seGlobals.__wasselServerEnrollChannel) {
+          seGlobals.__wasselServerEnrollChannel = supabase
+            .channel('server-workflow-enrollment')
+            .on(
+              'postgres_changes' as never,
+              { event: '*', schema: 'public', table: 'workflow_capture_models' },
+              () => {
+                void loadServerEnrolledModelIds().then((ids) => set({ serverEnrolledModelIds: ids }));
+              },
+            )
+            .subscribe();
+        }
+
+        // Phase D.3: backstop realtime with a stale-while-revalidate sweep
+        // on window focus + online events. Tables that have an updated_at
+        // column get a `WHERE updated_at > <last-load-ts>` delta fetch and
+        // the rows are merged via the same handlers as live realtime. Mark
+        // the chrome-critical tables we just loaded so the first sweep
+        // (after the user returns from another tab / closes the laptop)
+        // picks up only what changed since.
+        markLoaded('records', loadsStartedAtIso);
+        markLoaded('models', loadsStartedAtIso);
+        markLoaded('profiles', loadsStartedAtIso);
+        markLoaded('roles', loadsStartedAtIso);
+        markLoaded('users', loadsStartedAtIso);
+        markLoaded('model_views', loadsStartedAtIso);
+        markLoaded('workflows', loadsStartedAtIso);
+        startStaleWhileRevalidate(set as Parameters<typeof startStaleWhileRevalidate>[0]);
+      }
+      if (degraded) return;
+
+      // Backfill unconsumed webhooks from the last 24 hours. Realtime only
+      // delivers INSERTs that happen while we're subscribed, so anything
+      // that landed while every browser tab was closed would sit forever
+      // unless we sweep here. Each payload is claimed atomically by the
+      // server, so only one tab will actually run the workflows for a
+      // given row — multi-tab safe.
+      if (supabase) {
+        void (async () => {
+          try {
+            const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+            const { data: stuck, error: stuckErr } = await supabase
+              .from('webhook_payloads')
+              .select('id')
+              .is('consumed_at', null)
+              .gte('received_at', since)
+              .order('received_at', { ascending: true })
+              .limit(200);
+            if (stuckErr) {
+              console.warn('[webhook-backfill] lookup failed:', stuckErr.message);
+              return;
+            }
+            for (const row of stuck ?? []) {
+              await get().claimAndRunWebhookPayload(row.id);
+            }
+          } catch (err) {
+            console.warn('[webhook-backfill] failed:', err);
+          }
+        })();
+      }
+
+      // Backfill chat→client links once on boot. Heals chats whose
+      // previous `client_link` pointed to a since-deleted client AND chats
+      // that were never linked because the client was created AFTER the
+      // chat record was synced (and no message has arrived since). Cheap,
+      // idempotent, in-memory only — Supabase upserts go through
+      // supabaseUpsert so failures persist to the retry queue.
+      queueMicrotask(() => relinkChatsAgainstClients());
+    };
+
+    // Whether every chrome-critical config read came from the server this
+    // boot (none fell back to appLocalStorage or the seeds) — only then is the
+    // applied config stored as the device copy for the next boot.
+    const allConfigFromServer = async (): Promise<boolean> => {
+      const answers: Array<unknown[] | null> = await Promise.all([
+        groupsP, modelsP, profilesP, usersP, rolesP, workflowsP, workflowGroupsP, viewsP, metricDefinitionsP,
+        salesProcessOverridesP, salesProcessesP, salesProcessVersionsP, salesExperimentsP,
+        clientSalesProcessAssignmentsP, fieldTemplatesP, webhookSlugsP,
+      ]);
+      if (answers.some((a) => a === null)) return false;
+      const [, m, p, u] = answers;
+      return (m?.length ?? 0) > 0 && (p?.length ?? 0) > 0 && (u?.length ?? 0) > 0;
+    };
+
+    // ─── Device boot: paint from the device config copy ─────────────────
+    // Nothing here waits on the network: the chrome, the record-cache plan
+    // (provisional) and the records paint from this device, and `initialized`
+    // flips as soon as the device-held rows are read. The config loads run on
+    // regardless; once they land, the server's answer replaces the copy (see
+    // "the server's answer replaces the device copy" below). Until then the
+    // device config gate holds every write and keeps workflows, realtime and
+    // the admin / config screens off.
+    const device = await deviceConfigP;
+    const devicePaintP: Promise<boolean> | null = device ? (async () => {
+      try {
+        const c = device.config;
+        setDeviceConfigState('waiting');
+        // Screens decide access from the workspace access stored with the copy
+        // until the server's answer (read above) replaces it.
+        if (!useAccessStore.getState().me) useAccessStore.setState({ me: device.access as MyAccess, status: 'ready', error: '' });
+        set({
+          models: c.models, groups: c.groups, profiles: c.profiles, roles: c.roles, users: c.users,
+          views: c.views, metricDefinitions: c.metricDefinitions,
+          salesProcessOverrides: c.salesProcessOverrides,
+          salesProcesses: c.salesProcesses, salesProcessVersions: c.salesProcessVersions,
+          salesExperiments: c.salesExperiments, clientSalesProcessAssignments: c.clientSalesProcessAssignments,
+          fieldTemplates: c.fieldTemplates, webhookSlugs: c.webhookSlugs, workflowGroups: c.workflowGroups,
+          workflows: c.workflows,
+          currentUserId: device.user.id, criticalDataReady: true, configFromDevice: true,
+        });
+        markEvent('init:critical-ready');
+        try { performance.measure('wassell:init:critical', 'wassell:init:start', 'wassell:init:critical-ready'); }
+        catch { /* perf API quirk — never block init on telemetry */ }
+
+        const painted = keepEarlyRows(await awaitWaveOne(), c.models);
+        if (bootGen !== initializeGeneration) return false;
+        const lateIds = await lateIdsP;
+        set({
+          records: painted,
+          initialized: true,
+          bootPendingModelIds: [...new Set([...bootDeferredModelIds(c.models), ...lateIds])],
+        });
+        markEvent('init:ready');
+        try { performance.measure('wassell:init:ready', 'wassell:init:start', 'wassell:init:ready'); }
+        catch { /* perf API quirk — never block init on telemetry */ }
+        startPaintLater();
+        startLateNetwork();
+        startDeferredWave(c.models);
+        mergeLogsWhenTheyLand();
+        return true;
+      } catch (err) {
+        console.error('[configCache] painting from the device config copy failed:', err);
+        return false;
+      }
+    })() : null;
 
     // ORDER MATTERS for backfills (NOT loads): groups must be persisted to
     // Supabase BEFORE models, because `models.group_id` is a foreign key to
@@ -2212,14 +3073,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     saveLocal('wassell_models', models);
 
     // ─── Phase D.2: chrome-critical loads first ──────────────
-    // The variables declared below (records, workflowRuns, activityLog,
-    // whiteboardFolders, whiteboards) are populated in the SLOW TAIL
-    // block further down, AFTER `criticalDataReady` is set. Declaring
-    // them here keeps them in scope for the migrations + final set
-    // without forcing the chrome to wait on the slow loads.
+    // `records` is populated in the SLOW TAIL block further down, AFTER
+    // `criticalDataReady` is set. Declaring it here keeps it in scope for the
+    // migrations + final set without forcing the chrome to wait on it.
     let records: Record<string, AppRecord[]> = {};
-    let workflowRuns: WorkflowRun[] = [];
-    let activityLog: ActivityLogEntry[] = [];
 
     // Load workflows (chrome-critical: needed by the seed marketing
     // workflows block below + by the workflow-list page in the sidebar).
@@ -2559,8 +3416,17 @@ export const useAppStore = create<AppState>((set, get) => ({
           // Don't await — fire-and-forget so initialize() returns. The
           // onAuthChange callback in bindAuth will fire once Supabase
           // clears the session and tear down the rest of the state.
+          // The device copies of this account are deleted, and a boot painted
+          // from the device config copy stops here: nothing of it applies
+          // after this point.
+          recordCache?.abort('account disabled');
+          void recordCacheSignOut();
+          initializeGeneration += 1;
+          void configCacheSignOut();
+          setDeviceConfigState('server');
+          resetWorkspaceAccess();
           void authSignOut();
-          set({ currentUserId: null, authEmail: null, authUid: null, initialized: true });
+          set({ currentUserId: null, authEmail: null, authUid: null, initialized: true, configFromDevice: false });
           // Surface the reason — without this the user just sees the
           // login page and assumes their password is wrong.
           get().addToast(
@@ -2590,66 +3456,163 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
+    // ─── Device boot: the server's answer replaces the device copy ───────
+    // The config above is the server's (or, where one read failed, the same
+    // appLocalStorage / seed fallback a network boot uses). A boot that
+    // painted from the device copy now re-checks the record cache's plan
+    // against the server's models / users / profiles / access, takes back
+    // every painted model that is no longer valid, and swaps in the server's
+    // config in ONE update — the moment the device config gate opens. Then it
+    // reloads the models it took back and starts live sync.
+    if (devicePaintP) {
+      const painted = await devicePaintP;
+      // The late models the device holds must be in the store before the
+      // gate opens: nothing may write while their lists are still empty
+      // (lazyModels.PAINT_DEFERRED_MODEL_NAMES).
+      if (painted) await paintLaterDoneP;
+      if (bootGen !== initializeGeneration) return;
+      if (!painted) {
+        // Painting from the copy threw (logged above). Start this tab over
+        // without the copy rather than continue from a half-painted store.
+        disableConfigCacheForThisTab();
+        window.location.reload();
+        return;
+      }
+      const copy = device!.config;
+      const serverAccess = await accessP;
+      if (bootGen !== initializeGeneration) return;
+      if (!supabaseModels?.length || !supabaseUsers?.length || !supabaseProfiles?.length) {
+        // The server's models / users / profiles could not be read: keep the
+        // device copy for this tab. Config writes stay refused and the admin
+        // screens stay closed; other writes go ahead as on any boot whose
+        // config loads failed. The record cache cannot be re-checked, so it
+        // stops; realtime still runs.
+        console.error('[configCache] the server config could not be read (models / users / profiles); this tab keeps the device copy until reloaded');
+        recordCache?.abort('server config unavailable');
+        setDeviceConfigState('device');
+        startLiveSync(true);
+        configBoot?.serverApplied(null, null);
+        markEvent('init:end');
+        return;
+      }
+      const [
+        rawGroups, rawRoles, rawViews, rawWorkflows, rawWorkflowGroups, rawMetricDefinitions,
+        rawSalesProcessOverrides, rawSalesProcesses, rawSalesProcessVersions, rawSalesExperiments,
+        rawClientSalesProcessAssignments, rawFieldTemplates, rawWebhookSlugs,
+      ] = await Promise.all([
+        groupsP, rolesP, viewsP, workflowsP, workflowGroupsP, metricDefinitionsP,
+        salesProcessOverridesP, salesProcessesP, salesProcessVersionsP, salesExperimentsP,
+        clientSalesProcessAssignmentsP, fieldTemplatesP, webhookSlugsP,
+      ]);
+      // A table the server did not answer keeps the device copy's rows (the
+      // server's last answer for this person) rather than the appLocalStorage
+      // mirror or the seeds.
+      const serverConfig: BootConfig = {
+        models,
+        groups: rawGroups && rawGroups.length > 0 ? groups : copy.groups,
+        profiles,
+        roles: rawRoles && rawRoles.length > 0 ? roles : copy.roles,
+        users,
+        views: rawViews ? views : copy.views,
+        workflows: rawWorkflows ? workflows : copy.workflows,
+        workflowGroups: rawWorkflowGroups ? workflowGroups : copy.workflowGroups,
+        metricDefinitions: rawMetricDefinitions ? metricDefinitions : copy.metricDefinitions,
+        salesProcessOverrides: rawSalesProcessOverrides ? salesProcessOverrides : copy.salesProcessOverrides,
+        salesProcesses: rawSalesProcesses ? salesProcesses : copy.salesProcesses,
+        salesProcessVersions: rawSalesProcessVersions ? salesProcessVersions : copy.salesProcessVersions,
+        salesExperiments: rawSalesExperiments ? salesExperiments : copy.salesExperiments,
+        clientSalesProcessAssignments: rawClientSalesProcessAssignments ? clientSalesProcessAssignments : copy.clientSalesProcessAssignments,
+        fieldTemplates: rawFieldTemplates ? fieldTemplates : copy.fieldTemplates,
+        webhookSlugs: rawWebhookSlugs ? webhookSlugs : copy.webhookSlugs,
+      };
+
+      // The record cache's plan was made from the device copy: models whose
+      // definition changed, or every painted model when this person's
+      // permissions changed (or the flag went off), come back here.
+      const invalid = recordCache
+        ? await recordCache.confirm({ models, users, profiles, access: serverAccess, authUid: get().authUid, authEmail: get().authEmail })
+        : new Set<string>();
+      if (bootGen !== initializeGeneration) return;
+      const bootIdsOf = (list: AppModel[]): Set<string> => new Set([...mainWaveIds(list), ...bootDeferredModelIds(list)]);
+      const deviceIds = bootIdsOf(copy.models);
+      const serverIds = bootIdsOf(models);
+      // Models gone from the server (or no longer boot-loaded) leave the store;
+      // taken-back models and models new on the server load from the network.
+      const removedIds = [...deviceIds].filter((id) => !serverIds.has(id));
+      const reloadIds = [...new Set([
+        ...[...invalid].filter((id) => serverIds.has(id)),
+        ...[...serverIds].filter((id) => !deviceIds.has(id)),
+      ])];
+      for (const id of reloadIds) reloadingIds.add(id);
+      set((s) => {
+        const nextRecords = { ...s.records };
+        for (const id of [...invalid, ...removedIds]) delete nextRecords[id];
+        return {
+          ...serverConfig,
+          currentUserId,
+          records: nextRecords,
+          bootPendingModelIds: [...new Set([...s.bootPendingModelIds.filter((id) => serverIds.has(id)), ...reloadIds])],
+          configFromDevice: false,
+        };
+      });
+      setDeviceConfigState('server');
+      markEvent('init:config-verified');
+      try { performance.measure('wassell:init:config-verified', 'wassell:init:start', 'wassell:init:config-verified'); }
+      catch { /* perf API quirk — never block init on telemetry */ }
+
+      // Server data from here on: the same profile upkeep a network boot does.
+      const verifiedProfiles = normalizeAdminProfiles(models, profiles);
+      if (verifiedProfiles !== profiles) set({ profiles: verifiedProfiles });
+
+      if (reloadIds.length > 0) {
+        console.info(`[configCache] reloading ${reloadIds.length} model(s) that changed since the device copy`);
+        void (async () => {
+          const t0 = performance.now();
+          const rows = await loadLoginRecords({ include: reloadIds, frozen: frozenAmong(models, reloadIds), shards: await shardsFor(reloadIds) });
+          if (bootGen !== initializeGeneration) return;
+          recordCache?.noteNetworkRows(reloadIds, rows, performance.now() - t0);
+          for (const id of reloadIds) reloadingIds.delete(id);
+          mergeDeferred(reloadIds, rows ? groupByModel(rows) : null);
+        })().catch((err: unknown) => {
+          for (const id of reloadIds) reloadingIds.delete(id);
+          console.error('[configCache] reloading models after the server check failed:', err);
+        });
+      }
+
+      startLiveSync();
+      configBoot?.serverApplied(
+        currentUserId && (await allConfigFromServer()) ? { ...serverConfig, profiles: verifiedProfiles } : null,
+        currentUserId,
+        serverAccess,
+      );
+      markEvent('init:end');
+      try { performance.measure('wassell:init:total', 'wassell:init:start', 'wassell:init:end'); }
+      catch { /* perf API quirk — never block init on telemetry */ }
+      return;
+    }
+
     // ─── Phase D.2: chrome can render NOW ─────────────────────
     // All chrome-critical data is loaded and the user is resolved.
     // Push the partial state so the sidebar, header, and per-page
     // skeletons can paint with real data while the slow tail
-    // (records, workflow_runs, whiteboards, activity_log) finishes
-    // in the background. Pages that need records gate on `initialized`.
+    // (records, workflow_runs, activity_log) finishes in the background.
+    // Pages that need records gate on `initialized`.
+    setDeviceConfigState('server');
     set({
       models, groups, profiles, roles, users, views, metricDefinitions,
       salesProcessOverrides,
       salesProcesses, salesProcessVersions, salesExperiments, clientSalesProcessAssignments,
       fieldTemplates, webhookSlugs, workflowGroups, workflows,
-      currentUserId, criticalDataReady: true,
+      currentUserId, criticalDataReady: true, configFromDevice: false,
     });
     markEvent('init:critical-ready');
     try { performance.measure('wassell:init:critical', 'wassell:init:start', 'wassell:init:critical-ready'); }
     catch { /* perf API quirk — never block init on telemetry */ }
 
-    // Paint the opened page's own rows as soon as they arrive — unless wave 1
-    // beat them, in which case its complete set is already on the way.
-    let waveOneLanded = false;
-    void routeRecordsP.then((hit) => {
-      if (!hit || waveOneLanded) return;
-      set((st) => ({ records: { ...st.records, [hit.modelId]: hit.rows } }));
-      markEvent('init:route-records-landed');
-    }).catch((err: unknown) => {
-      // A failed early fetch only loses the head start; wave 1 still loads it.
-      console.error('[init] route-first records load failed:', err);
-    });
-
     // ─── Phase D.2: slow tail ─────────────────────────────────
     // These loads were kicked off in parallel at the top of init();
     // awaiting them here only blocks the rest of init(), not chrome.
-    // Variables were declared earlier so they remain in scope for
-    // the migrations and final set below.
-    const supabaseRecords = await unifiedRecordsP;
-    waveOneLanded = true;
-    markEvent('init:records-landed');
-    if (supabaseRecords) {
-      records = {};
-      for (const rec of supabaseRecords) {
-        if (!records[rec.model_id]) records[rec.model_id] = [];
-        records[rec.model_id]!.push(rec);
-      }
-    } else {
-      records = loadLocalRecordsMap();
-    }
-    saveLocalRecordsMap(records);
-
-    const loadedWorkflowRuns = await workflowRunsP;
-    markEvent('init:runs-landed');
-    workflowRuns = loadedWorkflowRuns ?? loadLocal<WorkflowRun[]>('wassell_workflow_runs') ?? [];
-    saveLocal('wassell_workflow_runs', workflowRuns);
-
-    const activityLogData = await activityLogP;
-    markEvent('init:activity-landed');
-    if (activityLogData && activityLogData.length > 0) activityLog = activityLogData;
-    if (activityLog.length === 0) {
-      activityLog = loadLocal<ActivityLogEntry[]>('wassell_activity_log') ?? [];
-    }
-    saveLocal('wassell_activity_log', activityLog.slice(0, 200));
+    records = await awaitWaveOne();
 
     // ── Schema maintenance (migrations + heals + seed refresh + prune) — OFFLINE ONLY ──
     //
@@ -2781,92 +3744,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     saveLocal('wassell_views', prunedViews);
     saveLocalRecordsMap(migratedRecords);
 
-    // --- Admin profile normalization ---
-    // Every profile flagged `is_admin: true` should have ALL permissions for
-    // EVERY current model. When models are added (seed backfill with fresh
-    // UUIDs from a different session, user creating a new model in the
-    // Builder, etc.) the admin profile's stored `model_permissions` array
-    // drifts out of sync. The runtime check in `permissions.ts` already
-    // bypasses the array for `is_admin` — this step keeps the stored array
-    // matching reality so the Profiles UI shows every checkbox ticked.
-    const ADMIN_ALL_PERMS: ModelPermission[] = ['view', 'create', 'edit', 'delete', 'import', 'export'];
-    const currentModelIds = new Set(models.map((m) => m.id));
-    const upsertedAdminProfiles: Profile[] = [];
-    profiles = profiles.map((p) => {
-      if (!p.is_admin) return p;
-      // Desired state: exactly one entry per current model, all perms. Drop
-      // stale entries (pointing at models that no longer exist), refresh
-      // entries that are missing a perm, and add entries for new models.
-      const kept = p.model_permissions.filter((mp) => currentModelIds.has(mp.model_id));
-      const refreshedKept = kept.map((mp) =>
-        ADMIN_ALL_PERMS.every((perm) => mp.permissions.includes(perm))
-          ? mp
-          : { ...mp, permissions: [...ADMIN_ALL_PERMS] },
-      );
-      const keptIds = new Set(refreshedKept.map((mp) => mp.model_id));
-      const added = models
-        .filter((m) => !keptIds.has(m.id))
-        .map((m) => ({ model_id: m.id, permissions: [...ADMIN_ALL_PERMS] }));
-      const next = [...refreshedKept, ...added];
-      // Any real change? If not, keep the same reference — no upsert needed.
-      const changed =
-        added.length > 0 ||
-        kept.length !== p.model_permissions.length ||
-        refreshedKept.some((mp, i) => mp !== kept[i]);
-      if (!changed) return p;
-      const updated: Profile = { ...p, model_permissions: next, updated_at: new Date().toISOString() };
-      upsertedAdminProfiles.push(updated);
-      return updated;
-    });
-    if (upsertedAdminProfiles.length > 0) {
-      saveLocal('wassell_profiles', profiles);
-      for (const p of upsertedAdminProfiles) {
-        supabaseUpsert('profiles', p);
-      }
-    }
+    profiles = normalizeAdminProfiles(models, profiles);
 
-    // Boot-excluded models (SUMMARY — market_listings) are deliberately absent
-    // from the boot query, so `migratedRecords` has no key for them. The set
-    // below REPLACES `records` wholesale, which silently DROPPED any slice the
-    // background summary load had already landed while boot was still running.
-    //
-    // Not hypothetical: landing DIRECTLY on /model/market_listings makes the
-    // list page kick the summary load immediately; the 53k slim rows arrive
-    // before boot finishes, and this set then threw them away — leaving the
-    // page permanently empty (summaryLoadState said "loaded", so nothing ever
-    // retried) while every signal claimed success. Reproduced on production
-    // 2026-07-29. Client-side navigation hid it because boot had already
-    // finished, which is why it never showed up in normal use.
-    const bootExcluded = bootExcludedModelIds(models);
-    for (const excludedId of bootExcluded) {
-      const landed = get().records[excludedId];
-      if (landed && landed.length > 0 && !migratedRecords[excludedId]?.length) {
-        migratedRecords = { ...migratedRecords, [excludedId]: landed };
-      }
-    }
-
-    // Guarded pages render once users and access are loaded, before this point,
-    // and may already have put rows in `records` (the inventory snapshot after
-    // it expires holds, a save the user clicked). Those rows are newer than the
-    // wave-1 snapshot, which was requested first: keep them instead of resetting
-    // to the older copy. Live updates only start below, so nothing else would
-    // bring them back.
-    {
-      const early = get().records;
-      for (const [modelId, rows] of Object.entries(early)) {
-        const boot = migratedRecords[modelId];
-        if (!boot || rows.length === 0 || rows === boot) continue;
-        const byId = new Map(boot.map((r) => [r.id, r] as const));
-        let changed = false;
-        for (const row of rows) {
-          const known = byId.get(row.id);
-          if (known && (row.version ?? 0) <= (known.version ?? 0)) continue;
-          byId.set(row.id, row);
-          changed = true;
-        }
-        if (changed) migratedRecords = { ...migratedRecords, [modelId]: [...byId.values()] };
-      }
-    }
+    // Rows a page or the summary loader already put in the store stay (see
+    // keepEarlyRows above).
+    migratedRecords = keepEarlyRows(migratedRecords, models);
 
     set({
       models,
@@ -2874,8 +3756,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       records: migratedRecords,
       workflows: prunedWorkflows,
       workflowGroups,
-      workflowRuns,
-      activityLog,
       views: prunedViews,
       profiles,
       roles,
@@ -2886,8 +3766,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       initialized: true,
       // Deferred models (units) are NOT in `migratedRecords` yet — they load in
       // the second wave below. Mark them pending so their list page shows a
-      // loading skeleton instead of an empty state during the brief gap.
-      bootPendingModelIds: bootDeferredModelIds(models),
+      // loading skeleton instead of an empty state during the brief gap. So
+      // are the models loaded after the first paint (client options, with the
+      // device record cache on): read from the device or the network a moment
+      // after this, and waited for by everything derived from them.
+      bootPendingModelIds: [...new Set([...bootDeferredModelIds(models), ...(await lateIdsP)])],
     });
     // The moment pages behind the `initialized` gate can render — the number a
     // user actually waits for. (init:end comes later and includes background work.)
@@ -2895,140 +3778,24 @@ export const useAppStore = create<AppState>((set, get) => ({
     try { performance.measure('wassell:init:ready', 'wassell:init:start', 'wassell:init:ready'); }
     catch { /* perf API quirk — never block init on telemetry */ }
 
-    // ─── SECOND BOOT WAVE: merge the deferred models (units) ──────────
-    // Kicked off in parallel at the top of init(); awaiting here runs AFTER the
-    // light models are already on screen. Merge them into the live store and
-    // clear the pending flag so the units list flips from skeleton to data.
-    // A failed/empty load leaves the model absent (list shows its normal empty
-    // state) rather than blocking — same fail-open posture as the main tail.
-    void (async () => {
-      const deferredRows = await deferredRecordsP;
-      const deferredIds = bootDeferredModelIds(models);
-      set((s) => {
-        const clearPending = s.bootPendingModelIds.filter((id) => !deferredIds.includes(id));
-        if (!deferredRows) return { bootPendingModelIds: clearPending };
-        // Group the wave-2 snapshot by model.
-        const snap: Record<string, AppRecord[]> = {};
-        for (const rec of deferredRows) (snap[rec.model_id] ??= []).push(rec);
-        const nextRecords = { ...s.records };
-        for (const id of deferredIds) {
-          const snapshotRows = snap[id] ?? [];
-          const existing = nextRecords[id] ?? [];
-          // `existing` can only be rows a realtime event landed during the load
-          // gap (units were absent from wave 1) — those are FRESHER than the
-          // snapshot, so union by id with existing winning on conflict. Avoids
-          // the "hard reset drops a concurrently-created unit" race.
-          if (existing.length === 0) {
-            nextRecords[id] = snapshotRows;
-          } else {
-            const seen = new Set(existing.map((r) => r.id));
-            nextRecords[id] = [...existing, ...snapshotRows.filter((r) => !seen.has(r.id))];
+    startPaintLater();
+    startLateNetwork();
+    startDeferredWave(models);
+    mergeLogsWhenTheyLand();
+    startLiveSync();
+    // This boot's config came from the network: when every read succeeded,
+    // it is what the next boot may paint from (flag `config_cache`).
+    configBoot?.serverApplied(
+      currentUserId && (await allConfigFromServer())
+        ? {
+            models, groups, profiles, roles, users, views: prunedViews, workflows: prunedWorkflows, workflowGroups,
+            metricDefinitions, salesProcessOverrides, salesProcesses, salesProcessVersions, salesExperiments,
+            clientSalesProcessAssignments, fieldTemplates, webhookSlugs,
           }
-        }
-        return { records: nextRecords, bootPendingModelIds: clearPending };
-      });
-      if (deferredRows) saveLocalRecordsMap(get().records);
-    })();
-
-    // ─── SUMMARY models (market_listings) load ON DEMAND, not on boot ──
-    // The eager background slim-full-load used to fire here for every session —
-    // ~31MB / hundreds of keyset-paged requests for all ~46k market_listings
-    // rows — even for users who never open the property Finder (e.g. anyone in
-    // the Marketing workspace). Those parallel fetches saturated the connection
-    // and made the whole app crawl (measured: 356 requests / 87MB / 314MB
-    // resources on a Marketing page). It is now loaded only where it is actually
-    // used, each an idempotent call to loadSummaryRecords:
-    //   • the market_listings LIST page (RecordListPage) on mount, and
-    //   • a single-listing deep link fetches just THAT record (RecordFormPage's
-    //     summaryDetail path — no full-set dependency).
-    // The Finder matches server-side (RPC), so it needs no browser copy either.
-
-    // Realtime: watch the webhook_payloads table so incoming agent
-    // webhooks fan out to the workflow engine without a page reload.
-    get().subscribeMarketingRealtime();
-
-    // Phase C.3: subscribe to records / models / workflows / etc. so
-    // multi-user changes appear live without manual refresh. Idempotent
-    // — repeated calls are no-ops if already running. Per-table channels
-    // can be disabled via VITE_REALTIME_<TABLE>=off env vars or globally
-    // via appLocalStorage.wassell_realtime_disabled = '1'.
-    if (supabase) {
-      startRealtimeOrchestrator(set as Parameters<typeof startRealtimeOrchestrator>[0]);
-
-      // Server-authoritative workflow enrollment: load the allowlist so the
-      // client engine SKIPS models the Fly worker now owns (no client+server
-      // double-fire), and keep it fresh via a realtime channel so enroll/
-      // unenroll propagates without a hard refresh. Same singleton-channel
-      // pattern as the marketing pipeline.
-      void loadServerEnrolledModelIds().then((ids) => set({ serverEnrolledModelIds: ids }));
-      const seGlobals = globalThis as unknown as { __wasselServerEnrollChannel?: unknown };
-      if (!seGlobals.__wasselServerEnrollChannel) {
-        seGlobals.__wasselServerEnrollChannel = supabase
-          .channel('server-workflow-enrollment')
-          .on(
-            'postgres_changes' as never,
-            { event: '*', schema: 'public', table: 'workflow_capture_models' },
-            () => {
-              void loadServerEnrolledModelIds().then((ids) => set({ serverEnrolledModelIds: ids }));
-            },
-          )
-          .subscribe();
-      }
-
-      // Phase D.3: backstop realtime with a stale-while-revalidate sweep
-      // on window focus + online events. Tables that have an updated_at
-      // column get a `WHERE updated_at > <last-load-ts>` delta fetch and
-      // the rows are merged via the same handlers as live realtime. Mark
-      // the chrome-critical tables we just loaded so the first sweep
-      // (after the user returns from another tab / closes the laptop)
-      // picks up only what changed since.
-      markLoaded('records', loadsStartedAtIso);
-      markLoaded('models', loadsStartedAtIso);
-      markLoaded('profiles', loadsStartedAtIso);
-      markLoaded('roles', loadsStartedAtIso);
-      markLoaded('users', loadsStartedAtIso);
-      markLoaded('model_views', loadsStartedAtIso);
-      markLoaded('workflows', loadsStartedAtIso);
-      startStaleWhileRevalidate(set as Parameters<typeof startStaleWhileRevalidate>[0]);
-    }
-
-    // Backfill unconsumed webhooks from the last 24 hours. Realtime only
-    // delivers INSERTs that happen while we're subscribed, so anything
-    // that landed while every browser tab was closed would sit forever
-    // unless we sweep here. Each payload is claimed atomically by the
-    // server, so only one tab will actually run the workflows for a
-    // given row — multi-tab safe.
-    if (supabase) {
-      void (async () => {
-        try {
-          const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-          const { data: stuck, error: stuckErr } = await supabase
-            .from('webhook_payloads')
-            .select('id')
-            .is('consumed_at', null)
-            .gte('received_at', since)
-            .order('received_at', { ascending: true })
-            .limit(200);
-          if (stuckErr) {
-            console.warn('[webhook-backfill] lookup failed:', stuckErr.message);
-            return;
-          }
-          for (const row of stuck ?? []) {
-            await get().claimAndRunWebhookPayload(row.id);
-          }
-        } catch (err) {
-          console.warn('[webhook-backfill] failed:', err);
-        }
-      })();
-    }
-
-    // Backfill chat→client links once on boot. Heals chats whose
-    // previous `client_link` pointed to a since-deleted client AND chats
-    // that were never linked because the client was created AFTER the
-    // chat record was synced (and no message has arrived since). Cheap,
-    // idempotent, in-memory only — Supabase upserts go through
-    // supabaseUpsert so failures persist to the retry queue.
-    queueMicrotask(() => relinkChatsAgainstClients());
+        : null,
+      currentUserId,
+      await accessP,
+    );
 
     // Phase G.2: total init wall time, useful for catching boot regressions.
     markEvent('init:end');
@@ -3536,6 +4303,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   saveRecord: async (record: AppRecord, opts: SaveRecordOpts = {}): Promise<SaveResult> => {
+    // The whole save — auto ids, formulas, the frozen-model write path and the
+    // workflows it fires — runs on the server's models and workflows, never on
+    // the device config copy a boot painted from (device config gate).
+    await serverConfigReady();
+    // "New or edit", auto ids and field fallbacks are decided from the rows in
+    // memory: the record's model, and the models its fallbacks read, must
+    // have landed — a model still loading after boot (the second wave, client
+    // options after the first paint) is waited for. Never decided against an
+    // empty or partial list.
+    {
+      const pre = get();
+      const m = pre.models.find((x) => x.id === record.model_id);
+      const reads = [record.model_id, ...(m ? fallbackReadModelIds(m) : [])];
+      if (modelIdsLanding(reads) && !(await whenModelIdsLanded(reads))) {
+        const msg = 'The data this save depends on is still loading — try again in a moment.';
+        reportSupabaseError('records', 'upsert', msg);
+        return { status: 'conflict', kind: 'hard_stop', message: msg };
+      }
+    }
     const state = get();
     const previousRecord = (state.records[record.model_id] ?? []).find((r) => r.id === record.id);
     const isNew = !previousRecord;
@@ -3896,6 +4682,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     return get().saveRecord(updated);
   },
   deleteRecord: (modelId: string, recordId: string) => {
+    // Runs on the server's config only (device config gate): a delete asked
+    // for while the device copy is showing happens once it is replaced.
+    if (deviceConfigState === 'waiting') {
+      void serverConfigReady().then(() => get().deleteRecord(modelId, recordId));
+      return;
+    }
+    // A model loading after the first paint must not bring this row back
+    // from a snapshot read before the delete.
+    noteRecordDeleted(recordId);
     // Capture the model + last snapshot BEFORE the state mutation so the
     // activity log can record what was deleted.
     const stateBefore = get();
@@ -4996,6 +5791,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         return;
       }
       set({ authEmail: email, authUid: uid });
+      // Another person, or nobody: the previous person's workspace access
+      // must not decide this one's screens or device copies.
+      resetWorkspaceAccess();
       // If the user just signed in, re-run initialize so the user record,
       // permissions, and data all reflect the new identity.
       if (email && get().initialized) {
@@ -5021,6 +5819,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       // If the user just signed out, wipe in-memory state. We keep
       // appLocalStorage intact — the next sign-in will re-hydrate instantly.
       if (!email) {
+        // Signed out here or in another tab, or the session ended: stop
+        // syncing and delete every device copy of this account (records and
+        // config) — a shared device must not keep them.
+        initializeGeneration += 1;
+        setDeviceConfigState('server');
+        void recordCacheSignOut();
+        void configCacheSignOut();
         // Activity log — capture who was signed out before we clear state.
         const prevUserId = get().currentUserId;
         activityLogger.signOut(prev, prevUserId);
@@ -5046,11 +5851,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     // so the worst case is one row instead of two.
     const prevEmail = get().authEmail;
     const prevUserId = get().currentUserId;
+    // Stop syncing and delete every device copy of this account (records and
+    // config) before the session ends: a shared device must not keep them.
+    initializeGeneration += 1;
+    setDeviceConfigState('server');
+    await Promise.all([recordCacheSignOut(), configCacheSignOut()]);
     await authSignOut();
     // authEmail is cleared by the onAuthChange callback in bindAuth, but we
     // also do it synchronously here so the UI updates without waiting for the
     // subscription round-trip.
-    set({ authEmail: null, authUid: null, currentUserId: null, previewProfileId: null });
+    resetWorkspaceAccess();
+    set({ authEmail: null, authUid: null, currentUserId: null, previewProfileId: null, configFromDevice: false });
     saveLocal('wassell_current_user_id', '');
     saveLocal('wassell_preview_profile_id', '');
     if (prevEmail) {
@@ -5968,6 +6779,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   claimAndRunWebhookPayload: async (payloadId) => {
     if (!supabase) return false;
+    // Webhook workflows run on the server's workflows, never the device copy.
+    await serverConfigReady();
     const state = get();
     const session = await supabase.auth.getSession();
     const userId = session.data.session?.user.id ?? null;

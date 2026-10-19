@@ -17,6 +17,7 @@ import {
   ChevronDown, ChevronRight, Compass, RefreshCw,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { modelByName, asFiniteNumber } from '@/lib/projects/projectView';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import {
@@ -78,6 +79,9 @@ function Breakdown({ title, rows, isAr }: { title: string; rows: { key: string; 
   );
 }
 
+/** Demand reads them; they land a moment after the first paint. */
+const DEMAND_LATE_MODELS = ['client_property_options'];
+
 export default function CommandCenterSection({ isAr }: { isAr: boolean }) {
   const navigate = useNavigate();
   const { models, records, users, initialized } = useAppStore();
@@ -93,8 +97,11 @@ export default function CommandCenterSection({ isAr }: { isAr: boolean }) {
   // Every model here loads its FULL set into the store at boot (units in the
   // second wave), so once the store is initialized `records[modelId]` is the
   // complete authorized set — not a page. Gate on `initialized`, not on the
-  // summary-load flag (which only applies to market_listings).
-  const clientsLoaded = initialized;
+  // summary-load flag (which only applies to market_listings). Demand also
+  // reads client options, which land a moment after the first paint
+  // (lazyModels.PAINT_DEFERRED_MODEL_NAMES): loading until they are in.
+  const demandPending = useModelsPending(DEMAND_LATE_MODELS);
+  const clientsLoaded = initialized && !demandPending;
 
   // District id → { name, city, region } from the districts records.
   const districtInfo = useMemo(() => {

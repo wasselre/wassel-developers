@@ -52,9 +52,11 @@ export const BOOT_DEFERRED_MODEL_NAMES = new Set<string>([
   // Archived modules (ARCHIVED_MODULE_MODELS) that no screen reads from the
   // store — 3.7 MB of the main boot payload between them. Deferred 2026-10-04
   // after an audit of every store reader. NOT deferred, because a briefly
-  // empty list would cause wrong writes: client_property_options (duplicate
-  // options), phone_calls (follow-up time saved as now), chat_templates
-  // (duplicate project templates), districts/cities (names, search filters).
+  // empty list would cause wrong writes: phone_calls (follow-up time saved as
+  // now), chat_templates (duplicate project templates), districts/cities
+  // (names, search filters). client_property_options (duplicate options) loads
+  // after the first paint since 2026-10-19 with every reader waiting for it —
+  // see PAINT_DEFERRED_MODEL_NAMES.
   'image_chats',
   'data_migration',
   'competitors',
@@ -63,6 +65,29 @@ export const BOOT_DEFERRED_MODEL_NAMES = new Set<string>([
 /** True if a model NAME loads as a full set in the second boot wave. Null-safe. */
 export function isBootDeferredModelName(name?: string | null): boolean {
   return !!name && BOOT_DEFERRED_MODEL_NAMES.has(name);
+}
+
+/**
+ * Model `name` slugs loaded a moment AFTER `initialized` (2026-10-19, owner:
+ * "both apps are slow on phones"). Client options are 12.8k of the login's
+ * 29.3k rows (4.7 MB of JSON, mostly the `facts` snapshots) and no first
+ * screen needs them, so on a boot with the device record cache switched on
+ * they leave the main wave: a reload painted from the device reads them once
+ * the opened page has drawn (src/lib/afterPageDraw.ts), a boot from the
+ * network loads them right after `initialized`. Until they land their ids are
+ * in `bootPendingModelIds`, like the second wave. Everything that writes or
+ * shows a value derived from them waits (`whenModelsReady` / `useModelsPending`,
+ * src/lib/bootReadiness.ts) — never treat "not loaded yet" as "none": a
+ * briefly empty list would create a duplicate option or a second main option,
+ * filter clients wrongly or count zero demand. Per device:
+ * localStorage `wassell_paint_deferred` ('' = read everything before the
+ * paint, as before). The record cache flag is the kill switch.
+ */
+export const PAINT_DEFERRED_MODEL_NAMES = new Set<string>(['client_property_options']);
+
+/** True if a model NAME is read after the first paint (see above). */
+export function isPaintDeferredModelName(name?: string | null, names: ReadonlySet<string> = PAINT_DEFERRED_MODEL_NAMES): boolean {
+  return !!name && names.has(name);
 }
 
 /** Ids of the models loaded in the second boot wave (deferred full load). */

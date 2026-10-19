@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { Building2, ExternalLink, Search, ListFilter } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope, usePermission } from '@/hooks/usePermission';
+import { useModelsPending } from '@/lib/bootReadiness';
 import type { AppRecord } from '@/types';
 import { draftToMatchRequirements } from '@/lib/matching/requirements';
 import { hasBookingCriteria, recommendBookingProjects } from '@/lib/matching/bookingRecommendations';
@@ -18,6 +19,8 @@ import { resolveProjectView } from '@/lib/projects/projectView';
 import Modal from '@/components/ui/Modal';
 
 const EMPTY: AppRecord[] = [];
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const OPTIONS_MODELS = ['client_property_options'];
 // The offline preview supplies synthetic configuration, never synthetic matches.
 export const BookingZoneOverridesContext = createContext<ZoneOverride[] | null | undefined>(undefined);
 const link = (value: unknown) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '');
@@ -44,6 +47,9 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
   const districts = useApplyViewScope(districtModel, districtModel ? records[districtModel.id] ?? EMPTY : EMPTY);
   const options = useApplyViewScope(optionsModel, optionsModel ? records[optionsModel.id] ?? EMPTY : EMPTY);
   const canSave = usePermission(optionsModel?.id ?? '', 'create');
+  // The client's saved choices seed the selection; they land a moment after
+  // the first paint, so the section waits for them instead of starting empty.
+  const optionsPending = useModelsPending(OPTIONS_MODELS);
   const saved = useMemo(() => options.filter(option => option.data.client_id === client.id && !['eliminated', 'not_interested', 'closed'].includes(String(option.data.status))).sort((a, b) => b.updated_at.localeCompare(a.updated_at)), [options, client.id]);
   const initialUnit = saved.find(option => option.data.source_type === 'unit');
   const initialProject = saved.find(option => option.data.source_type === 'project');
@@ -155,6 +161,13 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     } catch (error) { setUnitSaveMessage(L('تعذّر حفظ الوحدة: ', 'Could not save unit: ') + String(error)); }
     finally { setSaving(false); }
   };
+
+  if (optionsPending) {
+    return <section className="card space-y-4 p-5" aria-label={L('تفضيلات المشاريع', 'Project preferences')}>
+      <h2 className="flex items-center gap-2 text-sm font-bold text-chocolate"><Building2 size={16} className="text-copper"/>{L('تفضيلات المشاريع', 'Project preferences')}</h2>
+      <p className="text-xs text-charcoal/60" role="status">{L('جارٍ تحميل خيارات العميل…', 'Loading the client’s options…')}</p>
+    </section>;
+  }
 
   return <section className="card space-y-4 p-5" aria-label={L('تفضيلات المشاريع', 'Project preferences')}>
     <h2 className="flex items-center gap-2 text-sm font-bold text-chocolate"><Building2 size={16} className="text-copper"/>{L('تفضيلات المشاريع', 'Project preferences')}</h2>

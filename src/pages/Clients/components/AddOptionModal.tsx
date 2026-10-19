@@ -2,6 +2,7 @@ import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { useMemo, useState } from 'react';
 import { Plus, Search, X, Loader2, Building2, MapPin, Check } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import {
   saveClientOption, CLIENT_OPTION_STATUS_META, CLIENT_OPTION_SOURCE_META,
   type ClientOptionSourceType, type ClientOptionStatus,
@@ -55,6 +56,9 @@ function fmtPrice(v: unknown, cur: string): string | null {
   return null;
 }
 
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const OPTIONS_MODELS = ['client_property_options'];
+
 /**
  * Manual "add option" picker for the Client 360 Options tab. Lets the rep add a
  * specific project / unit / market listing they already know about (e.g. one the
@@ -72,6 +76,9 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
   const [tab, setTab] = useState<ClientOptionSourceType>('project');
   const [query, setQuery] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
+  // The client's existing options land a moment after the first paint: until
+  // then a row cannot tell "already saved" from "new", so Add waits.
+  const optionsPending = useModelsPending(OPTIONS_MODELS);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
 
   const cur = L('ر.س', 'SAR');
@@ -235,7 +242,7 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
           {candidates.map((c) => {
             const existing = existingByKey[`${tab}:${c.rec.id}`];
             const justSaved = savedIds.has(c.rec.id);
-            const busy = savingId === c.rec.id;
+            const busy = savingId === c.rec.id || optionsPending;
             return (
               <div key={c.rec.id} className="flex items-center gap-2.5 rounded-lg border border-sand/50 bg-white px-3 py-2">
                 <Building2 size={15} className="shrink-0 text-charcoal/45" />

@@ -14,6 +14,28 @@ import CallResultConfirmHost from '@/pages/Followups/components/CallResultConfir
 import { useAppStore } from '@/stores/appStore';
 import { ensurePushSubscription } from '@/lib/push/client';
 import { isConversationPath } from '@/pages/Chats/chatsBasePath';
+import { notePageRendered } from '@/lib/afterPageDraw';
+import { useModelsPending } from '@/lib/bootReadiness';
+
+/** Renders nothing. It sits next to the page inside the same Suspense
+ *  boundary, so it commits only together with the opened page: the boot's
+ *  device reads after `initialized` wait for that frame (src/lib/afterPageDraw.ts). */
+function PageRenderedMarker() {
+  useEffect(() => { notePageRendered(); }, []);
+  return null;
+}
+
+const CLIENT_OPTIONS = ['client_property_options'];
+/**
+ * Pages that filter clients or build broadcast audiences from client options
+ * in files other sessions own (src/pages/Sales/lib/salesClientFilters.ts,
+ * MyClientsPage, src/pages/Broadcasts): with the device record cache on, the
+ * options land a moment after the first paint, so these pages wait here
+ * instead of filtering an empty list (a project filter would show no clients,
+ * a broadcast audience would miss people). Remove a route once its page
+ * waits by itself (useModelsPending).
+ */
+const ROUTES_WAITING_FOR_CLIENT_OPTIONS = [/^\/sales-workspace\/(clients|broadcasts)(\/|$)/, /^\/sales\/my-clients(\/|$)/];
 
 export default function AppLayout() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -24,6 +46,8 @@ export default function AppLayout() {
   // itself: the app bar above the chat's own header cost ~80px of every screen.
   // Its back arrow returns to the chat list, where the bar shows again.
   const conversationOpen = isConversationPath(location.pathname);
+  const optionsPending = useModelsPending(CLIENT_OPTIONS);
+  const waitForOptions = optionsPending && ROUTES_WAITING_FOR_CLIENT_OPTIONS.some((r) => r.test(location.pathname));
 
   useEffect(() => {
     setMobileSidebarOpen(false);
@@ -84,7 +108,14 @@ export default function AppLayout() {
               </div>
             }
           >
-            <Outlet />
+            {waitForOptions ? (
+              <div className="flex items-center justify-center py-24 text-charcoal/40" role="status" aria-label="Loading client options">
+                <Loader2 size={22} className="animate-spin text-copper" />
+              </div>
+            ) : (
+              <Outlet />
+            )}
+            <PageRenderedMarker />
           </Suspense>
         </main>
       </div>

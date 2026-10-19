@@ -2,6 +2,7 @@ import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Loader2, Search, RotateCcw, Info, AlertTriangle, User, X, Bookmark, XCircle, TimerOff, RefreshCw, CheckSquare, Save, Send } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import { preferencesDirty, saveClientPreferences } from '@/lib/clients/preferences';
 import { draftToMatchRequirements, type MatchRequirementsInput } from '@/lib/matching/requirements';
@@ -88,6 +89,8 @@ const SELECTABLE_SOURCES = (Object.keys(SOURCE_LABELS) as FinderSource[]).filter
 );
 
 const PAGE = 24;
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 const noop = () => {};
 
 /** Best-effort human label for a client record (name → code → phone → id). */
@@ -156,6 +159,10 @@ export default function ProjectFinderPage() {
   }, [clientsModel, records, clientQuery]);
 
   // Client-option cross-reference (each card shows its saved status for THIS client).
+  // The client's saved options land a moment after the first paint
+  // (lazyModels.PAINT_DEFERRED_MODEL_NAMES): until then every card's option
+  // actions show as busy instead of offering "add" for an option that exists.
+  const optionsPending = useModelsPending(CLIENT_OPTIONS_MODELS);
   const clientOptionsModelId = useMemo(
     () => models.find((m) => m.name === 'client_property_options')?.id ?? null,
     [models],
@@ -614,7 +621,7 @@ export default function ProjectFinderPage() {
       onSetStatus={selectedClientId ? onSetStatus : undefined}
       onSendToClient={clientRec ? setSendTarget : undefined}
       onShowOnMap={showMapBtn ? onShowOnMap : undefined}
-      saveState={selectedClientId ? saveStates[item.project_id] ?? 'idle' : 'idle'}
+      saveState={selectedClientId ? (optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle') : 'idle'}
       existingStatus={selectedClientId ? existingStatusFor(item) : null}
       hideClientActions={!selectedClientId}
       clientId={selectedClientId}
@@ -684,7 +691,7 @@ export default function ProjectFinderPage() {
             <button
               type="button"
               onClick={onBulkSave}
-              disabled={bulkSaving || selectedVisible === 0}
+              disabled={bulkSaving || optionsPending || selectedVisible === 0}
               title={L('حفظ المحدّد كخيارات للعميل', 'Save selected to client options')}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
             >

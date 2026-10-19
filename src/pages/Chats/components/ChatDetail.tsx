@@ -42,11 +42,15 @@ import type { ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
 import { useChatOutcomeSuggestion } from '../lib/useChatOutcomeSuggestion';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import { clientActiveOptionRefs } from '@/lib/matching/clientOptionIndex';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { buildDetailedClientPrefChips, buildGeoNameMap, type ClientPrefDetailChip } from '../lib/prefChips';
 import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { resolveConversationIdentity, conversationIdentityMessage } from '../lib/conversationIdentity';
 import { chatLineRows, isOperationsChat, lineMessageFilter, switcherLines } from '../lib/chatLines';
+
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
 /** Full-screen spinner shown while a lazy overlay chunk loads. */
 function OverlayFallback() {
@@ -189,6 +193,9 @@ export default function ChatDetail({ recordId, line = null }: {
     [linkedClientData, clientsModel, geoNames, isAr],
   );
   const preferredProjectIds = useMemo(() => clientLinkId ? clientActiveOptionRefs(models, records, clientLinkId, 'project').map(o => o.sourceId) : [], [models, records, clientLinkId]);
+  // Client options land a moment after the first paint: until then the add
+  // button cannot tell "already saved" from "new", so it shows as busy.
+  const optionsPending = useModelsPending(CLIENT_OPTIONS_MODELS);
 
   // ── Project-message action buttons (finder-style, in the thread) ──────
   // A project message shows View-details / Add-to-options / Units on its bubble.
@@ -214,8 +221,8 @@ export default function ChatDetail({ recordId, line = null }: {
   const renderProjectActions = useCallback(
     (projectId: string): MessageProjectActions => ({
       clientLinked: !!clientLinkId,
-      saved: preferredProjectIds.includes(projectId),
-      saving: savingOptionId === projectId,
+      saved: !optionsPending && preferredProjectIds.includes(projectId),
+      saving: optionsPending || savingOptionId === projectId,
       onDetails: () => setDetailsProjectId(projectId),
       onUnits: () => setUnitsProject({ id: projectId, name: resolveProjectName(projectId) }),
       onAddOption: () => {
@@ -242,7 +249,7 @@ export default function ChatDetail({ recordId, line = null }: {
         })();
       },
     }),
-    [clientLinkId, preferredProjectIds, savingOptionId, resolveProjectName, addToast, isAr],
+    [clientLinkId, preferredProjectIds, optionsPending, savingOptionId, resolveProjectName, addToast, isAr],
   );
 
 

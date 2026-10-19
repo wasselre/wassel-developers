@@ -47,6 +47,7 @@ export default function RelatedRecordsPanel({
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
+  const bootPendingModelIds = useAppStore((s) => s.bootPendingModelIds);
 
   const targetModelId = useMemo(
     () => models.find((m) => m.name === targetModelName)?.id ?? null,
@@ -112,15 +113,29 @@ export default function RelatedRecordsPanel({
     return out;
   }, [recordId, targetModelId, models, records, lookupFieldsByTarget, excludeModelName, isAr]);
 
+  // Models that can link here but are still loading after boot (the second
+  // wave, models loaded after the first paint): "still loading", not "none".
+  const stillLoading = useMemo(() => {
+    if (!targetModelId || bootPendingModelIds.length === 0) return false;
+    return (lookupFieldsByTarget.get(targetModelId) ?? []).some((c) => bootPendingModelIds.includes(c.modelId));
+  }, [targetModelId, bootPendingModelIds, lookupFieldsByTarget]);
+  const loadingNote = (
+    <p className="text-sm text-charcoal/50" role="status">
+      {isAr ? 'بقية السجلات المرتبطة قيد التحميل…' : 'The rest of the linked records are still loading…'}
+    </p>
+  );
+
   if (matchesByModel.length === 0) {
     return (
       <section className="card">
         <h3 className="text-base font-semibold text-charcoal mb-2">
           {isAr ? titleAr : titleEn}
         </h3>
-        <p className="text-sm text-charcoal/50">
-          {isAr ? 'لا توجد سجلات في النماذج الأخرى مرتبطة بهذا السجل.' : 'No records in other models reference this record yet.'}
-        </p>
+        {stillLoading ? loadingNote : (
+          <p className="text-sm text-charcoal/50">
+            {isAr ? 'لا توجد سجلات في النماذج الأخرى مرتبطة بهذا السجل.' : 'No records in other models reference this record yet.'}
+          </p>
+        )}
       </section>
     );
   }
@@ -134,6 +149,7 @@ export default function RelatedRecordsPanel({
         {matchesByModel.map(({ model, matches }) => (
           <RelatedModelTable key={model.id} model={model} matches={matches} isAr={isAr} />
         ))}
+        {stillLoading && loadingNote}
       </div>
     </section>
   );

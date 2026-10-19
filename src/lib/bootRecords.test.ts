@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BOOT_RECORDS_VIEW, bootRecordsPlan, bootShardCount, frozenAmong, samePlan } from './bootRecords';
+import { BOOT_RECORDS_VIEW, BOOT_SERVER_ONLY_KEYS, bootRecordsPlan, bootShardCount, frozenAmong, samePlan } from './bootRecords';
 
 const models = [
   { id: 'c', name: 'clients', is_hardcoded: false },
@@ -20,6 +20,11 @@ describe('login records plan', () => {
     expect(samePlan(bootRecordsPlan(models), bootRecordsPlan([...models].reverse()))).toBe(true);
     expect(samePlan(bootRecordsPlan(models), bootRecordsPlan(models.filter((m) => m.id !== 'd')))).toBe(false);
     expect(samePlan(bootRecordsPlan(models), bootRecordsPlan([...models, { id: 'x', name: 'competitors' }]))).toBe(false);
+  });
+
+  it('leaves out the models a boot loads after the first paint as well', () => {
+    expect(bootRecordsPlan(models, ['f', 'u'])).toEqual({ excluded: ['f', 'm', 'u'], frozen: ['d', 'r'] });
+    expect(samePlan(bootRecordsPlan(models, ['f']), bootRecordsPlan(models))).toBe(false);
   });
 
   it('finds the frozen models of the second wave', () => {
@@ -53,6 +58,8 @@ describe('records_boot', () => {
     expect(sql).toContain(`CREATE VIEW public.${BOOT_RECORDS_VIEW} WITH (security_invoker = true)`);
     const keys = /r\.data - '\{([^}]+)\}'::text\[\]/.exec(sql)?.[1]?.split(',') ?? [];
     expect(keys).toEqual(['source_import', 'source_import_hash', 'maqsam_payload']);
+    // The device record cache strips exactly these (lib/recordCache/core.ts).
+    expect([...BOOT_SERVER_ONLY_KEYS]).toEqual(keys);
     // The save guard keeps exactly the keys the view leaves out.
     expect(sql).toContain(`ARRAY[${keys.map((k) => `'${k}'`).join(', ')}]`);
   });

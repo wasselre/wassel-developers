@@ -7,6 +7,10 @@ import ClientAcquisitionPanel from '@/pages/Records/components/ClientAcquisition
 import { buildClientTimeline, type ClientView, type ClientViewCtx, isOverdue } from '../../lib/clientView';
 import { formatRelative, formatBudget, lifecycleHealthDisplay, lifecycleHealthExplanation, nextActionTypeLabel } from '../../lib/lifecycleDisplay';
 import { Dash } from '../clientChips';
+import { useModelsPending } from '@/lib/bootReadiness';
+
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const OPTIONS_MODELS = ['client_property_options'];
 
 interface OverviewTabProps {
   view: ClientView;
@@ -62,6 +66,8 @@ function latestChat(ctx: ClientViewCtx, clientId: string, phone: string | null):
 
 export default function OverviewTab({ view, ctx, isAr, returnTo, onOpenTimeline, onOpenWhatsApp, now = Date.now() }: OverviewTabProps) {
   const navigate = useNavigate();
+  // Option counts read «…» until the options are in — never "none" (—).
+  const optionsPending = useModelsPending(OPTIONS_MODELS);
   const overdue = isOverdue(view, now);
   const health = lifecycleHealthDisplay(view.lifecycleHealth);
   const recent = buildClientTimeline(ctx, view.id).slice(0, 5);
@@ -146,9 +152,9 @@ export default function OverviewTab({ view, ctx, isAr, returnTo, onOpenTimeline,
         <Row label={isAr ? 'المدينة' : 'City'}>{view.preferredCity ?? <Dash />}</Row>
         <Row label={isAr ? 'الحي' : 'District'}>{view.preferredDistrict ?? <Dash />}</Row>
         <Row label={isAr ? 'المناطق المطلوبة' : 'Wanted areas'}>{view.locationAreas.length ? view.locationAreas.join(isAr ? '، ' : ', ') : <Dash />}</Row>
-        <Row label={isAr ? 'مشاريع في الخيارات' : 'Projects in options'}>{view.preferredProjects.length || <Dash />}</Row>
+        <Row label={isAr ? 'مشاريع في الخيارات' : 'Projects in options'}>{optionsPending ? '…' : view.preferredProjects.length || <Dash />}</Row>
         {!MARKET_LISTINGS_ARCHIVED && (
-          <Row label={isAr ? 'إعلانات في الخيارات' : 'Listings in options'}>{view.preferredMarketListings.length || <Dash />}</Row>
+          <Row label={isAr ? 'إعلانات في الخيارات' : 'Listings in options'}>{optionsPending ? '…' : view.preferredMarketListings.length || <Dash />}</Row>
         )}
       </Card>
 

@@ -23,6 +23,10 @@ import { bootExcludedModelIds } from './lazyModels';
 /** The slimmed view of `records` that wave 1 and the second wave read. */
 export const BOOT_RECORDS_VIEW = 'records_boot';
 
+/** The keys records_boot leaves out (and a save that leaves them out keeps on
+ *  the server). The device record cache never stores them either. */
+export const BOOT_SERVER_ONLY_KEYS: readonly string[] = ['source_import', 'source_import_hash', 'maqsam_payload'];
+
 export interface BootRecordsPlan {
   /** Models the login read leaves out (summary, lazy and second-wave models). */
   excluded: string[];
@@ -32,8 +36,10 @@ export interface BootRecordsPlan {
 
 type PlanModel = Pick<AppModel, 'id' | 'name' | 'is_hardcoded'>;
 
-export function bootRecordsPlan(models: PlanModel[]): BootRecordsPlan {
-  const excluded = [...bootExcludedModelIds(models)].sort();
+/** `alsoExclude`: models this boot loads on another path (with the device
+ *  record cache on, client options load after the first paint). */
+export function bootRecordsPlan(models: PlanModel[], alsoExclude: readonly string[] = []): BootRecordsPlan {
+  const excluded = [...new Set([...bootExcludedModelIds(models), ...alsoExclude])].sort();
   const skip = new Set(excluded);
   const frozen = models.filter((m) => m.is_hardcoded && !skip.has(m.id)).map((m) => m.id).sort();
   return { excluded, frozen };

@@ -15,10 +15,18 @@
  * Display facts (price / area / beds / etc.) are snapshotted onto `data.facts`
  * at save time so the Client Options view renders without re-resolving the 46k
  * market_listings catalogue.
+ *
+ * Loaded after the first paint (2026-10-19, lazyModels.PAINT_DEFERRED_MODEL_NAMES):
+ * with the device record cache on, the options land a moment after the screen
+ * is usable. Every function here that decides from the store's options — create
+ * unless it exists, the one main option, status, eliminate, reactivate, notes,
+ * delete — first waits for them (src/lib/bootReadiness.ts), so a reload can never
+ * create a duplicate option or a second main option from a briefly empty list.
  */
 
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
+import { modelsPending, whenModelsReady } from '@/lib/bootReadiness';
 import type { AppModel, AppRecord } from '@/types';
 
 export const CLIENT_OPTIONS_MODEL = 'client_property_options';
@@ -129,6 +137,13 @@ export function optionSourceUrl(sourceType: ClientOptionSourceType, sourceId: st
 
 const nowIso = () => new Date().toISOString();
 
+const OPTIONS_STILL_LOADING = 'client options are still loading';
+
+/** Waits until the store holds every option this person may see. */
+function optionsReady(): Promise<boolean> {
+  return whenModelsReady([CLIENT_OPTIONS_MODEL]);
+}
+
 /** The `client_property_options` model, or null if not loaded yet. */
 export function clientOptionsModel(): AppModel | null {
   return useAppStore.getState().models.find((m) => m.name === CLIENT_OPTIONS_MODEL) ?? null;
@@ -179,6 +194,8 @@ export async function saveClientOption(input: SaveOptionInput): Promise<SaveOpti
   if (!clientId || !sourceType || !sourceId) {
     return { ok: false, outcome: 'error', reason: 'missing ids' };
   }
+  // "Create unless it exists" must see every option, never a list still loading.
+  if (!(await optionsReady())) return { ok: false, outcome: 'error', reason: OPTIONS_STILL_LOADING };
   const state = useAppStore.getState();
   const model = state.models.find((m) => m.name === CLIENT_OPTIONS_MODEL);
   if (!model) return { ok: false, outcome: 'error', reason: 'client_property_options model not loaded' };
@@ -280,6 +297,10 @@ export async function bulkSaveOptions(
   addedFrom: ClientOptionAddedFrom = 'project_finder',
 ): Promise<BulkSaveSummary> {
   const summary: BulkSaveSummary = { created: 0, updated: 0, skippedEliminated: 0, failed: 0 };
+  if (!(await optionsReady())) {
+    summary.failed = items.length;
+    return summary;
+  }
 
   // De-dup on the uniqueness key so parallel writes can't race into a duplicate.
   const seen = new Set<string>();
@@ -316,6 +337,7 @@ export async function bulkSaveOptions(
 
 /** Merge a patch into one option's data and persist it (version-aware). */
 async function patchOption(optionId: string, patch: Partial<ClientOptionData>): Promise<SimpleResult> {
+  if (!(await optionsReady())) return { ok: false, status: 'error', reason: OPTIONS_STILL_LOADING };
   const rec = optionById(optionId);
   if (!rec) return { ok: false, status: 'error', reason: 'option not found' };
   const updated: AppRecord = {
@@ -335,6 +357,8 @@ async function patchOption(optionId: string, patch: Partial<ClientOptionData>): 
  * Only records that actually change are written.
  */
 export async function setMainOption(clientId: string, optionId: string): Promise<SimpleResult> {
+  // "One main option per client" demotes every sibling: all of them must be in.
+  if (!(await optionsReady())) return { ok: false, status: 'error', reason: OPTIONS_STILL_LOADING };
   const target = optionById(optionId);
   if (!target) return { ok: false, status: 'error', reason: 'option not found' };
 
@@ -390,6 +414,7 @@ export function reactivateOption(optionId: string): Promise<SimpleResult> {
  * market listing record is never touched.
  */
 export function deleteClientOption(optionId: string): SimpleResult {
+  if (modelsPending([CLIENT_OPTIONS_MODEL])) return { ok: false, status: 'error', reason: OPTIONS_STILL_LOADING };
   const state = useAppStore.getState();
   const model = state.models.find((m) => m.name === CLIENT_OPTIONS_MODEL);
   if (!model) return { ok: false, status: 'error', reason: 'client_property_options model not loaded' };
@@ -410,6 +435,7 @@ export async function updateOptionStatus(
   optionId: string,
   status: ClientOptionStatus,
 ): Promise<SimpleResult> {
+  if (!(await optionsReady())) return { ok: false, status: 'error', reason: OPTIONS_STILL_LOADING };
   const rec = optionById(optionId);
   if (!rec) return { ok: false, status: 'error', reason: 'option not found' };
   if (status === 'main_focus') return setMainOption(rec.data.client_id as string, optionId);

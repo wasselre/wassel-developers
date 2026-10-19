@@ -46,6 +46,11 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
   const addToast = useAppStore((s) => s.addToast);
   const models = useAppStore((s) => s.models);
   const openChatComposer = useAppStore((s) => s.openChatComposer);
+  // A lookup into a model still loading after boot (the second wave, models
+  // loaded after the first paint): its target is not "deleted", just not in yet.
+  const lookupTargetPending = useAppStore((s) =>
+    field.type === 'lookup' && !!field.lookup_model_id
+    && (!s.initialized || s.bootPendingModelIds.includes(field.lookup_model_id)));
   const isAr = language === 'ar';
   const lang = isAr ? ('ar' as const) : ('en' as const);
   // Re-render when async translations arrive (record-store hydration or the
@@ -484,6 +489,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       const renderOne = (id: string) => {
         const linkedRecord = rowById(linkedRecords, id);
         if (!linkedRecord) {
+          if (lookupTargetPending) return <span key={id} className="text-charcoal/30 text-xs">…</span>;
           return <span key={id} className="text-charcoal/30 italic text-xs">{isAr ? 'سجل محذوف' : 'Deleted record'}</span>;
         }
         // Falls back through schema order and one lookup hop, so a POINTER row
@@ -511,7 +517,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
             {ids.map((id) => (
               <Badge key={id} label={(() => {
                 const linkedRecord = rowById(linkedRecords, id);
-                if (!linkedRecord) return isAr ? 'سجل محذوف' : 'Deleted';
+                if (!linkedRecord) return lookupTargetPending ? '…' : isAr ? 'سجل محذوف' : 'Deleted';
                 const dv = resolveLookupDisplayValue(linkedRecord, displayFieldName, displayCtx);
                 const text = dv !== null && dv !== undefined && typeof dv !== 'object' ? String(dv) : id.slice(0, 8);
                 return resolveFieldDisplay(linkedRecord.id, displayFieldName, text, lang, { kind: 'name' });

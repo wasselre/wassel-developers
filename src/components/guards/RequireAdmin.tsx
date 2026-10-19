@@ -20,11 +20,17 @@ import { requiresMfaChallenge } from '@/lib/authAssurance';
  *
  * Renders null while we're still resolving the AAL so we don't briefly
  * flash one path and then redirect.
+ *
+ * Admin routes are where config is edited, so they also wait (null) while a
+ * reload is still showing the device's saved config copy: they render — or
+ * deny — only on the server's profiles and models.
  */
 export default function RequireAdmin({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const location = useLocation();
-  const initialized = useAppStore((s) => s.initialized);
+  const storeReady = useAppStore((s) => s.initialized);
+  const configFromDevice = useAppStore((s) => s.configFromDevice);
+  const initialized = storeReady && !configFromDevice;
   const addToast = useAppStore((s) => s.addToast);
   const isAdmin = useIsAdmin();
   const toastedRef = useRef(false);

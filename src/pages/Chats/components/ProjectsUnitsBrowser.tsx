@@ -13,6 +13,7 @@ import {
 } from '@/lib/projects/projectView';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
 import { saveProjectToClient } from '@/lib/matching/saveUnitOption';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { recordTitle } from '@/lib/documents/links';
 import { normalizePhone } from '@/lib/phone';
 import { chatPdfFromClient, type ChatPdfContext } from '@/lib/projects/sendPdfToChat';
@@ -102,6 +103,8 @@ export interface ProjectUnitsPick {
 
 /** How many rows render before "show more" — keeps a 1,000-project list cheap on a phone. */
 const PAGE = 60;
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
 export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: chatWidProp, onClose, pick, compactProjectSummary = false, onInspectUnit }: Props) {
   // Pick mode runs with no client and no chat, which hides every send/save action.
@@ -279,6 +282,9 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
   const [bulkSel, setBulkSel] = useState<Set<string>>(new Set());
   const [bulkFlow, setBulkFlow] = useState(false);
   const [addState, setAddState] = useState<'idle' | 'saving' | 'added'>('idle');
+  // The client's options land a moment after the first paint: until then the
+  // add button shows as busy (it cannot tell "already saved" from "new").
+  const optionsPending = useModelsPending(CLIENT_OPTIONS_MODELS);
   // On opening a project, reflect whether it's ALREADY a (non-eliminated) option
   // for this client, so a saved project shows "In options" instead of "Add".
   // Keyed on openId only (not records) so an unrelated inbound message can't
@@ -294,7 +300,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     const st = rec ? String(rec.data.status) : null;
     setAddState(st && st !== 'eliminated' ? 'added' : 'idle');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openId]);
+  }, [openId, optionsPending]);
 
   // Esc: back to the list from a project, else close the sheet. Ignored while a
   // stacked flow owns the screen (the send flow has its own dismissal).
@@ -411,7 +417,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               isAr={isAr}
               model={projectsModel}
               canAct={!!clientRec}
-              addState={addState}
+              addState={optionsPending ? 'saving' : addState}
               chatPdf={chatPdf}
               clientId={clientRec ? clientId ?? null : null}
               onSend={() => setSendTarget({ id: openView.id, name: openView.name ?? '' })}

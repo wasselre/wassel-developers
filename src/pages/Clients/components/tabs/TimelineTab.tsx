@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, CircleDot } from 'lucide-react';
 import { buildClientTimeline, type ClientView, type ClientViewCtx, type TimelineItem } from '../../lib/clientView';
 import { formatDate, formatDateTime } from '../../lib/lifecycleDisplay';
 import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
+import { useAppStore } from '@/stores/appStore';
 
 interface TimelineTabProps {
   view: ClientView;
@@ -43,11 +44,22 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
     return rows.sort((a, b) => t(b) - t(a));
   }, [ctx, view.id, isAr]);
   const Chevron = isAr ? ChevronLeft : ChevronRight;
+  // A model that links to clients still loading after boot (client options
+  // land a moment after the first paint): say so instead of a short history.
+  const linkedStillLoading = useAppStore((s) => {
+    if (s.bootPendingModelIds.length === 0) return false;
+    const clientsId = s.models.find((m) => m.name === 'clients')?.id;
+    if (!clientsId) return false;
+    return s.models.some((m) => s.bootPendingModelIds.includes(m.id)
+      && m.schema.sections.some((sec) => sec.fields.some((f) => f.type === 'lookup' && f.lookup_model_id === clientsId)));
+  });
 
   if (items.length === 0) {
     return (
-      <div className="card p-10 text-center text-sm text-charcoal/50">
-        {isAr ? 'لا توجد سجلات مرتبطة محمّلة لهذا العميل.' : 'No related records loaded for this client.'}
+      <div className="card p-10 text-center text-sm text-charcoal/50" role={linkedStillLoading ? 'status' : undefined}>
+        {linkedStillLoading
+          ? (isAr ? 'جارٍ تحميل السجلات المرتبطة…' : 'Loading related records…')
+          : (isAr ? 'لا توجد سجلات مرتبطة محمّلة لهذا العميل.' : 'No related records loaded for this client.')}
       </div>
     );
   }
@@ -63,6 +75,11 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
 
   return (
     <div className="space-y-5">
+      {linkedStillLoading && (
+        <p className="text-xs text-charcoal/45" role="status">
+          {isAr ? 'بقية السجلات المرتبطة قيد التحميل…' : 'The rest of the related records are still loading…'}
+        </p>
+      )}
       {groups.map((group) => (
         <div key={group.key}>
           <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-charcoal/40">{group.key}</h4>

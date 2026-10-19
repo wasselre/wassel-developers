@@ -1,4 +1,6 @@
 import './lib/isolation/browser';
+// Start reading the device caches (IndexedDB) before the rest of the app loads.
+import './devicePrefetch';
 import { appSessionStorage } from './lib/isolation/storage';
 import React from 'react';
 import ReactDOM from 'react-dom/client';

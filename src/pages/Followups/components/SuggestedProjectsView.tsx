@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Check, Loader2, AlertTriangle, Info, Bookmark, XCircle, SlidersHorizontal, Search, Save, ChevronDown, ChevronUp, TimerOff, RefreshCw, CheckSquare, List, Map as MapIcon, Maximize2, Columns2 } from 'lucide-react';
 import type { AppModel, AppRecord, ModelField } from '@/types';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import { buildAssistantContext } from '@/lib/followups/assistantContext';
 import { draftToMatchRequirements, type MatchRequirementsInput } from '@/lib/matching/requirements';
@@ -190,6 +191,9 @@ interface Props {
 }
 
 /** The fields whose change makes the current results stale. */
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+const CLIENT_OPTIONS_MODELS = ['client_property_options'];
+
 const LIVE_PREF_KEYS = ['location', 'location_items', 'preferred_unit_type', 'preferred_bedrooms', 'budget', 'purchase_objective', 'preferred_readiness', 'preferred_area', 'preferred_amenities', 'preference_constraints'];
 const livePrefsKey = (d: Record<string, unknown>) => JSON.stringify(LIVE_PREF_KEYS.map((k) => d[k] ?? null));
 
@@ -287,6 +291,10 @@ export default function SuggestedProjectsView({
   const [showControls, setShowControls] = useState(restored ? restored.showControls : true);
 
   // Cross-reference the client's already-saved options so each card shows its status.
+  // The client's saved options land a moment after the first paint
+  // (lazyModels.PAINT_DEFERRED_MODEL_NAMES): until then every card's option
+  // actions show as busy instead of offering "add" for an option that exists.
+  const optionsPending = useModelsPending(CLIENT_OPTIONS_MODELS);
   const clientOptionsModelId = useMemo(
     () => models.find((m) => m.name === 'client_property_options')?.id ?? null,
     [models],
@@ -901,7 +909,7 @@ export default function SuggestedProjectsView({
             <button
               type="button"
               onClick={onBulkSave}
-              disabled={bulkSaving || selectedVisible === 0}
+              disabled={bulkSaving || optionsPending || selectedVisible === 0}
               title={L('حفظ المحدّد كخيارات للعميل', 'Save selected to client options')}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
             >
@@ -1425,7 +1433,7 @@ export default function SuggestedProjectsView({
                   onReactivate={onReactivate}
                   onSetStatus={onSetStatus}
                   onSendToClient={onSendToClient}
-                  saveState={saveStates[item.project_id] ?? 'idle'}
+                  saveState={optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle'}
                   existingStatus={existingStatusFor(item)}
                   chatPdf={chatPdf}
                   clientId={clientRec?.id ?? null}
@@ -1456,7 +1464,7 @@ export default function SuggestedProjectsView({
                     onSetStatus={onSetStatus}
                     onSendToClient={onSendToClient}
                     onShowOnMap={onShowOnMap}
-                    saveState={saveStates[item.project_id] ?? 'idle'}
+                    saveState={optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle'}
                     existingStatus={existingStatusFor(item)}
                     chatPdf={chatPdf}
                     clientId={clientRec?.id ?? null}
@@ -1487,7 +1495,7 @@ export default function SuggestedProjectsView({
                     onSetStatus={onSetStatus}
                     onSendToClient={onSendToClient}
                     onShowOnMap={onShowOnMap}
-                    saveState={saveStates[item.project_id] ?? 'idle'}
+                    saveState={optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle'}
                     existingStatus={existingStatusFor(item)}
                     chatPdf={chatPdf}
                     clientId={clientRec?.id ?? null}

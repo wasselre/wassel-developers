@@ -238,19 +238,22 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
 export function RequireMarketingWorkspace({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const initialized = useGuardReady();
+  // A denial waits for the server's profiles and access when a reload is
+  // still showing the device's saved config copy (same rule as RequirePageAccess).
+  const configFromDevice = useAppStore((s) => s.configFromDevice);
   const addToast = useAppStore((s) => s.addToast);
   const isAr = useAppStore((s) => s.language) === 'ar';
   const allowed = useCanAccessPage('marketing_management');
   const toasted = useRef(false);
 
   useEffect(() => {
-    if (!initialized || allowed || toasted.current) return;
+    if (!initialized || configFromDevice || allowed || toasted.current) return;
     toasted.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, allowed, addToast, t]);
+  }, [initialized, configFromDevice, allowed, addToast, t]);
 
   if (!initialized) return <BootShell isAr={isAr} />;
-  if (!allowed) return <Navigate to="/" replace />;
+  if (!allowed) return configFromDevice ? <BootShell isAr={isAr} /> : <Navigate to="/" replace />;
   return <>{children}</>;
 }
 

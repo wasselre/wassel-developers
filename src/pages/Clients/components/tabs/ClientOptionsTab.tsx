@@ -13,6 +13,7 @@ import {
   CalendarClock, Footprints,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import type { AppRecord, ClientProjectInterestRow } from '@/types';
 import {
   CLIENT_OPTION_STATUS_META, CLIENT_OPTION_SOURCE_META, CLIENT_OPTION_STATUS_ORDER,
@@ -54,6 +55,9 @@ interface Props {
    *  the rep can return to where they were). */
   onOpenSource?: (sourceType: ClientOptionSourceType, sourceId: string) => void;
 }
+
+/** Read by this tab; they land a moment after the first paint. */
+const OPTIONS_MODELS = ['client_property_options'];
 
 const fmtNum = (n: number) => n.toLocaleString('en-US');
 
@@ -159,6 +163,9 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   const chatPdf = useMemo(() => chatPdfFromClient(client), [client]);
 
   const modelId = useMemo(() => models.find((m) => m.name === 'client_property_options')?.id ?? null, [models]);
+  // Options land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES):
+  // a spinner until then, never "no saved options".
+  const optionsPending = useModelsPending(OPTIONS_MODELS);
   const options = useMemo(
     () => (modelId ? (records[modelId] ?? []).filter((r) => r.data.client_id === client.id) : []),
     [records, modelId, client.id],
@@ -1060,6 +1067,13 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
 
   if (!modelId) {
     return <div className="rounded-2xl border border-sand/30 bg-white p-6 text-sm text-charcoal/55">{L('نموذج خيارات العميل غير محمّل.', 'Client options model not loaded.')}</div>;
+  }
+  if (optionsPending) {
+    return (
+      <div className="flex items-center justify-center gap-2 rounded-2xl border border-sand/30 bg-white px-6 py-12 text-sm text-charcoal/55" role="status">
+        <Loader2 size={16} className="animate-spin text-copper" /> {L('جارٍ تحميل خيارات العميل…', 'Loading client options…')}
+      </div>
+    );
   }
 
   return (

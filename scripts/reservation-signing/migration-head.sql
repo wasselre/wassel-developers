@@ -316,8 +316,10 @@ BEGIN
   END IF;
 
   IF p_action IN ('create_link','revoke_link') THEN
-    IF tx.data->>'reservation_status' <> 'draft' OR ((tx.data->>'expires_at')::timestamptz <= now() AND NOT held) THEN
-      RAISE EXCEPTION 'Only an active reservation request can be sent to the client';
+    -- A request that is still open, or a confirmed one whose signed copy is ready to download.
+    IF NOT ((tx.data->>'reservation_status' = 'draft' AND ((tx.data->>'expires_at')::timestamptz > now() OR held))
+            OR (tx.data->>'reservation_status' IN ('confirmed','sold') AND EXISTS (SELECT 1 FROM public.alk_reservation_signed_copies WHERE transaction_id = p_tx))) THEN
+      RAISE EXCEPTION 'Only an active reservation request, or a signed copy, can be sent to the client';
     END IF;
     UPDATE public.alk_reservation_links SET revoked_at = now() WHERE transaction_id = p_tx AND revoked_at IS NULL;
     IF p_action = 'revoke_link' THEN
@@ -329,6 +331,10 @@ BEGIN
     IF phone IS NULL OR phone !~ '^9665[0-9]{8}$' THEN RAISE EXCEPTION 'The phone on the reservation is not a Saudi mobile number; send the PDF instead'; END IF;
     channel := coalesce(nullif(p_payload->>'channel',''), 'link');
     IF channel NOT IN ('link','sms','whatsapp') THEN RAISE EXCEPTION 'Choose how the link is sent'; END IF;
+    IF channel = 'sms' AND (SELECT count(*) FROM public.alk_reservation_link_events WHERE transaction_id = p_tx AND event = 'link_created'
+        AND details->>'channel' = 'sms' AND at > now() - interval '24 hours') >= 5 THEN
+      RAISE EXCEPTION 'This reservation was sent by SMS 5 times today; try again tomorrow or send it another way';
+    END IF;
     token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
     INSERT INTO public.alk_reservation_links(transaction_id, token_hash, phone, created_by)
     VALUES (p_tx, encode(sha256(convert_to(token, 'UTF8')), 'hex'), phone, actor) RETURNING * INTO link;

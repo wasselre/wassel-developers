@@ -530,7 +530,20 @@ await test('the agent saves the signed PDF once; the customer downloads it throu
   assert.equal((await pub('copy', { token_hash: TH, session_hash: SESSION })).path, U.yusuf + '/' + pdf + '.pdf');
   await staff(U.yusuf, 'mark_copy_sent', TX1, { channel: 'sms' });
   assert.equal((await data(TX1)).signed_copy_sent_channel, 'sms');
-  assert.equal((await pub('sign', { token_hash: TH, session_hash: SESSION, name: 'Again', image: PNG, document_hash: HASH })).error, 'closed');
+  // A fresh link for the signed copy; SMS sends are capped per day.
+  const fresh = await staff(U.yusuf, 'create_link', TX1, { channel: 'sms' });
+  assert.equal((await pub('open', { token_hash: TH })).state, 'gone');
+  TH = await sha(fresh.token);
+  assert.equal((await pub('open', { token_hash: TH })).state, 'active');
+  for (let i = 0; i < 4; i++) await staff(U.yusuf, 'create_link', TX1, { channel: 'sms' });
+  await rejects(staff(U.yusuf, 'create_link', TX1, { channel: 'sms' }), /5 times today/);
+  const latest = await staff(U.yusuf, 'create_link', TX1, { channel: 'whatsapp' });
+  TH = await sha(latest.token);
+  const s2 = await sha('session-two');
+  await pub('issue_code', { token_hash: TH, code_hash: await sha(TH + ':654321') });
+  await pub('verify_code', { token_hash: TH, code_hash: await sha(TH + ':654321'), session_hash: s2 });
+  assert.equal((await pub('copy', { token_hash: TH, session_hash: s2 })).path, U.yusuf + '/' + pdf + '.pdf');
+  assert.equal((await pub('sign', { token_hash: TH, session_hash: s2, name: 'Again', image: PNG, document_hash: HASH })).error, 'closed');
 });
 
 await test('manual route: paper-signed form and receipt attached by the agent, then confirmed with the company signature', async () => {

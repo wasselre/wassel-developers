@@ -23,6 +23,7 @@
     "api/whatsapp/basic-reply.ts",
     "api/whatsapp/session.ts",
     "api/whatsapp/send-project.ts",
-    "api/whatsapp/upload-url.ts"
+    "api/whatsapp/upload-url.ts",
+    "api/reservation-link.ts"
   ]
 }

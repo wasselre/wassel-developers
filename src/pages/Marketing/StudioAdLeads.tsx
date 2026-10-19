@@ -24,7 +24,7 @@ import {
 } from "@/lib/metaInsights/client";
 import { Field } from "./StudioForms";
 import { Status, dateText, useStudio } from "./StudioWorkspace";
-import { DaysTable, PlacementsTable, RESULT_STEPS, TreeTable, buildTree, formats, linksBySet, type Funnel } from "./StudioMetaNumbers";
+import { DaysTable, PlacementsTable, RESULT_STEPS, SimpleTree, buildTree, formats, linksBySet, type Funnel } from "./StudioMetaNumbers";
 
 const EMPTY: AdLinkInput = { tag_id: "", tag_name: "", meta_ad_id: "", label: "" };
 /** The tab re-reads the stored Meta numbers this often while open (the import itself runs every 15 minutes). */
@@ -149,32 +149,54 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
   };
   const lastRun = meta?.last_run ?? null;
   const runProblem = !!lastRun && ["error", "rate_limited", "expired"].includes(lastRun.status);
-  const kpis = (items: [string, string][]) => (
-    <div className="alk-meta-kpis">
-      {items.map(([label, value], i) => <div className="alk-kpi" key={i}><label>{label}</label><strong>{value}</strong></div>)}
-    </div>
-  );
+  const customers = links ? (total?.["1_in_group"] ?? leads) : null;
+  // Left to right: what was spent, then each step and what one of it cost.
+  const cards: [string, string, string | null][] = [
+    [s.text("الصرف", "Spent"), f.money(spend), meta?.updated_at ? s.text(`اليوم ${f.money(today?.spend ?? 0)}`, `today ${f.money(today?.spend ?? 0)}`) : null],
+    [s.text("محادثات واتساب", "WhatsApp chats"), f.n(period?.conversations ?? (meta?.updated_at ? 0 : null)), each(rt.cost_per_conversation)],
+    [s.text("عملاء", "Customers"), f.n(customers), each(costPer(spend, customers))],
+    [s.text("مواعيد", "Bookings"), f.n(total?.["5_booked"]), each(costPer(spend, total?.["5_booked"]))],
+    [s.text("زيارات", "Visits"), f.n(total?.["6_visited"]), each(costPer(spend, total?.["6_visited"]))],
+    [s.text("حجوزات", "Reservations"), f.n(total?.["7_reserved"]), each(costPer(spend, total?.["7_reserved"]))],
+  ];
+  function each(v: number | null) { return v == null ? null : s.text(`${f.money(v)} للواحد`, `${f.money(v)} each`); }
 
   return (
     <section className="alk-stack" aria-label={s.text("عملاء الإعلانات", "Ad leads")}>
       <div className="alk-card-top">
-        <h3 style={{ margin: 0 }}>{s.text("عملاء الإعلانات", "Ad leads")}</h3>
-        {canManage && !form && (
-          <button className="alk-btn primary" onClick={() => { setForm({ ...EMPTY }); setFormError(""); }}>
-            {s.text("ربط إعلان", "Link an ad")}
-          </button>
-        )}
+        <div>
+          <h3 style={{ margin: 0 }}>{s.text("نتائج الإعلانات", "Ad results")}</h3>
+          <div className="alk-meta-muted" role="status">
+            {!meta ? (metaError ? s.text("أرقام Meta غير متاحة هنا.", "Meta numbers are not available here.") : s.text("جارٍ التحميل…", "Loading…"))
+              : !meta.enabled ? s.text("استيراد أرقام Meta غير مفعّل بعد.", "Importing Meta numbers is not switched on yet.")
+              : meta.updated_at ? <>{s.text("أرقام Meta محدّثة", "Meta numbers updated")} {ago(meta.updated_at, s.ar)}</>
+              : s.text("لم يُستورد شيء بعد.", "Nothing imported yet.")}
+            {meta?.running && <> · {s.text("يجري التحديث…", "Updating…")}</>}
+            {runProblem && <> · <Status tone="attention">{s.text("تعثّر آخر تحديث", "The last update failed")}</Status></>}
+            {refreshNote && <> · {refreshNote}</>}
+          </div>
+        </div>
+        <div className="alk-actions">
+          {meta?.enabled && (
+            <button className="alk-btn" disabled={refreshing || meta.running} onClick={() => void refreshNow()}>
+              {refreshing ? s.text("جارٍ التحديث…", "Updating…") : s.text("تحديث الآن", "Refresh now")}
+            </button>
+          )}
+          {canManage && !form && (
+            <button className="alk-btn" onClick={() => { setForm({ ...EMPTY }); setFormError(""); }}>{s.text("ربط إعلان", "Link an ad")}</button>
+          )}
+        </div>
       </div>
-      <p className="alk-sidebar-note">
-        {s.text(
-          "كل إعلان له أتمتة في ManyChat تضيف وسمه. اربط الوسم برقم الإعلان في Meta: كل عميل يصل بهذا الوسم يُسجّل من هذا الإعلان، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان.",
-          "Each ad has a ManyChat automation that adds its tag. Link the tag to the ad's Meta ID: every customer who arrives with it is recorded as coming from this ad and gets an appointment booking call at once, labelled with the ad.",
-        )}
-      </p>
       {error && <p role="alert">{error}</p>}
 
       {form && (
         <div className="alk-card">
+          <p className="alk-sidebar-note" style={{ marginTop: 0 }}>
+            {s.text(
+              "كل إعلان له أتمتة في ManyChat تضيف وسمه. اربط الوسم برقم الإعلان في Meta: كل عميل يصل بهذا الوسم يُسجّل من هذا الإعلان، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان.",
+              "Each ad has a ManyChat automation that adds its tag. Link the tag to the ad's Meta ID: every customer who arrives with it is recorded as coming from this ad and gets an appointment booking call at once, labelled with the ad.",
+            )}
+          </p>
           <div className="alk-fields">
             <Field label={s.text("اسم الإعلان", "Ad name")} hint={s.text("يظهر على مهمة الاتصال: «إعلان: …»", "Shown on the call task: «إعلان: …»")}>
               <input maxLength={120} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Samma Ad3" />
@@ -205,98 +227,50 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
         </div>
       )}
 
-      <div className="alk-meta-bar" role="status">
-        <h3>{s.text("أرقام Meta", "Meta numbers")}</h3>
-        <span className="alk-meta-muted">
-          {!meta ? (metaError ? s.text("أرقام Meta غير متاحة هنا.", "Meta numbers are not available here.") : s.text("جارٍ التحميل…", "Loading…"))
-            : !meta.enabled ? s.text("استيراد أرقام Meta غير مفعّل بعد.", "Importing Meta numbers is not switched on yet.")
-            : meta.updated_at ? (
-              <>
-                {s.text("آخر تحديث", "Last updated")} {dateText(meta.updated_at, s.ar, true)}
-                {" · "}{s.text("يتحدّث كل ١٥ دقيقة وتُعاد قراءة آخر ٣ أيام", "updates every 15 minutes; the last 3 days are re-read")}
-              </>
-            ) : s.text("لم يُستورد شيء بعد.", "Nothing imported yet.")}
-          {meta?.running && <> · {s.text("يجري التحديث…", "Updating…")}</>}
-          {runProblem && (
-            <> · <Status tone={lastRun!.status === "error" ? "danger" : "attention"}>
-              {lastRun!.status === "rate_limited" ? s.text("طلبت Meta الانتظار", "Meta asked to wait") : s.text("تعثّر آخر تحديث", "The last update failed")}
-            </Status></>
-          )}
-        </span>
-        {meta?.enabled && (
-          <button className="alk-btn" disabled={refreshing || meta.running} onClick={() => void refreshNow()}>
-            {refreshing ? s.text("جارٍ التحديث…", "Updating…") : s.text("تحديث الآن", "Refresh now")}
-          </button>
-        )}
-        {refreshNote && <span className="alk-meta-muted" aria-live="polite">{refreshNote}</span>}
+      <div className="alk-simple-cards">
+        {cards.map(([label, value, note], i) => (
+          <div className="alk-simple-card" key={i}>
+            <label>{label}</label>
+            <strong>{value}</strong>
+            <small>{note ?? " "}</small>
+          </div>
+        ))}
       </div>
 
-      {meta && (
-        <>
-          <p className="alk-meta-kpis-title">{s.text("الحملة في Meta منذ بدايتها", "The campaign in Meta since it started")}</p>
-          {kpis([
-            [s.text("الصرف", "Spend"), f.money(spend)],
-            [s.text("صرف اليوم", "Spent today"), f.money(today?.spend ?? (meta.updated_at ? 0 : null))],
-            [s.text("الظهور", "Impressions"), f.n(period?.impressions)],
-            [s.text("الوصول", "Reach"), f.n(reach)],
-            [s.text("التكرار", "Frequency"), f.d(reach ? impressionsSinceStart / reach : null)],
-            [s.text("نقرات الرابط", "Link clicks"), f.n(period?.link_clicks)],
-            ["CTR", f.pct(rt.ctr)],
-            ["CPC", f.money(rt.cpc)],
-            ["CPM", f.money(rt.cpm)],
-            [s.text("محادثات بدأت", "Conversations"), f.n(period?.conversations)],
-            [s.text("تكلفة المحادثة", "Cost / conversation"), f.money(rt.cost_per_conversation)],
-            [s.text("ردّ مرتين / ٣ مرات", "Replied 2× / 3×"), `${f.n(period?.depth2)} / ${f.n(period?.depth3)}`],
-          ])}
-        </>
-      )}
-
-      <p className="alk-meta-kpis-title">{s.text("العملاء في التطبيق", "Customers in the app")}</p>
-      {kpis([
-        [s.text("عملاء من الإعلانات", "Customers from ads"), f.n(links ? leads : null)],
-        ...RESULT_STEPS.map((k) => [stepLabel(k, s.ar), f.n(total?.[k])] as [string, string]),
-      ])}
-      {meta && (
-        <>
-          <p className="alk-meta-kpis-title">{s.text("التكلفة لكل نتيجة", "Cost per result")}</p>
-          {kpis([
-            [s.text("عميل من الإعلانات", "Ad customer"), f.money(costPer(spend, links ? leads : null))],
-            [s.text("حجز موعد", "Booking"), f.money(costPer(spend, total?.["5_booked"]))],
-            [s.text("زيارة", "Visit"), f.money(costPer(spend, total?.["6_visited"]))],
-            [s.text("حجز وحدة", "Reservation"), f.money(costPer(spend, total?.["7_reserved"]))],
-          ])}
-        </>
-      )}
-
-      <h3>{s.text("الحملة ومجموعاتها وإعلاناتها", "The campaign, its ad sets and ads")}</h3>
       {links === null ? (
         <p className="alk-sidebar-note">{s.text("جارٍ التحميل…", "Loading…")}</p>
       ) : tree.length === 0 ? (
-        <p className="alk-sidebar-note">{s.text("لا إعلانات مربوطة بهذه الحملة بعد، ولا إعلانات لها في Meta.", "No ads are linked to this campaign yet, and Meta reports none.")}</p>
+        <p className="alk-sidebar-note">{s.text("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p>
       ) : (
-        <TreeTable tree={tree} ar={s.ar} f={f} canManage={canManage} onEdit={edit} />
+        <SimpleTree tree={tree} ar={s.ar} f={f} canManage={canManage} onEdit={edit} />
       )}
-      <p className="alk-sidebar-note">
-        {s.text(
-          "كل صف حملة أو مجموعة إعلانية أو إعلان بأرقامه في Meta منذ بداية الحملة، وعملائه في التطبيق وما وصلوا إليه. التكلفة لكل نتيجة = صرفه ÷ عملاؤه الذين وصلوا لتلك الخطوة. اضغط ▾ لطي المجموعة، واضغط الاسم لكل أرقامه.",
-          "Each row is a campaign, ad set or ad with its Meta numbers since the campaign started, and its customers in the app and how far they got. Cost per result = its spend ÷ its customers who reached that step. Tap ▾ to fold, tap a name for all its numbers.",
-        )}
-      </p>
+      <p className="alk-sidebar-note">{s.text("اضغط ◂ لترى إعلانات المجموعة، واضغط أي اسم لكل أرقامه.", "Tap ▸ to see an ad set's ads; tap any name for all its numbers.")}</p>
 
       {meta && (
-        <>
-          <details className="alk-meta-section">
-            <summary>{s.text("يوماً بيوم", "Day by day")}</summary>
-            <DaysTable days={meta.days} ar={s.ar} f={f} />
-          </details>
-          <details className="alk-meta-section">
-            <summary>{s.text("المواضع (الرئيسية، القصص، ريلز)", "Placements (feed, stories, reels)")}</summary>
-            <PlacementsTable rows={meta.placements} ar={s.ar} f={f} />
-          </details>
-        </>
+        <details className="alk-meta-section">
+          <summary>{s.text("كل أرقام Meta", "All Meta numbers")}</summary>
+          <div className="alk-meta-kpis">
+            {([
+              [s.text("الظهور", "Impressions"), f.n(period?.impressions)],
+              [s.text("الوصول", "Reach"), f.n(reach)],
+              [s.text("التكرار", "Frequency"), f.d(reach ? impressionsSinceStart / reach : null)],
+              [s.text("نقرات الرابط", "Link clicks"), f.n(period?.link_clicks)],
+              ["CTR", f.pct(rt.ctr)],
+              ["CPC", f.money(rt.cpc)],
+              ["CPM", f.money(rt.cpm)],
+              [s.text("ردّ مرتين / ٣ مرات", "Replied 2× / 3×"), `${f.n(period?.depth2)} / ${f.n(period?.depth3)}`],
+              ...RESULT_STEPS.slice(0, 2).map((k) => [stepLabel(k, s.ar), f.n(total?.[k])] as [string, string]),
+            ] as [string, string][]).map(([label, value], i) => <div className="alk-kpi" key={i}><label>{label}</label><strong>{value}</strong></div>)}
+          </div>
+          <h4>{s.text("يوماً بيوم", "Day by day")}</h4>
+          <DaysTable days={meta.days} ar={s.ar} f={f} />
+          <h4>{s.text("أين ظهرت الإعلانات", "Where the ads showed")}</h4>
+          <PlacementsTable rows={meta.placements} ar={s.ar} f={f} />
+        </details>
       )}
 
-      <h3>{s.text("آخر الواصلين من الإعلانات", "Latest arrivals from ads")}</h3>
+      <details className="alk-meta-section">
+        <summary>{s.text("آخر الواصلين من الإعلانات", "Latest arrivals from ads")}{recent.length ? ` (${recent.length})` : ""}</summary>
       {recent.length === 0 ? (
         <p className="alk-sidebar-note">{s.text("لم يصل أحد من إعلانات هذه الحملة بعد.", "No one has arrived from this campaign's ads yet.")}</p>
       ) : (
@@ -329,6 +303,17 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
           </table>
         </div>
       )}
+      </details>
     </section>
   );
+}
+
+/** «قبل ٥ دقائق» / "5 minutes ago". */
+function ago(iso: string, ar: boolean): string {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  const nf = new Intl.NumberFormat(ar ? "ar-SA" : "en-US");
+  if (min < 1) return ar ? "الآن" : "just now";
+  if (min < 60) return ar ? `قبل ${nf.format(min)} دقيقة` : `${min} min ago`;
+  const h = Math.round(min / 60);
+  return ar ? `قبل ${nf.format(h)} ساعة` : `${h} h ago`;
 }

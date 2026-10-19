@@ -66,6 +66,90 @@
   cursor: pointer;
   text-align: start;
 }
+/* The six numbers: spent, then each step and what one of it cost. */
+.alk-simple-cards {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.alk-simple-card {
+  background: #fff;
+  border: 1px solid var(--alk-line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.alk-simple-card:first-child {
+  background: var(--alk-purple);
+  border-color: var(--alk-purple);
+  color: #fff;
+}
+.alk-simple-card label {
+  display: block;
+  font-size: 12px;
+  color: #908797;
+}
+.alk-simple-card:first-child label,
+.alk-simple-card:first-child small {
+  color: #ddd3ee;
+}
+.alk-simple-card strong {
+  display: block;
+  font-size: 24px;
+  margin: 6px 0 4px;
+}
+.alk-simple-card small {
+  display: block;
+  font-size: 12px;
+  color: #6f6580;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .alk-simple-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .alk-simple-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.alk-simple-table th,
+.alk-simple-table td {
+  padding: 11px 14px;
+}
+.alk-simple-table td:first-child {
+  white-space: normal;
+  min-width: 240px;
+}
+.alk-simple-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: #908797;
+  margin-top: 2px;
+}
+.alk-dot-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.alk-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b9b0c4;
+}
+.alk-dot.success {
+  background: #2f9e6b;
+}
+.alk-dot.attention {
+  background: #d29a2c;
+}
+.alk-dot.danger {
+  background: #c94a56;
+}
 /* Campaign → ad set → ad: each level its own weight and tint. */
 .alk-tree-campaign td {
   background: #efe9f6;

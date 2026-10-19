@@ -13,7 +13,7 @@ import {
   type MetaSums,
 } from "@/lib/metaInsights/client";
 import { stepLabel, type AdLink, type FunnelStep } from "@/lib/adAttribution/client";
-import { Status, dateText } from "./StudioWorkspace";
+import { Status } from "./StudioWorkspace";
 import "./metaNumbers.css";
 
 /**
@@ -124,131 +124,98 @@ function Delivery({ o, ar }: { o: MetaObject; ar: boolean }) {
   );
 }
 
-const LEVEL: Record<TreeNode["level"], [string, string]> = { campaign: ["Campaign", "حملة"], adset: ["Ad set", "مجموعة إعلانية"], ad: ["Ad", "إعلان"] };
-const COUNT: Record<TreeNode["level"], [string, string]> = { campaign: ["ad sets", "مجموعات"], adset: ["ads", "إعلانات"], ad: ["", ""] };
+/** Running / stopped / problem, as one coloured dot and a word. */
+function StatusDot({ o, ar }: { o: MetaObject | null; ar: boolean }) {
+  if (!o) return <span className="alk-dot-label"><i className="alk-dot neutral" />{ar ? "غير موجود في Meta" : "Not in Meta"}</span>;
+  const tone = o.issues.length ? "danger" : deliveryTone(o.effective_status);
+  return <span className="alk-dot-label"><i className={`alk-dot ${tone}`} />{deliveryLabel(o.effective_status, ar)}</span>;
+}
 
 /**
- * The tree: every campaign, ad set and ad with the same columns — Meta's
- * numbers, the customers and what came of them, and the cost per result.
- * Campaigns and ad sets fold; tapping a name opens everything Meta reports.
+ * The simple list: the campaign, its ad sets and their ads with only what
+ * matters — spent, WhatsApp chats, customers, bookings, visits, reservations
+ * and the cost of one customer. Tap an ad set to see its ads; tap a name for
+ * everything Meta reports about it.
  */
-export function TreeTable({ tree, ar, f, canManage, onEdit }: {
+export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
   tree: TreeNode[]; ar: boolean; f: Formats; canManage: boolean; onEdit: (l: AdLink) => void;
 }) {
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [shown, setShown] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const t = (a: string, e: string) => (ar ? a : e);
-  const cols = 21 + (canManage ? 1 : 0);
-  const sets = tree.flatMap((c) => c.children.filter((x) => x.level === "adset"));
-  const allFolded = sets.length > 0 && sets.every((s) => folded[s.key]);
-
+  const COLS = 8;
   const rows: ReactNode[] = [];
   const walk = (n: TreeNode, depth: number) => {
     const o = n.obj;
-    const p = o?.period ?? null;
-    const rt = rates(p);
-    const spend = p?.spend ?? null;
-    const isFolded = !!folded[n.key];
+    const spend = o?.period?.spend ?? null;
+    const isShown = n.level === "campaign" || !!shown[n.key];
     const isOpen = !!open[n.key];
-    const budget = o && n.level !== "ad" && (o.daily_budget != null || (o.lifetime_budget ?? 0) > 0);
+    const sub = n.level === "campaign"
+      ? t(`حملة · ${f.n(n.children.length)} مجموعات`, `Campaign · ${n.children.length} ad sets`)
+      : n.level === "adset"
+        ? [t(`مجموعة · ${f.n(n.children.length)} إعلانات`, `Ad set · ${n.children.length} ads`),
+          o?.daily_budget != null ? t(`${f.money(o.daily_budget)} يومياً`, `${f.money(o.daily_budget)} a day`) : null].filter(Boolean).join(" · ")
+        : n.link ? null : t("بلا وسم ManyChat — لا يُحسب عملاؤه", "No ManyChat tag — customers not counted");
     rows.push(
-      <tr key={n.key} className={`alk-tree-row alk-tree-${n.level}`}>
-        <td className="alk-title-cell">
-          <div className="alk-tree-name" style={{ paddingInlineStart: depth * 24 }}>
-            {n.children.length > 0 ? (
-              <button className="alk-tree-fold" aria-expanded={!isFolded} aria-label={isFolded ? t("إظهار", "Show") : t("إخفاء", "Hide")}
-                onClick={() => setFolded({ ...folded, [n.key]: !isFolded })}>{isFolded ? (ar ? "◂" : "▸") : "▾"}</button>
+      <tr key={n.key} className={`alk-simple-row alk-tree-${n.level}`}>
+        <td>
+          <div className="alk-tree-name" style={{ paddingInlineStart: depth * 20 }}>
+            {n.level === "adset" && n.children.length > 0 ? (
+              <button className="alk-tree-fold" aria-expanded={isShown} aria-label={isShown ? t("إخفاء الإعلانات", "Hide ads") : t("إظهار الإعلانات", "Show ads")}
+                onClick={() => setShown({ ...shown, [n.key]: !isShown })}>{isShown ? "▾" : ar ? "◂" : "▸"}</button>
             ) : <span className="alk-tree-fold-space" />}
             <div>
-              <span className="alk-tree-level">
-                {LEVEL[n.level][ar ? 1 : 0]}{n.children.length > 0 && ` · ${n.children.length} ${COUNT[n.level][ar ? 1 : 0]}`}
-              </span>
               <button className="alk-meta-name" aria-expanded={isOpen} onClick={() => setOpen({ ...open, [n.key]: !isOpen })}>
                 <strong>{n.name}</strong>
               </button>
-              {n.link && !n.link.active && <> <Status tone="attention">{t("متوقف", "Off")}</Status></>}
-              <div className="alk-sidebar-note">
-                {n.level === "ad" && o?.name && n.link && o.name !== n.link.label && <>{o.name} · </>}
-                {(o?.meta_id ?? n.link?.meta_ad_id) && <bdi dir="ltr">{o?.meta_id ?? n.link?.meta_ad_id}</bdi>}
-                {n.level === "ad" && !n.link && <> · {t("غير مربوط بوسم ManyChat", "no ManyChat tag")}</>}
-                {budget && o!.daily_budget != null && <> · {t("ميزانية يومية", "daily budget")} {f.money(o!.daily_budget)}</>}
-                {budget && o!.daily_budget == null && <> · {t("ميزانية كاملة", "lifetime budget")} {f.money(o!.lifetime_budget)}</>}
-                {budget && o!.budget_remaining != null && <> · {t("المتبقي", "remaining")} {f.money(o!.budget_remaining)}</>}
-              </div>
+              <div className="alk-simple-sub"><StatusDot o={o} ar={ar} />{sub && <span>{sub}</span>}</div>
             </div>
           </div>
         </td>
-        <td>
-          {o ? <Delivery o={o} ar={ar} /> : "—"}
-          {o && learningLabel(o.learning_stage, ar) && <div><Status tone="purple">{learningLabel(o.learning_stage, ar)}</Status></div>}
-        </td>
         <td>{f.money(spend)}</td>
-        <td>{f.money(o?.today?.spend ?? (o ? 0 : null))}</td>
-        <td>{f.n(p?.impressions)}</td>
-        <td>{f.n(p?.link_clicks)}</td>
-        <td>{f.pct(rt.ctr)}</td>
-        <td>{f.money(rt.cpm)}</td>
-        <td>{f.n(p?.conversations)}</td>
-        <td>{f.money(rt.cost_per_conversation)}</td>
+        <td>{f.n(o?.period?.conversations ?? (o ? 0 : null))}</td>
         <td>{f.n(n.customers)}</td>
-        <td>{f.n(n.newClients)}</td>
-        {RESULT_STEPS.map((k) => <td key={k}>{f.n(n.funnel?.[k])}</td>)}
-        <td>{f.money(costPer(spend, n.customers))}</td>
-        <td>{f.money(costPer(spend, n.funnel?.["5_booked"]))}</td>
-        <td>{f.money(costPer(spend, n.funnel?.["7_reserved"]))}</td>
-        <td>{n.lastAt ? dateText(n.lastAt, ar, true) : "—"}</td>
-        {canManage && <td>{n.link && <button className="alk-btn" onClick={() => onEdit(n.link!)}>{t("تعديل", "Edit")}</button>}</td>}
+        <td>{f.n(n.funnel?.["5_booked"])}</td>
+        <td>{f.n(n.funnel?.["6_visited"])}</td>
+        <td>{f.n(n.funnel?.["7_reserved"])}</td>
+        <td><strong>{f.money(costPer(spend, n.customers))}</strong></td>
       </tr>,
     );
-    if (isOpen) rows.push(<tr key={n.key + ":details"} className="alk-meta-details-row"><td colSpan={cols}><AdDetails row={n} ar={ar} f={f} /></td></tr>);
-    if (!isFolded) for (const c of n.children) walk(c, depth + 1);
+    if (isOpen) {
+      rows.push(
+        <tr key={n.key + ":details"} className="alk-meta-details-row">
+          <td colSpan={COLS}>
+            {canManage && n.link && (
+              <div className="alk-actions" style={{ marginBottom: 8 }}>
+                <button className="alk-btn" onClick={() => onEdit(n.link!)}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
+              </div>
+            )}
+            <AdDetails row={n} ar={ar} f={f} />
+          </td>
+        </tr>,
+      );
+    }
+    if (isShown) for (const c of n.children) walk(c, depth + 1);
   };
   for (const n of tree) walk(n, 0);
-
   return (
-    <>
-      {sets.length > 0 && (
-        <div className="alk-actions" style={{ marginBottom: 8 }}>
-          <button className="alk-btn" onClick={() => setFolded(Object.fromEntries(sets.map((s) => [s.key, !allFolded])))}>
-            {allFolded ? t("إظهار كل الإعلانات", "Show every ad") : t("المجموعات فقط", "Ad sets only")}
-          </button>
-        </div>
-      )}
-      <div className="alk-table-wrap alk-meta-wrap">
-        <table className="alk-table alk-meta-table">
-          <thead>
-            <tr className="alk-meta-band">
-              <th colSpan={2} />
-              <th colSpan={8}>{t("أرقام Meta", "Meta")}</th>
-              <th colSpan={7}>{t("العملاء في التطبيق", "Customers in the app")}</th>
-              <th colSpan={3}>{t("التكلفة لكل", "Cost per")}</th>
-              <th colSpan={1 + (canManage ? 1 : 0)} />
-            </tr>
-            <tr>
-              <th>{t("الحملة ← المجموعة ← الإعلان", "Campaign → ad set → ad")}</th>
-              <th>{t("الحالة", "Delivery")}</th>
-              <th>{t("الصرف", "Spend")}</th>
-              <th>{t("اليوم", "Today")}</th>
-              <th>{t("الظهور", "Impressions")}</th>
-              <th>{t("نقرات الرابط", "Link clicks")}</th>
-              <th>CTR</th>
-              <th>CPM</th>
-              <th>{t("محادثات", "Conversations")}</th>
-              <th>{t("تكلفة المحادثة", "Cost / conversation")}</th>
-              <th>{t("العملاء", "Customers")}</th>
-              <th>{t("جدد", "New")}</th>
-              {RESULT_STEPS.map((k) => <th key={k}>{stepLabel(k, ar)}</th>)}
-              <th>{t("عميل", "Customer")}</th>
-              <th>{t("موعد", "Booking")}</th>
-              <th>{t("حجز", "Reservation")}</th>
-              <th>{t("آخر وصول", "Last arrival")}</th>
-              {canManage && <th />}
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-    </>
+    <div className="alk-table-wrap alk-meta-wrap">
+      <table className="alk-table alk-simple-table">
+        <thead>
+          <tr>
+            <th>{t("الإعلانات", "Ads")}</th>
+            <th>{t("الصرف", "Spent")}</th>
+            <th>{t("محادثات", "Chats")}</th>
+            <th>{t("عملاء", "Customers")}</th>
+            <th>{t("مواعيد", "Bookings")}</th>
+            <th>{t("زيارات", "Visits")}</th>
+            <th>{t("حجوزات", "Reservations")}</th>
+            <th>{t("تكلفة العميل", "Cost per customer")}</th>
+          </tr>
+        </thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -275,6 +242,8 @@ export function AdDetails({ row, ar, f }: { row: TreeNode; ar: boolean; f: Forma
     <div className="alk-meta-details">
       <Group title={t("التوصيل", "Delivery")} items={[
         [t("الحالة", "Status"), <Delivery o={row.obj} ar={ar} />],
+        ...(learningLabel(row.obj.learning_stage, ar) ? [[t("التعلّم", "Learning"), learningLabel(row.obj.learning_stage, ar)] as [string, ReactNode]] : []),
+        ...(row.obj.budget_remaining != null && (row.obj.daily_budget != null || row.obj.lifetime_budget != null) ? [[t("المتبقي من الميزانية", "Budget remaining"), f.money(row.obj.budget_remaining)] as [string, ReactNode]] : []),
         [t("الوصول (منذ البداية)", "Reach (since start)"), f.n(total?.reach)],
         [t("التكرار (منذ البداية)", "Frequency (since start)"), f.d(total?.frequency)],
         [t("الظهور", "Impressions"), f.n(p?.impressions)],

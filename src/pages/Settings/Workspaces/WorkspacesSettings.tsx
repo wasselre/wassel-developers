@@ -21,6 +21,7 @@ import CoverageSection from './CoverageSection';
 import ManyChatSection from './ManyChatSection';
 import BotCallsSection from './BotCallsSection';
 import ProjectMessagesSection from './ProjectMessagesSection';
+import ReservationFormSection from './ReservationFormSection';
 
 const KIND_ICON: Record<WorkspaceKind, LucideIcon> = { marketing: Megaphone, sales: Handshake, inventory: Building2, technical: Cpu };
 const SECTIONS = [
@@ -33,6 +34,7 @@ const SECTIONS = [
   { id: 'manychat', en: 'ManyChat', ar: 'ManyChat' },
   { id: 'bot_calls', en: 'Bot call tasks', ar: 'مهام الاتصال من البوت' },
   { id: 'project_messages', en: 'Project messages', ar: 'رسائل المشاريع' },
+  { id: 'reservation_form', en: 'Reservation form', ar: 'نموذج الحجز' },
   { id: 'general', en: 'General', ar: 'عام' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -98,7 +100,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
       </div>}
 
       <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-5">
-        {SECTIONS.filter((s) => !['coverage', 'manychat', 'bot_calls', 'project_messages'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing')).map((s) => (
+        {SECTIONS.filter((s) => !['coverage', 'manychat', 'bot_calls', 'project_messages', 'reservation_form'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing')).map((s) => (
           <button key={s.id} role="tab" type="button" aria-selected={section === s.id} onClick={() => setSection(s.id)}
             className={`px-3.5 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${section === s.id ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>
             {isAr ? s.ar : s.en}
@@ -120,6 +122,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
         : section === 'manychat' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ManyChatSection {...props} />
         : section === 'bot_calls' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <BotCallsSection {...props} />
         : section === 'project_messages' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ProjectMessagesSection {...props} />
+        : section === 'reservation_form' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ReservationFormSection {...props} />
         : <GeneralSection {...props} />}
     </div>
   );

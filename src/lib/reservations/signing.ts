@@ -1,0 +1,124 @@
+/**
+ * Digital reservation signing (docs/reservation-signing.md): the reservation
+ * form in Sales settings, staff actions on a reservation, and the customer
+ * link's calls to /api/reservation-link.
+ */
+import { supabase } from '@/lib/supabase';
+import type { ReservationSigningState, ReservationSignature } from './pdf';
+import { RESERVATION_BANK, RESERVATION_FORM_TITLE, RESERVATION_TERMS } from './template';
+
+export interface ReservationFormSettings {
+  title: string;
+  terms: string[];
+  bank: { name: string; account_name: string; iban: string };
+  fee: number;
+  days: number;
+  projects: Record<string, { fee?: number; days?: number }>;
+  signatory: { name: string; title: string };
+  signature_image: string | null;
+  stamp_image: string | null;
+}
+export interface ReservationFormVersion { id: string; version: number; form: ReservationFormSettings; created_at: string; created_by: string | null; can_edit: boolean }
+
+/** The owner's Word form as first seeded (20261020090000); used where there is no backend (local QA). */
+export const DEFAULT_RESERVATION_FORM: ReservationFormSettings = {
+  title: RESERVATION_FORM_TITLE,
+  terms: [...RESERVATION_TERMS],
+  bank: { name: RESERVATION_BANK.bank_name, account_name: RESERVATION_BANK.bank_account_name, iban: RESERVATION_BANK.bank_iban },
+  fee: 20000, days: 2, projects: {}, signatory: { name: '', title: '' }, signature_image: null, stamp_image: null,
+};
+
+export async function getReservationForm(): Promise<ReservationFormVersion> {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('alk_reservation_form_get');
+  if (error) throw new Error(error.message);
+  return data as ReservationFormVersion;
+}
+export async function saveReservationForm(form: ReservationFormSettings, baseVersion: number): Promise<ReservationFormVersion> {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('alk_reservation_form_save', { p_form: form, p_base_version: baseVersion });
+  if (error) throw new Error(error.message);
+  return data as ReservationFormVersion;
+}
+
+/** The fee and duration a project's reservations use: its own values, else the defaults. */
+export function reservationTermsFor(form: ReservationFormSettings, projectId: string | null | undefined): { fee: number; days: number } {
+  const own = projectId ? form.projects?.[projectId] : undefined;
+  return { fee: own?.fee ?? form.fee, days: own?.days ?? form.days };
+}
+
+export type StaffSigningState = ReservationSigningState & {
+  link: { created_at: string; phone_masked: string; last_code_at: string | null; verified_at: string | null } | null;
+  signatures: Array<ReservationSigningState['signatures'][number]>;
+  signed_copy: { file_id: string; created_at: string } | null;
+  company_signature_ready: boolean;
+  held: boolean;
+};
+
+export async function reservationStaff<T = Record<string, unknown>>(action: string, transactionId: string, payload: Record<string, unknown> = {}): Promise<T> {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const { data, error } = await supabase.rpc('alk_reservation_staff', { p_action: action, p_tx: transactionId, p_payload: payload });
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+export const reservationLinkUrl = (token: string) => `${window.location.origin}/r/${token}`;
+/** wa.me opens the sender's own WhatsApp with the message ready; nothing is sent by the app. */
+export const whatsappShareUrl = (phone: string, text: string) => `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+export const linkMessage = (url: string) => `الخيول العربية: نموذج حجز الوحدة جاهز للمراجعة والتوقيع:\n${url}`;
+export const copyMessage = (url: string) => `الخيول العربية: نسختك الموقعة من نموذج الحجز جاهزة:\n${url}`;
+
+async function authHeaders(): Promise<Record<string, string>> {
+  const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+export class SmsDisabledError extends Error {}
+
+/** Staff: a fresh link texted to the reservation's phone (the request or, once confirmed, the signed copy). */
+export async function sendReservationSms(transactionId: string, kind: 'link' | 'copy'): Promise<{ phone_masked: string }> {
+  const res = await fetch('/api/reservation-link', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ action: kind === 'copy' ? 'staff_send_copy' : 'staff_send_link', transaction_id: transactionId }),
+  });
+  const body = await res.json().catch(() => ({})) as { error?: string; code?: string; phone_masked?: string };
+  if (body.code === 'SMS_DISABLED' || body.code === 'CAPABILITY_DISABLED') throw new SmsDisabledError(body.error ?? 'SMS is not switched on yet.');
+  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  return { phone_masked: body.phone_masked ?? '' };
+}
+
+// ---------------------------------------------------------------- the customer's page
+export interface CustomerView {
+  template_json: Record<string, unknown>;
+  snapshot: Record<string, unknown>;
+  document_hash: string;
+  status: 'draft' | 'confirmed' | 'sold';
+  expires_at: string | null;
+  held: boolean;
+  paper_signed: boolean;
+  client_signature: ReservationSignature | null;
+  company_signature: ReservationSignature | null;
+  receipt_at: string | null;
+  confirmed_at: string | null;
+  signed_copy: boolean;
+}
+export type CustomerError = { error: string; remaining?: number | null; retry_after?: number; code?: string };
+
+export async function customerCall<T>(token: string, action: string, extra: Record<string, unknown> = {}): Promise<T & Partial<CustomerError>> {
+  const res = await fetch('/api/reservation-link', {
+    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, token, ...extra }),
+  });
+  const body = await res.json().catch(() => ({ error: 'network' }));
+  if (!res.ok && !body.error) return { error: 'network' } as T & CustomerError;
+  return body as T & Partial<CustomerError>;
+}
+
+/** Uploads the receipt straight to storage with the one-time URL the server prepared. */
+export async function uploadReceipt(token: string, file: File): Promise<Partial<CustomerError> & { ok?: boolean }> {
+  const target = await customerCall<{ file_id: string; path: string; token: string }>(token, 'receipt_url', { mime: file.type, size: file.size });
+  if (target.error) return target;
+  if (!supabase) return { error: 'network' };
+  const { error } = await supabase.storage.from('wassel-files').uploadToSignedUrl(target.path, target.token, file, { contentType: file.type });
+  if (error) return { error: 'upload' };
+  return customerCall<{ ok: boolean }>(token, 'receipt_done', { file_id: target.file_id, path: target.path });
+}

@@ -9,9 +9,8 @@ import { modelByName } from '@/lib/projects/projectView';
 import { isOpenForSale,linkedId } from '@/lib/inventory/commercial';
 import { openInventoryPdf } from '@/lib/inventory/documents';
 import { refreshInventory,useInventoryState,type InventoryDocument } from '@/lib/inventory/client';
-import { listTemplatesForModel,type DocumentTemplateBinding } from '@/lib/documents/templateRegistry';
-import { supabase } from '@/lib/supabase';
-import { buildPhotoReservationTemplate,RESERVATION_BANK } from '@/lib/reservations/template';
+import { buildPhotoReservationTemplate } from '@/lib/reservations/template';
+import { DEFAULT_RESERVATION_FORM,getReservationForm,reservationTermsFor,type ReservationFormSettings } from '@/lib/reservations/signing';
 import { reservationDocumentHtml,buildPhotoReservationPdf } from '@/lib/reservations/pdf';
 import { clientDocumentFields,unitDocumentFields,projectForUnit,riyadhToday,reservationExpiry,searchReservationClients } from '@/lib/reservations/form';
 import { generateReservation,saveReservationPdf,ReservationRequestRejected,type ReservationRequest } from '@/lib/reservations/client';
@@ -54,13 +53,15 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const canCreate=canManage||ownClient;
   const project=projectForUnit(unit,projects);
   const projectId=chosenProjectId??project?.id??'';
-  const [date,setDate]=useState(riyadhToday); const [days,setDays]=useState('2');
-  const price=String(unit?.data.total_price??''); const [amount,setAmount]=useState('20000');
+  // Fee, duration, bank details and the form text come from Sales settings; agents cannot change them.
+  const [form,setForm]=useState<ReservationFormSettings|null>(null);
+  const [date,setDate]=useState(riyadhToday);
+  const terms=form?reservationTermsFor(form,project?.id):null;
+  const days=String(terms?.days??''),amount=String(terms?.fee??'');
+  const price=String(unit?.data.total_price??'');
   // Cash buyers skip financing after confirmation; it can also be set later in the unit's reservation card.
   const [paymentMethod,setPaymentMethod]=useState<''|'cash'|'financing'>('');
-  const [fields,setFields]=useState<Record<string,string>>({...RESERVATION_BANK});
-  const [templates,setTemplates]=useState<DocumentTemplateBinding[]>([]); const [templateId,setTemplateId]=useState('');
-  const [savedTemplate,setSavedTemplate]=useState<JSONContent|null>(null); const [templateLoading,setTemplateLoading]=useState(false);
+  const [fields,setFields]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [created,setCreated]=useState<InventoryDocument|null>(null);
   const pendingRequest=useRef<ReservationRequest|null>(null);
   const requestInFlight=useRef(false);
@@ -78,32 +79,24 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   useEffect(()=>{const update=()=>setDate(riyadhToday());const timer=window.setInterval(update,30000);window.addEventListener('focus',update);return()=>{clearInterval(timer);window.removeEventListener('focus',update);};},[]);
   useEffect(()=>{
     let alive=true;
-    if(rm && !actions) void listTemplatesForModel(rm.id).then(rows=>{if(alive) {setTemplates(rows);setTemplateId(rows.find(r=>r.is_default && r.template_key==='alkhoyool_reservation_photo')?.id??'');}}).catch(e=>{if(alive)setError(String(e));});
+    // Disposable local QA has no backend; it previews the owner's form.
+    if(actions)setForm(DEFAULT_RESERVATION_FORM);
+    else void getReservationForm().then(r=>{if(alive)setForm(r.form);}).catch(e=>{if(alive)setError(e instanceof Error?e.message:String(e));});
     return()=>{alive=false;};
-  },[rm?.id,actions]);
-  useEffect(()=>{
-    let alive=true; setSavedTemplate(null);setError(null);
-    const binding=templates.find(t=>t.id===templateId);
-    setTemplateLoading(!!binding);
-    if(binding && supabase) void supabase.from('wassel_documents').select('content_json').eq('file_id',binding.file_id).single().then(({data,error})=>{
-      if(!alive)return;
-      setTemplateLoading(false);
-      if(error)setError(error.message); else setSavedTemplate(data?.content_json as JSONContent);
-    });
-    return()=>{alive=false;};
-  },[templateId,templates]);
-  const template=useMemo(()=>savedTemplate??buildPhotoReservationTemplate(),[savedTemplate]);
+  },[actions]);
+  const template=useMemo(()=>buildPhotoReservationTemplate({title:form?.title,terms:form?.terms}),[form]);
   let expiry='';try{expiry=reservationExpiry(date,Number(days));}catch{/* validation below */}
   const clientFields=clientDocumentFields(client),unitFields=unitDocumentFields(unit,project);
   const unitTypeLabels=um?.schema.sections.flatMap(s=>s.fields).find(f=>f.name==='unit_type')?.options?.find(o=>o.value===unit?.data.unit_type);
   const previewValues={...unit?.data,...clientFields,...fields,...unitFields,project_id:project?.id,unit_type_labels:unitTypeLabels,
+    bank_name:form?.bank.name,bank_account_name:form?.bank.account_name,bank_iban:form?.bank.iban,
     agreed_price:price,reservation_amount:amount,reservation_date:date,reservation_days:days,expires_at:expiry,
     sales_rep:store.users.find(u=>u.id===store.currentUserId)?.name_ar??'',reservation_number:t('يُخصص عند الإنشاء','Assigned when created')};
   const sourceHtml=reservationDocumentHtml((created?.template_json as JSONContent|null)??template,created?.snapshot??previewValues,!created);
   const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
   const setField=(key:string,value:string)=>setFields(f=>({...f,[key]:value}));
   const input=(key:string,ar:string,en:string,required=false,type='text')=> <label>{t(ar,en)}<input type={type} value={fields[key]??''} onChange={e=>setField(key,e.target.value)} required={required} maxLength={250} /></label>;
-  const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && Number(amount)>=0 && !templateLoading && (!templateId || !!savedTemplate) && !busy && (!!actions || inventory.ready || (ownClient && !canManage));
+  const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && !!form && Number(amount)>=0 && !busy && (!!actions || inventory.ready || (ownClient && !canManage));
   const create=async()=>{
     if(requestInFlight.current)return;
     if(!created && !pendingRequest.current && !canSubmit)return;
@@ -111,9 +104,9 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     try{
       let doc=created;
       if(!doc){
-        const document_fields=Object.fromEntries(['client_id_number','client_email','client_phone','bank_name','bank_account_name','bank_iban'].map(k=>[k,(fields[k]??'').trim()]));
+        const document_fields=Object.fromEntries(['client_id_number','client_email','client_phone'].map(k=>[k,(fields[k]??'').trim()]));
         // Keep the same immutable request after an ambiguous RPC/network failure.
-        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,template_id:templateId||undefined,...(paymentMethod?{payment_method:paymentMethod}:{}),...(followupId?{source_followup_id:followupId}:{})},template};
+        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,...(paymentMethod?{payment_method:paymentMethod}:{}),...(followupId?{source_followup_id:followupId}:{})},template};
         doc=await (actions?.generate??generateReservation)(pendingRequest.current);setCreated(doc);
       }
       try{
@@ -137,7 +130,9 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const filteredUnits=unitMatches.slice(0,50);
   if(unit && !filteredUnits.some(u=>u.id===unit.id) && projectId===project?.id){if(filteredUnits.length===50)filteredUnits.pop();filteredUnits.push(unit);}
   const money=Number(price)>0?new Intl.NumberFormat(isAr?'ar-SA':'en-SA',{style:'currency',currency:'SAR'}).format(Number(price)):'—';
-  const facts:Array<[string,string,string]>=[['المشروع','Project',unitFields.project_name],['رقم الوحدة','Unit number',unitFields.unit_number],['نوع الوحدة','Unit type',String(unit?.data.unit_type??'')],['نموذج الوحدة','Unit model',unitFields.unit_model],['مساحة الوحدة (م²)','Unit area (m²)',unitFields.unit_area],['رقم المخطط','Plan number',unitFields.plan_number],['رقم البلك / القطعة','Block / parcel number',unitFields.parcel_number],['قيمة الوحدة غير شاملة الضريبة','Unit price excluding tax',money]];
+  const facts:Array<[string,string,string]>=[['المشروع','Project',unitFields.project_name],['رقم الوحدة','Unit number',unitFields.unit_number],['نوع الوحدة','Unit type',String(unit?.data.unit_type??'')],['نموذج الوحدة','Unit model',unitFields.unit_model],['مساحة الوحدة (م²)','Unit area (m²)',unitFields.unit_area],['رقم المخطط','Plan number',unitFields.plan_number],['رقم البلك / القطعة','Block / parcel number',unitFields.parcel_number],['قيمة الوحدة غير شاملة الضريبة','Unit price excluding tax',money],
+    ['رسوم الحجز شاملة الضريبة','Reservation fee incl. VAT',terms?new Intl.NumberFormat(isAr?'ar-SA':'en-SA',{style:'currency',currency:'SAR'}).format(terms.fee):''],
+    ['مدة الحجز','Reservation duration',terms?t(`${terms.days} يوم`,`${terms.days} days`):'']];
   return <Modal open onClose={()=>{if(!busy)onClose();}} title={t('إنشاء حجز وحدة سكنية','Create unit reservation')} maxWidth="max-w-6xl">
     <div className="reservation-tool" dir={isAr?'rtl':'ltr'}>
       <div className="reservation-tool-fields">
@@ -156,14 +151,12 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
             {input('client_id_number','رقم الهوية (مطلوب)','ID number (required)',true)}
             <div className="reservation-pair">{input('client_phone','رقم الجوال','Phone',true,'tel')}{input('client_email','الإيميل','Email',false,'email')}</div>
             {unit && <section className="reservation-unit-facts" aria-label={t('بيانات الوحدة','Unit details')}><h4>{t('بيانات الوحدة','Unit details')}</h4><dl>{facts.map(([ar,en,value])=><div key={en}><dt>{t(ar,en)}</dt><dd>{value||'—'}</dd></div>)}</dl></section>}
-            <div className="reservation-pair"><label>{t('مدة الحجز (أيام)','Reservation duration (days)')}<input required type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)}/></label><label>{t('رسوم الحجز شاملة الضريبة','Reservation fee including tax')}<input required type="number" min={0} step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
             <label>{t('طريقة الدفع','Payment method')}<select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as ''|'cash'|'financing')}><option value="">{t('تُحدد لاحقاً','Decide later')}</option><option value="cash">{t('نقداً (بدون تمويل)','Cash (no financing)')}</option><option value="financing">{t('تمويل بنكي','Bank financing')}</option></select></label>
-            <label>{t('قالب المستند','Document template')}<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{t('نموذج حجز وحدة (الخيول العربية)','Alkhoyool unit reservation form')}</option>{templates.map(v=><option key={v.id} value={v.id}>{isAr?v.label_ar:v.label_en}</option>)}</select></label>
-            <details open><summary>{t('بيانات البنك في النموذج','Bank details in the form')}</summary>{input('bank_name','اسم البنك','Bank name',!templateId)}{input('bank_account_name','اسم الحساب','Account name',!templateId)}{input('bank_iban','الآيبان','IBAN',!templateId)}</details>
+            <p className="reservation-search-note">{t('الرسوم والمدة ونص النموذج وبيانات البنك من إعدادات المبيعات ← نموذج الحجز، ولا تُعدّل هنا.','The fee, duration, form text and bank details come from Sales settings → Reservation form and cannot be changed here.')}</p>
           </fieldset>
           <p className="reservation-note">{t('إنشاء المستند يحدّث مرحلة وحالة العميل والوحدة إلى طلب حجز. تأكيد الحجز يتم يدوياً من إجراءات الوحدة بعد الإرسال وإرفاق النموذج الموقّع وإثبات الدفع.','Creating the document updates the client and unit stages and statuses to Requested reservation. It is confirmed manually from the unit actions once it was sent and the signed form and payment evidence are attached.')}{followupId?t(' طلب الحجز يُكمل المتابعة المفتوحة.',' The request completes the open follow-up.'):''}</p>
           <div className="reservation-actions">
-            {!created && <Button type="button" variant="secondary" disabled={busy||templateLoading} onClick={()=>void previewPdf()}><Download size={15}/>{t('تحميل المعاينة','Download preview')}</Button>}
+            {!created && <Button type="button" variant="secondary" disabled={busy||!form} onClick={()=>void previewPdf()}><Download size={15}/>{t('تحميل المعاينة','Download preview')}</Button>}
             {!created && <Button type="submit" disabled={busy || (!canSubmit && !pendingRequest.current)}>{busy?t('جارٍ الإنشاء…','Creating…'):pendingRequest.current?t('إعادة محاولة الطلب نفسه','Retry the same request'):t('إنشاء طلب الحجز وPDF','Create reservation & PDF')}</Button>}
             {created && !created.file_id && <Button type="button" disabled={busy} onClick={()=>void create()}>{t('إعادة حفظ PDF','Retry saving PDF')}</Button>}
             {created?.file_id && <Button type="button" onClick={()=>void openInventoryPdf(created.file_id!)}><FileText size={15}/>{t('فتح PDF','Open PDF')}</Button>}

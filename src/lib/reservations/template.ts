@@ -29,10 +29,18 @@ const cell = (text: string, colspan = 1, rowspan = 1): JSONContent => ({type:'ta
 const row = (...cells: JSONContent[]): JSONContent => ({type:'tableRow',content:cells});
 const table = (...rows: JSONContent[]): JSONContent => ({type:'table',content:rows});
 
-/** Cells are listed right to left (the document is RTL); each table's first cell is its section label. */
-export function buildPhotoReservationTemplate(): JSONContent {
-  return {type:'doc',attrs:{reservationForm:'alkhoyool-photo-v1',reservationLayout:'v2'},content:[
-    {type:'heading',attrs:{level:1,textAlign:'center'},content:[{type:'text',text:RESERVATION_FORM_TITLE}]},
+/** The form text kept in Sales settings and frozen into each reservation's snapshot (`form`). */
+export interface ReservationFormText { title?: string; terms?: string[] }
+
+/** Signature boxes are filled after rendering: `{{client_signature}}` etc. become images (pdf.ts). */
+export const SIGNATURE_KEYS = ['client_signature','company_signature'] as const;
+
+/** Cells are listed right to left (the document is RTL); each table's first cell is its section label.
+ * Without `form` it is the owner's Word form; with it, the text from Sales settings (layout v3). */
+export function buildPhotoReservationTemplate(form?: ReservationFormText): JSONContent {
+  const terms = form?.terms?.length ? form.terms : RESERVATION_TERMS;
+  return {type:'doc',attrs:{reservationForm:'alkhoyool-photo-v1',reservationLayout:form ? 'v3' : 'v2'},content:[
+    {type:'heading',attrs:{level:1,textAlign:'center'},content:[{type:'text',text:form?.title?.trim() || RESERVATION_FORM_TITLE}]},
     table(row(cell('رقم الطلب'),cell('{{reservation_number}}'))),
     table(
       row(cell('1 - بيانات العميل',1,4),cell('الاسم'),cell('{{client_name}}')),
@@ -53,11 +61,11 @@ export function buildPhotoReservationTemplate(): JSONContent {
       row(cell('رسوم الحجز شاملة الضريبة'),cell('{{reservation_amount}}')),
     ),
     {type:'heading',attrs:{level:2,textAlign:'right'},content:[{type:'text',text:'الشروط والأحكام'}]},
-    table(...RESERVATION_TERMS.map((text,i) => row(cell(String(i+1)),cell(text)))),
+    table(...terms.map((text,i) => row(cell(String(i+1)),cell(text)))),
     table(
-      row(cell('بيانات الموافقة',1,3),cell('ممثل المطور'),cell('{{sales_rep}}'),cell('العميل'),cell('{{client_name}}')),
-      row(cell('التوقيع'),cell(''),cell('التوقيع'),cell('')),
-      row(cell('التاريخ'),cell(''),cell('التاريخ'),cell('')),
+      row(cell('بيانات الموافقة',1,3),cell('ممثل المطور'),cell('{{company_signatory}}'),cell('العميل'),cell('{{client_name}}')),
+      row(cell('التوقيع'),cell('{{company_signature}}'),cell('التوقيع'),cell('{{client_signature}}')),
+      row(cell('التاريخ'),cell('{{company_signed_date}}'),cell('التاريخ'),cell('{{client_signed_date}}')),
     ),
   ]};
 }
@@ -73,7 +81,12 @@ export function isPhotoReservationTemplate(template: JSONContent | null | undefi
 
 /** The Word form layout; frozen documents from the photographed form keep the older layout. */
 export function isReservationFormV2(template: JSONContent | null | undefined): boolean {
-  return template?.attrs?.reservationLayout === 'v2' || hasTitle(template,RESERVATION_FORM_TITLE);
+  return template?.attrs?.reservationLayout === 'v2' || template?.attrs?.reservationLayout === 'v3' || hasTitle(template,RESERVATION_FORM_TITLE);
+}
+
+/** Issued from Sales settings: the database stores only a marker; the text is in the snapshot's `form`. */
+export function isSettingsReservationForm(template: JSONContent | null | undefined): boolean {
+  return template?.attrs?.reservationLayout === 'v3';
 }
 
 export function hasIncompleteTerms(template: JSONContent): boolean {

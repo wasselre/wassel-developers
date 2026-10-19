@@ -70,13 +70,18 @@ import { RECORD_CACHE_FLAG, loadDeviceCacheFlags } from './flags';
 import { clearScope, clearScopes, openCacheDb, readMeta, readModelBuckets, writeCache } from './idb';
 import type { CacheBucket, CacheMeta, CacheModelMeta } from './idb';
 import {
+  MAX_FAILED_VERIFICATIONS,
   RECORD_CACHE_FLAG_MEMO_KEY as FLAG_MEMO_KEY,
   RECORD_CACHE_OVERRIDE_KEY,
   cacheMode,
+  noteVerifyResult,
   paintDeferredNames,
   readLocal,
+  readVerifyMemo,
+  verifyVerdict,
   writeLocal,
 } from './mode';
+import type { VerifyVerdict } from './mode';
 import { takeRecordPrefetch } from './prefetch';
 
 type SetState = (
@@ -104,6 +109,33 @@ const LOAD_PERSIST_DELAY_MS = 300;
 const DIRTY_CHUNK = 32;
 /** How long the first sync waits for the store to request every planned model. */
 const PLANNED_READ_TIMEOUT_MS = 15_000;
+/** A boot that loaded everything from the network verifies once, this long
+ *  after it started, when no verification has succeeded for this person on
+ *  this device yet: the next boot paints from the copy only if it did. */
+const PROOF_DELAY_MS = 2_000;
+const SLOW_REASON = 'the server ran out of time verifying this copy (row security); retried after a day';
+const VERDICT_REASON: Record<Exclude<VerifyVerdict, 'paint'>, string> = {
+  unproven: 'not verified against the server on this device yet',
+  slow: SLOW_REASON,
+  failing: `the last ${MAX_FAILED_VERIFICATIONS} verifications failed`,
+};
+
+/** A failed record_cache_* call, with PostgREST's error code. */
+class CacheRpcError extends Error {
+  readonly code: string | undefined;
+  constructor(fn: string, error: { message?: string; code?: string }) {
+    super(`${fn}: ${error.message ?? 'failed'}`);
+    this.name = 'CacheRpcError';
+    this.code = error.code;
+  }
+}
+
+/** The database cancelled the call at its statement timeout (57014). */
+export function isStatementTimeout(err: unknown): boolean {
+  if (err instanceof CacheRpcError && err.code === '57014') return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /statement timeout/i.test(message);
+}
 
 type Mode = 'forced' | 'candidate' | 'probe';
 
@@ -171,6 +203,8 @@ interface Stats {
   writeSkippedBehind: number;
   lastWriteMs: number | null;
   errors: string[];
+  /** Whether a copy may be painted for this person (mode.ts verifyVerdict). */
+  verdict: VerifyVerdict | null;
 }
 
 /** Remember the server flag for the next boot (only a definite answer). */
@@ -330,6 +364,9 @@ export class RecordCacheSession {
   private clock: string | null | undefined = undefined;
   private verifiedAt = 0;
   private lastDigestAt = 0;
+  /** May this person's copy be painted on this device (mode.ts verifyVerdict). */
+  private verdict: VerifyVerdict = 'unproven';
+  private proofTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Persistence
   private dirty = new Map<string, number>();
@@ -365,6 +402,7 @@ export class RecordCacheSession {
       writeSkippedBehind: 0,
       lastWriteMs: null,
       errors: [],
+      verdict: null,
     };
     this.plannedReadsDone = new Promise<void>((resolve) => {
       this.resolvePlannedReads = resolve;
@@ -429,7 +467,7 @@ export class RecordCacheSession {
       if (!db) return null;
       try {
         const meta = await readMeta(db, scope);
-        if (meta && meta.f === CACHE_FORMAT) {
+        if (meta && meta.f === CACHE_FORMAT && verifyVerdict(readVerifyMemo(scope)) === 'paint') {
           // Read the models painted first now, while the network loads run.
           // The second wave and the models read after the first paint are
           // read later (as the pre-render prefetch does).
@@ -465,6 +503,10 @@ export class RecordCacheSession {
    *  device without one starts its network load at once. */
   async hasCopy(): Promise<boolean> {
     if (this.stopped || this.mode === 'probe') return false;
+    // A copy this device may not paint for this person (never verified here,
+    // or the server ran out of time verifying it): the network load starts at
+    // once and plan() drops the copy in the background.
+    if (verifyVerdict(readVerifyMemo(this.scope)) !== 'paint') return false;
     try {
       const meta = await this.metaP;
       return !!meta && meta.f === CACHE_FORMAT && !!meta.cursor && Object.keys(meta.models).length > 0;
@@ -501,12 +543,20 @@ export class RecordCacheSession {
           return none;
         }
       }
+      this.noteVerdict(verifyVerdict(readVerifyMemo(this.scope)));
       const meta = await this.metaP;
       if (meta === null) {
         this.stop('IndexedDB unavailable');
         return none;
       }
       if (!meta) {
+        this.resolvePlannedReads();
+        return none;
+      }
+      if (this.verdict !== 'paint') {
+        console.info(`[recordCache] not painting the device copy: ${VERDICT_REASON[this.verdict]}`);
+        this.readers.clear();
+        await this.clearOwnScope();
         this.resolvePlannedReads();
         return none;
       }
@@ -777,6 +827,11 @@ export class RecordCacheSession {
       if (this.stopped) return;
       const s = this.host!.getState();
       if (!this.computeIdentity({ models: s.models, users: s.users, profiles: s.profiles, access, authUid: s.authUid, authEmail: s.authEmail })) return;
+      this.noteVerdict(verifyVerdict(readVerifyMemo(this.scope)));
+      if (this.verdict === 'slow') {
+        this.stop(SLOW_REASON);
+        return;
+      }
       this.dbP = openCacheDb();
       this.storageOpened = true;
       this.adopted = true;
@@ -786,6 +841,13 @@ export class RecordCacheSession {
     if (this.stopped) return;
     if (!db) {
       this.stop('IndexedDB unavailable');
+      return;
+    }
+    if (this.verdict === 'slow') {
+      // This person's copy cannot be verified in time: keep none (the boot
+      // loaded from the network, as without the cache).
+      await this.clearOwnScope();
+      this.stop(SLOW_REASON);
       return;
     }
     // Another user's rows must not stay on a shared device.
@@ -805,6 +867,10 @@ export class RecordCacheSession {
       this.lastDigestAt = Date.now();
       this.lastSyncAt = Date.now();
       markEvent('cache:verified');
+      // Whether a verification fits in time for this person is unknown (or
+      // failed last time): find out now, so the next boot paints only a copy
+      // the server can check.
+      if (this.verdict !== 'paint') this.proveSoon();
     }
     this.schedulePersist(PERSIST_DEBOUNCE_MS);
   }
@@ -1004,6 +1070,7 @@ export class RecordCacheSession {
   private async doSync(reason: string, digest: boolean): Promise<void> {
     const t0 = performance.now();
     this.lastSyncAt = Date.now();
+    const verifying = digest || Date.now() - this.lastDigestAt > DIGEST_INTERVAL_MS;
     const summary: SyncSummary = {
       reason,
       at: new Date().toISOString(),
@@ -1050,7 +1117,7 @@ export class RecordCacheSession {
           p_after_id: page.id,
           p_limit: DELTA_PAGE,
         });
-        if (error) throw new Error(`record_cache_delta: ${error.message}`);
+        if (error) throw new CacheRpcError('record_cache_delta', error);
         if (this.stopped) return;
         const rows = (data ?? []) as AppRecord[];
         summary.deltaPages += 1;
@@ -1073,9 +1140,9 @@ export class RecordCacheSession {
       markEvent('cache:delta-applied');
 
       // 2. Digest: count + sum(version) per model under the person's row security.
-      if (digest || Date.now() - this.lastDigestAt > DIGEST_INTERVAL_MS) {
+      if (verifying) {
         const { data, error } = await supabase!.rpc('record_cache_digest', { p_model_ids: modelIds });
-        if (error) throw new Error(`record_cache_digest: ${error.message}`);
+        if (error) throw new CacheRpcError('record_cache_digest', error);
         if (this.stopped) return;
         await this.drained();
         const server = new Map<string, ModelDigest>();
@@ -1096,6 +1163,8 @@ export class RecordCacheSession {
         this.lastDigestAt = Date.now();
         this.verifiedAt = Date.now();
         this.metaChanged = true;
+        noteVerifyResult(this.scope, 'ok');
+        this.noteVerdict('paint');
         markEvent('cache:verified');
       }
       this.schedulePersist(0);
@@ -1104,6 +1173,17 @@ export class RecordCacheSession {
       // nothing; the next focus / boot retries.
       summary.error = err instanceof Error ? err.message : String(err);
       this.noteError(`sync (${reason}) failed`, err);
+      if (isStatementTimeout(err)) {
+        // Row security too slow for this person: a copy that cannot be
+        // verified must not be painted. Drop it; a day later the device
+        // tries again.
+        noteVerifyResult(this.scope, 'slow');
+        this.noteVerdict('slow');
+        await this.clearOwnScope();
+        this.stop(SLOW_REASON);
+      } else if (verifying) {
+        noteVerifyResult(this.scope, 'failed');
+      }
     } finally {
       summary.ms = Math.round(performance.now() - t0);
       this.stats.lastSync = summary;
@@ -1122,7 +1202,7 @@ export class RecordCacheSession {
     // two reads below return.
     const askedAt = performance.now();
     const { data, error } = await supabase!.rpc('record_cache_ids', { p_model_id: modelId });
-    if (error) throw new Error(`record_cache_ids: ${error.message}`);
+    if (error) throw new CacheRpcError('record_cache_ids', error);
     await this.drained();
     const fresh = (id: string) => (this.touched.get(id) ?? -Infinity) > askedAt;
     const diff = diffAgainstServer(this.modelRows(modelId), (data ?? []) as Array<[string, number | null]>);
@@ -1130,7 +1210,7 @@ export class RecordCacheSession {
     const fetched: AppRecord[] = [];
     for (let i = 0; i < diff.fetch.length; i += ROWS_BATCH) {
       const res = await supabase!.rpc('record_cache_rows', { p_model_id: modelId, p_ids: diff.fetch.slice(i, i + ROWS_BATCH) });
-      if (res.error) throw new Error(`record_cache_rows: ${res.error.message}`);
+      if (res.error) throw new CacheRpcError('record_cache_rows', res.error);
       for (const r of (res.data ?? []) as AppRecord[]) fetched.push(r);
     }
     await this.drained();
@@ -1404,6 +1484,8 @@ export class RecordCacheSession {
     this.stats.stoppedReason = reason;
     if (this.persistTimer) clearTimeout(this.persistTimer);
     this.persistTimer = null;
+    if (this.proofTimer) clearTimeout(this.proofTimer);
+    this.proofTimer = null;
     for (const fn of this.detach.splice(0)) fn();
     this.ops = [];
     for (const fn of this.drainWaiters.splice(0)) fn();
@@ -1411,6 +1493,20 @@ export class RecordCacheSession {
     this.resolvePlanSettled();
     if (activeSession === this) activeSession = null;
     if (reason !== 'superseded by a new boot') console.info(`[recordCache] off for this session: ${reason}`);
+  }
+
+  private noteVerdict(v: VerifyVerdict): void {
+    this.verdict = v;
+    this.stats.verdict = v;
+  }
+
+  /** Verify once, shortly after a boot that loaded everything from the network. */
+  private proveSoon(): void {
+    if (this.proofTimer || this.stopped) return;
+    this.proofTimer = setTimeout(() => {
+      this.proofTimer = null;
+      void this.sync('proof', true);
+    }, PROOF_DELAY_MS);
   }
 
   private async clearOwnScope(): Promise<void> {

@@ -22,6 +22,7 @@ With the config copy (`src/lib/configCache/`) the chrome — models, profiles, u
 - **Unsaved edits are never overwritten:** rows with a write in flight or queued for replay (`dirtyRecordIds`) are left alone in the store.
 - **A repair never moves a row backwards:** rows realtime delivered after the repair asked the server keep their copy (`touched` in `session.ts`).
 - **Primary only:** all `record_cache_*` calls go to the primary (`PRIMARY_READ_RPCS` in `src/lib/supabaseReadRouting.ts`); the Frankfurt replica runs ~0.5 s behind and would report false mismatches. They do not count as writes, so they do not hold other reads on the primary.
+- **Only a copy the server can verify is painted:** a device paints a person's copy only after a verification (delta + digest) has succeeded for that person on that device; a boot that loaded everything from the network verifies 2 s after it starts. A digest, delta or repair cancelled at the statement timeout (`57014`) drops the copy, and the device keeps none for that person for a day (it then tries again); three other failed verifications in a row stop painting until one succeeds. Kept per person in `wassell_record_cache_verify` (timestamps only).
 - **Per person, no leakage:** the copy is keyed by the auth user; other people's rows are deleted at every boot; sign-out (here, in another tab, or the session ending) and a deactivated account delete every copy; a change in workspace access discards the copy before painting, and a change during the session stops writing and deletes it.
 - **Config copy gate:** while `configFromDevice` is true, `saveRecord` and every record write wait, writes to `CONFIG_TABLES` are refused with a toast, webhook workflows wait, admin / workflow screens render nothing and page-access denials wait. Realtime and the record cache's catch-up start only after the server's answer.
 
@@ -46,6 +47,10 @@ With the config copy (`src/lib/configCache/`) the chrome — models, profiles, u
 
 A late load that fails is retried after 3, 10 and 30 s and stays pending (readers keep waiting) — never released onto an empty list.
 
+## Known limit: sales reps held to their own scope
+
+Row security costs such a rep about 5 ms for every record, visible or not (measured 2026-10-19 on production, rolled back): `alkhoyool_private.sales_member()` (~2.2 ms) and `can()` (~2.4 ms) are evaluated per record inside `sales_record_access` / `sales_client_scope`, although they depend only on the person. Over ~28.4k records that is ~150 s of database time for one login read or one digest, far past the 8 s statement timeout: `records_boot` ranges from an iPhone failed with `57014` on 2026-10-19 10:15–10:26 UTC. For these people the record cache keeps no copy (rule above) and client options after the first paint only shorten the first wave. The fix is in row security (compute the person's scope once per query); until then the device cache helps owners, administrators and reps who read every client.
+
 ## Switches
 
 - `feature_flags.record_cache` — the kill switch for the record cache and for loading client options after the first paint. Missing or false = off; switching it off clears the copies devices built from each device's next load. Signed-in users may read this row and `config_cache` (and no other flag).
@@ -55,7 +60,7 @@ A late load that fails is retried after 3, 10 and 30 s and stays pending (reader
 
 ## Debug
 
-`__wasselRecordCache()` (mode, state, plan, cursor, last sync, writes, errors), `__wasselRecordCacheSync()` (catch up and verify now), `__wasselRecordDigest()` (per model [rows, version sum] in memory), `__wasselConfigCache()`, `__wasselConfigDigest()`. Marks: `wassell:init:cache-plan`, `init:cache-read`, `init:cache-painted`, `init:ready`, `init:paint-later:start`, `init:paint-later`, `init:late-network`, `init:all-records`, `init:config-from-device`, `init:config-verified`, `cache:delta-applied`, `cache:verified`.
+`__wasselRecordCache()` (mode, state, verdict, plan, cursor, last sync, writes, errors), `__wasselRecordCacheSync()` (catch up and verify now), `__wasselRecordDigest()` (per model [rows, version sum] in memory), `__wasselConfigCache()`, `__wasselConfigDigest()`. Marks: `wassell:init:cache-plan`, `init:cache-read`, `init:cache-painted`, `init:ready`, `init:paint-later:start`, `init:paint-later`, `init:late-network`, `init:all-records`, `init:config-from-device`, `init:config-verified`, `cache:delta-applied`, `cache:verified`.
 
 ## Checks
 

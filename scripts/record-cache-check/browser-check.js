@@ -5,8 +5,10 @@
  * with a browser automation tool). It defines `window.rcc`. Every scenario
  * only tampers with THIS browser's own IndexedDB copy, then you reload and
  * call the matching verify; nothing is written to the server. Run with the
- * cache forced on for this device: `rcc.forceOn()` then reload once so a copy
- * exists. Re-paste after every reload (a reload clears `window.rcc`).
+ * cache forced on for this device: `rcc.forceOn()`, then reload twice — the
+ * first boot loads from the network and verifies once (a copy is painted only
+ * where a verification succeeded), the second paints from the copy. Re-paste
+ * after every reload (a reload clears `window.rcc`).
  *
  *   await rcc.forceOn()                       per-device override '1'
  *   await rcc.summary()                       the copy: models, rows, cursor

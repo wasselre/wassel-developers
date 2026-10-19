@@ -36,11 +36,14 @@ const server = vi.hoisted(() => ({
   delta: [] as AppRecord[],
   onIds: null as null | (() => void),
   calls: [] as string[],
+  /** RPCs the database cancels at its statement timeout, as PostgREST reports it. */
+  timeout: new Set<string>(),
 }));
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       server.calls.push(fn);
+      if (server.timeout.has(fn)) return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
       const all = [...server.rows.values()];
       if (fn === 'record_cache_clock') return { data: '2026-10-19T08:00:00+00:00', error: null };
       if (fn === 'record_cache_delta') return { data: server.delta, error: null };
@@ -72,6 +75,7 @@ vi.mock('@/lib/perfMarkers', () => ({ markEvent: vi.fn() }));
 
 import { RecordCacheSession } from '../session';
 import { CACHE_FORMAT, modelFingerprint, userFingerprint } from '../core';
+import { noteVerifyResult, readVerifyMemo } from '../mode';
 
 const SCOPE = 'auth-1';
 const model = (id: string, name: string, updated_at = '2026-10-01T00:00:00+00:00'): AppModel =>
@@ -128,6 +132,7 @@ beforeEach(() => {
   server.delta = [];
   server.onIds = null;
   server.calls = [];
+  server.timeout = new Set();
   const local = new Map<string, string>();
   vi.stubGlobal('window', {
     localStorage: { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => void local.set(k, v), removeItem: (k: string) => void local.delete(k) },
@@ -135,6 +140,8 @@ beforeEach(() => {
   });
   vi.stubGlobal('document', { addEventListener: () => {}, removeEventListener: () => {}, visibilityState: 'visible' });
   seedCache();
+  // This device has verified this person's copy before (see the verdict tests below).
+  noteVerifyResult(SCOPE, 'ok');
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -299,6 +306,91 @@ describe('record cache: catch-up and verification after the paint', () => {
     await s.persist();
     expect(idbState.clearedScopes).toEqual([]);
     expect(s.isStopped).toBe(false);
+    s.stop('test over');
+  });
+});
+
+describe('record cache: only a copy the server can verify in time is painted', () => {
+  const allRows = () => [row('a', 'm1'), row('b', 'm2'), row('c', 'm3')];
+
+  it('a device that never verified this person paints nothing and drops the copy; the network boot proves it shortly after', async () => {
+    vi.stubGlobal('window', {
+      localStorage: (() => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }; })(),
+      addEventListener: () => {}, removeEventListener: () => {},
+    });
+    for (const r of allRows()) server.rows.set(r.id, r);
+    const s = new RecordCacheSession(SCOPE, 'forced');
+    expect((await s.plan(input())).cached.size).toBe(0);
+    expect(idbState.clearedScopes).toEqual([SCOPE]);
+    // The boot loads everything from the network …
+    const h = storeHarness({ m1: [row('a', 'm1')], m2: [row('b', 'm2')], m3: [row('c', 'm3')] });
+    s.noteNetworkRows(['m1', 'm2', 'm3'], allRows(), 100);
+    s.start(h.host);
+    // … and the proof (run here directly instead of after PROOF_DELAY_MS) verifies it.
+    await s.sync('proof', true);
+    expect(server.calls).toContain('record_cache_digest');
+    expect(readVerifyMemo(SCOPE).ok).toBeGreaterThan(0);
+    seedCache();
+    expect((await new RecordCacheSession(SCOPE, 'forced').plan(input())).cached.size).toBe(3);
+    s.stop('test over');
+  });
+
+  it('a digest cancelled at the statement timeout drops the copy, stops, and keeps the next boots from painting it for a day', async () => {
+    for (const r of allRows()) server.rows.set(r.id, r);
+    server.timeout.add('record_cache_digest');
+    const s = new RecordCacheSession(SCOPE, 'forced');
+    const plan = await s.plan(input());
+    expect(plan.cached.size).toBe(3);
+    const h = storeHarness(await s.read([...plan.cached]));
+    s.start(h.host);
+    await s.sync('test', true);
+    expect(s.isStopped).toBe(true);
+    expect(idbState.clearedScopes).toContain(SCOPE);
+    expect(readVerifyMemo(SCOPE).slow).toBeGreaterThan(0);
+    // The next boot paints nothing and keeps no copy.
+    seedCache();
+    idbState.clearedScopes = [];
+    const next = new RecordCacheSession(SCOPE, 'forced');
+    expect((await next.plan(input())).cached.size).toBe(0);
+    expect(idbState.clearedScopes).toEqual([SCOPE]);
+  });
+
+  it('a delta or repair cancelled at the statement timeout is treated the same way', async () => {
+    for (const r of allRows()) server.rows.set(r.id, r);
+    server.timeout.add('record_cache_delta');
+    const s = new RecordCacheSession(SCOPE, 'forced');
+    const plan = await s.plan(input());
+    s.start(storeHarness(await s.read([...plan.cached])).host);
+    await s.sync('test', true);
+    expect(s.isStopped).toBe(true);
+    expect(readVerifyMemo(SCOPE).slow).toBeGreaterThan(0);
+  });
+
+  it('other failures are counted: after three in a row the copy is no longer painted, and one success paints again', async () => {
+    noteVerifyResult(SCOPE, 'failed');
+    noteVerifyResult(SCOPE, 'failed');
+    expect((await new RecordCacheSession(SCOPE, 'forced').plan(input())).cached.size).toBe(3);
+    noteVerifyResult(SCOPE, 'failed');
+    seedCache();
+    expect((await new RecordCacheSession(SCOPE, 'forced').plan(input())).cached.size).toBe(0);
+    noteVerifyResult(SCOPE, 'ok');
+    seedCache();
+    expect((await new RecordCacheSession(SCOPE, 'forced').plan(input())).cached.size).toBe(3);
+  });
+
+  it('a failed verification that is not a timeout keeps the session and the copy, and counts', async () => {
+    for (const r of allRows()) server.rows.set(r.id, r);
+    const s = new RecordCacheSession(SCOPE, 'forced');
+    const plan = await s.plan(input());
+    s.start(storeHarness(await s.read([...plan.cached])).host);
+    const rpc = (await import('@/lib/supabase')).supabase!.rpc as unknown as { mockImplementationOnce: (f: unknown) => void };
+    // The boot's own sync (start) may already have run: count from here.
+    const before = readVerifyMemo(SCOPE).fails ?? 0;
+    rpc.mockImplementationOnce(async () => ({ data: null, error: { code: 'PGRST000', message: 'network down' } }));
+    await s.sync('test', true);
+    expect(s.isStopped).toBe(false);
+    expect(readVerifyMemo(SCOPE).fails).toBe(before + 1);
+    expect(idbState.clearedScopes).toEqual([]);
     s.stop('test over');
   });
 });

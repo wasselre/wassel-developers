@@ -26,6 +26,8 @@ import {
   RECORD_CACHE_OVERRIDE_KEY,
   cacheMode,
   readLocal,
+  readVerifyMemo,
+  verifyVerdict,
 } from './mode';
 
 export interface RecordPrefetch {
@@ -92,7 +94,9 @@ export function startDevicePrefetch(): void {
   // whole prefetch rides on the config copy's switch.
   const wantConfig = reads(cacheMode(readLocal(CONFIG_CACHE_OVERRIDE_KEY), readLocal(CONFIG_CACHE_FLAG_MEMO_KEY)));
   if (!wantConfig) return;
-  const wantRecords = reads(cacheMode(readLocal(RECORD_CACHE_OVERRIDE_KEY), readLocal(RECORD_CACHE_FLAG_MEMO_KEY)));
+  // Records only where this person's copy may be painted (mode.ts verifyVerdict).
+  const wantRecords = reads(cacheMode(readLocal(RECORD_CACHE_OVERRIDE_KEY), readLocal(RECORD_CACHE_FLAG_MEMO_KEY)))
+    && verifyVerdict(readVerifyMemo(scope)) === 'paint';
   mark('prefetch:start');
   const dbP = openCacheDb();
   const config = logged(dbP.then(async (db) => {

@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { CACHE_NAMESPACE } from '@/lib/isolation/policy';
-import { cacheMode, paintDeferredNames, PAINT_DEFERRED_OVERRIDE_KEY } from '../mode';
+import {
+  cacheMode, noteVerifyResult, paintDeferredNames, readVerifyMemo, verifyVerdict,
+  PAINT_DEFERRED_OVERRIDE_KEY, RECORD_CACHE_VERIFY_KEY,
+} from '../mode';
 
 describe('paintDeferredNames', () => {
   const defaults = new Set(['client_property_options']);
@@ -45,5 +48,53 @@ describe('cacheMode', () => {
     ['yes', '1', 'candidate'],
   ] as const)('override %s, remembered flag %s → %s', (override, memo, expected) => {
     expect(cacheMode(override, memo)).toBe(expected);
+  });
+});
+
+describe('verification memo and verdict', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const T = 1_800_000_000_000;
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const withStorage = () => {
+    const local = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => void local.set(k, v), removeItem: (k: string) => void local.delete(k) },
+    });
+    return local;
+  };
+
+  it('paints only after a verification has succeeded on this device', () => {
+    expect(verifyVerdict({})).toBe('unproven');
+    expect(verifyVerdict({ ok: T }, T + 1)).toBe('paint');
+  });
+
+  it('a statement timeout stops painting for a day, then the device must prove it again', () => {
+    expect(verifyVerdict({ ok: T, slow: T + 10 }, T + 20)).toBe('slow');
+    expect(verifyVerdict({ ok: T, slow: T + 10 }, T + 10 + DAY + 1)).toBe('unproven');
+    expect(verifyVerdict({ ok: T + 20, slow: T + 10 }, T + 30)).toBe('paint');
+  });
+
+  it('three failed verifications in a row stop painting until one succeeds', () => {
+    expect(verifyVerdict({ ok: T, fails: 2 }, T + 1)).toBe('paint');
+    expect(verifyVerdict({ ok: T, fails: 3 }, T + 1)).toBe('failing');
+  });
+
+  it('records results per person, a success resets the failures, and only a few people are kept', () => {
+    withStorage();
+    noteVerifyResult('a', 'failed', T);
+    noteVerifyResult('a', 'failed', T + 1);
+    expect(readVerifyMemo('a')).toEqual({ fails: 2 });
+    expect(noteVerifyResult('a', 'ok', T + 2)).toEqual({ ok: T + 2, fails: 0 });
+    expect(noteVerifyResult('a', 'slow', T + 3)).toEqual({ ok: T + 2, slow: T + 3, fails: 1 });
+    expect(readVerifyMemo('b')).toEqual({});
+    for (let i = 0; i < 10; i += 1) noteVerifyResult(`p${i}`, 'ok', T + i);
+    expect(readVerifyMemo('a')).toEqual({});
+    expect(readVerifyMemo('p9')).toEqual({ ok: T + 9, fails: 0 });
+  });
+
+  it('an unreadable memo counts as never verified', () => {
+    const local = withStorage();
+    local.set(CACHE_NAMESPACE + RECORD_CACHE_VERIFY_KEY, '{not json');
+    expect(readVerifyMemo('a')).toEqual({});
   });
 });

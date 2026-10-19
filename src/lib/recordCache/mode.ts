@@ -49,6 +49,66 @@ export function recordCacheMode(): CacheMode {
   return cacheMode(readLocal(RECORD_CACHE_OVERRIDE_KEY), readLocal(RECORD_CACHE_FLAG_MEMO_KEY));
 }
 
+/**
+ * Per person on this device (keyed by auth user id, timestamps only): when the
+ * record cache last verified a copy against the server (`ok`), when the
+ * server last ran out of time doing so (`slow`: statement timeout), and how
+ * many verifications in a row failed for any other reason (`fails`).
+ *
+ * The digest pays the person's row security for every record they could see.
+ * For a sales rep held to their own scope that is about 5 ms per record
+ * (measured 2026-10-19: ~150 s over every record, far past the 8 s statement
+ * timeout), so their copy could never be verified. A copy is painted only
+ * where a verification has already succeeded for that person.
+ */
+export const RECORD_CACHE_VERIFY_KEY = 'wassell_record_cache_verify';
+/** After a statement timeout the device tries again a day later. */
+export const SLOW_RETRY_MS = 24 * 60 * 60 * 1000;
+/** Copies are not painted after this many failed verifications in a row. */
+export const MAX_FAILED_VERIFICATIONS = 3;
+const VERIFY_MEMO_PEOPLE = 8;
+
+export interface VerifyMemo { ok?: number; slow?: number; fails?: number }
+export type VerifyVerdict = 'paint' | 'unproven' | 'slow' | 'failing';
+
+function readVerifyMemos(): Record<string, VerifyMemo> {
+  try {
+    const parsed: unknown = JSON.parse(readLocal(RECORD_CACHE_VERIFY_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, VerifyMemo> : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readVerifyMemo(uid: string): VerifyMemo {
+  const m = readVerifyMemos()[uid];
+  return m && typeof m === 'object' ? m : {};
+}
+
+export function noteVerifyResult(uid: string, result: 'ok' | 'slow' | 'failed', now: number = Date.now()): VerifyMemo {
+  const all = readVerifyMemos();
+  const prev = all[uid] && typeof all[uid] === 'object' ? all[uid]! : {};
+  const next: VerifyMemo = result === 'ok'
+    ? { ...prev, ok: now, fails: 0 }
+    : { ...prev, ...(result === 'slow' ? { slow: now } : {}), fails: (prev.fails ?? 0) + 1 };
+  delete all[uid];
+  all[uid] = next;
+  const people = Object.keys(all);
+  for (const k of people.slice(0, Math.max(0, people.length - VERIFY_MEMO_PEOPLE))) delete all[k];
+  writeLocal(RECORD_CACHE_VERIFY_KEY, JSON.stringify(all));
+  return next;
+}
+
+/** Whether this device may paint this person's copy: a verification has
+ *  succeeded here, the server has not run out of time since (or a day has
+ *  passed), and fewer than MAX_FAILED_VERIFICATIONS in a row failed. */
+export function verifyVerdict(m: VerifyMemo, now: number = Date.now()): VerifyVerdict {
+  if (m.slow && (!m.ok || m.slow > m.ok) && now - m.slow < SLOW_RETRY_MS) return 'slow';
+  if (!m.ok || (m.slow && m.slow > m.ok)) return 'unproven';
+  if ((m.fails ?? 0) >= MAX_FAILED_VERIFICATIONS) return 'failing';
+  return 'paint';
+}
+
 export function readLocal(key: string): string | null {
   try {
     return appLocalStorage.getItem(key);

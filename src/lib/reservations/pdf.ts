@@ -1,7 +1,13 @@
 import type { JSONContent } from '@tiptap/core';
 import { renderDocumentHtml } from '@/lib/documents/render';
 import { rasterizeSectionsToPdf } from '@/lib/projects/unitsPdf';
-import { fillReservationTemplate,isPhotoReservationTemplate } from './template';
+import { linkedId } from '@/lib/inventory/commercial';
+import { fillReservationTemplate,isPhotoReservationTemplate,isReservationFormV2,RESERVATION_UNIT_TYPES } from './template';
+
+/** Project marks printed opposite the company logo, as on the owner's Samma form. */
+const PROJECT_LOGOS: Record<string,{src:string;alt:string}> = {
+  '03254032-0754-4d2b-9739-d1a121eba74e':{src:'/assets/samma-logo.png',alt:'سما'},
+};
 
 export function reservationDisplayValues(snapshot: Record<string,unknown>): Record<string,unknown> {
   const values = {...snapshot};
@@ -10,6 +16,9 @@ export function reservationDisplayValues(snapshot: Record<string,unknown>): Reco
     values[key] = Number.isFinite(amount) ? amount.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
   }
   values.unit_type = (values.unit_type_labels as {label_ar?:string} | null)?.label_ar ?? values.unit_type;
+  const unitType = String(values.unit_type ?? '').trim();
+  values.unit_type_choices = [...RESERVATION_UNIT_TYPES,...(unitType && !RESERVATION_UNIT_TYPES.includes(unitType) ? [unitType] : [])]
+    .map(type => `${type === unitType ? '☑' : '☐'} ${type}`).join('  ');
   values.sales_rep = values.sales_rep_ar ?? values.sales_rep;
   const expires = new Date(String(values.expires_at ?? ''));
   values.expires_date = Number.isFinite(expires.getTime()) ? new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(expires) : '—';
@@ -46,12 +55,55 @@ export function photoReservationHtml(template: JSONContent, snapshot: Record<str
     <header><img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" /></header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}${content}
     <footer>الخيول العربية · hello@alkhoyool.com</footer></article>`;
 }
+const esc = (text: string) => text.replace(/[&<>"']/g,c => `&#${c.charCodeAt(0)};`);
+/** The owner's Word form: logos header, client and unit side by side, numbered terms table. */
+export function reservationFormV2Html(template: JSONContent, snapshot: Record<string,unknown>, draft = false): string {
+  const values = reservationDisplayValues(snapshot);
+  const content = renderDocumentHtml(fillReservationTemplate(template,values))
+    .split('[[غير واضح]]').join('<span style="color:#dc2626;font-weight:700">[غير واضح]</span>');
+  const projectLogo = PROJECT_LOGOS[linkedId(snapshot.project_id) ?? ''];
+  const projectMark = projectLogo ? `<img class="project-logo" src="${projectLogo.src}" alt="${projectLogo.alt}" />`
+    : snapshot.project_name ? `<span class="project-name">${esc(String(snapshot.project_name))}</span>` : '';
+  return `<article dir="rtl" class="reservation-form" style="width:794px;min-height:1120px;box-sizing:border-box;padding:26px 40px 20px;background:white;color:#302936;font-family:'Alkhoyool Arabic',Arial,sans-serif;display:flex;flex-direction:column">
+    <style>
+      .reservation-form *{box-sizing:border-box}
+      .reservation-form header{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}
+      .reservation-form header .company-logo{width:200px;height:auto}
+      .reservation-form header .project-logo{height:58px;width:auto}
+      .reservation-form header .project-name{font-size:13px;font-weight:700;color:#4c3c70}
+      .reservation-form .content{display:grid;grid-template-columns:1fr 1fr;column-gap:10px;align-items:start}
+      .reservation-form .content>*{grid-column:1 / -1}
+      .reservation-form .content>table:nth-of-type(2),.reservation-form .content>table:nth-of-type(3){grid-column:auto}
+      .reservation-form h1{text-align:center;font-size:22px;font-weight:700;color:#4c3c70;margin:0 0 10px}
+      .reservation-form h2{text-align:right;text-decoration:none;font-size:13px;font-weight:700;color:#4c3c70;margin:6px 0 6px;padding:0 9px 0 0;border-right:3px solid #c2a285}
+      .reservation-form p{font-size:10px;line-height:1.55;margin:0;overflow-wrap:anywhere}
+      .reservation-form table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0 0 10px;border:1px solid #cfc6d6}
+      .reservation-form td,.reservation-form th{border:1px solid #ddd5e3;text-align:center;padding:5px 6px;vertical-align:middle;overflow-wrap:anywhere}
+      .reservation-form td p{min-height:15px}
+      .reservation-form td[rowspan]:not([rowspan="1"]){width:78px;background:#4c3c70;color:white;font-weight:700}
+      .reservation-form td[rowspan]:not([rowspan="1"]) p{font-size:10.5px;line-height:1.5}
+      .reservation-form .content>table:nth-of-type(1) td:first-child{width:110px}
+      .reservation-form .content>table:nth-of-type(1) td:first-child,.reservation-form .content>table:nth-of-type(2) tr:first-child td:nth-child(2),.reservation-form .content>table:nth-of-type(2) tr:not(:first-child) td:first-child,.reservation-form .content>table:nth-of-type(3) tr:nth-child(2) td,.reservation-form .content>table:nth-of-type(3) tr:nth-child(4) td,.reservation-form .content>table:nth-of-type(3) tr:nth-child(6) td:nth-child(odd),.reservation-form .content>table:nth-of-type(4) tr:first-child td:nth-child(2),.reservation-form .content>table:nth-of-type(4) tr:not(:first-child) td:first-child,.reservation-form .content>table:nth-of-type(6) tr:first-child td:nth-child(even),.reservation-form .content>table:nth-of-type(6) tr:not(:first-child) td:nth-child(odd){background:#faf7f3;color:#62506e;font-weight:700}
+      .reservation-form .content>table:nth-of-type(1) td:last-child p{font-weight:700;color:#4c3c70}
+      .reservation-form .content>table:nth-of-type(2) tr:first-child td:nth-child(2){width:64px}
+      .reservation-form .content>table:nth-of-type(4) td:last-child p{font-size:12.5px;font-weight:700;color:#4c3c70}
+      .reservation-form .content>table:nth-of-type(5) td:first-child{width:28px;background:#f4eee7;color:#6c4c72;font-weight:700}
+      .reservation-form .content>table:nth-of-type(5) td:last-child{text-align:justify;padding:4px 8px}
+      .reservation-form .content>table:nth-of-type(5) td p{font-size:10.4px;line-height:1.55}
+      .reservation-form .content>table:nth-of-type(6) tr:not(:first-child) td:nth-child(even){height:32px}
+      .reservation-form footer{margin-top:auto;font-size:9.5px;color:#8a7b8c;text-align:left;padding-top:8px;border-top:1px solid #dfd0c0}
+      .reservation-form .draft{color:#88662f;background:#fbf4e9;text-align:center;font-size:10px;padding:5px;margin-bottom:8px;border-radius:5px}
+    </style>
+    <header><img class="company-logo" src="/assets/alkhoyool-logo.png" alt="الخيول العربية" />${projectMark}</header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}<div class="content">${content}</div>
+    <footer dir="ltr">alkhoyool.com</footer></article>`;
+}
 export async function buildPhotoReservationPdf(template: JSONContent,snapshot: Record<string,unknown>,draft = false): Promise<Blob> {
   return rasterizeSectionsToPdf([reservationDocumentHtml(template,snapshot,draft)],'portrait');
 }
 
 /** Saved company templates retain their layout in both preview and PDF. */
 export function reservationDocumentHtml(template:JSONContent,snapshot:Record<string,unknown>,draft=false):string {
+  if(isReservationFormV2(template))return reservationFormV2Html(template,snapshot,draft);
   if(isPhotoReservationTemplate(template))return photoReservationHtml(template,snapshot,draft);
   const content=renderDocumentHtml(fillReservationTemplate(template,reservationDisplayValues(snapshot)))
     .split('[[غير واضح]]').join('<span style="color:#dc2626;font-weight:700">[غير واضح]</span>');

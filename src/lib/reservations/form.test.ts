@@ -1,7 +1,8 @@
 import { describe,it,expect } from 'vitest';
 import type { AppRecord } from '@/types';
 import { clientDocumentFields,unitDocumentFields,reservationExpiry,searchReservationClients } from './form';
-import { buildPhotoReservationTemplate,fillReservationTemplate,hasIncompleteTerms } from './template';
+import { buildPhotoReservationTemplate,fillReservationTemplate,hasIncompleteTerms,isPhotoReservationTemplate,isReservationFormV2 } from './template';
+import { reservationDisplayValues } from './pdf';
 const record=(data:Record<string,unknown>)=>({data}) as AppRecord;
 describe('reservation field resolution',()=>{
   it('requires search, caps results after filtering and searches beyond the first 50',()=>{
@@ -34,9 +35,24 @@ describe('reservation field resolution',()=>{
     expect(()=>reservationExpiry('2026-09-14',1.5)).toThrow();
     expect(()=>reservationExpiry('2026-02-31',2)).toThrow();
   });
-  it('keeps obscured clauses unresolved until the source wording is supplied',()=>{
-    expect(hasIncompleteTerms(buildPhotoReservationTemplate())).toBe(true);
-    expect(hasIncompleteTerms(buildPhotoReservationTemplate({4:'Source clause four',5:'Source clause five'}))).toBe(false);
+  it("prints the owner's complete Word form with its bank details",()=>{
+    const template=buildPhotoReservationTemplate(), text=JSON.stringify(template);
+    expect(hasIncompleteTerms(template)).toBe(false);
+    expect(isPhotoReservationTemplate(template) && isReservationFormV2(template)).toBe(true);
+    expect(text).toContain('نموذج حجز وحدة');
+    expect(text).toContain('بعد الإفراغ وسداد كامل القيمة');
+    const filled=JSON.stringify(fillReservationTemplate(template,{bank_name:'الراجحي',bank_account_name:'الخيول العربية للتطوير العمراني',bank_iban:'SA9480000454608016990120'}));
+    expect(filled).toContain('في البنك الراجحي باسم (الخيول العربية للتطوير العمراني) وآيبان رقم (SA9480000454608016990120)');
+  });
+  it('keeps documents frozen from the photographed form on their own layout',()=>{
+    const legacy={type:'doc',content:[{type:'heading',content:[{type:'text',text:'حجز وحدة سكنية'}]}]};
+    expect(isPhotoReservationTemplate(legacy)).toBe(true);
+    expect(isReservationFormV2(legacy)).toBe(false);
+  });
+  it('ticks the unit type among the printed choices and adds unlisted types',()=>{
+    expect(reservationDisplayValues({unit_type:'دور'}).unit_type_choices).toBe('☐ فيلا  ☑ دور  ☐ شقة');
+    expect(reservationDisplayValues({unit_type:'دور ونص',unit_type_labels:{label_ar:'دور ونص'}}).unit_type_choices).toContain('☑ دور ونص');
+    expect(reservationDisplayValues({}).unit_type_choices).not.toContain('☑');
   });
   it('substitutes only text and does not treat client values as HTML',()=>{
     const filled=fillReservationTemplate({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'{{client_name}} {{missing}}'}]}]},{client_name:'<script>alert(1)</script>'});

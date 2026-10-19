@@ -11,7 +11,7 @@ import { openInventoryPdf } from '@/lib/inventory/documents';
 import { refreshInventory,useInventoryState,type InventoryDocument } from '@/lib/inventory/client';
 import { listTemplatesForModel,type DocumentTemplateBinding } from '@/lib/documents/templateRegistry';
 import { supabase } from '@/lib/supabase';
-import { buildPhotoReservationTemplate,PHOTO_TERMS,RESERVATION_BANK } from '@/lib/reservations/template';
+import { buildPhotoReservationTemplate,RESERVATION_BANK } from '@/lib/reservations/template';
 import { reservationDocumentHtml,buildPhotoReservationPdf } from '@/lib/reservations/pdf';
 import { clientDocumentFields,unitDocumentFields,projectForUnit,riyadhToday,reservationExpiry,searchReservationClients } from '@/lib/reservations/form';
 import { generateReservation,saveReservationPdf,ReservationRequestRejected,type ReservationRequest } from '@/lib/reservations/client';
@@ -59,7 +59,6 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   // Cash buyers skip financing after confirmation; it can also be set later in the unit's reservation card.
   const [paymentMethod,setPaymentMethod]=useState<''|'cash'|'financing'>('');
   const [fields,setFields]=useState<Record<string,string>>({...RESERVATION_BANK});
-  const [clause4,setClause4]=useState(PHOTO_TERMS[3]); const [clause5,setClause5]=useState(PHOTO_TERMS[4]);
   const [templates,setTemplates]=useState<DocumentTemplateBinding[]>([]); const [templateId,setTemplateId]=useState('');
   const [savedTemplate,setSavedTemplate]=useState<JSONContent|null>(null); const [templateLoading,setTemplateLoading]=useState(false);
   const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [created,setCreated]=useState<InventoryDocument|null>(null);
@@ -93,11 +92,11 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     });
     return()=>{alive=false;};
   },[templateId,templates]);
-  const template=useMemo(()=>savedTemplate??buildPhotoReservationTemplate({4:clause4,5:clause5}),[savedTemplate,clause4,clause5]);
+  const template=useMemo(()=>savedTemplate??buildPhotoReservationTemplate(),[savedTemplate]);
   let expiry='';try{expiry=reservationExpiry(date,Number(days));}catch{/* validation below */}
   const clientFields=clientDocumentFields(client),unitFields=unitDocumentFields(unit,project);
   const unitTypeLabels=um?.schema.sections.flatMap(s=>s.fields).find(f=>f.name==='unit_type')?.options?.find(o=>o.value===unit?.data.unit_type);
-  const previewValues={...unit?.data,...clientFields,...fields,...unitFields,unit_type_labels:unitTypeLabels,
+  const previewValues={...unit?.data,...clientFields,...fields,...unitFields,project_id:project?.id,unit_type_labels:unitTypeLabels,
     agreed_price:price,reservation_amount:amount,reservation_date:date,reservation_days:days,expires_at:expiry,
     sales_rep:store.users.find(u=>u.id===store.currentUserId)?.name_ar??'',reservation_number:t('يُخصص عند الإنشاء','Assigned when created')};
   const sourceHtml=reservationDocumentHtml((created?.template_json as JSONContent|null)??template,created?.snapshot??previewValues,!created);
@@ -159,8 +158,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
             {unit && <section className="reservation-unit-facts" aria-label={t('بيانات الوحدة','Unit details')}><h4>{t('بيانات الوحدة','Unit details')}</h4><dl>{facts.map(([ar,en,value])=><div key={en}><dt>{t(ar,en)}</dt><dd>{value||'—'}</dd></div>)}</dl></section>}
             <div className="reservation-pair"><label>{t('مدة الحجز (أيام)','Reservation duration (days)')}<input required type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)}/></label><label>{t('رسوم الحجز شاملة الضريبة','Reservation fee including tax')}<input required type="number" min={0} step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
             <label>{t('طريقة الدفع','Payment method')}<select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as ''|'cash'|'financing')}><option value="">{t('تُحدد لاحقاً','Decide later')}</option><option value="cash">{t('نقداً (بدون تمويل)','Cash (no financing)')}</option><option value="financing">{t('تمويل بنكي','Bank financing')}</option></select></label>
-            <label>{t('قالب المستند','Document template')}<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{t('النموذج المصور المرفق','Provided photographed form')}</option>{templates.map(v=><option key={v.id} value={v.id}>{isAr?v.label_ar:v.label_en}</option>)}</select></label>
-            {!templateId && <details><summary>{t('نص النموذج','Form text')}</summary><p>{t('الأجزاء غير الواضحة محفوظة باللون الأحمر كما في النص المعتمد.','The unclear parts are retained in red as requested.')}</p><label>{t('البند 4','Clause 4')}<textarea required value={clause4} onChange={e=>setClause4(e.target.value)}/></label><label>{t('البند 5','Clause 5')}<textarea required value={clause5} onChange={e=>setClause5(e.target.value)}/></label></details>}
+            <label>{t('قالب المستند','Document template')}<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{t('نموذج حجز وحدة (الخيول العربية)','Alkhoyool unit reservation form')}</option>{templates.map(v=><option key={v.id} value={v.id}>{isAr?v.label_ar:v.label_en}</option>)}</select></label>
             <details open><summary>{t('بيانات البنك في النموذج','Bank details in the form')}</summary>{input('bank_name','اسم البنك','Bank name',!templateId)}{input('bank_account_name','اسم الحساب','Account name',!templateId)}{input('bank_iban','الآيبان','IBAN',!templateId)}</details>
           </fieldset>
           <p className="reservation-note">{t('إنشاء المستند يحدّث مرحلة وحالة العميل والوحدة إلى طلب حجز. تأكيد الحجز يتم يدوياً من إجراءات الوحدة بعد الإرسال وإرفاق النموذج الموقّع وإثبات الدفع.','Creating the document updates the client and unit stages and statuses to Requested reservation. It is confirmed manually from the unit actions once it was sent and the signed form and payment evidence are attached.')}{followupId?t(' طلب الحجز يُكمل المتابعة المفتوحة.',' The request completes the open follow-up.'):''}</p>

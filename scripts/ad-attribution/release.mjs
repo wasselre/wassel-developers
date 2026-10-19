@@ -87,9 +87,9 @@ async function rehearse() {
   const row = list.links.find((x) => x.id === link.id);
   assert.equal(row.in_app, true, 'Ad3 resolves to the app ad: ' + JSON.stringify(row));
   assert.equal(row.campaign_name, 'Samma - IG1');
+  await client.query('RESET ROLE');
   const [sig] = await q(`SELECT campaign, meaning, active FROM public.alk_manychat_signals WHERE source_kind = 'tag' AND source_id = $1`, [REHEARSAL.tag_id]);
   assert.deepEqual(sig, { campaign: 'Samma - IG1', meaning: 'campaign', active: true }, 'the existing campaign mapping is kept');
-  await client.query('RESET ROLE');
   await client.query('SET LOCAL ROLE service_role');
   assert.equal((await q('SELECT public.alk_ad_lead_gate() AS g'))[0].g, 'ok');
   const contact = '99999999901';

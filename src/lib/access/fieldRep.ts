@@ -8,7 +8,7 @@
  * owner or an administrator keep the full view. Nothing here grants or removes
  * access; it only chooses which screens open first and which tabs show.
  */
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
@@ -144,4 +144,85 @@ export function useFieldRep(): { fieldRep: boolean; known: boolean } {
   // Access loaded and the person is not in Sales: never a field rep.
   if (accessStatus === 'error' || (me && !salesWorkspaceId)) return { fieldRep: false, known: true };
   return { fieldRep: false, known: false };
+}
+
+// ---------------------------------------------------------------- the view on this device
+/**
+ * The simple Sales view per device (owner, 2026-10-19): on a phone everyone in
+ * Sales gets it (customer service included), on a computer the full view, and
+ * a field rep the simple view everywhere. Each device can override this
+ * (Tools → switch view, or Profile), remembered on that device only.
+ */
+export type SalesViewMode = 'auto' | 'simple' | 'full';
+const PHONE_QUERY = '(max-width: 767.98px)';
+const modeKey = (userId: string) => `alk.salesView.${userId}`;
+function readMode(userId: string | null): SalesViewMode {
+  if (!userId) return 'auto';
+  try {
+    const v = localStorage.getItem(modeKey(userId));
+    return v === 'simple' || v === 'full' ? v : 'auto';
+  } catch { return 'auto'; }
+}
+const useViewModeStore = create<{ byUser: Record<string, SalesViewMode>; set: (userId: string, mode: SalesViewMode) => void }>((set) => ({
+  byUser: {},
+  set: (userId, mode) => {
+    try { if (mode === 'auto') localStorage.removeItem(modeKey(userId)); else localStorage.setItem(modeKey(userId), mode); } catch { /* private mode */ }
+    set((s) => ({ byUser: { ...s.byUser, [userId]: mode } }));
+  },
+}));
+
+const subscribePhone = (cb: () => void) => {
+  const mq = window.matchMedia(PHONE_QUERY);
+  mq.addEventListener('change', cb);
+  window.addEventListener('resize', cb);
+  return () => { mq.removeEventListener('change', cb); window.removeEventListener('resize', cb); };
+};
+const isPhoneNow = () => typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches;
+/** A phone-sized screen, in a browser tab or the installed app alike. */
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(subscribePhone, isPhoneNow, () => false);
+}
+
+/** What «automatic» means for a person: pure, for tests. */
+export function autoSimpleView(p: { exempt: boolean; fieldRep: boolean; salesMember: boolean; phone: boolean }): boolean {
+  if (p.exempt) return false;
+  return p.fieldRep || (p.phone && p.salesMember);
+}
+
+export interface SalesView {
+  /** Show the simple view now. */
+  simple: boolean;
+  /** False until it is known (a landing redirect waits instead of flashing). */
+  known: boolean;
+  mode: SalesViewMode;
+  /** What «automatic» gives on this device right now. */
+  autoSimple: boolean;
+  setMode: (mode: SalesViewMode) => void;
+  /** Switch to the other view; back to «automatic» when that already gives it. */
+  toggle: () => void;
+}
+
+export function useSalesView(): SalesView {
+  const userId = useAppStore((s) => s.currentUserId);
+  const isAdmin = useIsAdmin();
+  const me = useAccessStore((s) => s.me);
+  const { fieldRep, known: fieldKnown } = useFieldRep();
+  const phone = useIsPhone();
+  const stored = useViewModeStore((s) => (userId ? s.byUser[userId] : undefined));
+  const setStored = useViewModeStore((s) => s.set);
+  const mode = stored ?? readMode(userId);
+  const preview = previewValue !== null;
+  const exempt = !preview && (isAdmin || me?.is_owner === true);
+  const salesMember = preview || !!me?.workspaces.some((w) => w.kind === 'sales' && w.member);
+  const autoSimple = autoSimpleView({ exempt, fieldRep, salesMember, phone });
+  // On a phone the answer needs workspace access (or a field rep answer kept on this device).
+  const autoKnown = exempt || preview || (fieldKnown && fieldRep) || (phone ? !!me : fieldKnown);
+  const simple = mode === 'simple' ? true : mode === 'full' ? false : autoSimple;
+  const known = mode !== 'auto' || autoKnown;
+  const setMode = (m: SalesViewMode) => { if (userId) setStored(userId, m); };
+  const toggle = () => {
+    const next = !simple;
+    setMode(next === autoSimple ? 'auto' : next ? 'simple' : 'full');
+  };
+  return { simple, known, mode, autoSimple, setMode, toggle };
 }

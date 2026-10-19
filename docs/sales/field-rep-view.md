@@ -20,7 +20,24 @@ comes back to the screen, at most every 30 seconds: an installed app stays open
 for days, so a role given while it was in the background applies on return. The
 Profile page lists these team roles beside the older app roles.
 
-## What changes
+## The view on each device (owner, 2026-10-19)
+
+Each device has a Sales view setting: **automatic** (default), **simple** or **full**.
+
+| Person | Automatic on a phone | Automatic on a computer |
+| --- | --- | --- |
+| Field rep (all Sales roles cover «sales») | simple | simple |
+| Other Sales staff (customer service, manager) | simple | full |
+| Owner or administrator, or not in Sales | full | full |
+
+A phone is a screen narrower than 768px, in a browser tab or the installed app.
+**Tools → «العرض الكامل» / «العرض المبسّط»** switches the view on this device;
+switching to what «automatic» already gives returns to automatic. **Profile →
+«عرض المبيعات على هذا الجهاز»** offers all three. The choice is kept in
+`localStorage` (`alk.salesView.<user>`) on that device only and never changes access
+(`useSalesView` in `src/lib/access/fieldRep.ts`).
+
+## What the simple view changes
 
 - Opening the app (`/`) goes straight to **My Work** (`/sales-workspace/work-queue`).
   On the very first open on a device the home page shows until the roles are read.

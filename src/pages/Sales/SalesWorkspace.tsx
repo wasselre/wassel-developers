@@ -9,7 +9,7 @@ import AlkhoyoolMyWork from './AlkhoyoolMyWork';
 import AlkhoyoolOverview from './AlkhoyoolOverview';
 import SalesSettingsPage from './SalesSettingsPage';
 import SalesSectionBar, { type SalesSection } from './components/SalesSectionBar';
-import { useFieldRep } from '@/lib/access/fieldRep';
+import { useSalesView } from '@/lib/access/fieldRep';
 import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
 import SalesReportingDashboard from './SalesReportingDashboard';
 import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBasePath';
@@ -25,7 +25,7 @@ const sections: readonly SalesSection[] = [
     { key: 'broadcasts', icon: Megaphone, ar: 'البث', en: 'Broadcasts' },
     { key: 'settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
 ];
-/** A field rep's only sections (owner, 2026-10-19; docs/sales/field-rep-view.md). */
+/** The simple view's only sections (owner, 2026-10-19; docs/sales/field-rep-view.md). */
 const FIELD_SECTIONS = ['work-queue', 'whatsapp'];
 /** Keep Sales typography outside the inbox, whose dimensions follow Wassel. */
 export function SalesWhatsAppFrame({ children, isAr, visible = sections, field = false }: { children: ReactNode; isAr: boolean; visible?: readonly SalesSection[]; field?: boolean }) {
@@ -68,9 +68,10 @@ export default function SalesWorkspace() {
     const canSettings = !!me?.workspaces.some(w => w.kind === 'sales' && w.can_configure);
     // A direct link to Settings waits for the permissions instead of bouncing to another section.
     const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
-    const { fieldRep } = useFieldRep();
+    // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.
+    const { simple: fieldRep } = useSalesView();
     const access: Record<string, boolean> = { dashboard: canDashboard, 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, broadcasts: canSettings, settings: canSettings || settingsPending };
-    // A field rep sees My Work and WhatsApp only; their access to the rest is unchanged.
+    // The simple view shows My Work and WhatsApp only; access to the rest is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
     const visible = useMemo(() => sections.filter(s => s.key === 'settings' || s.key === 'broadcasts' ? canSettings && !fieldRep : access[s.key]), [canDashboard, canWork, canClients, canWhatsApp, canOverview, canSettings, fieldRep]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.

@@ -11,6 +11,7 @@
  *   - New client            → /model/clients/new
  *   - Unanswered request    → LogRequestFlow (client search → LogUnansweredRequestModal)
  *   - Called back outside   → CallbackCorrectionTool (number → closed follow-up → new result)
+ *   - Switch view           → the simple / full Sales view on this device (useSalesView)
  *
  * Each item shows only when the user may already do it — model create
  * permission, custom-page access, or WhatsApp-tab access. Nothing here grants
@@ -18,7 +19,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, FileText, PhoneIncoming, type LucideIcon } from 'lucide-react';
+import { Wrench, ChevronDown, Search, CalendarPlus, MapPin, Calculator, MessageCirclePlus, UserPlus, FileText, PhoneIncoming, Smartphone, Monitor, type LucideIcon } from 'lucide-react';
+import { useSalesView } from '@/lib/access/fieldRep';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission, useCanAccessPage } from '@/hooks/usePermission';
 import Modal from '@/components/ui/Modal';
@@ -62,6 +64,7 @@ export default function SalesToolsMenu() {
   const canViewUnits = usePermission(modelId('units'), 'view');
   const canFinancing = useCanAccessPage('financing_calculator');
   const canWhatsApp = useCanAccessPage('sw_whatsapp');
+  const view = useSalesView();
 
   // Close the menu on an outside click or Escape.
   useEffect(() => {
@@ -87,6 +90,10 @@ export default function SalesToolsMenu() {
     { key: 'chat', icon: MessageCirclePlus, ar: 'محادثة واتساب جديدة', en: 'New WhatsApp chat', show: canWhatsApp, run: () => setOpenTool('chat') },
     { key: 'callback', icon: PhoneIncoming, ar: 'تسجيل اتصال عميل من خارج الرقم الموحد', en: 'Client called back outside the unified number', show: !!modelId('followups') && canViewClients, run: () => setOpenTool('callback') },
     { key: 'new-client', icon: UserPlus, ar: 'عميل جديد', en: 'New client', show: !!clientsId && canCreateClient, run: () => navigate('/model/clients/new') },
+    // This device only; Profile has the same setting with «automatic».
+    view.simple
+      ? { key: 'view', icon: Monitor, ar: 'العرض الكامل', en: 'Full view', show: true, run: view.toggle }
+      : { key: 'view', icon: Smartphone, ar: 'العرض المبسّط', en: 'Simple view', show: true, run: view.toggle },
   ].filter((i) => i.show);
 
   if (items.length === 0) return null;
@@ -117,7 +124,7 @@ export default function SalesToolsMenu() {
                 type="button"
                 role="menuitem"
                 onClick={() => { setMenuOpen(false); item.run(); }}
-                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-start text-sm text-charcoal hover:bg-cream"
+                className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-start text-sm text-charcoal hover:bg-cream${item.key === 'view' ? ' mt-1 border-t border-sand/40' : ''}`}
               >
                 <Icon size={16} className="shrink-0 text-copper" />
                 {isAr ? item.ar : item.en}

@@ -11,7 +11,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
-import { loadMyWorkspaceRoles, type MyWorkspaceRole } from '@/lib/access/fieldRep';
+import { useAccessStore } from '@/lib/access/useAccess';
+import { loadMyWorkspaceRoles, useSalesView, type MyWorkspaceRole, type SalesViewMode } from '@/lib/access/fieldRep';
 import { normalizeStaffPhone } from '@/lib/users/staffPhone';
 import { useTranslation } from 'react-i18next';
 import Button from '@/components/ui/Button';
@@ -199,6 +200,8 @@ export default function ProfilePage() {
 
       {/* Push notifications — per device, so it lives with the user rather
           than in admin settings. */}
+      <SalesViewSetting isAr={isAr} />
+
       <NotificationSettings />
 
       {/* Name (editable) */}
@@ -371,6 +374,38 @@ function Row({ label, value, badge }: { label: string; value: string; badge?: st
           {badge}
         </span>
       )}
+    </div>
+  );
+}
+
+/** The Sales view on this device (docs/sales/field-rep-view.md). */
+function SalesViewSetting({ isAr }: { isAr: boolean }) {
+  const view = useSalesView();
+  const inSales = useAccessStore((s) => !!s.me?.workspaces.some((w) => w.kind === 'sales' && w.member));
+  if (!inSales) return null;
+  const options: Array<{ mode: SalesViewMode; ar: string; en: string }> = [
+    { mode: 'auto', ar: `تلقائي (${view.autoSimple ? 'المبسّط' : 'الكامل'} على هذا الجهاز)`, en: `Automatic (${view.autoSimple ? 'simple' : 'full'} on this device)` },
+    { mode: 'simple', ar: 'المبسّط: عملي وواتساب فقط', en: 'Simple: My Work and WhatsApp only' },
+    { mode: 'full', ar: 'الكامل: كل أقسام المبيعات', en: 'Full: every Sales section' },
+  ];
+  return (
+    <div className="card p-4 space-y-3">
+      <div className="text-[10px] uppercase tracking-wider text-charcoal/50 font-bold">
+        {isAr ? 'عرض المبيعات على هذا الجهاز' : 'Sales view on this device'}
+      </div>
+      <p className="text-xs text-charcoal/60">
+        {isAr
+          ? 'التلقائي: المبسّط على الجوال والكامل على الكمبيوتر. يُحفظ اختيارك لهذا الجهاز فقط، ولا يغيّر صلاحياتك.'
+          : 'Automatic: simple on a phone, full on a computer. Your choice is kept for this device only and does not change your access.'}
+      </p>
+      <div className="grid gap-2" role="radiogroup" aria-label={isAr ? 'عرض المبيعات' : 'Sales view'}>
+        {options.map((o) => (
+          <label key={o.mode} className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm cursor-pointer ${view.mode === o.mode ? 'border-copper bg-cream' : 'border-sand/50'}`}>
+            <input type="radio" name="sales-view" checked={view.mode === o.mode} onChange={() => view.setMode(o.mode)} />
+            {isAr ? o.ar : o.en}
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

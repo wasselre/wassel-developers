@@ -173,7 +173,8 @@ installDutyPreviewRpc((name) => {
 // ?rep=1 shows a field rep's view (two tabs); ?shell=1 adds the app header and page
 // padding of AppLayout, to check heights on a phone (docs/sales/field-rep-view.md).
 const previewParams = new URLSearchParams(location.search);
-if (previewParams.get('rep') === '1') installFieldRepPreview(true);
+// ?rep=0: in Sales but not a field rep (customer service): simple on a phone only.
+if (previewParams.has('rep')) installFieldRepPreview(previewParams.get('rep') === '1');
 const shell = previewParams.get('shell') === '1';
 function Preview() {
   const language = useAppStore(s => s.language);

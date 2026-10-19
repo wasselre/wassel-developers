@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CalendarClock, Flame, Loader2, MessageCircleWarning, PhoneMissed, Plus, RefreshCw, UserX } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
-import { useFieldRep } from '@/lib/access/fieldRep';
+import { useSalesView } from '@/lib/access/fieldRep';
 import { change, homeApi, notSales, type HomeApi, type HomeList, type HomeNow, type HomePeriod, type HomeRange, type HomeRow } from '@/lib/home/client';
 import { resultLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
 
@@ -208,9 +208,9 @@ export function HomeView({ api = homeApi }: { api?: HomeApi }) {
 }
 
 export default function HomePage() {
-  // A field sales rep opens the app on My Work (owner, 2026-10-19; docs/sales/field-rep-view.md).
+  // The simple Sales view opens on My Work (owner, 2026-10-19; docs/sales/field-rep-view.md).
   // Until the answer is known the home page shows as usual, so nobody waits for it.
-  const { fieldRep, known } = useFieldRep();
-  if (known && fieldRep) return <Navigate to="/sales-workspace/work-queue" replace />;
+  const { simple, known } = useSalesView();
+  if (known && simple) return <Navigate to="/sales-workspace/work-queue" replace />;
   return <HomeView />;
 }

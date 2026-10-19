@@ -23,7 +23,8 @@ const TaskChatModal = lazy(() => import('./components/TaskChatModal'));
 
 type Lane = 'calls' | 'whatsapp' | 'appointments' | 'all';
 const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
-export default function AlkhoyoolMyWork() {
+/** `simple`: a field rep's My Work — their own tasks only, no team switch; New client is in Tools. */
+export default function AlkhoyoolMyWork({ simple = false }: { simple?: boolean } = {}) {
     const { models, records, users, currentUserId, language, initialized } = useAppStore();
     const isAr = language === 'ar';
     const navigate = useNavigate();
@@ -98,7 +99,7 @@ export default function AlkhoyoolMyWork() {
       {policyError && <p role="alert" className="alk-notice">{isAr ? 'تعذر تحميل هدف سرعة الاستجابة. الأوقات المعروضة مؤقتة حتى استعادة الإعدادات.' : 'The response target could not be loaded. Displayed timings are provisional until settings recover.'}</p>}
     {/* The duty roster: which duties I hold right now. */}
     <DutyLine isAr={isAr}/>
-    <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}<button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button></div>
+    <div className="alk-toolbar"><input aria-label={isAr ? 'بحث في العمل' : 'Search work'} placeholder={isAr ? 'ابحث باسم العميل أو رقمه' : 'Find a client or phone number'} value={search} onChange={e => setSearch(e.target.value)}/>{canOverview && !simple && <label><input type="checkbox" checked={team} onChange={e => setTeam(e.target.checked)}/>{isAr ? 'الفريق' : 'Team work'}</label>}{!simple && <button className="alk-button" onClick={() => navigate('/model/clients/new')}><Plus size={16}/>{isAr ? 'عميل جديد' : 'New client'}</button>}</div>
     {/* Incoming and missed calls come first (owner, 2026-10-13). */}
     <CallsSection tasks={callWork.filter(t => matchesSearch(t.clientName, t.phone))} rawTasks={rawTasks} now={now} isAr={isAr} hotLeadMinutes={hotLeadMinutes} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
     {/* Level Zero: customer messages waiting for a reply. */}

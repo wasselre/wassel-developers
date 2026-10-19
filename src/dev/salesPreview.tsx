@@ -16,6 +16,8 @@ import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
 import GlobalChatComposer from '@/pages/Chats/components/GlobalChatComposer';
+import Header from '@/components/layout/Header';
+import { installFieldRepPreview } from '@/lib/access/fieldRep';
 import type { AppRecord, User, Profile } from '@/types';
 import '@/index.css';
 import '@/lib/i18n';
@@ -168,9 +170,16 @@ installDutyPreviewRpc((name) => {
     : { now: stamp(0), timezone: 'Asia/Riyadh', duties: ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups'], on_duty: true,
       until: evening.toISOString(), covering_for: null, next_at: null, next_duties: [] };
 });
+// ?rep=1 shows a field rep's view (two tabs); ?shell=1 adds the app header and page
+// padding of AppLayout, to check heights on a phone (docs/sales/field-rep-view.md).
+const previewParams = new URLSearchParams(location.search);
+if (previewParams.get('rep') === '1') installFieldRepPreview(true);
+const shell = previewParams.get('shell') === '1';
 function Preview() {
   const language = useAppStore(s => s.language);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
-  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter><Routes><Route path="/model/chats" element={<ChatsSplitPage/>}/><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes><GlobalChatComposer/></HashRouter></>;
+  const routes = <Routes><Route path="/model/chats" element={<ChatsSplitPage/>}/><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/sales-workspace/whatsapp/:recordId" element={<SalesWorkspace/>}/><Route path="/model/followups/:recordId" element={<FollowUpWorkspacePage/>}/><Route path="/model/clients/new" element={<ManualClientPage/>}/><Route path="/model/clients/:recordId" element={<ClientDetailPage/>}/><Route path="*" element={<Navigate to="/sales-workspace/work-queue" replace/>}/></Routes>;
+  if (shell) return <HashRouter><div className="min-h-screen bg-cream-light overflow-x-hidden"><div className="main-content"><Header onMenuClick={() => {}}/><main className="safe-bottom px-4 md:px-8 py-6">{routes}</main></div></div><GlobalChatComposer/></HashRouter>;
+  return <><div style={{ padding: '8px 16px', background: '#4c3c70', color: 'white', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div><HashRouter>{routes}<GlobalChatComposer/></HashRouter></>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

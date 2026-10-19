@@ -88,8 +88,11 @@ export function readVerifyMemo(uid: string): VerifyMemo {
 export function noteVerifyResult(uid: string, result: 'ok' | 'slow' | 'failed', now: number = Date.now()): VerifyMemo {
   const all = readVerifyMemos();
   const prev = all[uid] && typeof all[uid] === 'object' ? all[uid]! : {};
+  // A success supersedes any earlier timeout, so it clears `slow` rather than
+  // relying on timestamps: two results can land in the same millisecond.
+  const { slow: _supersededSlow, ...prevWithoutSlow } = prev;
   const next: VerifyMemo = result === 'ok'
-    ? { ...prev, ok: now, fails: 0 }
+    ? { ...prevWithoutSlow, ok: now, fails: 0 }
     : { ...prev, ...(result === 'slow' ? { slow: now } : {}), fails: (prev.fails ?? 0) + 1 };
   delete all[uid];
   all[uid] = next;
@@ -103,8 +106,10 @@ export function noteVerifyResult(uid: string, result: 'ok' | 'slow' | 'failed', 
  *  succeeded here, the server has not run out of time since (or a day has
  *  passed), and fewer than MAX_FAILED_VERIFICATIONS in a row failed. */
 export function verifyVerdict(m: VerifyMemo, now: number = Date.now()): VerifyVerdict {
-  if (m.slow && (!m.ok || m.slow > m.ok) && now - m.slow < SLOW_RETRY_MS) return 'slow';
-  if (!m.ok || (m.slow && m.slow > m.ok)) return 'unproven';
+  // `>=`: a timeout recorded in the same millisecond as a success is the newer
+  // result (a success clears `slow` when it is recorded).
+  if (m.slow && (!m.ok || m.slow >= m.ok) && now - m.slow < SLOW_RETRY_MS) return 'slow';
+  if (!m.ok || (m.slow && m.slow >= m.ok)) return 'unproven';
   if ((m.fails ?? 0) >= MAX_FAILED_VERIFICATIONS) return 'failing';
   return 'paint';
 }

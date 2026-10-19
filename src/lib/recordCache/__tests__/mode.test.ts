@@ -74,6 +74,18 @@ describe('verification memo and verdict', () => {
     expect(verifyVerdict({ ok: T + 20, slow: T + 10 }, T + 30)).toBe('paint');
   });
 
+  it('a timeout recorded in the same millisecond as a success still stops painting', () => {
+    expect(verifyVerdict({ ok: T, slow: T }, T + 1)).toBe('slow');
+    expect(verifyVerdict({ ok: T, slow: T }, T + DAY + 1)).toBe('unproven');
+  });
+
+  it('a success clears an earlier timeout instead of comparing timestamps', () => {
+    withStorage();
+    noteVerifyResult('a', 'slow', T);
+    expect(noteVerifyResult('a', 'ok', T)).toEqual({ ok: T, fails: 0 });
+    expect(verifyVerdict(readVerifyMemo('a'), T + 1)).toBe('paint');
+  });
+
   it('three failed verifications in a row stop painting until one succeeds', () => {
     expect(verifyVerdict({ ok: T, fails: 2 }, T + 1)).toBe('paint');
     expect(verifyVerdict({ ok: T, fails: 3 }, T + 1)).toBe('failing');

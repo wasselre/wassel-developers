@@ -513,6 +513,8 @@ await test('confirming needs the company signature in settings; then the agent c
   assert.equal(company.document_hash, HASH);
   const state = await staff(U.yusuf, 'state', TX1);
   assert.deepEqual(state.signatures.map((s) => s.party), ['client', 'company']);
+  assert.equal(state.data.reservation_status, 'confirmed');
+  assert.equal(state.document.template_json.attrs.reservationLayout, 'v3');
   assert.ok(state.events.some((e) => e.event === 'client_signed'));
 });
 

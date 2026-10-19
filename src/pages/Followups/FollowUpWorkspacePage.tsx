@@ -29,6 +29,7 @@ import { salesRpc } from '@/lib/alkhoyoolSales/client';
 import { supabase } from '@/lib/supabase';
 import '@/pages/Sales/sales.css';
 import ReservationTool from '@/components/ReservationTool';
+import ClientReservationsPanel from '@/components/ClientReservationsPanel';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import QualityReviewForm from '@/pages/Sales/components/QualityReviewForm';
 import SuggestedMessageCard from './components/SuggestedMessageCard';
@@ -375,6 +376,7 @@ export default function FollowUpWorkspacePage() {
         <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />
         {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly}
           projectId={typeof record.data.call_list_project_id === 'string' ? record.data.call_list_project_id : null} />}
+        {ctx.clientId && <ClientReservationsPanel clientId={ctx.clientId} isAr={isAr} />}
 
         {ctx.typeKey === 'quality_review' && (
           <section className="card p-5" aria-label={isAr ? 'مراجعة الجودة' : 'Quality review'}>

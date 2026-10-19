@@ -312,7 +312,9 @@ BEGIN
       'document_hash', alkhoyool_private.reservation_doc_hash(p_tx),
       'signed_copy', (SELECT jsonb_build_object('file_id', c.file_id, 'created_at', c.created_at) FROM public.alk_reservation_signed_copies c WHERE c.transaction_id = p_tx),
       'company_signature_ready', (SELECT nullif(form->>'signature_image','') IS NOT NULL AND nullif(btrim(form->'signatory'->>'name'),'') IS NOT NULL FROM alkhoyool_private.reservation_form()),
-      'held', held);
+      'held', held,
+      'data', tx.data,
+      'document', CASE WHEN doc.id IS NULL THEN NULL ELSE jsonb_build_object('id', doc.id, 'template_json', doc.template_json, 'snapshot', doc.snapshot, 'file_id', doc.file_id) END);
   END IF;
 
   IF p_action IN ('create_link','revoke_link') THEN

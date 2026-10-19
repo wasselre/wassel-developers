@@ -53,6 +53,9 @@ export type StaffSigningState = ReservationSigningState & {
   signed_copy: { file_id: string; created_at: string } | null;
   company_signature_ready: boolean;
   held: boolean;
+  /** The reservation record and its frozen document, read under the caller's access. */
+  data: Record<string, unknown> | null;
+  document: { id: string; template_json: Record<string, unknown>; snapshot: Record<string, unknown>; file_id: string | null } | null;
 };
 
 export async function reservationStaff<T = Record<string, unknown>>(action: string, transactionId: string, payload: Record<string, unknown> = {}): Promise<T> {

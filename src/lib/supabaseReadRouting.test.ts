@@ -196,11 +196,15 @@ describe('home page dashboards', () => {
       body: JSON.stringify({ p_spec: { group: { kind: 'all' }, period: { from: 'a', to: 'b' }, measure: 'clients', breakdown: 'none' }, p_key: null }),
     });
     await routed(`${PRIMARY}/rest/v1/rpc/alk_marketing_ads`, { method: 'POST', body: '{"p_from":"2026-10-01","p_to":"2026-10-20"}' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_key_numbers`, { method: 'POST', body: '{"p_from":"2026-10-01","p_to":"2026-10-20","p_seed":3}' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_interested_clients`, { method: 'POST', body: '{"p_offset":0,"p_limit":10}' });
     await routed(`${PRIMARY}/rest/v1/records_boot?select=*&limit=1000`, { method: 'GET' });
     expect(calls).toEqual([
       { url: `${BALANCER}/rest/v1/rpc/alk_dashboard_pins_list`, method: 'GET' },
       { url: `${PRIMARY}/rest/v1/rpc/alk_dashboard_card`, method: 'POST' },
       { url: `${BALANCER}/rest/v1/rpc/alk_marketing_ads?p_from=2026-10-01&p_to=2026-10-20`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/rpc/alk_key_numbers?p_from=2026-10-01&p_to=2026-10-20&p_seed=3`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/rpc/alk_interested_clients?p_offset=0&p_limit=10`, method: 'GET' },
       { url: `${BALANCER}/rest/v1/records_boot?select=*&limit=1000`, method: 'GET' },
     ]);
   });

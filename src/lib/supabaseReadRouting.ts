@@ -39,7 +39,9 @@
  * dashboards moved to the home page and their pins list was missing, so on a
  * first open 53 of 65 records ranges went to Sydney (usable after 8.6 s).
  * alk_dashboard_pins_list and alk_marketing_ads checked the same way that day
- * (STABLE, 9 and 10 functions, none writing).
+ * (STABLE, 9 and 10 functions, none writing), and the «الأهم» tab's
+ * alk_key_numbers and alk_interested_clients, which the home page opens on
+ * (STABLE, 18 and 13 functions, none writing; no setseed / set_config).
  *
  * A call to one of these that cannot travel as a GET (an argument that is not
  * a plain value, or too long for a URL) stays a POST to the primary; it writes
@@ -56,6 +58,8 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_dashboards_list: [],
   alk_home_now: [],
   alk_home_period: [],
+  alk_interested_clients: [],
+  alk_key_numbers: [],
   alk_marketing_ads: [],
   alk_my_duty: ['p_at'],
   alk_project_send_context: [],

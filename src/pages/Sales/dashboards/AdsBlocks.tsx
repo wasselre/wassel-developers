@@ -13,20 +13,21 @@ import { periodTimes, type TabPeriod } from '@/lib/dashboards/catalog';
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // one request per period and api, shared by the blocks on screen, kept for two minutes
 const cache = new Map<string, { at: number; p: Promise<MarketingAds> }>();
-function load(api: DashboardsApi, period: TabPeriod): Promise<MarketingAds> {
-  const key = period; const hit = cache.get(key);
+function load(api: DashboardsApi, period: TabPeriod, campaign: string | null): Promise<MarketingAds> {
+  const key = `${period}|${campaign ?? ''}`; const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 120_000) return hit.p;
   const t = periodTimes(period);
-  const p = api.ads(t.from, t.to);
+  const p = api.ads(t.from, t.to, campaign);
   cache.set(key, { at: Date.now(), p });
   p.catch(() => cache.delete(key));
   return p;
 }
 
-export function useAds(api: DashboardsApi, period: TabPeriod) {
+/** Paid ads for the period, all campaigns or one (Meta campaign id). */
+export function useAds(api: DashboardsApi, period: TabPeriod, campaign: string | null = null) {
   const [data, setData] = useState<MarketingAds | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { let live = true; setData(null); setError(''); load(api, period).then((d) => { if (live) setData(d); }, (e) => { if (live) setError(err(e)); }); return () => { live = false; }; }, [api, period]);
+  useEffect(() => { let live = true; setData(null); setError(''); load(api, period, campaign).then((d) => { if (live) setData(d); }, (e) => { if (live) setError(err(e)); }); return () => { live = false; }; }, [api, period, campaign]);
   return { data, error };
 }
 
@@ -108,9 +109,9 @@ export function AdsOverview({ period, api = dashboardsApi }: { period: TabPeriod
 }
 
 /** Every ad: spend, clicks, conversations, leads, bookings and what each cost. */
-export function AdsPerAd({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
+export function AdsPerAd({ period, api = dashboardsApi, campaign = null }: { period: TabPeriod; api?: DashboardsApi; campaign?: string | null }) {
   const { num, money, t } = useFmt();
-  const { data, error } = useAds(api, period);
+  const { data, error } = useAds(api, period, campaign);
   return <Shell data={data} error={error}>{(d) => {
     const cur = d.currency;
     const withLeads = d.ads.filter((a) => a.leads > 0);

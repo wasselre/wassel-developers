@@ -43,9 +43,20 @@ export interface KeyWindow {
   wa_conversations: number; wa_replied: number; wa_within_hour: number; wa_avg_minutes: number | null;
   tasks_due: number; tasks_done: number; tasks_same_day: number; became_interested: number; closed: number; booked: number; visited: number; reserved: number;
 }
-export interface KeySampleChat { id: string; client_id: string | null; name: string | null; line: 'main' | 'rep'; at: string; replied_at: string | null; minutes: number | null; status: string }
+export interface KeySampleChat { id: string; client_id: string | null; name: string | null; line: 'main' | 'rep'; at: string; replied_at: string | null; minutes: number | null; status: string; contact_id?: string | null; chat_record_id?: string | null }
 export interface KeySampleCall { id: string; client_id: string | null; name: string | null; direction: string | null; at: string; seconds: number | null; agent: string | null; recorded: boolean }
 export interface KeyNumbers { from: string; to: string; before_from: string; now: KeyWindow; before: KeyWindow; interested_now: number; chats: KeySampleChat[]; calls_sample: KeySampleCall[] }
+export type InterestedActivity = 'any' | '24h' | '7d' | '30d' | 'older' | 'none';
+export interface InterestedPage { total: number; all: number; offset: number; clients: InterestedClient[]; project_options: { id: string; name: string; clients: number }[] }
+export type DrillKey = 'calls_in_hours' | 'calls_unanswered' | 'calls_outside' | 'wa' | 'wa_late' | 'wa_unreplied' | 'tasks_due' | 'tasks_not_done'
+  | 'became_interested' | 'closed' | 'booked' | 'visited' | 'reserved' | 'leads';
+/** One record behind a number; fields depend on `kind`. */
+export interface DrillRow {
+  kind: 'call' | 'chat' | 'task' | 'client' | 'appointment' | 'visit' | 'reservation' | 'lead'; id: string; client_id: string | null; name: string | null; at: string | null;
+  answered?: boolean; in_hours?: boolean; seconds?: number | null; agent?: string | null;
+  line?: 'main' | 'rep'; replied_at?: string | null; minutes?: number | null; status?: string | null; contact_id?: string | null; chat_record_id?: string | null;
+  type?: string | null; result?: string | null; done_at?: string | null; rep?: string | null; stage?: string | null; by?: string | null; when?: string | null; ad?: string | null; new_client?: boolean;
+}
 export interface InterestedClient {
   client_id: string; name: string | null; phone: string | null; owner: string | null; last_action: { type: string | null; result: string | null; at: string | null } | null;
   last_activity_at: string | null; next_action: string | null; next_action_due_at: string | null; updated_at: string;
@@ -54,6 +65,7 @@ export interface InterestedClient {
 export interface AdNumbers { spend: number; impressions: number; link_clicks: number; conversations: number; first_replies: number; leads: number; new_clients: number; booked: number; visited: number }
 export interface AdRow extends AdNumbers { meta_id: string; name: string | null; status: string | null; adset?: string | null; campaign?: string | null }
 export interface MarketingAds {
+  campaign?: string | null; campaign_options?: { meta_id: string; name: string | null; status: string | null }[];
   currency: string | null; updated_at: string | null; from: string; to: string; before_from: string; before_to: string;
   totals: { now: AdNumbers & { reach: number; reserved: number }; before: AdNumbers & { reach: number; reserved: number } };
   campaigns: AdRow[]; ads: AdRow[]; daily: { day: string; spend: number; conversations: number; leads: number }[];
@@ -121,11 +133,14 @@ export const dashboardsApi = {
   options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
   /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
   /** Paid ads for the ad account's days from `from` to `to` (both included). */
-  ads: (from: string, to: string) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from, p_to: to }),
+  ads: (from: string, to: string, campaign: string | null = null) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from, p_to: to, p_campaign: campaign }),
   /** Headline numbers; `seed` picks another five random chats and calls. */
   keyNumbers: (from: string, to: string, seed = 0) => rpc<KeyNumbers>('alk_key_numbers', { p_from: from, p_to: to, p_seed: seed }),
   /** Clients at «مهتم», 10 per page, most recently updated first. */
-  interested: (offset: number) => rpc<{ total: number; offset: number; clients: InterestedClient[] }>('alk_interested_clients', { p_offset: offset, p_limit: 10 }),
+  interested: (offset: number, project: string | null = null, activity: InterestedActivity = 'any') =>
+    rpc<InterestedPage>('alk_interested_clients', { p_offset: offset, p_limit: 10, p_project: project, p_activity: activity }),
+  /** The records behind one of «الأهم»'s numbers, 10 per page. */
+  keyDrill: (key: DrillKey, from: string, to: string, offset: number) => rpc<{ key: DrillKey; total: number; offset: number; rows: DrillRow[] }>('alk_key_drill', { p_key: key, p_from: from, p_to: to, p_offset: offset }),
   pins: () => rpc<string[]>('alk_dashboard_pins_list', {}),
   pin: (item: string, on: boolean) => rpc<string[]>('alk_dashboard_pin', { p_item: item, p_on: on }),
   pinOrder: (items: string[]) => rpc<string[]>('alk_dashboard_pins_order', { p_items: items }),

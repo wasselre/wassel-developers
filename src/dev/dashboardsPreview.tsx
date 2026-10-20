@@ -69,9 +69,14 @@ const api: DashboardsApi = {
   pins: async () => { await wait(); return pins; },
   pin: async (item, on) => { await wait(80); pins = on ? [...pins.filter((x) => x !== item), item] : pins.filter((x) => x !== item); return pins; },
   pinOrder: async (items) => { pins = items; return pins; },
-  ads: async () => { await wait(); return ads; },
+  ads: async () => { await wait(); return { ...ads, campaign_options: [{ meta_id: 'c1', name: 'Samma - IG1', status: 'ACTIVE' }] }; },
+  keyDrill: async (key, _f, _t, offset) => { await wait(); const total = key === 'wa_unreplied' ? 0 : 14; return { key, total, offset, rows: Array.from({ length: Math.max(0, Math.min(10, total - offset)) }, (_, i) => ({
+    kind: key.startsWith('calls') ? 'call' as const : key.startsWith('wa') ? 'chat' as const : key.startsWith('tasks') ? 'task' as const : key === 'leads' ? 'lead' as const : key === 'booked' ? 'appointment' as const : key === 'visited' ? 'visit' as const : 'client' as const,
+    id: `${key}-${offset + i}`, client_id: `c${i}`, name: `عميل ${offset + i + 1}`, at: hour(3 + i * 5), answered: i % 3 !== 0, seconds: 30 + i * 20, agent: 'أحمد النعماني',
+    line: i % 2 ? 'rep' as const : 'main' as const, minutes: i % 4 ? i * 7 : null, contact_id: '1553699052', chat_record_id: null, type: 'appointment_booking_call', status: i % 3 ? 'completed' : 'open',
+    result: 'no_answer', done_at: hour(2 + i * 5), rep: 'أحمد النعماني', stage: 'مهتم', by: 'أحمد النعماني', ad: 'Samma G1 Ad3', new_client: i % 2 === 0 })) }; },
   keyNumbers: async (_f, _t, seed) => { await wait(); return keyNumbers(seed ?? 0); },
-  interested: async (offset) => { await wait(); return { total: 37, offset, clients: Array.from({ length: Math.min(10, 37 - offset) }, (_, i) => ({ client_id: `i${offset + i}`, name: `مهتم ${offset + i + 1}`, phone: null, owner: 'يوسف صالح',
+  interested: async (offset) => { await wait(); return { total: 37, all: 777, offset, project_options: [{ id: 'p1', name: 'الخيول 58', clients: 479 }, { id: 'p2', name: 'سكينة', clients: 244 }], clients: Array.from({ length: Math.min(10, 37 - offset) }, (_, i) => ({ client_id: `i${offset + i}`, name: `مهتم ${offset + i + 1}`, phone: null, owner: 'يوسف صالح',
     last_action: i % 3 ? { type: 'appointment_booking_call', result: i % 2 ? 'interested' : 'no_answer', at: hour(5 + i) } : null, last_activity_at: hour(5 + i),
     next_action: i % 4 ? 'appointment_booking_call' : null, next_action_due_at: i % 4 ? hour(i % 2 ? -20 : 3) : null, updated_at: hour(2 + i) })) }; },
 };

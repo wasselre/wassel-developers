@@ -15,9 +15,7 @@ Clients whose ManyChat contact carries «تجاهل» (not qualified, `alk_manyc
 
 If the tag is removed in ManyChat, the client counts again. On 20 October 534 clients carried the tag, and the 30-day count of active clients went from 777 to 739.
 
-Not covered yet:
-- `alk_home_now` / `alk_home_period` («ملخص اليوم») are being changed by another session (the shift-based late rule) and need the same test.
-- The detailed calls, WhatsApp and sales reports compute in the browser and don't use it.
+Since migration `20261020180000` the rest of the home page's tabs leave them out too: «ملخص اليوم», the WhatsApp report, and the calls and sales results reports. See [ignored-clients.md](ignored-clients.md).
 
 ## Customer service
 

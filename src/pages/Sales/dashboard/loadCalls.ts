@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppModel, AppRecord } from '@/types';
+import type { IgnoredClients } from '@/lib/sales/ignoredClients';
+import { phoneKey } from './callMetrics';
 
 /** Use the caller's JWT/RLS, never the inherited unified view or a service key.
  * Keyset pagination avoids the server's 1,000-row cap and partial KPI totals.
@@ -38,4 +40,11 @@ export async function loadCalls(client: SupabaseClient, model: AppModel, signal:
   }
   if (expected !== null && records.length !== expected) throw Error('Call history changed while loading. Refresh to get complete totals.');
   return records;
+}
+/** Calls with a «تجاهل» client's phone are never counted (owner, 2026-10-20).
+ * Any of the call's customer phone fields counts; the company numbers are
+ * never in the set. */
+export function withoutIgnoredCalls(records: AppRecord[], ignored: IgnoredClients): AppRecord[] {
+  if (!ignored.phones.size) return records;
+  return records.filter(r => ![r.data.maqsam_caller, r.data.maqsam_callee, r.data.customer_phone].some(v => { const p = phoneKey(v); return !!p && ignored.phones.has(p); }));
 }

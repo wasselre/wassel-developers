@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { AppModel } from '@/types';
-import { CALL_FIELDS, loadCalls } from './loadCalls';
+import type { AppModel, AppRecord } from '@/types';
+import { CALL_FIELDS, loadCalls, withoutIgnoredCalls } from './loadCalls';
 
 const model={id:'calls',is_hardcoded:false}as AppModel;
 function client(pages:Array<{data:unknown[];count?:number|null;error?:unknown}>) {
@@ -45,4 +45,16 @@ it('reads only dashboard fields, never the raw payload or transcript',async()=>{
   // Unanswered inbound needs maqsam_handling_seconds present as null (callMetrics.unanswered).
   expect(Object.prototype.hasOwnProperty.call(record!.data,'maqsam_handling_seconds')).toBe(true);
   expect(record!.data.maqsam_handling_seconds).toBeNull();
+});
+it('leaves out calls with a «تجاهل» client\'s phone, whatever the field and format', () => {
+  const call = (id: string, data: Record<string, unknown>) => ({ id, model_id: 'calls', created_at: '', updated_at: '', data }) as AppRecord;
+  const rows = [
+    call('in', { direction: 'inbound', maqsam_caller: '+966 50 000 0001', maqsam_callee: '966112502775' }),
+    call('out', { direction: 'outbound', maqsam_callee: '0500000001' }),
+    call('kept', { direction: 'inbound', maqsam_caller: '966500000002', customer_phone: null }),
+    call('field', { customer_phone: '500000001' }),
+  ];
+  const ignored = { clients: new Set<string>(), phones: new Set(['966500000001']) };
+  expect(withoutIgnoredCalls(rows, ignored).map(r => r.id)).toEqual(['kept']);
+  expect(withoutIgnoredCalls(rows, { clients: new Set(), phones: new Set() })).toBe(rows);
 });

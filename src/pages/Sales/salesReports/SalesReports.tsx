@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { getSalesProcessConfig } from '@/lib/salesProcess/config';
 import type { AppRecord } from '@/types';
+import { useIgnoredClients } from '@/lib/sales/ignoredClients';
 import { salesDataFromRecords } from './load';
 import { computeSalesReport, eventProject, eventRep, idOf, REPORT_MODELS, valuesOf, type Filters, type SalesData } from './metrics';
 
@@ -19,18 +20,22 @@ export default function SalesReports() {
   const pending = useModelsPending(REPORT_MODELS);
   const reportIds = useMemo(() => REPORT_MODELS.map(name => models.find(m => m.name === name)?.id ?? ''), [models]);
   const reportRows = useAppStore(useShallow(s => reportIds.map(id => s.records[id])));
+  // «تجاهل» clients and their tasks, appointments, visits and reservations are never counted.
+  const { ignored, failed: ignoredFailed } = useIgnoredClients();
   const [revision, setRevision] = useState(0);
   const derived = useMemo((): { data: SalesData | null; error: boolean } => {
-    if (pending) return { data: null, error: false };
+    if (ignoredFailed) return { data: null, error: true };
+    if (pending || !ignored) return { data: null, error: false };
     try {
-      return { data: salesDataFromRecords(models, Object.fromEntries(reportIds.map((id, i) => [id, reportRows[i]]))), error: false };
+      const all = salesDataFromRecords(models, Object.fromEntries(reportIds.map((id, i) => [id, reportRows[i]])));
+      return { data: Object.fromEntries(REPORT_MODELS.map(name => [name, all[name].filter(r => !ignored.clients.has(name === 'clients' ? r.id : idOf(r.data.client_id)))])) as SalesData, error: false };
     } catch {
       return { data: null, error: true };
     }
     // `revision`: Refresh counts again from the current records.
-  }, [pending, models, reportIds, reportRows, revision]);
+  }, [pending, ignored, ignoredFailed, models, reportIds, reportRows, revision]);
   const { data, error } = derived;
-  const loading = pending;
+  const loading = pending || (!ignored && !ignoredFailed);
   const [loadedAt, setLoadedAt] = useState<number>();
   useEffect(() => { if (data) setLoadedAt(Date.now()); }, [data]);
   const names = Object.fromEntries(users.map(u => [u.id, isAr ? u.name_ar || u.name_en : u.name_en || u.name_ar]));

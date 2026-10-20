@@ -9,7 +9,8 @@ import CallChart, { DEFAULT_CHART, validPreferences, type ChartPreferences } fro
 import CallDrilldown, { type Drilldown } from './CallDrilldown';
 import UnansweredCard from './UnansweredCard';
 import AnsweredCard from './AnsweredCard';
-import { loadCalls } from './loadCalls';
+import { loadCalls, withoutIgnoredCalls } from './loadCalls';
+import { loadIgnoredClients } from '@/lib/sales/ignoredClients';
 import { autoInterval, EMPTY_FILTERS, evaluate, setServiceWindows, filterCalls, heatCell, inbound, inRange, makeRange, metricDef, METRICS, outbound, precedingRange, presetRange, readCall, visibleCallRecord, type Call, type Filters, type MetricId, type Preset } from './callMetrics';
 import { DAYS, directionLabel, numberText, sentimentLabel, stateLabel, timeText } from './labels';
 
@@ -36,8 +37,9 @@ export default function SalesDashboard() {
     const controller = new AbortController();
     setLoaded(null); setError(''); setLoading(true);
     if (!model || !canView || !supabase || !authUid) { setLoading(false); return () => controller.abort(); }
-    loadCalls(supabase, model, controller.signal).then(rows => {
-      if (!controller.signal.aborted) { setLoaded({rows, at: Date.now(), owner: identity}); setLoading(false); }
+    // «تجاهل» clients' calls are left out before anything is counted.
+    Promise.all([loadCalls(supabase, model, controller.signal), loadIgnoredClients(supabase)]).then(([rows, ignored]) => {
+      if (!controller.signal.aborted) { setLoaded({rows: withoutIgnoredCalls(rows, ignored), at: Date.now(), owner: identity}); setLoading(false); }
     }).catch(e => {
       if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : String(e?.message ?? e)); setLoading(false); }
     });

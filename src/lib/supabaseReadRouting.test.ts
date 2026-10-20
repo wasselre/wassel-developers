@@ -113,6 +113,8 @@ describe('readRpcQuery', () => {
   it('keeps writing, unknown and awkward calls as POST', () => {
     expect(query('alk_sales_record_save', '{}')).toBeNull();
     expect(query('alk_broadcasts_list', '{}')).toBeNull();
+    // Temporary tables: answered by the primary (PRIMARY_READ_RPCS), never a GET.
+    expect(query('alk_dashboard_card', '{"p_spec":{"measure":"clients"},"p_key":null}')).toBeNull();
     expect(query('constructor', '{}')).toBeNull();
     expect(query('alk_access_me', 'not json')).toBeNull();
     expect(query('alk_access_me', '[]')).toBeNull();
@@ -156,11 +158,62 @@ describe('read-only RPCs over the load balancer', () => {
     ]);
   });
 
-  it('keeps a call too long for a URL as a POST to the primary', async () => {
+  it('keeps a call too long for a URL as a POST to the primary, without holding the next reads there', async () => {
     const { calls, base } = recorder();
-    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base);
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
     await routed(`${PRIMARY}/rest/v1/rpc/alk_callback_lookup`, { method: 'POST', body: JSON.stringify({ p_phone: '9'.repeat(5000) }) });
-    expect(calls).toEqual([{ url: `${PRIMARY}/rest/v1/rpc/alk_callback_lookup`, method: 'POST' }]);
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*`);
+    expect(calls).toEqual([
+      { url: `${PRIMARY}/rest/v1/rpc/alk_callback_lookup`, method: 'POST' },
+      { url: `${BALANCER}/rest/v1/records_boot?select=*`, method: 'GET' },
+    ]);
+  });
+
+  it('keeps a read-only call with an argument a GET cannot carry as a POST, without holding the next reads there', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_project_send_context`, { method: 'POST', body: '{"p_client":null}' });
+    await routed(new Request(`${PRIMARY}/rest/v1/rpc/alk_access_me`, { method: 'POST', body: '{}' }));
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*`);
+    expect(calls).toEqual([
+      { url: `${PRIMARY}/rest/v1/rpc/alk_project_send_context`, method: 'POST' },
+      { url: `${PRIMARY}/rest/v1/rpc/alk_access_me`, method: 'POST' },
+      { url: `${BALANCER}/rest/v1/records_boot?select=*`, method: 'GET' },
+    ]);
+  });
+});
+
+// 2026-10-20: the dashboards moved to the home page. alk_dashboard_card (every
+// card) and alk_dashboard_pins_list counted as writes, so a first open read
+// 53 of its 65 records ranges from Sydney and became usable after 8.6 s.
+describe('home page dashboards', () => {
+  it('count cards on the primary and read their lists from the replica, while the login reads stay on the replica', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_dashboard_pins_list`, { method: 'POST', body: '{}' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_dashboard_card`, {
+      method: 'POST',
+      body: JSON.stringify({ p_spec: { group: { kind: 'all' }, period: { from: 'a', to: 'b' }, measure: 'clients', breakdown: 'none' }, p_key: null }),
+    });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_marketing_ads`, { method: 'POST', body: '{"p_from":"2026-10-01","p_to":"2026-10-20"}' });
+    await routed(`${PRIMARY}/rest/v1/records_boot?select=*&limit=1000`, { method: 'GET' });
+    expect(calls).toEqual([
+      { url: `${BALANCER}/rest/v1/rpc/alk_dashboard_pins_list`, method: 'GET' },
+      { url: `${PRIMARY}/rest/v1/rpc/alk_dashboard_card`, method: 'POST' },
+      { url: `${BALANCER}/rest/v1/rpc/alk_marketing_ads?p_from=2026-10-01&p_to=2026-10-20`, method: 'GET' },
+      { url: `${BALANCER}/rest/v1/records_boot?select=*&limit=1000`, method: 'GET' },
+    ]);
+  });
+
+  it('still hold the next reads on the primary after a dashboard is saved', async () => {
+    const { calls, base } = recorder();
+    const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base, () => 0);
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_dashboard_save`, { method: 'POST', body: '{"p_id":"x","p_name":"n","p_shared":false,"p_cards":[]}' });
+    await routed(`${PRIMARY}/rest/v1/rpc/alk_dashboards_list`, { method: 'POST', body: '{}' });
+    expect(calls).toEqual([
+      { url: `${PRIMARY}/rest/v1/rpc/alk_dashboard_save`, method: 'POST' },
+      { url: `${PRIMARY}/rest/v1/rpc/alk_dashboards_list`, method: 'POST' },
+    ]);
   });
 });
 

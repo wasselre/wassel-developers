@@ -35,7 +35,15 @@
  * An RPC missing from this list counts as a write and keeps the next 2 s of
  * reads on the primary. The home page's two functions (call trees checked the
  * same way, 2026-10-18: 28 STABLE/IMMUTABLE functions) were missing, so a
- * third of the login's records ranges went to Sydney.
+ * third of the login's records ranges went to Sydney. Again on 2026-10-20: the
+ * dashboards moved to the home page and their pins list was missing, so on a
+ * first open 53 of 65 records ranges went to Sydney (usable after 8.6 s).
+ * alk_dashboard_pins_list and alk_marketing_ads checked the same way that day
+ * (STABLE, 9 and 10 functions, none writing).
+ *
+ * A call to one of these that cannot travel as a GET (an argument that is not
+ * a plain value, or too long for a URL) stays a POST to the primary; it writes
+ * nothing, so it does not keep the next reads there either.
  */
 const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_access_me: [],
@@ -44,9 +52,11 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_client_timeline: ['p_from', 'p_to'],
   alk_coverage_windows: [],
   alk_dashboard_options: [],
+  alk_dashboard_pins_list: [],
   alk_dashboards_list: [],
   alk_home_now: [],
   alk_home_period: [],
+  alk_marketing_ads: [],
   alk_my_duty: ['p_at'],
   alk_project_send_context: [],
   alk_project_send_context_task: [],
@@ -70,13 +80,19 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Database functions that only read but must be answered by the PRIMARY: the
- * device record cache's catch-up and check (src/lib/recordCache/session.ts).
- * It compares the rows this device holds with the server's own count; a
- * replica running about half a second behind would report rows this tab
- * already received through realtime as missing or stale and "repair" them
- * backwards. These calls stay POSTs to the primary, and since they write
- * nothing they do not keep this tab's other reads on the primary.
+ * Database functions that only read but must be answered by the PRIMARY:
+ *  • the device record cache's catch-up and check (src/lib/recordCache/session.ts).
+ *    It compares the rows this device holds with the server's own count; a
+ *    replica running about half a second behind would report rows this tab
+ *    already received through realtime as missing or stale and "repair" them
+ *    backwards.
+ *  • alk_dashboard_card: it counts in session-local temporary tables, which a
+ *    replica cannot create. Its call tree writes nothing else (checked in
+ *    pg_proc on 2026-10-20: 30 functions, the only INSERT / UPDATE / DELETE are
+ *    on its own temporary tables). The home page runs it for every card, so as
+ *    a "write" it kept every read of the first open on Sydney.
+ * These calls stay POSTs to the primary, and since they write nothing they do
+ * not keep this tab's other reads on the primary.
  */
 const PRIMARY_READ_RPCS: ReadonlySet<string> = new Set([
   'record_cache_clock',
@@ -84,6 +100,7 @@ const PRIMARY_READ_RPCS: ReadonlySet<string> = new Set([
   'record_cache_digest',
   'record_cache_ids',
   'record_cache_rows',
+  'alk_dashboard_card',
 ]);
 
 /** How long after this tab's last write its reads stay on the primary. */
@@ -122,9 +139,14 @@ export function permitsLoadBalancerReads(readOrigin: string | null): ((url: URL,
     && url.pathname.startsWith('/rest/v1/') && !url.username && !url.password;
 }
 
+/** Whether `name` is a database function checked to only read (READ_ONLY_RPCS). */
+export function isReadOnlyRpc(name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(READ_ONLY_RPCS, name);
+}
+
 /** GET query parameters for a read-only RPC's JSON body, or null when the call must stay a POST. */
 export function readRpcQuery(name: string, body: BodyInit | null | undefined): URLSearchParams | null {
-  const nullDefaults = Object.prototype.hasOwnProperty.call(READ_ONLY_RPCS, name) ? READ_ONLY_RPCS[name] : undefined;
+  const nullDefaults = isReadOnlyRpc(name) ? READ_ONLY_RPCS[name] : undefined;
   if (!nullDefaults) return null;
   if (body != null && typeof body !== 'string') return null;
   let args: unknown;
@@ -201,9 +223,12 @@ export function makeReadRoutingFetch(
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(reads)) return baseFetch(input, init);
     const isRead = method === 'GET' || method === 'HEAD';
-    if (!isRead && method === 'POST' && url.startsWith(rpcs)
-      && PRIMARY_READ_RPCS.has(url.slice(rpcs.length).split(/[/?]/)[0]!)) return baseFetch(input, init);
-    const asGet = !isRead && method === 'POST' && url.startsWith(rpcs) && !(input instanceof Request) ? rpcAsGet(url, init) : null;
+    const rpcName = !isRead && method === 'POST' && url.startsWith(rpcs) ? url.slice(rpcs.length).split(/[/?]/)[0]! : null;
+    if (rpcName !== null && PRIMARY_READ_RPCS.has(rpcName)) return baseFetch(input, init);
+    const asGet = rpcName !== null && !(input instanceof Request) ? rpcAsGet(url, init) : null;
+    // A read-only function that cannot travel as a GET: a POST to the primary,
+    // which writes nothing, so the next reads may still use the replica.
+    if (rpcName !== null && !asGet && isReadOnlyRpc(rpcName)) return baseFetch(input, init);
     if (!isRead && !asGet) {
       if (UNTRACKED_WRITE_TABLES.has(url.slice(reads.length).split(/[/?]/)[0]!)) return baseFetch(input, init);
       writesInFlight++;

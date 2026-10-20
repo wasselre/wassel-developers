@@ -17,7 +17,7 @@ With the config copy (`src/lib/configCache/`) the chrome — models, profiles, u
 
 ## Correctness rules
 
-- **Only server data is stored:** full loads, deltas, digest repairs and realtime payloads (echoes of this tab's writes included) — never optimistic local edits. The server-only keys (`source_import`, `source_import_hash`, `maqsam_payload`) are left out, as `records_boot` does.
+- **Only server data is stored:** full loads, deltas, digest repairs and realtime payloads (echoes of this tab's writes included) — never optimistic local edits. The server-only keys (`source_import`, `source_import_hash`, `maqsam_payload`) and the display-only keys (clients' `notes`, the calls' `maqsam_segments` / `transcription_text`, since `CACHE_FORMAT` 2) are left out, as `records_boot` does — see "First open" below.
 - **Versions decide, not clocks:** a row replaces another only at a higher `version` (or a later `updated_at` after a delete and re-insert). Every UPDATE moves `version` (`records_bump_version` / `frozen_bump_version`, or the writer's own `version = version + 1`) and `updated_at` (`update_updated_at_column`); checked on production 2026-10-19: no function disables triggers, every explicit version write increments.
 - **Unsaved edits are never overwritten:** rows with a write in flight or queued for replay (`dirtyRecordIds`) are left alone in the store.
 - **A repair never moves a row backwards:** rows realtime delivered after the repair asked the server keep their copy (`touched` in `session.ts`).
@@ -69,12 +69,38 @@ The window could not be resized (maximized on a second display), so these are 14
 - Browser scenarios (`scripts/record-cache-check/browser-check.js`), all passed: a record deleted on the server leaves the copy (1 model repaired, 1 row removed); a stale version is fetched again; a changed model reloads alone (41 of 42 painted); changed permissions discard the copy before painting; another person's copy is deleted; the device switch `'0'` clears the copy; the server flag off clears it at the next boot. Config copy: a tampered copy (a model's `updated_at`, an extra workflow group) painted, then the server's answer replaced it in memory and in the copy; the changed model was handed back to the record cache and reloaded.
 - Flags switched on: `record_cache` 2026-10-19 14:11 UTC, `config_cache` 14:13 UTC.
 
+## First open (2026-10-20, owner: "fix")
+
+A device with no copy (new phone, new browser, a copy dropped or expired, a new `CACHE_FORMAT`) loads everything from the network. Measured in the owner's Chrome (1440×791, cache forced empty with the per-device switch `'0'`, then cleared): usable after 8.6 s that morning, with 53 of 65 records ranges on Sydney.
+
+What was in the way, in order of effect:
+
+1. **Unlisted read RPCs kept reads on Sydney.** The home page's dashboards (moved there that day) and later its «الأهم» numbers called functions missing from `READ_ONLY_RPCS`; each call counts as a write and keeps the next 2 s of reads on the primary, and the cards run one after another for 15 s. `alk_dashboard_pins_list`, `alk_marketing_ads`, `alk_key_numbers` and `alk_interested_clients` are now read from the replica, `alk_dashboard_card` (temporary tables) stays a POST to the primary without counting as a write, and a listed function that cannot travel as a GET no longer counts as one either (`src/lib/supabaseReadRouting.ts`).
+2. **The home page's sales report downloaded every report record again** — 31 requests and 10.9 MB of JSON, twice on a device-config boot, in the same 12 read lanes as the login's records (client options waited 1.3 s behind it). It now projects the records already in memory (`salesDataFromRecords`).
+3. **Bytes.** Supabase compresses responses (gzip); the owner's link carried about 1 MB/s of it, so time follows compressed bytes. The login read for the owner is about 3.1 MB compressed (27.5 MB of JSON) before the paint; clients' notes are 1.1 MB of it and the two call transcripts 0.4 MB, and no first screen shows them. `records_boot` leaves them out (migration 20261020170000); they are read when needed (below).
+4. **Client options in 32 ranges** because the device had no row count: loads are sized from the device copy's counts, else the rows the last boot on this device held (`wassell_model_rows`), else one HEAD count (16 ranges for client options, one request for a small model).
+
+### Display-only keys — what reads them
+
+| Place | Behaviour while not read |
+| --- | --- |
+| Record form (`/model/<name>/<id>`) | reads the record's keys when it opens and folds them into the form and its baseline; their fields show "loading" (DynamicField), never an empty editor |
+| Client profile notes | "loading notes" |
+| Table cells, cards, map labels and popups | «…», read in batches of up to 100 records |
+| List page search / sort / filter on them, export | reads the whole model's keys first (one keyed read of just those keys); the search box says "loading notes" |
+| Builder: delete a field / lossy type change | an unread value counts as data, so the warning is never skipped |
+| `saveRecord` | sends the caller's data as it is; the local copy keeps a key the save leaves out and, for clients' notes, every entry it knew plus the sent ones |
+| Database (`a0_alk_keep_server_keys`) | keeps a key an update leaves out; clients' notes only gain entries (`notes_union`: stored order, the written copy of an entry with the same id wins); a deliberate cleanup runs after `SET LOCAL alkhoyool.drop_server_keys = 'on'` |
+
+No screen removes a note (NotesField only appends), so the append-only rule changes nothing a person can do; it means a tab with a slim or stale copy — or still running an older app version — can add a note but never drop one.
+
 ## Switches
 
 - `feature_flags.record_cache` — the kill switch for the record cache and for loading client options after the first paint. Missing or false = off; switching it off clears the copies devices built from each device's next load. Signed-in users may read this row and `config_cache` (and no other flag).
 - `feature_flags.config_cache` — the config copy. Both are on since 2026-10-19 (see Measurements).
 - Per device (localStorage, prefixed with the app's namespace): `wassell_record_cache` / `wassell_config_cache` = `'1'` (always on) or `'0'` (always off and cleared); `wassell_paint_deferred` = `''` reads client options before the paint again; `wassell_device_prefetch` = `'0'` turns the pre-render prefetch off.
 - A device remembers the last flag value (`wassell_record_cache_flag`, `wassell_config_cache_flag`): the first boot after the flag turns on keeps a copy, the next paints from it.
+- Display-only keys back in the login rows (if ever needed): replace `records_boot` with the 20261018234500 definition (three server-only keys). The app works either way — a row that carries the keys is simply "read" — and the trigger's carry-forward and append-only notes stay.
 
 ## Debug
 
@@ -83,5 +109,6 @@ The window could not be resized (maximized on a second display), so these are 14
 ## Checks
 
 - Unit: `src/lib/recordCache/__tests__/` (rules, plan / confirm, catch-up, repair races, dirty rows, permission change), `src/lib/configCache/__tests__/`, `src/lib/bootReadiness.test.ts`, `src/lib/afterPageDraw.test.ts`, `src/lib/onDemandModels.test.ts`, `src/lib/matching/clientOptions.test.ts`.
-- Database (local PGlite): `node scripts/test-record-cache-database.mjs`. Live, rolled back, counts only: `scripts/verify-record-cache.sql`.
+- Database (local PGlite): `node scripts/test-record-cache-database.mjs`, `node scripts/test-boot-records-database.mjs` (display-only keys: the view, carry-forward, append-only notes, the model seen through row security). Live, rolled back, counts only: `scripts/verify-record-cache.sql`, `scripts/verify-boot-records.sql` (saves through the app's own functions keep every key; a save with only a new note keeps every note).
+- Unit: `src/lib/recordHydration.test.ts`, `src/lib/bootRecords.test.ts` (`notesUnion`, `displayKeysForSave`, keys = migration), `src/lib/supabaseReadRouting.test.ts` (home page dashboards), `src/pages/Sales/salesReports/load.test.ts`.
 - In a signed-in browser tab: `scripts/record-cache-check/browser-check.js` (tampers only with that browser's own IndexedDB copy and reloads; no server writes).

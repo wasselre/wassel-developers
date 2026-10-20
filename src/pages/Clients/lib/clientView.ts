@@ -2,6 +2,7 @@ import type { AppModel, AppRecord, ModelField, User } from '@/types';
 import { resolveLocalizedName, pickLocalized } from '@/lib/geo/localizedName';
 import { parseLocationItems, describeLocationItem } from '@/lib/geo/locationItems';
 import { clientActiveOptionRefs, type OptionSourceKind } from '@/lib/matching/clientOptionIndex';
+import { taskLateAfter } from '@/lib/sales/lateAfter';
 
 /**
  * Pure, reusable "Client 360" view resolver.
@@ -655,11 +656,15 @@ export function resolveClientView(client: AppRecord, ctx: ClientViewCtx): Client
 // ---------------------------------------------------------------------------
 
 /**
- * Overdue — driven by the trigger-maintained `lifecycle_health` when present
- * (so it matches dashboards exactly); only when health is unknown does it fall
- * back to a past `next_action_due_at`. `now` injectable for testing.
+ * Overdue — when the server knows when the client's next task becomes late
+ * (the end of its assignee's shift, `taskLateAfter`), that decides. Otherwise
+ * the trigger-maintained `lifecycle_health` when present; only when health is
+ * unknown does it fall back to a past `next_action_due_at`. `now` injectable
+ * for testing.
  */
-export function isOverdue(view: Pick<ClientView, 'lifecycleHealth' | 'nextActionDueAt'>, now: number = Date.now()): boolean {
+export function isOverdue(view: Pick<ClientView, 'lifecycleHealth' | 'nextActionDueAt'> & Partial<Pick<ClientView, 'nextFollowupId'>>, now: number = Date.now()): boolean {
+  const lateAt = taskLateAfter(view.nextFollowupId);
+  if (lateAt != null) return now >= lateAt;
   if (view.lifecycleHealth) return view.lifecycleHealth === 'overdue';
   if (!view.nextActionDueAt) return false;
   const due = Date.parse(view.nextActionDueAt);

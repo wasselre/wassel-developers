@@ -17,7 +17,7 @@ Data: `public.alk_home_now()` and `public.alk_home_period('today' | 'week')`, mi
 
 Each box opens its list (up to 50, with the total). A task opens the task; anything else opens the client.
 
-- **Overdue tasks:** open tasks (`open`, `in_progress`, `scheduled`) past their due time.
+- **Overdue tasks:** open tasks (`open`, `in_progress`, `scheduled`) whose shift has ended. A task belongs to the assignee's working window that contains its due time, or the next one when it is due outside their hours; it becomes late when that window ends (`alkhoyool_private.task_late_after`, owner rule 2026-10-20). A task due at 10:00 for someone working 08:00–16:00 is late from 16:00.
 - **Waiting for a reply over an hour:** the client's last WhatsApp message in the last 7 days is theirs and more than an hour old, so nobody, bot or team, answered it. The response-obligation board had nothing open, so the conversation itself is the rule.
 - **Missed calls not returned:** a missed inbound call (`alk_contacts.outcome = 'missed'`) whose callback task is still open.
 - **Wrote or tapped, no task:** a WhatsApp message or bot tap in the last 24 hours (campaign labels don't count), from a client with no open task.
@@ -51,7 +51,8 @@ Each of the period's new clients gets one source, checked in this order:
 One row per person. Done and calls count the period; due and overdue count now:
 - **Done:** tasks they completed themselves. Automatic closes are not credited.
 - **Due today:** open tasks due later today.
-- **Overdue:** open tasks past their due time.
+- **Due:** also counts tasks already past their due time whose shift has not ended.
+- **Overdue:** open tasks whose shift has ended (same rule as above).
 - **Calls:** calls in `call_logs` with their user, with connected calls in brackets.
 - **Booked:** appointments booked in the app.
 

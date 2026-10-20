@@ -16,6 +16,7 @@ import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
 import type { AppRecord } from '@/types';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
+import { taskLateAfter } from '@/lib/sales/lateAfter';
 
 export type FollowupChannel = 'call' | 'whatsapp';
 
@@ -44,15 +45,22 @@ function parseMs(iso: string | null | undefined): number | null {
 }
 
 /**
- * Bucket a scheduled date into late / today / future. `late` = scheduled day
- * strictly before today; `today` = same calendar day (regardless of time of
- * day); `future` = after today; `none` = no/invalid date.
+ * Bucket a scheduled date into late / today / future; `none` = no/invalid date.
+ * With the task's id, `late` means the assignee's shift that covers the due
+ * time has ended (`taskLateAfter`, owner rule 2026-10-20); until then a task
+ * due today or earlier is `today`. Without an id, or before the server has
+ * answered for this task, `late` = scheduled day strictly before today.
  */
-export function followupDayBucket(scheduledISO: string | null | undefined, now: number): DayBucket {
+export function followupDayBucket(scheduledISO: string | null | undefined, now: number, taskId?: string | null): DayBucket {
   const sched = parseMs(scheduledISO);
   if (sched == null) return 'none';
   const today = startOfDay(now);
   const schedDay = startOfDay(sched);
+  const lateAt = taskId ? taskLateAfter(taskId) : null;
+  if (lateAt != null) {
+    if (now >= lateAt) return 'late';
+    return schedDay <= today ? 'today' : 'future';
+  }
   if (schedDay < today) return 'late';
   if (schedDay === today) return 'today';
   return 'future';
@@ -264,7 +272,7 @@ export function buildFollowupTasks(
     const d = r.data as Record<string, unknown>;
     const status = (str(d.followup_status) ?? 'open');
     if (isDoneFollowup(status)) continue;
-    let bucket = followupDayBucket(str(d.scheduled_datetime), now);
+    let bucket = followupDayBucket(str(d.scheduled_datetime), now, r.id);
     // Surface a task when it's due today/late OR when the customer just replied
     // to a WhatsApp follow-up — a reply needs action now, even if the task's
     // scheduled_datetime is still in the future. (Set by the inbound reconciler.)
@@ -345,7 +353,7 @@ export function buildWaitingTasks(
       result: str(d.call_result),
       priority: str(d.priority),
       salesRep: firstId(d.sales_rep),
-      bucket: followupDayBucket(str(d.scheduled_datetime), now),
+      bucket: followupDayBucket(str(d.scheduled_datetime), now, r.id),
       createdAtISO: r.created_at ?? null,
       clientStage: str(cd?.client_stage),
       clientCreatedAtISO: client?.created_at ?? null,
@@ -426,7 +434,7 @@ export function indexClientFollowups(followups: AppRecord[], now: number): Map<s
 
     // Not done → contributes to open count, late flag, and next-open.
     s.openCount += 1;
-    const bucket = followupDayBucket(scheduledISO, now);
+    const bucket = followupDayBucket(scheduledISO, now, r.id);
     if (bucket === 'late') s.late = true;
     if (scheduledISO) {
       const prevNext = s.next?.scheduledISO ? new Date(s.next.scheduledISO).getTime() : Infinity;

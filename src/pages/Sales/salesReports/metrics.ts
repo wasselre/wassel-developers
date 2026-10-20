@@ -1,5 +1,6 @@
 import type { AppRecord } from '@/types';
 import { computeNoNextAction } from '../lib/queueViews';
+import { taskLateAfter } from '@/lib/sales/lateAfter';
 
 export const REPORT_MODELS = ['clients', 'followups', 'appointments', 'visits', 'reservations'] as const;
 export type ReportModel = typeof REPORT_MODELS[number];
@@ -39,8 +40,16 @@ export function computeSalesReport(data: SalesData, f: Filters, now = Date.now()
   const reservations = events('reservations');
   const periodAppointments = appointments.filter(r => dateInRange(r.data.appointment_date, f));
   const open = followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status)));
-  const overdue = open.filter(r => r.data.whatsapp_state !== 'message_sent_waiting_response' && Number.isFinite(time(r.data.scheduled_datetime)) && time(r.data.scheduled_datetime) < now);
-  const overdueClientIds = new Set(data.followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status)) && r.data.whatsapp_state !== 'message_sent_waiting_response' && Number.isFinite(time(r.data.scheduled_datetime)) && time(r.data.scheduled_datetime) < now).map(r => idOf(r.data.client_id)));
+  // Late = past the end of the assignee's shift covering the due time (owner, 2026-10-20);
+  // the due time itself when the server has not answered for this task.
+  const lateNow = (r: AppRecord) => {
+    const due = time(r.data.scheduled_datetime);
+    if (!Number.isFinite(due) || due >= now) return false;
+    const lateAt = taskLateAfter(r.id);
+    return lateAt == null || now >= lateAt;
+  };
+  const overdue = open.filter(r => r.data.whatsapp_state !== 'message_sent_waiting_response' && lateNow(r));
+  const overdueClientIds = new Set(data.followups.filter(r => !['completed', 'cancelled', 'skipped'].includes(String(r.data.followup_status)) && r.data.whatsapp_state !== 'message_sent_waiting_response' && lateNow(r)).map(r => idOf(r.data.client_id)));
   const overdueClients = clients.filter(c => overdueClientIds.has(c.id));
   // Next-action health uses ALL linked work, not the selected event period or
   // current task assignee. A valid task owned by another rep is still an action.

@@ -57,7 +57,7 @@ A dashboard is a named list of cards (`alk_dashboards`). It is private by defaul
 3. **What:**
    - clients;
    - what happened (timeline events);
-   - tasks created, by status (open, done, cancelled, overdue = open past its due time), type, result, person, day or week;
+   - tasks created, by status (open, done, cancelled, overdue = open and its shift has ended, see home-page.md), type, result, person, day or week;
    - task results;
    - a funnel;
    - the journey;

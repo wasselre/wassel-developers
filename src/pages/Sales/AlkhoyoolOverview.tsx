@@ -7,6 +7,7 @@ import { ArrowUpRight, BarChart3 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { loadSalesSettings, salesRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
 import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import { followupDayBucket } from './lib/myWork';
 import type { AppRecord } from '@/types';
 import Modal from '@/components/ui/Modal';
 import { HEALTH_LABELS, incompleteSince, loadResponseBoard, unhealthy, type ResponseBoard } from '@/lib/levelZero/responses';
@@ -89,7 +90,7 @@ export default function AlkhoyoolOverview() {
         { ar: 'مكالمات فائتة تنتظر الرد', en: 'Missed calls to return', records: actionable.filter(t => !!t.data.missed_call_id), formula: 'Open tasks linked to missed inbound calls.' },
         { ar: 'ردود واتساب بلا إجابة', en: 'Customer replies waiting', records: actionable.filter(t => t.data.whatsapp_state === 'replied' || !!t.data.client_messaged_at), formula: 'Open customer-turn tasks, independent of due date.' },
         { ar: 'محادثات واتساب بلا رد', en: 'Unanswered WhatsApp conversations', records: unansweredChats, formula: 'Linked, active non-group chats whose latest message is inbound. Includes first-contact conversations.' },
-        { ar: 'متابعات متأخرة', en: 'Overdue follow-ups', records: actionable.filter(t => t.data.scheduled_datetime && riyadhDay(String(t.data.scheduled_datetime)) < today), formula: 'Open actionable follow-ups due before this Riyadh day.' },
+        { ar: 'متابعات متأخرة', en: 'Overdue follow-ups', records: actionable.filter(t => !!t.data.scheduled_datetime && followupDayBucket(String(t.data.scheduled_datetime), Date.now(), t.id) === 'late'), formula: 'Open actionable follow-ups whose assignee's shift covering the due time has ended.' },
         { ar: 'عملاء بلا إجراء تالٍ', en: 'Clients without next action', records: noAction, formula: 'Active, non-retired clients with no open task or upcoming appointment.' },
         { ar: 'تغطية وتجاوز الطاقة', en: 'Overflow allocations', records: followups.filter(t => overflowIds.has(t.id)), formula: 'Today’s allocations outside preferred routing or over threshold. Includes completed work.' },
         { ar: 'مهام بلا تعيين', en: 'Assignment exceptions', records: open.filter(t => !idOf(t.data.sales_rep)), formula: 'Open tasks with no allocated agent.' },

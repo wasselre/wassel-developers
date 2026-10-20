@@ -283,6 +283,8 @@ await test('workspace roles: removing a legacy agent row removes the membership'
 // through row security, the rule's verdict on every row (true / false / null), the reads the ::uuid cast
 // rejects and the outcome of direct writes all equal those of the per-record rule, restored for each comparison
 // inside a rolled-back transaction. The records policies production has around it are added first.
+// Its callers and clients are kept for the history scenario after it.
+const scopeFixture={};
 await test('scoped reps: the scope worked out once per statement admits exactly what the per-record rule admitted',async()=>{
  const ws=await scalar("select id from alk_workspaces where kind='sales'");
  await db.exec(`CREATE POLICY alkhoyool_account_boundary ON public.records AS RESTRICTIVE FOR ALL TO anon,authenticated USING ((SELECT alkhoyool_private.is_authorized_actor())) WITH CHECK ((SELECT alkhoyool_private.is_authorized_actor()));
@@ -356,6 +358,105 @@ await test('scoped reps: the scope worked out once per statement admits exactly 
   await q('delete from records where id=$1',[bad]);
  }
  await db.exec('RESET ROLE');await db.exec(`SELECT set_config('test.auth_uid','',false)`);
+ Object.assign(scopeFixture,{ws,C,callers,agentRole,viaDefault,asCaller,f,g,cs,outsider});
+});
+// The history rules (2026-10-20, the follow-up 20261019130454 left): alk_sales_call_history (call_logs) and
+// alk_sales_chat_history (chat_messages) ran sales_record_access() on every matching client or chat, re-deriving
+// the person each time. They now work the person's part out once per statement. For every kind of caller above,
+// a workspace default role and anon, the calls and messages readable through row security, each rule's verdict on
+// every row, the reads a chat's malformed client_link fails and the outcome of direct writes all equal those of the
+// per-record rules, restored inside a rolled-back transaction for each comparison.
+await test('history: calls and chat messages admit exactly what the per-record rule admitted',async()=>{
+ const {ws,C,callers,agentRole,viaDefault,asCaller,f,g,cs,outsider}=scopeFixture;
+ // The tables and the policies around the two rules as production has them (Level Zero already made call_logs).
+ await db.exec(`CREATE TABLE IF NOT EXISTS public.call_logs(id uuid PRIMARY KEY,channel_id uuid NOT NULL,direction text NOT NULL,status text NOT NULL,contact_phone text,creation_time timestamptz NOT NULL,raw_event jsonb NOT NULL DEFAULT '{}',provider text NOT NULL DEFAULT 'hatif');
+  CREATE TABLE IF NOT EXISTS public.chat_messages(id text PRIMARY KEY,chat_wid text,kind text,body text,date timestamptz NOT NULL DEFAULT now());
+  ALTER TABLE public.call_logs ENABLE ROW LEVEL SECURITY;ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;ALTER TABLE public.call_logs DISABLE TRIGGER USER;
+  GRANT USAGE ON SCHEMA public,auth,alkhoyool_private TO anon;GRANT EXECUTE ON FUNCTION alkhoyool_private.is_authorized_actor() TO anon;
+  GRANT SELECT,INSERT,UPDATE,DELETE ON public.call_logs,public.chat_messages TO anon,authenticated;`);
+ const base=migrationFile('_alkhoyool_sales_operating_model.sql');
+ for(const [table,rule] of [['call_logs','alk_sales_call_history'],['chat_messages','alk_sales_chat_history']]){
+  const has=async name=>await scalar('select count(*)::int from pg_policy where polrelid=$1::regclass and polname=$2',['public.'+table,name])>0;
+  // The per-record rule exactly as the Sales migration creates it (it skips a table that does not exist yet).
+  if(!await has(rule))await db.exec(base.match(new RegExp(`EXECUTE '(CREATE POLICY ${rule} [^;]*?)';`))[1].replaceAll("''","'"));
+  if(!await has('alkhoyool_account_boundary'))await db.exec(`CREATE POLICY alkhoyool_account_boundary ON public.${table} AS RESTRICTIVE FOR ALL TO anon,authenticated USING ((SELECT alkhoyool_private.is_authorized_actor())) WITH CHECK ((SELECT alkhoyool_private.is_authorized_actor()))`);
+  if(!await has('alkhoyool_foundation_administrator'))await db.exec(`CREATE POLICY alkhoyool_foundation_administrator ON public.${table} FOR ALL TO authenticated USING ((SELECT alkhoyool_private.is_foundation_administrator())) WITH CHECK ((SELECT alkhoyool_private.is_foundation_administrator()))`);
+  if(!await has(table+'_select'))await db.exec(`CREATE POLICY ${table}_select ON public.${table} FOR SELECT TO service_role USING (true)`);
+ }
+ // Calls on the previous scenario's clients (raw and canonical phones), a second client on g's phone held by
+ // agentA, calls without a phone or a client; chats with every client_link shape, two chats sharing a wid,
+ // messages for no chat or without a wid. Written without triggers.
+ await db.exec('ALTER TABLE records DISABLE TRIGGER USER');
+ const U=s=>s.toUpperCase(),phoneOf=id=>scalar("select data->>'phone_number' from records where id=$1",[id]);
+ const callIds=[],msgIds=[],clientCalls={};let at=0;
+ const call=async phone=>{const id=crypto.randomUUID();await q("insert into public.call_logs(id,channel_id,direction,status,contact_phone,creation_time) values($1,$2,'inbound','completed',$3,now()-make_interval(secs=>$4))",[id,crypto.randomUUID(),phone,at++]);callIds.push(id);return id;};
+ const msg=async wid=>{const id='msg-'+msgIds.length;await q("insert into public.chat_messages(id,chat_wid,kind,body) values($1,$2,'chat','synthetic')",[id,wid]);msgIds.push(id);return id;};
+ for(const [label,id] of Object.entries(C)){const p=await phoneOf(id);clientCalls[label]=[await call(p)];if(at%3===1)clientCalls[label].push(await call('966'+p.slice(1)));}
+ const gPhone=await phoneOf(C.g);await insert('clients',{phone_number:gPhone,initial_action:'none',client_owner:agentA});clientCalls.g.push(await call('+966 '+gPhone.slice(1,3)+' '+gPhone.slice(3,6)+' '+gPhone.slice(6)));
+ for(const p of [null,'0599999999'])await call(p);
+ const ownedNonClient=await insert('unrelated',{client_owner:agentA});
+ const links={a1:C.a1,bArray:[C.b],cObject:{id:C.c},a2Upper:U(C.a2),ownedNonClient,missing:crypto.randomUUID(),mate:C.mate,lead:C.lead,e:C.e,f:C.f,g:C.g,h:C.h,none:C.none,lettered:C.lettered,letteredUpper:C.letteredUpper,upperWork:C.upperWork,noLink:undefined};
+ const chatMsgs={};
+ for(const [label,link] of Object.entries(links)){await insert('chats',{wid:'wid-'+label,...(link===undefined?{}:{client_link:link})});chatMsgs[label]=[await msg('wid-'+label)];if(msgIds.length%3===1)chatMsgs[label].push(await msg('wid-'+label));}
+ await insert('chats',{wid:'wid-shared',client_link:C.a1});await insert('chats',{wid:'wid-shared',client_link:C.g});const shared=await msg('wid-shared');await msg('wid-orphan');await msg(null);
+ await db.exec('ALTER TABLE records ENABLE TRIGGER USER');
+ // The per-record rules, then the migration (the policy sets and helpers around them are this suite's own).
+ const qualOf=(table,name)=>scalar('select pg_get_expr(polqual,polrelid) from pg_policy where polrelid=$1::regclass and polname=$2',['public.'+table,name]);
+ const othersMd5=(table,name)=>scalar(`select md5(string_agg(p.polname::text||':'||p.polcmd::text||':'||p.polpermissive::text||':'||p.polroles::regrole[]::text||':'||coalesce(pg_get_expr(p.polqual,p.polrelid),'')||':'||coalesce(pg_get_expr(p.polwithcheck,p.polrelid),''),'|' order by p.polname)) from pg_policy p where p.polrelid=$1::regclass and p.polname<>$2`,['public.'+table,name]);
+ const helpersMd5=await scalar(`select md5(string_agg(p.prosrc,'|' order by p.proname)) from pg_proc p where p.oid in ('alkhoyool_private.sales_record_access(uuid,uuid,jsonb)'::regprocedure,'alkhoyool_private.sales_client_scope(uuid,text)'::regprocedure,'alkhoyool_private.sales_scope_all(text)'::regprocedure,'alkhoyool_private.sales_scope_client_ids(text)'::regprocedure)`);
+ const oldCall=await qualOf('call_logs','alk_sales_call_history'),oldChat=await qualOf('chat_messages','alk_sales_chat_history');
+ await db.exec(migrationFile('_alkhoyool_history_read_scope_once.sql')
+  .replace("'0a1308c0a7bbcad06b7106722371adfc'",`'${await othersMd5('call_logs','alk_sales_call_history')}'`)
+  .replace("'b5dfbb3a53c7fab01d025d6b4977a4ba'",`'${await othersMd5('chat_messages','alk_sales_chat_history')}'`)
+  .replace("'84f32c1b8284366c2a42538a2b8ad45c'",`'${helpersMd5}'`));
+ const newCall=await qualOf('call_logs','alk_sales_call_history'),newChat=await qualOf('chat_messages','alk_sales_chat_history');
+ assert.ok(oldCall.includes('sales_record_access')&&oldChat.includes('sales_record_access')&&!newCall.includes('sales_record_access')&&!newChat.includes('sales_record_access'),'both rules rewritten');
+ const restore=`ALTER POLICY alk_sales_call_history ON public.call_logs USING (${oldCall});ALTER POLICY alk_sales_chat_history ON public.chat_messages USING (${oldChat});`;
+ const inTx=async(uid,perRecord,fn)=>{await db.exec('BEGIN');try{if(perRecord)await db.exec(restore);await db.exec(uid===null?"SET ROLE anon;SELECT set_config('test.auth_uid','',false);":asCaller(uid));return await fn();}finally{await db.exec('ROLLBACK');}};
+ const readable=(table,uid,perRecord)=>inTx(uid,perRecord,async()=>(await q(`select id::text as id from public.${table} order by id`)).map(r=>r.id));
+ const attempt=(uid,perRecord,sql,args)=>inTx(uid,perRecord,async()=>{try{return 'rows:'+(await q(sql,args)).length;}catch(err){return 'error:'+(err.code??err.message);}});
+ const writes=[['update public.call_logs set status=status where id=any($1::uuid[]) returning id',[callIds.slice(0,8)]],['delete from public.call_logs where id=any($1::uuid[]) returning id',[callIds.slice(0,8)]],
+  ["insert into public.call_logs(id,channel_id,direction,status,contact_phone,creation_time) values(gen_random_uuid(),gen_random_uuid(),'inbound','completed',$1,now()) returning id",[await phoneOf(C.a1)]],
+  ['update public.chat_messages set body=body where id=any($1::text[]) returning id',[msgIds.slice(0,8)]],['delete from public.chat_messages where id=any($1::text[]) returning id',[msgIds.slice(0,8)]],
+  ["insert into public.chat_messages(id,chat_wid,kind,body) values('msg-new',$1,'chat','synthetic') returning id",['wid-a1']]];
+ const compare=async(who,uid)=>{
+  const seen={};
+  for(const table of ['call_logs','chat_messages']){const now=await readable(table,uid,false),before=await readable(table,uid,true);assert.deepEqual(now,before,`${who}: readable ${table} differ`);seen[table]=now;}
+  await db.exec(`SELECT set_config('test.auth_uid','${uid??''}',false)`);
+  for(const [table,o,n] of [['call_logs',oldCall,newCall],['chat_messages',oldChat,newChat]])
+   assert.deepEqual((await q(`select count(*) filter (where (${o}) is true and (${n}) is not true)::int as lost,count(*) filter (where (${o}) is not true and (${n}) is true)::int as gained,count(*) filter (where (${o}) is distinct from (${n}))::int as differ from public.${table}`))[0],{lost:0,gained:0,differ:0},`${who}: a ${table} verdict differs`);
+  for(const [sql,args] of writes)assert.equal(await attempt(uid,false,sql,args),await attempt(uid,true,sql,args),`${who}: write outcome differs for ${sql.slice(0,40)}`);
+  return seen;
+ };
+ const seen={};for(const [who,uid] of Object.entries({...callers,anon:null}))seen[who]=await compare(who,uid);
+ console.log('  readable calls/messages per caller, identical under both rules: '+JSON.stringify(Object.fromEntries(Object.entries(seen).map(([k,v])=>[k,v.call_logs.length+'/'+v.chat_messages.length]))));
+ // The scoped paths really ran: a rep reads the calls and chats of their clients, of clients of open work and of a
+ // record they own, through any client on the phone and any chat on the wid, and nothing else.
+ const has=(who,table,id)=>seen[who][table].includes(id);
+ for(const label of ['a1','a2','a3','a4','b','c','e','f','h','lead','g'])assert.ok(clientCalls[label].every(id=>has('agentOwn','call_logs',id)),`agentOwn reads the calls of ${label}`);
+ for(const label of ['none','mate','letteredUpper'])assert.ok(clientCalls[label].every(id=>!has('agentOwn','call_logs',id)),`agentOwn does not read the calls of ${label}`);
+ for(const label of ['a1','bArray','cObject','a2Upper','ownedNonClient'])assert.ok(chatMsgs[label].every(id=>has('agentOwn','chat_messages',id)),`agentOwn reads chat ${label}`);
+ for(const label of ['g','none','mate','missing','noLink','upperWork'])assert.ok(chatMsgs[label].every(id=>!has('agentOwn','chat_messages',id)),`agentOwn does not read chat ${label}`);
+ assert.ok(has('agentOwn','chat_messages',shared),'a message is readable through either chat on its wid');
+ assert.equal(seen.owner.call_logs.length,await scalar('select count(*)::int from public.call_logs'),'an administrator reads every call');
+ assert.equal(seen.owner.chat_messages.length,msgIds.length,'an administrator reads every message');
+ for(const who of ['nonMember','inactive','unapproved','signedOut','anon'])assert.deepEqual([seen[who].call_logs.length,seen[who].chat_messages.length],[0,0],who);
+ assert.ok(seen.readsAll.call_logs.length>seen.agentOwn.call_logs.length&&seen.agentOwn.call_logs.length>0&&seen.teamLead.chat_messages.length>seen.teamMate.chat_messages.length,'scopes differ');
+ // A sales default role reaches members without a membership row.
+ await q('update alk_workspaces set default_role_id=$2 where id=$1',[ws,agentRole]);
+ for(const [who,uid] of Object.entries({defaultAgent:viaDefault,defaultNonMember:outsider}))await compare(who,uid);
+ await q('update alk_workspaces set default_role_id=null where id=$1',[ws]);
+ // A chat whose client_link the ::uuid cast rejects fails the read before and after for every member who is not an
+ // administrator, whatever the scope (own, conversations all, reads all); administrators and non-members read as before.
+ const badMsg=await msg('wid-bad');
+ for(const link of ['not-a-uuid','']){
+  await db.exec('ALTER TABLE records DISABLE TRIGGER USER');const bad=await insert('chats',{wid:'wid-bad',client_link:link});await db.exec('ALTER TABLE records ENABLE TRIGGER USER');
+  for(const uid of [agentA,f,g,cs])for(const perRecord of [false,true])await assert.rejects(readable('chat_messages',uid,perRecord),/invalid input syntax for type uuid/,`cast for ${uid} (${perRecord?'per-record':'once'})`);
+  for(const uid of [manager,outsider])assert.deepEqual(await readable('chat_messages',uid,false),await readable('chat_messages',uid,true));
+  await q('delete from records where id=$1',[bad]);
+ }
+ await q('delete from public.chat_messages where id=$1',[badMsg]);
+ await db.exec('ALTER TABLE public.call_logs ENABLE TRIGGER USER');await db.exec('RESET ROLE');await db.exec(`SELECT set_config('test.auth_uid','',false)`);
 });
 console.log(`\n${passed} database scenarios passed${LEVEL_ZERO?" on the Level Zero engine":""}. Embedded PostgreSQL, synthetic data only. Independent-session lock contention and shared-project deployment remain separate verification steps.`);
 await db.close();

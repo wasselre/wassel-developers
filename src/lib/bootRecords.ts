@@ -29,7 +29,7 @@ export const BOOT_SERVER_ONLY_KEYS: readonly string[] = ['source_import', 'sourc
 
 /**
  * Display-only keys records_boot also leaves out, per model name (2026-10-20,
- * migration 20261020150000): a third of the compressed login read — clients'
+ * migration 20261020170000): a third of the compressed login read — clients'
  * notes 1.1 of 1.9 MB, the two call transcripts 0.4 of 0.7 MB. Unlike the
  * server-only keys the app shows them, so they are read from `records` when
  * needed (lib/recordHydration.ts): one row when a client or a call opens, a
@@ -106,7 +106,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 /**
  * What the database keeps when `written` is saved over `stored` for an
  * append-only list (clients' notes; alkhoyool_private.notes_union, migration
- * 20261020150000): every stored entry in its order — the written copy of an
+ * 20261020170000): every stored entry in its order — the written copy of an
  * entry with the same id winning — then the written entries the stored list
  * does not have. A written value that is not a list leaves the stored list as
  * it is; a stored value that is not a list is replaced.

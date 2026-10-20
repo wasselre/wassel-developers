@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-// Display-only keys, read when needed (2026-10-20, migration 20261020150000).
+// Display-only keys, read when needed (2026-10-20, migration 20261020170000).
 //
 // The login read (records_boot), the device record cache and its catch-up
 // leave out a few heavy keys the app shows but rarely needs all at once

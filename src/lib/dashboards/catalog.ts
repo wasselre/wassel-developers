@@ -7,18 +7,21 @@
  */
 import type { CardSpec } from './client';
 
-export type TabKey = 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
-export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily' | 'today';
+export type TabKey = 'overview' | 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
+export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily' | 'today' | 'key_service' | 'key_sales' | 'key_marketing';
 export type PresetPeriod = 'today' | '7d' | '30d' | '90d';
 /** A preset, or exact days (Riyadh, both included): 'range:2026-10-01:2026-10-15'. */
 export type TabPeriod = PresetPeriod | `range:${string}:${string}`;
 
 export interface CatalogDashboard {
-  id: string; tab: Exclude<TabKey, 'mine'>; en: string; ar: string; aboutEn: string; aboutAr: string;
+  id: string; tab: Exclude<TabKey, 'mine' | 'overview'>; en: string; ar: string; aboutEn: string; aboutAr: string;
   cards?: CardSpec[]; component?: ComponentKey;
+  /** Also shown on «الأهم», the main dashboard (the departments' headline numbers). */
+  overview?: boolean;
 }
 
 export const TABS: { key: TabKey; en: string; ar: string }[] = [
+  { key: 'overview', en: 'Key numbers', ar: 'الأهم' },
   { key: 'mine', en: 'My dashboards', ar: 'لوحاتي' },
   { key: 'sales', en: 'Sales', ar: 'المبيعات' },
   { key: 'broadcasts', en: 'Broadcasts', ar: 'البث' },
@@ -35,6 +38,19 @@ const all = { kind: 'all' as const };
 const ads = { kind: 'ads' as const, in_period: true };
 
 export const CATALOG: CatalogDashboard[] = [
+  // ---------------------------------------------------------------- the main dashboard («الأهم»), first in each department's tab
+  {
+    id: 'key-service', tab: 'service', overview: true, en: 'Customer service key numbers', ar: 'أهم أرقام خدمة العملاء', component: 'key_service',
+    aboutEn: 'Call answer rate, WhatsApp reply time and rate, and random chats and calls to review.', aboutAr: 'نسبة الرد على المكالمات، وزمن ونسبة الرد على واتساب، ومحادثات ومكالمات عشوائية للمراجعة.',
+  },
+  {
+    id: 'key-sales', tab: 'sales', overview: true, en: 'Sales key numbers', ar: 'أهم أرقام المبيعات', component: 'key_sales',
+    aboutEn: 'Task completion, interested clients, appointments, visits, reservations and closes, and every interested client.', aboutAr: 'إنجاز المهام، والمهتمون، والمواعيد، والزيارات، والحجوزات، والمغلق الناجح، وكل عميل مهتم.',
+  },
+  {
+    id: 'key-marketing', tab: 'marketing', overview: true, en: 'Marketing key numbers', ar: 'أهم أرقام التسويق', component: 'key_marketing',
+    aboutEn: 'Leads, spend, CTR, cost per lead and the best ads.', aboutAr: 'العملاء، والصرف، ونسبة النقر، وتكلفة العميل، وأفضل الإعلانات.',
+  },
   // ---------------------------------------------------------------- sales
   {
     id: 'sales-today', tab: 'sales', en: 'Today at a glance', ar: 'ملخص اليوم', component: 'today',

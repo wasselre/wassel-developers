@@ -23,14 +23,14 @@ function load(api: DashboardsApi, period: TabPeriod): Promise<MarketingAds> {
   return p;
 }
 
-function useAds(api: DashboardsApi, period: TabPeriod) {
+export function useAds(api: DashboardsApi, period: TabPeriod) {
   const [data, setData] = useState<MarketingAds | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { let live = true; setData(null); setError(''); load(api, period).then((d) => { if (live) setData(d); }, (e) => { if (live) setError(err(e)); }); return () => { live = false; }; }, [api, period]);
   return { data, error };
 }
 
-function useFmt() {
+export function useFmt() {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const loc = isAr ? 'ar-SA' : 'en-US';
   const num = (n: number | null | undefined, d = 0) => (n == null || !Number.isFinite(n) ? '—' : n.toLocaleString(loc, { maximumFractionDigits: d }));

@@ -37,6 +37,19 @@ export interface DrillClient { client_id: string; name: string | null; phone: st
 /** One page of the clients behind a row, and how many there are in all. */
 export interface DrillPage { total: number; offset: number; clients: DrillClient[] }
 export const DRILL_PAGE_SIZE = 10;
+/** The main dashboard's headline numbers for a period and the same days before it. */
+export interface KeyWindow {
+  calls_in_hours: number; calls_answered: number; calls_outside: number; calls_outside_answered: number;
+  wa_conversations: number; wa_replied: number; wa_within_hour: number; wa_avg_minutes: number | null;
+  tasks_due: number; tasks_done: number; tasks_same_day: number; became_interested: number; closed: number; booked: number; visited: number; reserved: number;
+}
+export interface KeySampleChat { id: string; client_id: string | null; name: string | null; line: 'main' | 'rep'; at: string; replied_at: string | null; minutes: number | null; status: string }
+export interface KeySampleCall { id: string; client_id: string | null; name: string | null; direction: string | null; at: string; seconds: number | null; agent: string | null; recorded: boolean }
+export interface KeyNumbers { from: string; to: string; before_from: string; now: KeyWindow; before: KeyWindow; interested_now: number; chats: KeySampleChat[]; calls_sample: KeySampleCall[] }
+export interface InterestedClient {
+  client_id: string; name: string | null; phone: string | null; owner: string | null; last_action: { type: string | null; result: string | null; at: string | null } | null;
+  last_activity_at: string | null; next_action: string | null; next_action_due_at: string | null; updated_at: string;
+}
 /** Paid ads: Meta's numbers with the people each ad brought (docs/sales/dashboard-builder.md). */
 export interface AdNumbers { spend: number; impressions: number; link_clicks: number; conversations: number; first_replies: number; leads: number; new_clients: number; booked: number; visited: number }
 export interface AdRow extends AdNumbers { meta_id: string; name: string | null; status: string | null; adset?: string | null; campaign?: string | null }
@@ -109,6 +122,10 @@ export const dashboardsApi = {
   /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
   /** Paid ads for the ad account's days from `from` to `to` (both included). */
   ads: (from: string, to: string) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from, p_to: to }),
+  /** Headline numbers; `seed` picks another five random chats and calls. */
+  keyNumbers: (from: string, to: string, seed = 0) => rpc<KeyNumbers>('alk_key_numbers', { p_from: from, p_to: to, p_seed: seed }),
+  /** Clients at «مهتم», 10 per page, most recently updated first. */
+  interested: (offset: number) => rpc<{ total: number; offset: number; clients: InterestedClient[] }>('alk_interested_clients', { p_offset: offset, p_limit: 10 }),
   pins: () => rpc<string[]>('alk_dashboard_pins_list', {}),
   pin: (item: string, on: boolean) => rpc<string[]>('alk_dashboard_pin', { p_item: item, p_on: on }),
   pinOrder: (items: string[]) => rpc<string[]>('alk_dashboard_pins_order', { p_items: items }),

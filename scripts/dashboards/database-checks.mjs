@@ -27,6 +27,7 @@ CREATE TABLE public.alk_manychat_signal_events(source_key text PRIMARY KEY, acco
 CREATE TABLE public.alk_broadcasts(id uuid PRIMARY KEY, label text, tag_name text, created_by uuid, status text DEFAULT 'tagged', created_at timestamptz DEFAULT now(), tagged_at timestamptz DEFAULT now());
 CREATE TABLE public.alk_broadcast_recipients(broadcast_id uuid, contact_id text, client_id uuid, status text, tagged_at timestamptz);
 CREATE TABLE public.alk_sales_allocations(task_id uuid, agent_id uuid, working_day date, reason text, project_id uuid, allocated_at timestamptz);
+CREATE TABLE public.alk_manychat_ignored(contact_id text PRIMARY KEY, tag_id text, tagged_at timestamptz DEFAULT now(), removed_at timestamptz, updated_at timestamptz DEFAULT now());
 CREATE TABLE public.alk_contacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_phone text, arrived_at timestamptz, client_id uuid, outcome text, task_id uuid);
 CREATE TABLE public.call_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), direction text, status text, agent_user_id uuid, creation_time timestamptz, created_at timestamptz DEFAULT now());
 CREATE FUNCTION public._link_client_id_of(d jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
@@ -57,6 +58,11 @@ const showAll = (on) => db.query(`select set_config('test.show_all', $1, false)`
 await db.exec(readFileSync('supabase/migrations/20261018180000_alkhoyool_dashboard_events_speed.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261018233000_alkhoyool_home.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261019090000_alkhoyool_dashboard_pins.sql', 'utf8'));
+// The key numbers migration: only its «تجاهل» part runs here (the rest needs Meta and working-hours tables).
+{
+  const src = readFileSync('supabase/migrations/20261020150000_alkhoyool_key_numbers.sql', 'utf8');
+  await db.exec(src.slice(src.indexOf('CREATE FUNCTION alkhoyool_private.dashboard_ignored('), src.indexOf('-- paid ads leave them out too')));
+}
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MANAGER = uuid(1), REP = uuid(2), OTHER_REP = uuid(3);
@@ -447,6 +453,21 @@ await check('«my dashboards»: each person’s own list, in their order', async
   assert.ok(!(await rpc(`select public.alk_dashboard_pin('std:sales-pipeline', false) r`)).r.includes('std:sales-pipeline'));
   await as(null, null);
   await assert.rejects(db.query(`select public.alk_dashboard_pins_list()`), /Permission required/);
+});
+
+await check('a client tagged «تجاهل» in ManyChat is never counted in a dashboard', async () => {
+  await as(MANAGER, 'manager');
+  const spec = { group: { kind: 'all' }, period: period(24 * 90), measure: 'clients' };
+  const before = (await page(spec, 'all', 0, 100)).clients.map((x) => x.client_id);
+  assert.ok(before.includes(C3));
+  await db.query(`insert into alk_manychat_ignored(contact_id, tag_id) values ('c3', '49031439')`);
+  const after = await page(spec, 'all', 0, 100);
+  assert.ok(!after.clients.some((x) => x.client_id === C3));
+  assert.equal(after.total, before.length - 1);
+  assert.ok(!(await page({ group: { kind: 'broadcasts', in_period: true }, period: period(24 * 45), measure: 'clients' }, 'all', 0, 100)).clients.some((x) => x.client_id === C3));
+  // the tag removed in ManyChat: counted again
+  await db.query(`update alk_manychat_ignored set removed_at = now() where contact_id = 'c3'`);
+  assert.ok((await page(spec, 'all', 0, 100)).clients.some((x) => x.client_id === C3));
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

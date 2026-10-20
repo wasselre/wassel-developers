@@ -421,7 +421,7 @@ const writeLocal = (key: string, v: string) => { try { localStorage.setItem(key,
  */
 export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api?: DashboardsApi; slots?: Slots }) {
   const { isAr, t } = useT();
-  const [tab, setTabState] = useState<TabKey>(() => readLocal('alk.dashboards.tab', TABS.map((x) => x.key), 'mine'));
+  const [tab, setTabState] = useState<TabKey>(() => readLocal('alk.dashboards.tab', TABS.map((x) => x.key), 'overview'));
   const [period, setPeriodState] = useState<TabPeriod>(() => { try { return parsePeriod(localStorage.getItem('alk.dashboards.period')) ?? '30d'; } catch { return '30d'; } });
   const [rangeOpen, setRangeOpen] = useState(false);
   const [rangeFrom, setRangeFrom] = useState(() => periodDays(period).from);
@@ -478,9 +478,9 @@ export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api
     <button type="button" aria-label={t('Remove from my dashboards', 'إزالة من لوحاتي')} className="p-1" onClick={() => void pin(item, false)}><X size={15} /></button>
   </span>;
 
-  const tabDashboards = tab === 'mine' ? [] : available.filter((d) => d.tab === tab);
+  const tabDashboards = tab === 'mine' ? [] : tab === 'overview' ? available.filter((d) => d.overview) : available.filter((d) => d.tab === tab);
   const mineItems = (pins ?? []).filter((p) => (p.startsWith('std:') ? available.some((d) => d.id === p.slice(4)) : list?.some((d) => d.id === p.slice(5))));
-  const usesPeriod = (d: CatalogDashboard | undefined) => !!d && (!!d.cards || d.component === 'paid_ads' || !!d.component?.startsWith('ads_'));
+  const usesPeriod = (d: CatalogDashboard | undefined) => !!d && (!!d.cards || d.component === 'paid_ads' || !!d.component?.startsWith('ads_') || !!d.component?.startsWith('key_'));
   const showPeriod = tab === 'mine' ? mineItems.some((p) => p.startsWith('std:') && usesPeriod(catalogItem(p.slice(4)))) : tabDashboards.some(usesPeriod);
   const others = (list ?? []).filter((d) => !pinned.has(`dash:${d.id}`));
 

@@ -5,7 +5,8 @@ import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
 import DashboardTabs, { type Slots } from '@/pages/Sales/dashboards/DashboardsSection';
 import { AdsDaily, AdsOverview, AdsPerAd } from '@/pages/Sales/dashboards/AdsBlocks';
-import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type MarketingAds, type TimelineEvent } from '@/lib/dashboards/client';
+import { KeyMarketing, KeySales, KeyService } from '@/pages/Sales/dashboards/KeyBlocks';
+import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type KeyNumbers, type MarketingAds, type TimelineEvent } from '@/lib/dashboards/client';
 import { catalogItem, copyCards } from '@/lib/dashboards/catalog';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
@@ -69,6 +70,10 @@ const api: DashboardsApi = {
   pin: async (item, on) => { await wait(80); pins = on ? [...pins.filter((x) => x !== item), item] : pins.filter((x) => x !== item); return pins; },
   pinOrder: async (items) => { pins = items; return pins; },
   ads: async () => { await wait(); return ads; },
+  keyNumbers: async (_f, _t, seed) => { await wait(); return keyNumbers(seed ?? 0); },
+  interested: async (offset) => { await wait(); return { total: 37, offset, clients: Array.from({ length: Math.min(10, 37 - offset) }, (_, i) => ({ client_id: `i${offset + i}`, name: `مهتم ${offset + i + 1}`, phone: null, owner: 'يوسف صالح',
+    last_action: i % 3 ? { type: 'appointment_booking_call', result: i % 2 ? 'interested' : 'no_answer', at: hour(5 + i) } : null, last_activity_at: hour(5 + i),
+    next_action: i % 4 ? 'appointment_booking_call' : null, next_action_due_at: i % 4 ? hour(i % 2 ? -20 : 3) : null, updated_at: hour(2 + i) })) }; },
 };
 const adRow = (i: number, name: string, adset: string, spend: number, conv: number, leads: number, booked = 0) => ({ meta_id: `ad${i}`, name, adset, status: 'ACTIVE', spend, impressions: Math.round(spend * 12), link_clicks: Math.round(spend / 8), conversations: conv, first_replies: conv, leads, new_clients: Math.max(0, leads - 1), booked, visited: 0 });
 const ads: MarketingAds = {
@@ -80,8 +85,13 @@ const ads: MarketingAds = {
     adRow(3, 'Samma - IG1 - Option1 - Ad3', 'Samma - IG1 - Option1', 91.12, 0, 0), adRow(4, 'Samma - IG1 - G1 - Ad3', 'Samma - IG1 - G1', 25.81, 3, 3, 1)],
   daily: [{ day: '2026-10-18', spend: 0, conversations: 0, leads: 0 }, { day: '2026-10-19', spend: 335.33, conversations: 11, leads: 8 }, { day: '2026-10-20', spend: 78.56, conversations: 4, leads: 2 }],
 };
+const win = (k: number) => ({ calls_in_hours: 40 + k, calls_answered: 33 + k, calls_outside: 6, calls_outside_answered: 1, wa_conversations: 46, wa_replied: 46 - k, wa_within_hour: 42 - k, wa_avg_minutes: 27 + k,
+  tasks_due: 332, tasks_done: 324 - k * 9, tasks_same_day: 285, became_interested: 13, closed: 1, booked: 17 - k * 5, visited: 15 - k * 4, reserved: 1 });
+const keyNumbers = (seed: number): KeyNumbers => ({ from: hour(168), to: hour(0), before_from: hour(336), now: win(0), before: win(2), interested_now: 37,
+  chats: [1, 2, 3, 4, 5].map((i) => ({ id: `ch${seed}-${i}`, client_id: `c${i}`, name: `عميل ${seed * 5 + i}`, line: i % 2 ? 'main' as const : 'rep' as const, at: hour(i * 7), replied_at: i === 4 ? null : hour(i * 7 - 0.3), minutes: i === 4 ? null : i * 6, status: 'responded' })),
+  calls_sample: [1, 2, 3, 4, 5].map((i) => ({ id: `cl${seed}-${i}`, client_id: `c${i}`, name: i === 3 ? null : `متصل ${seed * 5 + i}`, direction: i % 2 ? 'inbound' : 'outbound', at: hour(i * 9), seconds: 40 + i * 31, agent: 'أحمد النعماني', recorded: i !== 5 })) });
 const fake = (label: string) => () => <div className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-charcoal/50">{label} · synthetic placeholder</div>;
-const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), ads_overview: (p) => <AdsOverview period={p} api={api} />, ads_per_ad: (p) => <AdsPerAd period={p} api={api} />, ads_daily: (p) => <AdsDaily period={p} api={api} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
+const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), key_service: (p) => <KeyService period={p} api={api} />, key_sales: (p) => <KeySales period={p} api={api} />, key_marketing: (p) => <KeyMarketing period={p} api={api} />, ads_overview: (p) => <AdsOverview period={p} api={api} />, ads_per_ad: (p) => <AdsPerAd period={p} api={api} />, ads_daily: (p) => <AdsDaily period={p} api={api} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
 
 function Preview() {
   const [ar, setAr] = useState(true);

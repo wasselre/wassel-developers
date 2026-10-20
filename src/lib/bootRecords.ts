@@ -27,6 +27,113 @@ export const BOOT_RECORDS_VIEW = 'records_boot';
  *  the server). The device record cache never stores them either. */
 export const BOOT_SERVER_ONLY_KEYS: readonly string[] = ['source_import', 'source_import_hash', 'maqsam_payload'];
 
+/**
+ * Display-only keys records_boot also leaves out, per model name (2026-10-20,
+ * migration 20261020150000): a third of the compressed login read — clients'
+ * notes 1.1 of 1.9 MB, the two call transcripts 0.4 of 0.7 MB. Unlike the
+ * server-only keys the app shows them, so they are read from `records` when
+ * needed (lib/recordHydration.ts): one row when a client or a call opens, a
+ * whole model before a search, sort or export that needs them. Until then a
+ * row from the login read, the device copy or the catch-up simply lacks them
+ * — never "no notes". A save that leaves one out keeps the stored value, and
+ * clients' notes only ever gain entries (trigger a0_alk_keep_server_keys).
+ * The device record cache does not store them either.
+ */
+export const BOOT_SLIM_KEYS: Readonly<Record<string, readonly string[]>> = {
+  clients: ['notes'],
+  phone_calls: ['maqsam_segments', 'transcription_text'],
+};
+
+const NO_KEYS: readonly string[] = [];
+
+/** The display-only keys records_boot leaves out of this model's rows. */
+export function bootSlimKeys(modelName: string | null | undefined): readonly string[] {
+  return (modelName && Object.prototype.hasOwnProperty.call(BOOT_SLIM_KEYS, modelName) ? BOOT_SLIM_KEYS[modelName] : undefined) ?? NO_KEYS;
+}
+
+/**
+ * A save of an existing record of a model with display-only keys: what goes
+ * to the server (`sent`, the caller's data as it is) and what the store keeps
+ * meanwhile (`local`), mirroring what the server will hold:
+ *   • a key the save leaves out keeps its stored value on the server, so the
+ *     local copy keeps the value this tab had (a slim row stays slim);
+ *   • a key the save sends that this tab never read (a slim row) is merged or
+ *     written by the server; the local copy drops it so readers read it again;
+ *   • an append-only list (clients' notes) the save sends keeps every entry
+ *     this tab knew, plus the sent ones (the server keeps the rest too).
+ * `local === data` when nothing applies.
+ */
+export function displayKeysForSave(
+  modelName: string | null | undefined,
+  previous: { data: Record<string, unknown> } | null | undefined,
+  data: Record<string, unknown>,
+): { local: Record<string, unknown>; sent: Record<string, unknown> } {
+  const keys = bootSlimKeys(modelName);
+  if (!previous || keys.length === 0) return { local: data, sent: data };
+  let local = data;
+  const edit = (): Record<string, unknown> => (local === data ? (local = { ...data }) : local);
+  for (const k of keys) {
+    const had = k in previous.data;
+    if (!(k in data)) {
+      if (had) edit()[k] = previous.data[k];
+    } else if (!had) {
+      delete edit()[k];
+    } else if (isAppendOnlyKey(modelName, k)) {
+      const merged = notesUnion(previous.data[k], data[k]);
+      if (merged !== data[k]) edit()[k] = merged;
+    }
+  }
+  return { local, sent: data };
+}
+
+/** Keys whose list only ever gains entries on the server (per model name). */
+export const APPEND_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = { clients: ['notes'] };
+
+export function isAppendOnlyKey(modelName: string | null | undefined, key: string): boolean {
+  return !!modelName && (APPEND_ONLY_KEYS[modelName]?.includes(key) ?? false);
+}
+
+function entryId(e: unknown): string | null {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const id = (e as { id?: unknown }).id;
+  return typeof id === 'string' ? id : id == null ? null : String(id);
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * What the database keeps when `written` is saved over `stored` for an
+ * append-only list (clients' notes; alkhoyool_private.notes_union, migration
+ * 20261020150000): every stored entry in its order — the written copy of an
+ * entry with the same id winning — then the written entries the stored list
+ * does not have. A written value that is not a list leaves the stored list as
+ * it is; a stored value that is not a list is replaced.
+ */
+export function notesUnion(stored: unknown, written: unknown): unknown {
+  if (!Array.isArray(stored)) return written;
+  if (!Array.isArray(written)) return stored;
+  const writtenById = new Map<string, unknown>();
+  for (const w of written) {
+    const id = entryId(w);
+    if (id !== null && !writtenById.has(id)) writtenById.set(id, w);
+  }
+  const storedIds = new Set<string>();
+  const out: unknown[] = stored.map((s) => {
+    const id = entryId(s);
+    if (id === null) return s;
+    storedIds.add(id);
+    return writtenById.has(id) ? writtenById.get(id) : s;
+  });
+  for (const w of written) {
+    const id = entryId(w);
+    if (id !== null ? storedIds.has(id) : stored.some((s) => sameJson(s, w))) continue;
+    out.push(w);
+  }
+  return out;
+}
+
 export interface BootRecordsPlan {
   /** Models the login read leaves out (summary, lazy and second-wave models). */
   excluded: string[];

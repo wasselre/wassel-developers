@@ -27,6 +27,8 @@ import { formatNumberWithCommas, formatRangeValue } from './RangeField';
 import { resolveFieldDisplay } from '@/lib/recordTranslation/resolver';
 import { isTranslatableField, kindForField } from '@/lib/valueTranslation/config';
 import type { AppModel, AppRecord, MapsConfig, ModelField, NoteEntry, User } from '@/types';
+import { modelContainingField } from '@/lib/records/largeCollections';
+import { displayValueUnread } from '@/lib/recordHydration';
 
 interface MapsViewProps {
   model: AppModel;
@@ -73,6 +75,12 @@ export function formatFieldValue(field: ModelField, raw: unknown, ctx: FormatCtx
   const { isAr, t, allRecords, models, users, recordData } = ctx;
   const joinSep = isAr ? '، ' : ', ';
 
+  // A display-only key the login read leaves out (clients' notes, call
+  // transcripts — lib/recordHydration.ts) is "not read yet", not empty.
+  if (raw === undefined && ctx.recordId && recordData && !(field.name in recordData)) {
+    const owner = modelContainingField(models, field.id);
+    if (owner && displayValueUnread(owner, ctx.recordId, field.name)) return '…';
+  }
   if (raw === null || raw === undefined || raw === '') return '—';
 
   switch (field.type) {

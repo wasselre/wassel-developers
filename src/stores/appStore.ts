@@ -52,7 +52,7 @@ import {
 } from '@/lib/recordsCache';
 import type { PaginatedRecordsByModel, RecordsPageCache } from '@/lib/recordsCache';
 import { bootExcludedModelIds, bootDeferredModelIds, isSummaryModelName, summaryViewName } from '@/lib/lazyModels';
-import { BOOT_RECORDS_VIEW, bootRecordsPlan, bootShardCount, frozenAmong, samePlan, type BootRecordsPlan } from '@/lib/bootRecords';
+import { BOOT_RECORDS_VIEW, bootRecordsPlan, bootShardCount, displayKeysForSave, frozenAmong, samePlan, type BootRecordsPlan } from '@/lib/bootRecords';
 import { modelIdsLanding, whenModelIdsLanded } from '@/lib/bootReadiness';
 import { afterPageDraw } from '@/lib/afterPageDraw';
 import { beginDeleteWindow, mergeLoadedRows, noteRecordDeleted } from '@/lib/onDemandModels';
@@ -672,6 +672,12 @@ function dirtyRecordIds(): Set<string> {
     if (id) ids.add(id);
   }
   return ids;
+}
+
+/** Whether this record has a local write in flight or queued for replay (its
+ *  row in the store is this tab's own copy: never replace it with a read). */
+export function recordHasPendingWrite(id: string): boolean {
+  return dirtyRecordIds().has(id);
 }
 
 function enqueuePendingWrite(entry: Omit<PendingWrite, 'id' | 'enqueuedAt' | 'attempts'>): void {
@@ -4389,12 +4395,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const liveVersion = previousRecord?.version ?? record.version;
     const expectedVersion =
       opts.expectedVersion !== undefined ? opts.expectedVersion : (liveVersion ?? null);
+    // Display-only keys the login read leaves out (bootRecords.BOOT_SLIM_KEYS,
+    // 2026-10-20): the server keeps a value a save leaves out and only adds to
+    // clients' notes, so the caller's data is sent as it is while the local copy
+    // mirrors what the server will hold (displayKeysForSave).
+    const displayKeys = displayKeysForSave(origModel?.name, previousRecord, enrichedData);
     const finalRecord: AppRecord = {
       ...record,
-      data: enrichedData,
+      data: displayKeys.local,
       created_by_user_id: stampedCreatedBy,
       version: liveVersion,
     };
+    const sentRecord: AppRecord = displayKeys.sent === displayKeys.local ? finalRecord : { ...finalRecord, data: displayKeys.sent };
     const modelChanged = !!enrichedModel && enrichedModel !== origModel;
 
     // 1. Apply the in-memory + appLocalStorage update synchronously so the UI
@@ -4431,7 +4443,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     //    is new. Callers that DO await get { status: 'saved' | 'queued' |
     //    'conflict' } and can react (e.g. abort a fan-out, summarize
     //    bulk-edit conflicts).
-    const result = await supabaseRecordUpsert(finalRecord, { expectedVersion });
+    const result = await supabaseRecordUpsert(sentRecord, { expectedVersion });
 
     // Sales triggers may stamp allocation metadata and generate related work.
     // Read the canonical rows the save can touch — the record, its client and

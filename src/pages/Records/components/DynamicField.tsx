@@ -42,6 +42,7 @@ import FieldConstraintControl from '@/components/matching/FieldConstraintControl
 import { CONSTRAINT_BY_SLUG, type RequirementConstraints } from '@/lib/matching/constraints';
 import type { AttachmentRef, FieldOption, ModelField } from '@/types';
 import { componentsWithCounts } from '@/lib/projects/unitComponentCounts';
+import { useDisplayFieldPending } from '@/lib/recordHydration';
 
 // Rotating palette used when the user inline-creates a new dropdown /
 // multiselect option from the record form. Matches the palette the Builder's
@@ -212,7 +213,20 @@ export default function DynamicField({
   // inputs.
   const useLocalizedEditing = Boolean(recordId) && isTranslatableField(field);
 
+  // A display-only key the login read leaves out (clients' notes, call
+  // transcripts — lib/recordHydration.ts): never offer an editor seeded with
+  // "nothing" before the stored value is in. (Saves stay safe regardless: the
+  // server keeps what a save leaves out and only adds to clients' notes.)
+  const displayPending = useDisplayFieldPending(field.name, modelId, recordId);
+
   const renderInput = () => {
+    if (displayPending) {
+      return (
+        <div className="form-input text-charcoal/40" role="status" aria-busy="true">
+          {isAr ? 'جارٍ التحميل…' : 'Loading…'}
+        </div>
+      );
+    }
     switch (field.type) {
       case 'text':
         if (useLocalizedEditing) {

@@ -33,6 +33,8 @@ import {
 } from '@/lib/adhocFilterUtils';
 import { useApplyViewScope, useApplyVisibleViews, useModelPermissions } from '@/hooks/usePermission';
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
+import { bootSlimKeys } from '@/lib/bootRecords';
+import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/recordHydration';
 import { isSummaryModel } from '@/lib/lazyModels';
 import { groupRecordsByProperty, type PropertyGroup } from '@/lib/marketListings/propertyGroups';
 import PropertyGroupModal from './components/PropertyGroupModal';
@@ -383,6 +385,37 @@ export default function RecordListPage() {
     return groupedRecords.slice(start, start + pageSize);
   }, [groupedRecords, currentPage, pageSize]);
 
+  // Display-only keys (clients' notes, call transcripts) are not part of the
+  // login read (lib/recordHydration.ts). A search over them, a sort or filter
+  // on them reads them for the whole model first; until they are in, the list
+  // says so instead of quietly missing the rows they would match.
+  const displayKeys = bootSlimKeys(model?.name);
+  const displayFieldIds = useMemo(
+    () => (model && displayKeys.length > 0
+      ? model.schema.sections.flatMap((sec) => sec.fields).filter((f) => displayKeys.includes(f.name)).map((f) => f.id)
+      : []),
+    [model, displayKeys],
+  );
+  const scopedSearchName = searchField === 'all' ? null : expandedSearchFields.find((f) => f.id === searchField)?.field.name ?? null;
+  const displayKeysNeeded = displayKeys.length > 0 && (
+    (search.trim() !== '' && (scopedSearchName === null || displayKeys.includes(scopedSearchName)))
+    || (sortFieldName !== null && displayKeys.includes(sortFieldName))
+    || displayFieldIds.some((id) => id in adhocFilters || JSON.stringify(activeView?.conditions ?? []).includes(id))
+  );
+  const displayKeysLoading = useModelDisplayKeysPending(model, displayKeysNeeded);
+  // An export carries every row's value: read them first, then export the
+  // store's rows as they are then.
+  const exportRecords = async (pick: (rows: AppRecord[]) => AppRecord[]) => {
+    if (!model) return;
+    if (displayKeys.length > 0 && !(await whenModelDisplayKeysRead(model.id))) {
+      addToast(isAr ? 'تعذّر تحميل كل البيانات للتصدير — حاول مرة أخرى.' : 'Could not load every value for the export — try again.', 'error');
+      return;
+    }
+    const st = useAppStore.getState();
+    const x = await loadExcel();
+    x.exportToExcel(model, pick(st.records[model.id] ?? []), language, st.records, models);
+  };
+
   if (!model) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-charcoal/40">
@@ -446,8 +479,7 @@ export default function RecordListPage() {
 
   const handleBulkExport = () => {
     if (!model || selectedIds.size === 0) return;
-    const selectedRecords = modelRecords.filter((r) => selectedIds.has(r.id));
-    void loadExcel().then((x) => x.exportToExcel(model, selectedRecords, language, records, models));
+    void exportRecords((rows) => rows.filter((r) => selectedIds.has(r.id)));
   };
 
   // Shared view-mode toggle, used both inline (table/cards) and floating
@@ -508,7 +540,7 @@ export default function RecordListPage() {
             </div>
             <div className="flex items-center gap-2">
               {perms.has('export') && (
-                <Button variant="ghost" onClick={() => void loadExcel().then((x) => x.exportToExcel(model, modelRecords, language, records, models))}>
+                <Button variant="ghost" onClick={() => { const visible = new Set(modelRecords.map((r) => r.id)); void exportRecords((rows) => rows.filter((r) => visible.has(r.id))); }}>
                   <Download size={16} />
                   {isAr ? 'تصدير' : 'Export'}
                 </Button>
@@ -578,6 +610,11 @@ export default function RecordListPage() {
                   placeholder={searchPlaceholder}
                   className="form-input ps-9 text-sm"
                 />
+                {displayKeysLoading && (
+                  <span role="status" className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40">
+                    {isAr ? 'جارٍ تحميل الملاحظات…' : 'Loading notes…'}
+                  </span>
+                )}
               </div>
             </div>
             {viewMode === 'table' && (

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppModel, AppRecord } from '@/types';
 import { useFieldPermissionResolver } from '@/hooks/usePermission';
+import { useDisplayKeysPending } from '@/lib/recordHydration';
 import DynamicCell from '@/pages/Records/components/DynamicCell';
 import { fieldBySlug, type ClientView, type ClientViewCtx } from '../../lib/clientView';
 import PreferredProjects from '../PreferredProjects';
@@ -19,6 +20,8 @@ export default function ProfileTab({ client, model, view, ctx, isAr, canEdit, se
   isAr: boolean; canEdit: boolean; section?: string; onOpenFullForm: () => void;
 }) {
   const permission = useFieldPermissionResolver(model.id);
+  // Notes are not part of the login read (lib/recordHydration.ts): read them now.
+  const notesPending = useDisplayKeysPending(model, client.id);
   const [showPreferenceEditor, setShowPreferenceEditor] = useState(section === 'preferences');
   useEffect(() => { if (section === 'preferences') setShowPreferenceEditor(true); }, [section]);
   const L = (ar: string, en: string) => isAr ? ar : en;
@@ -81,7 +84,7 @@ export default function ProfileTab({ client, model, view, ctx, isAr, canEdit, se
         <h2 className="text-base font-bold text-chocolate">{L('ملاحظات المبيعات', 'Sales notes')}</h2>
         <button type="button" onClick={onOpenFullForm} className="text-xs font-semibold text-copper hover:underline">{L('فتح السجل الكامل', 'Open full record')}</button>
       </div>
-      {notes.length ? <ul className="space-y-2">{notes.map((note, i) => <li key={i} className="text-sm leading-relaxed text-charcoal/75">{note.text}</li>)}</ul> : <p className="text-sm text-charcoal/40">{L('لا توجد ملاحظات محفوظة.', 'No saved notes.')}</p>}
+      {notesPending ? <p className="text-sm text-charcoal/40" role="status" aria-busy="true">{L('جارٍ تحميل الملاحظات…', 'Loading notes…')}</p> : notes.length ? <ul className="space-y-2">{notes.map((note, i) => <li key={i} className="text-sm leading-relaxed text-charcoal/75">{note.text}</li>)}</ul> : <p className="text-sm text-charcoal/40">{L('لا توجد ملاحظات محفوظة.', 'No saved notes.')}</p>}
     </section>}
   </div>;
 }

@@ -9,21 +9,30 @@
  * actual mutation still goes through the regular Builder save path.
  */
 import type { AppRecord } from '@/types';
+import { bootSlimKeys } from '@/lib/bootRecords';
 
 /**
  * Count records whose `data[fieldName]` holds any meaningful value.
  * Treats `undefined`, `null`, empty string, and empty array as "no data."
  * Anything else — number 0 included — counts.
+ *
+ * `modelName`: a display-only key the login read leaves out (clients' notes,
+ * call transcripts — bootRecords.BOOT_SLIM_KEYS) is missing from rows that
+ * were never opened, which is "not read", not "empty": such a row counts, so
+ * the warning before a destructive change is never skipped.
  */
 export function countRecordsWithFieldData(
   modelId: string,
   fieldName: string,
   records: Record<string, AppRecord[]>,
+  modelName?: string,
 ): number {
   const rows = records[modelId] ?? [];
+  const unread = bootSlimKeys(modelName).includes(fieldName);
   let count = 0;
   for (const r of rows) {
     const v = r.data?.[fieldName];
+    if (unread && r.data && !(fieldName in r.data)) { count++; continue; }
     if (v === undefined || v === null) continue;
     if (typeof v === 'string' && v.trim() === '') continue;
     if (Array.isArray(v) && v.length === 0) continue;

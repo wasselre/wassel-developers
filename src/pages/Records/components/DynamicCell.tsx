@@ -19,6 +19,7 @@ import {
 import { VideoCell, MultiVideoCell } from './VideoField';
 import { resolveFieldDisplay, useFieldDisplayVersion } from '@/lib/recordTranslation/resolver';
 import { isTranslatableField, kindForField } from '@/lib/valueTranslation/config';
+import { useDisplayCellPending } from '@/lib/recordHydration';
 import type { ModelField, AppRecord, AttachmentRef, NoteEntry, LocationLevel, TableColumn } from '@/types';
 
 interface DynamicCellProps {
@@ -56,6 +57,10 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
   // Re-render when async translations arrive (record-store hydration or the
   // legacy overlay's misses resolving).
   useFieldDisplayVersion();
+  // A display-only key the login read leaves out (clients' notes, call
+  // transcripts): «…» while it is read, never "no notes" (lib/recordHydration.ts).
+  const displayPending = useDisplayCellPending(field.name, recordId);
+  if (displayPending) return <span className="text-charcoal/40" aria-busy="true">…</span>;
 
   // Mirror fields resolve at render time by hopping through a sibling lookup.
   // Handle BEFORE the empty check so sibling-not-selected / deleted-record states render correctly.

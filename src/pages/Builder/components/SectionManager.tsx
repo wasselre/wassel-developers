@@ -305,7 +305,7 @@ export default function SectionManager({ model, onChange, ownerKind = 'model', r
     if (!targetField) return;
 
     if (ownerKind === 'model') {
-      const recordCount = countRecordsWithFieldData(model.id, targetField.name, records);
+      const recordCount = countRecordsWithFieldData(model.id, targetField.name, records, model.name);
       if (recordCount > 0) {
         setDeleteFieldPrompt({ sectionId, field: targetField, recordCount });
         return;

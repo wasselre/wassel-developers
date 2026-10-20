@@ -15,7 +15,9 @@ import { activityLogger } from '@/lib/activityLogger';
 import { supabase } from '@/lib/supabase';
 import { setFormUnsaved } from '@/lib/staleBuild';
 import { shouldAdoptResync } from '@/lib/conflictBreaker';
-import { rebaseFormSave } from '@/lib/records/rebaseFormSave';
+import { rebaseFormSave, sameValue } from '@/lib/records/rebaseFormSave';
+import { bootSlimKeys } from '@/lib/bootRecords';
+import { useDisplayKeysPending } from '@/lib/recordHydration';
 import { isSummaryModel } from '@/lib/lazyModels';
 import type { AppRecord, CustomButton } from '@/types';
 import { componentCountError } from '@/lib/projects/unitComponentCounts';
@@ -372,6 +374,36 @@ function GenericRecordFormPage() {
     baselineRef.current = { ...baselineRef.current, ...summaryDetail.data };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSummary, summaryDetail]);
+
+  // Display-only keys (clients' notes, call transcripts) are not part of the
+  // login read (lib/recordHydration.ts): read them when the record opens and,
+  // once in, fold them into the form and its baseline — as the summary detail
+  // above — without touching a field the user already changed. Until then
+  // their fields show as loading (DynamicField), never as empty.
+  const displayPending = useDisplayKeysPending(model, isNew ? null : recordId);
+  const displayKeys = bootSlimKeys(model?.name);
+  const displayKeysIn = !isNew && !!existingRecord && displayKeys.length > 0 && !displayPending;
+  useEffect(() => {
+    if (!displayKeysIn || !existingRecord) return;
+    const server = existingRecord.data;
+    const seeded = baselineRef.current;
+    const baseline = { ...seeded };
+    setFormData((prev) => {
+      const next = { ...prev };
+      for (const k of displayKeys) {
+        if (!sameValue(prev[k], seeded[k])) continue;
+        if (k in server) next[k] = server[k];
+        else delete next[k];
+      }
+      return next;
+    });
+    for (const k of displayKeys) {
+      if (k in server) baseline[k] = server[k];
+      else delete baseline[k];
+    }
+    baselineRef.current = baseline;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayKeysIn, existingRecord?.id, existingRecord?.version]);
 
   // Activity log — fire one "record opened" event per record-mount. The
   // RecordFormPageRoute wrapper in App.tsx remounts on recordId change, so

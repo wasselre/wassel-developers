@@ -591,7 +591,7 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
     // when the field has no data. This is the Builder's minimum-safe data-loss
     // guard; the save proceeds only after explicit confirmation.
     if (field && field.type !== saved.type && isTypeChangeLossy(field.type, saved.type)) {
-      const recordCount = countRecordsWithFieldData(model.id, field.name, records);
+      const recordCount = countRecordsWithFieldData(model.id, field.name, records, model.name);
       if (recordCount > 0) {
         setTypeChangePrompt({
           saved,

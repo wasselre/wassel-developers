@@ -12,7 +12,7 @@ import {
   DRILL_PAGE_SIZE, STALE, type DrillClient, type Ticket, type DrillPage, type GroupKind, type ReportTap, type Measure, type TimelineEvent, type View,
 } from '@/lib/dashboards/client';
 import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLabel, groupLabel, groupMembersLabel, kindLabel, sinceLabel, outcomeLabel, resultLabel, rowLabel, tapLabel, taskTypeLabel } from '@/lib/dashboards/labels';
-import { CATALOG, TABS, cardsFor, catalogItem, copyCards, type CatalogDashboard, type ComponentKey, type TabKey, type TabPeriod } from '@/lib/dashboards/catalog';
+import { CATALOG, MAX_RANGE_DAYS, TABS, cardsFor, catalogItem, copyCards, parsePeriod, periodDays, rangePeriod, type CatalogDashboard, type ComponentKey, type PresetPeriod, type TabKey, type TabPeriod } from '@/lib/dashboards/catalog';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 import { adAttributionApi, type AdLink } from '@/lib/adAttribution/client';
 import { costPer, metaInsightsApi, type MetaSpend } from '@/lib/metaInsights/client';
@@ -404,7 +404,7 @@ function ReadyDashboard({ d, period, api, slots, controls }: { d: CatalogDashboa
 }
 
 // ------------------------------------------------------------------ the page
-const PERIODS: { key: TabPeriod; en: string; ar: string }[] = [
+const PERIODS: { key: PresetPeriod; en: string; ar: string }[] = [
   { key: 'today', en: 'Today', ar: 'اليوم' }, { key: '7d', en: '7 days', ar: '٧ أيام' }, { key: '30d', en: '30 days', ar: '٣٠ يوماً' }, { key: '90d', en: '90 days', ar: '٩٠ يوماً' },
 ];
 const readLocal = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
@@ -422,7 +422,11 @@ const writeLocal = (key: string, v: string) => { try { localStorage.setItem(key,
 export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api?: DashboardsApi; slots?: Slots }) {
   const { isAr, t } = useT();
   const [tab, setTabState] = useState<TabKey>(() => readLocal('alk.dashboards.tab', TABS.map((x) => x.key), 'mine'));
-  const [period, setPeriodState] = useState<TabPeriod>(() => readLocal('alk.dashboards.period', PERIODS.map((x) => x.key), '30d'));
+  const [period, setPeriodState] = useState<TabPeriod>(() => { try { return parsePeriod(localStorage.getItem('alk.dashboards.period')) ?? '30d'; } catch { return '30d'; } });
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const [rangeFrom, setRangeFrom] = useState(() => periodDays(period).from);
+  const [rangeTo, setRangeTo] = useState(() => periodDays(period).to);
+  const [rangeError, setRangeError] = useState('');
   const setTab = (k: TabKey) => { setTabState(k); writeLocal('alk.dashboards.tab', k); };
   const setPeriod = (p: TabPeriod) => { setPeriodState(p); writeLocal('alk.dashboards.period', p); };
   const [pins, setPins] = useState<string[] | null>(null);
@@ -492,10 +496,27 @@ export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api
     </nav>
     {showPeriod && <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="text-charcoal/60">{t('Period', 'الفترة')}</span>
-      {PERIODS.map((p) => <button key={p.key} type="button" onClick={() => setPeriod(p.key)}
+      {PERIODS.map((p) => <button key={p.key} type="button" onClick={() => { setPeriod(p.key); setRangeOpen(false); }}
         className={`rounded-full px-3 py-1 border ${period === p.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`}>{isAr ? p.ar : p.en}</button>)}
+      <button type="button" aria-expanded={rangeOpen} onClick={() => { const d = periodDays(period); setRangeFrom(d.from); setRangeTo(d.to); setRangeError(''); setRangeOpen((v) => !v); }}
+        className={`rounded-full px-3 py-1 border ${period.startsWith('range:') ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`}>
+        {period.startsWith('range:') ? <span dir="ltr">{periodDays(period).from} → {periodDays(period).to}</span> : t('Dates…', 'تواريخ…')}</button>
       <span className="text-charcoal/45">{t('The detailed reports keep their own filters.', 'التقارير التفصيلية لها فلاترها الخاصة.')}</span>
     </div>}
+    {showPeriod && rangeOpen && <form className="flex flex-wrap items-end gap-2 text-xs rounded-xl border border-sand bg-white p-3" onSubmit={(e) => {
+      e.preventDefault();
+      const p = rangePeriod(rangeFrom, rangeTo);
+      if (!p) { setRangeError(rangeFrom > rangeTo ? t('The start must be on or before the end.', 'يجب أن تكون البداية قبل النهاية أو في يومها.') : t(`Choose both days, at most ${MAX_RANGE_DAYS} days apart.`, `اختر اليومين، وبينهما ${MAX_RANGE_DAYS} يوم كحد أقصى.`)); return; }
+      setPeriod(p); setRangeOpen(false);
+    }}>
+      <label className="grid gap-1"><span className="text-charcoal/60">{t('From', 'من')}</span>
+        <input type="date" className="form-input w-auto" value={rangeFrom} max={rangeTo || undefined} onChange={(e) => { setRangeFrom(e.target.value); setRangeError(''); }} required /></label>
+      <label className="grid gap-1"><span className="text-charcoal/60">{t('To (included)', 'إلى (شامل)')}</span>
+        <input type="date" className="form-input w-auto" value={rangeTo} min={rangeFrom || undefined} onChange={(e) => { setRangeTo(e.target.value); setRangeError(''); }} required /></label>
+      <button type="submit" className="rounded-xl px-4 py-2 bg-copper text-white font-semibold">{t('Show', 'عرض')}</button>
+      <button type="button" className="rounded-xl px-3 py-2 border border-sand" onClick={() => setRangeOpen(false)}>{t('Cancel', 'إلغاء')}</button>
+      {rangeError && <span role="alert" className="text-red-700 basis-full">{rangeError}</span>}
+    </form>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
     {tab !== 'mine' && <div className="space-y-5">

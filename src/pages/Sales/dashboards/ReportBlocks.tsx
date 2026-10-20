@@ -12,7 +12,7 @@ import { broadcastsApi, type Broadcast } from '@/lib/broadcasts/client';
 import { fetchOrganicPulse, fetchPaidAnalytics, type MosAccountPulse, type PaidAnalytics } from '@/lib/marketingOS/client';
 import { homeApi, type HomeNow } from '@/lib/home/client';
 import { change } from '@/lib/home/client';
-import type { TabPeriod } from '@/lib/dashboards/catalog';
+import { periodDays, type TabPeriod } from '@/lib/dashboards/catalog';
 
 const useAr = () => useAppStore((s) => s.language) === 'ar';
 const num = (n: number | null | undefined, isAr: boolean, digits = 0) => (n === null || n === undefined || !Number.isFinite(n) ? '—'
@@ -51,20 +51,13 @@ export function RecentBroadcasts() {
     <p className="text-[11px] text-charcoal/50 pt-2">{t('Open «Broadcasts» for each broadcast’s full report.', 'افتح «البث» لتقرير كل بث كاملاً.')}</p></div>;
 }
 
-const isoDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
-function dayRange(p: TabPeriod): { from: string; to: string } {
-  const to = new Date();
-  const days = p === 'today' ? 0 : p === '7d' ? 6 : p === '30d' ? 29 : 89;
-  return { from: isoDay(new Date(to.getTime() - days * 86_400_000)), to: isoDay(to) };
-}
-
 /** Paid ads in the period, against the period before (marketing workspace's analytics). */
 export function PaidAdsSummary({ period }: { period: TabPeriod }) {
   const isAr = useAr(); const t = (en: string, ar: string) => (isAr ? ar : en);
   const navigate = useNavigate();
   const [data, setData] = useState<PaidAnalytics | null>(null);
   const [e, setE] = useState('');
-  useEffect(() => { setData(null); setE(''); fetchPaidAnalytics({ period: 'custom', ...dayRange(period) }).then(setData, (x) => setE(err(x))); }, [period]);
+  useEffect(() => { setData(null); setE(''); fetchPaidAnalytics({ period: 'custom', ...periodDays(period) }).then(setData, (x) => setE(err(x))); }, [period]);
   if (e) return <Fail e={e} />;
   if (!data) return <Loading />;
   const c = data.current.totals, b = data.previous.totals;

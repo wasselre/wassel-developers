@@ -107,8 +107,8 @@ export const dashboardsApi = {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),
   options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
   /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
-  /** Paid ads for the days from `from` to today (the ad account's days). */
-  ads: (from: string) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from }),
+  /** Paid ads for the ad account's days from `from` to `to` (both included). */
+  ads: (from: string, to: string) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from, p_to: to }),
   pins: () => rpc<string[]>('alk_dashboard_pins_list', {}),
   pin: (item: string, on: boolean) => rpc<string[]>('alk_dashboard_pin', { p_item: item, p_on: on }),
   pinOrder: (items: string[]) => rpc<string[]>('alk_dashboard_pins_order', { p_items: items }),

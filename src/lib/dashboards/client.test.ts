@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STALE, cardRequest, fewAtATime, periodRange, type CardSpec } from './client';
 import { BREAKDOWNS_FOR, VIEWS_FOR, groupMembersLabel, outcomeLabel, resultLabel, rowLabel } from './labels';
-import { CATALOG, TABS, cardPeriod, cardsFor, copyCards } from './catalog';
+import { CATALOG, TABS, cardPeriod, cardsFor, copyCards, parsePeriod, periodDays, periodTimes, rangePeriod } from './catalog';
 
 const now = new Date('2026-10-15T12:00:00Z');
 const card: CardSpec = { id: 'c', title: 't', group: { kind: 'new_arrivals', channel: 'any' }, period: { preset: '7d' }, measure: 'tasks', breakdown: 'status', view: 'bars' };
@@ -76,6 +76,23 @@ describe('dashboard cards', () => {
     const pipeline = CATALOG.find((d) => d.id === 'sales-pipeline')!;
     expect(cardsFor(pipeline, '7d').every((c) => c.period.preset === '7d')).toBe(true);
     expect(pipeline.cards!.every((c) => c.period.preset === '30d')).toBe(true); // the catalog itself is untouched
+  });
+  it('an exact date range: valid days in order, at most 400 days, both days included', () => {
+    expect(rangePeriod('2026-10-01', '2026-10-15')).toBe('range:2026-10-01:2026-10-15');
+    expect(rangePeriod('2026-10-15', '2026-10-01')).toBeNull(); // backwards
+    expect(rangePeriod('2026-10-01', '')).toBeNull();
+    expect(rangePeriod('2025-01-01', '2026-10-01')).toBeNull(); // over 400 days
+    expect(parsePeriod('range:2026-10-01:2026-10-15')).toBe('range:2026-10-01:2026-10-15');
+    expect(parsePeriod('range:2026-10-15:2026-10-01')).toBeNull();
+    expect(parsePeriod('7d')).toBe('7d');
+    expect(parsePeriod('junk')).toBeNull();
+    const p = rangePeriod('2026-10-01', '2026-10-15')!;
+    expect(periodDays(p)).toEqual({ from: '2026-10-01', to: '2026-10-15' });
+    expect(periodTimes(p)).toEqual({ from: '2026-10-01T00:00:00+03:00', to: '2026-10-15T23:59:59+03:00' });
+    expect(cardPeriod(p)).toEqual({ preset: 'custom', from: '2026-10-01T00:00:00+03:00', to: '2026-10-15T23:59:59+03:00' });
+    const at = new Date('2026-10-20T09:00:00Z');
+    expect(periodDays('7d', at)).toEqual({ from: '2026-10-14', to: '2026-10-20' });
+    expect(periodDays('today', at)).toEqual({ from: '2026-10-20', to: '2026-10-20' });
   });
   it('a copy gets its own card ids, leaving the ready-made dashboard untouched', () => {
     const source = CATALOG.find((d) => d.id === 'bc-report')!.cards!;

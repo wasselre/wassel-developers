@@ -8,22 +8,16 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { dashboardsApi, type AdRow, type DashboardsApi, type MarketingAds } from '@/lib/dashboards/client';
-import type { TabPeriod } from '@/lib/dashboards/catalog';
+import { periodTimes, type TabPeriod } from '@/lib/dashboards/catalog';
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const DAYS: Record<TabPeriod, number> = { today: 1, '7d': 7, '30d': 30, '90d': 90 };
-
-/** The first day of the period: today, or the last 7 / 30 / 90 days including today. */
-export function adsFrom(p: TabPeriod, now = new Date()): string {
-  return new Date(now.getTime() - (DAYS[p] - 1) * 86_400_000).toISOString();
-}
-
 // one request per period and api, shared by the blocks on screen, kept for two minutes
 const cache = new Map<string, { at: number; p: Promise<MarketingAds> }>();
 function load(api: DashboardsApi, period: TabPeriod): Promise<MarketingAds> {
   const key = period; const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 120_000) return hit.p;
-  const p = api.ads(adsFrom(period));
+  const t = periodTimes(period);
+  const p = api.ads(t.from, t.to);
   cache.set(key, { at: Date.now(), p });
   p.catch(() => cache.delete(key));
   return p;

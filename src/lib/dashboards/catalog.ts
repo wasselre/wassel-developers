@@ -9,7 +9,9 @@ import type { CardSpec } from './client';
 
 export type TabKey = 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
 export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily' | 'today';
-export type TabPeriod = 'today' | '7d' | '30d' | '90d';
+export type PresetPeriod = 'today' | '7d' | '30d' | '90d';
+/** A preset, or exact days (Riyadh, both included): 'range:2026-10-01:2026-10-15'. */
+export type TabPeriod = PresetPeriod | `range:${string}:${string}`;
 
 export interface CatalogDashboard {
   id: string; tab: Exclude<TabKey, 'mine'>; en: string; ar: string; aboutEn: string; aboutAr: string;
@@ -151,11 +153,39 @@ export const CATALOG: CatalogDashboard[] = [
 
 export const catalogItem = (id: string) => CATALOG.find((d) => d.id === id);
 
-/** The tab's period as a card period (today = since midnight in Riyadh). */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const riyadhDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
+export const MAX_RANGE_DAYS = 400;
+
+/** Exact days as a period; null unless both are days, in order, at most 400 days apart. */
+export function rangePeriod(from: string, to: string): TabPeriod | null {
+  if (!DAY.test(from) || !DAY.test(to) || from > to) return null;
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
+  return days <= MAX_RANGE_DAYS ? `range:${from}:${to}` : null;
+}
+/** A stored value back as a period (a preset or a valid range), else null. */
+export function parsePeriod(v: string | null | undefined): TabPeriod | null {
+  if (v === 'today' || v === '7d' || v === '30d' || v === '90d') return v;
+  const m = /^range:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(v ?? '');
+  return m ? rangePeriod(m[1]!, m[2]!) : null;
+}
+/** The first and last day of the period (Riyadh, both included). */
+export function periodDays(p: TabPeriod, now = new Date()): { from: string; to: string } {
+  if (p.startsWith('range:')) { const [, from = '', to = ''] = p.split(':'); return { from, to }; }
+  const back = p === 'today' ? 0 : p === '7d' ? 6 : p === '30d' ? 29 : 89;
+  return { from: riyadhDay(new Date(now.getTime() - back * 86_400_000)), to: riyadhDay(now) };
+}
+/** The period as times: from the first day's midnight to the end of the last day (or now). */
+export function periodTimes(p: TabPeriod, now = new Date()): { from: string; to: string } {
+  const { from, to } = periodDays(p, now);
+  return { from: `${from}T00:00:00+03:00`, to: p.startsWith('range:') ? `${to}T23:59:59+03:00` : now.toISOString() };
+}
+
+/** The tab's period as a card period (today = since midnight in Riyadh; a range = its exact days). */
 export function cardPeriod(p: TabPeriod, now = new Date()): CardSpec['period'] {
-  if (p !== 'today') return { preset: p };
-  const day = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
-  return { preset: 'custom', from: `${day}T00:00:00+03:00` };
+  if (p.startsWith('range:')) { const t = periodTimes(p, now); return { preset: 'custom', from: t.from, to: t.to }; }
+  if (p !== 'today') return { preset: p as Exclude<PresetPeriod, 'today'> };
+  return { preset: 'custom', from: `${riyadhDay(now)}T00:00:00+03:00` };
 }
 
 /** A catalog dashboard's cards, counted for this period. */

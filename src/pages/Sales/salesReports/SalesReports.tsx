@@ -1,28 +1,38 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, RefreshCw, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '@/stores/appStore';
+import { useModelsPending } from '@/lib/bootReadiness';
 import { getSalesProcessConfig } from '@/lib/salesProcess/config';
 import type { AppRecord } from '@/types';
-import { loadSalesData } from './load';
-import { computeSalesReport, eventProject, eventRep, idOf, valuesOf, type Filters, type SalesData } from './metrics';
+import { salesDataFromRecords } from './load';
+import { computeSalesReport, eventProject, eventRep, idOf, REPORT_MODELS, valuesOf, type Filters, type SalesData } from './metrics';
 
 export default function SalesReports() {
   const models = useAppStore(s => s.models);
   const isAr = useAppStore(s => s.language) === 'ar';
   const users = useAppStore(s => s.users);
   const records = useAppStore(s => s.records);
-  const [data, setData] = useState<SalesData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  // The report's rows are the ones already in memory (load.ts salesDataFromRecords):
+  // no network load, recounted when one of the report models changes.
+  const pending = useModelsPending(REPORT_MODELS);
+  const reportIds = useMemo(() => REPORT_MODELS.map(name => models.find(m => m.name === name)?.id ?? ''), [models]);
+  const reportRows = useAppStore(useShallow(s => reportIds.map(id => s.records[id])));
   const [revision, setRevision] = useState(0);
+  const derived = useMemo((): { data: SalesData | null; error: boolean } => {
+    if (pending) return { data: null, error: false };
+    try {
+      return { data: salesDataFromRecords(models, Object.fromEntries(reportIds.map((id, i) => [id, reportRows[i]]))), error: false };
+    } catch {
+      return { data: null, error: true };
+    }
+    // `revision`: Refresh counts again from the current records.
+  }, [pending, models, reportIds, reportRows, revision]);
+  const { data, error } = derived;
+  const loading = pending;
   const [loadedAt, setLoadedAt] = useState<number>();
-  useEffect(() => {
-    let live = true;
-    setLoading(true); setError(false);
-    void loadSalesData(models).then(rows => { if (live) { setData(rows); setLoadedAt(Date.now()); } }).catch(() => { if (live) setError(true); }).finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [models, revision]);
+  useEffect(() => { if (data) setLoadedAt(Date.now()); }, [data]);
   const names = Object.fromEntries(users.map(u => [u.id, isAr ? u.name_ar || u.name_en : u.name_en || u.name_ar]));
   const projects = Object.fromEntries(Object.values(records).flat().filter(r => r.data.project_name || r.data.project_name_ar).map(r => [r.id, String(r.data.project_name_ar || r.data.project_name)]));
   return <div className="space-y-4"><div className="flex items-center justify-between gap-3 text-sm text-charcoal/60"><span>{loadedAt && new Date(loadedAt).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })} · {isAr ? 'الرياض' : 'Riyadh'}</span><button className="flex items-center gap-2 border rounded-xl px-3 py-2" disabled={loading} onClick={() => setRevision(v => v + 1)}><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/>{isAr ? 'تحديث' : 'Refresh'}</button></div>

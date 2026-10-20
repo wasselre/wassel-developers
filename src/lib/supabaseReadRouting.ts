@@ -41,7 +41,9 @@
  * alk_dashboard_pins_list and alk_marketing_ads checked the same way that day
  * (STABLE, 9 and 10 functions, none writing), and the «الأهم» tab's
  * alk_key_numbers and alk_interested_clients, which the home page opens on
- * (STABLE, 18 and 13 functions, none writing; no setseed / set_config).
+ * (STABLE, 18 and 13 functions, none writing; no setseed / set_config); and
+ * alk_key_drill, the records behind each «الأهم» number (STABLE; its helpers
+ * agent_label, chat_target, ws_windows and dashboard_ignored only read).
  *
  * A call to one of these that cannot travel as a GET (an argument that is not
  * a plain value, or too long for a URL) stays a POST to the primary; it writes
@@ -58,9 +60,10 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_dashboards_list: [],
   alk_home_now: [],
   alk_home_period: [],
-  alk_interested_clients: [],
+  alk_interested_clients: ['p_project'],
+  alk_key_drill: [],
   alk_key_numbers: [],
-  alk_marketing_ads: [],
+  alk_marketing_ads: ['p_campaign'],
   alk_my_duty: ['p_at'],
   alk_project_send_context: [],
   alk_project_send_context_task: [],

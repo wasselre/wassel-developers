@@ -2,7 +2,7 @@
  * When an open sales task becomes late (owner, 2026-10-20): at the end of the
  * assignee's shift that covers its due time, not at the due time itself. The
  * database works it out (`alk_task_late_after`, migration
- * 20261020130000_alkhoyool_shift_late_tasks.sql), so the app and the home
+ * 20261020200000_alkhoyool_shift_late_tasks.sql), so the app and the home
  * page count the same tasks.
  *
  * The moments are kept in memory and refreshed in the background at most once

@@ -1537,6 +1537,48 @@ async function loadLoginRecords(opts: {
   return frozenRows.length > 0 ? plain.concat(frozenRows) : plain;
 }
 
+/** Rows per model the store held when the last boot finished. Sizes a later
+ *  network load of a model when the device copy cannot (dropped, expired, a
+ *  new format, or the record cache off) — 16 ranges for client options instead
+ *  of 32, one request instead of 32 for a small model. */
+const MODEL_ROW_COUNTS_KEY = 'wassell_model_rows';
+
+function rememberModelRowCounts(records: Record<string, AppRecord[]>, ids: Iterable<string>): void {
+  const next: Record<string, number> = { ...(loadLocal<Record<string, number>>(MODEL_ROW_COUNTS_KEY) ?? {}) };
+  let changed = false;
+  for (const id of ids) {
+    const n = records[id]?.length;
+    if (typeof n === 'number' && next[id] !== n) { next[id] = n; changed = true; }
+  }
+  if (changed) saveLocal(MODEL_ROW_COUNTS_KEY, next);
+}
+
+/** How many rows of these models this person may see, as the server counts
+ *  them now (HEAD requests under their own row security, read from the
+ *  replica); null when that cannot be read. For models this device has never
+ *  loaded, so their network load is sized like any other. */
+async function countVisibleRows(modelIds: string[], frozen: ReadonlySet<string>): Promise<number | null> {
+  if (!supabase) return null;
+  const plain = modelIds.filter((id) => !frozen.has(id));
+  const frozenIds = modelIds.filter((id) => frozen.has(id));
+  try {
+    const answers = await Promise.all([
+      plain.length > 0 ? supabase.from(BOOT_RECORDS_VIEW).select('id', { count: 'exact', head: true }).in('model_id', plain) : null,
+      frozenIds.length > 0 ? supabase.from('unified_records').select('id', { count: 'exact', head: true }).in('model_id', frozenIds) : null,
+    ]);
+    let n = 0;
+    for (const a of answers) {
+      if (!a) continue;
+      if (a.error || typeof a.count !== 'number') return null;
+      n += a.count;
+    }
+    return n;
+  } catch (err) {
+    console.warn('[init] counting rows to size a load failed:', err);
+    return null;
+  }
+}
+
 /** Wave 1 for a plan, ranges sized from the previous login's row count. */
 async function loadWaveOneRecords(plan: BootRecordsPlan): Promise<AppRecord[] | null> {
   const rows = await loadLoginRecords({
@@ -2304,19 +2346,34 @@ export const useAppStore = create<AppState>((set, get) => ({
       : Promise.resolve(null);
     // How many id ranges a network load of some models requests at once
     // (lib/bootRecords.ts bootShardCount), from the rows the device copy held
-    // for them; 32 when unknown. A big model the copy cannot paint (edited
+    // for them, else the rows the last boot on this device held, else the
+    // server's own count (2026-10-20: a device without a copy requested 32
+    // ranges for every such load — 32 for client options' 12.8k rows, 32 for a
+    // model of a few hundred). A big model the copy cannot paint (edited
     // since, or loaded after the first paint) arrives in about one round trip
     // instead of a page at a time.
     const rowHintsP: Promise<Map<string, number>> = recordCache ? recordCache.storedRowCounts() : Promise.resolve(new Map());
+    const rememberedRows = loadLocal<Record<string, number>>(MODEL_ROW_COUNTS_KEY) ?? {};
+    const serverCounts = new Map<string, Promise<number | null>>();
     const shardsFor = async (ids: string[]): Promise<number> => {
       const hints = await rowHintsP;
       let n = 0;
-      let known = false;
+      const unknown: string[] = [];
       for (const id of ids) {
-        const c = hints.get(id);
-        if (c !== undefined) { n += c; known = true; }
+        const c = hints.get(id) ?? rememberedRows[id];
+        if (typeof c === 'number' && Number.isFinite(c)) n += c;
+        else unknown.push(id);
       }
-      return bootShardCount(known ? n : null);
+      if (unknown.length === 0) return bootShardCount(n);
+      const key = [...unknown].sort().join(',');
+      let counted = serverCounts.get(key);
+      if (!counted) {
+        const frozen = new Set(((await bootModelsP) ?? []).filter((m) => m.is_hardcoded).map((m) => m.id));
+        counted = countVisibleRows(unknown, frozen);
+        serverCounts.set(key, counted);
+      }
+      const c = await counted;
+      return bootShardCount(c === null ? null : n + c);
     };
     // Network wave 1 as before (records_boot ranges from the saved model list),
     // without the models loaded after `initialized`.
@@ -2367,6 +2424,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const plan = await cachePlanP;
       return late.filter((id) => !plan?.cached.has(id));
     })();
+    // Sized while wave 1 runs: a device that never loaded them asks the server
+    // how many rows they are now, not after the first paint.
+    void lateNetworkIdsP.then((ids) => (ids.length > 0 ? shardsFor(ids) : 0)).catch(() => 0);
     // The device-held main-wave rows, read while the network loads run. If
     // the device copy can't be read after all, those models load from the
     // network instead (never painted empty).
@@ -2580,6 +2640,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!s.initialized || s.bootPendingModelIds.length > 0) return;
       allRecordsMarked = true;
       markEvent('init:all-records');
+      // Sizes the next boot's network loads on this device (shardsFor).
+      try {
+        rememberModelRowCounts(s.records, [...mainWaveIds(s.models), ...bootDeferredModelIds(s.models)]);
+      } catch (err) {
+        console.warn('[init] could not remember row counts:', err);
+      }
     };
     // Union with anything realtime landed during the gap, the realtime row
     // winning (the second wave: those models were absent from wave 1).

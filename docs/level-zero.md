@@ -738,3 +738,10 @@ Owner decision. Migration `20261018210000`:
 - **Data.** The 2 follow-ups marked replied by an older message went back to normal check-ins at their planned time (`reply_marking_corrected`); then the rule above was applied to open check-ins a later reached call had answered (2 on production, one of them a corrected one).
 
 Checks: `node scripts/test-whatsapp-reply-rules-database.mjs` (8).
+
+## A client's owner stays put (2026-10-20)
+
+Owner decision. Migration `20261020110000`: the inherited `recalc_client_derived_data`, merged into every client save, set `client_owner` to the rep of the client's latest task. Overflow (owner at capacity), absence cover and reassignments therefore moved clients silently (51 changes between 15 and 20 Oct). The owner is now filled from tasks only while the client has none. Allocation and the new-client save still set it then, and transfers are a sales manager's.
+
+- A walk-in client created from a visit stays with the rep who recorded it. Its after-visit call can still go to someone else when that rep is at capacity.
+- Restored on production (`owner_restored` on each client): 8 clients back to Yousef Saleh (the 19 Oct exception), and 9 to their earliest owner in the change history. Clients whose earliest owner is an imported names-only rep (not on the sales team) kept their current owner.

@@ -8,7 +8,7 @@
 import type { CardSpec } from './client';
 
 export type TabKey = 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
-export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily';
+export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily' | 'today';
 export type TabPeriod = 'today' | '7d' | '30d' | '90d';
 
 export interface CatalogDashboard {
@@ -34,6 +34,11 @@ const ads = { kind: 'ads' as const, in_period: true };
 
 export const CATALOG: CatalogDashboard[] = [
   // ---------------------------------------------------------------- sales
+  {
+    id: 'sales-today', tab: 'sales', en: 'Today at a glance', ar: 'ملخص اليوم', component: 'today',
+    aboutEn: 'What needs attention now, today or the week against the one before, sources, the team, hot clients, visits and projects.',
+    aboutAr: 'ما يحتاج انتباهك الآن، واليوم أو الأسبوع مقارنة بما قبله، والمصادر، والفريق، والعملاء الساخنون، والزيارات، والمشاريع.',
+  },
   {
     id: 'sales-pipeline', tab: 'sales', en: 'Sales pipeline', ar: 'مسار المبيعات',
     aboutEn: 'Clients someone did something with in the period: how far they got, and where they are now.', aboutAr: 'العملاء الذين حدث معهم شيء في الفترة: إلى أين وصلوا، وأين هم الآن.',

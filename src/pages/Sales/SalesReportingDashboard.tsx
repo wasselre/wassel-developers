@@ -8,10 +8,11 @@ import SalesReports from './salesReports/SalesReports';
 import DashboardTabs, { type Slots } from './dashboards/DashboardsSection';
 import { OrganicSummary, PaidAdsSummary, RecentBroadcasts, WaitingSummary } from './dashboards/ReportBlocks';
 import { AdsDaily, AdsOverview, AdsPerAd } from './dashboards/AdsBlocks';
+import { HomeView } from '@/pages/Home/HomeOverview';
 import './whatsappReports/reporting.css';
 
 /**
- * Sales → «لوحة المؤشرات»: dashboards in tabs (لوحاتي، المبيعات، البث، التسويق،
+ * The home page's dashboards (they moved from Sales → «لوحة المؤشرات» on 2026-10-20): tabs (لوحاتي، المبيعات، البث، التسويق،
  * خدمة العملاء). The app's existing reports are slots; a report the person may
  * not see is not given, so it does not appear. The Calls component keeps its
  * own data, permissions and controls.
@@ -26,6 +27,7 @@ export default function SalesReportingDashboard() {
     sales_results: () => <SalesReports/>,
     calls: () => <div className="sales-report-embedded-calls"><SalesDashboard/></div>,
     whatsapp: () => <WhatsAppReports/>,
+    today: () => <HomeView bare/>,
     waiting: () => <WaitingSummary/>,
     ads_overview: (period) => <AdsOverview period={period}/>,
     ads_per_ad: (period) => <AdsPerAd period={period}/>,

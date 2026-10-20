@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import '@/index.css';
 import '@/lib/i18n';
 import { useAppStore } from '@/stores/appStore';
-import { HomeView } from '@/pages/Home/HomePage';
+import { HomeView } from '@/pages/Home/HomeOverview';
 import type { HomeApi, HomeNow, HomePeriod } from '@/lib/home/client';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');

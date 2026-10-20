@@ -84,11 +84,11 @@ The summary on top counts clients per button, who got a task, who tapped but got
 
 Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1.4 s for the summary and for each page. 361 tapped a button, 213 got a task, and 175 tapped but got no task.
 
-**The dashboard page as tabs** (owner request, 18 October 2026; migration `20261019090000`). Sales → «لوحة المؤشرات» has five tabs: لوحاتي، المبيعات، البث، التسويق، خدمة العملاء. A tab shows all of its dashboards at once, most important first; there is no clicking into a dashboard to open it. The ready-made dashboards are defined in `src/lib/dashboards/catalog.ts`. Each is either builder cards, counted for the tab's period (اليوم، ٧، ٣٠ أو ٩٠ يوماً), or one of the app's existing reports, which keep their own filters.
+**The dashboard page as tabs** (owner request, 18 October 2026; migration `20261019090000`). Since 20 October the tabs are the home page; Sales → «لوحة المؤشرات» was removed and its link opens the home page. «ملخص اليوم», the control room from `docs/sales/home-page.md`, is the first المبيعات dashboard. There are five tabs: لوحاتي، المبيعات، البث، التسويق، خدمة العملاء. A tab shows all of its dashboards at once, most important first; there is no clicking into a dashboard to open it. The ready-made dashboards are defined in `src/lib/dashboards/catalog.ts`. Each is either builder cards, counted for the tab's period (اليوم، ٧، ٣٠ أو ٩٠ يوماً), or one of the app's existing reports, which keep their own filters.
 
 | Tab | Dashboards, most important first |
 |---|---|
-| المبيعات | مسار المبيعات; متابعة العملاء الجدد; أداء الفريق; نتائج المبيعات وتقدم العملاء (the existing sales report) |
+| المبيعات | ملخص اليوم; مسار المبيعات; متابعة العملاء الجدد; أداء الفريق; نتائج المبيعات وتقدم العملاء (the existing sales report) |
 | البث | تقرير البث; مسار تحويل البث; آخر البثوث (ManyChat delivered, read, responded) |
 | التسويق | الحملات الإعلانية; كل إعلان; مسار عملاء الإعلانات; الإعلانات يوماً بيوم; نتائج حملات ManyChat; تحليلات مساحة التسويق; نبض المنصات |
 | خدمة العملاء | ينتظر رداً (WhatsApp unanswered over an hour, missed calls not returned); المكالمات; واتساب (the existing reports) |

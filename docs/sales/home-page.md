@@ -1,5 +1,12 @@
 # Home page: the sales control room
 
+**Since 20 October 2026 the home page is the dashboards.** Owner: dashboards live on the home page, in the same structure, not inside the Sales workspace. The page now shows the greeting and quick actions, then the dashboard tabs: لوحاتي، المبيعات، البث، التسويق، خدمة العملاء (see `docs/sales/dashboard-builder.md`).
+- **This control room** is the first dashboard of the المبيعات tab, «ملخص اليوم» (`HomeView bare`, `src/pages/Home/HomeOverview.tsx`). Like any dashboard, it can be added to «لوحاتي».
+- **Sales → «لوحة المؤشرات»** is gone; its old link opens the home page.
+- **Who sees the tabs:** the same page access as before (`sw_dashboard`, the «عرض التقارير» permission). Everyone else sees the greeting and quick actions.
+
+The rest of this page describes the control room itself.
+
 Owner request, 18 October 2026: the old home page was useless. Its "today's follow-ups" and "upcoming follow-ups" read `followup_date` and `next_followup_date`, which the sales process no longer uses, so they always showed 0 or nothing. Its "recent records" printed "nan" names from the import.
 
 The new page answers three questions in order: what is going wrong now, how today or the week went, and who or what needs action. Everyone in the Sales team, and administrators, sees the whole team, as on dashboards. Other accounts see the quick actions and a note.

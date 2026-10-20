@@ -155,4 +155,3 @@ export function AdsDaily({ period, api = dashboardsApi }: { period: TabPeriod; a
     </div>)}</div>;
   }}</Shell>;
 }
-

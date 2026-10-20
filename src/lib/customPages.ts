@@ -115,9 +115,10 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
   },
   {
     id: 'sw_dashboard',
-    route: '/sales-workspace/dashboard',
-    label_ar: 'لوحة المبيعات وخدمة العملاء',
-    label_en: 'Dashboard (Sales & Customer Service)',
+    // The dashboards live on the home page since 2026-10-20; this access still decides who sees them.
+    route: '/',
+    label_ar: 'لوحات المؤشرات (الصفحة الرئيسية)',
+    label_en: 'Dashboards (home page)',
     icon: LayoutDashboard,
     default_access: 'admin',
     hidden_from_sidebar: true,

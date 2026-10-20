@@ -60,6 +60,7 @@ describe('dashboard cards', () => {
     expect(TABS.map((x) => x.ar)).toEqual(['لوحاتي', 'المبيعات', 'البث', 'التسويق', 'خدمة العملاء']);
     expect(CATALOG.filter((d) => d.tab === 'sales').map((d) => d.ar)).toEqual(['مسار المبيعات', 'متابعة العملاء الجدد', 'أداء الفريق', 'نتائج المبيعات وتقدم العملاء']);
     expect(CATALOG.filter((d) => d.tab === 'service').map((d) => d.component)).toEqual(['waiting', 'calls', 'whatsapp']);
+    expect(CATALOG.filter((d) => d.tab === 'marketing').map((d) => d.id)).toEqual(['mk-ads-overview', 'mk-ads-per-ad', 'mk-ads-funnel', 'mk-ads-daily', 'mk-campaigns', 'mk-paid', 'mk-organic']);
     for (const d of CATALOG) {
       expect(!!d.cards !== !!d.component).toBe(true); // either cards or an existing report
       for (const c of d.cards ?? []) {

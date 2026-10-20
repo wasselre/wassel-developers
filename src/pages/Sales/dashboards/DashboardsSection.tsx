@@ -476,7 +476,7 @@ export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api
 
   const tabDashboards = tab === 'mine' ? [] : available.filter((d) => d.tab === tab);
   const mineItems = (pins ?? []).filter((p) => (p.startsWith('std:') ? available.some((d) => d.id === p.slice(4)) : list?.some((d) => d.id === p.slice(5))));
-  const usesPeriod = (d: CatalogDashboard | undefined) => !!d && (!!d.cards || d.component === 'paid_ads');
+  const usesPeriod = (d: CatalogDashboard | undefined) => !!d && (!!d.cards || d.component === 'paid_ads' || !!d.component?.startsWith('ads_'));
   const showPeriod = tab === 'mine' ? mineItems.some((p) => p.startsWith('std:') && usesPeriod(catalogItem(p.slice(4)))) : tabDashboards.some(usesPeriod);
   const others = (list ?? []).filter((d) => !pinned.has(`dash:${d.id}`));
 

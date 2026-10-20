@@ -90,8 +90,22 @@ Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1
 |---|---|
 | المبيعات | مسار المبيعات; متابعة العملاء الجدد; أداء الفريق; نتائج المبيعات وتقدم العملاء (the existing sales report) |
 | البث | تقرير البث; مسار تحويل البث; آخر البثوث (ManyChat delivered, read, responded) |
-| التسويق | نتائج حملات ManyChat; الإعلانات المدفوعة; نبض المنصات (summaries of the marketing workspace's pages, with a link to each) |
+| التسويق | الحملات الإعلانية; كل إعلان; مسار عملاء الإعلانات; الإعلانات يوماً بيوم; نتائج حملات ManyChat; تحليلات مساحة التسويق; نبض المنصات |
 | خدمة العملاء | ينتظر رداً (WhatsApp unanswered over an hour, missed calls not returned); المكالمات; واتساب (the existing reports) |
+
+**Paid ads in the التسويق tab** (owner request, 20 October 2026; migration `20261020120000`). `alk_marketing_ads(from, to)` joins two sources:
+- Meta's numbers, imported every 15 minutes by Meta ID (`alk_meta_insights_daily`, `alk_meta_objects`);
+- the people each ad brought into the app (`alk_ad_leads`).
+
+What the blocks show:
+- **الحملات الإعلانية:** spend, impressions and link clicks; WhatsApp conversations (Meta's count) and their cost; leads in the app and their cost; bookings and visits. Each figure is compared with the same number of days just before, and each campaign gets a row.
+- **كل إعلان:** every ad with its spend, CTR, conversations, cost per conversation, leads, cost per lead and bookings. The lowest cost per lead is shown in green; an ad that spent 20 or more with no conversation and no lead is shown in amber.
+- **مسار عملاء الإعلانات:** builder cards on the «ads» group for the period: the funnel with Meta's cost per step, then taps, tasks and results.
+- **الإعلانات يوماً بيوم:** spend, conversations and leads for each day.
+
+Days are the ad account's days. A lead is someone the app recorded from an ad's ManyChat tag, so an ad whose tag isn't linked shows Meta's numbers but no leads. Anyone in Sales or Marketing, and administrators, can read these.
+
+On 20 October, «Samma - IG1» over the last 7 days showed 414 SAR spent, 5,609 impressions, 47 link clicks, 15 WhatsApp conversations, 10 leads in the app (8 of them new clients) and 1 booking.
 
 **«لوحاتي»** is each person's own list (`alk_dashboard_pins`), and it starts empty:
 - **Adding:** «أضف إلى لوحاتي» on any dashboard adds it; a dashboard someone builds is added to theirs. Dashboards people had already built were added to their owners' lists by the migration.

@@ -37,6 +37,14 @@ export interface DrillClient { client_id: string; name: string | null; phone: st
 /** One page of the clients behind a row, and how many there are in all. */
 export interface DrillPage { total: number; offset: number; clients: DrillClient[] }
 export const DRILL_PAGE_SIZE = 10;
+/** Paid ads: Meta's numbers with the people each ad brought (docs/sales/dashboard-builder.md). */
+export interface AdNumbers { spend: number; impressions: number; link_clicks: number; conversations: number; first_replies: number; leads: number; new_clients: number; booked: number; visited: number }
+export interface AdRow extends AdNumbers { meta_id: string; name: string | null; status: string | null; adset?: string | null; campaign?: string | null }
+export interface MarketingAds {
+  currency: string | null; updated_at: string | null; from: string; to: string; before_from: string; before_to: string;
+  totals: { now: AdNumbers & { reach: number; reserved: number }; before: AdNumbers & { reach: number; reserved: number } };
+  campaigns: AdRow[]; ads: AdRow[]; daily: { day: string; spend: number; conversations: number; leads: number }[];
+}
 export interface TimelineEvent { at: string; kind: string; source: string; source_id: string; detail: Record<string, unknown>; by: string | null }
 export interface DashboardOptions {
   broadcasts: { id: string; label: string; tag: string; at: string }[];
@@ -99,6 +107,8 @@ export const dashboardsApi = {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),
   options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
   /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
+  /** Paid ads for the days from `from` to today (the ad account's days). */
+  ads: (from: string) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from }),
   pins: () => rpc<string[]>('alk_dashboard_pins_list', {}),
   pin: (item: string, on: boolean) => rpc<string[]>('alk_dashboard_pin', { p_item: item, p_on: on }),
   pinOrder: (items: string[]) => rpc<string[]>('alk_dashboard_pins_order', { p_items: items }),

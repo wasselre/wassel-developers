@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
 import DashboardTabs, { type Slots } from '@/pages/Sales/dashboards/DashboardsSection';
-import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type TimelineEvent } from '@/lib/dashboards/client';
+import { AdsDaily, AdsOverview, AdsPerAd } from '@/pages/Sales/dashboards/AdsBlocks';
+import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type MarketingAds, type TimelineEvent } from '@/lib/dashboards/client';
 import { catalogItem, copyCards } from '@/lib/dashboards/catalog';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
@@ -67,9 +68,20 @@ const api: DashboardsApi = {
   pins: async () => { await wait(); return pins; },
   pin: async (item, on) => { await wait(80); pins = on ? [...pins.filter((x) => x !== item), item] : pins.filter((x) => x !== item); return pins; },
   pinOrder: async (items) => { pins = items; return pins; },
+  ads: async () => { await wait(); return ads; },
+};
+const adRow = (i: number, name: string, adset: string, spend: number, conv: number, leads: number, booked = 0) => ({ meta_id: `ad${i}`, name, adset, status: 'ACTIVE', spend, impressions: Math.round(spend * 12), link_clicks: Math.round(spend / 8), conversations: conv, first_replies: conv, leads, new_clients: Math.max(0, leads - 1), booked, visited: 0 });
+const ads: MarketingAds = {
+  currency: 'SAR', updated_at: hour(0.2), from: '2026-10-14', to: '2026-10-20', before_from: '2026-10-07', before_to: '2026-10-13',
+  totals: { now: { spend: 413.89, impressions: 5609, reach: 3991, link_clicks: 47, conversations: 15, first_replies: 14, leads: 10, new_clients: 8, booked: 1, visited: 0, reserved: 0 },
+    before: { spend: 280, impressions: 4100, reach: 3000, link_clicks: 30, conversations: 9, first_replies: 9, leads: 5, new_clients: 4, booked: 0, visited: 0, reserved: 0 } },
+  campaigns: [{ meta_id: 'c1', name: 'Samma - IG1', status: 'ACTIVE', spend: 413.89, impressions: 5609, link_clicks: 47, conversations: 15, first_replies: 14, leads: 10, new_clients: 8, booked: 1, visited: 0 }],
+  ads: [adRow(1, 'Samma - IG1 - G1 - Ad1', 'Samma - IG1 - G1', 111.87, 2, 2), adRow(2, 'Samma - IG1 - Option1 - Ad1', 'Samma - IG1 - Option1', 104.3, 6, 2),
+    adRow(3, 'Samma - IG1 - Option1 - Ad3', 'Samma - IG1 - Option1', 91.12, 0, 0), adRow(4, 'Samma - IG1 - G1 - Ad3', 'Samma - IG1 - G1', 25.81, 3, 3, 1)],
+  daily: [{ day: '2026-10-18', spend: 0, conversations: 0, leads: 0 }, { day: '2026-10-19', spend: 335.33, conversations: 11, leads: 8 }, { day: '2026-10-20', spend: 78.56, conversations: 4, leads: 2 }],
 };
 const fake = (label: string) => () => <div className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-charcoal/50">{label} · synthetic placeholder</div>;
-const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
+const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), ads_overview: (p) => <AdsOverview period={p} api={api} />, ads_per_ad: (p) => <AdsPerAd period={p} api={api} />, ads_daily: (p) => <AdsDaily period={p} api={api} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
 
 function Preview() {
   const [ar, setAr] = useState(true);

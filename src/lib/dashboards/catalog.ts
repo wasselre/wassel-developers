@@ -8,7 +8,7 @@
 import type { CardSpec } from './client';
 
 export type TabKey = 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
-export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting';
+export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily';
 export type TabPeriod = 'today' | '7d' | '30d' | '90d';
 
 export interface CatalogDashboard {
@@ -30,6 +30,7 @@ const broadcasts = { kind: 'broadcasts' as const, in_period: true };
 const campaigns = { kind: 'campaigns' as const, in_period: true };
 const active = { kind: 'all' as const, active: true };
 const all = { kind: 'all' as const };
+const ads = { kind: 'ads' as const, in_period: true };
 
 export const CATALOG: CatalogDashboard[] = [
   // ---------------------------------------------------------------- sales
@@ -89,6 +90,29 @@ export const CATALOG: CatalogDashboard[] = [
   },
   // ---------------------------------------------------------------- marketing
   {
+    id: 'mk-ads-overview', tab: 'marketing', en: 'Paid ads campaigns', ar: 'الحملات الإعلانية', component: 'ads_overview',
+    aboutEn: 'Meta spend, reach and WhatsApp conversations, the people the ads brought, and what each cost, against the period before.',
+    aboutAr: 'صرف Meta والظهور ومحادثات واتساب، والعملاء الذين جاؤوا من الإعلانات، وتكلفة كل منهم، مقارنة بالفترة السابقة.',
+  },
+  {
+    id: 'mk-ads-per-ad', tab: 'marketing', en: 'Each ad', ar: 'كل إعلان', component: 'ads_per_ad',
+    aboutEn: 'Every ad with its spend, clicks, conversations, leads, bookings and cost per lead.', aboutAr: 'كل إعلان مع صرفه والنقرات والمحادثات والعملاء والمواعيد وتكلفة العميل.',
+  },
+  {
+    id: 'mk-ads-funnel', tab: 'marketing', en: 'Ad clients funnel', ar: 'مسار عملاء الإعلانات',
+    aboutEn: 'People who came from an ad in the period: contacted, reached, interested, booked; what they tapped and how their tasks ended.',
+    aboutAr: 'من جاء من إعلان في الفترة: تواصلنا، وصلنا، مهتم، حجز؛ وماذا ضغطوا وما نتائج مهامهم.',
+    cards: [
+      card('ma-funnel', 'مسار التحويل وتكلفة كل خطوة', { group: ads, measure: 'funnel', breakdown: 'none', view: 'funnel' }),
+      card('ma-report', 'ماذا ضغطوا وماذا حدث لهم', { group: ads, measure: 'report', breakdown: 'none', view: 'report' }),
+      card('ma-results', 'نتائج المهام', { group: ads, measure: 'task_results', breakdown: 'result', view: 'bars' }),
+    ],
+  },
+  {
+    id: 'mk-ads-daily', tab: 'marketing', en: 'Ads day by day', ar: 'الإعلانات يوماً بيوم', component: 'ads_daily',
+    aboutEn: 'Spend, WhatsApp conversations and leads each day.', aboutAr: 'الصرف ومحادثات واتساب والعملاء كل يوم.',
+  },
+  {
     id: 'mk-campaigns', tab: 'marketing', en: 'ManyChat campaign results', ar: 'نتائج حملات ManyChat',
     aboutEn: 'Clients who tapped a ManyChat campaign in the period, and what happened to them.', aboutAr: 'العملاء الذين ضغطوا في حملة ManyChat خلال الفترة، وماذا حدث لهم.',
     cards: [
@@ -98,7 +122,7 @@ export const CATALOG: CatalogDashboard[] = [
     ],
   },
   {
-    id: 'mk-paid', tab: 'marketing', en: 'Paid ads', ar: 'الإعلانات المدفوعة', component: 'paid_ads',
+    id: 'mk-paid', tab: 'marketing', en: 'Marketing workspace analytics', ar: 'تحليلات مساحة التسويق', component: 'paid_ads',
     aboutEn: 'Spend, leads and cost per lead in the period, from the marketing workspace.', aboutAr: 'الإنفاق والعملاء المحتملون وتكلفة العميل في الفترة، من مساحة التسويق.',
   },
   {

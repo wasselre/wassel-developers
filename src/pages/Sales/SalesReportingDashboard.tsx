@@ -7,6 +7,7 @@ import WhatsAppReports from './whatsappReports/WhatsAppReports';
 import SalesReports from './salesReports/SalesReports';
 import DashboardTabs, { type Slots } from './dashboards/DashboardsSection';
 import { OrganicSummary, PaidAdsSummary, RecentBroadcasts, WaitingSummary } from './dashboards/ReportBlocks';
+import { AdsDaily, AdsOverview, AdsPerAd } from './dashboards/AdsBlocks';
 import './whatsappReports/reporting.css';
 
 /**
@@ -26,6 +27,9 @@ export default function SalesReportingDashboard() {
     calls: () => <div className="sales-report-embedded-calls"><SalesDashboard/></div>,
     whatsapp: () => <WhatsAppReports/>,
     waiting: () => <WaitingSummary/>,
+    ads_overview: (period) => <AdsOverview period={period}/>,
+    ads_per_ad: (period) => <AdsPerAd period={period}/>,
+    ads_daily: (period) => <AdsDaily period={period}/>,
     ...(canBroadcasts ? { recent_broadcasts: () => <RecentBroadcasts/> } : {}),
     ...(canMarketing ? { paid_ads: (period) => <PaidAdsSummary period={period}/>, organic: () => <OrganicSummary/> } : {}),
   }), [canBroadcasts, canMarketing]);

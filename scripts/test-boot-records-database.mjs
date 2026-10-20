@@ -186,4 +186,108 @@ await test('the view and the trigger list the same keys', async () => {
   }
 });
 
+// ─── 20261020170000: display-only keys leave the login rows ─────────────────
+// clients.notes, phone_calls.maqsam_segments and phone_calls.transcription_text
+// are left out of records_boot too; saves keep them; clients' notes only gain
+// entries.
+const notesFile = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_notes.sql'));
+const notesSql = readFileSync('supabase/migrations/' + notesFile, 'utf8');
+await db.exec(notesSql);
+const SLIM = { clients: ['notes'], phone_calls: ['maqsam_segments', 'transcription_text'] };
+const UNITS = await model('units');
+const note = (id, text) => ({ id, text, author_id: null, created_at: `2026-10-0${id.length}T10:00:00.000Z` });
+const n1 = note('n1', 'first call'), n2 = note('n22', 'second call'), n3 = note('n333', 'third call');
+const client2 = await insert(CLIENTS, { client_name: 'Client with notes', notes: [n1, n2], source_import: importInfo, tags: ['b'] });
+const call2 = await insert(CALLS, { call_id: 'c2', maqsam_segments: '[{"t":2}]', transcription_text: 'مرحبا', ai_summary: 'short', maqsam_payload: { x: 1 } });
+const unit = await insert(UNITS, { unit_code: 'A-1', notes: 'unit notes stay' });
+const noNotes = await insert(CLIENTS, { client_name: 'Never had notes' });
+
+await test('records_boot leaves out clients notes and the two call transcripts, and only those', async () => {
+  for (const [id, name] of [[client2, 'clients'], [call2, 'phone_calls'], [unit, 'units'], [noNotes, 'clients'], [option, 'client_property_options']]) {
+    const full = (await stored(id)).data;
+    const drop = [...SERVER_KEYS, ...(SLIM[name] ?? [])];
+    const expected = Object.fromEntries(Object.entries(full).filter(([k]) => !drop.includes(k)));
+    assert.deepEqual((await boot(id)).data, expected, name);
+  }
+  assert.equal((await boot(unit)).data.notes, 'unit notes stay');
+  assert.equal((await boot(call2)).data.ai_summary, 'short');
+});
+
+await test('a save from the slim row keeps notes, segments and transcript (record_save and a direct update)', async () => {
+  const sent = { ...(await boot(client2)).data, client_name: 'Renamed again' };
+  assert.equal('notes' in sent, false);
+  await asUser(OWNER, () => q('select public.record_save($1,$2,$3)', [CLIENTS, client2, JSON.stringify(sent)]));
+  assert.deepEqual((await stored(client2)).data.notes, [n1, n2]);
+  assert.equal((await stored(client2)).data.client_name, 'Renamed again');
+  const call = { ...(await boot(call2)).data, reviewed: true };
+  await asUser(OWNER, () => q('update records set data = $2 where id = $1', [call2, JSON.stringify(call)]));
+  const after = (await stored(call2)).data;
+  assert.equal(after.maqsam_segments, '[{"t":2}]');
+  assert.equal(after.transcription_text, 'مرحبا');
+  assert.deepEqual(after.maqsam_payload, { x: 1 });
+  assert.equal(after.reviewed, true);
+});
+
+await test('clients notes only gain entries: a slim or stale writer adds a note and drops none', async () => {
+  // A writer that only knew its own new note (slim row, or an older app version).
+  await q('update records set data = data - $3::text || $2 where id = $1', [client2, JSON.stringify({ notes: [n3] }), 'notes']);
+  assert.deepEqual((await stored(client2)).data.notes, [n1, n2, n3]);
+  // A stale copy (missing n2) plus nothing new: nothing is dropped.
+  await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify([n1])]);
+  assert.deepEqual((await stored(client2)).data.notes, [n1, n2, n3]);
+  // Empty, null or not an array: the stored entries stay.
+  for (const value of [[], null, 'text']) {
+    await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify(value)]);
+    assert.deepEqual((await stored(client2)).data.notes, [n1, n2, n3], JSON.stringify(value));
+  }
+  // The full list in another order, with one entry rewritten: stored order, written copy, no duplicates.
+  const n2b = { ...n2, text: 'second call (edited)' };
+  await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify([n3, n2b, n1])]);
+  assert.deepEqual((await stored(client2)).data.notes, [n1, n2b, n3]);
+  // An entry without an id is added once.
+  const bare = { text: 'no id' };
+  await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify([bare])]);
+  await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify([bare])]);
+  assert.deepEqual((await stored(client2)).data.notes, [n1, n2b, n3, bare]);
+});
+
+await test('a client without notes gets the notes it is sent; notes of other models are written as sent', async () => {
+  await q('update records set data = data || $2 where id = $1', [noNotes, JSON.stringify({ notes: [n1] })]);
+  assert.deepEqual((await stored(noNotes)).data.notes, [n1]);
+  await q('update records set data = data || $2 where id = $1', [unit, JSON.stringify({ notes: 'replaced' })]);
+  assert.equal((await stored(unit)).data.notes, 'replaced');
+  await q('update records set data = data - $2::text where id = $1', [unit, 'notes']);
+  assert.equal('notes' in (await stored(unit)).data, false, 'a units note left out is not kept');
+});
+
+await test('the trigger knows the model even when the writer cannot read models', async () => {
+  await db.exec(`ALTER TABLE public.models ENABLE ROW LEVEL SECURITY;`);
+  try {
+    await asUser(OWNER, async () => {
+      assert.deepEqual(await q('select id from models'), []);
+      await q('update records set data = $2 where id = $1', [client2, JSON.stringify({ client_name: 'No model visible' })]);
+    });
+    assert.deepEqual((await stored(client2)).data.notes, [n1, { ...n2, text: 'second call (edited)' }, n3, { text: 'no id' }]);
+  } finally {
+    await db.exec(`ALTER TABLE public.models DISABLE ROW LEVEL SECURITY;`);
+  }
+});
+
+await test('a deliberate server cleanup can still remove notes', async () => {
+  await q('begin');
+  await q(`set local alkhoyool.drop_server_keys = 'on'`);
+  await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify([n1])]);
+  await q('commit');
+  assert.deepEqual((await stored(client2)).data.notes, [n1]);
+});
+
+await test('the browser and the migration list the same display-only keys', async () => {
+  const src = readFileSync('src/lib/bootRecords.ts', 'utf8');
+  for (const [name, keys] of Object.entries(SLIM)) {
+    assert.match(src, new RegExp(`${name}: \\[${keys.map((k) => `'${k}'`).join(', ')}\\]`));
+    assert.match(notesSql, new RegExp(`'\\{source_import,source_import_hash,maqsam_payload,${keys.join(',')}\\}'`));
+    assert.match(notesSql, new RegExp(`keys \\|\\| ARRAY\\[${keys.map((k) => `'${k}'`).join(', ')}\\]`));
+  }
+});
+
 console.log(`${passed} boot-records checks passed.`);

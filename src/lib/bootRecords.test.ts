@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  BOOT_RECORDS_VIEW, BOOT_SERVER_ONLY_KEYS, bootRecordsPlan, bootShardCount, bootSlimKeys, displayKeysForSave,
+  BOOT_RECORDS_VIEW, BOOT_SERVER_ONLY_KEYS, BOOT_SLIM_KEYS, bootRecordsPlan, bootShardCount, bootSlimKeys, displayKeysForSave,
   frozenAmong, isAppendOnlyKey, notesUnion, samePlan,
 } from './bootRecords';
 
@@ -84,6 +84,22 @@ describe('records_boot', () => {
     // records_boot and the keep_server_keys trigger.
     expect(readers).toEqual([]);
   }, 60_000); // reads every source file; slow while a build runs alongside
+});
+
+describe('display-only keys in the migration (20261020170000)', () => {
+  it('are the keys the view leaves out and the trigger keeps, per model', () => {
+    const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_notes.sql'));
+    expect(file).toBeTruthy();
+    const sql = readFileSync(`supabase/migrations/${file}`, 'utf8');
+    expect(sql).toContain(`CREATE OR REPLACE VIEW public.${BOOT_RECORDS_VIEW} WITH (security_invoker = true)`);
+    for (const [model, keys] of Object.entries(BOOT_SLIM_KEYS)) {
+      expect(sql).toContain(`WHEN (SELECT m.id FROM public.models m WHERE m.name = '${model}')`);
+      expect(sql).toContain(`'{${[...BOOT_SERVER_ONLY_KEYS, ...keys].join(',')}}'::text[]`);
+      expect(sql).toContain(`model_name = '${model}' THEN
+    keys := keys || ARRAY[${keys.map((k) => `'${k}'`).join(', ')}]`);
+    }
+    expect(sql).toContain("ELSE '{" + BOOT_SERVER_ONLY_KEYS.join(',') + "}'::text[]");
+  });
 });
 
 describe('display-only keys by model name', () => {

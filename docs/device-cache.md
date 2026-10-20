@@ -80,6 +80,18 @@ What was in the way, in order of effect:
 3. **Bytes.** Supabase compresses responses (gzip); the owner's link carried about 1 MB/s of it, so time follows compressed bytes. The login read for the owner is about 3.1 MB compressed (27.5 MB of JSON) before the paint; clients' notes are 1.1 MB of it and the two call transcripts 0.4 MB, and no first screen shows them. `records_boot` leaves them out (migration 20261020170000); they are read when needed (below).
 4. **Client options in 32 ranges** because the device had no row count: loads are sized from the device copy's counts, else the rows the last boot on this device held (`wassell_model_rows`), else one HEAD count (16 ranges for client options, one request for a small model).
 
+Measured the same way (owner, production, Chrome 1440×791 — the window could not be resized to a phone; three runs each):
+
+| | Morning | Read routing (`c79a11a`) | + report, sizing (`d7d5279`) | + slim rows (`b72de16`) |
+| --- | --- | --- | --- | --- |
+| First open, usable (`init:ready`) | 8.6 s | 6.1 s | 3.1 s | **2.54–2.92 s** |
+| First open, every record (`init:all-records`) | 13.7 s | 8.9 s | 5.0 s | **3.44–3.93 s** |
+| First open, Supabase requests | 150 (65 records, 53 on Sydney) | 143 | 105 | **88** (67 before usable; 2 on Sydney) |
+| Both caches off (closest to a new device) | 10.8 s | 6.0 s | 4.0 s | **2.89–3.17 s** (67 requests) |
+| Repeat open, usable | 0.84 s | — | 0.60–0.63 s | **0.68–0.91 s** (38–39 requests) |
+
+Records before the paint (wave 1) for the owner: 26.5 MB of JSON, 3.1 MB compressed → 15.3 MB, 1.5 MB compressed; the device copy (every boot record) 35 MB → 24.2 MB. Opening a client reads its notes in one request (180 ms from Frankfurt); a search over call transcripts on the generic list read them in 6 requests (~1 s).
+
 ### Display-only keys — what reads them
 
 | Place | Behaviour while not read |
@@ -87,7 +99,7 @@ What was in the way, in order of effect:
 | Record form (`/model/<name>/<id>`) | reads the record's keys when it opens and folds them into the form and its baseline; their fields show "loading" (DynamicField), never an empty editor |
 | Client profile notes | "loading notes" |
 | Table cells, cards, map labels and popups | «…», read in batches of up to 100 records |
-| List page search / sort / filter on them, export | reads the whole model's keys first (one keyed read of just those keys); the search box says "loading notes" |
+| List page search / sort / filter on them, export | reads the whole model's keys first (one keyed read of just those keys); the search box says "loading the remaining fields" |
 | Builder: delete a field / lossy type change | an unread value counts as data, so the warning is never skipped |
 | `saveRecord` | sends the caller's data as it is; the local copy keeps a key the save leaves out and, for clients' notes, every entry it knew plus the sent ones |
 | Database (`a0_alk_keep_server_keys`) | keeps a key an update leaves out; clients' notes only gain entries (`notes_union`: stored order, the written copy of an entry with the same id wins); a deliberate cleanup runs after `SET LOCAL alkhoyool.drop_server_keys = 'on'` |

@@ -612,7 +612,7 @@ export default function RecordListPage() {
                 />
                 {displayKeysLoading && (
                   <span role="status" className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40">
-                    {isAr ? 'جارٍ تحميل الملاحظات…' : 'Loading notes…'}
+                    {isAr ? 'جارٍ تحميل بقية الحقول…' : 'Loading the remaining fields…'}
                   </span>
                 )}
               </div>

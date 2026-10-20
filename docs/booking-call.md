@@ -150,3 +150,13 @@ Owner decision. On a missed-appointment call («استعادة موعد فائت
 - **The corner «حجز موعد»** on a missed-appointment or confirmation call moves the task's appointment instead of creating a second one.
 
 Recorded «لا يزال مهتمًا» with a day in the notes left the old appointment missed and created a booking call (Faisal, 18 Oct). Booking a second appointment from these calls left stray no-shows.
+
+## A visit for a new customer (2026-10-20)
+
+Owner decision. Tools → «تسجيل زيارة» has «عميل موجود» (search, as before) and «عميل جديد»: name and mobile number. On save:
+
+- If the number already belongs to a client the rep can see, the visit is recorded on that client (the form says so before saving).
+- Otherwise the client is created first through the normal client save (`creation_source` / `client_sources` `walk_in_visit`, `initial_action` none, `main_project_id` the visited project), then the visit. Ownership is assigned automatically, as for any new client (a rep cannot set it). The visit moves the client to «زار المشروع» and creates the after-visit call; there is no first booking call.
+- If the client was created but the visit failed, saving again reuses that client.
+
+Checked on production in a rolled-back transaction as a sales rep: the client was created at «زار المشروع», with one after-visit call.

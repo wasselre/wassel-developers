@@ -138,6 +138,14 @@ describe('server-only keys', () => {
   it('returns a row without them unchanged (no copy)', () => {
     const r = { ...rec('a', 1), data: { client_name: 'A' } };
     expect(withoutServerKeys(r)).toBe(r);
+    expect(withoutServerKeys(r, ['notes'])).toBe(r);
+  });
+
+  it('also leaves out the model\'s display-only keys when given (the login read leaves them out too)', () => {
+    const full = { ...rec('a', 3), data: { client_name: 'A', notes: [{ id: 'n', text: 't' }], tags: ['x'] } };
+    expect(withoutServerKeys(full, ['notes']).data).toEqual({ client_name: 'A', tags: ['x'] });
+    const call = { ...rec('c', 1), data: { call_id: '1', maqsam_payload: {}, maqsam_segments: '[]', transcription_text: 'hi', ai_summary: 's' } };
+    expect(withoutServerKeys(call, ['maqsam_segments', 'transcription_text']).data).toEqual({ call_id: '1', ai_summary: 's' });
   });
 });
 

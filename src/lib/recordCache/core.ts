@@ -22,8 +22,9 @@
 import type { AppModel, AppRecord, Profile, User } from '@/types';
 import { BOOT_SERVER_ONLY_KEYS } from '@/lib/bootRecords';
 
-/** Bump to discard every device copy (row shape or cache logic changed). */
-export const CACHE_FORMAT = 1;
+/** Bump to discard every device copy (row shape or cache logic changed).
+ *  2 (2026-10-20): rows without the display-only keys (BOOT_SLIM_KEYS). */
+export const CACHE_FORMAT = 2;
 
 /** A copy not written for this long is thrown away instead of caught up. */
 export const MAX_CACHE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
@@ -135,18 +136,22 @@ export function bucketOf(id: string): string {
   return '_';
 }
 
-/** The row as the login read returns it: without the server-only keys. The
+/** The row as the login read returns it: without the server-only keys, nor
+ *  `alsoDrop` (its model's display-only keys, bootRecords.BOOT_SLIM_KEYS). The
  *  input itself when it carries none of them (the common case). */
-export function withoutServerKeys(row: AppRecord): AppRecord {
+export function withoutServerKeys(row: AppRecord, alsoDrop: readonly string[] = []): AppRecord {
   const data = row.data as Record<string, unknown> | null | undefined;
   if (!data || typeof data !== 'object') return row;
   let has = false;
   for (const k of SERVER_ONLY_KEYS) {
     if (k in data) { has = true; break; }
   }
+  if (!has) for (const k of alsoDrop) {
+    if (k in data) { has = true; break; }
+  }
   if (!has) return row;
   const slim: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(data)) if (!SERVER_ONLY_KEYS.includes(k)) slim[k] = v;
+  for (const [k, v] of Object.entries(data)) if (!SERVER_ONLY_KEYS.includes(k) && !alsoDrop.includes(k)) slim[k] = v;
   return { ...row, data: slim };
 }
 

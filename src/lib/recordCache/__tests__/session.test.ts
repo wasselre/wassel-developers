@@ -284,6 +284,16 @@ describe('record cache: catch-up and verification after the paint', () => {
     expect(m1.some((r) => r.id === 'gone')).toBe(true);
   });
 
+  it('keeps rows exactly as the login read returns them: a client\'s notes are left out (read when the client opens)', async () => {
+    // A catch-up row that still carries them (a server before 20261020170000).
+    const changed = row('a', 'm1', 2, '2026-10-19T07:59:00+00:00', { client_name: 'A', notes: [{ id: 'n', text: 't' }], source_import: { f: 1 } });
+    server.delta = [changed];
+    const { h } = await bootFromCopy([changed, row('b', 'm2'), row('c', 'm3')]);
+    const a = h.get().records.m1!.find((r) => r.id === 'a')!;
+    expect(a.version).toBe(2);
+    expect(a.data).toEqual({ client_name: 'A' });
+  });
+
   it('writes the caught-up copy back with the new cursor', async () => {
     server.delta = [row('b', 'm2', 2, '2026-10-19T07:59:00+00:00')];
     const { s } = await bootFromCopy([row('a', 'm1'), row('b', 'm2', 2, '2026-10-19T07:59:00+00:00'), row('c', 'm3')]);

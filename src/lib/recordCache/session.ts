@@ -43,6 +43,7 @@ import {
   isSummaryModelName,
 } from '@/lib/lazyModels';
 import { upsertRow as upsertCachedRow, removeRow as removeCachedRow } from '@/lib/recordsCache';
+import { bootSlimKeys } from '@/lib/bootRecords';
 import type { PaginatedRecordsByModel } from '@/lib/recordsCache';
 import { invalidateEntityTranslations } from '@/lib/recordTranslation/store';
 import type { AppModel, AppRecord, AppState, Profile, User } from '@/types';
@@ -342,6 +343,10 @@ export class RecordCacheSession {
   private snapshot = new Map<string, Map<string, Map<string, AppRecord>>>();
   /** Models stored in their own (frozen) table rather than `records`. */
   private frozen = new Set<string>();
+  /** Per model, the display-only keys records_boot leaves out (bootRecords.
+   *  BOOT_SLIM_KEYS): the device copy keeps rows exactly as the login read
+   *  returns them, so a realtime row has them dropped too. */
+  private slimKeys = new Map<string, readonly string[]>();
   private tracked = new Set<string>();
   private ops: Op[] = [];
   private draining = false;
@@ -907,6 +912,7 @@ export class RecordCacheSession {
     this.fps.clear();
     this.waves.clear();
     this.frozen.clear();
+    this.slimKeys.clear();
     // Wave 1 = read before the first paint (prefetch / constructor); wave 2 =
     // read after it: the second boot wave, and the models painted a moment
     // after `initialized` (lazyModels.PAINT_DEFERRED_MODEL_NAMES).
@@ -916,6 +922,8 @@ export class RecordCacheSession {
       this.fps.set(m.id, modelFingerprint(m));
       this.waves.set(m.id, isBootDeferredModelName(m.name) || paintLater.has(m.name) ? 2 : 1);
       if (m.is_hardcoded) this.frozen.add(m.id);
+      const slim = bootSlimKeys(m.name);
+      if (slim.length > 0) this.slimKeys.set(m.id, slim);
     }
     return true;
   }
@@ -999,7 +1007,7 @@ export class RecordCacheSession {
   private putInSnapshot(input: AppRecord, markDirty: boolean, force = false): boolean {
     const model = this.snapshot.get(input.model_id);
     if (!model) return false;
-    const row = withoutServerKeys(input);
+    const row = withoutServerKeys(input, this.slimKeys.get(input.model_id));
     const b = bucketOf(row.id);
     let bucket = model.get(b);
     const prev = bucket?.get(row.id);
@@ -1234,7 +1242,7 @@ export class RecordCacheSession {
     const forced = new Set<string>();
     for (const input of rows) {
       if (!this.tracked.has(input.model_id)) continue;
-      const r = withoutServerKeys(input);
+      const r = withoutServerKeys(input, this.slimKeys.get(input.model_id));
       const f = force ? force(r.id) : false;
       if (this.putInSnapshot(r, true, f)) {
         accepted.push(r);

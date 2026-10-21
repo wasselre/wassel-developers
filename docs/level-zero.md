@@ -745,3 +745,13 @@ Owner decision. Migration `20261020110000`: the inherited `recalc_client_derived
 
 - A walk-in client created from a visit stays with the rep who recorded it. Its after-visit call can still go to someone else when that rep is at capacity.
 - Restored on production (`owner_restored` on each client): 8 clients back to Yousef Saleh (the 19 Oct exception), and 9 to their earliest owner in the change history. Clients whose earliest owner is an imported names-only rep (not on the sales team) kept their current owner.
+
+## «التالي» names who will get the task (2026-10-21)
+
+Owner report. Migration `20261021120000`: the next-step line on a task («التالي: … مسندة إلى …», `sales_next_action_preview`) named the client's owner for every "owner" next action. Allocation gives the owner the task only while they are an available sales agent with room that day, so the line was wrong whenever someone else got it. Examples are a client owned by an imported names-only rep (Yousef Al-Mujadaa: the call went to Yousef Saleh, `overflow`), and Ahmed's clients' agent-only calls, which go to Yousef Saleh.
+
+- Allocation's choice of person now lives in `sales_allocate_pick` (reads only). `sales_allocate` calls it and is otherwise unchanged. The preview asks it, then moves the time into that person's covered period unless the time is fixed, as allocation does. Nobody picked → «يُوزَّع تلقائياً».
+- Owners are unchanged (the rule above).
+- Checked on production in rolled-back transactions: the previewed person and time equal the task created when the outcome is saved (client of Yousef Al-Mujadaa → Yousef Saleh, same time; Ahmed's client → Yousef Saleh, 10:00 moved to 16:00).
+
+Checks: `node scripts/test-next-action-database.mjs` (17, the new case included).

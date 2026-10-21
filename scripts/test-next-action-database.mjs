@@ -68,8 +68,10 @@ for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyoo
 await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
 for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
   '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql']) await db.exec(file(suffix));
-try { await db.exec(file('_alkhoyool_level_zero_next_action.sql')); }
-catch (e) { const sql = file('_alkhoyool_level_zero_next_action.sql'); console.error('MIGRATION FAILED:', e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+for (const suffix of ['_alkhoyool_level_zero_next_action.sql', '_alkhoyool_next_step_assignee.sql']) {
+  try { await db.exec(file(suffix)); }
+  catch (e) { const sql = file(suffix); console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+}
 
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
@@ -377,6 +379,35 @@ await test('changed next action: reason required (and a note for other); the cha
   // The preview is only for people who see the task.
   await as(U.outsider);
   await assert.rejects(scalar('select public.alk_sales_next_action_preview($1,$2,$3)', [next[0].id, 'interested', '{}']), /Task access denied|permission denied/);
+});
+
+await test('the next step names who will get it when the owner is not on the sales team (20261021120000)', async () => {
+  // An imported names-only rep: an active user who is not a sales member.
+  const gone = uuid(8);
+  await q('insert into users(id,name_ar,name_en,email,is_active,profile_id) values($1,$2,$2,$3,true,$4)', [gone, 'gone', 'gone@example.test', uuid(100)]);
+  const c = await client(phone(), { client_owner: gone, client_stage: 'مهتم' });
+  const t = await task(c, 'whatsapp_follow_up', riyadh('2027-01-04T17:00'), 'nx:gone-owner');
+  await as(U.manager);
+  const preview = await scalar('select public.alk_sales_next_action_preview($1,$2,$3)', [t, 'interested', '{}']);
+  await reset();
+  assert.equal(preview.type, 'whatsapp_follow_up');
+  assert.equal(preview.owner_user_id, gone, 'the stored owner is still reported');
+  assert.ok(preview.person_user_id && preview.person_user_id !== gone, 'not the names-only owner');
+  assert.equal(preview.routing_reason, 'overflow');
+  await complete(t, 'interested');
+  const next = await openOf(c);
+  assert.equal(next.length, 1);
+  assert.equal(next[0].data.sales_rep, preview.person_user_id, `previewed ${who(preview.person_user_id)}, created for ${who(next[0].data.sales_rep)}`);
+  assert.equal(iso(next[0].data.scheduled_datetime), iso(preview.due_at), 'at the previewed time');
+  assert.equal(await scalar('select reason from alk_sales_allocations where task_id=$1', [next[0].id]), 'overflow');
+  assert.equal((await data(c)).client_owner, gone, 'the owner stays put');
+  // The same client with a sales agent as owner: the owner, as before.
+  await q(`update records set data=data||jsonb_build_object('client_owner',$2::text) where id=$1`, [c, U.yusuf]);
+  await as(U.manager);
+  const own = await scalar('select public.alk_sales_next_action_preview($1,$2,$3)', [next[0].id, 'interested', '{}']);
+  await reset();
+  assert.equal(own.person_user_id, U.yusuf);
+  assert.equal(own.routing_reason, 'owner');
 });
 
 await test('catalog editor validation: dead ends, unknown types, bad delays and unknown keys are rejected; only settings managers save', async () => {

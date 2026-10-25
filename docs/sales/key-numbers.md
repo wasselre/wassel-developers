@@ -6,7 +6,7 @@ Owner request, 20 October 2026: the most important numbers of every department o
 
 Data comes from `alk_key_numbers(from, to, seed)` and `alk_interested_clients(offset, limit)` (migration `20261020150000`), plus `alk_marketing_ads` for marketing. Code: `src/pages/Sales/dashboards/KeyBlocks.tsx`.
 
-## Never counted: clients tagged «تجاهل»
+## Never counted: clients tagged «تجاهل», and test numbers
 
 Clients whose ManyChat contact carries «تجاهل» (not qualified, `alk_manychat_ignored`) are left out of every number. One test, `alkhoyool_private.dashboard_ignored(client)`, is applied to:
 - the client group behind every dashboard card (`dashboard_group`);
@@ -15,7 +15,11 @@ Clients whose ManyChat contact carries «تجاهل» (not qualified, `alk_manyc
 
 If the tag is removed in ManyChat, the client counts again. On 20 October 534 clients carried the tag, and the 30-day count of active clients went from 777 to 739.
 
-Since migration `20261020180000` the rest of the home page's tabs leave them out too: «ملخص اليوم», the WhatsApp report, and the calls and sales results reports. See [ignored-clients.md](ignored-clients.md).
+Since 25 October (migration `20261025100000`) the rest of the home page's tabs leave them out too: «ملخص اليوم», the WhatsApp report, and the calls and sales results reports.
+
+Test numbers are left out the same way (owner, 25 October; migration `20261025120000`). They are the numbers in Settings → Sales → «مهام الاتصال من البوت». Here a call or a conversation is also checked by its own phone, because some have no client. Before this, 10 of the 12 inbound calls in the 7 days to 25 October were test calls, so «نسبة الرد على المكالمات» was mostly measuring them.
+
+See [ignored-clients.md](ignored-clients.md).
 
 ## Customer service
 

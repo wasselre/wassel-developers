@@ -3,8 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
 /**
- * Clients tagged «تجاهل» in ManyChat (not qualified) are never counted in any
- * dashboard (owner, 2026-10-20). The database functions leave them out
+ * Clients tagged «تجاهل» in ManyChat (not qualified, owner 2026-10-20) and test
+ * numbers (Settings → Sales → «مهام الاتصال من البوت», owner 2026-10-25) are
+ * never counted in any dashboard. The database functions leave them out
  * themselves; the reports that count in the browser (calls, sales results)
  * drop them with this set first. Phones are 966XXXXXXXXX, like the calls
  * dashboard's phoneKey. docs/sales/ignored-clients.md

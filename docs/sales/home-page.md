@@ -13,6 +13,8 @@ The new page answers three questions in order: what is going wrong now, how toda
 
 Data: `public.alk_home_now()` and `public.alk_home_period('today' | 'week')`, migration `20261018233000`. Code: `src/pages/Home/HomePage.tsx`, `src/lib/home/client.ts`.
 
+Clients tagged «تجاهل» in ManyChat and test numbers are left out of every list and count (since 25 October; [ignored-clients.md](ignored-clients.md)).
+
 ## 1. Needs attention now
 
 Each box opens its list (up to 50, with the total). A task opens the task; anything else opens the client.

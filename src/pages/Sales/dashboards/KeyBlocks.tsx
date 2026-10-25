@@ -2,8 +2,8 @@
  * «الأهم», the main dashboard (owner, 20 October 2026): each department's
  * headline numbers for the period against the same days before it, and one
  * list to act on. Every number opens the records behind it (10 per page);
- * chats open in the app's chat pop-up. Clients tagged «تجاهل» in ManyChat are
- * never counted (docs/sales/key-numbers.md).
+ * chats open in the app's chat pop-up. Clients tagged «تجاهل» in ManyChat and
+ * test numbers are never counted (docs/sales/ignored-clients.md).
  */
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';

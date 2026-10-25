@@ -20,7 +20,7 @@ export default function SalesReports() {
   const pending = useModelsPending(REPORT_MODELS);
   const reportIds = useMemo(() => REPORT_MODELS.map(name => models.find(m => m.name === name)?.id ?? ''), [models]);
   const reportRows = useAppStore(useShallow(s => reportIds.map(id => s.records[id])));
-  // «تجاهل» clients and their tasks, appointments, visits and reservations are never counted.
+  // «تجاهل» clients, test numbers' clients, and their tasks, appointments, visits and reservations are never counted.
   const { ignored, failed: ignoredFailed } = useIgnoredClients();
   const [revision, setRevision] = useState(0);
   const derived = useMemo((): { data: SalesData | null; error: boolean } => {

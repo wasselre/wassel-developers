@@ -41,7 +41,8 @@ export async function loadCalls(client: SupabaseClient, model: AppModel, signal:
   if (expected !== null && records.length !== expected) throw Error('Call history changed while loading. Refresh to get complete totals.');
   return records;
 }
-/** Calls with a «تجاهل» client's phone are never counted (owner, 2026-10-20).
+/** Calls with the phone of a «تجاهل» client or a test number are never counted
+ * (owner, 2026-10-20 and 2026-10-25).
  * Any of the call's customer phone fields counts; the company numbers are
  * never in the set. */
 export function withoutIgnoredCalls(records: AppRecord[], ignored: IgnoredClients): AppRecord[] {

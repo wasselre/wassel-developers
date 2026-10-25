@@ -4,7 +4,8 @@
 // groups that follow the period 20261018090000, everyone sees all 20261018100000,
 // imported records dated by their real dates 20261018150000,
 // cheaper events for large groups 20261018180000, checked against the previous events function),
-// the home page's functions (20261018233000) and «تجاهل» left out (20261020150000, 20261020180000).
+// the home page's functions (20261018233000), «تجاهل» left out (20261020150000, 20261025100000, as a set
+// 20261025110000) and test numbers left out the same way (20261025120000).
 // Synthetic data only.
 // Run: node scripts/dashboards/database-checks.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -31,6 +32,7 @@ CREATE TABLE public.alk_manychat_ignored(contact_id text PRIMARY KEY, tag_id tex
 CREATE TABLE public.alk_contacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_phone text, arrived_at timestamptz, client_id uuid, outcome text, task_id uuid);
 CREATE TABLE public.call_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), direction text, status text, agent_user_id uuid, contact_phone text, creation_time timestamptz, created_at timestamptz DEFAULT now());
 CREATE TABLE public.alkhoyool_manychat_contacts(account_id text, contact_id text, display_name text, phone text, whatsapp_id text, PRIMARY KEY(account_id, contact_id));
+CREATE TABLE public.alk_task_exclusions(phone text PRIMARY KEY, label text, created_by uuid, created_at timestamptz DEFAULT now());
 CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
     FROM (SELECT CASE WHEN d0 ~ '^00' THEN substring(d0 from 3) ELSE d0 END AS d FROM (SELECT regexp_replace(coalesce(p, ''), '[^0-9]', '', 'g') AS d0) z) y $$;
@@ -67,10 +69,21 @@ await db.exec(readFileSync('supabase/migrations/20261019090000_alkhoyool_dashboa
   const src = readFileSync('supabase/migrations/20261020150000_alkhoyool_key_numbers.sql', 'utf8');
   await db.exec(src.slice(src.indexOf('CREATE FUNCTION alkhoyool_private.dashboard_ignored('), src.indexOf('-- paid ads leave them out too')));
 }
-// The home page's «تجاهل» test (20261020180000); the WhatsApp report's part needs its tables.
+// The home page's «تجاهل» test (20261025100000); the WhatsApp report's part needs its tables.
 {
-  const src = readFileSync('supabase/migrations/20261020180000_alkhoyool_ignored_dashboards.sql', 'utf8');
+  const src = readFileSync('supabase/migrations/20261025100000_alkhoyool_ignored_dashboards.sql', 'utf8');
   await db.exec(src.slice(src.indexOf('BEGIN;') + 6, src.indexOf('-- the WhatsApp report')));
+}
+// The test as a set (20261025110000): here only the cards' client group exists of the functions it rewrites.
+{
+  const src = readFileSync('supabase/migrations/20261025110000_alkhoyool_ignored_set.sql', 'utf8');
+  await db.exec(src.slice(src.indexOf('BEGIN;') + 6, src.indexOf('SELECT pg_temp.ignored_as_set(')));
+  await db.exec(`SELECT pg_temp.ignored_as_set('alkhoyool_private.dashboard_group(jsonb,timestamptz,timestamptz)')`);
+}
+// Test numbers (20261025120000): the tests themselves; the «الأهم» patches need its tables.
+{
+  const src = readFileSync('supabase/migrations/20261025120000_alkhoyool_test_numbers_dashboards.sql', 'utf8');
+  await db.exec(src.slice(src.indexOf('BEGIN;') + 6, src.indexOf('-- «الأهم»: a call or a conversation is also tested by its own phone')));
 }
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -479,43 +492,52 @@ await check('a client tagged «تجاهل» in ManyChat is never counted in a da
   assert.ok((await page(spec, 'all', 0, 100)).clients.some((x) => x.client_id === C3));
 });
 
-await check('«تجاهل» clients leave «ملخص اليوم» too, and the browser reports get them', async () => {
-  await as(MANAGER, 'manager');
+// A client who did everything «ملخص اليوم» counts: a late task, a missed call, a message waiting,
+// a bot visit request, a call that reached them, a completed task, a booking for tomorrow, a visit,
+// a reservation and a rep's call. snap() reads what the home page shows of them.
+const busyClient = async (name, phone, contact, project) => {
   const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
   const add = async (model, data) => (await rpc(`insert into records(model_id, data) values ($1, $2) returning id`, [M[model], data])).id;
-  const P = await add('all_projects', { project_name: 'سكينة' });
-  const CI = await add('clients', { client_name: 'غير مؤهل', client_stage: 'جديد', phone_number: '0500000077' });
-  await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', 'ci', $1)`, [CI]);
-  await db.query(`insert into alkhoyool_manychat_contacts(account_id, contact_id, phone) values ('1569714', 'ci', '+966500000077')`);
-  // everything the client did: a late task, a missed call, a message waiting, a bot visit request,
-  // a call that reached them, a completed task, a booking for tomorrow, a visit, a reservation, a rep's call
-  await add('followups', { client_id: CI, followup_type: 'whatsapp_follow_up', followup_status: 'open', sales_rep: REP, scheduled_datetime: ago(120) });
-  const callback = await add('followups', { client_id: CI, followup_type: 'missed_call_callback', followup_status: 'open', sales_rep: REP, scheduled_datetime: ago(-60) });
-  await db.query(`insert into alk_contacts(customer_phone, arrived_at, client_id, outcome, task_id) values ('0500000077', $1, $2, 'missed', $3)`, [ago(3), CI, callback]);
-  await db.query(`insert into alkhoyool_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values ('1569714','ci','ci1','message','in',$1,'السعر؟','{}')`, [ago(90)]);
-  await db.query(`insert into alk_manychat_signal_events values ('ci-visit','1569714','ci',null,'visit_request',$1,null,'حجز موعد زيارة',$2)`, [P, ago(4)]);
-  await add('phone_calls', { status: 'completed', direction: 'outbound', call_time: ago(5), client_link: CI });
-  await add('followups', { client_id: CI, followup_type: 'call', followup_status: 'completed', call_result: 'interested', sales_rep: REP, completed_by_user: REP, scheduled_datetime: ago(6), actual_datetime: ago(5) });
-  await add('appointments', { client_id: CI, project_id: P, appointment_status: 'confirmed', appointment_date: new Date(Date.now() + 26 * 3600_000).toISOString(), sales_rep: REP });
-  await add('visits', { client_id: CI, project_id: P });
-  await add('reservations', { client_id: CI, project_id: P });
-  await db.query(`insert into call_logs(direction, status, agent_user_id, contact_phone, creation_time) values ('outbound', 'completed', $1, '+966500000077', $2)`, [REP, ago(5)]);
+  const P = await add('all_projects', { project_name: project });
+  const C = await add('clients', { client_name: name, client_stage: 'جديد', phone_number: `0${phone.slice(3)}` });
+  await db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', $1, $2)`, [contact, C]);
+  await db.query(`insert into alkhoyool_manychat_contacts(account_id, contact_id, phone) values ('1569714', $1, $2)`, [contact, `+${phone}`]);
+  await add('followups', { client_id: C, followup_type: 'whatsapp_follow_up', followup_status: 'open', sales_rep: REP, scheduled_datetime: ago(120) });
+  const callback = await add('followups', { client_id: C, followup_type: 'missed_call_callback', followup_status: 'open', sales_rep: REP, scheduled_datetime: ago(-60) });
+  await db.query(`insert into alk_contacts(customer_phone, arrived_at, client_id, outcome, task_id) values ($1, $2, $3, 'missed', $4)`, [phone, ago(3), C, callback]);
+  await db.query(`insert into alkhoyool_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values ('1569714',$1,$2,'message','in',$3,'السعر؟','{}')`, [contact, `${contact}1`, ago(90)]);
+  await db.query(`insert into alk_manychat_signal_events values ($1,'1569714',$2,null,'visit_request',$3,null,'حجز موعد زيارة',$4)`, [`${contact}-visit`, contact, P, ago(4)]);
+  await add('phone_calls', { status: 'completed', direction: 'outbound', call_time: ago(5), client_link: C });
+  await add('followups', { client_id: C, followup_type: 'call', followup_status: 'completed', call_result: 'interested', sales_rep: REP, completed_by_user: REP, scheduled_datetime: ago(6), actual_datetime: ago(5) });
+  await add('appointments', { client_id: C, project_id: P, appointment_status: 'confirmed', appointment_date: new Date(Date.now() + 26 * 3600_000).toISOString(), sales_rep: REP });
+  await add('visits', { client_id: C, project_id: P });
+  await add('reservations', { client_id: C, project_id: P });
+  await db.query(`insert into call_logs(direction, status, agent_user_id, contact_phone, creation_time) values ('outbound', 'completed', $1, $2, $3)`, [REP, `+${phone}`, ago(5)]);
   const snap = async () => {
     const n = (await rpc(`select public.alk_home_now() r`)).r, d = (await rpc(`select public.alk_home_period('today') r`)).r;
     const lists = ['overdue', 'waiting', 'missed_calls', 'no_task'].flatMap((k) => n[k].rows).concat(n.hot, n.visits);
     const rep = d.team.find((t) => t.user_id === REP) ?? {}, proj = d.projects.find((x) => x.id === P) ?? {};
-    return { listed: lists.filter((r) => r.client_id === CI).length, now: d.now,
+    return { listed: lists.filter((r) => r.client_id === C).length, now: d.now,
       team: [rep.done, rep.overdue, rep.calls, rep.booked], project: [proj.interest ?? 0, proj.booked ?? 0, proj.visits ?? 0, proj.reserved ?? 0] };
   };
-  const on = await snap();
-  assert.ok(on.listed >= 4); // overdue, waiting, missed call, visit tomorrow
-  assert.deepEqual(on.project, [1, 1, 1, 1]);
-  await db.query(`insert into alk_manychat_ignored(contact_id, tag_id) values ('ci', '49031439')`);
-  const off = await snap();
+  return { C, snap };
+};
+// What leaving one client out takes off «ملخص اليوم».
+const assertLeftOut = (off, on) => {
   assert.equal(off.listed, 0);
   for (const k of ['reached', 'booked', 'visits', 'reserved']) assert.equal(off.now[k], on.now[k] - 1, k);
   assert.deepEqual(off.team, on.team.map((x) => x - 1)); // done, overdue, calls, booked
   assert.deepEqual(off.project, [0, 0, 0, 0]);
+};
+
+await check('«تجاهل» clients leave «ملخص اليوم» too, and the browser reports get them', async () => {
+  await as(MANAGER, 'manager');
+  const { C: CI, snap } = await busyClient('غير مؤهل', '966500000077', 'ci', 'سكينة');
+  const on = await snap();
+  assert.ok(on.listed >= 4); // overdue, waiting, missed call, visit tomorrow
+  assert.deepEqual(on.project, [1, 1, 1, 1]);
+  await db.query(`insert into alk_manychat_ignored(contact_id, tag_id) values ('ci', '49031439')`);
+  assertLeftOut(await snap(), on);
   // what the calls and sales results reports leave out
   const ig = (await rpc(`select public.alk_dashboard_ignored() r`)).r;
   assert.ok(ig.clients.includes(CI));
@@ -525,6 +547,48 @@ await check('«تجاهل» clients leave «ملخص اليوم» too, and the b
   assert.deepEqual(await snap(), on);
   await as(null, null);
   await assert.rejects(db.query(`select public.alk_dashboard_ignored()`), /Permission required/);
+});
+
+await check('a test number is never counted either, and counts again when it leaves the list', async () => {
+  await as(MANAGER, 'manager');
+  // a staff member testing from their own number, and their second phone writing on WhatsApp with no client yet
+  const t = await busyClient('Abdulrahman', '966500000088', 'ct', 'تجربة');
+  await db.query(`insert into alkhoyool_manychat_contacts(account_id, contact_id, whatsapp_id) values ('1569714', 'cn', '966511111199')`);
+  const spec = { group: { kind: 'all' }, period: period(24 * 90), measure: 'clients' };
+  const cardIds = async () => (await page(spec, 'all', 0, 100)).clients.map((x) => x.client_id).sort();
+  const on = { t: await t.snap(), card: await page(spec, 'all', 0, 100) };
+  assert.ok(on.t.listed >= 4);
+  assert.ok(on.card.clients.some((x) => x.client_id === t.C));
+  await db.query(`insert into alk_task_exclusions(phone, label) values ('966500000088', 'Abdulrahman (test)'), ('966511111199', 'Abdulrahman 2 (test)')`);
+  assertLeftOut(await t.snap(), on.t);
+  const card = await page(spec, 'all', 0, 100);
+  assert.ok(!card.clients.some((x) => x.client_id === t.C));
+  assert.equal(card.total, on.card.total - 1);
+  // the one test, its sets, and what the browser reports and «الأهم» leave out
+  const one = async (c) => (await rpc(`select alkhoyool_private.dashboard_ignored($1) r`, [c])).r;
+  assert.deepEqual([await one(t.C), await one(C2), await one(null)], [true, false, false]);
+  const ig = (await rpc(`select public.alk_dashboard_ignored() r`)).r;
+  assert.ok(ig.clients.includes(t.C) && !ig.clients.includes(C2));
+  for (const p of ['966500000088', '966511111199']) assert.ok(ig.phones.includes(p), p);
+  const contacts = async () => (await db.query(`select alkhoyool_private.dashboard_ignored_contacts() c`)).rows.map((r) => r.c);
+  assert.ok((await contacts()).includes('ct')); // linked to the test client
+  assert.ok((await contacts()).includes('cn')); // no client: its own WhatsApp number is listed
+  // the cheap phone key is ksa_phone_canon, value for value
+  const formats = ['+966 50 000 0088', '0500000088', '00966500000088', '500000088', '966500000088', '05-0000-0088', '+971501234567',
+    '0', '966', '12345', '0123456789', '0966500000088', '', null];
+  const keys = (await db.query(`select alkhoyool_private.phone_key(v) k, public.ksa_phone_canon(v) c from unnest($1::text[]) v`, [formats])).rows;
+  assert.deepEqual(keys.map((r) => r.k), keys.map((r) => r.c));
+  // a rep gets the same contacts; someone outside Sales none
+  await as(REP, 'rep');
+  assert.ok((await contacts()).includes('cn'));
+  await as(OTHER_REP, null);
+  assert.equal((await contacts()).length, 0);
+  // removed from the list: counted again everywhere
+  await as(MANAGER, 'manager');
+  await db.query(`delete from alk_task_exclusions`);
+  assert.deepEqual(await t.snap(), on.t);
+  assert.deepEqual(await cardIds(), on.card.clients.map((x) => x.client_id).sort());
+  assert.ok(!(await contacts()).includes('cn'));
 });
 
 console.log(`\n${results.length} dashboard database checks passed.`);

@@ -44,11 +44,13 @@
  * (STABLE, 18 and 13 functions, none writing; no setseed / set_config); and
  * alk_key_drill, the records behind each «الأهم» number (STABLE; its helpers
  * agent_label, chat_target, ws_windows and dashboard_ignored only read); and
- * alk_dashboard_ignored, the «تجاهل» clients and phones the calls and sales
- * results reports leave out (STABLE; dashboard_user, dashboard_ignored_clients
- * and dashboard_ignored_phones only read). Since 20261020180000 the home and
- * WhatsApp functions above also call dashboard_ignored_clients/_contacts/_phones
- * and ksa_phone_canon, which only read.
+ * alk_dashboard_ignored, the «تجاهل» clients, test numbers and their phones the
+ * calls and sales results reports leave out (STABLE; dashboard_user,
+ * dashboard_ignored_clients and dashboard_ignored_phones only read). Since
+ * 20261025100000 the home and WhatsApp functions above also call
+ * dashboard_ignored_clients/_contacts/_phones and ksa_phone_canon, and since
+ * 20261025120000 these call dashboard_test_clients/_contacts and phone_key; all
+ * only read.
  *
  * A call to one of these that cannot travel as a GET (an argument that is not
  * a plain value, or too long for a URL) stays a POST to the primary; it writes

@@ -37,7 +37,7 @@ export default function SalesDashboard() {
     const controller = new AbortController();
     setLoaded(null); setError(''); setLoading(true);
     if (!model || !canView || !supabase || !authUid) { setLoading(false); return () => controller.abort(); }
-    // «تجاهل» clients' calls are left out before anything is counted.
+    // Calls of «تجاهل» clients and test numbers are left out before anything is counted.
     Promise.all([loadCalls(supabase, model, controller.signal), loadIgnoredClients(supabase)]).then(([rows, ignored]) => {
       if (!controller.signal.aborted) { setLoaded({rows: withoutIgnoredCalls(rows, ignored), at: Date.now(), owner: identity}); setLoading(false); }
     }).catch(e => {

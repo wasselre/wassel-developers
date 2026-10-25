@@ -5,11 +5,14 @@
  * added later, and for one block's own filter on a mixed dashboard.
  */
 import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import type { AdCampaign, DashboardOptions, DashboardsApi } from '@/lib/dashboards/client';
+import type { AdCampaign, DashboardOptions, DashboardsApi, Measure } from '@/lib/dashboards/client';
 import { MAX_RANGE_DAYS, periodDays, rangePeriod, type PresetPeriod, type TabPeriod } from '@/lib/dashboards/catalog';
-import { AUDIENCES, BLOCKS, SEGMENTS, dashPeriod, type Audience, type BlockDef, type BlockKey, type DashSettings, type DashType, type Filter, type Sketch } from '@/lib/dashboards/blocks';
+import { BREAKDOWNS, BREAKDOWNS_FOR, MEASURES, VIEWS, VIEWS_FOR } from '@/lib/dashboards/labels';
+import {
+  AUDIENCES, BLOCKS, SEGMENTS, blockDef, blockLook, blockSettings, dashPeriod, type Audience, type BlockDef, type BlockItem, type BlockKey, type DashSettings, type DashType, type Filter, type Sketch,
+} from '@/lib/dashboards/blocks';
 
 function useT() {
   const isAr = useAppStore((s) => s.language) === 'ar';
@@ -149,4 +152,50 @@ export function SettingsForm({ settings, onChange, filters, options, campaigns, 
       {broadcasts.map((b) => <button key={b.id} type="button" className={chip(!!settings.broadcast_ids?.includes(b.id))} title={b.label} onClick={() => set({ broadcast_ids: toggle(settings.broadcast_ids, b.id) })}><span dir="ltr">{b.tag}</span></button>)}
       {!options && <span className="text-charcoal/50">{t('Loading…', 'جارٍ التحميل…')}</span>}</span>)}
   </div>;
+}
+
+/**
+ * Editing one card, while a dashboard is being created or on it: its name,
+ * what a card block shows (measure, breakdown, view) and whether it follows the
+ * dashboard's filters or its own. Changes apply when «تطبيق» is pressed.
+ */
+export function BlockEditor({ item, settings, options, campaigns, onApply, onClose }: {
+  item: BlockItem; settings: DashSettings; options: DashboardOptions | null; campaigns: AdCampaign[] | null; onApply: (i: BlockItem) => void; onClose: () => void;
+}) {
+  const { isAr, t } = useT();
+  const [draft, setDraft] = useState<BlockItem>(item);
+  const def = blockDef(item.block);
+  if (!def) return null;
+  const look = blockLook(draft, def);
+  const set = (patch: Partial<BlockItem>) => setDraft((d) => ({ ...d, ...patch }));
+  const pair = (p: [string, string]) => (isAr ? p[1] : p[0]);
+  const label = 'block text-xs font-semibold text-charcoal/70';
+  return <section className="card p-4 space-y-4 border-2 border-copper/40 lg:col-span-2" aria-label={t('Edit card', 'تعديل البطاقة')}>
+    <div className="flex items-center justify-between gap-2"><b className="text-chocolate">{t('Edit card', 'تعديل البطاقة')}</b>
+      <button type="button" className="p-1 text-charcoal/55" aria-label={t('Close', 'إغلاق')} onClick={onClose}><X size={16} /></button></div>
+    <label className="grid gap-1 max-w-md"><span className={label}>{t('Name', 'الاسم')}</span>
+      <input className="form-input" maxLength={80} value={draft.title ?? ''} placeholder={isAr ? def.ar : def.en} onChange={(e) => set({ title: e.target.value || undefined })} /></label>
+    {look && <div className="space-y-2">
+      <span className={label}>{t('What it shows', 'ماذا تعرض')}</span>
+      <div className="flex flex-wrap gap-1.5">{(Object.keys(MEASURES) as Measure[]).map((m) => <button key={m} type="button" className={chip(look.measure === m)}
+        onClick={() => set({ measure: m, breakdown: undefined, view: undefined })}>{pair(MEASURES[m])}</button>)}</div>
+      {BREAKDOWNS_FOR[look.measure].length > 1 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-charcoal/60">{t('By', 'حسب')}</span>
+        {BREAKDOWNS_FOR[look.measure].map((b) => <button key={b} type="button" className={chip(look.breakdown === b)} onClick={() => set({ breakdown: b })}>{pair(BREAKDOWNS[b])}</button>)}</div>}
+      {VIEWS_FOR[look.measure].length > 1 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-charcoal/60">{t('Show as', 'اعرض كـ')}</span>
+        {VIEWS_FOR[look.measure].map((v) => <button key={v} type="button" className={chip(look.view === v)} onClick={() => set({ view: v })}>{pair(VIEWS[v])}</button>)}</div>}
+    </div>}
+    {def.uses.length ? <div className="space-y-2">
+      <span className={label}>{t('Filters', 'الفلاتر')}</span>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={chip(!draft.settings)} onClick={() => set({ settings: undefined })}>{t('Follow the dashboard’s filters', 'تتبع فلاتر اللوحة')}</button>
+        <button type="button" className={chip(!!draft.settings)} onClick={() => set({ settings: { ...blockSettings(draft, settings) } })}>{t('Its own filter', 'فلتر خاص بها')}</button>
+      </div>
+      {draft.settings && <SettingsForm settings={blockSettings(draft, settings)} onChange={(s) => set({ settings: s })} filters={def.uses} options={options} campaigns={campaigns} />}
+    </div> : <p className="text-xs text-charcoal/55">{t('This report keeps its own filters.', 'هذا التقرير له فلاتره الخاصة.')}</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm" onClick={() => { onApply({ ...draft, title: draft.title?.trim() || undefined }); onClose(); }}>{t('Apply', 'تطبيق')}</button>
+      <button type="button" className="rounded-xl px-3 py-2 border border-sand text-sm" onClick={onClose}>{t('Cancel', 'إلغاء')}</button>
+      <button type="button" className="rounded-xl px-3 py-2 text-sm text-charcoal/60 hover:text-chocolate" onClick={() => setDraft({ kind: 'block', id: item.id, block: item.block })}>{t('Back to the original', 'إرجاع الأصل')}</button>
+    </div>
+  </section>;
 }

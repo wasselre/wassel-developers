@@ -7,7 +7,7 @@
  */
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Check, Copy, Filter as FilterIcon, LayoutGrid, Loader2, Pencil, Plus, RefreshCw, Share2, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Filter as FilterIcon, LayoutGrid, Loader2, Pencil, Plus, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import {
   dashboardsApi, type Breakdown, type CardResult, type CardSpec, type Dashboard, type DashboardOptions, type DashboardsApi,
@@ -17,8 +17,8 @@ import { BREAKDOWNS, BREAKDOWNS_FOR, GROUPS, MEASURES, VIEWS, VIEWS_FOR, fieldLa
 import { CATALOG, MAX_RANGE_DAYS, TABS, cardsFor, catalogItem, copyCards, parsePeriod, periodDays, rangePeriod, type CatalogDashboard, type ComponentKey, type PresetPeriod, type TabKey, type TabPeriod } from '@/lib/dashboards/catalog';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 import { adAttributionApi, type AdLink } from '@/lib/adAttribution/client';
-import { FILTER_LABELS, blockCard, blockDef, blockSettings, dashPeriod, filtersOf, isBlock, newBlocks, type BlockDef, type BlockItem, type BlockKey, type DashItem, type DashSettings, type DashType } from '@/lib/dashboards/blocks';
-import { BlockPicker, SettingsForm, useAdCampaigns } from './BlockLibrary';
+import { FILTER_LABELS, blockCard, blockDef, blockSettings, blockTitle, dashPeriod, filtersOf, isBlock, newBlocks, type BlockDef, type BlockItem, type BlockKey, type DashItem, type DashSettings, type DashType } from '@/lib/dashboards/blocks';
+import { BlockEditor, BlockPicker, SettingsForm, useAdCampaigns } from './BlockLibrary';
 import CreateDashboard from './CreateDashboard';
 import { costPer, metaInsightsApi, type MetaSpend } from '@/lib/metaInsights/client';
 
@@ -363,7 +363,7 @@ function FollowsNote({ def, own }: { def: BlockDef; own: boolean }) {
 }
 
 /** One block: a card the database counts for the dashboard's filters, or one of the app's reports. */
-function BlockView({ item, settings, api, slots, actions }: { item: BlockItem; settings: DashSettings; api: DashboardsApi; slots: Slots; actions: ReactNode }) {
+export function BlockView({ item, settings, api, slots, actions }: { item: BlockItem; settings: DashSettings; api: DashboardsApi; slots: Slots; actions: ReactNode }) {
   const { isAr, t } = useT();
   const def = blockDef(item.block);
   const key = JSON.stringify(settings);
@@ -376,7 +376,7 @@ function BlockView({ item, settings, api, slots, actions }: { item: BlockItem; s
   const slot = def.component ? slots[def.component] : undefined;
   return <section className="card p-4 space-y-3 lg:col-span-2 min-w-0">
     <div className="flex items-start justify-between gap-2">
-      <div><h4 className="font-bold text-chocolate">{isAr ? def.ar : def.en}</h4>{note}</div>
+      <div><h4 className="font-bold text-chocolate">{blockTitle(item, isAr)}</h4>{note}</div>
       <span className="flex items-center gap-2 text-charcoal/55">{actions}</span>
     </div>
     {noLinkedAds ? <p className="text-sm text-charcoal/55">{t(`No ad of ${settings.campaign_name ?? 'this campaign'} is linked to a ManyChat tag yet, so its people cannot be counted. Link them in Marketing → the campaign → Ad leads.`,
@@ -392,8 +392,8 @@ const MAX_ITEMS = 24;
 
 /**
  * A built dashboard, open on the page: its owner edits it here; others see it
- * and can copy it. Its filters apply to every block; on a mixed dashboard a
- * block can have its own. Builder cards keep their own settings.
+ * and can copy it. Its filters apply to every block; any block can be edited
+ * (name, what it shows, its own filter). Builder cards keep their own settings.
  */
 function BuiltDashboard({ dash, api, options, slots, available, controls, focus, onChange, onDelete, onCopy }: {
   dash: Dashboard; api: DashboardsApi; options: DashboardOptions | null; slots: Slots; available: (b: BlockDef) => boolean; controls: ReactNode; focus?: boolean;
@@ -402,7 +402,7 @@ function BuiltDashboard({ dash, api, options, slots, available, controls, focus,
   const { t } = useT();
   const [editing, setEditing] = useState<CardSpec | null>(null);
   const [adding, setAdding] = useState(false);
-  const [ownFilter, setOwnFilter] = useState<string | null>(null);
+  const [editingBlock, setEditingBlock] = useState<string | null>(null);
   const [name, setName] = useState(dash.name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -410,7 +410,7 @@ function BuiltDashboard({ dash, api, options, slots, available, controls, focus,
   const type: DashType = settings.type ?? 'mixed';
   const blocks = dash.cards.filter(isBlock);
   const filters = filtersOf(dash.cards);
-  const campaigns = useAdCampaigns(api, filters.includes('campaign'));
+  const campaigns = useAdCampaigns(api, filters.includes('campaign') || !!editingBlock);
   const save = async (patch: Partial<Dashboard>) => {
     const next = { ...dash, ...patch };
     onChange(next);
@@ -422,7 +422,7 @@ function BuiltDashboard({ dash, api, options, slots, available, controls, focus,
   const removeItem = (id: string) => void save({ cards: dash.cards.filter((x) => x.id !== id) });
   const placed = new Set(blocks.map((b) => b.block));
   const toggleBlock = (k: BlockKey) => void save({ cards: placed.has(k) ? dash.cards.filter((x) => !(isBlock(x) && x.block === k)) : [...dash.cards, ...newBlocks([k])] });
-  const setOwn = (id: string, s: DashSettings | undefined) => void save({ cards: dash.cards.map((x) => (x.id === id && isBlock(x) ? { ...x, settings: s } : x)) });
+  const putBlock = (b: BlockItem) => void save({ cards: dash.cards.map((x) => (x.id === b.id ? b : x)) });
   const box = useRef<HTMLElement>(null);
   useEffect(() => { if (focus) box.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [focus]);
   return <section ref={box} className="space-y-3 rounded-2xl border border-sand/60 bg-cream/30 p-3 sm:p-4 scroll-mt-4">
@@ -447,12 +447,12 @@ function BuiltDashboard({ dash, api, options, slots, available, controls, focus,
       {dash.cards.map((c) => {
         if (isBlock(c)) {
           const def = blockDef(c.block);
-          const open = ownFilter === c.id;
+          const open = editingBlock === c.id;
           const actions = <>
-            {dash.mine && type === 'mixed' && !!def?.uses.length && <button type="button" aria-label={t('Own filter', 'فلتر خاص')} title={t('Own filter', 'فلتر خاص')} onClick={() => setOwnFilter(open ? null : c.id)}><SlidersHorizontal size={14} /></button>}
+            {dash.mine && def && <button type="button" aria-label={t('Edit', 'تعديل')} title={t('Edit', 'تعديل')} onClick={() => setEditingBlock(open ? null : c.id)}><Pencil size={14} /></button>}
             {dash.mine && <button type="button" aria-label={t('Remove', 'حذف')} onClick={() => removeItem(c.id)}><Trash2 size={14} /></button>}</>;
           return <Fragment key={c.id}>
-            {open && def && <OwnFilter item={c} def={def} settings={settings} api={api} options={options} onChange={(s) => setOwn(c.id, s)} onClose={() => setOwnFilter(null)} />}
+            {open && <BlockEditor item={c} settings={settings} options={options} campaigns={campaigns} onApply={putBlock} onClose={() => setEditingBlock(null)} />}
             <BlockView item={c} settings={blockSettings(c, settings)} api={api} slots={slots} actions={actions} />
           </Fragment>;
         }
@@ -475,22 +475,6 @@ function BuiltDashboard({ dash, api, options, slots, available, controls, focus,
         <button type="button" className="rounded-xl px-3 py-1.5 bg-copper text-white text-xs font-semibold" onClick={() => setAdding(false)}>{t('Done', 'تم')}</button></div>
       <BlockPicker type={type} selected={placed} onToggle={toggleBlock} available={available} full={dash.cards.length >= MAX_ITEMS} />
     </section>}
-  </section>;
-}
-
-/** One block's own filter on a mixed dashboard: the same questions, for this block only. */
-function OwnFilter({ item, def, settings, api, options, onChange, onClose }: {
-  item: BlockItem; def: BlockDef; settings: DashSettings; api: DashboardsApi; options: DashboardOptions | null; onChange: (s: DashSettings | undefined) => void; onClose: () => void;
-}) {
-  const { t } = useT();
-  const campaigns = useAdCampaigns(api, def.uses.includes('campaign'));
-  return <section className="card p-4 space-y-3 border-2 border-amber-200 lg:col-span-2">
-    <p className="text-sm font-semibold text-chocolate">{t('Own filter for this block', 'فلتر خاص لهذه البطاقة')}</p>
-    <SettingsForm settings={blockSettings(item, settings)} onChange={onChange} filters={def.uses} options={options} campaigns={campaigns} />
-    <div className="flex gap-2">
-      {item.settings && <button type="button" className="rounded-xl px-3 py-1.5 border border-sand text-xs" onClick={() => { onChange(undefined); onClose(); }}>{t('Use the dashboard’s filters', 'استخدم فلاتر اللوحة')}</button>}
-      <button type="button" className="rounded-xl px-3 py-1.5 bg-copper text-white text-xs font-semibold" onClick={onClose}>{t('Done', 'تم')}</button>
-    </div>
   </section>;
 }
 
@@ -595,7 +579,8 @@ export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api
       <h2 className="text-2xl font-bold text-chocolate">{t('Dashboards', 'لوحة المؤشرات')}</h2>
       <button type="button" className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm inline-flex items-center gap-2" aria-expanded={creating} onClick={() => setCreating(true)}><Plus size={15} />{t('New dashboard', 'لوحة جديدة')}</button>
     </header>
-    {creating && <CreateDashboard api={api} options={options} available={availableBlock} onCreate={(n, items, st) => create(n, items, st)} onCancel={() => setCreating(false)} />}
+    {creating && <CreateDashboard api={api} options={options} available={availableBlock} onCreate={(n, items, st) => create(n, items, st)} onCancel={() => setCreating(false)}
+      renderBlock={(item, st, actions) => <BlockView item={item} settings={blockSettings(item, st)} api={api} slots={slots} actions={actions} />} />}
     <nav className="flex gap-1 overflow-x-auto border-b border-sand/50" role="tablist" aria-label={t('Dashboard groups', 'مجموعات اللوحات')}>
       {TABS.map((x) => <button key={x.key} type="button" role="tab" aria-selected={tab === x.key} onClick={() => setTab(x.key)}
         className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px ${tab === x.key ? 'border-copper text-copper' : 'border-transparent text-charcoal/60 hover:text-chocolate'}`}>

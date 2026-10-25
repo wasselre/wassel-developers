@@ -2,10 +2,12 @@
  * Dashboards made by business type (owner request, 25 October 2026; see
  * docs/sales/dashboard-creation.md). A dashboard is sales, marketing,
  * broadcasts, customer service or mixed; its blocks come from this library and
- * follow the dashboard's own filters (its settings). Block keys are stored in
+ * follow the dashboard's own filters (its settings); each card can be edited
+ * (name, what it shows, its own filter). Block keys are stored in
  * dashboards, so never rename one.
  */
-import type { CardSpec, GroupKind } from './client';
+import type { Breakdown, CardSpec, GroupKind, Measure, View } from './client';
+import { BREAKDOWNS_FOR, VIEWS_FOR } from './labels';
 import { cardPeriod, parsePeriod, type ComponentKey, type TabPeriod } from './catalog';
 
 export type Segment = 'sales' | 'marketing' | 'broadcasts' | 'service';
@@ -37,8 +39,12 @@ export type BlockKey =
   | 'bc_report' | 'bc_funnel' | 'bc_results' | 'bc_journey' | 'bc_recent'
   | 'cs_key' | 'cs_waiting' | 'cs_calls' | 'cs_whatsapp';
 
-/** A block placed on a dashboard; `settings` is its own filter (mixed dashboards only). */
-export interface BlockItem { kind: 'block'; id: string; block: BlockKey; settings?: DashSettings }
+/**
+ * A block placed on a dashboard. Edits made on this card: its own `title`,
+ * what a card block shows (`measure`, `breakdown`, `view`) and its own filter
+ * (`settings`, instead of the dashboard's).
+ */
+export interface BlockItem { kind: 'block'; id: string; block: BlockKey; settings?: DashSettings; title?: string; measure?: Measure; breakdown?: Breakdown; view?: View }
 export type DashItem = CardSpec | BlockItem;
 export const isBlock = (x: DashItem): x is BlockItem => (x as BlockItem).kind === 'block';
 
@@ -147,6 +153,20 @@ export const DASH_TYPES: { key: DashType; en: string; ar: string; aboutEn: strin
 ];
 
 export const blockDef = (key: string) => BLOCKS.find((b) => b.key === key);
+/** The card's name: the one given on it, else the block's. */
+export const blockTitle = (item: BlockItem, isAr: boolean) => {
+  const def = blockDef(item.block);
+  return item.title?.trim() || (def ? (isAr ? def.ar : def.en) : item.block);
+};
+/** What a card block shows: the block's measure, breakdown and view unless changed on this card (an unfitting choice falls back). */
+export function blockLook(item: BlockItem, def: BlockDef): { measure: Measure; breakdown: Breakdown; view: View } | null {
+  if (!def.card) return null;
+  const measure = item.measure ?? def.card.measure;
+  const same = measure === def.card.measure;
+  const breakdown = item.breakdown && BREAKDOWNS_FOR[measure].includes(item.breakdown) ? item.breakdown : same ? def.card.breakdown : BREAKDOWNS_FOR[measure][0]!;
+  const view = item.view && VIEWS_FOR[measure].includes(item.view) ? item.view : same ? def.card.view : VIEWS_FOR[measure][0]!;
+  return { measure, breakdown, view };
+}
 export const FILTER_LABELS: Record<Filter, [string, string]> = {
   period: ['period', 'الفترة'], owners: ['reps', 'الموظفون'], audience: ['which clients', 'أي عملاء'], campaign: ['campaign', 'الحملة'], broadcasts: ['broadcasts', 'البثوث'],
 };
@@ -189,9 +209,13 @@ export function blockCard(item: BlockItem, s: DashSettings, isAr: boolean, now =
   const def = blockDef(item.block);
   if (!def?.card) return null;
   const owners = def.uses.includes('owners') && s.owners?.length ? s.owners : undefined;
-  return { id: item.id, title: isAr ? def.ar : def.en, group: groupOf(def.card.group, s), period: cardPeriod(dashPeriod(s), now),
-    measure: def.card.measure, breakdown: def.card.breakdown, view: def.card.view, ...(owners ? { filters: { owners } } : {}) };
+  return { id: item.id, title: blockTitle(item, isAr), group: groupOf(def.card.group, s), period: cardPeriod(dashPeriod(s), now),
+    ...blockLook(item, def)!, ...(owners ? { filters: { owners } } : {}) };
 }
+
+/** The chosen blocks, keeping the ones already placed (with their edits) in their order and adding the rest in the library's order. */
+export const syncBlocks = (items: BlockItem[], keys: BlockKey[]): BlockItem[] =>
+  [...items.filter((x) => keys.includes(x.block)), ...newBlocks(keys.filter((k) => !items.some((x) => x.block === k)))];
 
 /** New block items for these keys, in the library's order. */
 export const newBlocks = (keys: BlockKey[]): BlockItem[] =>

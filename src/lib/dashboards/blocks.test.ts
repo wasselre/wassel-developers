@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCKS, DASH_TYPES, blockCard, blockSettings, defaultSettings, filtersOf, isBlock, newBlocks, type BlockItem, type DashSettings } from './blocks';
+import { BLOCKS, DASH_TYPES, blockCard, blockSettings, defaultSettings, filtersOf, isBlock, newBlocks, syncBlocks, type BlockItem, type DashSettings } from './blocks';
 import { cardPeriod } from './catalog';
 import type { CardSpec } from './client';
 
@@ -54,6 +54,21 @@ describe('dashboard blocks', () => {
     expect(defaultSettings('marketing')).toEqual({ type: 'marketing', period: '30d', campaign: null });
     expect(defaultSettings('broadcasts')).toEqual({ type: 'broadcasts', period: '30d', broadcast_ids: [] });
     expect(defaultSettings('mixed')).toEqual({ type: 'mixed', period: '30d' });
+  });
+  it('uses what was changed on a card: name, measure, breakdown, view', () => {
+    const edited = blockCard({ ...item('sales_tasks'), title: '  مهام أحمد ', breakdown: 'person', view: 'table' }, {}, true, now)!;
+    expect(edited).toMatchObject({ title: 'مهام أحمد', measure: 'tasks', breakdown: 'person', view: 'table' });
+    // another measure takes its own first breakdown and view unless chosen
+    expect(blockCard({ ...item('sales_tasks'), measure: 'task_results' }, {}, true, now)).toMatchObject({ measure: 'task_results', breakdown: 'result', view: 'bars' });
+    // a choice that does not fit the measure falls back
+    expect(blockCard({ ...item('sales_funnel'), breakdown: 'person', view: 'table' }, {}, true, now)).toMatchObject({ breakdown: 'none', view: 'funnel' });
+    expect(blockCard({ ...item('sales_tasks'), title: ' ' }, {}, false, now)!.title).toBe('Tasks by status');
+  });
+  it('keeps edited cards when the ticked blocks change', () => {
+    const cur = [{ ...item('sales_tasks'), title: 'x' }, item('sales_funnel')];
+    const next = syncBlocks(cur, ['sales_tasks', 'sales_key']);
+    expect(next.map((x) => x.block)).toEqual(['sales_tasks', 'sales_key']);
+    expect(next[0]).toBe(cur[0]);
   });
   it('adds blocks in the library’s order with new ids', () => {
     const b = newBlocks(['sales_results', 'sales_key']);

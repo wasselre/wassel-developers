@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
-import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Megaphone } from 'lucide-react';
+import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Megaphone, Handshake } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -15,9 +15,12 @@ import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBaseP
 import './sales.css';
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
 const BroadcastsPage = lazy(() => import('@/pages/Broadcasts/BroadcastsPage'));
+const DealsPage = lazy(() => import('./Deals/DealsPage'));
 const sections: readonly SalesSection[] = [
     { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
     { key: 'clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
+    // Reservations to keys handover (owner, 2026-10-25; docs/sales/deals.md).
+    { key: 'deals', icon: Handshake, ar: 'الصفقات', en: 'Deals' },
     { key: 'whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
     { key: 'overview', icon: BarChart3, ar: 'نظرة المبيعات', en: 'Sales Overview' },
     { key: 'broadcasts', icon: Megaphone, ar: 'البث', en: 'Broadcasts' },
@@ -52,6 +55,7 @@ export default function SalesWorkspace() {
     const isAr = useAppStore(s => s.language) === 'ar';
     const canWork = useCanAccessPage('sw_work_queue');
     const canClients = useCanAccessPage('sw_clients');
+    const canDeals = useCanAccessPage('sw_deals');
     const canOverview = useCanAccessPage('sw_overview');
     const canWhatsAppPage = useCanAccessPage('sw_whatsapp');
     const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
@@ -67,10 +71,10 @@ export default function SalesWorkspace() {
     const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
     // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.
     const { simple: fieldRep } = useSalesView();
-    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, whatsapp: canWhatsApp, overview: canOverview, broadcasts: canSettings, settings: canSettings || settingsPending };
+    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, deals: canDeals, whatsapp: canWhatsApp, overview: canOverview, broadcasts: canSettings, settings: canSettings || settingsPending };
     // The simple view shows My Work and WhatsApp only; access to the rest is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
-    const visible = useMemo(() => sections.filter(s => s.key === 'settings' || s.key === 'broadcasts' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canWhatsApp, canOverview, canSettings, fieldRep]);
+    const visible = useMemo(() => sections.filter(s => s.key === 'settings' || s.key === 'broadcasts' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canDeals, canWhatsApp, canOverview, canSettings, fieldRep]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.
     const requested = params.section ?? (params.recordId ? 'whatsapp' : undefined);
     // The dashboards moved to the home page (owner, 2026-10-20); old links open it.
@@ -82,7 +86,7 @@ export default function SalesWorkspace() {
     return <div className="alk-sales alk-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head shrink-0"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
  <SalesSectionBar className="shrink-0" sections={visible} active={active} isAr={isAr} field={fieldRep} onPick={key => navigate(`/sales-workspace/${key}`)}/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
- {active === 'work-queue' && <AlkhoyoolMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}{active === 'broadcasts' && <Suspense fallback={null}><BroadcastsPage /></Suspense>}
+ {active === 'work-queue' && <AlkhoyoolMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'deals' && <Suspense fallback={null}><DealsPage /></Suspense>}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}{active === 'broadcasts' && <Suspense fallback={null}><BroadcastsPage /></Suspense>}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </div>;
 }

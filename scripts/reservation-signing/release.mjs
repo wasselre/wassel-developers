@@ -1,5 +1,6 @@
 // Release of digital reservation signing (docs/reservation-signing.md): 20261020090000, then
-// 20261025140000 (the link opens without a phone code; additive, one new function).
+// 20261025140000 (the link opens without a phone code; additive, one new function), then
+// 20261025200000 (Deals: alk_deals and alk_deal_action; additive, docs/sales/deals.md).
 // The migration replaces inventory_action, reservation_document, inventory_own_draft,
 // inventory_reconcile and sales_effects from their live bodies (md5-checked on
 // 2026-10-19), so every mode first checks the live bodies are still exactly those.
@@ -29,7 +30,8 @@ if (mode !== '--history') {
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILES = ['20261020090000_alkhoyool_reservation_signing.sql', '20261025140000_alkhoyool_reservation_open_without_code.sql'];
+const FILES = ['20261020090000_alkhoyool_reservation_signing.sql', '20261025140000_alkhoyool_reservation_open_without_code.sql',
+  '20261025200000_alkhoyool_deals.sql'];
 const migrations = FILES.map((file) => {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
   const lines = sql.split(/\r?\n/);
@@ -91,13 +93,18 @@ async function checkState() {
     has_function_privilege('service_role', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_service,
     has_function_privilege('authenticated', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_auth,
     has_function_privilege('anon', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_anon,
+    has_function_privilege('authenticated', 'public.alk_deals()', 'EXECUTE') AS deals_auth,
+    has_function_privilege('anon', 'public.alk_deals()', 'EXECUTE') AS deals_anon,
+    has_function_privilege('authenticated', 'public.alk_deal_action(text, uuid, jsonb)', 'EXECUTE') AS deal_auth,
+    has_function_privilege('anon', 'public.alk_deal_action(text, uuid, jsonb)', 'EXECUTE') AS deal_anon,
+    has_function_privilege('authenticated', 'alkhoyool_private.deal_record(text, uuid)', 'EXECUTE') AS deal_record_auth,
     has_function_privilege('anon', 'public.alk_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_anon,
     has_table_privilege('authenticated', 'public.alk_reservation_signatures', 'SELECT') AS sig_auth,
     pg_get_functiondef('alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure) LIKE '%reservation_company_sign%' AS action_signs,
     pg_get_functiondef('alkhoyool_private.sales_effects()'::regprocedure) LIKE '%client_signed_at%' AS effects_signed`);
   assert.deepEqual([s.tables, s.public_service, s.public_auth, s.public_anon, s.staff_auth, s.staff_anon, s.sig_auth, s.action_signs, s.effects_signed,
-    s.open_service, s.open_auth, s.open_anon],
-    [7, true, false, false, true, false, false, true, true, true, false, false], JSON.stringify(s));
+    s.open_service, s.open_auth, s.open_anon, s.deals_auth, s.deals_anon, s.deal_auth, s.deal_anon, s.deal_record_auth],
+    [7, true, false, false, true, false, false, true, true, true, false, false, true, false, true, false, false], JSON.stringify(s));
   assert.ok(s.versions >= 1);
   console.log(`state ok: 7 tables, ${s.versions} form version(s), customer side service-only, staff side signed-in only`);
 }
@@ -111,17 +118,23 @@ async function rehearse() {
   await client.query('SET LOCAL ROLE authenticated');
   const [{ f }] = await q('SELECT public.alk_reservation_form_get() AS f');
   const saved = (await q('SELECT public.alk_reservation_form_save($1, $2) AS s', [JSON.stringify(f.form), f.version]))[0].s;
+  const [{ deals }] = await q('SELECT public.alk_deals() AS deals');
+  await client.query('SAVEPOINT deal_missing');
+  const missing = await client.query(`SELECT public.alk_deal_action('state', gen_random_uuid(), '{}')`).then(() => 'found', (e) => e.message);
+  await client.query('ROLLBACK TO SAVEPOINT deal_missing');
   await client.query('RESET ROLE');
   assert.equal(f.can_edit, true);
   assert.equal(f.form.terms.length, 13);
   assert.equal(saved.version, f.version, 'an unchanged form does not add a version');
+  assert.ok(Array.isArray(deals.deals) && deals.can_manage === true, 'the owner sees every deal');
+  assert.match(missing, /Deal not found/);
   await client.query('SET LOCAL ROLE service_role');
   const [{ o }] = await q(`SELECT public.alk_reservation_public('open', $1) AS o`, [JSON.stringify({ token_hash: '0'.repeat(64) })]);
   const [{ s }] = await q(`SELECT public.alk_reservation_open_session($1) AS s`, [JSON.stringify({ token_hash: '0'.repeat(64), session_hash: '1'.repeat(64) })]);
   await client.query('RESET ROLE');
   assert.deepEqual(o, { state: 'gone' });
   assert.deepEqual(s, { error: 'gone' });
-  console.log('rehearsal', JSON.stringify({ formVersion: f.version, terms: f.form.terms.length, bank: f.form.bank.name, unknownLink: o.state }));
+  console.log('rehearsal', JSON.stringify({ formVersion: f.version, terms: f.form.terms.length, bank: f.form.bank.name, unknownLink: o.state, deals: deals.deals.length }));
 }
 
 try {

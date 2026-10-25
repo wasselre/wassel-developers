@@ -66,6 +66,7 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_dashboard_options: [],
   alk_dashboard_pins_list: [],
   alk_dashboards_list: [],
+  alk_deals: [],
   alk_home_now: [],
   alk_home_period: [],
   alk_interested_clients: ['p_project'],

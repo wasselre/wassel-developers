@@ -4,6 +4,7 @@
  * and acts on it without opening the unit.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { FileSignature } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
@@ -43,7 +44,8 @@ export default function ClientReservationsPanel({ clientId, isAr }: { clientId: 
       {error && <p role="alert" className="text-red-600">{error}</p>}
       {rows.map((r) => (
         <article key={r.id} className="space-y-2">
-          <p className="font-semibold text-charcoal/80">{unitLabel(r.data.unit_id)}</p>
+          <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-charcoal/80">{unitLabel(r.data.unit_id)}
+            <Link to={`/sales-workspace/deals?deal=${r.id}`} className="font-normal text-copper underline">{t('فتح الصفقة', 'Open the deal')}</Link></p>
           <ReservationGates reservation={r} isAr={isAr} canAct={admin} canConfirm={admin || holdsConfirm} busy={busy} run={run} />
         </article>
       ))}

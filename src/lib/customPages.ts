@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
-import { BarChart3, LineChart, UserCheck, ListChecks, Compass, Radar, Calculator, DatabaseZap, ClipboardList as ClipboardListIcon, MessageSquareText, Boxes, LayoutDashboard, Star, Building2, Users, RefreshCw, Wrench, Briefcase, Megaphone, Globe } from 'lucide-react';
+import { BarChart3, LineChart, UserCheck, ListChecks, Compass, Radar, Calculator, DatabaseZap, ClipboardList as ClipboardListIcon, MessageSquareText, Boxes, LayoutDashboard, Star, Building2, Users, RefreshCw, Wrench, Briefcase, Megaphone, Globe, Handshake } from 'lucide-react';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 
 /**
@@ -35,6 +35,7 @@ export type CustomPageId =
   | 'sw_dashboard'
   | 'sw_overview'
   | 'sw_clients'
+  | 'sw_deals'
   | 'sw_work_queue'
   | 'sw_whatsapp'
   | 'sw_unanswered'
@@ -139,6 +140,15 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     label_ar: 'العملاء — المبيعات',
     label_en: 'Clients (Sales)',
     icon: UserCheck,
+    default_access: 'all',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'sw_deals',
+    route: '/sales-workspace/deals',
+    label_ar: 'الصفقات — المبيعات',
+    label_en: 'Deals (Sales)',
+    icon: Handshake,
     default_access: 'all',
     hidden_from_sidebar: true,
   },

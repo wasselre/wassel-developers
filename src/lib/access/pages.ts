@@ -11,6 +11,7 @@ const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
   sales_workspace: { kind: 'sales' },
   sw_work_queue: { kind: 'sales', key: 'followups.view' },
   sw_clients: { kind: 'sales', key: 'clients.view' },
+  sw_deals: { kind: 'sales', key: 'clients.view' },
   sw_whatsapp: { kind: 'sales', key: 'conversations.view' },
   sw_unanswered: { kind: 'sales', key: 'conversations.view' },
   sw_dashboard: { kind: 'sales', key: 'workspace.reports.view' },

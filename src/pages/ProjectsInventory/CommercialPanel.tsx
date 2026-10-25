@@ -604,6 +604,13 @@ export default function CommercialPanel({
               </strong>
               <span>{label(r.data.reservation_status)}</span>
             </div>
+            <button
+              type="button"
+              className="text-copper underline"
+              onClick={() => navigate(`/sales-workspace/deals?deal=${r.id}`)}
+            >
+              {txt("فتح الصفقة", "Open the deal")}
+            </button>
             <div>
               {String(clientName(r.data.client_id))} · {txt("انتهاء", "Expiry")}
               : {String(r.data.expires_at ?? "—")}

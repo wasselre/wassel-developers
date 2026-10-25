@@ -339,6 +339,7 @@ await load('_alkhoyool_appointment_date_offset.sql');
 await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS original_name text, ADD COLUMN IF NOT EXISTS size_bytes bigint, ADD COLUMN IF NOT EXISTS kind text`);
 await load('_alkhoyool_reservation_signing.sql');
 await load('_alkhoyool_reservation_open_without_code.sql');
+await load('_alkhoyool_deals.sql');
 
 const sha = async (text) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
 const pub = async (action, p) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_reservation_public($1,$2)', [action, JSON.stringify(p)]); } finally { await reset(); } };
@@ -609,6 +610,124 @@ await test('a phone that is not a Saudi mobile number cannot get a link', async 
   const tx = (await asUser(U.yusuf, () => scalar('select public.alkhoyool_generate_reservation($1,$2,$3,$4)', [crypto.randomUUID(), u, JSON.stringify({
     client_id: c, sales_rep: U.yusuf, agreed_price: 1000000, document_fields: { client_id_number: '1', client_phone: '+44 7700 900000' } }), '{}']))).transaction_id;
   await rejects(staff(U.yusuf, 'create_link', tx), /not a Saudi mobile number/);
+});
+
+// ---------------------------------------------------------------- deals (20261025200000)
+const deals = async (user) => asUser(user, () => scalar('select public.alk_deals()'));
+const deal = async (user, action, tx, payload = {}) => asUser(user, () => scalar('select public.alk_deal_action($1,$2,$3)', [action, tx, JSON.stringify(payload)]));
+const confirmedDeal = async (phone) => {
+  const c = await client(phone, { client_owner: U.yusuf });
+  const u = await mkUnit(PJ);
+  const tx = (await generate(U.yusuf, u, c)).transaction_id;
+  const f1 = crypto.randomUUID(), f2 = crypto.randomUUID();
+  await q(`insert into files(id,mime_type,record_id,uploaded_by_user_id,storage_path) values($1,'application/pdf',$3,$4,'a'),($2,'image/jpeg',$3,$4,'b')`, [f1, f2, tx, U.yusuf]);
+  await inv(U.yusuf, 'mark_reservation_sent', u, tx, { channel: 'other' });
+  await inv(U.yusuf, 'attach_reservation_file', u, tx, { kind: 'signed_document', file_id: f1 });
+  await inv(U.yusuf, 'attach_reservation_file', u, tx, { kind: 'payment_evidence', file_id: f2 });
+  await inv(U.yusuf, 'confirm_reservation', u, tx);
+  return { c, u, tx };
+};
+const stageOf = async (cid) => (await data(cid)).client_stage;
+
+let FD;
+await test("deals: the agent sees their own clients' deals, a manager sees all; only a manager may extend", async () => {
+  FD = await confirmedDeal('0551234590');
+  const mine = await deals(U.yusuf);
+  const row = mine.deals.find((d) => d.id === FD.tx);
+  assert.ok(row, 'the agent sees the deal');
+  assert.equal(row.status, 'confirmed');
+  assert.equal(row.client.name, 'Synthetic 0551234590');
+  assert.equal(row.unit.status, 'reserved');
+  assert.equal(mine.can_extend, false);
+  assert.ok(!(await deals(U.nora)).deals.some((d) => d.id === FD.tx), 'another agent does not');
+  const all = await deals(U.manager);
+  assert.ok(all.deals.some((d) => d.id === FD.tx));
+  assert.equal(all.can_manage, true);
+  assert.equal(all.can_extend, true);
+  await rejects(deal(U.nora, 'state', FD.tx), /Deal not found/);
+});
+
+await test("deals: financing steps keep the deal's financing record and move the client; the transfer records the sale", async () => {
+  const { c, u, tx } = FD;
+  await rejects(deal(U.yusuf, 'transfer_step', tx, { status: 'form_issued' }), /payment method first/);
+  await rejects(deal(U.yusuf, 'financing_step', tx, { status: 'bank_submitted' }), /bank financing as the payment method/);
+  await deal(U.yusuf, 'set_method', tx, { payment_method: 'financing' });
+  await rejects(deal(U.nora, 'financing_step', tx, { status: 'bank_submitted' }), /Deal not found/);
+  await rejects(deal(U.yusuf, 'financing_step', tx, { status: 'nope' }), /Choose a financing step/);
+  await deal(U.yusuf, 'financing_step', tx, { status: 'bank_submitted', bank_name: 'Synthetic Bank', requested_amount: 800000, date: '2026-10-20', note: 'Sent the file' });
+  const fin = await q(`select r.data from records r join models m on m.id=r.model_id where m.name='financing' and r.data->>'reservation_id'=$1`, [tx]);
+  assert.equal(fin.length, 1);
+  assert.equal(fin[0].data.financing_status, 'bank_submitted');
+  assert.equal(fin[0].data.bank_name, 'Synthetic Bank');
+  assert.equal(fin[0].data.submitted_date, '2026-10-20');
+  assert.equal(fin[0].data.steps.length, 1);
+  assert.equal(await stageOf(c), 'تمويل');
+  await rejects(deal(U.yusuf, 'transfer_step', tx, { status: 'form_issued' }), /Finish the bank financing first/);
+  await deal(U.yusuf, 'financing_step', tx, { status: 'approval' });
+  await deal(U.yusuf, 'financing_step', tx, { status: 'completed' });
+  assert.equal((await q(`select count(*)::int n from records r join models m on m.id=r.model_id where m.name='financing' and r.data->>'reservation_id'=$1`, [tx]))[0].n, 1, 'one record per deal');
+  assert.equal(await stageOf(c), 'الإفراغ');
+  await deal(U.yusuf, 'transfer_step', tx, { status: 'form_issued' });
+  await rejects(deal(U.yusuf, 'handover', tx, { planned_date: '2026-12-01' }), /ownership transfer \(الإفراغ\) first/);
+  await deal(U.yusuf, 'transfer_step', tx, { status: 'completed', deed_number: 'D-123', date: '2026-10-24' });
+  assert.equal((await data(tx)).reservation_status, 'sold');
+  assert.equal(await unitStatus(u), 'sold');
+  assert.equal(await stageOf(c), 'مغلق ناجح');
+  await rejects(deal(U.yusuf, 'set_method', tx, { payment_method: 'cash' }), /transfer is done/);
+  await rejects(deal(U.yusuf, 'transfer_step', tx, { status: 'completed' }), /already done/);
+});
+
+await test('deals: the handover completes the deal; keys need a receiver; every step is on the timeline', async () => {
+  const { tx } = FD;
+  await deal(U.yusuf, 'handover', tx, { planned_date: '2026-12-01', inspection_notes: 'Paint touch-up in the kitchen' });
+  await rejects(deal(U.yusuf, 'handover', tx, { keys_handed: true }), /who received the keys/);
+  await rejects(deal(U.yusuf, 'handover', tx, { report_file_id: crypto.randomUUID() }), /handover report/);
+  const rf = crypto.randomUUID();
+  await q(`insert into files(id,mime_type,record_id,uploaded_by_user_id,storage_path) values($1,'application/pdf',$2,$3,'r')`, [rf, tx, U.yusuf]);
+  await deal(U.yusuf, 'handover', tx, { keys_handed: true, received_by: 'Synthetic Client', report_file_id: rf, date: '2026-12-02' });
+  const d = await data(tx);
+  assert.equal(d.handover_planned_date, '2026-12-01');
+  assert.equal(d.handover_date, '2026-12-02');
+  assert.equal(d.handover_received_by, 'Synthetic Client');
+  assert.ok(d.handover_completed_at);
+  await rejects(deal(U.yusuf, 'handover', tx, { note: 'again' }), /already complete/);
+  const state = await deal(U.yusuf, 'state', tx);
+  assert.equal(state.transfer.deed_number, 'D-123');
+  assert.equal(state.financing.financing_status, 'completed');
+  const actions = state.events.map((e) => e.action);
+  for (const a of ['deal_set_method', 'deal_financing_step', 'deal_transfer_step', 'deal_handover']) assert.ok(actions.includes(a), a);
+  const row = (await deals(U.yusuf)).deals.find((x) => x.id === tx);
+  assert.ok(row.handover.completed_at);
+  assert.equal(row.transfer.status, 'completed');
+  assert.equal(row.financing.status, 'completed');
+});
+
+await test('deals: cash goes straight to the transfer; an ended hold blocks steps until a manager extends it', async () => {
+  const { c, tx } = await confirmedDeal('0551234591');
+  await deal(U.yusuf, 'set_method', tx, { payment_method: 'cash' });
+  await setExpiry(tx, "now()-interval '1 hour'");
+  await rejects(deal(U.yusuf, 'transfer_step', tx, { status: 'form_issued' }), /hold has ended/);
+  const tomorrow = new Date(Date.now() + 3 * 3600_000 + 86400_000).toISOString().slice(0, 10);
+  await rejects(deal(U.yusuf, 'extend_hold', tx, { date: tomorrow, note: 'Bank needs a week' }), /sales manager extends/);
+  await rejects(deal(U.manager, 'extend_hold', tx, { date: tomorrow }), /why the reservation is extended/);
+  await rejects(deal(U.manager, 'extend_hold', tx, { date: '2020-01-01', note: 'x' }), /after today/);
+  await deal(U.manager, 'extend_hold', tx, { date: tomorrow, note: 'Bank needs a week' });
+  const d = await data(tx);
+  assert.ok(new Date(d.expires_at) > new Date());
+  assert.equal(d.hold_extension_reason, 'Bank needs a week');
+  await deal(U.yusuf, 'transfer_step', tx, { status: 'form_issued' });
+  assert.equal(await stageOf(c), 'الإفراغ');
+});
+
+await test('deals: a requested reservation takes notes but no steps', async () => {
+  const c = await client('0551234592', { client_owner: U.yusuf });
+  const tx = (await generate(U.yusuf, await mkUnit(PJ), c)).transaction_id;
+  await rejects(deal(U.yusuf, 'set_method', tx, { payment_method: 'cash' }), /Confirm the reservation first/);
+  await deal(U.yusuf, 'note', tx, { note: 'Client asked for the price list again' });
+  await rejects(deal(U.yusuf, 'note', tx, {}), /Write the note/);
+  const state = await deal(U.yusuf, 'state', tx);
+  assert.equal(state.events.at(-1).details.note, 'Client asked for the price list again');
+  assert.equal((await deals(U.yusuf)).deals.find((x) => x.id === tx).status, 'draft');
 });
 
 console.log(`\n${passed} reservation signing checks passed`);

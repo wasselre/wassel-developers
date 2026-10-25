@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Copy, Download, FileUp, Loader2, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CircleDashed, Clock3, Copy, Download, FileUp, Loader2, LockKeyhole, RefreshCw } from 'lucide-react';
 import type { JSONContent } from '@tiptap/core';
 import SignaturePad from '@/components/SignaturePad';
 import { reservationDocumentHtml } from '@/lib/reservations/pdf';
@@ -118,6 +118,12 @@ function Verify({ token, opened, onVerified }: { token: string; opened: Opened; 
 }
 
 function Reservation({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
+  // Once the receipt is in (or the reservation is confirmed) the customer only sees the thank-you page (owner, 2026-10-25).
+  if (view.receipt_at || view.status !== 'draft') return <ThankYou token={token} view={view} reload={reload} />;
+  return <ReservationForm token={token} view={view} reload={reload} />;
+}
+
+function ReservationForm({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
   const s = view.snapshot;
   const signed = !!view.client_signature || view.paper_signed;
   const draft = view.status === 'draft';
@@ -137,13 +143,11 @@ function Reservation({ token, view, reload }: { token: string; view: CustomerVie
     setSize({ scale: full ? 1 : Math.min(1, width / 794), height: Math.ceil(body.scrollHeight || 1123) });
   };
   useEffect(() => { const b = box.current; if (!b) return; fit(); const o = new ResizeObserver(fit); o.observe(b); return () => o.disconnect(); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
-  const step = view.status !== 'draft' ? 4 : view.receipt_at ? 3 : signed ? 2 : 1;
+  const step = signed ? 3 : 1;
   return <>
     <ol className="grid grid-cols-4 gap-1 text-[11px] text-center">
-      {['مراجعة النموذج', 'التوقيع', 'إيصال الدفع', 'تأكيد الحجز'].map((label, i) => <li key={label} className={`rounded-lg px-1 py-2 ${i + 1 < step || step === 4 ? 'bg-emerald-50 text-emerald-800' : i + 1 === step ? 'bg-copper text-white font-bold' : 'bg-white text-charcoal/50'}`}>{label}</li>)}
+      {['مراجعة النموذج', 'التوقيع', 'إيصال الدفع', 'تأكيد الحجز'].map((label, i) => <li key={label} className={`rounded-lg px-1 py-2 ${i + 1 < step ? 'bg-emerald-50 text-emerald-800' : i + 1 === step ? 'bg-copper text-white font-bold' : 'bg-white text-charcoal/50'}`}>{label}</li>)}
     </ol>
-    {view.status !== 'draft' && <Confirmed token={token} view={view} />}
-    {draft && view.receipt_at && <Notice tone="ok" title="تم استلام إيصال الدفع" body="سنؤكد حجزك بعد التحقق من وصول المبلغ، وسيصلك نموذج الحجز موقعاً من الشركة. لن تنتهي مدة حجزك أثناء ذلك." />}
     <section className="rounded-2xl bg-white border border-sand/60 overflow-hidden">
       <div className="flex justify-end border-b border-sand/50 px-3 py-2">
         <button type="button" onClick={() => setFull((v) => !v)} className="text-xs font-semibold text-copper">{full ? 'ملاءمة الشاشة' : 'عرض بالحجم الكامل'}</button>
@@ -160,7 +164,7 @@ function Reservation({ token, view, reload }: { token: string; view: CustomerVie
       <ol className="mt-3 space-y-2.5 text-[15px] leading-8 text-charcoal/85 list-decimal ps-5">{terms.map((term, i) => <li key={i}>{term}</li>)}</ol>
     </details>}
     {draft && !signed && <Sign token={token} view={view} reload={reload} />}
-    {draft && signed && !view.receipt_at && <Receipt token={token} view={view} reload={reload} />}
+    {draft && signed && <Receipt token={token} view={view} reload={reload} />}
   </>;
 }
 
@@ -231,22 +235,63 @@ function Receipt({ token, view, reload }: { token: string; view: CustomerView; r
   </section>;
 }
 
-function Confirmed({ token, view }: { token: string; view: CustomerView }) {
+/** After the receipt: thanks, where the reservation stands, and the signed copy when the company has signed. */
+function ThankYou({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
+  const s = view.snapshot;
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
+  const confirmed = view.status !== 'draft';
+  const first = String(s.client_name ?? '').trim().split(/\s+/)[0] ?? '';
+  const day = (v: unknown) => (v ? new Date(String(v)).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const download = async () => {
     setBusy(true); setMsg('');
     const r = await customerCall<{ url?: string }>(token, 'copy');
     setBusy(false);
     if (r.url) window.location.href = r.url;
-    else setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : 'النسخة الموقعة غير جاهزة بعد.');
+    else setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط.' : 'النسخة الموقعة غير جاهزة بعد.');
   };
-  return <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 space-y-3">
-    <h1 className="flex items-center gap-2 text-lg font-bold text-emerald-800"><ShieldCheck size={20} />تم تأكيد حجزك</h1>
-    <p className="text-sm text-charcoal/70">استلمنا رسوم الحجز ووقّعت الشركة نموذج الحجز.</p>
-    {view.signed_copy
-      ? <button type="button" disabled={busy} onClick={() => void download()} className="inline-flex items-center gap-2 rounded-xl bg-copper px-4 py-2.5 font-bold text-white disabled:opacity-50"><Download size={16} />{busy ? 'جارٍ التجهيز…' : 'تحميل النسخة الموقعة'}</button>
-      : <p className="text-sm text-charcoal/60">نجهز النسخة الموقعة وستتمكن من تحميلها من هذا الرابط قريباً.</p>}
-    {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
-  </section>;
+  const refresh = async () => { setRefreshing(true); await reload(); setRefreshing(false); };
+  const steps: Array<{ title: string; done: boolean; at?: unknown; note?: string }> = [
+    { title: 'توقيع نموذج الحجز', done: !!view.client_signature || view.paper_signed, at: view.client_signature?.signed_at },
+    { title: 'رفع إيصال دفع رسوم الحجز', done: !!view.receipt_at || confirmed, at: view.receipt_at },
+    { title: 'تأكيد الحجز من الشركة', done: confirmed, at: view.confirmed_at,
+      note: confirmed ? undefined : 'قيد المراجعة: نتحقق من وصول المبلغ ثم نؤكد حجزك. لن تنتهي مدة حجزك أثناء ذلك.' },
+    { title: 'نموذج الحجز موقعاً من الشركة', done: view.signed_copy, note: view.signed_copy ? undefined : confirmed ? 'نجهز النسخة الموقعة، وستتمكن من تحميلها من هذا الرابط قريباً.' : undefined },
+  ];
+  const current = steps.findIndex((x) => !x.done);
+  return <>
+    <section className="rounded-2xl border border-emerald-200 bg-white p-6 text-center space-y-3">
+      <CheckCircle2 size={44} className="mx-auto text-emerald-600" />
+      <h1 className="text-2xl font-bold text-chocolate">{first ? `شكراً لك يا ${first}` : 'شكراً لك'}</h1>
+      <p className="text-sm leading-relaxed text-charcoal/70">{confirmed ? 'تم تأكيد حجزك. نسعد بخدمتك.' : 'استلمنا إيصال الدفع وتوقيعك. سنؤكد حجزك بعد التحقق من وصول المبلغ.'}</p>
+      <dl className="mx-auto grid max-w-sm gap-1.5 rounded-xl bg-[#f6f2ec] p-3 text-sm text-start">
+        {s.project_name ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">المشروع</dt><dd className="font-semibold">{String(s.project_name)}</dd></div> : null}
+        {s.unit_number ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">الوحدة</dt><dd className="font-semibold">{String(s.unit_number)}</dd></div> : null}
+        {s.reservation_number ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">رقم الحجز</dt><dd className="font-semibold" dir="ltr">{String(s.reservation_number)}</dd></div> : null}
+        <div className="flex justify-between gap-3"><dt className="text-charcoal/60">رسوم الحجز</dt><dd className="font-semibold">{money(s.reservation_amount)} ر.س</dd></div>
+      </dl>
+    </section>
+    <section className="rounded-2xl border border-sand/60 bg-white p-5 space-y-3" aria-label="حالة الحجز">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-chocolate">حالة الحجز</h2>
+        <button type="button" onClick={() => void refresh()} disabled={refreshing} className="inline-flex items-center gap-1 text-xs font-semibold text-copper disabled:opacity-50">
+          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />تحديث</button>
+      </div>
+      <ol className="space-y-3">
+        {steps.map((x, i) => <li key={x.title} className="flex items-start gap-3">
+          {x.done ? <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-emerald-600" /> : i === current ? <Clock3 size={20} className="mt-0.5 shrink-0 text-copper" /> : <CircleDashed size={20} className="mt-0.5 shrink-0 text-charcoal/30" />}
+          <div className="min-w-0">
+            <p className={`text-sm font-semibold ${x.done ? 'text-charcoal' : i === current ? 'text-copper' : 'text-charcoal/45'}`}>{x.title}</p>
+            {x.done && x.at ? <p className="text-xs text-charcoal/50">{day(x.at)}</p> : null}
+            {x.note && i === current ? <p className="mt-1 text-xs leading-relaxed text-charcoal/65">{x.note}</p> : null}
+          </div>
+        </li>)}
+      </ol>
+      {view.signed_copy && <button type="button" disabled={busy} onClick={() => void download()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-copper px-4 py-3 font-bold text-white disabled:opacity-50">
+        <Download size={16} />{busy ? 'جارٍ التجهيز…' : 'تحميل نموذج الحجز الموقع'}</button>}
+      {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
+    </section>
+    <p className="text-center text-xs leading-relaxed text-charcoal/55">لأي استفسار تواصل مع موظف المبيعات{s.sales_rep_ar ? ` ${String(s.sales_rep_ar)}` : ''}. يمكنك العودة لهذا الرابط في أي وقت لمعرفة حالة حجزك.</p>
+  </>;
 }

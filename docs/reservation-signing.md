@@ -18,6 +18,8 @@ Owner decisions: one-time codes go by **official WhatsApp through Meta's Cloud A
 
 The progress card (unit → Commercial actions, and the client's follow-up task page) shows every step with its time and the actions for it. Cancellation, expiry, refunds, sale and the cash/financing next steps are unchanged.
 
+After the receipt is uploaded (or once the reservation is confirmed) the customer's link shows only a thank-you page: the project, unit, reservation number and fee, and the reservation's status (signed, receipt, company confirmation, signed copy), with a refresh button and the signed copy's download once it is ready (owner, 2026-10-25). The form and the steps are no longer shown.
+
 ## Settings: Sales → Settings → Reservation form
 
 `alk_reservation_form_versions`: title, terms (1–40), bank (name, account name, Saudi IBAN), default fee and duration, per-project fee/duration, signatory name and title, signature (drawn or uploaded PNG/JPEG under 500 KB) and stamp. Only admins and holders of `workspace.settings.manage` in Sales can save (`alk_reservation_form_save`, with a stale-version check); every save is a new immutable version. The seed (version 1) is the owner's Word form «نموذج حجز وحدة» with Al Rajhi bank details, fee 20,000 and 2 days. **No reservation can be confirmed until the signatory and signature are set.**

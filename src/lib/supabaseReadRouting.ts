@@ -43,7 +43,12 @@
  * alk_key_numbers and alk_interested_clients, which the home page opens on
  * (STABLE, 18 and 13 functions, none writing; no setseed / set_config); and
  * alk_key_drill, the records behind each «الأهم» number (STABLE; its helpers
- * agent_label, chat_target, ws_windows and dashboard_ignored only read).
+ * agent_label, chat_target, ws_windows and dashboard_ignored only read); and
+ * alk_dashboard_ignored, the «تجاهل» clients and phones the calls and sales
+ * results reports leave out (STABLE; dashboard_user, dashboard_ignored_clients
+ * and dashboard_ignored_phones only read). Since 20261020180000 the home and
+ * WhatsApp functions above also call dashboard_ignored_clients/_contacts/_phones
+ * and ksa_phone_canon, which only read.
  *
  * A call to one of these that cannot travel as a GET (an argument that is not
  * a plain value, or too long for a URL) stays a POST to the primary; it writes
@@ -55,6 +60,7 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   alk_callback_lookup: [],
   alk_client_timeline: ['p_from', 'p_to'],
   alk_coverage_windows: [],
+  alk_dashboard_ignored: [],
   alk_dashboard_options: [],
   alk_dashboard_pins_list: [],
   alk_dashboards_list: [],

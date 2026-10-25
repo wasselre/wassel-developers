@@ -122,13 +122,21 @@ function Reservation({ token, view, reload }: { token: string; view: CustomerVie
   const signed = !!view.client_signature || view.paper_signed;
   const draft = view.status === 'draft';
   const frame = useRef<HTMLIFrameElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  const [size, setSize] = useState({ scale: 1, height: 1123 });
   // The terms as readable text on a phone (the A4 page is scaled to the screen).
   const terms = ((s.form as { terms?: string[] } | undefined)?.terms ?? []).map((term) => term.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => String(s[k] ?? '')));
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${FONTS}body{margin:0;background:white}</style></head><body>${reservationDocumentHtml(view.template_json as JSONContent, s, false,
+  // The A4 page is laid out at its own width (794px) and the whole frame is scaled to the screen, so phone
+  // browsers do not enlarge its small text on their own (which made the lines run into each other).
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=794"><style>${FONTS}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{margin:0;background:white;width:794px}</style></head><body>${reservationDocumentHtml(view.template_json as JSONContent, s, false,
     { client: view.client_signature, company: view.company_signature, paperSigned: view.paper_signed })}</body></html>`;
-  const fit = () => { const f = frame.current, body = f?.contentDocument?.body; if (!f || !body) return; body.style.setProperty('zoom', full ? '1' : String(f.clientWidth / 794)); f.style.height = `${Math.ceil((body.firstElementChild?.getBoundingClientRect().height ?? 1123))}px`; };
-  useEffect(() => { const f = frame.current; if (!f) return; fit(); const o = new ResizeObserver(fit); o.observe(f); return () => o.disconnect(); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fit = () => {
+    const body = frame.current?.contentDocument?.body, width = box.current?.clientWidth;
+    if (!body || !width) return;
+    setSize({ scale: full ? 1 : Math.min(1, width / 794), height: Math.ceil(body.scrollHeight || 1123) });
+  };
+  useEffect(() => { const b = box.current; if (!b) return; fit(); const o = new ResizeObserver(fit); o.observe(b); return () => o.disconnect(); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = view.status !== 'draft' ? 4 : view.receipt_at ? 3 : signed ? 2 : 1;
   return <>
     <ol className="grid grid-cols-4 gap-1 text-[11px] text-center">
@@ -140,8 +148,11 @@ function Reservation({ token, view, reload }: { token: string; view: CustomerVie
       <div className="flex justify-end border-b border-sand/50 px-3 py-2">
         <button type="button" onClick={() => setFull((v) => !v)} className="text-xs font-semibold text-copper">{full ? 'ملاءمة الشاشة' : 'عرض بالحجم الكامل'}</button>
       </div>
-      <div className={full ? 'overflow-x-auto' : ''}>
-        <iframe ref={frame} title="نموذج الحجز" sandbox="allow-same-origin" srcDoc={html} onLoad={fit} className="block border-0" style={{ height: 1100, width: full ? 794 : '100%' }} />
+      <div ref={box} className={full ? 'overflow-x-auto' : 'overflow-hidden'}>
+        <div className="relative" style={{ width: full ? 794 : '100%', height: size.height * size.scale }}>
+          <iframe ref={frame} title="نموذج الحجز" sandbox="allow-same-origin" srcDoc={html} onLoad={fit} className="absolute top-0 right-0 block border-0"
+            style={{ width: 794, height: size.height, transform: `scale(${size.scale})`, transformOrigin: 'top right' }} />
+        </div>
       </div>
     </section>
     {terms.length > 0 && <details className="rounded-2xl bg-white border border-sand/60 p-4">

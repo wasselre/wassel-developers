@@ -23,12 +23,10 @@ Salespeople also call from their own phones, outside the unified Maqsam number. 
 
 ## Who can record it
 
-- A Sales member who can see the client and the follow-up: as before, any of the last five closed follow-ups.
-- **The salesperson who made the call** (migration 20261025150000), even when the client is not theirs. A salesperson who sees only their own clients loses sight of a client once they close its call: the client keeps its owner, and the retry goes to the owner. They may still record the callback when the client's latest closed follow-up is their own (assigned to them or closed by them).
-  - They see only that follow-up, `own_call_only` is true, and «فتح العميل» is hidden.
-  - They may correct only that follow-up, so they never replace a newer result that someone else recorded.
-  - If someone else recorded a newer result, or they never had a follow-up with the client, the tool says so in Arabic and asks them to have the client's owner or a sales manager record it.
-  - `alkhoyool_private.callback_own_latest(client, actor)` decides this, in both `alk_callback_lookup` and `alk_callback_correct`.
+- A Sales member who can see the client. The tool lists, of the client's last five closed follow-ups, those the member can see: all of them for someone who sees every follow-up, their own for a salesperson held to their own work. It corrects only a listed follow-up.
+- **The salesperson who made the call** sees the client while its latest closed follow-up is theirs, even when the client is not theirs (migration 20261025170000, docs/workspaces-access.md). So after «لم يرد» on a call given as overflow, when the retry goes to the owner, the caller can still record the callback, book the visit in «حجز موعد», and open the client.
+  - Migration 20261025150000 first allowed this inside this tool only, with `own_call_only` and `callback_own_latest()`. 20261025170000 replaced that exception with the scope rule.
+- When they cannot see the client, because someone else recorded a newer result or they never had a follow-up with it, the tool says so in Arabic and asks them to have the client's owner or a sales manager record it.
 
 ## Limits
 

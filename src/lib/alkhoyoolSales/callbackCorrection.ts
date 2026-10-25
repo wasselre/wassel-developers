@@ -16,8 +16,7 @@ export interface ClosedFollowup {
 }
 export interface CallbackLookup {
   client: { id: string; name: string | null; phone: string | null; stage: string | null; status: string | null } | null;
-  /** Not the caller's client: only their own call, the client's latest result, is listed. */
-  own_call_only?: boolean;
+  /** The closed follow-ups the caller can see (their own, for a salesperson held to their own work). */
   followups?: ClosedFollowup[];
 }
 export interface CorrectionResult {

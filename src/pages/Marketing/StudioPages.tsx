@@ -328,15 +328,17 @@ export function CampaignDetail() {
   const content = s.data.content.filter((x) => x.campaign_id === c.id);
   const jobs = s.data.execution.filter((x) => x.campaign_id === c.id);
   const settings = c.requirements.execution_settings;
-  // A Meta ad's creative: the content whose ad creation request Meta answered with that ad, its final design first.
+  // A Meta ad's design: the content whose ad creation request Meta answered with that ad; its final files, feed first.
   const creativeOf = (metaAdId: string): Creative | null => {
     const job = jobs.find((x) => x.kind === "meta_ad" && x.external_id === metaAdId && x.content_id);
     if (!job) return null;
-    const links = s.data.links.filter((l) => l.content_id === job.content_id && !l.superseded_at);
-    const link = links.find((l) => l.role === "final") ?? links.find((l) => l.role === "final_vertical") ?? links[0];
-    const asset = link && s.data.assets.find((a) => a.id === link.asset_id);
-    if (!asset) return null;
-    return { fileId: asset.file_id, kind: asset.kind, title: s.data.content.find((x) => x.id === job.content_id)?.title ?? asset.title };
+    const images = ["final", "final_vertical"].flatMap((role) =>
+      s.data.links.filter((l) => l.content_id === job.content_id && l.role === role && !l.superseded_at).flatMap((l) => {
+        const asset = s.data.assets.find((x) => x.id === l.asset_id);
+        return asset ? [{ fileId: asset.file_id, kind: asset.kind, role }] : [];
+      }));
+    if (!images.length) return null;
+    return { title: s.data.content.find((x) => x.id === job.content_id)?.title ?? "", images };
   };
   return (
     <>

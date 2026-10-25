@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { adAttributionApi, type AdAttributionApi, type AdLeadRow, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
 import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
 import {
@@ -10,7 +10,10 @@ import {
   CAMPAIGN_PERIODS, addDays, budgetOf, buildView, dayEnd, dayRows, dayStart, firstDay, periodRange, runLabel, runState,
   type AppNumbers, type CampaignPeriod, type RunState, type ViewRow,
 } from "@/lib/metaInsights/campaignView";
+import type { MosAsset } from "@/lib/marketingOS/client";
 import Thumb from "./components/Thumb";
+import { Modal } from "./components/kit";
+import { useAssetUrls } from "./lib/assetUrls";
 import { AdLinkForm, RecentArrivals, ago, linkInput } from "./StudioAdLeads";
 import { AdDetails, formats, type Formats } from "./StudioMetaNumbers";
 import { Status } from "./StudioWorkspace";
@@ -85,8 +88,10 @@ export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, a
   return state;
 }
 
-/** A creative the app holds for a Meta ad (its final image), for the ads table. */
-export interface Creative { fileId: string | null; kind: string | null; title: string; thumbUrl?: string | null }
+/** One of a creative's final files: `final` (feed) or `final_vertical` (stories and reels). */
+export interface CreativeImage { fileId: string | null; kind: string | null; role: string; thumbUrl?: string | null }
+/** The design the app holds for a Meta ad (its final files, feed first), for the ads table and its popup. */
+export interface Creative { title: string; images: CreativeImage[] }
 
 type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
 
@@ -393,9 +398,25 @@ const appItems = (row: ViewRow, ar: boolean, f: Formats): [string, ReactNode][] 
   ];
 };
 
+/** The open/closed arrow at the start of a row. */
+function Fold({ open, ar }: { open: boolean; ar: boolean }) {
+  return <span className="alk-camp-fold" aria-hidden="true">{open ? "▾" : ar ? "◂" : "▸"}</span>;
+}
+
+/** A row's all-numbers panel: its close button first, then the caller's actions. */
+function DetailActions({ ar, onClose, children }: { ar: boolean; onClose: () => void; children?: ReactNode }) {
+  return (
+    <div className="alk-actions alk-camp-detail-actions">
+      <button className="alk-btn" onClick={onClose}><X size={14} />{ar ? "إغلاق" : "Close"}</button>
+      {children}
+    </div>
+  );
+}
+
 function SetsTable({ rows, ads, ar, f, onAds }: { rows: ViewRow[]; ads: ViewRow[]; ar: boolean; f: Formats; onAds: (setId: string) => void }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
   if (!rows.length) return <p className="alk-sidebar-note">{t("لا مجموعات إعلانية في Meta لهذه الحملة بعد.", "Meta has no ad sets for this campaign yet.")}</p>;
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar).length;
   return (
@@ -409,29 +430,40 @@ function SetsTable({ rows, ads, ar, f, onAds }: { rows: ViewRow[]; ads: ViewRow[
           {rows.map((r) => {
             const budget = budgetOf(r.obj);
             const count = ads.filter((a) => a.setId === r.key).length;
+            const isOpen = !!open[r.key];
             return (
               <Fragment key={r.key}>
-                <tr>
+                <tr className={`alk-camp-row${isOpen ? " open" : ""}`} onClick={() => toggle(r.key)}>
                   <td>
-                    <button className="alk-meta-name" aria-expanded={!!open[r.key]} onClick={() => setOpen({ ...open, [r.key]: !open[r.key] })}><strong>{r.name}</strong></button>
-                    <div className="alk-simple-sub">
-                      <RowStatus o={r.obj} ar={ar} />
-                      {budget && <span>{budget.kind === "daily" ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</span>}
-                      <button className="alk-camp-link" onClick={() => onAds(r.key)}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</button>
+                    <div className="alk-camp-ad">
+                      <Fold open={isOpen} ar={ar} />
+                      <div>
+                        <button className="alk-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></button>
+                        <div className="alk-simple-sub">
+                          <RowStatus o={r.obj} ar={ar} />
+                          {budget && <span>{budget.kind === "daily" ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</span>}
+                          <button className="alk-camp-link" onClick={(e) => { e.stopPropagation(); onAds(r.key); }}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</button>
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <MetaCells o={r.obj} f={f} />
                   <AppCells app={r.app} spend={r.obj?.period?.spend ?? null} f={f} />
                 </tr>
-                {open[r.key] && (
-                  <tr className="alk-meta-details-row"><td colSpan={cols}><AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} /></td></tr>
+                {isOpen && (
+                  <tr className="alk-meta-details-row">
+                    <td colSpan={cols}>
+                      <DetailActions ar={ar} onClose={() => toggle(r.key)} />
+                      <AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} />
+                    </td>
+                  </tr>
                 )}
               </Fragment>
             );
           })}
         </tbody>
       </table>
-      <p className="alk-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط اسم المجموعة لكل أرقام Meta.", "An ad set's app numbers add up its ads. Tap an ad set's name for all of Meta's numbers.")}</p>
+      <p className="alk-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط المجموعة لكل أرقام Meta، واضغطها مرة أخرى للإغلاق.", "An ad set's app numbers add up its ads. Tap an ad set for all of Meta's numbers; tap it again to close.")}</p>
     </div>
   );
 }
@@ -443,6 +475,8 @@ function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, ca
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<AdLinkInput | null>(null);
+  const [shownImage, setShownImage] = useState<{ name: string; creative: Creative } | null>(null);
+  const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
   const shown = filter ? rows.filter((r) => r.setId === filter) : rows;
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar, true).length;
   const unlinked = rows.filter((r) => r.obj && !r.link).length;
@@ -476,16 +510,26 @@ function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, ca
             <tbody>
               {shown.map((r) => {
                 const creative = creativeOf?.(r.key) ?? null;
+                const first = creative?.images[0] ?? null;
                 const set = sets.find((s) => s.key === r.setId);
+                const isOpen = !!open[r.key];
+                const thumb = (
+                  <Thumb fileId={first?.fileId ?? null} thumbUrl={first?.thumbUrl ?? null} kind={first?.kind ?? "image"} size="md" alt={creative?.title ?? r.name}
+                    fallback={<span className="alk-camp-nothumb">{t("لا تصميم في التطبيق", "No design in the app")}</span>} />
+                );
                 return (
                   <Fragment key={r.key}>
-                    <tr>
+                    <tr className={`alk-camp-row${isOpen ? " open" : ""}`} onClick={() => toggle(r.key)}>
                       <td>
                         <div className="alk-camp-ad">
-                          <Thumb fileId={creative?.fileId ?? null} thumbUrl={creative?.thumbUrl ?? null} kind={creative?.kind ?? "image"} size="md" alt={creative?.title ?? r.name}
-                            fallback={<span className="alk-camp-nothumb">{t("لا تصميم في التطبيق", "No design in the app")}</span>} />
+                          <Fold open={isOpen} ar={ar} />
+                          {creative ? (
+                            <button type="button" className="alk-camp-thumb" title={t("اعرض التصميم", "Show the design")}
+                              aria-label={t(`اعرض تصميم ${r.name}`, `Show the design of ${r.name}`)}
+                              onClick={(e) => { e.stopPropagation(); setShownImage({ name: r.name, creative }); }}>{thumb}</button>
+                          ) : thumb}
                           <div>
-                            <button className="alk-meta-name" aria-expanded={!!open[r.key]} onClick={() => setOpen({ ...open, [r.key]: !open[r.key] })}><strong>{r.name}</strong></button>
+                            <button className="alk-meta-name" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}><strong>{r.name}</strong></button>
                             <div className="alk-simple-sub">
                               <RowStatus o={r.obj} ar={ar} />
                               {set && !filter && <span>{set.name}</span>}
@@ -498,15 +542,15 @@ function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, ca
                       <MetaCells o={r.obj} f={f} />
                       <AppCells app={r.app} spend={r.obj?.period?.spend ?? null} f={f} booked />
                     </tr>
-                    {open[r.key] && (
+                    {isOpen && (
                       <tr className="alk-meta-details-row">
                         <td colSpan={cols}>
-                          {canManage && (
-                            <div className="alk-actions" style={{ marginBottom: 8 }}>
-                              {r.link ? <button className="alk-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
-                                : <button className="alk-btn" onClick={() => setForm({ tag_id: "", tag_name: "", meta_ad_id: r.key, label: r.name })}>{t("ربط بوسم ManyChat", "Link to a ManyChat tag")}</button>}
-                            </div>
-                          )}
+                          <DetailActions ar={ar} onClose={() => toggle(r.key)}>
+                            {creative && <button className="alk-btn" onClick={() => setShownImage({ name: r.name, creative })}>{t("اعرض التصميم", "Show the design")}</button>}
+                            {canManage && (r.link
+                              ? <button className="alk-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
+                              : <button className="alk-btn" onClick={() => setForm({ tag_id: "", tag_name: "", meta_ad_id: r.key, label: r.name })}>{t("ربط بوسم ManyChat", "Link to a ManyChat tag")}</button>)}
+                          </DetailActions>
                           <AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} />
                         </td>
                       </tr>
@@ -518,8 +562,39 @@ function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, ca
           </table>
         </div>
       )}
-      <p className="alk-sidebar-note">{t("اضغط اسم الإعلان لكل أرقامه.", "Tap an ad's name for all its numbers.")}</p>
+      <p className="alk-sidebar-note">{t("اضغط الإعلان لكل أرقامه واضغطه مرة أخرى للإغلاق؛ اضغط صورته لتراها كاملة.", "Tap an ad for all its numbers and again to close; tap its picture to see it full size.")}</p>
+      {shownImage && <AdImagePopup name={shownImage.name} creative={shownImage.creative} ar={ar} onClose={() => setShownImage(null)} />}
     </section>
+  );
+}
+
+const ROLE: Record<string, [string, string]> = {
+  final: ["The final design", "التصميم النهائي"],
+  final_vertical: ["The vertical version (stories and reels)", "النسخة العمودية (القصص والريلز)"],
+};
+
+/** An ad's design full size, in the workspace's popup: the final image, then its vertical version. */
+function AdImagePopup({ name, creative, ar, onClose }: { name: string; creative: Creative; ar: boolean; onClose: () => void }) {
+  const assets = useMemo(() => creative.images.map((i) => ({
+    file_id: i.fileId, url: null, thumb_url: i.thumbUrl ?? null, kind: (i.kind ?? "design") as MosAsset["kind"], mime_type: null,
+  })), [creative]);
+  const urls = useAssetUrls(assets);
+  return (
+    <Modal title={name} sub={ar ? `من المحتوى: ${creative.title}` : `From the content: ${creative.title}`} onClose={onClose} wide>
+      <div className="alk-camp-images">
+        {creative.images.map((img, i) => {
+          const src = urls.urlFor(assets[i]) ?? urls.thumbFor(assets[i]);
+          const label = ROLE[img.role]?.[ar ? 1 : 0] ?? img.role;
+          return (
+            <figure key={`${img.role}-${i}`}>
+              {src ? (img.kind === "video" ? <video src={src} controls /> : <img src={src} alt={`${name} · ${label}`} />)
+                : <p className="alk-meta-muted">{urls.loading ? (ar ? "جارٍ التحميل…" : "Loading…") : (ar ? "تعذّر عرض الملف." : "The file could not be shown.")}</p>}
+              <figcaption>{label}</figcaption>
+            </figure>
+          );
+        })}
+      </div>
+    </Modal>
   );
 }
 

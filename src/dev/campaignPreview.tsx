@@ -6,6 +6,7 @@ import type { AdLeadRow, AdLink } from '../lib/adAttribution/client';
 import type { AdRow, MarketingAds } from '../lib/dashboards/client';
 import type { MetaCampaignNumbers, MetaObject, MetaSums } from '../lib/metaInsights/client';
 import '../pages/Marketing/studio.css';
+import '../pages/Marketing/mos.css';
 // A DEV-only exercise of the campaign page (docs/marketing-campaign-view.md). Synthetic data; no requests.
 // Shaped like Samma - IG1: running, two ad sets (G1 with a daily budget, Option1 with a lifetime one), five ads each;
 // the five G1 ads have designs in the app. A second campaign is not in Meta yet.
@@ -109,11 +110,16 @@ const apis: CampaignApis = {
   },
 };
 
-// A design per G1 ad: a tinted square standing in for the uploaded final image.
-const swatch = (hue: number, text: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="hsl(${hue} 35% 72%)"/><text x="60" y="68" font-size="22" text-anchor="middle" fill="#332943" font-family="sans-serif">${text}</text></svg>`)}`;
+// A design per G1 ad: tinted stand-ins for the uploaded final files (square feed, tall vertical).
+const swatch = (hue: number, text: string, w: number, h: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="hsl(${hue} 35% 72%)"/><text x="${w / 2}" y="${h / 2}" font-size="${w / 6}" text-anchor="middle" dominant-baseline="middle" fill="#332943" font-family="sans-serif">${text}</text></svg>`)}`;
 const creativeOf = (metaAdId: string): Creative | null => {
   const a = ADS.find((x) => x.meta === metaAdId);
-  return a && a.set === 'g1' ? { fileId: null, kind: 'image', title: `تصميم ${a.n}`, thumbUrl: swatch(30 + Number(a.n) * 30, `Ad${a.n}`) } : null;
+  if (!a || a.set !== 'g1') return null;
+  const hue = 30 + Number(a.n) * 30;
+  return { title: `Samma - IG1 - G1 - Ad${a.n} (تصميم ${a.n})`, images: [
+    { fileId: null, kind: 'design', role: 'final', thumbUrl: swatch(hue, `Ad${a.n}`, 1080, 1080) },
+    { fileId: null, kind: 'design', role: 'final_vertical', thumbUrl: swatch(hue, `Ad${a.n} 9:16`, 1080, 1920) },
+  ] };
 };
 
 function Preview() {

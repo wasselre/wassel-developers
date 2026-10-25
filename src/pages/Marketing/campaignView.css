@@ -123,6 +123,72 @@
   align-items: center;
   gap: 10px;
 }
+/* A row opens and closes its all-numbers panel with one click anywhere on it. */
+.alk-camp-row {
+  cursor: pointer;
+}
+.alk-camp-row:hover td {
+  background: #faf8fc;
+}
+.alk-camp-row.open td {
+  background: #f3eff8;
+}
+.alk-camp-fold {
+  flex: 0 0 14px;
+  color: var(--alk-purple);
+  font-size: 12px;
+  text-align: center;
+}
+.alk-camp-detail-actions {
+  margin-bottom: 8px;
+}
+.alk-camp-detail-actions .alk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* The ad's picture opens its design full size. */
+.alk-camp-thumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  line-height: 0;
+  cursor: zoom-in;
+}
+.alk-camp-thumb:hover,
+.alk-camp-thumb:focus-visible {
+  outline: 2px solid #aa91d5;
+  outline-offset: 1px;
+}
+/* The design popup (rendered outside the page, so plain colours): each final file as large as the screen allows. */
+.alk-camp-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  justify-content: center;
+  align-items: flex-start;
+}
+.alk-camp-images figure {
+  margin: 0;
+  flex: 1 1 260px;
+  max-width: 100%;
+  text-align: center;
+}
+.alk-camp-images img,
+.alk-camp-images video {
+  display: block;
+  max-width: 100%;
+  max-height: 72vh;
+  margin: 0 auto;
+  border-radius: 8px;
+  border: 1px solid #e6e1ec;
+}
+.alk-camp-images figcaption {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #6f6580;
+}
 .alk-camp-nothumb {
   font-size: 9px;
   line-height: 1.25;

@@ -30,8 +30,10 @@ Riyadh) and five tabs:
 - **المجموعات الإعلانية:** each ad set with its state, budget and numbers;
   «إعلاناتها» opens its ads.
 - **الإعلانات:** every ad with its design (when the app holds the final image),
-  state and numbers; tap a name for everything Meta reports about it. Managers
-  link an ad to its ManyChat tag here.
+  state and numbers. Tap an ad (anywhere on its row) for everything Meta reports
+  about it; tap it again, or «إغلاق», to close. Tap its picture to see the final
+  design full size in a popup, with its vertical version when there is one.
+  Managers link an ad to its ManyChat tag here.
 - **المحتوى:** the content and ad creation requests, as before.
 - **آخر الواصلين:** the latest people from the campaign's ads and their call tasks.
 

@@ -1,0 +1,68 @@
+# A paid campaign as it really is
+
+Owner request, 25 October 2026: the campaign pages showed the app's own plan
+(«أُنشئ · متوقف», the planned budget, empty results) while Samma - IG1 was
+running in Meta. Code only; no migration.
+
+## What the pages show
+
+**Marketing → Campaigns.** Each card shows the campaign's state in Meta, what it
+spent since it started and today, its leads (with the new ones) and the cost of
+one lead. A campaign that is not in Meta says «ليست في Meta».
+
+**A campaign.** First, whether it runs:
+
+| State | When |
+| --- | --- |
+| تعمل الآن | the campaign is on in Meta, at least one ad delivers, and it spent today |
+| مفعّلة · لم تصرف اليوم بعد | on, ads on, no spend reported today yet |
+| مفعّلة · لا إعلان يعمل | on, but every ad is paused |
+| متوقفة / قيد المراجعة / فيها مشكلة / مؤرشفة | Meta's own state (a problem wins over everything) |
+| ليست في Meta | the app campaign is not linked to a Meta campaign |
+
+Ads inherit their ad set's and campaign's state in Meta's effective status, so
+"ads on" already means the ad set and campaign are on too.
+
+Then a period (since the start, today, yesterday, 7 or 30 days, account days in
+Riyadh) and five tabs:
+
+- **النتائج:** the campaign's numbers, day by day and by placement.
+- **المجموعات الإعلانية:** each ad set with its state, budget and numbers;
+  «إعلاناتها» opens its ads.
+- **الإعلانات:** every ad with its design (when the app holds the final image),
+  state and numbers; tap a name for everything Meta reports about it. Managers
+  link an ad to its ManyChat tag here.
+- **المحتوى:** the content and ad creation requests, as before.
+- **آخر الواصلين:** the latest people from the campaign's ads and their call tasks.
+
+A campaign that is not in Meta shows its plan, the creation in Meta, and its
+content only.
+
+## Where each number comes from
+
+- **Meta** (`alk_meta_insights_campaign`, imported every 15 minutes): state,
+  budgets, spend, impressions, reach, clicks, CTR, CPM and the rest.
+- **The app**, never Meta:
+  - **راسلوا**: people who arrived through the ad's ManyChat automation (`alk_ad_tags_list`, distinct contacts);
+  - **العملاء / جدد / مواعيد / زيارات**: as the dashboards count them (`alk_marketing_ads`).
+- **Cost per lead:** Meta's spend ÷ the app's leads.
+
+Meta's «conversations started» also count people who never reached WhatsApp.
+On 25 October 2026 Meta reported 130 for Samma - IG1 while its ManyChat
+automations ran 48 times. So the pages never show that count as people; it
+appears only in an ad's all-numbers panel, under «المحادثات كما تعدّها Meta».
+
+## Limits
+
+- An ad without a ManyChat tag is not counted by the app: the page says so and
+  shows «—», never 0.
+- An ad set's app numbers add up its ads, so a person who came from two of its
+  ads counts twice. The campaign total counts each person once.
+- Reach cannot be added across days: it shows only for «منذ البداية».
+- `alk_marketing_ads` covers at most 400 days.
+
+## Checking it
+
+`campaign-preview.html` (development server) shows the list, a running campaign
+and one not in Meta with synthetic data; no requests. The logic is in
+`src/lib/metaInsights/campaignView.ts` with its tests.

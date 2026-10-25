@@ -53,8 +53,6 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
   const [total, setTotal] = useState<Funnel | null>(null);
   const [error, setError] = useState("");
   const [form, setForm] = useState<AdLinkInput | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState("");
   const [meta, setMeta] = useState<MetaCampaignNumbers | null>(null);
   const [metaError, setMetaError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -117,21 +115,6 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
     }
   }, [setKey, since, api]);
 
-  async function save() {
-    if (!form) return;
-    const problems = linkProblems(form, s.ar);
-    if (problems.length) { setFormError(problems.join(" ")); return; }
-    setSaving(true); setFormError("");
-    try {
-      await api.save({ ...form, tag_id: form.tag_id.trim(), meta_ad_id: form.meta_ad_id.trim(), label: form.label.trim(),
-        tag_name: form.tag_name?.trim() || null, campaign_id: campaignId, project_id: form.project_id ?? projectId });
-      setForm(null);
-      await Promise.all([load(), loadMeta()]);
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : s.text("تعذر الحفظ.", "Could not save."));
-    } finally { setSaving(false); }
-  }
-
   const f = formats(s.ar, meta?.currency ?? null);
   const leads = (links ?? []).reduce((a, x) => a + x.contacts, 0);
   // The campaign in Meta: its Meta campaigns added up; reach and frequency since start.
@@ -143,10 +126,7 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
   const rt = rates(period);
   const spend = period?.spend ?? (meta?.updated_at ? 0 : null);
   const tree = buildTree(meta, links ?? [], { byKey: funnels, total }, s.ar);
-  const edit = (x: AdLink) => {
-    setForm({ id: x.id, tag_id: x.tag_id, tag_name: x.tag_name, meta_ad_id: x.meta_ad_id, label: x.label, project_id: x.project_id, active: x.active });
-    setFormError("");
-  };
+  const edit = (x: AdLink) => setForm(linkInput(x));
   const lastRun = meta?.last_run ?? null;
   const runProblem = !!lastRun && ["error", "rate_limited", "expired"].includes(lastRun.status);
   const customers = links ? (total?.["1_in_group"] ?? leads) : null;
@@ -183,48 +163,15 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
             </button>
           )}
           {canManage && !form && (
-            <button className="alk-btn" onClick={() => { setForm({ ...EMPTY }); setFormError(""); }}>{s.text("ربط إعلان", "Link an ad")}</button>
+            <button className="alk-btn" onClick={() => setForm({ ...EMPTY })}>{s.text("ربط إعلان", "Link an ad")}</button>
           )}
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
 
       {form && (
-        <div className="alk-card">
-          <p className="alk-sidebar-note" style={{ marginTop: 0 }}>
-            {s.text(
-              "كل إعلان له أتمتة في ManyChat تضيف وسمه. اربط الوسم برقم الإعلان في Meta: كل عميل يصل بهذا الوسم يُسجّل من هذا الإعلان، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان.",
-              "Each ad has a ManyChat automation that adds its tag. Link the tag to the ad's Meta ID: every customer who arrives with it is recorded as coming from this ad and gets an appointment booking call at once, labelled with the ad.",
-            )}
-          </p>
-          <div className="alk-fields">
-            <Field label={s.text("اسم الإعلان", "Ad name")} hint={s.text("يظهر على مهمة الاتصال: «إعلان: …»", "Shown on the call task: «إعلان: …»")}>
-              <input maxLength={120} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Samma Ad3" />
-            </Field>
-            <Field label={s.text("رقم إعلان Meta", "Meta ad ID")}>
-              <input dir="ltr" inputMode="numeric" value={form.meta_ad_id} onChange={(e) => setForm({ ...form, meta_ad_id: e.target.value })} placeholder="120252392129360732" />
-            </Field>
-            <Field label={s.text("رقم وسم ManyChat", "ManyChat tag ID")} hint={s.text("من ManyChat ← الإعدادات ← الوسوم.", "From ManyChat → Settings → Tags.")}>
-              <input dir="ltr" inputMode="numeric" value={form.tag_id} onChange={(e) => setForm({ ...form, tag_id: e.target.value })} />
-            </Field>
-            <Field label={s.text("اسم الوسم (اختياري)", "Tag name (optional)")}>
-              <input dir="ltr" maxLength={120} value={form.tag_name ?? ""} onChange={(e) => setForm({ ...form, tag_name: e.target.value })} placeholder="Samma-IG1-G1(3P)" />
-            </Field>
-            {form.id && (
-              <Field label={s.text("الحالة", "Status")}>
-                <select value={form.active === false ? "off" : "on"} onChange={(e) => setForm({ ...form, active: e.target.value === "on" })}>
-                  <option value="on">{s.text("يعمل", "Active")}</option>
-                  <option value="off">{s.text("متوقف", "Off")}</option>
-                </select>
-              </Field>
-            )}
-          </div>
-          {formError && <p role="alert">{formError}</p>}
-          <div className="alk-actions" style={{ marginTop: 12 }}>
-            <button className="alk-btn primary" disabled={saving} onClick={() => void save()}>{s.text("حفظ", "Save")}</button>
-            <button className="alk-btn" disabled={saving} onClick={() => setForm(null)}>{s.text("إلغاء", "Cancel")}</button>
-          </div>
-        </div>
+        <AdLinkForm key={form.id ?? "new"} initial={form} campaignId={campaignId} projectId={projectId} ar={s.ar} api={api}
+          onCancel={() => setForm(null)} onSaved={async () => { setForm(null); await Promise.all([load(), loadMeta()]); }} />
       )}
 
       <div className="alk-simple-cards">
@@ -271,45 +218,120 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
 
       <details className="alk-meta-section">
         <summary>{s.text("آخر الواصلين من الإعلانات", "Latest arrivals from ads")}{recent.length ? ` (${recent.length})` : ""}</summary>
-      {recent.length === 0 ? (
-        <p className="alk-sidebar-note">{s.text("لم يصل أحد من إعلانات هذه الحملة بعد.", "No one has arrived from this campaign's ads yet.")}</p>
-      ) : (
-        <div className="alk-table-wrap">
-          <table className="alk-table">
-            <thead>
-              <tr>
-                <th>{s.text("الوقت", "When")}</th>
-                <th>{s.text("العميل", "Customer")}</th>
-                <th>{s.text("الإعلان", "Ad")}</th>
-                <th>{s.text("ما حدث", "What happened")}</th>
-                <th>{s.text("مهمة الاتصال", "Call task")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recent.map((r) => (
-                <tr key={r.id}>
-                  <td>{dateText(r.event_at, s.ar, true)}</td>
-                  <td>
-                    {r.client_id ? <Link to={`/model/clients/${r.client_id}`}>{r.client_name || <bdi dir="ltr">{r.phone}</bdi>}</Link>
-                      : <bdi dir="ltr">{r.phone ?? "—"}</bdi>}
-                    {r.new_client && <> <Status tone="success">{s.text("جديد", "New")}</Status></>}
-                  </td>
-                  <td>{r.label ?? "—"}</td>
-                  <td><Status tone={outcomeTone(r.outcome)}>{outcomeLabel(r.outcome, s.ar)}</Status></td>
-                  <td>{r.task_id ? [taskStatusLabel(r.task_status ?? "open", ar), r.task_result && resultLabel(r.task_result, ar), r.task_rep].filter(Boolean).join(" · ") : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        <RecentArrivals rows={recent} ar={s.ar} />
       </details>
     </section>
   );
 }
 
+/** A link as the form edits it. */
+export const linkInput = (x: AdLink): AdLinkInput => ({
+  id: x.id, tag_id: x.tag_id, tag_name: x.tag_name, meta_ad_id: x.meta_ad_id, label: x.label, project_id: x.project_id, active: x.active,
+});
+
+/**
+ * Link an ad's ManyChat tag to its Meta ad, or edit a link: every customer
+ * who arrives with the tag is recorded as coming from that ad.
+ */
+export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttributionApi, onSaved, onCancel }: {
+  initial: AdLinkInput; campaignId: string; projectId: string | null; ar: boolean; api?: Pick<AdAttributionApi, "save">;
+  onSaved: () => void | Promise<void>; onCancel: () => void;
+}) {
+  const s = { ar, text: (a: string, e: string) => (ar ? a : e) };
+  const [form, setForm] = useState<AdLinkInput>(initial);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  async function save() {
+    const problems = linkProblems(form, s.ar);
+    if (problems.length) { setFormError(problems.join(" ")); return; }
+    setSaving(true); setFormError("");
+    try {
+      await api.save({ ...form, tag_id: form.tag_id.trim(), meta_ad_id: form.meta_ad_id.trim(), label: form.label.trim(),
+        tag_name: form.tag_name?.trim() || null, campaign_id: campaignId, project_id: form.project_id ?? projectId });
+      await onSaved();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : s.text("تعذر الحفظ.", "Could not save."));
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <div className="alk-card">
+      <p className="alk-sidebar-note" style={{ marginTop: 0 }}>
+        {s.text(
+          "كل إعلان له أتمتة في ManyChat تضيف وسمه. اربط الوسم برقم الإعلان في Meta: كل عميل يصل بهذا الوسم يُسجّل من هذا الإعلان، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان.",
+          "Each ad has a ManyChat automation that adds its tag. Link the tag to the ad's Meta ID: every customer who arrives with it is recorded as coming from this ad and gets an appointment booking call at once, labelled with the ad.",
+        )}
+      </p>
+      <div className="alk-fields">
+        <Field label={s.text("اسم الإعلان", "Ad name")} hint={s.text("يظهر على مهمة الاتصال: «إعلان: …»", "Shown on the call task: «إعلان: …»")}>
+          <input maxLength={120} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Samma Ad3" />
+        </Field>
+        <Field label={s.text("رقم إعلان Meta", "Meta ad ID")}>
+          <input dir="ltr" inputMode="numeric" value={form.meta_ad_id} onChange={(e) => setForm({ ...form, meta_ad_id: e.target.value })} placeholder="120252392129360732" />
+        </Field>
+        <Field label={s.text("رقم وسم ManyChat", "ManyChat tag ID")} hint={s.text("من ManyChat ← الإعدادات ← الوسوم.", "From ManyChat → Settings → Tags.")}>
+          <input dir="ltr" inputMode="numeric" value={form.tag_id} onChange={(e) => setForm({ ...form, tag_id: e.target.value })} />
+        </Field>
+        <Field label={s.text("اسم الوسم (اختياري)", "Tag name (optional)")}>
+          <input dir="ltr" maxLength={120} value={form.tag_name ?? ""} onChange={(e) => setForm({ ...form, tag_name: e.target.value })} placeholder="Samma-IG1-G1(3P)" />
+        </Field>
+        {form.id && (
+          <Field label={s.text("الحالة", "Status")}>
+            <select value={form.active === false ? "off" : "on"} onChange={(e) => setForm({ ...form, active: e.target.value === "on" })}>
+              <option value="on">{s.text("يعمل", "Active")}</option>
+              <option value="off">{s.text("متوقف", "Off")}</option>
+            </select>
+          </Field>
+        )}
+      </div>
+      {formError && <p role="alert">{formError}</p>}
+      <div className="alk-actions" style={{ marginTop: 12 }}>
+        <button className="alk-btn primary" disabled={saving} onClick={() => void save()}>{s.text("حفظ", "Save")}</button>
+        <button className="alk-btn" disabled={saving} onClick={onCancel}>{s.text("إلغاء", "Cancel")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** The latest people who arrived from the campaign's ads, with what happened and their call task. */
+export function RecentArrivals({ rows, ar }: { rows: AdLeadRow[]; ar: boolean }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  if (!rows.length) return <p className="alk-sidebar-note">{t("لم يصل أحد من إعلانات هذه الحملة بعد.", "No one has arrived from this campaign's ads yet.")}</p>;
+  return (
+    <div className="alk-table-wrap">
+      <table className="alk-table">
+        <thead>
+          <tr>
+            <th>{t("الوقت", "When")}</th>
+            <th>{t("العميل", "Customer")}</th>
+            <th>{t("الإعلان", "Ad")}</th>
+            <th>{t("ما حدث", "What happened")}</th>
+            <th>{t("مهمة الاتصال", "Call task")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>{dateText(r.event_at, ar, true)}</td>
+              <td>
+                {r.client_id ? <Link to={`/model/clients/${r.client_id}`}>{r.client_name || <bdi dir="ltr">{r.phone}</bdi>}</Link>
+                  : <bdi dir="ltr">{r.phone ?? "—"}</bdi>}
+                {r.new_client && <> <Status tone="success">{t("جديد", "New")}</Status></>}
+              </td>
+              <td>{r.label ?? "—"}</td>
+              <td><Status tone={outcomeTone(r.outcome)}>{outcomeLabel(r.outcome, ar)}</Status></td>
+              <td>{r.task_id ? [taskStatusLabel(r.task_status ?? "open", ar), r.task_result && resultLabel(r.task_result, ar), r.task_rep].filter(Boolean).join(" · ") : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** «قبل ٥ دقائق» / "5 minutes ago". */
-function ago(iso: string, ar: boolean): string {
+export function ago(iso: string, ar: boolean): string {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
   const nf = new Intl.NumberFormat(ar ? "ar-SA" : "en-US");
   if (min < 1) return ar ? "الآن" : "just now";

@@ -1,0 +1,565 @@
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
+import { adAttributionApi, type AdAttributionApi, type AdLeadRow, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
+import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
+import {
+  accountDay, addSums, costPer, deliveryLabel, deliveryTone, metaInsightsApi, placementLabel, rates, refreshLabel,
+  type MetaCampaignNumbers, type MetaInsightsApi, type MetaObject,
+} from "@/lib/metaInsights/client";
+import {
+  CAMPAIGN_PERIODS, addDays, budgetOf, buildView, dayEnd, dayRows, dayStart, firstDay, periodRange, runLabel, runState,
+  type AppNumbers, type CampaignPeriod, type RunState, type ViewRow,
+} from "@/lib/metaInsights/campaignView";
+import Thumb from "./components/Thumb";
+import { AdLinkForm, RecentArrivals, ago, linkInput } from "./StudioAdLeads";
+import { AdDetails, formats, type Formats } from "./StudioMetaNumbers";
+import { Status } from "./StudioWorkspace";
+import "./metaNumbers.css";
+import "./campaignView.css";
+
+/**
+ * A paid campaign as it really is (docs/marketing-campaign-view.md): whether
+ * it runs in Meta, then its results, ad sets and ads with every number. Meta
+ * supplies delivery, spend and the rest; the app supplies the people — who
+ * messaged from an ad, the leads and the new leads.
+ */
+export interface CampaignApis {
+  meta: Pick<MetaInsightsApi, "campaign" | "refresh">;
+  ads: (from: string, to: string, campaign: string | null) => Promise<MarketingAds>;
+  attribution: Pick<AdAttributionApi, "links" | "recent" | "save">;
+}
+export const campaignApis: CampaignApis = { meta: metaInsightsApi, ads: dashboardsApi.ads, attribution: adAttributionApi };
+
+/** The tab re-reads the stored numbers this often while open (Meta's import runs every 15 minutes). */
+const RELOAD_MS = 5 * 60_000;
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+interface Numbers {
+  loading: boolean;
+  meta: MetaCampaignNumbers | null; metaError: string;
+  /** The app's people per ad (alk_marketing_ads), one answer per Meta campaign. */
+  apps: MarketingAds[] | null; appError: string;
+  links: AdLink[] | null; canManage: boolean;
+  /** The account days the numbers cover. */
+  range: { from: string; to: string } | null;
+}
+const EMPTY: Numbers = { loading: true, meta: null, metaError: "", apps: null, appError: "", links: null, canManage: false, range: null };
+
+/** Meta first (it knows the account's today and when the campaign started), then the app's people for the same days. */
+export function useCampaignNumbers(campaignId: string, period: CampaignPeriod, apis: CampaignApis, tick: number, people = true): Numbers {
+  const [state, setState] = useState<Numbers>(EMPTY);
+  useEffect(() => {
+    let live = true;
+    setState((x) => ({ ...x, loading: true }));
+    void (async () => {
+      const guess = periodRange(period, accountDay(new Date().toISOString()));
+      let meta: MetaCampaignNumbers | null = null;
+      let metaError = "";
+      try { meta = await apis.meta.campaign(campaignId, guess.from, guess.to); } catch (e) { metaError = msg(e); }
+      const today = meta?.today ?? guess.to;
+      const r = periodRange(period, today);
+      const start = r.from ?? firstDay(meta) ?? today;
+      // The app's ad numbers cover at most 400 days.
+      const from = start < addDays(r.to, -399) ? addDays(r.to, -399) : start;
+      const ids = meta?.meta_campaign_ids ?? [];
+      let apps: MarketingAds[] | null = null;
+      let links: AdLink[] | null = null;
+      let canManage = false;
+      let appError = "";
+      if (people && meta) {
+        const adIds = new Set(meta.objects.filter((o) => o.level === "ad").map((o) => o.meta_id));
+        const [a, l] = await Promise.allSettled([
+          Promise.all(ids.map((id) => apis.ads(dayStart(from), dayEnd(r.to), id))),
+          apis.attribution.links(dayStart(from), dayEnd(r.to)),
+        ]);
+        if (a.status === "fulfilled") apps = a.value; else appError = msg(a.reason);
+        if (l.status === "fulfilled") {
+          links = l.value.links.filter((x) => x.campaign_id === campaignId || adIds.has(x.meta_ad_id));
+          canManage = l.value.can_manage;
+        } else appError ||= msg(l.reason);
+      }
+      if (live) setState({ loading: false, meta, metaError, apps, appError, links, canManage, range: { from, to: r.to } });
+    })();
+    return () => { live = false; };
+  }, [campaignId, period, apis, tick, people]);
+  return state;
+}
+
+/** A creative the app holds for a Meta ad (its final image), for the ads table. */
+export interface Creative { fileId: string | null; kind: string | null; title: string; thumbUrl?: string | null }
+
+type Tab = "results" | "sets" | "ads" | "content" | "arrivals";
+
+/**
+ * The campaign page under its title: the Meta state, a period, and the tabs.
+ * A campaign that is not in Meta shows `setup` (creating it in Meta) and its content.
+ */
+export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, content, contentCount, setup, creativeOf }: {
+  campaignId: string; projectId: string | null; ar: boolean; apis?: CampaignApis;
+  content: ReactNode; contentCount: number; setup: ReactNode; creativeOf?: (metaAdId: string) => Creative | null;
+}) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const [period, setPeriod] = useState<CampaignPeriod>("all");
+  const [tick, setTick] = useState(0);
+  const [tab, setTab] = useState<Tab>("results");
+  const [setFilter, setSetFilter] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [note, setNote] = useState("");
+  const d = useCampaignNumbers(campaignId, period, apis, tick);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((x) => x + 1), RELOAD_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const linked = !!d.meta?.meta_campaign_ids.length;
+  const state = runState(d.meta, linked);
+  const view = useMemo(() => buildView(d.meta, d.apps, d.links), [d.meta, d.apps, d.links]);
+  const f = formats(ar, d.meta?.currency ?? null);
+  const inMeta = linked || d.loading;
+  // Meta unreadable (no access): neither its numbers nor the offer to create the campaign there.
+  const unknown = !d.meta && !!d.metaError;
+
+  async function refresh() {
+    setRefreshing(true); setNote("");
+    try { setNote(refreshLabel((await apis.meta.refresh()).outcome, ar)); setTick((x) => x + 1); }
+    catch (e) { setNote(msg(e)); }
+    finally { setRefreshing(false); }
+  }
+
+  const tabs: [Tab, string][] = inMeta
+    ? [["results", t("النتائج", "Results")], ["sets", `${t("المجموعات الإعلانية", "Ad sets")} (${f.n(view.sets.length)})`],
+      ["ads", `${t("الإعلانات", "Ads")} (${f.n(view.ads.length)})`], ["content", `${t("المحتوى", "Content")} (${f.n(contentCount)})`],
+      ["arrivals", t("آخر الواصلين", "Latest arrivals")]]
+    : [["content", `${t("المحتوى", "Content")} (${f.n(contentCount)})`]];
+  const shown: Tab = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0];
+
+  return (
+    <div className="alk-camp">
+      <StatusPanel state={state} meta={d.meta} metaError={d.metaError} loading={d.loading} ar={ar} f={f}
+        refreshing={refreshing} note={note} onRefresh={() => void refresh()} />
+      {!inMeta && !unknown && setup}
+      {inMeta && (
+        <div className="alk-camp-bar">
+          <div className="alk-switch" role="group" aria-label={t("الفترة", "Period")}>
+            {CAMPAIGN_PERIODS.map((p) => (
+              <button key={p} className={period === p ? "active" : ""} aria-pressed={period === p} onClick={() => setPeriod(p)}>{periodLabel(p, ar)}</button>
+            ))}
+          </div>
+          {d.range && <span className="alk-meta-muted"><bdi dir="ltr">{d.range.from}</bdi> {ar ? "←" : "→"} <bdi dir="ltr">{d.range.to}</bdi>{d.loading && <> · {t("جارٍ التحميل…", "Loading…")}</>}</span>}
+        </div>
+      )}
+      <div className="alk-switch alk-camp-tabs" role="tablist">
+        {tabs.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+      {d.appError && inMeta && shown !== "content" && (
+        <p className="alk-notice">{t("أرقام التطبيق (من راسل والعملاء) غير متاحة لحسابك: ", "The app's numbers (who messaged, leads) are not available to your account: ")}{d.appError}</p>
+      )}
+      {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} />}
+      {shown === "sets" && (
+        <SetsTable rows={view.sets} ads={view.ads} ar={ar} f={f} onAds={(id) => { setSetFilter(id); setTab("ads"); }} />
+      )}
+      {shown === "ads" && (
+        <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} ar={ar} f={f} creativeOf={creativeOf}
+          canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} onSaved={() => setTick((x) => x + 1)} />
+      )}
+      {shown === "content" && content}
+      {shown === "arrivals" && <Arrivals campaignId={campaignId} apis={apis} ar={ar} />}
+    </div>
+  );
+}
+
+const PERIOD: Record<CampaignPeriod, [string, string]> = {
+  all: ["Since start", "منذ البداية"], today: ["Today", "اليوم"], yesterday: ["Yesterday", "أمس"], "7d": ["Last 7 days", "آخر ٧ أيام"], "30d": ["Last 30 days", "آخر ٣٠ يوماً"],
+};
+const periodLabel = (p: CampaignPeriod, ar: boolean) => PERIOD[p][ar ? 1 : 0];
+
+/** Running or not, as one coloured dot and a word. */
+export function RunBadge({ state, ar }: { state: RunState; ar: boolean }) {
+  return <span className={`alk-run alk-run-${state.tone}`}><i className={`alk-dot ${state.tone}`} />{runLabel(state.key, ar)}</span>;
+}
+
+function StatusPanel({ state, meta, metaError, loading, ar, f, refreshing, note, onRefresh }: {
+  state: RunState; meta: MetaCampaignNumbers | null; metaError: string; loading: boolean; ar: boolean; f: Formats;
+  refreshing: boolean; note: string; onRefresh: () => void;
+}) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  if (!meta) {
+    return (
+      <div className="alk-camp-status" role="status">
+        {loading ? <span className="alk-meta-muted">{t("جارٍ قراءة حالة الحملة في Meta…", "Reading the campaign's state in Meta…")}</span>
+          : <span className="alk-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}{metaError ? ` (${metaError})` : ""}</span>}
+      </div>
+    );
+  }
+  const lastRun = meta.last_run;
+  const failed = !!lastRun && ["error", "rate_limited", "expired"].includes(lastRun.status);
+  const campaigns = meta.objects.filter((o) => o.level === "campaign");
+  const budget = campaigns.map(budgetOf).find(Boolean) ?? null;
+  return (
+    <div className="alk-camp-status" role="status">
+      <div className="alk-camp-status-main">
+        <RunBadge state={state} ar={ar} />
+        {state.key !== "not_in_meta" && state.key !== "waiting" && (
+          <span className="alk-camp-facts">
+            {t(`${f.n(state.activeSets)} من ${f.n(state.sets)} مجموعات تعمل`, `${state.activeSets} of ${state.sets} ad sets on`)}
+            {" · "}{t(`${f.n(state.activeAds)} من ${f.n(state.ads)} إعلانات تعمل`, `${state.activeAds} of ${state.ads} ads on`)}
+            {state.todaySpend != null && <> · {t("صرفت اليوم", "spent today")} <strong>{f.money(state.todaySpend)}</strong></>}
+            {budget && <> · {budget.kind === "daily" ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</>}
+          </span>
+        )}
+      </div>
+      {state.key !== "not_in_meta" && (
+        <div className="alk-camp-status-side">
+          <span className="alk-meta-muted">
+            {!meta.enabled ? t("استيراد أرقام Meta غير مفعّل.", "Importing Meta numbers is off.")
+              : meta.updated_at ? <>{t("من Meta", "From Meta")} {ago(meta.updated_at, ar)}</> : t("لم يُستورد شيء بعد.", "Nothing imported yet.")}
+            {meta.running && <> · {t("يجري التحديث…", "Updating…")}</>}
+            {note && <> · {note}</>}
+          </span>
+          {failed && <Status tone="attention">{t("تعثّر آخر تحديث", "The last update failed")}</Status>}
+          {meta.enabled && (
+            <button className="alk-btn" disabled={refreshing || meta.running} onClick={onRefresh}>
+              <RefreshCw size={14} />{refreshing ? t("جارٍ التحديث…", "Updating…") : t("تحديث الآن", "Refresh now")}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ results
+function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<typeof buildView>; period: CampaignPeriod; ar: boolean; f: Formats }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const campaigns = view.campaigns.map((r) => r.obj!);
+  const p = addSums(campaigns.map((o) => o.period));
+  const today = addSums(campaigns.map((o) => o.today));
+  const rt = rates(p);
+  const spend = p?.spend ?? (d.meta?.updated_at ? 0 : null);
+  const reach = period === "all" ? campaigns.reduce<number | null>((a, o) => (o.total?.reach == null ? a : (a ?? 0) + o.total.reach), null) : null;
+  const app = view.total;
+  const metaCards: [string, string, string | null][] = [
+    [t("الصرف", "Spend"), f.money(spend), period === "all" || period === "7d" || period === "30d" ? t(`اليوم ${f.money(today?.spend ?? 0)}`, `today ${f.money(today?.spend ?? 0)}`) : null],
+    [t("الظهور", "Impressions"), f.n(p?.impressions), null],
+    [t("الوصول", "Reach"), f.n(reach), period === "all" ? null : t("يُحسب منذ البداية فقط", "Only since the start")],
+    [t("نقرات الرابط", "Link clicks"), f.n(p?.link_clicks), t(`${f.money(rt.cost_per_link_click)} للنقرة`, `${f.money(rt.cost_per_link_click)} each`)],
+    [t("نسبة النقر CTR", "CTR (link)"), f.pct(rt.link_ctr), null],
+    ["CPM", f.money(rt.cpm), t("لكل ١٠٠٠ ظهور", "per 1,000 impressions")],
+  ];
+  const appCards: [string, string, string | null][] = [
+    [t("راسلوا من الإعلانات", "Messaged from the ads"), f.n(app?.messaged), costLine(spend, app?.messaged, ar, f)],
+    [t("العملاء", "Leads"), f.n(app?.leads), costLine(spend, app?.leads, ar, f)],
+    [t("عملاء جدد", "New leads"), f.n(app?.newLeads), costLine(spend, app?.newLeads, ar, f)],
+    [t("مواعيد", "Bookings"), f.n(app?.booked), costLine(spend, app?.booked, ar, f)],
+    [t("زيارات", "Visits"), f.n(app?.visited), costLine(spend, app?.visited, ar, f)],
+  ];
+  const days = dayRows(d.meta, d.apps);
+  return (
+    <section className="alk-stack" aria-label={t("النتائج", "Results")}>
+      <h4 className="alk-camp-source">{t("من Meta", "From Meta")}</h4>
+      <div className="alk-camp-cards">{metaCards.map(([label, value, sub]) => <Card key={label} label={label} value={value} sub={sub} />)}</div>
+      <h4 className="alk-camp-source">{t("من التطبيق — من راسل فعلاً عبر واتساب", "From the app — people who actually messaged on WhatsApp")}</h4>
+      <div className="alk-camp-cards app">{appCards.map(([label, value, sub]) => <Card key={label} label={label} value={value} sub={sub} />)}</div>
+      <p className="alk-sidebar-note">
+        {t("يُحسب من راسل والعملاء والجدد في التطبيق من أتمتة كل إعلان في ManyChat، لا من «محادثات» Meta: تعدّ Meta أشخاصاً لم يصلوا إلى واتساب.",
+          "Who messaged, leads and new leads come from each ad's ManyChat automation in the app, not Meta's «conversations»: Meta counts people who never reached WhatsApp.")}
+      </p>
+      <h4>{t("يوماً بيوم", "Day by day")}</h4>
+      {days.length ? (
+        <div className="alk-table-wrap">
+          <table className="alk-table alk-meta-table">
+            <thead>
+              <tr className="alk-meta-band"><th /><th colSpan={5}>{t("من Meta", "From Meta")}</th><th colSpan={2}>{t("من التطبيق", "From the app")}</th></tr>
+              <tr>
+                <th>{t("اليوم", "Day")}</th><th>{t("الصرف", "Spend")}</th><th>{t("الظهور", "Impressions")}</th><th>{t("نقرات الرابط", "Link clicks")}</th>
+                <th>CTR</th><th>CPM</th><th>{t("العملاء", "Leads")}</th><th>{t("تكلفة العميل", "Cost per lead")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((x) => {
+                const r = rates(x.meta);
+                return (
+                  <tr key={x.day}>
+                    <td><bdi dir="ltr">{x.day}</bdi></td><td>{f.money(x.meta?.spend ?? 0)}</td><td>{f.n(x.meta?.impressions ?? 0)}</td>
+                    <td>{f.n(x.meta?.link_clicks ?? 0)}</td><td>{f.pct(r.link_ctr)}</td><td>{f.money(r.cpm)}</td>
+                    <td>{f.n(x.leads)}</td><td>{f.money(costPer(x.meta?.spend, x.leads))}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="alk-sidebar-note">{t("لا أيام بصرف في هذه الفترة.", "No days with delivery in this period.")}</p>}
+      {(d.meta?.placements.length ?? 0) > 0 && (
+        <>
+          <h4>{t("أين ظهرت الإعلانات", "Where the ads showed")}</h4>
+          <Placements rows={d.meta!.placements} ar={ar} f={f} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function costLine(spend: number | null, count: number | null | undefined, ar: boolean, f: Formats) {
+  const v = costPer(spend, count);
+  return v == null ? null : ar ? `${f.money(v)} للواحد` : `${f.money(v)} each`;
+}
+
+function Card({ label, value, sub }: { label: string; value: string; sub: string | null }) {
+  return <div className="alk-simple-card"><label>{label}</label><strong>{value}</strong><small>{sub ?? " "}</small></div>;
+}
+
+function Placements({ rows, ar, f }: { rows: MetaCampaignNumbers["placements"]; ar: boolean; f: Formats }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const all = rows.reduce((a, r) => a + r.spend, 0);
+  return (
+    <div className="alk-table-wrap">
+      <table className="alk-table alk-meta-table">
+        <thead><tr>
+          <th>{t("الموضع", "Placement")}</th><th>{t("الصرف", "Spend")}</th><th>{t("النسبة", "Share")}</th><th>{t("الظهور", "Impressions")}</th>
+          <th>{t("نقرات الرابط", "Link clicks")}</th><th>CTR</th><th>CPM</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            const rt = rates(r);
+            return (
+              <tr key={r.platform + r.position}>
+                <td>{placementLabel(r.platform, r.position, ar)}</td><td>{f.money(r.spend)}</td><td>{f.pct(all ? (r.spend / all) * 100 : null)}</td>
+                <td>{f.n(r.impressions)}</td><td>{f.n(r.link_clicks)}</td><td>{f.pct(rt.link_ctr)}</td><td>{f.money(rt.cpm)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ ad sets and ads
+/** Meta's state of one row: a dot and a word, plus "issue" when Meta flags one. */
+function RowStatus({ o, ar }: { o: MetaObject | null; ar: boolean }) {
+  if (!o) return <span className="alk-dot-label"><i className="alk-dot neutral" />{ar ? "لم تُبلغ عنه Meta" : "Not reported by Meta"}</span>;
+  const tone = o.issues.length ? "danger" : deliveryTone(o.effective_status);
+  return <span className="alk-dot-label"><i className={`alk-dot ${tone}`} />{deliveryLabel(o.effective_status, ar)}{o.issues.length > 0 && (ar ? " · تنبيه" : " · issue")}</span>;
+}
+
+/** The band over the numbers: which come from Meta, which from the app. */
+function Band({ meta, app, ar }: { meta: number; app: number; ar: boolean }) {
+  return (
+    <tr className="alk-meta-band">
+      <th />
+      <th colSpan={meta}>{ar ? "من Meta" : "From Meta"}</th>
+      <th colSpan={app}>{ar ? "من التطبيق" : "From the app"}</th>
+    </tr>
+  );
+}
+
+function MetaCells({ o, f }: { o: MetaObject | null; f: Formats }) {
+  const p = o?.period ?? null;
+  const rt = rates(p);
+  return (
+    <>
+      <td>{f.money(p?.spend ?? (o ? 0 : null))}</td><td>{f.n(p?.impressions ?? (o ? 0 : null))}</td><td>{f.n(p?.link_clicks ?? (o ? 0 : null))}</td>
+      <td>{f.pct(rt.link_ctr)}</td><td>{f.money(rt.cpm)}</td>
+    </>
+  );
+}
+const META_HEAD = (ar: boolean) => [ar ? "الصرف" : "Spend", ar ? "الظهور" : "Impressions", ar ? "نقرات الرابط" : "Link clicks", "CTR", "CPM"];
+
+function AppCells({ app, spend, f, booked }: { app: AppNumbers | null; spend: number | null; f: Formats; booked?: boolean }) {
+  return (
+    <>
+      <td>{f.n(app?.messaged)}</td><td>{f.n(app?.leads)}</td><td>{f.n(app?.newLeads)}</td>
+      <td><strong>{f.money(costPer(spend, app?.leads))}</strong></td>
+      {booked && <td>{f.n(app?.booked)}</td>}
+    </>
+  );
+}
+const APP_HEAD = (ar: boolean, booked = false) => [ar ? "راسلوا" : "Messaged", ar ? "العملاء" : "Leads", ar ? "جدد" : "New",
+  ar ? "تكلفة العميل" : "Cost per lead", ...(booked ? [ar ? "مواعيد" : "Bookings"] : [])];
+
+/** What the app knows of a row, for the all-numbers panel. */
+const appItems = (row: ViewRow, ar: boolean, f: Formats): [string, ReactNode][] => {
+  const spend = row.obj?.period?.spend ?? null;
+  const t = (a: string, e: string) => (ar ? a : e);
+  if (!row.app) return [[t("الأشخاص", "People"), t("لا يُحسبون: الإعلان بلا وسم ManyChat", "Not counted: the ad has no ManyChat tag")]];
+  return [
+    [t("راسلوا", "Messaged"), f.n(row.app.messaged)], [t("تكلفة من راسل", "Cost per person who messaged"), f.money(costPer(spend, row.app.messaged))],
+    [t("العملاء", "Leads"), f.n(row.app.leads)], [t("تكلفة العميل", "Cost per lead"), f.money(costPer(spend, row.app.leads))],
+    [t("عملاء جدد", "New leads"), f.n(row.app.newLeads)], [t("تكلفة العميل الجديد", "Cost per new lead"), f.money(costPer(spend, row.app.newLeads))],
+    [t("مواعيد", "Bookings"), f.n(row.app.booked)], [t("زيارات", "Visits"), f.n(row.app.visited)],
+  ];
+};
+
+function SetsTable({ rows, ads, ar, f, onAds }: { rows: ViewRow[]; ads: ViewRow[]; ar: boolean; f: Formats; onAds: (setId: string) => void }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  if (!rows.length) return <p className="alk-sidebar-note">{t("لا مجموعات إعلانية في Meta لهذه الحملة بعد.", "Meta has no ad sets for this campaign yet.")}</p>;
+  const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar).length;
+  return (
+    <div className="alk-table-wrap alk-meta-wrap">
+      <table className="alk-table alk-simple-table alk-camp-table">
+        <thead>
+          <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar).length} ar={ar} />
+          <tr><th>{t("المجموعة الإعلانية", "Ad set")}</th>{[...META_HEAD(ar), ...APP_HEAD(ar)].map((h) => <th key={h}>{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const budget = budgetOf(r.obj);
+            const count = ads.filter((a) => a.setId === r.key).length;
+            return (
+              <Fragment key={r.key}>
+                <tr>
+                  <td>
+                    <button className="alk-meta-name" aria-expanded={!!open[r.key]} onClick={() => setOpen({ ...open, [r.key]: !open[r.key] })}><strong>{r.name}</strong></button>
+                    <div className="alk-simple-sub">
+                      <RowStatus o={r.obj} ar={ar} />
+                      {budget && <span>{budget.kind === "daily" ? t(`${f.money(budget.amount)} يومياً`, `${f.money(budget.amount)} a day`) : t(`ميزانية ${f.money(budget.amount)}`, `budget ${f.money(budget.amount)}`)}</span>}
+                      <button className="alk-camp-link" onClick={() => onAds(r.key)}>{t(`إعلاناتها (${f.n(count)})`, `Its ads (${count})`)}</button>
+                    </div>
+                  </td>
+                  <MetaCells o={r.obj} f={f} />
+                  <AppCells app={r.app} spend={r.obj?.period?.spend ?? null} f={f} />
+                </tr>
+                {open[r.key] && (
+                  <tr className="alk-meta-details-row"><td colSpan={cols}><AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} /></td></tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="alk-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط اسم المجموعة لكل أرقام Meta.", "An ad set's app numbers add up its ads. Tap an ad set's name for all of Meta's numbers.")}</p>
+    </div>
+  );
+}
+
+function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, campaignId, projectId, apis, onSaved }: {
+  rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
+  creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; onSaved: () => void;
+}) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [form, setForm] = useState<AdLinkInput | null>(null);
+  const shown = filter ? rows.filter((r) => r.setId === filter) : rows;
+  const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar, true).length;
+  const unlinked = rows.filter((r) => r.obj && !r.link).length;
+  return (
+    <section className="alk-stack" aria-label={t("الإعلانات", "Ads")}>
+      <div className="alk-camp-bar">
+        {sets.length > 1 && (
+          <div className="alk-switch" role="group" aria-label={t("المجموعة", "Ad set")}>
+            <button className={!filter ? "active" : ""} aria-pressed={!filter} onClick={() => onFilter(null)}>{t("كل المجموعات", "All ad sets")}</button>
+            {sets.map((s) => <button key={s.key} className={filter === s.key ? "active" : ""} aria-pressed={filter === s.key} onClick={() => onFilter(s.key)}>{s.name}</button>)}
+          </div>
+        )}
+        {canManage && !form && (
+          <button className="alk-btn" onClick={() => setForm({ tag_id: "", tag_name: "", meta_ad_id: "", label: "" })}>{t("ربط إعلان بوسم ManyChat", "Link an ad to a ManyChat tag")}</button>
+        )}
+      </div>
+      {unlinked > 0 && (
+        <p className="alk-notice">{t(`${f.n(unlinked)} إعلان بلا وسم ManyChat: لا يُحسب من راسل منه ولا عملاؤه.`, `${unlinked} ads have no ManyChat tag: who messaged from them and their leads are not counted.`)}</p>
+      )}
+      {form && (
+        <AdLinkForm key={form.id ?? "new"} initial={form} campaignId={campaignId} projectId={projectId} ar={ar} api={apis.attribution}
+          onCancel={() => setForm(null)} onSaved={() => { setForm(null); onSaved(); }} />
+      )}
+      {!shown.length ? <p className="alk-sidebar-note">{t("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p> : (
+        <div className="alk-table-wrap alk-meta-wrap">
+          <table className="alk-table alk-simple-table alk-camp-table">
+            <thead>
+              <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar, true).length} ar={ar} />
+              <tr><th>{t("الإعلان", "Ad")}</th>{[...META_HEAD(ar), ...APP_HEAD(ar, true)].map((h) => <th key={h}>{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => {
+                const creative = creativeOf?.(r.key) ?? null;
+                const set = sets.find((s) => s.key === r.setId);
+                return (
+                  <Fragment key={r.key}>
+                    <tr>
+                      <td>
+                        <div className="alk-camp-ad">
+                          <Thumb fileId={creative?.fileId ?? null} thumbUrl={creative?.thumbUrl ?? null} kind={creative?.kind ?? "image"} size="md" alt={creative?.title ?? r.name}
+                            fallback={<span className="alk-camp-nothumb">{t("لا تصميم في التطبيق", "No design in the app")}</span>} />
+                          <div>
+                            <button className="alk-meta-name" aria-expanded={!!open[r.key]} onClick={() => setOpen({ ...open, [r.key]: !open[r.key] })}><strong>{r.name}</strong></button>
+                            <div className="alk-simple-sub">
+                              <RowStatus o={r.obj} ar={ar} />
+                              {set && !filter && <span>{set.name}</span>}
+                              {!r.link && r.obj && <span className="alk-camp-warn">{t("بلا وسم ManyChat", "No ManyChat tag")}</span>}
+                              {r.link && !r.link.active && <span className="alk-camp-warn">{t("الربط متوقف", "Link off")}</span>}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <MetaCells o={r.obj} f={f} />
+                      <AppCells app={r.app} spend={r.obj?.period?.spend ?? null} f={f} booked />
+                    </tr>
+                    {open[r.key] && (
+                      <tr className="alk-meta-details-row">
+                        <td colSpan={cols}>
+                          {canManage && (
+                            <div className="alk-actions" style={{ marginBottom: 8 }}>
+                              {r.link ? <button className="alk-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
+                                : <button className="alk-btn" onClick={() => setForm({ tag_id: "", tag_name: "", meta_ad_id: r.key, label: r.name })}>{t("ربط بوسم ManyChat", "Link to a ManyChat tag")}</button>}
+                            </div>
+                          )}
+                          <AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="alk-sidebar-note">{t("اضغط اسم الإعلان لكل أرقامه.", "Tap an ad's name for all its numbers.")}</p>
+    </section>
+  );
+}
+
+function Arrivals({ campaignId, apis, ar }: { campaignId: string; apis: CampaignApis; ar: boolean }) {
+  const [rows, setRows] = useState<AdLeadRow[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    apis.attribution.recent({ campaignId, limit: 50 }).then((r) => live && setRows(r), (e) => live && setError(msg(e)));
+    return () => { live = false; };
+  }, [campaignId, apis]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!rows) return <p className="alk-sidebar-note">{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
+  return <RecentArrivals rows={rows} ar={ar} />;
+}
+
+// ------------------------------------------------------------------ the campaigns list
+/** A campaign card's real state in Meta and its numbers since it started. */
+export function CampaignCardLive({ campaignId, ar, apis = campaignApis }: { campaignId: string; ar: boolean; apis?: CampaignApis }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const d = useCampaignNumbers(campaignId, "all", apis, 0);
+  const f = formats(ar, d.meta?.currency ?? null);
+  if (d.loading && !d.meta) return <p className="alk-meta-muted">{t("جارٍ قراءة حالة Meta…", "Reading the Meta state…")}</p>;
+  if (!d.meta) return <p className="alk-meta-muted">{t("حالة Meta غير متاحة لحسابك.", "The Meta state is not available to your account.")}</p>;
+  const linked = d.meta.meta_campaign_ids.length > 0;
+  const state = runState(d.meta, linked);
+  if (!linked) return <RunBadge state={state} ar={ar} />;
+  const view = buildView(d.meta, d.apps, d.links);
+  const p = addSums(view.campaigns.map((r) => r.obj!.period));
+  const spend = p?.spend ?? 0;
+  return (
+    <div className="alk-camp-card">
+      <RunBadge state={state} ar={ar} />
+      <dl className="alk-details">
+        <div><dt>{t("الصرف منذ البداية", "Spent since start")}</dt><dd>{f.money(spend)}</dd></div>
+        <div><dt>{t("صرف اليوم", "Spent today")}</dt><dd>{f.money(state.todaySpend)}</dd></div>
+        <div><dt>{t("العملاء", "Leads")}</dt><dd>{f.n(view.total?.leads)}{view.total ? t(` · ${f.n(view.total.newLeads)} جدد`, ` · ${view.total.newLeads} new`) : ""}</dd></div>
+        <div><dt>{t("تكلفة العميل", "Cost per lead")}</dt><dd>{f.money(costPer(spend, view.total?.leads))}</dd></div>
+      </dl>
+      {d.range && <p className="alk-meta-muted">{t("منذ", "Since")} <bdi dir="ltr">{d.range.from}</bdi></p>}
+    </div>
+  );
+}

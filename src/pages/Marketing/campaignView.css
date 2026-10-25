@@ -1,0 +1,164 @@
+/* The campaign page and the campaign cards (StudioCampaignView.tsx). */
+.alk-camp {
+  display: grid;
+  /* One column that never grows past the page: the period and tab rows scroll instead. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+/* Running or not: the first thing on the page. */
+.alk-camp-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 14px 18px;
+  background: #fff;
+  border: 1px solid var(--alk-line);
+  border-radius: 12px;
+}
+.alk-camp-status-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+}
+.alk-camp-facts {
+  color: #6f6580;
+  font-size: 13px;
+}
+.alk-camp-facts strong {
+  color: var(--alk-ink);
+}
+.alk-camp-status-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.alk-camp-status-side .alk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.alk-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #6f6580;
+}
+.alk-run .alk-dot {
+  width: 11px;
+  height: 11px;
+}
+.alk-run-success {
+  color: #23805a;
+}
+.alk-run-attention {
+  color: #a8761a;
+}
+.alk-run-danger {
+  color: #b23b47;
+}
+.alk-camp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.alk-camp-bar .alk-switch,
+.alk-camp-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.alk-camp-tabs {
+  justify-self: start;
+}
+.alk-camp-tabs button,
+.alk-camp-bar .alk-switch button {
+  white-space: nowrap;
+}
+/* Where each number comes from. */
+.alk-camp-source {
+  margin: 4px 0 -4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #94889f;
+}
+.alk-camp-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.alk-camp-cards.app .alk-simple-card {
+  background: #fffaf3;
+  border-color: #ecdcc6;
+  color: inherit;
+}
+.alk-camp-cards.app .alk-simple-card label,
+.alk-camp-cards.app .alk-simple-card small {
+  color: #8c7560;
+}
+.alk-camp-cards .alk-simple-card strong {
+  font-size: 22px;
+}
+.alk-camp-table th,
+.alk-camp-table td {
+  white-space: nowrap;
+}
+.alk-camp-table td:first-child {
+  white-space: normal;
+  min-width: 260px;
+}
+.alk-camp-table .alk-meta-band th:last-child {
+  background: #fbf3e8;
+  color: #8c6a45;
+}
+.alk-camp-ad {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.alk-camp-nothumb {
+  font-size: 9px;
+  line-height: 1.25;
+  text-align: center;
+  padding: 3px;
+  color: #a49a93;
+}
+.alk-camp-warn {
+  color: #b96e60;
+  font-weight: 600;
+}
+.alk-camp-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--alk-purple);
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* The campaigns list: each card's real state. */
+.alk-camp-card {
+  display: grid;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .alk-camp-status {
+    padding: 12px 14px;
+  }
+  .alk-run {
+    font-size: 15px;
+  }
+  .alk-camp-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .alk-camp-table td:first-child {
+    min-width: 200px;
+  }
+}

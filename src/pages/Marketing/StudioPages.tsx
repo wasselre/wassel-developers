@@ -3,7 +3,7 @@ import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow } from './StudioMetaWorkflow';
-import { StudioAdLeads } from './StudioAdLeads';
+import { CampaignCardLive, CampaignLive, type Creative } from './StudioCampaignView';
 import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { BatchPlanner } from "./BatchPlanner";
@@ -13,8 +13,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
-  Clock3,
   Megaphone,
   SlidersHorizontal,
   Plus,
@@ -142,22 +140,15 @@ export function Campaigns() {
             const job = s.data.execution.find(
               (e) => e.kind === "meta_structure" && e.campaign_id === c.id,
             );
-            const paid = s.data.paid.filter((e) => e.campaign_id === c.id);
-            const isCreated =
-              paid.some((p) => p.platform_campaign_id) || job?.external_id;
             return (
               <article className="alk-card clickable" key={c.id}>
                 <div className="alk-card-top">
                   <span className="alk-ref">{c.ref}</span>
-                  <Status
-                    tone={job?.status === "blocked" ? "attention" : "purple"}
-                  >
-                    {paid.some((p) => p.status === "active")
-                      ? s.text("يعمل", "Running")
-                      : isCreated
-                        ? s.text("أُنشئ · متوقف", "Created · paused")
-                        : s.text("قيد الإعداد", "Planning")}
-                  </Status>
+                  {job?.status === "blocked" && (
+                    <Status tone="attention">
+                      {s.text("إنشاؤها في Meta يحتاج إجراء", "Creating it in Meta needs attention")}
+                    </Status>
+                  )}
                 </div>
                 <Link
                   className="alk-card-title"
@@ -167,26 +158,13 @@ export function Campaigns() {
                 </Link>
                 <ProjectChip id={c.project_id} />
                 <div className="alk-divider" />
-                <dl className="alk-details">
-                  <div>
-                    <dt>{s.text("الميزانية اليومية", "Daily budget")}</dt>
-                    <dd>
-                      <Money
-                        value={c.requirements.execution_settings?.daily_budget}
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{s.text("المواد المعتمدة", "Approved creatives")}</dt>
-                    <dd>
-                      {items.filter((x) => approved(x, s.data.tasks)).length} /{" "}
-                      {items.length}
-                    </dd>
-                  </div>
-                </dl>
+                {/* The real state and numbers, from Meta and the app (never the app's plan). */}
+                <CampaignCardLive campaignId={c.id} ar={s.ar} />
                 <div className="alk-card-footer">
                   <span>
-                    {dateText(c.starts_on, s.ar)} → {dateText(c.ends_on, s.ar)}
+                    {s.text("المواد المعتمدة", "Approved creatives")}{" "}
+                    {items.filter((x) => approved(x, s.data.tasks)).length} /{" "}
+                    {items.length}
                   </span>
                   <Megaphone size={15} />
                 </div>
@@ -335,7 +313,6 @@ export function CampaignDetail() {
   const s = useStudio();
   const { campaignId } = useParams();
   const c = s.data.campaigns.find((x) => x.id === campaignId);
-  const [tab, setTab] = useState("overview");
   const [creating, setCreating] = useState(false);
   if (!c)
     return (
@@ -350,23 +327,17 @@ export function CampaignDetail() {
     );
   const content = s.data.content.filter((x) => x.campaign_id === c.id);
   const jobs = s.data.execution.filter((x) => x.campaign_id === c.id);
-  const paid = s.data.paid.filter((x) => x.campaign_id === c.id);
   const settings = c.requirements.execution_settings;
-  const structure = jobs.find((x) => x.kind === "meta_structure");
-  const structureCreated = Boolean(
-    structure?.external_id || paid.some((p) => p.platform_campaign_id),
-  );
-  const adCreated = jobs.some(
-    (x) => x.kind === "meta_ad" && x.status === "succeeded" && x.external_id,
-  );
-  const running = paid.some((x) => x.status === "active");
-  const spend = paid.length
-    ? paid.reduce((n, p) => n + Number(p.spend ?? 0), 0)
-    : null;
-  const leads = paid.length
-    ? paid.reduce((n, p) => n + Number(p.leads ?? 0), 0)
-    : null;
-  const attribution = s.data.attributions.filter((a) => a.campaign_id === c.id);
+  // A Meta ad's creative: the content whose ad creation request Meta answered with that ad, its final design first.
+  const creativeOf = (metaAdId: string): Creative | null => {
+    const job = jobs.find((x) => x.kind === "meta_ad" && x.external_id === metaAdId && x.content_id);
+    if (!job) return null;
+    const links = s.data.links.filter((l) => l.content_id === job.content_id && !l.superseded_at);
+    const link = links.find((l) => l.role === "final") ?? links.find((l) => l.role === "final_vertical") ?? links[0];
+    const asset = link && s.data.assets.find((a) => a.id === link.asset_id);
+    if (!asset) return null;
+    return { fileId: asset.file_id, kind: asset.kind, title: s.data.content.find((x) => x.id === job.content_id)?.title ?? asset.title };
+  };
   return (
     <>
       <Link className="alk-back" to={s.href("/m/campaigns")}>
@@ -385,222 +356,112 @@ export function CampaignDetail() {
           {s.text("إضافة محتوى", "Add content")}
         </PlusButton>
       </div>
-      <div className="alk-stage-track">
-        {[
-          [
-            structureCreated,
-            s.text("١ · إنشاء الحملة في Meta", "1 · Campaign created in Meta"),
-          ],
-          [adCreated, s.text("٢ · إنشاء الإعلانات", "2 · Ads created")],
-          [running, s.text("٣ · تشغيل الحملة", "3 · Campaign activated")],
-        ].map(([done, label]) => (
-          <div key={String(label)} className={done ? "done" : ""}>
-            {done ? (
-              <CheckCircle2
-                size={17}
-                style={{ display: "inline", marginInlineEnd: 7 }}
-              />
-            ) : (
-              <Clock3
-                size={17}
-                style={{ display: "inline", marginInlineEnd: 7 }}
-              />
-            )}
-            {label}
-          </div>
-        ))}
-      </div>
-      <div className="alk-switch" style={{ marginBottom: 20 }}>
-        {[
-          ["overview", "نظرة عامة", "Overview"],
-          ["content", "المحتوى والإعلانات", "Content & Ads"],
-          ["ad_leads", "عملاء الإعلانات", "Ad leads"],
-          ["results", "النتائج", "Results"],
-        ].map(([key, a, en]) => (
-          <button
-            key={key}
-            className={tab === key ? "active" : ""}
-            onClick={() => setTab(key!)}
-          >
-            {s.text(a!, en!)}
-          </button>
-        ))}
-      </div>
-      {tab === "overview" ? (
-        <div className="alk-detail-grid">
-          <div className="alk-card">
-            <h3 className="alk-panel-title">
-              {s.text("إعدادات الحملة", "Campaign settings")}
-            </h3>
-            <dl className="alk-details">
-              <div>
-                <dt>{s.text("المشروع", "Project")}</dt>
-                <dd>
-                  <ProjectChip id={c.project_id} />
-                </dd>
-              </div>
-              <div>
-                <dt>{s.text("الهدف", "Objective")}</dt>
-                <dd>{c.objective}</dd>
-              </div>
-              <div>
-                <dt>{s.text("الميزانية اليومية", "Daily budget")}</dt>
-                <dd>
-                  <Money value={settings?.daily_budget} />
-                </dd>
-              </div>
-              <div>
-                <dt>{s.text("حالة السجل", "Local status")}</dt>
-                <dd>{c.status}</dd>
-              </div>
-              <div>
-                <dt>{s.text("البداية", "Starts")}</dt>
-                <dd>{dateText(c.starts_on, s.ar)}</dd>
-              </div>
-              <div>
-                <dt>{s.text("النهاية", "Ends")}</dt>
-                <dd>{dateText(c.ends_on, s.ar)}</dd>
-              </div>
-              <div>
-                <dt>{s.text("الجمهور", "Audience")}</dt>
-                <dd>{c.audience || "—"}</dd>
-              </div>
-              <div>
-                <dt>{s.text("المواضع", "Placements")}</dt>
-                <dd>{settings?.placements?.join(" · ") || "—"}</dd>
-              </div>
-              <div>
-                <dt>{s.text("وجهة الإعلان", "Destination")}</dt>
-                <dd>{settings?.destination || "—"}</dd>
-              </div>
-              <div>
-                <dt>{s.text("حالة Meta", "Meta status")}</dt>
-                <dd>
-                  {running
-                    ? s.text("يعمل", "Running")
-                    : structureCreated
-                      ? s.text("أُنشئ · متوقف", "Created · paused")
-                      : s.text("لم يُنشأ بعد", "Not created yet")}
-                </dd>
-              </div>
-            </dl>
-          </div>
+      <CampaignLive
+        campaignId={c.id}
+        projectId={c.project_id}
+        ar={s.ar}
+        contentCount={content.length}
+        creativeOf={creativeOf}
+        content={
           <div className="alk-stack">
-            <StudioMetaCampaign campaignId={c.id} />
-            <div className="alk-notice">
-              {s.text(
-                "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",
-                "Successful creation does not launch the campaign. Ad activation and spending remain disabled in the app.",
-              )}
-            </div>
-          </div>
-          <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
-            <StudioMetaWorkflow campaignId={c.id} />
-          </div>
-        </div>
-      ) : tab === "ad_leads" ? (
-        <StudioAdLeads
-          campaignId={c.id}
-          projectId={c.project_id}
-          since={new Date(Math.min(Date.parse(c.starts_on ?? c.created_at) || Date.now(), Date.now() - 86_400_000)).toISOString()}
-        />
-      ) : tab === "content" ? (
-        <div className="alk-stack">
-          {content.length ? (
-            <ContentTable items={content} />
-          ) : (
-            <StudioEmpty
-              title={s.text(
-                "المحتوى الذي تحتاجه الحملة",
-                "The creative your campaign needs",
-              )}
-              description={s.text(
-                "أضف موجزاً للإعلان وأكمل مراحل الإنتاج والاعتماد.",
-                "Add an ad brief and complete production and approval.",
-              )}
-              action={
-                <PlusButton onClick={() => setCreating(true)}>
-                  {s.text("إضافة محتوى", "Add content")}
-                </PlusButton>
-              }
-            />
-          )}
-          <h3>{s.text("طلبات إنشاء الإعلانات", "Ad creation requests")}</h3>
-          {jobs.filter((x) => x.kind === "meta_ad").length ? (
-            <div className="alk-grid cards">
-              {jobs
-                .filter((x) => x.kind === "meta_ad")
-                .map((x) => (
-                  <ExecutionCard key={x.id} execution={x} />
-                ))}
-            </div>
-          ) : (
-            <p className="alk-sidebar-note">
-              {s.text(
-                "يُنشأ طلب مستقل لكل مادة مدفوعة بعد الاعتماد النهائي.",
-                "Each paid creative gets its own request after final approval.",
-              )}
-            </p>
-          )}
-        </div>
-      ) : (
-        <>
-          <div className="alk-kpis">
-            {[
-              [s.text("الإنفاق", "Spend"), <Money key="spend" value={spend} />],
-              [s.text("العملاء المحتملون", "Leads"), leads ?? "—"],
-              [
-                s.text("تكلفة العميل المحتمل", "Cost per lead"),
-                <Money
-                  key="cpl"
-                  value={spend != null && leads ? spend / leads : null}
-                />,
-              ],
-              [
-                s.text("روابط إسناد المبيعات", "Sales attribution links"),
-                attribution.length,
-              ],
-            ].map(([label, value], i) => (
-              <div className="alk-kpi" key={i}>
-                <label>{label}</label>
-                <strong>{value}</strong>
+            {content.length ? (
+              <ContentTable items={content} />
+            ) : (
+              <StudioEmpty
+                title={s.text(
+                  "المحتوى الذي تحتاجه الحملة",
+                  "The creative your campaign needs",
+                )}
+                description={s.text(
+                  "أضف موجزاً للإعلان وأكمل مراحل الإنتاج والاعتماد.",
+                  "Add an ad brief and complete production and approval.",
+                )}
+                action={
+                  <PlusButton onClick={() => setCreating(true)}>
+                    {s.text("إضافة محتوى", "Add content")}
+                  </PlusButton>
+                }
+              />
+            )}
+            <h3>{s.text("طلبات إنشاء الإعلانات", "Ad creation requests")}</h3>
+            {jobs.filter((x) => x.kind === "meta_ad").length ? (
+              <div className="alk-grid cards">
+                {jobs
+                  .filter((x) => x.kind === "meta_ad")
+                  .map((x) => (
+                    <ExecutionCard key={x.id} execution={x} />
+                  ))}
               </div>
-            ))}
-          </div>
-          <div className="alk-notice">
-            {s.text(
-              "تظهر النتائج بعد ربط Meta ومزامنة بياناته. روابط الإسناد لا تثبت إتمام عملية بيع؛ تظهر المبيعات المؤكدة عند ربط نتائج المبيعات الفعلية.",
-              "Results appear after Meta is connected and synchronized. Attribution links do not prove completed sales; confirmed sales need linked sales outcomes.",
+            ) : (
+              <p className="alk-sidebar-note">
+                {s.text(
+                  "يُنشأ طلب مستقل لكل مادة مدفوعة بعد الاعتماد النهائي.",
+                  "Each paid creative gets its own request after final approval.",
+                )}
+              </p>
             )}
           </div>
-          {attribution.length > 0 && (
-            <div className="alk-table-wrap">
-              <table className="alk-table">
-                <thead>
-                  <tr>
-                    <th>{s.text("العميل", "Client")}</th>
-                    <th>{s.text("التفاعل", "Touch")}</th>
-                    <th>{s.text("التاريخ", "Date")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attribution.map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <Link to={`/model/clients/${a.client_record_id}`}>
-                          {s.text("فتح سجل العميل", "Open client record")}
-                        </Link>
-                      </td>
-                      <td>{a.touch_type}</td>
-                      <td>{dateText(a.occurred_at, s.ar)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        }
+        setup={
+          <div className="alk-detail-grid">
+            <div className="alk-card">
+              <h3 className="alk-panel-title">
+                {s.text("خطة الحملة في التطبيق", "The campaign's plan in the app")}
+              </h3>
+              <dl className="alk-details">
+                <div>
+                  <dt>{s.text("المشروع", "Project")}</dt>
+                  <dd>
+                    <ProjectChip id={c.project_id} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{s.text("الهدف", "Objective")}</dt>
+                  <dd>{c.objective}</dd>
+                </div>
+                <div>
+                  <dt>{s.text("الميزانية اليومية المخططة", "Planned daily budget")}</dt>
+                  <dd>
+                    <Money value={settings?.daily_budget} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{s.text("البداية", "Starts")}</dt>
+                  <dd>{dateText(c.starts_on, s.ar)}</dd>
+                </div>
+                <div>
+                  <dt>{s.text("النهاية", "Ends")}</dt>
+                  <dd>{dateText(c.ends_on, s.ar)}</dd>
+                </div>
+                <div>
+                  <dt>{s.text("الجمهور", "Audience")}</dt>
+                  <dd>{c.audience || "—"}</dd>
+                </div>
+                <div>
+                  <dt>{s.text("المواضع", "Placements")}</dt>
+                  <dd>{settings?.placements?.join(" · ") || "—"}</dd>
+                </div>
+                <div>
+                  <dt>{s.text("وجهة الإعلان", "Destination")}</dt>
+                  <dd>{settings?.destination || "—"}</dd>
+                </div>
+              </dl>
             </div>
-          )}
-        </>
-      )}
+            <div className="alk-stack">
+              <StudioMetaCampaign campaignId={c.id} />
+              <div className="alk-notice">
+                {s.text(
+                  "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",
+                  "Successful creation does not launch the campaign. Ad activation and spending remain disabled in the app.",
+                )}
+              </div>
+            </div>
+            <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+              <StudioMetaWorkflow campaignId={c.id} />
+            </div>
+          </div>
+        }
+      />
       {creating && (
         <NewContent campaignId={c.id} onClose={() => setCreating(false)} />
       )}

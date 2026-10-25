@@ -230,8 +230,13 @@ function Group({ title, items }: { title: string; items: [string, ReactNode][] }
   );
 }
 
-/** Everything Meta reports for one campaign, ad set or ad, and what each app result cost. */
-export function AdDetails({ row, ar, f }: { row: TreeNode; ar: boolean; f: Formats }) {
+/**
+ * Everything Meta reports for one campaign, ad set or ad, and what each app
+ * result cost; `appItems` replaces the last part with the caller's app numbers.
+ */
+export function AdDetails({ row, ar, f, appItems }: {
+  row: Pick<TreeNode, "obj" | "customers" | "funnel">; ar: boolean; f: Formats; appItems?: [string, ReactNode][];
+}) {
   const t = (a: string, e: string) => (ar ? a : e);
   const p = row.obj?.period ?? null;
   const total = row.obj?.total ?? null;
@@ -259,7 +264,7 @@ export function AdDetails({ row, ar, f }: { row: TreeNode; ar: boolean; f: Forma
         [t("تكلفة نقرة الرابط", "Cost per link click"), f.money(rt.cost_per_link_click)],
         [t("نقرات للخارج", "Outbound clicks"), f.n(p?.outbound_clicks)],
       ]} />
-      <Group title={t("المحادثات", "Messaging")} items={[
+      <Group title={t("المحادثات كما تعدّها Meta", "Messaging, as Meta counts it")} items={[
         [t("محادثات بدأت", "Conversations started"), f.n(p?.conversations)], [t("تكلفة المحادثة", "Cost per conversation"), f.money(rt.cost_per_conversation)],
         [t("أول رد", "First replies"), f.n(p?.first_replies)], [t("ردّ مرتين", "Replied twice (depth 2)"), f.n(p?.depth2)],
         [t("ردّ ٣ مرات", "Replied 3 times (depth 3)"), f.n(p?.depth3)], [t("نسبة من ردّ", "Share who replied"), f.pct(rt.reply_rate)],
@@ -276,10 +281,12 @@ export function AdDetails({ row, ar, f }: { row: TreeNode; ar: boolean; f: Forma
           [t("متوسط المشاهدة", "Average play time"), f.secs(rt.avg_video_seconds)],
         ]} />
       )}
-      <Group title={t("التكلفة لكل نتيجة في التطبيق", "Cost per app result")} items={[
-        [t("عميل", "Customer"), f.money(costPer(spend, row.customers))],
-        ...RESULT_STEPS.map((k) => [stepLabel(k, ar), f.money(costPer(spend, row.funnel?.[k]))] as [string, ReactNode]),
-      ]} />
+      {appItems ? <Group title={t("من التطبيق", "From the app")} items={appItems} /> : (
+        <Group title={t("التكلفة لكل نتيجة في التطبيق", "Cost per app result")} items={[
+          [t("عميل", "Customer"), f.money(costPer(spend, row.customers))],
+          ...RESULT_STEPS.map((k) => [stepLabel(k, ar), f.money(costPer(spend, row.funnel?.[k]))] as [string, ReactNode]),
+        ]} />
+      )}
       {(total?.quality_ranking || total?.engagement_rate_ranking || total?.conversion_rate_ranking) && (
         <Group title={t("ترتيب الإعلان", "Ad rankings")} items={[
           [t("الجودة", "Quality"), rankingLabel(total?.quality_ranking, ar) ?? "—"],

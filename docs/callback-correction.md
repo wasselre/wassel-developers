@@ -21,9 +21,17 @@ Salespeople also call from their own phones, outside the unified Maqsam number. 
 - **Marks the old follow-up**: it keeps its result and gets `result_corrected_by`, `result_corrected_to`, `result_corrected_at`, and `result_corrected_by_user`. A follow-up can be corrected once; correct the newer one after that.
 - **Logs it** in `alk_next_action_events` as kind `superseded`, rule `result_corrected:callback_outside_unified_number`.
 
+## Who can record it
+
+- A Sales member who can see the client and the follow-up: as before, any of the last five closed follow-ups.
+- **The salesperson who made the call** (migration 20261025150000), even when the client is not theirs. A salesperson who sees only their own clients loses sight of a client once they close its call: the client keeps its owner, and the retry goes to the owner. They may still record the callback when the client's latest closed follow-up is their own (assigned to them or closed by them).
+  - They see only that follow-up, `own_call_only` is true, and «فتح العميل» is hidden.
+  - They may correct only that follow-up, so they never replace a newer result that someone else recorded.
+  - If someone else recorded a newer result, or they never had a follow-up with the client, the tool says so in Arabic and asks them to have the client's owner or a sales manager record it.
+  - `alkhoyool_private.callback_own_latest(client, actor)` decides this, in both `alk_callback_lookup` and `alk_callback_correct`.
+
 ## Limits
 
 - The same press is recorded once (`correction_reference`).
 - A booked appointment is not recorded here. Use «حجز موعد» in Tools, which closes the open booking calls itself.
 - Results that need a visit or another appointment are not offered here either.
-- The caller must be a Sales member who can see the client.

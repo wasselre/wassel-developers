@@ -16,6 +16,8 @@ export interface ClosedFollowup {
 }
 export interface CallbackLookup {
   client: { id: string; name: string | null; phone: string | null; stage: string | null; status: string | null } | null;
+  /** Not the caller's client: only their own call, the client's latest result, is listed. */
+  own_call_only?: boolean;
   followups?: ClosedFollowup[];
 }
 export interface CorrectionResult {
@@ -43,3 +45,20 @@ export const newCorrectionReference = () => `cb_${crypto.randomUUID().replace(/-
 
 /** Results this tool offers for a follow-up type: a booked appointment uses «حجز موعد» instead. */
 export const CALLBACK_EXCLUDED_RESULTS = new Set(['appointment_booked']);
+
+/** The database's refusals, as the salesperson should read them; anything else is shown as sent. */
+const ERRORS: Record<string, [ar: string, en: string]> = {
+  'You cannot see this client': ['لا يمكنك تسجيل اتصال هذا العميل: ليس من عملائك، وآخر نتيجة له ليست من اتصالك. اطلب من صاحب العميل أو مدير المبيعات تسجيله.',
+    'You cannot record this client\'s call: they are not your client and their latest result is not from your call. Ask the client\'s owner or a sales manager to record it.'],
+  'Sales membership required': ['هذه الأداة لفريق المبيعات فقط.', 'This tool is for the sales team only.'],
+  'Enter a valid phone number': ['أدخل رقم جوال صحيحاً.', 'Enter a valid phone number.'],
+  'Choose a closed follow-up': ['اختر متابعة مغلقة.', 'Choose a closed follow-up.'],
+  'This follow-up was already corrected; choose the newer one': ['صُحّحت هذه المتابعة من قبل — ابحث مرة أخرى واختر الأحدث.',
+    'This follow-up was already corrected — search again and choose the newer one.'],
+  'Outcome is not allowed for this task type': ['هذه النتيجة غير متاحة لهذا النوع من المتابعات.', 'This result is not allowed for this follow-up type.'],
+  'Choose a different result': ['اختر نتيجة غير النتيجة السابقة.', 'Choose a result other than the previous one.'],
+};
+export function callbackErrorText(message: string, isAr: boolean): string {
+  const known = ERRORS[message.trim().replace(/\.$/, '')];
+  return known ? known[isAr ? 0 : 1] : message;
+}

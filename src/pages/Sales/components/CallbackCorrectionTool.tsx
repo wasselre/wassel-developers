@@ -14,7 +14,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
 import {
-  CALLBACK_EXCLUDED_RESULTS, callbackApi, newCorrectionReference,
+  CALLBACK_EXCLUDED_RESULTS, callbackApi, callbackErrorText, newCorrectionReference,
   type CallbackApi, type CallbackLookup, type ClosedFollowup, type CorrectionFields, type CorrectionResult, type CreatedWork,
 } from '@/lib/alkhoyoolSales/callbackCorrection';
 
@@ -66,7 +66,7 @@ export default function CallbackCorrectionTool({ onClose, onOpenClient, api = ca
       const r = await api.lookup(phone);
       setFound(r);
       setPickedId(r.followups?.find((f) => !f.corrected_by)?.id ?? null);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setError(callbackErrorText(e instanceof Error ? e.message : String(e), isAr)); }
     finally { setLooking(false); }
   };
 
@@ -81,7 +81,7 @@ export default function CallbackCorrectionTool({ onClose, onOpenClient, api = ca
       // Bring the affected records into the app at once.
       const ids = [found?.client?.id, picked.id, r.correction_id, ...(r.cancelled_tasks ?? []), ...r.created.tasks.map((x) => x.id)].filter(Boolean) as string[];
       void Promise.all(ids.map((id) => refreshRecordById(id).catch(() => undefined)));
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setError(callbackErrorText(e instanceof Error ? e.message : String(e), isAr)); }
     finally { setSaving(false); }
   };
 
@@ -102,7 +102,8 @@ export default function CallbackCorrectionTool({ onClose, onOpenClient, api = ca
         <li>{createdList(done.created).length ? <>{t('أُنشئ: ', 'Created: ')}{createdList(done.created).join('، ')}</> : t('لا خطوة تالية لهذه النتيجة.', 'This result has no next step.')}</li>
       </ul>}
       <div className="flex flex-wrap gap-2">
-        {found?.client && <button type="button" className="inline-flex items-center gap-1.5 rounded-xl bg-copper px-4 py-2.5 text-sm font-semibold text-white" onClick={() => onOpenClient(found.client!.id)}>
+        {/* Not their client: its page would not open for them. */}
+        {found?.client && !found.own_call_only && <button type="button" className="inline-flex items-center gap-1.5 rounded-xl bg-copper px-4 py-2.5 text-sm font-semibold text-white" onClick={() => onOpenClient(found.client!.id)}>
           <ArrowUpRight size={15} />{t('فتح العميل', 'Open client')}</button>}
         <button type="button" className="rounded-xl border border-sand bg-white px-4 py-2.5 text-sm" onClick={onClose}>{t('إغلاق', 'Close')}</button>
       </div>
@@ -123,6 +124,8 @@ export default function CallbackCorrectionTool({ onClose, onOpenClient, api = ca
           <span dir="ltr" className="ms-2 text-terracotta">{found.client.phone}</span>
           {found.client.status && <span className="ms-2 alk-chip">{found.client.status}</span>}
         </div>
+        {found.own_call_only && <p className="text-xs text-charcoal/60">{t('ليس من عملائك: تظهر متابعتك أنت فقط، لأنها آخر نتيجة له.',
+          'Not your client: only your own follow-up is shown, as it is their latest result.')}</p>}
         {!followups.length ? <p className="text-sm text-charcoal/60">{t('لا توجد متابعة مغلقة لهذا العميل.', 'This client has no closed follow-up.')}</p> : <fieldset className="space-y-2">
           <legend className="mb-1 text-xs font-semibold text-charcoal/70">{t('المتابعة المغلقة', 'Closed follow-up')}</legend>
           {followups.map((f: ClosedFollowup) => {

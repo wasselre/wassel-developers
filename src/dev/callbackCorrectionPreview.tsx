@@ -18,8 +18,16 @@ const found: CallbackLookup = {
     { id: 'f1', type: 'appointment_booking_call', result: 'no_answer', notes: 'لم يرد', at: '2026-10-12T08:00:00Z', by: 'u1', corrected_by: null, created: { tasks: [], sequences: [] } },
   ],
 };
+// 0500000011: not the salesperson's client, their own call is the latest result. 0500000012: not theirs at all.
+const ownCall: CallbackLookup = { ...found, client: { ...found.client!, id: 'c2', phone: '+966500000011' }, own_call_only: true, followups: found.followups!.slice(0, 1) };
 const api: CallbackApi = {
-  lookup: async (phone) => { await wait(); return phone.replace(/\D/g, '').endsWith('0000010') || phone.includes('٠١٠') ? found : { client: null }; },
+  lookup: async (phone) => {
+    await wait();
+    const digits = phone.replace(/\D/g, '');
+    if (digits.endsWith('0000012')) throw new Error('You cannot see this client');
+    if (digits.endsWith('0000011')) return ownCall;
+    return digits.endsWith('0000010') || phone.includes('٠١٠') ? found : { client: null };
+  },
   correct: async (_id, result) => { await wait(800); return { replayed: false, correction_id: 'g1', corrected: 'f2', from: 'no_answer', to: result,
     cancelled_tasks: ['t9'], cancelled_sequences: ['s1'], created: { tasks: [{ id: 't10', type: 'whatsapp_follow_up', due_at: '2026-10-15T07:00:00Z', status: 'open' }], sequences: [] } }; },
 };
@@ -40,7 +48,7 @@ function Preview() {
   const [open, setOpen] = useState(true);
   const [ar, setAr] = useState(true);
   return <div className="min-h-screen bg-cream p-6" dir={ar ? 'rtl' : 'ltr'}>
-    <header className="mb-4 flex gap-3 text-xs"><span>LOCAL PREVIEW · SYNTHETIC DATA · try 0500000010</span>
+    <header className="mb-4 flex gap-3 text-xs"><span>LOCAL PREVIEW · SYNTHETIC DATA · try 0500000010, 0500000011 (own call only), 0500000012 (refused)</span>
       <button type="button" className="underline" onClick={() => setOpen(true)}>open</button>
       <button type="button" className="underline" onClick={() => { setAr(!ar); useAppStore.setState({ language: ar ? 'en' : 'ar' }); }}>العربية / English</button></header>
     {open && <CallbackCorrectionTool api={api} projectApi={projectApi} onClose={() => setOpen(false)} onOpenClient={() => setOpen(false)} />}

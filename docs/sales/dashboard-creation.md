@@ -1,6 +1,6 @@
 # Creating dashboards by business type
 
-Owner request, 25 October 2026: creating a dashboard was too complicated, with one way for every kind of dashboard. Sales, marketing and broadcasts each need their own way, and there must be a way to combine them. Built on the dashboard builder (`docs/sales/dashboard-builder.md`); migration `20261025090000`.
+Owner request, 25 October 2026: creating a dashboard was too complicated, with one way for every kind of dashboard. Sales, marketing and broadcasts each need their own way, and there must be a way to combine them. Built on the dashboard builder (`docs/sales/dashboard-builder.md`); migration `20261025160000`.
 
 ## How it works
 

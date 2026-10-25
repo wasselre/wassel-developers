@@ -33,9 +33,9 @@ export default function SalesReportingDashboard() {
     key_sales: (period) => <KeySales period={period}/>,
     key_marketing: (period) => <KeyMarketing period={period}/>,
     waiting: () => <WaitingSummary/>,
-    ads_overview: (period) => <AdsOverview period={period}/>,
-    ads_per_ad: (period) => <AdsPerAd period={period}/>,
-    ads_daily: (period) => <AdsDaily period={period}/>,
+    ads_overview: (period, o) => <AdsOverview period={period} campaign={o?.campaign ?? null}/>,
+    ads_per_ad: (period, o) => <AdsPerAd period={period} campaign={o?.campaign ?? null}/>,
+    ads_daily: (period, o) => <AdsDaily period={period} campaign={o?.campaign ?? null}/>,
     ...(canBroadcasts ? { recent_broadcasts: () => <RecentBroadcasts/> } : {}),
     ...(canMarketing ? { paid_ads: (period) => <PaidAdsSummary period={period}/>, organic: () => <OrganicSummary/> } : {}),
   }), [canBroadcasts, canMarketing]);

@@ -8,6 +8,7 @@ import { AdsDaily, AdsOverview, AdsPerAd } from '@/pages/Sales/dashboards/AdsBlo
 import { KeyMarketing, KeySales, KeyService } from '@/pages/Sales/dashboards/KeyBlocks';
 import { fewAtATime, type CardResult, type CardSpec, type Dashboard, type DashboardsApi, type DrillClient, type KeyNumbers, type MarketingAds, type TimelineEvent } from '@/lib/dashboards/client';
 import { catalogItem, copyCards } from '@/lib/dashboards/catalog';
+import { newBlocks } from '@/lib/dashboards/blocks';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
 
@@ -46,8 +47,9 @@ const timeline: TimelineEvent[] = [
   { at: hour(23), kind: 'broadcast', source: 'alk_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
 ];
 let store: Dashboard[] = [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'لوحتي', shared: false, mine: true, cards: copyCards(catalogItem('sales-new-arrivals')!.cards!).slice(0, 2) },
+  { id: '00000000-0000-4000-8000-0000000000d3', name: 'لوحة التسويق', shared: false, mine: true, settings: { type: 'marketing', period: '7d', campaign: null }, cards: newBlocks(['mk_ads_overview', 'mk_ad_funnel', 'mk_ads_per_ad']) },
   { id: '00000000-0000-4000-8000-0000000000d2', name: 'متابعة أحمد', shared: true, mine: false, owner: 'مدير المبيعات', cards: copyCards(catalogItem('sales-team')!.cards!).slice(0, 2) }];
-let pins: string[] = new URLSearchParams(location.search).has('empty') ? [] : ['std:sales-pipeline', 'dash:00000000-0000-4000-8000-0000000000d1'];
+let pins: string[] = new URLSearchParams(location.search).has('empty') ? [] : ['dash:00000000-0000-4000-8000-0000000000d3', 'std:sales-pipeline', 'dash:00000000-0000-4000-8000-0000000000d1'];
 const api: DashboardsApi = {
   list: async () => { await wait(); return store; },
   save: async (d) => { await wait(100); store = [{ ...d, mine: true }, ...store.filter((x) => x.id !== d.id)]; return { ...d, mine: true }; },
@@ -66,6 +68,7 @@ const api: DashboardsApi = {
     campaigns: [{ name: 'Samma-General.2', clients: 224, last: hour(5) }, { name: 'Samma-OldCst-2', clients: 122, last: hour(80) }],
     owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),
   timeline: async () => { await wait(); return timeline; },
+  adCampaigns: async () => { await wait(); return [{ meta_id: 'c1', name: 'Samma - IG1', status: 'ACTIVE', ad_tag_ids: ['t1', 't2'] }, { meta_id: 'c2', name: 'Samma - Old', status: 'PAUSED', ad_tag_ids: [] }]; },
   pins: async () => { await wait(); return pins; },
   pin: async (item, on) => { await wait(80); pins = on ? [...pins.filter((x) => x !== item), item] : pins.filter((x) => x !== item); return pins; },
   pinOrder: async (items) => { pins = items; return pins; },
@@ -96,7 +99,7 @@ const keyNumbers = (seed: number): KeyNumbers => ({ from: hour(168), to: hour(0)
   chats: [1, 2, 3, 4, 5].map((i) => ({ id: `ch${seed}-${i}`, client_id: `c${i}`, name: `عميل ${seed * 5 + i}`, line: i % 2 ? 'main' as const : 'rep' as const, at: hour(i * 7), replied_at: i === 4 ? null : hour(i * 7 - 0.3), minutes: i === 4 ? null : i * 6, status: 'responded' })),
   calls_sample: [1, 2, 3, 4, 5].map((i) => ({ id: `cl${seed}-${i}`, client_id: `c${i}`, name: i === 3 ? null : `متصل ${seed * 5 + i}`, direction: i % 2 ? 'inbound' : 'outbound', at: hour(i * 9), seconds: 40 + i * 31, agent: 'أحمد النعماني', recorded: i !== 5 })) });
 const fake = (label: string) => () => <div className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-charcoal/50">{label} · synthetic placeholder</div>;
-const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), key_service: (p) => <KeyService period={p} api={api} />, key_sales: (p) => <KeySales period={p} api={api} />, key_marketing: (p) => <KeyMarketing period={p} api={api} />, ads_overview: (p) => <AdsOverview period={p} api={api} />, ads_per_ad: (p) => <AdsPerAd period={p} api={api} />, ads_daily: (p) => <AdsDaily period={p} api={api} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
+const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), key_service: (p) => <KeyService period={p} api={api} />, key_sales: (p) => <KeySales period={p} api={api} />, key_marketing: (p) => <KeyMarketing period={p} api={api} />, ads_overview: (p, o) => <AdsOverview period={p} api={api} campaign={o?.campaign ?? null} />, ads_per_ad: (p, o) => <AdsPerAd period={p} api={api} campaign={o?.campaign ?? null} />, ads_daily: (p, o) => <AdsDaily period={p} api={api} campaign={o?.campaign ?? null} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
 
 function Preview() {
   const [ar, setAr] = useState(true);

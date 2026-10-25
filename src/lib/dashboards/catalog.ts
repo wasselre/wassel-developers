@@ -209,4 +209,5 @@ export const cardsFor = (d: CatalogDashboard, p: TabPeriod, now = new Date()): C
   (d.cards ?? []).map((c) => ({ ...c, period: cardPeriod(p, now) }));
 
 /** A copy of cards for someone's own dashboard (new ids, so their changes are theirs). */
-export const copyCards = (cards: CardSpec[]): CardSpec[] => cards.map((c) => ({ ...c, id: crypto.randomUUID(), group: { ...c.group } }));
+export const copyCards = <T extends { id: string }>(cards: T[]): T[] =>
+  cards.map((c) => ({ ...c, id: crypto.randomUUID(), ...('group' in c ? { group: { ...(c.group as object) } } : {}) }));

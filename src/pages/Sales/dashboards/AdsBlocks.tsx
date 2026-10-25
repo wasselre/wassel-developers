@@ -2,7 +2,7 @@
  * Paid ads in the dashboards' Marketing tab (owner request, 20 October 2026):
  * Meta's numbers (imported every 15 minutes) next to the people each ad brought
  * into the app, and what each of them cost. The three blocks share one request
- * per period. See docs/sales/dashboard-builder.md.
+ * per period and campaign. See docs/sales/dashboard-builder.md.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -77,9 +77,9 @@ function Status({ s }: { s: string | null }) {
 }
 
 /** The period at a glance, against the one before, and each campaign. */
-export function AdsOverview({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
+export function AdsOverview({ period, api = dashboardsApi, campaign = null }: { period: TabPeriod; api?: DashboardsApi; campaign?: string | null }) {
   const { num, money, t } = useFmt();
-  const { data, error } = useAds(api, period);
+  const { data, error } = useAds(api, period, campaign);
   return <Shell data={data} error={error}>{(d) => {
     const n = d.totals.now, b = d.totals.before, cur = d.currency;
     const vs = <span>{t('before', 'قبلها')}: </span>;
@@ -134,9 +134,9 @@ export function AdsPerAd({ period, api = dashboardsApi, campaign = null }: { per
 }
 
 /** Spend, conversations and leads each day. */
-export function AdsDaily({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
+export function AdsDaily({ period, api = dashboardsApi, campaign = null }: { period: TabPeriod; api?: DashboardsApi; campaign?: string | null }) {
   const { num, money, t, isAr } = useFmt();
-  const { data, error } = useAds(api, period);
+  const { data, error } = useAds(api, period, campaign);
   return <Shell data={data} error={error}>{(d) => {
     const max = Math.max(1, ...d.daily.map((x) => x.spend));
     if (d.daily.length === 1) {

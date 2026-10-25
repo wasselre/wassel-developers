@@ -5,6 +5,7 @@
  * each client opens their timeline.
  */
 import { supabase } from '@/lib/supabase';
+import type { DashItem, DashSettings } from './blocks';
 
 export type GroupKind = 'all' | 'new_arrivals' | 'broadcasts' | 'campaigns' | 'ads';
 export type Measure = 'clients' | 'events' | 'tasks' | 'task_results' | 'funnel' | 'journey' | 'report';
@@ -26,7 +27,8 @@ export interface CardSpec {
   view: View;
   kinds?: string[];
 }
-export interface Dashboard { id: string; name: string; shared: boolean; cards: CardSpec[]; mine: boolean; owner?: string | null; updated_at?: string; standard?: boolean; about?: string }
+/** `cards` holds builder cards and, since 25 October 2026, blocks of the dashboard's type (./blocks.ts); `settings` its filters. */
+export interface Dashboard { id: string; name: string; shared: boolean; cards: DashItem[]; settings?: DashSettings; mine: boolean; owner?: string | null; updated_at?: string; standard?: boolean; about?: string }
 export interface CardRow { key: string; value: number; clients: number; label: string | null }
 export interface CardResult { clients: number; events: number; from: string; to: string; measure: Measure; breakdown: Breakdown; rows: CardRow[] }
 /** On a report: a bot button the client tapped, and a task created for them with how it ended. */
@@ -71,6 +73,8 @@ export interface MarketingAds {
   campaigns: AdRow[]; ads: AdRow[]; daily: { day: string; spend: number; conversations: number; leads: number }[];
 }
 export interface TimelineEvent { at: string; kind: string; source: string; source_id: string; detail: Record<string, unknown>; by: string | null }
+/** A Meta campaign a marketing dashboard can follow, with the linked ads (alk_ad_tags ids) of its Meta ads. */
+export interface AdCampaign { meta_id: string; name: string | null; status: string | null; ad_tag_ids: string[] }
 export interface DashboardOptions {
   broadcasts: { id: string; label: string; tag: string; at: string }[];
   campaigns: { name: string; clients: number; last: string }[];
@@ -124,13 +128,15 @@ export function cardRequest(card: CardSpec, now = new Date()) {
 
 export const dashboardsApi = {
   list: () => rpc<Dashboard[]>('alk_dashboards_list', {}),
-  save: (d: Pick<Dashboard, 'id' | 'name' | 'shared' | 'cards'>) => rpc<Dashboard>('alk_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards }),
+  save: (d: Pick<Dashboard, 'id' | 'name' | 'shared' | 'cards' | 'settings'>) =>
+    rpc<Dashboard>('alk_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards, p_settings: d.settings ?? null }),
   remove: (id: string) => rpc<void>('alk_dashboard_delete', { p_id: id }),
   card: (card: CardSpec, ticket?: Ticket) => fewAtATime(() => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }), ticket),
   /** A page of the clients behind a row; `range` keeps every page on the period the card was counted for. */
   drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('alk_dashboard_card', {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),
   options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
+  adCampaigns: () => rpc<AdCampaign[]>('alk_dashboard_ad_campaigns', {}),
   /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
   /** Paid ads for the ad account's days from `from` to `to` (both included). */
   ads: (from: string, to: string, campaign: string | null = null) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from, p_to: to, p_campaign: campaign }),

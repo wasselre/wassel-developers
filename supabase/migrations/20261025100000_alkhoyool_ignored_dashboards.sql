@@ -21,10 +21,14 @@
 -- alk_dashboard_ignored 36 ms for 534 clients and 535 phones.
 --
 -- The function bodies are patched as they are when this runs (the shift-based
--- late rule, 20261020130000, rewrites alk_home_now and alk_home_period; every
+-- late rule, 20261020200000, rewrote alk_home_now and alk_home_period; every
 -- anchor below is in both versions). Each patch is skipped when the function
--- already has the test, so this file can be run again: if 20261020130000 is
--- applied AFTER this migration, run this file once more to put the test back.
+-- already has the test, so this file can be run again: if a later migration
+-- rewrites one of them whole, run this file once more to put the test back.
+--
+-- Written 20 October as 20261020180000; released 25 October under this number,
+-- after the shift-based late rule (20261020200000), with 20261025110000 and
+-- 20261025120000 (test numbers are left out the same way).
 
 BEGIN;
 

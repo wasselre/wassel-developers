@@ -1,7 +1,8 @@
 /**
  * /r/:token — the customer's reservation page (docs/reservation-signing.md).
- * No account: the secret link opens it, and a one-time SMS code sent to the
- * phone on the reservation unlocks it for 30 minutes. The customer reads the
+ * No account: the secret link opens it (a one-time code sent to the
+ * phone on the reservation is asked first only while ALKHOYOOL_RESERVATION_CODE
+ * is "required"); a session lasts 30 minutes. The customer reads the
  * frozen document, signs it on screen, uploads the payment receipt, and later
  * downloads the copy signed by the company. Arabic, right to left, phone first.
  */

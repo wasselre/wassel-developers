@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { permitsReservationSms, permitsReservationWhatsApp, reservationLinkPathEnabled, reservationLinkFor } from '../../src/lib/isolation/reservationLink';
 import { apiPathEnabled } from '../../src/lib/isolation/policy';
 import { smsConfig, smsRequest, smsAccepted, sendSms, SmsError } from './sms';
-import { newCode, sha256, codeChannel, linkChannel } from '../reservation-link';
+import { newCode, sha256, codeChannel, codeRequired, linkChannel } from '../reservation-link';
 import { whatsappConfig, whatsappRequest, sendWhatsAppTemplate, WhatsAppTemplateError } from './whatsappTemplates';
 import { guardMetaMutations } from './meta/transport';
 
@@ -92,6 +92,12 @@ describe('official WhatsApp templates', () => {
     expect(linkChannel('link', wa)).toBeNull();
     expect(linkChannel('link', { ...wa, ...env })).toBe('sms');
     expect(linkChannel('link', { ...wa, ALKHOYOOL_WA_LINK_TEMPLATE: 'reservation_link' })).toBe('whatsapp_api');
+  });
+  it('asks for a phone code only when the owner switches it on', () => {
+    expect(codeRequired({})).toBe(false);
+    expect(codeRequired(wa)).toBe(false);
+    expect(codeRequired({ ALKHOYOOL_RESERVATION_CODE: 'required' })).toBe(true);
+    expect(codeRequired({ ALKHOYOOL_RESERVATION_CODE: 'off' })).toBe(false);
   });
   it('reports a refused message', async () => {
     const refuse = (async () => new Response(JSON.stringify({ error: { message: 'Template not approved' } }), { status: 400 })) as typeof fetch;

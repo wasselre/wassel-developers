@@ -130,7 +130,7 @@ export interface ReservationSigningState {
 }
 export const SIGNING_EVENTS: Record<string,[string,string]> = {
   link_created:['إنشاء رابط التوقيع','Signing link created'], link_revoked:['إلغاء الرابط','Link revoked'], code_sent:['إرسال رمز التحقق','Code sent'],
-  code_wrong:['رمز غير صحيح','Wrong code'], phone_verified:['التحقق من رقم الجوال','Phone verified'], client_signed:['توقيع العميل','Client signed'],
+  code_wrong:['رمز غير صحيح','Wrong code'], phone_verified:['التحقق من رقم الجوال','Phone verified'], link_opened:['فتح الرابط دون رمز','Link opened without a code'], client_signed:['توقيع العميل','Client signed'],
   receipt_uploaded:['رفع إيصال الدفع','Receipt uploaded'], signed_copy_downloaded:['تحميل النسخة الموقعة','Signed copy downloaded'],
 };
 const riyadhTime = (value: string) => new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',dateStyle:'short',timeStyle:'medium'}).format(new Date(value));
@@ -139,6 +139,8 @@ const riyadhTime = (value: string) => new Intl.DateTimeFormat('en-GB',{timeZone:
 export function reservationAuditHtml(snapshot: Record<string,unknown>, state: ReservationSigningState): string {
   const sig = (party: 'client'|'company') => state.signatures.find(s => s.party === party);
   const client = sig('client'), company = sig('company');
+  // A code was checked only if the phone was verified before the client signed.
+  const verified = !!client && state.events.some(e => e.event === 'phone_verified' && e.at <= client.signed_at);
   const rows = state.events.map(e => `<tr><td dir="ltr">${esc(riyadhTime(e.at))}</td><td>${esc(SIGNING_EVENTS[e.event]?.[0] ?? e.event)}</td><td dir="ltr">${esc(e.ip ?? '')}</td><td dir="ltr" class="ua">${esc((e.user_agent ?? '').slice(0,90))}</td></tr>`).join('');
   return `<article dir="rtl" class="reservation-audit" style="width:794px;min-height:1120px;box-sizing:border-box;padding:32px 40px;background:white;color:#302936;font-family:'Alkhoyool Arabic',Arial,sans-serif">
     <style>.reservation-audit h1{font-size:20px;color:#4c3c70;margin:0 0 4px}.reservation-audit p{font-size:11px;line-height:1.7;margin:4px 0}
@@ -151,7 +153,7 @@ export function reservationAuditHtml(snapshot: Record<string,unknown>, state: Re
     <p>بصمة المستند (SHA-256): <span class="hash">${esc(state.document_hash ?? '')}</span></p>
     <h2>التوقيعات</h2>
     <table><tr><th style="width:18%">الطرف</th><th>الموقّع</th><th style="width:24%">الوقت (الرياض)</th><th>طريقة التوقيع</th></tr>
-      ${client ? `<tr><td>العميل</td><td>${esc(client.signer_name)}</td><td dir="ltr">${esc(riyadhTime(client.signed_at))}</td><td>توقيع إلكتروني عبر رابط آمن بعد التحقق برمز لمرة واحدة أُرسل إلى الجوال <span dir="ltr">${esc(client.phone_masked ?? '')}</span>${client.ip ? ` · IP <span dir="ltr">${esc(client.ip)}</span>` : ''}</td></tr>`
+      ${client ? `<tr><td>العميل</td><td>${esc(client.signer_name)}</td><td dir="ltr">${esc(riyadhTime(client.signed_at))}</td><td>${verified ? 'توقيع إلكتروني عبر رابط آمن بعد التحقق برمز لمرة واحدة أُرسل إلى الجوال' : 'توقيع إلكتروني عبر رابط سري خاص بالعميل أُرسل إلى الجوال'} <span dir="ltr">${esc(client.phone_masked ?? '')}</span>${client.ip ? ` · IP <span dir="ltr">${esc(client.ip)}</span>` : ''}</td></tr>`
         : `<tr><td>العميل</td><td colspan="3">وقّع العميل نموذجاً ورقياً مرفقاً بالحجز</td></tr>`}
       ${company ? `<tr><td>المطور</td><td>${esc(company.signer_name)}${company.signer_title ? ` — ${esc(company.signer_title)}` : ''}</td><td dir="ltr">${esc(riyadhTime(company.signed_at))}</td><td>التوقيع والختم المعتمدان في إعدادات المبيعات، طُبّقا عند تأكيد استلام الدفعة${company.signed_by ? ` بواسطة ${esc(company.signed_by)}` : ''}</td></tr>` : ''}
     </table>

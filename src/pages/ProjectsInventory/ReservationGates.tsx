@@ -189,7 +189,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
           {step(!!d.sent_at, t('إرسال النموذج للعميل', 'Form sent to the client'), <>
             {!!d.sent_at && <span className="text-charcoal/60">{t('عبر ', 'by ')}{(CHANNEL[String(d.sent_channel)] ?? CHANNEL.other!)[isAr ? 0 : 1]}{link && <>{t(' · رابط نشط للجوال ', ' · active link for ')}<bdi dir="ltr">{link.phone_masked}</bdi></>}</span>}
             {sendButtons}</>, d.sent_at)}
-          {step(!!d.opened_at, t('فتح العميل النموذج وتحقق من جواله', 'Client opened it and verified the phone'), link?.last_code_at && !d.opened_at ? <span className="text-charcoal/60">{t('أُرسل رمز التحقق ', 'Code sent ')}{when(link.last_code_at)}</span> : undefined, d.opened_at)}
+          {step(!!d.opened_at, link?.verified_at ? t('فتح العميل النموذج وتحقق من جواله', 'Client opened it and verified the phone') : t('فتح العميل النموذج', 'Client opened it'), link?.last_code_at && !d.opened_at ? <span className="text-charcoal/60">{t('أُرسل رمز التحقق ', 'Code sent ')}{when(link.last_code_at)}</span> : undefined, d.opened_at)}
           {step(!!(d.client_signed_at || d.signed_document_file_id), t('توقيع العميل', 'Client signed'), clientSig
             ? <div className="mt-1 flex items-center gap-2 text-charcoal/60"><img src={clientSig.image} alt="" className="h-8 rounded bg-white px-1" />{clientSig.signer_name} · {t('عبر الرابط', 'on the link')}</div>
             : d.signed_document_file_id ? <button type="button" className="text-copper underline" onClick={() => openFile(d.signed_document_file_id)}>{fileName(d.signed_document_file_id)} · {t('ورقي', 'paper')}</button>

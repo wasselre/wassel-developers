@@ -338,6 +338,7 @@ await load('_alkhoyool_appointment_noshow_next_day.sql');
 await load('_alkhoyool_appointment_date_offset.sql');
 await db.exec(`ALTER TABLE public.files ADD COLUMN IF NOT EXISTS original_name text, ADD COLUMN IF NOT EXISTS size_bytes bigint, ADD COLUMN IF NOT EXISTS kind text`);
 await load('_alkhoyool_reservation_signing.sql');
+await load('_alkhoyool_reservation_open_without_code.sql');
 
 const sha = async (text) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
 const pub = async (action, p) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_reservation_public($1,$2)', [action, JSON.stringify(p)]); } finally { await reset(); } };
@@ -434,6 +435,25 @@ await test('the customer verifies with a one-time code: wait between codes, wron
   assert.deepEqual(await pub('verify_code', { token_hash: TH, code_hash: codeHash, session_hash: SESSION, ip: '203.0.113.5', user_agent: 'Synthetic phone' }), { ok: true });
   assert.ok((await data(TX1)).opened_at, 'opening is recorded on the reservation');
   assert.equal((await pub('verify_code', { token_hash: TH, code_hash: codeHash, session_hash: await sha('s2') })).error, 'expired_code');
+});
+
+await test('without a code the secret link opens a session; the record says so, never "phone verified"', async () => {
+  const c = await client('0551234581', { client_owner: U.yusuf });
+  const u = await mkUnit(PJ);
+  const tx = (await generate(U.yusuf, u, c)).transaction_id;
+  const th = await sha((await staff(U.yusuf, 'create_link', tx)).token);
+  const open = async (p) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_reservation_open_session($1)', [JSON.stringify(p)]); } finally { await reset(); } };
+  const asAgent = JSON.stringify({ token_hash: th, session_hash: await sha('x') });
+  await rejects(asUser(U.yusuf, () => scalar('select public.alk_reservation_open_session($1)', [asAgent])), /permission denied/);
+  assert.equal((await open({ token_hash: await sha('unknown'), session_hash: await sha('x') })).error, 'gone');
+  const s = await sha('no-code-session');
+  assert.deepEqual(await open({ token_hash: th, session_hash: s, ip: '203.0.113.9', user_agent: 'Synthetic phone' }), { ok: true });
+  assert.equal((await pub('view', { token_hash: th, session_hash: s })).document_hash, (await data(tx)).document_hash);
+  assert.ok((await data(tx)).opened_at);
+  const events = (await q('select event, details from alk_reservation_link_events where transaction_id=$1 order by id', [tx])).map((e) => e.event);
+  assert.ok(events.includes('link_opened') && !events.includes('phone_verified'), events.join());
+  await inv(U.manager, 'cancel_reservation', u, tx);
+  assert.equal((await open({ token_hash: th, session_hash: await sha('after-cancel') })).error, 'cancelled');
 });
 
 await test('five wrong tries spend a code; codes are capped per day', async () => {

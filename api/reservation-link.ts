@@ -5,7 +5,9 @@ import { isolatedHandler } from './_lib/isolation.js';
  * Customer actions (no account; the secret link token is in the body):
  *   open · send_code · verify · view · sign · receipt_url · receipt_done · copy
  * A verified code starts a 30-minute session in an http-only cookie limited to
- * this route. Every database step runs through alk_reservation_public (service
+ * this route. While ALKHOYOOL_RESERVATION_CODE is not 'required' (owner,
+ * 2026-10-25: WhatsApp codes are blocked for now), opening the secret link starts
+ * that session itself (alk_reservation_open_session, recorded as 'link_opened'). Every database step runs through alk_reservation_public (service
  * role only), which checks the link, the session, the reservation state and the
  * rate limits. Codes, links and sessions are stored only as SHA-256 hashes.
  *
@@ -68,6 +70,10 @@ const smsText = {
 type Body = Record<string, unknown> & { action?: string; token?: string };
 const sendFailed = (e: unknown) => e instanceof SmsError || e instanceof WhatsAppTemplateError;
 
+/** Whether the customer must enter a phone code before the form opens. */
+export function codeRequired(env: Record<string, string | undefined> = process.env): boolean {
+  return env.ALKHOYOOL_RESERVATION_CODE?.trim() === 'required';
+}
 /** How a code reaches the customer: official WhatsApp first, SMS as the backup. */
 export function codeChannel(env: Record<string, string | undefined> = process.env): 'whatsapp' | 'sms' | null {
   return whatsappConfig(env) ? 'whatsapp' : smsConfig(env) ? 'sms' : null;
@@ -94,8 +100,17 @@ async function customer(req: Request, body: Body): Promise<Response> {
   };
 
   switch (body.action) {
-    case 'open':
-      return jsonOk({ ...(await rpc('open')), code_channel: codeChannel(), signed_in: !!session && !(await rpc('view', { session_hash: await sha256(session) })).error });
+    case 'open': {
+      const opened = await rpc('open');
+      const signedIn = !!session && !(await rpc('view', { session_hash: await sha256(session) })).error;
+      if (opened.state === 'active' && !signedIn && !codeRequired()) {
+        const next = randomHex(32);
+        const { data, error } = await svc.rpc('alk_reservation_open_session', { p: { token_hash, ...info, session_hash: await sha256(next) } });
+        if (error) throw new Error(error.message);
+        if ((data as { ok?: boolean } | null)?.ok) return withCookie(jsonOk({ ...opened, code_channel: null, signed_in: true }), next);
+      }
+      return jsonOk({ ...opened, code_channel: codeRequired() ? codeChannel() : null, signed_in: signedIn });
+    }
     case 'send_code': {
       const wa = whatsappConfig(), sms = smsConfig();
       if (!wa && !sms) return Response.json({ error: 'Sending codes is not switched on yet.', code: 'SEND_DISABLED' }, { status: 503 });

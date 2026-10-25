@@ -1,4 +1,5 @@
-// Release of digital reservation signing (docs/reservation-signing.md): 20261020090000.
+// Release of digital reservation signing (docs/reservation-signing.md): 20261020090000, then
+// 20261025140000 (the link opens without a phone code; additive, one new function).
 // The migration replaces inventory_action, reservation_document, inventory_own_draft,
 // inventory_reconcile and sales_effects from their live bodies (md5-checked on
 // 2026-10-19), so every mode first checks the live bodies are still exactly those.
@@ -28,7 +29,7 @@ if (mode !== '--history') {
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILES = ['20261020090000_alkhoyool_reservation_signing.sql'];
+const FILES = ['20261020090000_alkhoyool_reservation_signing.sql', '20261025140000_alkhoyool_reservation_open_without_code.sql'];
 const migrations = FILES.map((file) => {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
   const lines = sql.split(/\r?\n/);
@@ -70,7 +71,8 @@ async function liveBodies() {
     WHERE p.oid::regprocedure::text = ANY($1)`, [Object.keys(BASE)]);
   return Object.fromEntries(rows.map((r) => [r.sig, r.digest]));
 }
-async function checkBase() {
+async function checkBase(m) {
+  if (m.version !== '20261020090000') return; // later migrations only add functions
   const live = await liveBodies();
   for (const [sig, digest] of Object.entries(BASE)) assert.equal(live[sig], digest, `${sig} changed live since the migration was built; regenerate it`);
   console.log('live bodies match the migration base (5 functions)');
@@ -86,12 +88,16 @@ async function checkState() {
     has_function_privilege('authenticated', 'public.alk_reservation_public(text, jsonb)', 'EXECUTE') AS public_auth,
     has_function_privilege('anon', 'public.alk_reservation_public(text, jsonb)', 'EXECUTE') AS public_anon,
     has_function_privilege('authenticated', 'public.alk_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_auth,
+    has_function_privilege('service_role', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_service,
+    has_function_privilege('authenticated', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_auth,
+    has_function_privilege('anon', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_anon,
     has_function_privilege('anon', 'public.alk_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_anon,
     has_table_privilege('authenticated', 'public.alk_reservation_signatures', 'SELECT') AS sig_auth,
     pg_get_functiondef('alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure) LIKE '%reservation_company_sign%' AS action_signs,
     pg_get_functiondef('alkhoyool_private.sales_effects()'::regprocedure) LIKE '%client_signed_at%' AS effects_signed`);
-  assert.deepEqual([s.tables, s.public_service, s.public_auth, s.public_anon, s.staff_auth, s.staff_anon, s.sig_auth, s.action_signs, s.effects_signed],
-    [7, true, false, false, true, false, false, true, true], JSON.stringify(s));
+  assert.deepEqual([s.tables, s.public_service, s.public_auth, s.public_anon, s.staff_auth, s.staff_anon, s.sig_auth, s.action_signs, s.effects_signed,
+    s.open_service, s.open_auth, s.open_anon],
+    [7, true, false, false, true, false, false, true, true, true, false, false], JSON.stringify(s));
   assert.ok(s.versions >= 1);
   console.log(`state ok: 7 tables, ${s.versions} form version(s), customer side service-only, staff side signed-in only`);
 }
@@ -111,8 +117,10 @@ async function rehearse() {
   assert.equal(saved.version, f.version, 'an unchanged form does not add a version');
   await client.query('SET LOCAL ROLE service_role');
   const [{ o }] = await q(`SELECT public.alk_reservation_public('open', $1) AS o`, [JSON.stringify({ token_hash: '0'.repeat(64) })]);
+  const [{ s }] = await q(`SELECT public.alk_reservation_open_session($1) AS s`, [JSON.stringify({ token_hash: '0'.repeat(64), session_hash: '1'.repeat(64) })]);
   await client.query('RESET ROLE');
   assert.deepEqual(o, { state: 'gone' });
+  assert.deepEqual(s, { error: 'gone' });
   console.log('rehearsal', JSON.stringify({ formVersion: f.version, terms: f.form.terms.length, bank: f.form.bank.name, unknownLink: o.state }));
 }
 
@@ -124,15 +132,17 @@ try {
   console.log('live-only:', liveOnly.join(' ') || 'none', '| pending locally:', pending.join(' ') || 'none');
   const applied = (m) => history.find((r) => r.version === m.version);
 
+  const pendingHere = migrations.filter((m) => !applied(m));
   if (mode === '--history') {
-    if (!migrations.every(applied)) await checkBase();
+    for (const m of pendingHere) await checkBase(m);
+    console.log('pending here:', pendingHere.map((m) => m.version).join(' ') || 'none');
   } else if (mode === '--dry-run') {
-    for (const m of migrations) assert.equal(applied(m), undefined, `${m.version} already applied; never replay it`);
-    await checkBase();
+    assert.ok(pendingHere.length, 'nothing to rehearse; every migration here is applied');
+    for (const m of pendingHere) await checkBase(m);
     await client.query('BEGIN');
     try {
       await client.query(guard);
-      for (const m of migrations) {
+      for (const m of pendingHere) {
         const t = Date.now();
         await client.query(m.body);
         await client.query('SET CONSTRAINTS ALL IMMEDIATE');
@@ -148,7 +158,7 @@ try {
   } else if (mode === '--apply') {
     for (const m of migrations) {
       if (applied(m)) { console.log(`skip ${m.version} (already applied)`); continue; }
-      await checkBase();
+      await checkBase(m);
       await client.query('BEGIN');
       try {
         await client.query(guard);

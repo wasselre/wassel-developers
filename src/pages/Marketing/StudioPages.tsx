@@ -8,7 +8,7 @@ import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { BatchPlanner } from "./BatchPlanner";
 import { BatchList } from "./BatchList";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowLeft,
@@ -44,6 +44,7 @@ import { NewCampaign, NewContent, PresetEditor } from "./StudioForms";
 
 export function Campaigns() {
   const s = useStudio();
+  const nav = useNavigate();
   const canManageCampaigns = useHas("marketing", "campaigns.manage");
   const [creating, setCreating] = useState(false);
   const [presets, setPresets] = useState(false);
@@ -140,8 +141,13 @@ export function Campaigns() {
             const job = s.data.execution.find(
               (e) => e.kind === "meta_structure" && e.campaign_id === c.id,
             );
+            // A click anywhere on the card opens the campaign; its name stays a real link (keyboard, new tab).
             return (
-              <article className="alk-card clickable" key={c.id}>
+              <article
+                className="alk-card clickable"
+                key={c.id}
+                onClick={() => nav(s.href(`/m/campaigns/${c.id}`))}
+              >
                 <div className="alk-card-top">
                   <span className="alk-ref">{c.ref}</span>
                   {job?.status === "blocked" && (
@@ -153,6 +159,7 @@ export function Campaigns() {
                 <Link
                   className="alk-card-title"
                   to={s.href(`/m/campaigns/${c.id}`)}
+                  onClick={(e) => e.stopPropagation()}
                 >
                   {c.name}
                 </Link>

@@ -138,7 +138,7 @@ function Preview() {
         {page === 'list' ? (
           <div className="alk-grid cards">
             {[[LIVE, 'C-002', 'Samma - IG1'], [PLAN, 'C-001', 'اختبار ربط Meta — متوقف دون إنفاق']].map(([id, ref, title]) => (
-              <article className="alk-card clickable" key={id}>
+              <article className="alk-card clickable" key={id} onClick={() => setPage(id === LIVE ? 'live' : 'plan')}>
                 <div className="alk-card-top"><span className="alk-ref">{ref}</span></div>
                 <span className="alk-card-title">{title}</span>
                 <div className="alk-divider" />

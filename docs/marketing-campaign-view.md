@@ -8,7 +8,9 @@ running in Meta. Code only; no migration.
 
 **Marketing → Campaigns.** Each card shows the campaign's state in Meta, what it
 spent since it started and today, its leads (with the new ones) and the cost of
-one lead. A campaign that is not in Meta says «ليست في Meta».
+one lead. A campaign that is not in Meta says «ليست في Meta». A click anywhere
+on the card opens the campaign (before 26 October 2026 only its name did); the
+project link on the card still opens the project.
 
 **A campaign.** First, whether it runs:
 

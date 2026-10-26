@@ -6,7 +6,7 @@
  * this panel only offers the next steps.
  */
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Banknote, CalendarClock, CheckCircle2, CircleDashed, FileText, KeyRound, Landmark, Loader2, NotebookPen, Upload, X } from 'lucide-react';
+import { Banknote, CalendarClock, History, CheckCircle2, CircleDashed, FileText, KeyRound, Landmark, Loader2, NotebookPen, Upload, X } from 'lucide-react';
 import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { modelByName } from '@/lib/projects/projectView';
@@ -15,7 +15,7 @@ import { isAdmin } from '@/lib/permissions';
 import { inventoryAction } from '@/lib/inventory/client';
 import ReservationGates, { ReservationGateActionsContext } from '@/pages/ProjectsInventory/ReservationGates';
 import {
-  DealsApiContext, dealFlags, dealStage, EVENT_LABEL, FINANCING_LABEL, FINANCING_STEPS, FLAG_LABEL, money, riyadhDay, STAGE_LABEL, TRANSFER_LABEL, TRANSFER_STEPS,
+  CLIENT_EVENTS, DealsApiContext, dealFlags, dealStage, eventLabel, FINANCING_LABEL, FINANCING_STEPS, FLAG_LABEL, money, riyadhDay, STAGE_LABEL, TRANSFER_LABEL, TRANSFER_STEPS,
   type DealAction, type DealRow, type DealStage, type DealState, type FinancingStatus,
 } from '@/lib/deals/deals';
 
@@ -69,6 +69,9 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
     transfer: state.transfer ? { id: state.transfer.id, status: state.transfer.transfer_status as never, transfer_date: (state.transfer.transfer_date as string) ?? null, last_step_at: (state.transfer.last_step_at as string) ?? null } : null,
   } : row), [state, row]); // eslint-disable-line react-hooks/exhaustive-deps
   const stage = dealStage(live);
+  // Staff notes apart from what the system and the client recorded, newest first.
+  const notes = useMemo(() => [...(state?.events ?? [])].filter((e) => e.action === 'deal_note').reverse(), [state]);
+  const history = useMemo(() => [...(state?.events ?? [])].filter((e) => e.action !== 'deal_note').reverse(), [state]);
   const flags = dealFlags(live);
   const canWrite = !!state?.can_write;
   const sold = live.status === 'sold';
@@ -161,15 +164,25 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
               upload={async (file) => files.upload(file, reservation)} open={(id) => void files.open(id).catch((e) => setError(e instanceof Error ? e.message : String(e)))} />
           </Section>}
 
-          {state && <Section icon={<NotebookPen size={15} />} title={t('ملاحظات وسجل الصفقة', 'Notes and timeline')}>
+          {state && <Section icon={<NotebookPen size={15} />} title={t('ملاحظات فريق المبيعات', 'Sales team notes')}>
             <NoteBox t={t} disabled={busy || !canWrite} onAdd={(note) => run('note', { note }, t('أُضيفت الملاحظة.', 'Note added.'))} />
-            <ol className="space-y-1.5 border-s-2 border-sand/60 ps-3">
-              {[...state.events].reverse().map((e, i) => <li key={i}>
-                <span className="font-semibold">{EVENT_LABEL[e.action]?.[isAr ? 0 : 1] ?? e.action}</span>
-                {eventDetail(e.details, isAr) && <span className="text-charcoal/70"> — {eventDetail(e.details, isAr)}</span>}
-                <span className="block text-[11px] text-charcoal/50">{when(e.at)}{(isAr ? e.by_ar : e.by_en ?? e.by_ar) ? ` · ${isAr ? e.by_ar : e.by_en ?? e.by_ar}` : ''}</span>
+            <ul className="space-y-2">
+              {notes.map((e, i) => <li key={i} className="rounded-lg bg-[#f2eef9] p-2">
+                <p className="whitespace-pre-wrap text-[13px] text-charcoal">{String(e.details?.note ?? '')}</p>
+                <p className="mt-1 text-[11px] text-charcoal/55">{(isAr ? e.by_ar : e.by_en ?? e.by_ar) ?? t('موظف', 'Staff')} · {when(e.at)}</p>
               </li>)}
-              {state.events.length === 0 && <li className="text-charcoal/50">{t('لا أحداث بعد.', 'Nothing recorded yet.')}</li>}
+              {notes.length === 0 && <li className="text-charcoal/50">{t('لا ملاحظات بعد.', 'No notes yet.')}</li>}
+            </ul>
+          </Section>}
+
+          {state && <Section icon={<History size={15} />} title={t('سجل الصفقة', 'Deal history')}>
+            <ol className="space-y-1.5 border-s-2 border-sand/60 ps-3">
+              {history.map((e, i) => <li key={i}>
+                <span className="font-semibold">{eventLabel(e.action, isAr)}</span>
+                {eventDetail(e.details, isAr) && <span className="text-charcoal/70"> — {eventDetail(e.details, isAr)}</span>}
+                <span className="block text-[11px] text-charcoal/50">{when(e.at)} · {(isAr ? e.by_ar : e.by_en ?? e.by_ar) ?? (CLIENT_EVENTS.has(e.action) ? t('العميل', 'Client') : t('النظام', 'System'))}</span>
+              </li>)}
+              {history.length === 0 && <li className="text-charcoal/50">{t('لا أحداث بعد.', 'Nothing recorded yet.')}</li>}
             </ol>
           </Section>}
         </div>
@@ -318,6 +331,7 @@ function eventDetail(d: Record<string, unknown> | null, isAr: boolean): string {
   if (typeof d.status === 'string') parts.push((FINANCING_LABEL as Record<string, [string, string]>)[d.status]?.[isAr ? 0 : 1] ?? (TRANSFER_LABEL as Record<string, [string, string]>)[d.status]?.[isAr ? 0 : 1] ?? d.status);
   if (d.payment_method === 'cash') parts.push(isAr ? 'نقداً' : 'cash');
   if (d.payment_method === 'financing') parts.push(isAr ? 'تمويل بنكي' : 'bank financing');
+  if (typeof d.channel === 'string') parts.push(({ link: ['رابط', 'link'], sms: ['رسالة نصية', 'SMS'], whatsapp: ['واتساب الموظف', 'the agent’s WhatsApp'], whatsapp_api: ['واتساب الرسمي', 'official WhatsApp'], email: ['بريد', 'email'], in_person: ['حضورياً', 'in person'], other: ['يدوياً', 'manually'] } as Record<string, [string, string]>)[d.channel]?.[isAr ? 0 : 1] ?? '');
   if (typeof d.bank_name === 'string') parts.push(d.bank_name);
   if (typeof d.deed_number === 'string') parts.push(`${isAr ? 'صك' : 'deed'} ${d.deed_number}`);
   if (typeof d.planned_date === 'string') parts.push(`${isAr ? 'موعد التسليم' : 'handover on'} ${d.planned_date}`);
@@ -325,5 +339,5 @@ function eventDetail(d: Record<string, unknown> | null, isAr: boolean): string {
   if (typeof d.until === 'string') parts.push(`${isAr ? 'حتى' : 'until'} ${riyadhDay(d.until as string)}`);
   if (typeof d.note === 'string') parts.push(d.note);
   if (typeof d.notes === 'string' && d.notes) parts.push(d.notes);
-  return parts.join(' · ');
+  return parts.filter(Boolean).join(' · ');
 }

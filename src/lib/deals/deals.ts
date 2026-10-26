@@ -242,9 +242,16 @@ export function stageCounts(rows: DealRow[], now: Date = new Date()): Record<Dea
   return counts;
 }
 
-/** The timeline's words for each recorded action (unknown actions show as recorded). */
+/** The timeline's words for each recorded action (an unknown one shows as a general update, never its code). */
 export const EVENT_LABEL: Record<string, [string, string]> = {
   draft_reservation: ['طلب الحجز', 'Reservation requested'],
+  generate_reservation_document: ['إنشاء نموذج الحجز', 'Reservation form created'],
+  reservation_link_created: ['إنشاء رابط للعميل', 'Client link created'],
+  reservation_opened_by_client: ['فتح العميل الرابط', 'The client opened the link'],
+  reservation_signed_by_client: ['وقّع العميل النموذج', 'The client signed the form'],
+  reservation_receipt_from_client: ['رفع العميل إيصال الدفع', 'The client uploaded the receipt'],
+  reservation_signed_copy: ['حُفظت النسخة الموقعة', 'Signed copy saved'],
+  reservation_signed_copy_sent: ['أُرسلت النسخة الموقعة للعميل', 'Signed copy sent to the client'],
   mark_reservation_sent: ['أُرسل النموذج للعميل', 'Form sent to the client'],
   attach_reservation_file: ['أُرفق ملف', 'File attached'],
   set_payment_method: ['طريقة الدفع', 'Payment method'],
@@ -252,6 +259,13 @@ export const EVENT_LABEL: Record<string, [string, string]> = {
   cancel_reservation: ['إلغاء الحجز', 'Reservation cancelled'],
   expired: ['انتهت مدة الحجز', 'Reservation expired'],
   sell: ['تسجيل البيع', 'Sale recorded'],
+  draft_offer: ['مسودة عرض سعر', 'Price offer drafted'],
+  issue_offer: ['إصدار عرض سعر', 'Price offer issued'],
+  approve_offer: ['اعتماد عرض السعر', 'Price offer approved'],
+  accept_offer: ['قبول عرض السعر', 'Price offer accepted'],
+  reject_offer: ['رفض عرض السعر', 'Price offer rejected'],
+  block: ['إيقاف الوحدة', 'Unit put on hold'],
+  unblock: ['إعادة الوحدة للبيع', 'Unit back on sale'],
   request_refund: ['طلب استرداد', 'Refund requested'],
   approve_refund: ['اعتماد الاسترداد', 'Refund approved'],
   mark_refund_paid: ['صرف الاسترداد', 'Refund paid'],
@@ -262,3 +276,6 @@ export const EVENT_LABEL: Record<string, [string, string]> = {
   deal_extend_hold: ['تمديد الحجز', 'Hold extended'],
   deal_note: ['ملاحظة', 'Note'],
 };
+/** Steps the customer takes on the link (recorded without a staff member). */
+export const CLIENT_EVENTS = new Set(['reservation_opened_by_client', 'reservation_signed_by_client', 'reservation_receipt_from_client']);
+export const eventLabel = (action: string, isAr: boolean) => EVENT_LABEL[action]?.[isAr ? 0 : 1] ?? (isAr ? 'تحديث على الحجز' : 'Reservation updated');

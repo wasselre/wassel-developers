@@ -14,7 +14,8 @@ import type { JSONContent } from '@tiptap/core';
 import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { listRecordFiles } from '@/lib/files/recordFiles';
-import { signDownloadUrl, uploadFile } from '@/lib/files/client';
+import { signDownloadUrl, signViewUrl, uploadFile } from '@/lib/files/client';
+import ReservationFilePreview, { type ViewableFile } from './ReservationFilePreview';
 import { linkedId } from '@/lib/inventory/commercial';
 import { openInventoryPdf } from '@/lib/inventory/documents';
 import { refreshInventory } from '@/lib/inventory/client';
@@ -29,12 +30,15 @@ export interface ReservationGateActions {
   staff?: <T>(action: string, transactionId: string, payload?: Record<string, unknown>) => Promise<T>;
   sms?: (transactionId: string, kind: 'link' | 'copy') => Promise<{ phone_masked: string; channel?: 'whatsapp_api' | 'sms' }>;
   saveSignedCopy?: (reservation: AppRecord, pdf: Blob) => Promise<string>;
+  /** A viewable URL for a reservation file (the receipt preview). */
+  viewFile?: (fileId: string) => Promise<ViewableFile>;
 }
 /** Disposable local QA injects actions here; production uses the panel's own. */
 export const ReservationGateActionsContext = createContext<ReservationGateActions | null>(null);
 
 const defaultListFiles = async (r: AppRecord): Promise<ReservationFile[]> =>
   (await listRecordFiles(r.model_id, r.id)).map((e) => ({ id: e.file.id, name: e.file.title || e.file.original_name, mime: e.file.mime_type }));
+const defaultViewFile = (id: string): Promise<ViewableFile> => signViewUrl(id);
 const defaultSaveCopy = async (r: AppRecord, pdf: Blob, number: string): Promise<string> =>
   (await uploadFile(new File([pdf], `نموذج-حجز-موقع-${number}.pdf`, { type: 'application/pdf' }), { modelId: r.model_id, recordId: r.id })).id;
 
@@ -61,6 +65,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
   const act = injected?.run ?? run;
   const staff = injected?.staff ?? reservationStaff;
   const sms = injected?.sms ?? sendReservationSms;
+  const viewFile = injected?.viewFile ?? defaultViewFile;
   const me = useAppStore((s) => s.currentUserId);
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const [state, setState] = useState<StaffSigningState | null>(null);
@@ -192,10 +197,12 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
           {step(!!d.opened_at, link?.verified_at ? t('فتح العميل النموذج وتحقق من جواله', 'Client opened it and verified the phone') : t('فتح العميل النموذج', 'Client opened it'), link?.last_code_at && !d.opened_at ? <span className="text-charcoal/60">{t('أُرسل رمز التحقق ', 'Code sent ')}{when(link.last_code_at)}</span> : undefined, d.opened_at)}
           {step(!!(d.client_signed_at || d.signed_document_file_id), t('توقيع العميل', 'Client signed'), clientSig
             ? <div className="mt-1 flex items-center gap-2 text-charcoal/60"><img src={clientSig.image} alt="" className="h-8 rounded bg-white px-1" />{clientSig.signer_name} · {t('عبر الرابط', 'on the link')}</div>
-            : d.signed_document_file_id ? <button type="button" className="text-copper underline" onClick={() => openFile(d.signed_document_file_id)}>{fileName(d.signed_document_file_id)} · {t('ورقي', 'paper')}</button>
+            : d.signed_document_file_id ? <ReservationFilePreview fileId={String(d.signed_document_file_id)} name={fileName(d.signed_document_file_id)} isAr={isAr}
+                viewLabel={t('عرض النموذج الموقّع', 'View the signed form')} note={t('موقّع ورقياً', 'Signed on paper')} view={viewFile} />
             : attach('signed_document'), d.client_signed_at ?? d.signed_document_at)}
           {step(!!d.payment_evidence_file_id, t('إيصال الدفع', 'Payment receipt'), d.payment_evidence_file_id
-            ? <button type="button" className="text-copper underline" onClick={() => openFile(d.payment_evidence_file_id)}>{fileName(d.payment_evidence_file_id)}{d.payment_evidence_via === 'link' ? t(' · من العميل', ' · from the client') : ''}</button>
+            ? <ReservationFilePreview fileId={String(d.payment_evidence_file_id)} name={fileName(d.payment_evidence_file_id)} isAr={isAr}
+                viewLabel={t('عرض الإيصال', 'View the receipt')} note={d.payment_evidence_via === 'link' ? t('رفعه العميل من الرابط', 'Uploaded by the client on the link') : t('أرفقه الموظف', 'Attached by staff')} view={viewFile} />
             : attach('payment_evidence'), d.payment_evidence_at)}
           {step(!!d.payment_method, t('طريقة الدفع', 'Payment method'), (
             <div className="mt-1 flex flex-wrap items-center gap-1">

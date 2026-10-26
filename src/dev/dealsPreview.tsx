@@ -133,6 +133,10 @@ const api: DealsApi = {
 // The reservation progress card inside the panel, on the same in-memory deals.
 const gates: ReservationGateActions = {
   listFiles: async () => [{ id: 'receipt', name: 'إيصال دفع العربون.jpg', mime: 'image/jpeg' }],
+  viewFile: async () => ({ mime_type: 'image/svg+xml', url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#fff"/><rect x="40" y="40" width="520" height="90" fill="#4c3c70"/>'
+    + '<text x="300" y="98" fill="#fff" font-size="34" text-anchor="middle" font-family="Arial">Synthetic transfer receipt</text>'
+    + '<text x="60" y="220" font-size="26" font-family="Arial">Amount: 20,000 SAR</text><text x="60" y="280" font-size="26" font-family="Arial">IBAN: SA00 0000 0000 0000</text></svg>') }),
   staff: async <T,>(action: string, id: string) => {
     if (action !== 'state') return { token: 'qa'.repeat(32), phone: '966550000101' } as T;
     const d = find(id);

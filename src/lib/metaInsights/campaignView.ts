@@ -8,7 +8,7 @@
  */
 import type { AdLink } from '@/lib/adAttribution/client';
 import type { AdRow, MarketingAds } from '@/lib/dashboards/client';
-import type { MetaCampaignNumbers, MetaObject, MetaSums } from './client';
+import { costPer, rates, type MetaCampaignNumbers, type MetaObject, type MetaSums } from './client';
 
 // ---------------------------------------------------------------- periods
 export type CampaignPeriod = 'all' | 'today' | 'yesterday' | '7d' | '30d';
@@ -191,4 +191,98 @@ export function budgetOf(o: MetaObject | null): { kind: 'daily' | 'lifetime'; am
   if (o?.daily_budget) return { kind: 'daily', amount: o.daily_budget };
   if (o?.lifetime_budget) return { kind: 'lifetime', amount: o.lifetime_budget };
   return null;
+}
+
+// ---------------------------------------------------------------- sorting and filtering the tables
+/** The columns of the ad sets and ads tables. */
+export type ColumnKey = 'name' | 'spend' | 'impressions' | 'link_clicks' | 'ctr' | 'cpm' | 'messaged' | 'leads' | 'new_leads' | 'cost_per_lead' | 'booked';
+export type NumberColumn = Exclude<ColumnKey, 'name'>;
+export interface Range { min: number | null; max: number | null }
+export interface TableFilters {
+  /** Text a word of the name starts with, any case. */
+  text: string;
+  /** Meta's delivery statuses to keep ('' for a row Meta has not reported); none keeps every row. */
+  statuses: string[];
+  /** Limits per number column, both included; a row without that number is left out. */
+  ranges: Partial<Record<NumberColumn, Range>>;
+}
+export interface TableState { sort: { key: ColumnKey; dir: 'asc' | 'desc' }; filters: TableFilters }
+/** The order the tables open in (biggest spend first), nothing filtered. */
+export const TABLE_START: TableState = { sort: { key: 'spend', dir: 'desc' }, filters: { text: '', statuses: [], ranges: {} } };
+
+/** A row's number in a column, as the table shows it: Meta's sums are 0 for a row Meta lists without numbers; null shows «—». */
+export function columnValue(r: ViewRow, key: NumberColumn): number | null {
+  const p = r.obj?.period ?? null;
+  const sum = (v: number | undefined) => v ?? (r.obj ? 0 : null);
+  switch (key) {
+    case 'spend': return sum(p?.spend);
+    case 'impressions': return sum(p?.impressions);
+    case 'link_clicks': return sum(p?.link_clicks);
+    case 'ctr': return rates(p).link_ctr;
+    case 'cpm': return rates(p).cpm;
+    case 'messaged': return r.app?.messaged ?? null;
+    case 'leads': return r.app?.leads ?? null;
+    case 'new_leads': return r.app?.newLeads ?? null;
+    case 'cost_per_lead': return costPer(p?.spend ?? null, r.app?.leads);
+    case 'booked': return r.app?.booked ?? null;
+  }
+}
+
+/** The name has the text at the start of one of its words, any case: "G1" finds «… - G1 - …» but not «IG1». */
+export function nameHas(name: string, text: string, locale: string): boolean {
+  const n = name.toLocaleLowerCase(locale);
+  const q = text.trim().toLocaleLowerCase(locale);
+  if (!q) return true;
+  for (let i = n.indexOf(q); i >= 0; i = n.indexOf(q, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(n[i - 1]!)) return true;
+  return false;
+}
+
+/** The status a row is filtered by: Meta's delivery status, '' for a row Meta has not reported. */
+export const rowStatus = (r: ViewRow) => r.obj?.effective_status ?? '';
+
+const rangeOn = (x: Range | undefined): x is Range => !!x && (x.min != null || x.max != null);
+
+/** How many filters are set: the name, the statuses and each limited number column. */
+export const filterCount = (f: TableFilters) =>
+  (f.text.trim() ? 1 : 0) + (f.statuses.length ? 1 : 0) + Object.values(f.ranges).filter(rangeOn).length;
+
+/**
+ * The rows a table shows: its filters, then its sort. Numbers are compared as
+ * the table shows them (two decimals), so a limit typed from the screen keeps
+ * that row. A row without the sorted number goes last either way; ties keep
+ * the order they came in.
+ */
+export function tableRows(rows: ViewRow[], s: TableState, locale: string): ViewRow[] {
+  const ranges = (Object.entries(s.filters.ranges) as [NumberColumn, Range | undefined][]).filter((e): e is [NumberColumn, Range] => rangeOn(e[1]));
+  const kept = rows.filter((r) => {
+    if (!nameHas(r.name, s.filters.text, locale)) return false;
+    if (s.filters.statuses.length && !s.filters.statuses.includes(rowStatus(r))) return false;
+    return ranges.every(([key, { min, max }]) => {
+      const v = columnValue(r, key);
+      if (v == null) return false;
+      const shown = Math.round(v * 100) / 100;
+      return (min == null || shown >= min) && (max == null || shown <= max);
+    });
+  });
+  const { key, dir } = s.sort;
+  const sign = dir === 'asc' ? 1 : -1;
+  if (key === 'name') return kept.sort((a, b) => a.name.localeCompare(b.name, locale) * sign);
+  return kept.sort((a, b) => {
+    const x = columnValue(a, key);
+    const y = columnValue(b, key);
+    if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
+    return (x - y) * sign;
+  });
+}
+
+/** A number typed in a filter: Arabic or Latin digits, «٫» or «.» for decimals; thousands marks and % are ignored. Null when empty or not a number. */
+export function parseAmount(text: string): number | null {
+  const s = text
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+    .replace(/[٬,%\s]/g, '');
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
 }

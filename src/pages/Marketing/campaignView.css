@@ -209,6 +209,129 @@
   text-decoration: underline;
   cursor: pointer;
 }
+/* Column heads of the ad sets and ads tables: the name sorts, the funnel filters. */
+.alk-camp-th {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.alk-camp-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.alk-camp-sort:hover,
+.alk-camp-sort.on {
+  color: var(--alk-purple);
+}
+.alk-camp-sort-idle {
+  opacity: 0.35;
+}
+.alk-camp-funnel {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #b3a9bf;
+  cursor: pointer;
+}
+.alk-camp-funnel:hover {
+  background: #efe9f7;
+  color: var(--alk-purple);
+}
+.alk-camp-funnel.on {
+  background: var(--alk-purple);
+  color: #fff;
+}
+/* A column's filter, outside the table (which scrolls sideways). */
+.alk-camp-pop {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: 250px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid var(--alk-line);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px #2b203f2e;
+}
+.alk-camp-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.alk-camp-pop label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #6f6580;
+}
+.alk-camp-pop input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+}
+.alk-camp-pop input[aria-invalid="true"] {
+  border-color: #b96e60;
+}
+.alk-camp-pop-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.alk-camp-pop-checks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.alk-camp-pop-checks legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: #6f6580;
+}
+.alk-camp-pop .alk-camp-pop-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--alk-ink);
+}
+.alk-camp-pop-hint {
+  font-size: 11px;
+  color: #82788b;
+}
+.alk-camp-filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: #6f6580;
+}
+.alk-camp-none td {
+  padding: 18px;
+  text-align: center;
+  color: #6f6580;
+}
 /* The campaigns list: each card's real state. */
 .alk-camp-card {
   display: grid;

@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import { RefreshCw, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, ChevronUp, ChevronsUpDown, Filter, RefreshCw, X } from "lucide-react";
 import { adAttributionApi, type AdAttributionApi, type AdLeadRow, type AdLink, type AdLinkInput } from "@/lib/adAttribution/client";
 import { dashboardsApi, type MarketingAds } from "@/lib/dashboards/client";
 import {
@@ -7,8 +8,9 @@ import {
   type MetaCampaignNumbers, type MetaInsightsApi, type MetaObject,
 } from "@/lib/metaInsights/client";
 import {
-  CAMPAIGN_PERIODS, addDays, budgetOf, buildView, dayEnd, dayRows, dayStart, firstDay, periodRange, runLabel, runState,
-  type AppNumbers, type CampaignPeriod, type RunState, type ViewRow,
+  CAMPAIGN_PERIODS, TABLE_START, addDays, budgetOf, buildView, dayEnd, dayRows, dayStart, filterCount, firstDay, parseAmount, periodRange,
+  rowStatus, runLabel, runState, tableRows,
+  type AppNumbers, type CampaignPeriod, type ColumnKey, type NumberColumn, type RunState, type TableState, type ViewRow,
 } from "@/lib/metaInsights/campaignView";
 import type { MosAsset } from "@/lib/marketingOS/client";
 import Thumb from "./components/Thumb";
@@ -108,6 +110,9 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
   const [tick, setTick] = useState(0);
   const [tab, setTab] = useState<Tab>("results");
   const [setFilter, setSetFilter] = useState<string | null>(null);
+  // Each table's sort and filters, kept while moving between tabs.
+  const [setsTable, setSetsTable] = useState<TableState>(TABLE_START);
+  const [adsTable, setAdsTable] = useState<TableState>(TABLE_START);
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState("");
   const d = useCampaignNumbers(campaignId, period, apis, tick);
@@ -163,11 +168,12 @@ export function CampaignLive({ campaignId, projectId, ar, apis = campaignApis, c
       )}
       {shown === "results" && <Results d={d} view={view} period={period} ar={ar} f={f} />}
       {shown === "sets" && (
-        <SetsTable rows={view.sets} ads={view.ads} ar={ar} f={f} onAds={(id) => { setSetFilter(id); setTab("ads"); }} />
+        <SetsTable rows={view.sets} ads={view.ads} table={setsTable} onTable={setSetsTable} ar={ar} f={f}
+          onAds={(id) => { setSetFilter(id); setTab("ads"); }} />
       )}
       {shown === "ads" && (
-        <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} ar={ar} f={f} creativeOf={creativeOf}
-          canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} onSaved={() => setTick((x) => x + 1)} />
+        <AdsTab rows={view.ads} sets={view.sets} filter={setFilter} onFilter={setSetFilter} table={adsTable} onTable={setAdsTable} ar={ar} f={f}
+          creativeOf={creativeOf} canManage={d.canManage} campaignId={campaignId} projectId={projectId} apis={apis} onSaved={() => setTick((x) => x + 1)} />
       )}
       {shown === "content" && content}
       {shown === "arrivals" && <Arrivals campaignId={campaignId} apis={apis} ar={ar} />}
@@ -371,7 +377,8 @@ function MetaCells({ o, f }: { o: MetaObject | null; f: Formats }) {
     </>
   );
 }
-const META_HEAD = (ar: boolean) => [ar ? "الصرف" : "Spend", ar ? "الظهور" : "Impressions", ar ? "نقرات الرابط" : "Link clicks", "CTR", "CPM"];
+const META_HEAD = (ar: boolean): [NumberColumn, string][] => [["spend", ar ? "الصرف" : "Spend"], ["impressions", ar ? "الظهور" : "Impressions"],
+  ["link_clicks", ar ? "نقرات الرابط" : "Link clicks"], ["ctr", "CTR"], ["cpm", "CPM"]];
 
 function AppCells({ app, spend, f, booked }: { app: AppNumbers | null; spend: number | null; f: Formats; booked?: boolean }) {
   return (
@@ -382,8 +389,9 @@ function AppCells({ app, spend, f, booked }: { app: AppNumbers | null; spend: nu
     </>
   );
 }
-const APP_HEAD = (ar: boolean, booked = false) => [ar ? "راسلوا" : "Messaged", ar ? "العملاء" : "Leads", ar ? "جدد" : "New",
-  ar ? "تكلفة العميل" : "Cost per lead", ...(booked ? [ar ? "مواعيد" : "Bookings"] : [])];
+const APP_HEAD = (ar: boolean, booked = false): [NumberColumn, string][] => [["messaged", ar ? "راسلوا" : "Messaged"], ["leads", ar ? "العملاء" : "Leads"],
+  ["new_leads", ar ? "جدد" : "New"], ["cost_per_lead", ar ? "تكلفة العميل" : "Cost per lead"],
+  ...(booked ? [["booked", ar ? "مواعيد" : "Bookings"] as [NumberColumn, string]] : [])];
 
 /** What the app knows of a row, for the all-numbers panel. */
 const appItems = (row: ViewRow, ar: boolean, f: Formats): [string, ReactNode][] => {
@@ -413,21 +421,194 @@ function DetailActions({ ar, onClose, children }: { ar: boolean; onClose: () => 
   );
 }
 
-function SetsTable({ rows, ads, ar, f, onAds }: { rows: ViewRow[]; ads: ViewRow[]; ar: boolean; f: Formats; onAds: (setId: string) => void }) {
+interface TableProps { table: TableState; onTable: (s: TableState) => void }
+
+/** The statuses a table's name filter offers: those its rows have, running first. */
+const statusesOf = (rows: ViewRow[]) =>
+  [...new Set(rows.map(rowStatus))].sort((a, b) => Number(b === "ACTIVE") - Number(a === "ACTIVE") || a.localeCompare(b));
+
+/** The head row: each column's name sorts by it (again to reverse); its funnel opens its filter. */
+function HeadRow({ first, cols, statuses, ar, ...p }: TableProps & { first: string; cols: [NumberColumn, string][]; statuses: string[]; ar: boolean }) {
+  return (
+    <tr>
+      <ColumnHead col="name" label={first} statuses={statuses} ar={ar} {...p} />
+      {cols.map(([col, label]) => <ColumnHead key={col} col={col} label={label} statuses={statuses} ar={ar} {...p} />)}
+    </tr>
+  );
+}
+
+function ColumnHead({ col, label, table, onTable, statuses, ar }: TableProps & { col: ColumnKey; label: string; statuses: string[]; ar: boolean }) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const { key, dir } = table.sort;
+  const sorted = key === col;
+  const filtered = col === "name"
+    ? !!table.filters.text.trim() || table.filters.statuses.length > 0
+    : (table.filters.ranges[col]?.min ?? table.filters.ranges[col]?.max) != null;
+  // A number starts with the biggest, the name with A; a second click reverses.
+  const sortBy = () => onTable({ ...table, sort: { key: col, dir: sorted ? (dir === "asc" ? "desc" : "asc") : col === "name" ? "asc" : "desc" } });
+  return (
+    <th aria-sort={sorted ? (dir === "asc" ? "ascending" : "descending") : undefined}>
+      <span className="alk-camp-th">
+        <button type="button" className={`alk-camp-sort${sorted ? " on" : ""}`} onClick={sortBy}
+          title={t("رتّب بهذا العمود؛ اضغط مرة أخرى لعكس الترتيب", "Sort by this column; click again to reverse")}>
+          {label}
+          {sorted ? (dir === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />) : <ChevronsUpDown size={12} className="alk-camp-sort-idle" />}
+        </button>
+        <button type="button" className={`alk-camp-funnel${filtered ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!anchor}
+          aria-label={t(`فلتر ${label}`, `Filter ${label}`)} title={t("فلتر", "Filter")} onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+          <Filter size={12} />
+        </button>
+      </span>
+      {anchor && <ColumnFilter anchor={anchor} col={col} label={label} table={table} onTable={onTable} statuses={statuses} ar={ar} onClose={() => setAnchor(null)} />}
+    </th>
+  );
+}
+
+/**
+ * A column's filter in a box by its funnel: the start of a word in the name
+ * and Meta's statuses, or a number's limits (both included). It sits outside
+ * the table, which scrolls sideways, and closes on Done, Escape or a click elsewhere.
+ */
+function ColumnFilter({ anchor, col, label, table, onTable, statuses, ar, onClose }: TableProps & {
+  anchor: HTMLButtonElement; col: ColumnKey; label: string; statuses: string[]; ar: boolean; onClose: () => void;
+}) {
+  const t = (a: string, e: string) => (ar ? a : e);
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
+  const range = col === "name" ? undefined : table.filters.ranges[col];
+  // The limits stay as typed ("1." while typing); the table gets the numbers.
+  const [min, setMin] = useState(range?.min != null ? String(range.min) : "");
+  const [max, setMax] = useState(range?.max != null ? String(range.max) : "");
+
+  useEffect(() => {
+    // Under the funnel, or over it when the funnel is low on the screen; never past the screen's sides.
+    const place = () => {
+      const r = anchor.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - 258, ar ? r.right - 250 : r.left));
+      setAt(r.bottom > window.innerHeight * 0.6 ? { bottom: window.innerHeight - r.top + 6, left } : { top: r.bottom + 6, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [anchor, ar]);
+  useEffect(() => {
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { onClose(); anchor.focus(); } };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [anchor, onClose]);
+
+  const setFilters = (filters: TableState["filters"]) => onTable({ ...table, filters });
+  const setRange = (lo: string, hi: string) => {
+    if (col === "name") return;
+    const ranges = { ...table.filters.ranges };
+    const r = { min: parseAmount(lo), max: parseAmount(hi) };
+    if (r.min == null && r.max == null) delete ranges[col];
+    else ranges[col] = r;
+    setFilters({ ...table.filters, ranges });
+  };
+  const clear = () => {
+    if (col === "name") setFilters({ ...table.filters, text: "", statuses: [] });
+    else { setMin(""); setMax(""); setRange("", ""); }
+  };
+  const statusText = (s: string) => (s ? deliveryLabel(s, ar) : t("لم تُبلغ عنه Meta", "Not reported by Meta"));
+  const chosen = table.filters.statuses;
+  if (!at) return null;
+  return createPortal(
+    <div ref={box} className="alk-marketing alk-camp-pop" dir={ar ? "rtl" : "ltr"} role="dialog" aria-label={t(`فلتر ${label}`, `Filter ${label}`)}
+      style={{ top: at.top, bottom: at.bottom, left: at.left }}>
+      <div className="alk-camp-pop-head">
+        <strong>{label}</strong>
+        <button type="button" className="alk-camp-link" onClick={clear}>{t("مسح", "Clear")}</button>
+      </div>
+      {col === "name" ? (
+        <>
+          <label>{t("ابحث في الاسم", "Search the name")}
+            <input autoFocus value={table.filters.text} placeholder={t("مثل: G1 أو Ad3", "e.g. G1 or Ad3")}
+              onChange={(e) => setFilters({ ...table.filters, text: e.target.value })} />
+          </label>
+          {(statuses.length > 1 || chosen.length > 0) && (
+            <fieldset className="alk-camp-pop-checks">
+              <legend>{t("الحالة في Meta", "State in Meta")}</legend>
+              {statuses.map((s) => (
+                <label key={s || "none"}>
+                  <input type="checkbox" checked={chosen.includes(s)}
+                    onChange={(e) => setFilters({ ...table.filters, statuses: e.target.checked ? [...chosen, s] : chosen.filter((x) => x !== s) })} />
+                  {statusText(s)}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </>
+      ) : (
+        <div className="alk-camp-pop-range">
+          <label>{t("من", "From")}
+            <input autoFocus inputMode="decimal" value={min} aria-invalid={!!min.trim() && parseAmount(min) == null}
+              onChange={(e) => { setMin(e.target.value); setRange(e.target.value, max); }} />
+          </label>
+          <label>{t("إلى", "To")}
+            <input inputMode="decimal" value={max} aria-invalid={!!max.trim() && parseAmount(max) == null}
+              onChange={(e) => { setMax(e.target.value); setRange(min, e.target.value); }} />
+          </label>
+        </div>
+      )}
+      {col === "ctr" && <p className="alk-camp-pop-hint">{t("بالنسبة المئوية، مثل 0.8", "A percentage, e.g. 0.8")}</p>}
+      <button type="button" className="alk-btn" onClick={onClose}>{t("تم", "Done")}</button>
+    </div>,
+    document.body,
+  );
+}
+
+/** Above a filtered table: how many rows show, and the way back to all of them. */
+function FilterNote({ shown, total, table, onTable, ar, f }: TableProps & { shown: number; total: number; ar: boolean; f: Formats }) {
+  const n = filterCount(table.filters);
+  if (!n) return null;
+  const count = ar ? (n === 1 ? "فلتر واحد" : n === 2 ? "فلتران" : n <= 10 ? `${f.n(n)} فلاتر` : `${f.n(n)} فلتراً`) : `${n} filter${n === 1 ? "" : "s"}`;
+  return (
+    <p className="alk-camp-filter-note" role="status">
+      {ar ? `يظهر ${f.n(shown)} من ${f.n(total)} · ${count}` : `Showing ${shown} of ${total} · ${count}`}
+      <button type="button" className="alk-camp-link" onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? "مسح الفلاتر" : "Clear filters"}</button>
+    </p>
+  );
+}
+
+/** In a table every row of which the filters hide. */
+function NoneShown({ cols, table, onTable, ar }: TableProps & { cols: number; ar: boolean }) {
+  return (
+    <tr className="alk-camp-none">
+      <td colSpan={cols}>
+        {ar ? "لا صفوف تطابق الفلاتر. " : "No rows match the filters. "}
+        <button type="button" className="alk-camp-link" onClick={() => onTable({ ...table, filters: TABLE_START.filters })}>{ar ? "مسح الفلاتر" : "Clear filters"}</button>
+      </td>
+    </tr>
+  );
+}
+
+function SetsTable({ rows, ads, table, onTable, ar, f, onAds }: TableProps & {
+  rows: ViewRow[]; ads: ViewRow[]; ar: boolean; f: Formats; onAds: (setId: string) => void;
+}) {
   const t = (a: string, e: string) => (ar ? a : e);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
   if (!rows.length) return <p className="alk-sidebar-note">{t("لا مجموعات إعلانية في Meta لهذه الحملة بعد.", "Meta has no ad sets for this campaign yet.")}</p>;
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar).length;
+  const shown = tableRows(rows, table, ar ? "ar" : "en");
   return (
+    <>
+    <FilterNote shown={shown.length} total={rows.length} table={table} onTable={onTable} ar={ar} f={f} />
     <div className="alk-table-wrap alk-meta-wrap">
       <table className="alk-table alk-simple-table alk-camp-table">
         <thead>
           <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar).length} ar={ar} />
-          <tr><th>{t("المجموعة الإعلانية", "Ad set")}</th>{[...META_HEAD(ar), ...APP_HEAD(ar)].map((h) => <th key={h}>{h}</th>)}</tr>
+          <HeadRow first={t("المجموعة الإعلانية", "Ad set")} cols={[...META_HEAD(ar), ...APP_HEAD(ar)]} statuses={statusesOf(rows)}
+            table={table} onTable={onTable} ar={ar} />
         </thead>
         <tbody>
-          {rows.map((r) => {
+          {!shown.length && <NoneShown cols={cols} table={table} onTable={onTable} ar={ar} />}
+          {shown.map((r) => {
             const budget = budgetOf(r.obj);
             const count = ads.filter((a) => a.setId === r.key).length;
             const isOpen = !!open[r.key];
@@ -465,10 +646,11 @@ function SetsTable({ rows, ads, ar, f, onAds }: { rows: ViewRow[]; ads: ViewRow[
       </table>
       <p className="alk-sidebar-note">{t("أرقام التطبيق للمجموعة هي مجموع إعلاناتها. اضغط المجموعة لكل أرقام Meta، واضغطها مرة أخرى للإغلاق.", "An ad set's app numbers add up its ads. Tap an ad set for all of Meta's numbers; tap it again to close.")}</p>
     </div>
+    </>
   );
 }
 
-function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, campaignId, projectId, apis, onSaved }: {
+function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeOf, canManage, campaignId, projectId, apis, onSaved }: TableProps & {
   rows: ViewRow[]; sets: ViewRow[]; filter: string | null; onFilter: (id: string | null) => void; ar: boolean; f: Formats;
   creativeOf?: (metaAdId: string) => Creative | null; canManage: boolean; campaignId: string; projectId: string | null; apis: CampaignApis; onSaved: () => void;
 }) {
@@ -477,7 +659,8 @@ function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, ca
   const [form, setForm] = useState<AdLinkInput | null>(null);
   const [shownImage, setShownImage] = useState<{ name: string; creative: Creative } | null>(null);
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
-  const shown = filter ? rows.filter((r) => r.setId === filter) : rows;
+  const inSet = filter ? rows.filter((r) => r.setId === filter) : rows;
+  const shown = tableRows(inSet, table, ar ? "ar" : "en");
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar, true).length;
   const unlinked = rows.filter((r) => r.obj && !r.link).length;
   return (
@@ -500,14 +683,17 @@ function AdsTab({ rows, sets, filter, onFilter, ar, f, creativeOf, canManage, ca
         <AdLinkForm key={form.id ?? "new"} initial={form} campaignId={campaignId} projectId={projectId} ar={ar} api={apis.attribution}
           onCancel={() => setForm(null)} onSaved={() => { setForm(null); onSaved(); }} />
       )}
-      {!shown.length ? <p className="alk-sidebar-note">{t("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p> : (
+      {inSet.length > 0 && <FilterNote shown={shown.length} total={inSet.length} table={table} onTable={onTable} ar={ar} f={f} />}
+      {!inSet.length ? <p className="alk-sidebar-note">{t("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p> : (
         <div className="alk-table-wrap alk-meta-wrap">
           <table className="alk-table alk-simple-table alk-camp-table">
             <thead>
               <Band meta={META_HEAD(ar).length} app={APP_HEAD(ar, true).length} ar={ar} />
-              <tr><th>{t("الإعلان", "Ad")}</th>{[...META_HEAD(ar), ...APP_HEAD(ar, true)].map((h) => <th key={h}>{h}</th>)}</tr>
+              <HeadRow first={t("الإعلان", "Ad")} cols={[...META_HEAD(ar), ...APP_HEAD(ar, true)]} statuses={statusesOf(inSet)}
+                table={table} onTable={onTable} ar={ar} />
             </thead>
             <tbody>
+              {!shown.length && <NoneShown cols={cols} table={table} onTable={onTable} ar={ar} />}
               {shown.map((r) => {
                 const creative = creativeOf?.(r.key) ?? null;
                 const first = creative?.images[0] ?? null;

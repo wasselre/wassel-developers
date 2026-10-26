@@ -9,7 +9,7 @@ import '../pages/Marketing/studio.css';
 import '../pages/Marketing/mos.css';
 // A DEV-only exercise of the campaign page (docs/marketing-campaign-view.md). Synthetic data; no requests.
 // Shaped like Samma - IG1: running, two ad sets (G1 with a daily budget, Option1 with a lifetime one), five ads each;
-// the five G1 ads have designs in the app. A second campaign is not in Meta yet.
+// the five G1 ads have designs in the app; Option1 Ad7 is paused (for the tables' status filter). A second campaign is not in Meta yet.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
 
 const LIVE = '00000000-0000-4000-8000-000000000002';
@@ -59,7 +59,8 @@ function metaFor(campaign: string, from: string | null, to: string | null): Meta
     object({ meta_id: '120248871281800732', level: 'campaign', name: 'Samma - IG1', campaign_meta_id: null, objective: 'OUTCOME_LEADS', optimization_goal: null, learning_stage: null }, k, all),
     object({ meta_id: SETS.g1, level: 'adset', name: 'Samma - IG1 - G1', daily_budget: 200 }, k, add(ADS.filter((a) => a.set === 'g1'))),
     object({ meta_id: SETS.opt, level: 'adset', name: 'Samma - IG1 - Option1 Olaya+Nafel', lifetime_budget: 2000, budget_remaining: 230 }, k, add(ADS.filter((a) => a.set === 'opt'))),
-    ...ADS.map((a) => object({ meta_id: a.meta, level: 'ad', name: name(a), adset_meta_id: SETS[a.set], learning_stage: null }, k, a)),
+    ...ADS.map((a) => object({ meta_id: a.meta, level: 'ad', name: name(a), adset_meta_id: SETS[a.set], learning_stage: null,
+      ...(a.meta === '120252401028120732' ? { status: 'PAUSED', effective_status: 'PAUSED' } : {}) }, k, a)),
   ];
   const days = DAYS.filter((d) => (!from || d >= from) && (!to || d <= to)).map((day) => ({ ...sums(share(day, day), all, 1), day })).reverse();
   return { ...base, meta_campaign_ids: ['120248871281800732'], objects, days,

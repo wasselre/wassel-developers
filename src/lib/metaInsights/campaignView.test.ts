@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { AdLink } from '../adAttribution/client';
 import type { MarketingAds } from '../dashboards/client';
 import type { MetaCampaignNumbers, MetaObject, MetaSums } from './client';
-import { budgetOf, buildView, dayRows, firstDay, periodRange, runState } from './campaignView';
+import {
+  TABLE_START, budgetOf, buildView, columnValue, dayRows, filterCount, firstDay, nameHas, parseAmount, periodRange, rowStatus, runState, tableRows,
+  type TableFilters, type TableState, type ViewRow,
+} from './campaignView';
 
 const sums = (spend: number, extra: Partial<MetaSums> = {}): MetaSums => ({ days: 1, spend, impressions: 1000, clicks: 20, link_clicks: 10, outbound_clicks: null,
   conversations: 4, first_replies: 3, depth2: 2, depth3: 1, post_engagement: 0, reactions: 0, comments: 0, saves: 0, shares: 0, profile_visits: 0,
@@ -99,5 +102,76 @@ describe('Meta numbers next to the app people', () => {
     expect(budgetOf(obj('S', 'adset', null, 0, { daily_budget: 200 }))).toEqual({ kind: 'daily', amount: 200 });
     expect(budgetOf(obj('S', 'adset', null, 0, { daily_budget: 0, lifetime_budget: 1500 }))).toEqual({ kind: 'lifetime', amount: 1500 });
     expect(budgetOf(null)).toBeNull();
+  });
+});
+
+describe('sorting and filtering the tables', () => {
+  // A1 spent 200.02 for 5 leads (40.004 a lead, shown 40.00), A2 100 for 2, A3 200 without a ManyChat link (no people),
+  // A4 paused with 50 and no lead, A9 linked but not reported by Meta.
+  const m = meta([obj('C', 'campaign', null, 550), obj('S1', 'adset', null, 550),
+    obj('A1', 'ad', 'S1', 200.02, { name: 'Samma Ad1' }), obj('A2', 'ad', 'S1', 100, { name: 'Samma Ad2' }),
+    obj('A3', 'ad', 'S1', 200, { name: 'Other Ad3' }), obj('A4', 'ad', 'S1', 50, { name: 'Samma Ad4', effective_status: 'PAUSED' })]);
+  const v = buildView(m, [app([{ id: 'A1', set: 'S1', leads: 5, fresh: 4 }, { id: 'A2', set: 'S1', leads: 2, fresh: 1 }, { id: 'A4', set: 'S1', leads: 0, fresh: 0 }],
+    { leads: 7, fresh: 5 })], [link('A1', 6), link('A2', 2), link('A4', 0), link('A9', 1)]);
+  const keys = (rows: ViewRow[]) => rows.map((r) => r.key);
+  const state = (key: TableState['sort']['key'], dir: 'asc' | 'desc', filters: Partial<TableFilters> = {}): TableState =>
+    ({ sort: { key, dir }, filters: { ...TABLE_START.filters, ...filters } });
+
+  it('opens biggest spend first, as before', () => {
+    expect(keys(tableRows(v.ads, TABLE_START, 'en'))).toEqual(['A1', 'A3', 'A2', 'A4', 'A9']);
+  });
+  it('sorts a number column either way; a row without the number goes last', () => {
+    expect(keys(tableRows(v.ads, state('cost_per_lead', 'asc'), 'en'))).toEqual(['A1', 'A2', 'A3', 'A4', 'A9']);
+    expect(keys(tableRows(v.ads, state('cost_per_lead', 'desc'), 'en'))).toEqual(['A2', 'A1', 'A3', 'A4', 'A9']);
+    expect(keys(tableRows(v.ads, state('leads', 'desc'), 'en'))).toEqual(['A1', 'A2', 'A4', 'A9', 'A3']);
+    expect(keys(tableRows(v.ads, state('spend', 'asc'), 'en'))).toEqual(['A4', 'A2', 'A3', 'A1', 'A9']);
+  });
+  it('sorts by name', () => {
+    expect(keys(tableRows(v.ads, state('name', 'asc'), 'en'))).toEqual(['A9', 'A3', 'A1', 'A2', 'A4']);
+    expect(keys(tableRows(v.ads, state('name', 'desc'), 'en'))).toEqual(['A4', 'A2', 'A1', 'A3', 'A9']);
+  });
+  it('filters by part of the name and by Meta status', () => {
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { text: '  SAMMA ' }), 'en'))).toEqual(['A1', 'A2', 'A4']);
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { statuses: ['PAUSED'] }), 'en'))).toEqual(['A4']);
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { statuses: [''] }), 'en'))).toEqual(['A9']);
+    expect(rowStatus(v.ads.find((a) => a.key === 'A1')!)).toBe('ACTIVE');
+  });
+  it('limits a number column, both ends included, as the table shows it', () => {
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { ranges: { leads: { min: 1, max: null } } }), 'en'))).toEqual(['A1', 'A2']);
+    // 40.004 shows as 40.00, so «at most 40» keeps it.
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { ranges: { cost_per_lead: { min: null, max: 40 } } }), 'en'))).toEqual(['A1']);
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { ranges: { spend: { min: 100, max: 200 } } }), 'en'))).toEqual(['A3', 'A2']);
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { text: 'samma', ranges: { leads: { min: 1, max: null } } }), 'en'))).toEqual(['A1', 'A2']);
+  });
+  it('counts the filters that are set', () => {
+    expect(filterCount(TABLE_START.filters)).toBe(0);
+    expect(filterCount({ text: ' x ', statuses: ['ACTIVE'], ranges: { spend: { min: 1, max: null }, leads: { min: null, max: null } } })).toBe(3);
+  });
+  it('reads a row as the table shows it', () => {
+    const a4 = v.ads.find((a) => a.key === 'A4')!;
+    expect(columnValue(a4, 'cost_per_lead')).toBeNull();
+    expect(columnValue({ ...a4, obj: { ...a4.obj!, period: null } }, 'spend')).toBe(0);
+    expect(columnValue(v.ads.find((a) => a.key === 'A9')!, 'spend')).toBeNull();
+    expect(columnValue(v.ads.find((a) => a.key === 'A2')!, 'ctr')).toBe(1);
+  });
+  it('finds the name text at the start of a word', () => {
+    expect(nameHas('Samma - IG1 - G1 - Ad1', 'g1', 'en')).toBe(true);
+    expect(nameHas('Samma - IG1 - Option1 - Ad1', 'g1', 'en')).toBe(false);
+    expect(nameHas('Samma - IG1 - Option1 Olaya+Nafel', 'opt', 'en')).toBe(true);
+    expect(nameHas('Samma - IG1 - Option1 Olaya+Nafel', 'nafel', 'en')).toBe(true);
+    expect(nameHas('Samma - IG1 - G1 - Ad1', 'g1 - ad1', 'en')).toBe(true);
+    expect(nameHas('اختبار ربط Meta — متوقف دون إنفاق', 'متوقف', 'ar')).toBe(true);
+    expect(nameHas('اختبار ربط Meta — متوقف دون إنفاق', 'وقف', 'ar')).toBe(false);
+    expect(nameHas('anything', '  ', 'en')).toBe(true);
+  });
+  it('reads numbers typed in Arabic or Latin digits', () => {
+    expect(parseAmount('١٢٣٫٥')).toBe(123.5);
+    expect(parseAmount('۱۲')).toBe(12);
+    expect(parseAmount(' 1,250 ')).toBe(1250);
+    expect(parseAmount('٣٬٠٠٩')).toBe(3009);
+    expect(parseAmount('0.75%')).toBe(0.75);
+    expect(parseAmount('')).toBeNull();
+    expect(parseAmount('abc')).toBeNull();
+    expect(parseAmount('.')).toBeNull();
   });
 });

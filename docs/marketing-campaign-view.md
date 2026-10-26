@@ -41,6 +41,16 @@ Riyadh) and five tabs:
   request Meta answered with that ad. One content can serve several ads: on
   26 October 2026 the five Option1 ads of Samma - IG1 were linked to the G1
   designs they reuse (their ManyChat tags name the same 2P/3P/7P/8P/9P).
+- **Sorting and filters (both tables, 26 October 2026):** a column's name sorts
+  the table by it, the biggest number (or the name from A) first; a second click
+  reverses it. Rows without the number («—») always go last. The tables open by
+  spend, biggest first. Each column's funnel opens its filter: the first column
+  searches the start of a word in the name («G1» finds the G1 ads, not «IG1»)
+  and picks Meta's states; a number column takes «من» / «إلى», both included,
+  compared as shown (two decimals; Arabic digits work). A row without that
+  number is left out. Above the table, «يظهر ٥ من ١٠» and «مسح الفلاتر». Sorting
+  and filters stay while moving between tabs. The logic is `tableRows` in
+  `src/lib/metaInsights/campaignView.ts`.
 - **المحتوى:** the content and ad creation requests, as before.
 - **آخر الواصلين:** the latest people from the campaign's ads and their call tasks.
 

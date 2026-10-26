@@ -187,6 +187,13 @@ export interface PaidExecution {
   leads: number | null;
   qualified: number | null;
 }
+// One Meta ad as the app knows it (mos_execution_ads); several ads can be made from one content.
+export interface PaidAd {
+  id: string;
+  execution_id: string;
+  content_id: string | null;
+  platform_ad_id: string | null;
+}
 export interface Attribution {
   id: string;
   campaign_id: string | null;
@@ -212,6 +219,7 @@ export interface WorkspaceData {
   standalone: StandaloneTask[];
   paid: PaidExecution[];
   attributions: Attribution[];
+  paidAds: PaidAd[];
 }
 
 // The established account RLS remains the boundary. Fetch all pages, not a project cap.
@@ -232,6 +240,7 @@ async function rows<T>(table: string, columns = "*"): Promise<T[]> {
         "mos_content_types",
         "mos_platform_accounts",
         "mos_campaign_executions",
+        "mos_execution_ads",
       ].includes(table)
     )
       query = query.is("archived_at", null);
@@ -262,6 +271,7 @@ export async function loadMarketing(): Promise<WorkspaceData> {
     "standalone",
     "paid",
     "attributions",
+    "paidAds",
   ] as const;
   const tables = [
     "mos_content",
@@ -280,6 +290,7 @@ export async function loadMarketing(): Promise<WorkspaceData> {
     "mos_manual_tasks",
     "mos_campaign_executions",
     "client_attributions",
+    "mos_execution_ads",
   ];
   const result = await Promise.all(
     tables.map((table, i) =>

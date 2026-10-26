@@ -36,6 +36,11 @@ Riyadh) and five tabs:
   about it; tap it again, or «إغلاق», to close. Tap its picture to see the final
   design full size in a popup, with its vertical version when there is one.
   Managers link an ad to its ManyChat tag here.
+  An ad's design is the final files of the content the app's row for that ad
+  (`mos_execution_ads`) was made from, else of the content whose ad creation
+  request Meta answered with that ad. One content can serve several ads: on
+  26 October 2026 the five Option1 ads of Samma - IG1 were linked to the G1
+  designs they reuse (their ManyChat tags name the same 2P/3P/7P/8P/9P).
 - **المحتوى:** the content and ad creation requests, as before.
 - **آخر الواصلين:** the latest people from the campaign's ads and their call tasks.
 

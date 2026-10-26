@@ -292,6 +292,6 @@ function ThankYou({ token, view, reload }: { token: string; view: CustomerView; 
         <Download size={16} />{busy ? 'جارٍ التجهيز…' : 'تحميل نموذج الحجز الموقع'}</button>}
       {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
     </section>
-    <p className="text-center text-xs leading-relaxed text-charcoal/55">لأي استفسار تواصل مع موظف المبيعات{s.sales_rep_ar ? ` ${String(s.sales_rep_ar)}` : ''}. يمكنك العودة لهذا الرابط في أي وقت لمعرفة حالة حجزك.</p>
+    <p className="text-center text-xs leading-relaxed text-charcoal/55">لأي استفسار تواصل مع موظف المبيعات. يمكنك العودة لهذا الرابط في أي وقت لمعرفة حالة حجزك.</p>
   </>;
 }

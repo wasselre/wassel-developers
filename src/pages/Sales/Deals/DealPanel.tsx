@@ -6,7 +6,7 @@
  * this panel only offers the next steps.
  */
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Banknote, CalendarClock, History, CheckCircle2, CircleDashed, FileText, KeyRound, Landmark, Loader2, NotebookPen, Upload, X } from 'lucide-react';
+import { Banknote, CalendarClock, History, XCircle, CheckCircle2, CircleDashed, FileText, KeyRound, Landmark, Loader2, NotebookPen, Upload, X } from 'lucide-react';
 import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { modelByName } from '@/lib/projects/projectView';
@@ -34,6 +34,9 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   const rmId = useAppStore((s) => modelByName(s.models, 'reservations')?.id ?? 'reservations');
   const stored = useAppStore((s) => (s.records[rmId] ?? []).find((r) => r.id === row.id));
   const holdsConfirm = useHas('sales', 'reservations.confirm');
+  // Cancelling is the database's inventory_action rule: reservations.manage, inventory editing or an administrator.
+  const holdsManage = useHas('sales', 'reservations.manage');
+  const editsInventory = useHas('inventory', 'projects.edit');
   const admin = useAppStore((s) => !!s.currentUserId && isAdmin(s.currentUserId, s.users, s.profiles, s.previewProfileId));
   const [state, setState] = useState<DealState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +133,13 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
             {live.status === 'confirmed' && <Hold isAr={isAr} t={t} until={live.expires_at} ended={holdEnded} canExtend={state.can_extend} busy={busy}
               extended={r.hold_extension_reason as string | undefined}
               onExtend={(date, note) => run('extend_hold', { date, note }, t('تم تمديد الحجز.', 'The hold was extended.'))} />}
+            {(live.status === 'draft' || live.status === 'confirmed') && (admin || holdsManage || editsInventory) &&
+              <CancelDeal t={t} busy={busy} onCancel={async (reason) => {
+                setBusy(true); setError(null); setDone(null);
+                try { await runInventory('cancel_reservation', row.id, { notes: reason }); setDone(t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.')); return true; }
+                catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+                finally { setBusy(false); }
+              }} />}
           </Section>}
 
           {state && active && <Section icon={<Banknote size={15} />} title={t('طريقة الدفع', 'Payment method')}>
@@ -314,6 +324,23 @@ function Hold({ isAr, t, until, ended, canExtend, busy, extended, onExtend }: {
       <div className="col-span-2 flex gap-2"><button type="submit" disabled={busy} className={primary}>{t('تمديد', 'Extend')}</button><button type="button" className={small} onClick={() => setOpen(false)}>{t('إلغاء', 'Cancel')}</button></div>
     </form>}
   </div>;
+}
+
+function CancelDeal({ t, busy, onCancel }: { t: (a: string, e: string) => string; busy: boolean; onCancel: (reason: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  if (!open) return <div className="mt-2 border-t border-sand/50 pt-2">
+    <button type="button" disabled={busy} onClick={() => setOpen(true)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-40"><XCircle size={13} />{t('إلغاء الحجز', 'Cancel the reservation')}</button>
+  </div>;
+  return <form className="mt-2 space-y-2 rounded-lg border border-red-200 bg-red-50 p-2" onSubmit={(e) => { e.preventDefault(); void onCancel(reason.trim()).then((ok) => { if (ok) setOpen(false); }); }}>
+    <p className="font-semibold text-red-800">{t('إلغاء هذا الحجز؟ تعود الوحدة متاحة للبيع، ويبقى طريق استرداد المبلغ إن كان هناك إيصال.', 'Cancel this reservation? The unit goes back on sale; a refund stays available if there is a receipt.')}</p>
+    <label className="grid gap-1">{t('سبب الإلغاء', 'Reason')}
+      <input className={field} value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} autoFocus /></label>
+    <div className="flex gap-2">
+      <button type="submit" disabled={busy || !reason.trim()} className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">{t('تأكيد الإلغاء', 'Confirm cancellation')}</button>
+      <button type="button" className={small} onClick={() => setOpen(false)}>{t('تراجع', 'Keep it')}</button>
+    </div>
+  </form>;
 }
 
 function NoteBox({ t, disabled, onAdd }: { t: (a: string, e: string) => string; disabled: boolean; onAdd: (note: string) => Promise<boolean> }) {

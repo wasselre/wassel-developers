@@ -153,7 +153,9 @@ const gates: ReservationGateActions = {
     sync(d);
   },
 };
-useAppStore.setState({ initialized: true, currentUserId: ME, language: 'ar' } as never);
+// The QA user is a synthetic administrator, so the manager-only controls (cancel, extend) show.
+useAppStore.setState({ initialized: true, currentUserId: ME, language: 'ar', users: [{ id: ME, name_ar: 'يوسف (تجربة)', name_en: 'Yousef (QA)', profile_id: 'qa-admin', is_active: true }],
+  profiles: [{ id: 'qa-admin', name: 'QA admin', is_admin: true, permissions: {} }] } as never);
 
 function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';

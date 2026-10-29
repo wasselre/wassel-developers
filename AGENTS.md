@@ -8,6 +8,25 @@ External actions are switched per capability, not globally: see "Capabilities as
 The target project ref in config/isolation.json must match every Supabase URL before any runtime or deployment.
 No automatic first-user administrator adoption. Create Auth and public.users deliberately with the approved administrator address.
 Use fresh Git history. Record source provenance in config/provenance.json.
+All access comes from workspace roles: see "Access comes from workspace roles" below. No access decision lives only in code.
+
+## Access comes from workspace roles (owner rule, 2026-10-29)
+
+Every section, tab, page, panel, action, report or list is opened by a workspace permission, so the owner can switch it per role in that workspace's Roles settings (`src/pages/Settings/Workspaces/RolesSection.tsx`). That includes what everyone gets today: its permission goes to the workspace's default role. No access decision lives only in code. This holds for everything new, and for existing code whenever you change its access.
+
+When you build something:
+- **Give it a permission.** A new area or action gets its own key in `alk_permission_catalog`, added by the feature's migration, with Arabic and English labels the owner understands. Make it `scoped` when it decides how many rows someone sees, so the role picks own, team or all. Share a key only when the access really is the same (`sw_whatsapp` and `sw_unanswered` both follow `conversations.view`), never as a shortcut: the Sales «الصفقات» tab borrowed `clients.view`, so no role setting could change it.
+- **Seed it in the same migration**: to the roles that had the access before, so the release changes no one's access; for something new, to the roles the owner named (the default role when it is for everyone). The owner changes it per role afterwards.
+- **Check that one key at every layer:**
+  - pages and tabs: `PAGE_GRANTS` in `src/lib/access/pages.ts`, read with `useCanAccessPage`;
+  - buttons and forms: `useCan` / `useHas` (`src/lib/access/useAccess.ts`);
+  - the database: `alkhoyool_private.can` / `has` / `sees` in RPCs and row security, applying the role's own / team / all;
+  - server endpoints: `alk_authorize(kind, key)` through `api/_lib/workspaceAccess.ts`.
+
+  The database or the endpoint enforces it; the browser only hides what the person cannot use.
+- **Never decide access at runtime by** a role's name or key, a user id or email, a "manager" flag, a fixed rule such as "agents see their own, managers see all", the workspace-administration permissions standing in for a feature's own permission, or a check that exists only in the browser.
+
+These are not access decisions and stay as they are: system owners pass every check; an assignee completes their own assigned step (rule 2 in `docs/workspaces-access.md`); a display mode such as the phone simple view may hide a screen but grants nothing. Capability switches (next section) decide whether the app may do something at all, never who may. Known gaps: "Known follow-ups" in `docs/workspaces-access.md`.
 
 ## Capabilities as configured in code (2026-10-16)
 

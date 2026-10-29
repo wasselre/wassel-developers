@@ -20,7 +20,7 @@ Permission catalog: `alk_permission_catalog` (seeded by the first migration; the
 
 ## Rules
 
-1. **Code supplies the options; settings decide.** Workspace kinds, permission keys and visibility levels are code. Roles, teams, workflows and capacity are settings.
+1. **Code supplies the options; settings decide.** Workspace kinds, permission keys and visibility levels are code. Roles, teams, workflows and capacity are settings. Who may open, see or do anything is always a role permission, never code alone: every new section, tab, page, action or data scope gets its own catalog permission, seeded by its migration and checked at every layer ("Access comes from workspace roles" in `AGENTS.md`, owner rule 2026-10-29).
 2. **Doing work comes from assignment.** An assignee (or anyone holding the role of an unassigned pool task) can open the item and complete their step. Permissions cover managing things and seeing beyond your own work.
 3. **Grant only what you hold.** `alk_access_save` refuses to grant, edit, assign or remove a role or permission beyond the caller's own access. System owners are unrestricted.
 
@@ -76,3 +76,6 @@ In the browser, once workspace access loads, `resolveActiveProfile` evaluates a 
 
 - The content screen (`StudioContent.tsx`, reserved by another session) does not yet list required sizes per slot; the server names missing or extra sizes on upload and submit.
 - Inventory screens do not yet hide actions a viewer cannot take; the server refuses them.
+- Access still decided in code, against rule 1:
+  - Sales «الصفقات» (`sw_deals`) opens with `clients.view`. `alk_deals()` (`20261025200000_alkhoyool_deals.sql`) lists every deal to `reservations.manage` and only own-client deals to everyone else, whatever scope the role has. It needs its own scoped permission.
+  - Sales «البث» shows to anyone holding a workspace-administration permission (`can_configure`, `src/pages/Sales/SalesWorkspace.tsx`), not by a permission of its own.

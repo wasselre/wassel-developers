@@ -102,7 +102,13 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     setWorking(true); setNote(null);
     try { const text = await work(); if (text) setNote({ ok: true, text }); await reload(); }
     catch (e) {
-      setNote({ ok: false, text: e instanceof SmsDisabledError ? t('الإرسال التلقائي غير مفعّل بعد — انسخ الرابط أو أرسله من واتسابك.', 'Automatic sending is not switched on yet — copy the link or send it from your WhatsApp.') : e instanceof Error ? e.message : String(e) });
+      const message = e instanceof Error ? e.message : String(e);
+      const phone = String((state?.document?.snapshot as Record<string, unknown> | undefined)?.client_phone ?? '');
+      setNote({ ok: false, text: e instanceof SmsDisabledError ? t('الإرسال التلقائي غير مفعّل بعد — انسخ الرابط أو أرسله من واتسابك.', 'Automatic sending is not switched on yet — copy the link or send it from your WhatsApp.')
+        : /not a Saudi mobile number/.test(message)
+          ? t(`رقم جوال العميل في نموذج الحجز${phone ? ` (⁦${phone}⁩)` : ''} ليس جوالاً سعودياً صحيحاً، فلا يمكن إرسال الرابط أو رمز التحقق. صحّح رقم العميل ثم ألغِ الحجز وأنشئه من جديد، أو حمّل PDF وأرسله بنفسك.`,
+              `The client phone on the reservation form${phone ? ` (${phone})` : ''} is not a valid Saudi mobile, so the link and code cannot be sent. Correct the client's phone, then cancel and create the reservation again, or download the PDF and send it yourself.`)
+          : message });
     } finally { setWorking(false); }
   };
   const openFile = (id: unknown) => void attempt(async () => { window.open((await signDownloadUrl(String(id))).url, '_blank', 'noopener'); });

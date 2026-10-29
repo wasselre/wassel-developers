@@ -42,6 +42,15 @@ export async function saveReservationForm(form: ReservationFormSettings, baseVer
   return data as ReservationFormVersion;
 }
 
+/** A Saudi mobile as 9665XXXXXXXX (the database's ksa_phone_canon rule), or null: links and codes go only to these. */
+export function saudiMobile(phone: string | null | undefined): string | null {
+  let d = String(phone ?? '').replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0')) d = '966' + d.slice(1);
+  else if (d.length === 9) d = '966' + d;
+  return /^9665\d{8}$/.test(d) ? d : null;
+}
+
 /** The fee and duration a project's reservations use: its own values, else the defaults. */
 export function reservationTermsFor(form: ReservationFormSettings, projectId: string | null | undefined): { fee: number; days: number } {
   const own = projectId ? form.projects?.[projectId] : undefined;

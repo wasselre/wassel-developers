@@ -47,6 +47,17 @@ After the receipt is uploaded (or once the reservation is confirmed) the custome
 
 ## Switching on official WhatsApp (Meta Cloud API)
 
+**Since 2026-10-29 the codes and links go from a WhatsApp account of their own:** «الخيول العربية» **1805342337505924**, owned by Alkhoyool Alarabia.
+- **Why a separate account:** the first account bills through ManyChat's credit line, so Meta refused every send from this app with #200.
+- **Billing:** the new account bills the company's Visa ending 9161 (default; Saudi riyal; Riyadh time). It has no partner.
+- **Number:** +966 9200 18322, **Phone number ID 1432074449983898**. It was deleted from the old account, added here, verified by voice call and registered (the owner chose the PIN). Its display name was in review at the switch.
+- **Templates (all approved):** `reservation_code`, `reservation_link_v2` and `reservation_signed_copy_v2`, the same text as before.
+- **App:** the system user alkhoyool-reservations has full access, and the app is subscribed.
+- **Vercel:** `ALKHOYOOL_WA_PHONE_NUMBER_ID` = 1432074449983898.
+- **Test:** the first test code to a staff phone was accepted by Meta.
+
+06015 stays in the ManyChat account, untouched.
+
 **Done on 2026-10-19 (owner's Chrome, owner approved each submit):** the WhatsApp account «الخيول العربية» (ID 501357543062916) is owned by the business Alkhoyool Alarabia; sending number +966 9200 06015, **Phone number ID 571204222741608** (the same number ManyChat uses). Templates: `reservation_code` (Authentication, Arabic, copy code, 5-minute expiry and validity) — active; `reservation_link` and `reservation_signed_copy` (Utility, Arabic, dynamic button `https://sign.alkhoyool.com/r/{{1}}`, Meta link tracking off) — in review.
 
 **Customer address:** `https://alkhoyool.wassel.re` for now (`publicOrigin` in `src/lib/isolation/reservationLink.ts`; owner 2026-10-19, no access to alkhoyool.com DNS yet). It is also the staff address, so nothing is redirected. The first link templates (`reservation_link`, `reservation_signed_copy`) point to `sign.alkhoyool.com` and are not used; the ones in use point to `https://alkhoyool.wassel.re/r/{{1}}`. Moving to an alkhoyool.com address later means new templates with that URL and changing `publicOrigin`.

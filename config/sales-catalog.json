@@ -2167,6 +2167,39 @@
     }
   },
   "sequences": {
+    "assistant_follow_up": {
+      "label_en": "The assistant follows up",
+      "label_ar": "متابعة المساعد",
+      "task_type": "whatsapp_follow_up",
+      "steps": [
+        {
+          "day": 1,
+          "channel": "whatsapp",
+          "mode": "auto",
+          "template_key": "assistant_check_in",
+          "message_ar": "السلام عليكم، ما زلنا في خدمتك في {{company}}. هل ما زلت تبحث عن عقار؟",
+          "message_en": "Hello from {{company}}. Are you still looking for a home? We are here to help."
+        },
+        {
+          "day": 4,
+          "channel": "whatsapp",
+          "mode": "auto",
+          "template_key": "assistant_check_in",
+          "message_ar": "السلام عليكم، ما زلنا في خدمتك في {{company}}. هل ما زلت تبحث عن عقار؟",
+          "message_en": "Hello from {{company}}. Are you still looking for a home? We are here to help."
+        },
+        {
+          "day": 11,
+          "channel": "whatsapp",
+          "mode": "auto",
+          "template_key": "assistant_last_check_in",
+          "message_ar": "السلام عليكم، هذه آخر رسالة متابعة منّا. إن احتجت أي مساعدة فنحن هنا.",
+          "message_en": "Hello, this is our last follow-up message. We are here whenever you need us."
+        }
+      ],
+      "end_status": "غير متجاوب",
+      "end_after_days": 2
+    },
     "unknown_interest": {
       "label_en": "Never reached: introduction, then weekly WhatsApp",
       "label_ar": "لم نتمكن من الوصول: تعريف ثم واتساب أسبوعي",

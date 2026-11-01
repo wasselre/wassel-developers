@@ -20,7 +20,7 @@ import { assertPairingEnabled, approvedWebhookUrl, requireRegisteredSession, ver
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
-import { createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage, WahaError } from '../_lib/waha.js';
+import { createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage, WahaError } from '../_lib/whatsappGateway.js';
 
 export const config = {
   runtime: 'edge',

@@ -907,9 +907,25 @@ const MILESTONES: Partial<Record<MilestoneKey, MilestoneConfig>> = {
 const UNANSWERED_END = 'غير متجاوب';
 const step = (day: number, template_key: string, message_ar: string, message_en: string) =>
   ({ day, channel: 'whatsapp' as const, mode: 'task' as const, template_key, message_ar, message_en });
+// The assistant's own rounds: held rows the assistant sends when its checks allow it (docs/whatsapp/assistant-settings.md).
+const autoStep = (day: number, template_key: string, message_ar: string, message_en: string) =>
+  ({ day, channel: 'whatsapp' as const, mode: 'auto' as const, template_key, message_ar, message_en });
+const ASSISTANT_AR = 'السلام عليكم، ما زلنا في خدمتك في {{company}}. هل ما زلت تبحث عن عقار؟';
+const ASSISTANT_EN = 'Hello from {{company}}. Are you still looking for a home? We are here to help.';
 const CHECK_IN_AR = 'السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.';
 const CHECK_IN_EN = 'Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help.';
 const SEQUENCES: Record<string, SequenceConfig> = {
+  assistant_follow_up: {
+    label_en: 'The assistant follows up', label_ar: 'متابعة المساعد',
+    task_type: 'whatsapp_follow_up',
+    steps: [
+      autoStep(1, 'assistant_check_in', ASSISTANT_AR, ASSISTANT_EN),
+      autoStep(4, 'assistant_check_in', ASSISTANT_AR, ASSISTANT_EN),
+      autoStep(11, 'assistant_last_check_in', 'السلام عليكم، هذه آخر رسالة متابعة منّا. إن احتجت أي مساعدة فنحن هنا.', 'Hello, this is our last follow-up message. We are here whenever you need us.'),
+    ],
+    end_status: UNANSWERED_END,
+    end_after_days: 2,
+  },
   unknown_interest: {
     label_en: 'Never reached: introduction, then weekly WhatsApp', label_ar: 'لم نتمكن من الوصول: تعريف ثم واتساب أسبوعي',
     task_type: 'whatsapp_follow_up',

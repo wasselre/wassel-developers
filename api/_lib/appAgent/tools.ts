@@ -1,13 +1,16 @@
 import type { AgentAction, AgentContext, SearchCriteria } from '../../../src/lib/whatsappAgent/types.js';
 import { fittingUnits, fold, searchCatalog, validateCriteria, profileCriteria } from './catalog.js';
+import { customerSaidIt, decideHandover } from './handover.js';
+import { DEFAULT_ASSISTANT_SETTINGS, type HandoverTrigger } from '../../../src/lib/whatsappAgent/settings.js';
 const searchProperties = {
     project_id: { type: 'string' }, city: { type: 'string' }, district: { type: 'string' }, readiness: { type: 'string' },
-    unit_type: { type: 'string' }, bedrooms: { type: 'number' }, budget_max: { type: 'number' }, area_min: { type: 'number' },
+    unit_type: { type: 'string' }, bedrooms: { type: 'number' }, budget_max: { type: 'number' }, area_min: { type: 'number' }, area_max: { type: 'number' },
     floor: { type: 'string' }, floor_min: { type: 'number' }, floor_max: { type: 'number' }, features: { type: 'array', items: { type: 'string' } }, profile_id: { type: 'string' }, unit_code:{type:'string'},
 };
+const HANDOFF_REASONS = ['person_ask', 'complaint', 'negotiation', 'reservation', 'financing', 'on_site', 'multi_unit', 'broker', 'not_buying', 'other'] as const;
 const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({ name, description, input_schema: { type: 'object' as const, properties, required, additionalProperties: false } });
 export const AGENT_TOOLS = [
-    tool('search_projects', 'Search only approved company projects with exact unit-level filters and facets.', searchProperties),
+    tool('search_projects', 'Search only approved company projects with exact unit-level filters and facets. When nothing fits, returns alternatives that each miss one condition.', searchProperties),
     tool('find_project', 'Resolve a customer name inside the approved catalog; ambiguity returns multiple names.', { name: { type: 'string' } }, ['name']),
     tool('get_project_facts', 'Current approved customer knowledge and available units, never internal records.', { project_id: { type: 'string' } }, ['project_id']),
     tool('search_units', 'Available units in an approved project; all conditions must hold on the same unit.', searchProperties, ['project_id']),
@@ -19,7 +22,7 @@ export const AGENT_TOOLS = [
     tool('book_visit', 'Request confirmation of an agreed exact date/time, NOT a confirmed booking.', { project_id: { type: 'string' }, at: { type: 'string' }, customer_evidence: { type: 'string' } }, ['project_id', 'at', 'customer_evidence']),
     tool('record_visit', 'Review item for a customer-reported visit; no stage changes.', { project_id: { type: 'string' }, at: { type: 'string' }, customer_evidence: { type: 'string' } }, ['project_id', 'at', 'customer_evidence']),
     tool('propose_preferences', 'Evidence-backed changes for ONE known profile, for rep review.', { profile_id: { type: 'string' }, unit_code:{type:'string'}, changes: { type: 'object' }, customer_evidence: { type: 'string' } }, ['profile_id', 'changes', 'customer_evidence']),
-    tool('handoff_to_rep', 'Human request, complaint, negotiation or commercial action. Stops autonomous replies.', { reason: { type: 'string' }, note: { type: 'string' } }, ['reason', 'note']),
+    tool('handoff_to_rep', 'A reason on the list below. Quote the customer in customer_evidence. The server decides from the company settings; when it hands over, autonomous replies stop.', { reason: { type: 'string', enum: [...HANDOFF_REASONS] }, note: { type: 'string' }, customer_evidence: { type: 'string' } }, ['reason', 'note', 'customer_evidence']),
     tool('end_conversation', 'Stop requested by customer; preserve CRM history and deals.', { reason: { type: 'string' } }, ['reason']),
 ];
 function text(input: Record<string, unknown>, key: string, max = 1200): string {
@@ -34,7 +37,23 @@ export class TurnTools {
     readonly relayedAnswers: string[] = [];
     private searches = new Map<string, SearchCriteria>();
     private stopped = false;
+    private readonly budgets: number[] = [];
     constructor(readonly ctx: AgentContext) { }
+    isStopped() { return this.stopped; }
+    /** Every budget stated in saved profiles or searched this turn, for the manager's budget line. */
+    statedBudgets(): number[] {
+        const saved = this.ctx.profiles.map(p => (p.preferences.budget as { max?: unknown } | null | undefined)?.max).filter((n): n is number => typeof n === 'number');
+        return [...saved, ...this.budgets];
+    }
+    /**
+     * A person takes over. Questions and preference proposals survive, because a person
+     * needs them; staged sends do not. task false closes the chat with nobody to act.
+     */
+    handover(reason: string, note: string, task = true): void {
+        this.actions.splice(0, this.actions.length, ...this.actions.filter(a => a.kind === 'question' || a.kind === 'preferences' || a.kind === 'visit_request'));
+        this.actions.push({ kind: 'handoff', reason, note, ...(task ? {} : { task: false }) });
+        this.stopped = true;
+    }
     private project(id: string) {
         const p = this.ctx.projects.find(p => p.id === id);
         if (!p)
@@ -61,6 +80,8 @@ export class TurnTools {
                 this.project(c.project_id);
             if (name === 'search_units' && !c.project_id)
                 throw new Error('Project required');
+            if (typeof c.budget_max === 'number')
+                this.budgets.push(c.budget_max);
             const result = name === 'search_projects' ? searchCatalog(this.ctx, c) : fittingUnits(this.ctx, c);
             const ids = name === 'search_projects' ? searchCatalog(this.ctx, c).projects.map(p => p.id) : [c.project_id!];
             for (const id of ids)
@@ -158,9 +179,29 @@ export class TurnTools {
             return { status: 'review_required', client_changed: false };
         }
         if (name === 'handoff_to_rep') {
-            this.actions.splice(0, this.actions.length, ...this.actions.filter(a => a.kind === 'question' || a.kind === 'preferences'));
-            this.actions.push({ kind: 'handoff', reason: text(input, 'reason', 160), note: text(input, 'note') });
-            this.stopped = true;
+            const settings = this.ctx.settings ?? DEFAULT_ASSISTANT_SETTINGS;
+            const reason = text(input, 'reason', 160);
+            const note = text(input, 'note');
+            const evidence = text(input, 'customer_evidence');
+            const customerMessages = this.ctx.messages.filter(m => m.role === 'customer').map(m => m.text);
+            if (!customerSaidIt(evidence, customerMessages))
+                throw new Error('Customer evidence must quote this client history');
+            if (reason === 'broker') {
+                if (settings.broker_policy === 'answer')
+                    return { status: 'stays_with_you', why: 'Brokers are answered like customers.' };
+                this.handover('broker', note, settings.broker_policy === 'handover');
+                return { status: 'staged', human_required: settings.broker_policy === 'handover' };
+            }
+            if (reason === 'not_buying') {
+                this.handover('not_buying', note, false);
+                return { status: 'staged', human_required: false };
+            }
+            if (reason !== 'other') {
+                const decision = decideHandover({ reading: { trigger: reason as HandoverTrigger, quote: evidence }, settings, customerMessages, resumedAt: this.ctx.resumed_at, now: new Date(this.ctx.now) });
+                if (!decision.handOver)
+                    return { status: 'stays_with_you', why: 'The company keeps this with the assistant. Answer from approved facts or ask_rep.' };
+            }
+            this.handover(reason, note);
             return { status: 'staged', human_required: true };
         }
         if (name === 'end_conversation') {

@@ -2,12 +2,12 @@
  * The reply GUARD — every message the brain writes passes here before a customer
  * sees it. Pure (no I/O), so it is unit-tested line by line.
  *
- * What it enforces is what the operator's voice rules (wassel-whatsapp-voice) and
+ * What it enforces is what the voice rules and
  * the "never lie" posture need mechanically:
  *   · short: ≤ 420 characters, ≤ 4 lines — a WhatsApp line, not a brochure;
  *   · no lists, headings, bold, or links (the project card carries the link);
  *   · at most two questions;
- *   · no formal-Arabic tells the reps never use («يسعدنا», «نود», «يُرجى»…);
+ *   · no formal-Arabic tells («يسعدنا», «نود», «يُرجى»…), unless the company chose a formal tone;
  *   · the customer's language;
  *   · EVERY NUMBER must be grounded — it appears in what the tools returned this
  *     turn or in the customer's own messages (price «مليون و219» is checked as its
@@ -108,7 +108,7 @@ export function claimsPlaceDistance(text: string): boolean {
   return text.split(/[\n.،,؟?!]/).some((part) => PLACE_WORD.test(part) && NEAR_WORD.test(part));
 }
 
-export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Set<number>; distancesMeasured?: boolean }): GuardVerdict {
+export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Set<number>; distancesMeasured?: boolean; allowFormal?: boolean }): GuardVerdict {
   const problems: string[] = [];
   const t = text.trim();
   if (!t) return { ok: false, problems: ['empty message'] };
@@ -121,7 +121,7 @@ export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Se
   if (/https?:\/\/|www\./i.test(t)) problems.push('no links — the project card carries the link');
   const questions = (t.match(/[؟?]/g) ?? []).length;
   if (questions > MAX_QUESTIONS) problems.push(`too many questions: ${questions} (ask one)`);
-  for (const w of FUSHA_TELLS) if (t.includes(w.trim())) problems.push(`formal Arabic «${w.trim()}» — reps never write it`);
+  if (!opts.allowFormal) for (const w of FUSHA_TELLS) if (t.includes(w.trim())) problems.push(`formal Arabic «${w.trim()}» — reps never write it`);
 
   const arabic = /[؀-ۿ]/.test(t);
   const latinWords = (t.match(/[A-Za-z]{3,}/g) ?? []).length;
@@ -142,7 +142,7 @@ export function checkReply(text: string, opts: { lang: 'ar' | 'en'; grounded: Se
   }
   // A spoken amount is checked WHOLE: «مليون و830 ألف» = 1,830,000. Read digit
   // by digit only «830» is seen — and 830 is part of 2,830,000 — so a reply
-  // that said مليون instead of مليونين passed (2026-10-04, أكنان 25 villas).
+  // that said مليون instead of مليونين passed.
   const big = [...opts.grounded].filter((g) => g >= 100_000);
   for (const a of spokenAmounts(t)) {
     if (!big.some((g) => Math.abs(g - a.value) < 1000)) {

@@ -7,10 +7,10 @@ export function fold(value: string): string {
 }
 function type(value: string) { return normalizeUnitType(value) ?? fold(value); }
 export function validateCriteria(input: Record<string, unknown>): SearchCriteria {
-    const allowed = ['project_id', 'city', 'district', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id', 'unit_code'];
+    const allowed = ['project_id', 'city', 'district', 'readiness', 'unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features', 'profile_id', 'unit_code'];
     if (Object.keys(input).some(k => !allowed.includes(k)))
         throw new Error('Unsupported search field');
-    for (const key of ['bedrooms', 'budget_max', 'area_min', 'floor_min', 'floor_max']) {
+    for (const key of ['bedrooms', 'budget_max', 'area_min', 'area_max', 'floor_min', 'floor_max']) {
         const n = input[key];
         if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100000000))
             throw new Error('Invalid numeric condition');
@@ -69,6 +69,8 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
             return false;
         if (criteria.area_min !== undefined && (u.area === null || u.area < criteria.area_min))
             return false;
+        if (criteria.area_max !== undefined && (u.area === null || u.area > criteria.area_max))
+            return false;
         if (criteria.floor && fold(u.floor ?? '') !== fold(criteria.floor))
             return false;
         const floor = u.floor === null ? null : /^\d+$/.test(fold(u.floor)) ? Number(fold(u.floor)) : /أرض|ارض|ground/i.test(u.floor) ? 0 : null;
@@ -82,10 +84,61 @@ export function fittingUnits(ctx: AgentContext, criteria: SearchCriteria): {
     // Unknown features must never appear to have matched.
     return { matched: features.unknown.length ? [] : matched, unknown_features: features.unknown };
 }
+const lowest = (units: AvailableUnit[]) => {
+    const n = Math.min(...units.map(u => u.price ?? Infinity));
+    return n === Infinity ? null : n;
+};
+/** The conditions an alternative may miss, one at a time, each with what it costs the customer. */
+const CONDITIONS: ReadonlyArray<{ without: string; keys: Array<keyof SearchCriteria> }> = [
+    { without: 'budget', keys: ['budget_max'] }, { without: 'size', keys: ['area_min', 'area_max'] }, { without: 'bedrooms', keys: ['bedrooms'] },
+    { without: 'unit_type', keys: ['unit_type'] }, { without: 'features', keys: ['features'] }, { without: 'floor', keys: ['floor', 'floor_min', 'floor_max'] },
+    { without: 'readiness', keys: ['readiness'] }, { without: 'area', keys: ['district'] },
+];
+export interface CatalogAlternative {
+    without: string;
+    misses: string;
+    over_budget_sar?: number;
+    over_budget_pct?: number;
+    projects: Array<{ id: string; name: string; district: string | null; readiness: string | null; fit: { units: number; price_from: number | null } }>;
+}
+/**
+ * Nothing fits exactly: real approved options that each miss one condition and keep all
+ * the others, closest first. Only the company's own projects, because a developer has
+ * nothing else to offer, and never presented as a fit.
+ */
+export function alternativesFor(ctx: AgentContext, criteria: SearchCriteria): CatalogAlternative[] {
+    const out: CatalogAlternative[] = [];
+    for (const { without, keys } of CONDITIONS) {
+        if (!keys.some(k => criteria[k] !== undefined))
+            continue;
+        const relaxed: SearchCriteria = { ...criteria };
+        for (const k of keys)
+            delete relaxed[k];
+        const units = fittingUnits(ctx, relaxed).matched;
+        const byProject = new Map<string, AvailableUnit[]>();
+        for (const u of units)
+            byProject.set(u.project_id, [...(byProject.get(u.project_id) ?? []), u]);
+        const projects = [...byProject].map(([id, list]) => {
+            const p = ctx.projects.find(x => x.id === id)!;
+            return { id, name: p.name, district: p.district, readiness: p.readiness, fit: { units: list.length, price_from: lowest(list) } };
+        }).sort((a, b) => (a.fit.price_from ?? Infinity) - (b.fit.price_from ?? Infinity)).slice(0, 2);
+        if (!projects.length)
+            continue;
+        const alternative: CatalogAlternative = { without, misses: `Everything asked for except ${without.replace('_', ' ')}`, projects };
+        const cheapest = projects[0]!.fit.price_from;
+        if (without === 'budget' && cheapest !== null && criteria.budget_max) {
+            alternative.over_budget_sar = cheapest - criteria.budget_max;
+            alternative.over_budget_pct = Math.round((alternative.over_budget_sar / criteria.budget_max) * 1000) / 10;
+        }
+        out.push(alternative);
+    }
+    // A small overrun with everything they asked for is the closest thing to a fit.
+    return out.sort((a, b) => (a.over_budget_pct ?? Infinity) - (b.over_budget_pct ?? Infinity)).slice(0, 3);
+}
 export function searchCatalog(ctx: AgentContext, criteria: SearchCriteria) {
     criteria = profileCriteria(ctx, criteria);
     const { matched, unknown_features } = fittingUnits(ctx, criteria);
-    const unitFiltered = ['unit_code','unit_type', 'bedrooms', 'budget_max', 'area_min', 'floor', 'floor_min', 'floor_max', 'features'].some(k => criteria[k as keyof SearchCriteria] !== undefined);
+    const unitFiltered = ['unit_code','unit_type', 'bedrooms', 'budget_max', 'area_min', 'area_max', 'floor', 'floor_min', 'floor_max', 'features'].some(k => criteria[k as keyof SearchCriteria] !== undefined);
     const projects = ctx.projects.filter(p => (!criteria.project_id || p.id === criteria.project_id)
         && (!criteria.city || fold(p.city ?? '') === fold(criteria.city))
         && (!criteria.district || fold(p.district ?? '') === fold(criteria.district))
@@ -93,8 +146,10 @@ export function searchCatalog(ctx: AgentContext, criteria: SearchCriteria) {
         && (!unitFiltered || matched.some(u => u.project_id === p.id)));
     const fits = projects.map(p => {
         const units = matched.filter(u => u.project_id === p.id);
-        return { ...p, fit: { units: units.length, price_from: Math.min(...units.map(u => u.price ?? Infinity)) === Infinity ? null : Math.min(...units.map(u => u.price ?? Infinity)), from_by_bedrooms: Object.fromEntries([...new Set(units.map(u => u.bedrooms).filter(n => n !== null))].map(n => [n, Math.min(...units.filter(u => u.bedrooms === n).map(u => u.price ?? Infinity)) === Infinity ? null : Math.min(...units.filter(u => u.bedrooms === n).map(u => u.price ?? Infinity))])) } };
+        return { ...p, fit: { units: units.length, price_from: lowest(units),
+            from_by_bedrooms: Object.fromEntries([...new Set(units.map(u => u.bedrooms).filter(n => n !== null))].map(n => [n, lowest(units.filter(u => u.bedrooms === n))])),
+            from_by_type: Object.fromEntries([...new Set(units.map(u => u.type).filter((t): t is string => !!t))].map(t => [t, lowest(units.filter(u => u.type === t))])) } };
     });
-    return { total: fits.length, projects: fits, unknown_features, relaxed: null,
+    return { total: fits.length, projects: fits, unknown_features, relaxed: null, alternatives: fits.length ? [] : alternativesFor(ctx, criteria),
         facets: { districts: [...new Set(fits.map(p => p.district).filter(Boolean))], readiness: [...new Set(fits.map(p => p.readiness).filter(Boolean))], types: [...new Set(matched.filter(u => fits.some(p => p.id === u.project_id)).map(u => u.type).filter(Boolean))] } };
 }

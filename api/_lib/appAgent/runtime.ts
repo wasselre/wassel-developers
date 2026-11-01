@@ -3,11 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext, AgentPlan } from '../../../src/lib/whatsappAgent/types.js';
 import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
 import { languageOf, planAgentTurn, type Generate } from './brain.js';
-import { createAgentGenerator } from './provider.js';
+import { createAgentGenerator, modelActive } from './provider.js';
+import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.js';
 import config from '../../../config/whatsapp-agent.json';
 import whatsapp from '../../../config/whatsapp.json';
 import { requireRegisteredSession, verifyPairedIdentity } from '../whatsappConnection.js';
-import { getSessionStatus, sendMessage, uploadFile } from '../waha.js';
+import { getSessionStatus, sendOnLine, uploadFile } from '../whatsappGateway.js';
 import { upsertChatMessage, bumpConversationRecord, uuidV5FromWidSync } from '../chatIngest.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 export async function rpc<T>(svc: SupabaseClient, name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -35,7 +36,8 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const snapshot = await rpc<AgentContext & {
         client_preferences?: Record<string, unknown>;
     }>(svc, 'app_wa_agent_context', { p_job: job.id, p_token: job.token });
-    const context = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc) };
+    const policy = await rpc<{ settings: unknown; inside_team_hours: boolean; resumed_at: string | null }>(svc, 'app_wa_agent_turn_policy', { p_job: job.id, p_token: job.token });
+    const context: AgentContext = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc), settings: readAssistantSettings(policy.settings), inside_team_hours: policy.inside_team_hours, resumed_at: policy.resumed_at };
     const plan = await planAgentTurn(context, generate);
     return rpc(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
 }
@@ -115,7 +117,7 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         if (!approved)
             throw new Error('Delivery paused before dispatch');
         dispatched = true;
-        const receipt = await sendMessage({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:alk:${o.id}` });
+        const receipt = await sendOnLine({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:${o.id}` });
         if (!receipt.wid)
             throw new Error('Provider receipt missing');
         providerId = receipt.wid;
@@ -123,7 +125,7 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         await rpc(svc, 'app_wa_agent_delivery_finish', { p_id: o.id, p_token: o.token, p_provider: receipt.wid, p_uncertain: false });
         receiptSaved = true;
         const at = new Date().toISOString();
-        await upsertChatMessage({ id: receipt.wid, chat_wid: o.chat_wid, conversation_record_id: uuidV5FromWidSync(o.chat_wid), device_id: o.session, flow: 'out', kind: mediaFileId ? 'document' : 'text', body: body ?? null, date: at, subtype: null, from_phone: null, to_phone: null, ack: 'sent', media_file_id: mediaFileId ?? null, media_mime: null, media_size: null, media_caption: null, quoted: null, reference: `ai:alk:${o.id}` });
+        await upsertChatMessage({ id: receipt.wid, chat_wid: o.chat_wid, conversation_record_id: uuidV5FromWidSync(o.chat_wid), device_id: o.session, flow: 'out', kind: mediaFileId ? 'document' : 'text', body: body ?? null, date: at, subtype: null, from_phone: null, to_phone: null, ack: 'sent', media_file_id: mediaFileId ?? null, media_mime: null, media_size: null, media_caption: null, quoted: null, reference: `ai:${o.id}` });
         const { error: mirrorError } = await svc.from('chat_messages').update({ send_source: 'ai' }).eq('id', receipt.wid);
         if (mirrorError)
             throw new Error('Agent chat marker needs review');
@@ -136,6 +138,64 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         if (receiptSaved)
             await rpc(svc, 'app_wa_agent_reconcile_error', { p_id: o.id }).catch(() => { });
         return { sent: false, reason: dispatched ? 'delivery_uncertain_or_post_send_reconcile_failed' : 'pre_send_failed' };
+    }
+}
+
+/** What the Try it panel shows. Nothing here is a message: no row of this reaches a chat. */
+export interface AssistantTryResult {
+    opening: string | null;
+    reply: string | null;
+    actions: AgentPlan['actions'];
+    guard_problems: string[];
+    fallback: boolean;
+    model_used: boolean;
+    /** The turn needed the model and this deployment has none yet. */
+    model_off: boolean;
+    mode: string;
+    reply_hours_open: boolean;
+}
+type TryClaim = Pick<AgentContext, 'projects' | 'units'> & {
+    id: string;
+    token: string;
+    messages: Array<{ role: 'customer' | 'agent'; text: string }>;
+    now: string;
+    settings: unknown;
+    inside_team_hours: boolean;
+    reply_hours_open: boolean;
+    mode: string;
+};
+/**
+ * The manager types as a customer and sees what the assistant would say. The same brain
+ * and checks as a real turn, but with a stand-in conversation: no commit, no outbox and
+ * nothing from the connection module, so it cannot reach WhatsApp. Runs after the request
+ * has answered; the page reads the row. A failure is recorded on the row.
+ */
+export async function runAssistantTry(svc: SupabaseClient, id: string, generate?: Generate): Promise<void> {
+    const claim = await rpc<TryClaim | null>(svc, 'app_wa_agent_try_claim', { p_id: id });
+    if (!claim)
+        return;
+    try {
+        const latest = [...claim.messages].reverse().find(m => m.role === 'customer');
+        const context: AgentContext = {
+            session: 'try', chat_wid: 'try', client_id: 'try', now: claim.now, language: languageOf(latest?.text ?? ''),
+            messages: claim.messages.map((m, i) => ({ id: `try-${i}`, role: m.role, text: m.text, at: claim.now })),
+            calls: [], profiles: [], main_project: null, original_attribution: {}, commitments: [], asked: [], sent_projects: [], pending_questions: [], colleague_answers: [],
+            projects: claim.projects, units: claim.units, company: await loadCompanyProfile(svc), settings: readAssistantSettings(claim.settings), inside_team_hours: claim.inside_team_hours,
+        };
+        const live = generate ?? (modelActive() ? createAgentGenerator('assistant_try', { kind: 'assistant_try', id }) : null);
+        let modelOff = false;
+        const plan = await planAgentTurn(context, live ?? (async () => { modelOff = true; throw new Error('Model not connected'); }));
+        const result: AssistantTryResult = {
+            opening: modelOff ? null : plan.opening ?? null, reply: modelOff ? null : plan.reply, actions: modelOff ? [] : plan.actions,
+            guard_problems: modelOff ? [] : plan.guard_problems, fallback: plan.fallback, model_used: plan.model_used === true && !modelOff, model_off: modelOff,
+            mode: claim.mode, reply_hours_open: claim.reply_hours_open,
+        };
+        await rpc(svc, 'app_wa_agent_try_finish', { p_id: id, p_token: claim.token, p_result: result, p_error: null });
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('[appAgent] try failed:', message);
+        await rpc(svc, 'app_wa_agent_try_finish', { p_id: id, p_token: claim.token, p_result: null, p_error: message });
     }
 }
 export type { AgentPlan };

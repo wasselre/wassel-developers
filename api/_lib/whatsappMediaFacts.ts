@@ -9,7 +9,7 @@
  * the 5.2 MB brochure). The bubble then had nothing to show but the storage
  * ref, `wf_<session>/<message>.pdf`.
  */
-import type { WahaMessageRaw } from './waha.js';
+import type { WahaMessageRaw } from './whatsappGateway.js';
 
 const PLACEHOLDER = /^untitled(\.[a-z0-9]{1,5})?$/i;
 

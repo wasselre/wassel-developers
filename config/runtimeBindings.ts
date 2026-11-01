@@ -52,3 +52,20 @@ export const metaAds = {
     "api/meta.ts"
   ]
 };
+
+export const whatsappAgent = {
+  "application": "wassel-developers",
+  "enabled": false,
+  "providerEnabled": false,
+  "workerEnabled": false,
+  "sendingEnabled": false,
+  "model": "claude-opus-5-5",
+  "effort": "low",
+  "providerOrigin": "https://api.anthropic.com",
+  "maxRounds": 7,
+  "deadlineMs": 85000,
+  "maxHistory": 40,
+  "maxOutputTokens": 4000,
+  "debounceSeconds": 8,
+  "timezone": "Asia/Riyadh"
+};

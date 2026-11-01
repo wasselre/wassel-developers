@@ -31,8 +31,13 @@ export async function drainWhatsAppAgentOnce(svc: SupabaseClient, lane: 'model' 
             throw new Error('Agent turn failed; review job before retry');
         }
     }
-    if (lane !== 'model' && agent.sendingEnabled)
+    if (lane !== 'model' && agent.sendingEnabled) {
+        // Due follow-up rounds become delivery rows here; every delivery check still applies.
+        const { error: tickError } = await svc.rpc('app_wa_agent_followup_tick');
+        if (tickError)
+            throw new Error('Agent follow-up tick failed');
         await invoke({ action: 'deliver' });
+    }
     return { ran: !!job };
 }
 /** Explicit startup hook for the independently deployed agent process after capability review. */

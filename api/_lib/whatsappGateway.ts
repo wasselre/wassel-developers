@@ -1,5 +1,7 @@
 /**
- * The WhatsApp gateway.
+ * The WhatsApp connection: every send and receive in the API goes through this one
+ * module, because our own messaging layer replaces the gateway later and that change
+ * must stay here. Nothing else imports waha.ts (whatsappOneConnection.test.ts).
  *
  * One provider: the self-hosted WAHA gateway (`api/_lib/waha.ts`). This file
  * used to DISPATCH between WAHA and Haberchat on `whatsapp_numbers.provider`;
@@ -25,6 +27,13 @@ import * as waha from './waha.js';
 import { HaberchatError } from './whatsappTypes.js';
 import { WahaError } from './waha.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
+
+// The rest of the connection: line lifecycle and what the inbound webhook reads.
+export {
+  WahaError, createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage,
+  resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject,
+} from './waha.js';
+export type { WahaMessageRaw } from './waha.js';
 
 export type Provider = 'haberchat' | 'waha';
 
@@ -279,6 +288,17 @@ export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0])
 }
 
 /**
+ * An automated send: exactly the line its checks cleared. A person's send may move to the
+ * active default when a line was retired (sendDeviceId); the assistant's never moves,
+ * because the line is part of what was checked.
+ */
+export async function sendOnLine(input: { deviceId: string; phone: string; body?: string; mediaFileId?: string; reference: string }): ReturnType<typeof waha.sendMessage> {
+  if (!input.phone || input.phone.endsWith('@g.us')) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
+  assertSendingEnabled();
+  return dispatch(() => waha.sendMessage(input));
+}
+
+/**
  * Upload media.
  *
  * WAHA has no pre-upload step, so this stashes the bytes in our own bucket and
@@ -312,7 +332,7 @@ export function prefetchFile(fileId: string): Promise<Response> | undefined {
   return HABERCHAT_OBJECT_ID.test(fileId) ? undefined : waha.prefetchFile(fileId);
 }
 
-export const discardPrefetch = waha.discardPrefetch;
+export const discardPrefetch: typeof waha.discardPrefetch = (early) => waha.discardPrefetch(early);
 
 /** `early` is prefetchFile's response for the same file, used once access is confirmed. */
 export async function downloadFile(fileId: string, deviceId?: string, early?: Promise<Response>): Promise<Response> {

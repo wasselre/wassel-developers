@@ -39,7 +39,7 @@ import {
   type ChatMessageRow,
 } from '../_lib/chatIngest.js';
 import { wakeWorker } from '../_lib/leadPortals.js';
-import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/waha.js';
+import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/whatsappGateway.js';
 
 export const config = {
   runtime: 'edge',

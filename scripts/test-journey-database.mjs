@@ -185,7 +185,9 @@ await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope
 const CONFIG = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
 const LATER_TYPES = JSON.parse(readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_manychat_signals.sql')), 'utf8')
   .match(/\$types\$(\[[\s\S]*?\])\$types\$/)[1]);
-const SEED = { ...CONFIG, followup_types: CONFIG.followup_types.filter((t) => !LATER_TYPES.some((l) => l.type === t.type)) };
+// The assistant's sequence arrives with a later migration than this chain.
+const { assistant_follow_up: _laterSequence, ...EARLY_SEQUENCES } = CONFIG.sequences;
+const SEED = { ...CONFIG, sequences: EARLY_SEQUENCES, followup_types: CONFIG.followup_types.filter((t) => !LATER_TYPES.some((l) => l.type === t.type)) };
 const project = async (name) => insert('all_projects', { project_name: name });
 const P1 = await project('Synthetic Project One');
 const P2 = await project('Synthetic Project Two');

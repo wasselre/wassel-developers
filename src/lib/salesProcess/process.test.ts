@@ -87,7 +87,9 @@ describe('sales process recipe', () => {
     expect(getOutcomeConfig('follow_up_call_after_visit', 'interested')?.choice?.options).toContain('family_discussion');
     expect(DEFAULT_SALES_PROCESS.sequences?.unknown_interest.steps.map(s => s.day)).toEqual([0, 7, 14, 21, 28]);
     expect(DEFAULT_SALES_PROCESS.sequences?.interested_silent.steps.map(s => s.day)).toEqual([0, 3, 7, 14, 21, 28]);
-    expect(Object.values(DEFAULT_SALES_PROCESS.sequences ?? {}).every(s => s.steps.every(x => x.mode === 'task'))).toBe(true);
+    // A person does these; only the assistant's own rounds are automatic, and they pass its checks.
+    expect(Object.entries(DEFAULT_SALES_PROCESS.sequences ?? {}).filter(([key]) => key !== 'assistant_follow_up').every(([, s]) => s.steps.every(x => x.mode === 'task'))).toBe(true);
+    expect(DEFAULT_SALES_PROCESS.sequences?.assistant_follow_up.steps.every(x => x.mode === 'auto')).toBe(true);
     expect(DEFAULT_SALES_PROCESS.financing?.checkpoint_days).toBe(3);
     expect(DEFAULT_SALES_PROCESS.reservation?.followup_days).toBe(1);
     const rejected = getOutcomeConfig('financing_follow_up', 'financing_rejected')!;

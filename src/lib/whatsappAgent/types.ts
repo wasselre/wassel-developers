@@ -1,7 +1,8 @@
 import type { PublicCompanyProfile } from '../companyProfile/format';
+import type { AssistantSettings } from './settings';
 
 export type Language = 'ar' | 'en';
-export interface AgentPolicy {
+export interface AgentPolicy extends AssistantSettings {
     mode: 'off' | 'test' | 'on';
     test_phones: string[];
     schedule_mode: 'always' | 'inside_hours' | 'outside_hours';
@@ -45,6 +46,7 @@ export interface SearchCriteria {
     bedrooms?: number;
     budget_max?: number;
     area_min?: number;
+    area_max?: number;
     floor?: string;
     floor_min?: number;
     floor_max?: number;
@@ -55,6 +57,12 @@ export interface SearchCriteria {
 export interface AgentContext {
     /** Who the assistant speaks for; read at the start of a turn. */
     company?: PublicCompanyProfile;
+    /** What the manager chose. Absent means the defaults. */
+    settings?: AssistantSettings;
+    /** Inside the team's hours now: this picks the greeting or the after-hours line. */
+    inside_team_hours?: boolean;
+    /** When a person last gave this chat back; a handover is held back for a while after it. */
+    resumed_at?: string | null;
     session: string;
     chat_wid: string;
     client_id: string;
@@ -105,6 +113,8 @@ export type AgentAction = {
     kind: 'handoff';
     reason: string;
     note: string;
+    /** False when nobody needs to act: a declined broker, or someone who is not buying. */
+    task?: boolean;
 } | {
     kind: 'visit_request';
     project_id: string;
@@ -127,6 +137,8 @@ export type AgentAction = {
 export interface AgentPlan {
     language?: Language;
     relayed_question_ids?: string[];
+    /** A fixed line sent before the reply: the opening of a conversation, or a declined topic. */
+    opening?: string | null;
     reply: string | null;
     actions: AgentAction[];
     trace: Array<{
@@ -136,6 +148,8 @@ export interface AgentPlan {
     }>;
     guard_problems: string[];
     fallback: boolean;
+    /** False when code settled the turn and no model was called. */
+    model_used?: boolean;
     usage: {
         input_tokens: number;
         output_tokens: number;

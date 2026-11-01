@@ -1,10 +1,12 @@
+import { whatsappAgent as assistant } from '../../../config/runtimeBindings.js';
 import { deploymentProjectRef, whatsapp } from './deployment.js';
 
 type PairingBinding = {
   application: string; proxyOrigin: string | null;
   salesSession: string; pairingEnabled: boolean;
-  inboundEnabled?: boolean; sendingEnabled?: boolean; mediaSendingEnabled?: boolean;
+  inboundEnabled?: boolean; sendingEnabled?: boolean; mediaSendingEnabled?: boolean; aiRepliesEnabled?: boolean;
 };
+type AssistantBinding = { enabled: boolean; providerEnabled: boolean; model: string | null; providerOrigin: string };
 
 function approved(binding: PairingBinding): boolean {
   return binding.application === 'wassel-developers'
@@ -34,9 +36,12 @@ export function gatewaySession(url: URL): string | null {
  *   sending: the send route (scheduled sends stay off)
  *   media:   the signed upload for composer attachments and template uploads
  */
-export function whatsappPathEnabled(path: string, binding: PairingBinding = whatsapp): boolean {
+export function whatsappPathEnabled(path: string, binding: PairingBinding = whatsapp, agent: AssistantBinding = assistant): boolean {
   if (!approved(binding)) return false;
   if (path === '/api/whatsapp/session') return true;
+  // Try it sends nothing: it is a simulation for holders of assistant.try.
+  if (path === '/api/whatsapp/agent-try') return true;
+  if ((path === '/api/whatsapp/agent-turn' || path === '/api/whatsapp/basic-reply') && agent.enabled === true && binding.aiRepliesEnabled === true) return true;
   if (binding.inboundEnabled === true && (
     path === '/api/webhook/waha'
     || path === '/api/haberchat/devices'
@@ -47,6 +52,12 @@ export function whatsappPathEnabled(path: string, binding: PairingBinding = what
   if (path === '/api/haberchat/messages') return true;
   // Project sends (text + the project's files) from the caller's own line.
   return binding.mediaSendingEnabled === true && (path === '/api/whatsapp/upload-url' || path === '/api/haberchat/files' || path === '/api/whatsapp/send-project');
+}
+
+/** The assistant's one model call, while the provider capability is on. */
+export function permitsAssistantModel(url: URL, method: string, agent: AssistantBinding = assistant): boolean {
+  return agent.providerEnabled === true && !!agent.model && method === 'POST' && url.origin === agent.providerOrigin
+    && url.pathname === '/v1/messages' && !url.search && !url.username && !url.password;
 }
 
 /**

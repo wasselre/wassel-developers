@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 // import attributes. Keep the reviewed JSON canonical and emit plain TypeScript.
 // These manifests hold product defaults only: each company's own values come from
 // its deployment environment (src/lib/isolation/deployment.ts).
-const manifests = [['isolation', 'isolation'], ['maqsam', 'maqsam'], ['whatsapp', 'whatsapp'], ['metaAds', 'meta-ads']];
+const manifests = [['isolation', 'isolation'], ['maqsam', 'maqsam'], ['whatsapp', 'whatsapp'], ['metaAds', 'meta-ads'], ['whatsappAgent', 'whatsapp-agent']];
 const path = file => new URL(`../${file}`, import.meta.url);
 const json = file => JSON.parse(readFileSync(path(file), 'utf8'));
 

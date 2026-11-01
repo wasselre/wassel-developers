@@ -78,7 +78,10 @@ export default function SalesWorkspace() {
     const canViewChats = usePermission(chatsModelId, 'view');
     const canWhatsApp = !!chatsModelId && canWhatsAppPage && canViewChats;
     // Settings = the Sales workspace's settings, for roles holding workspace.settings.view.
-    const canSettings = useCanAccessPage('sw_settings');
+    const canWorkspaceSettings = useCanAccessPage('sw_settings');
+    // Someone who holds only the assistant's permission opens that one section.
+    const canAssistant = useCanAccessPage('sw_assistant');
+    const canSettings = canWorkspaceSettings || canAssistant;
     const me = useAccessStore(s => s.me);
     const accessStatus = useAccessStore(s => s.status);
     const loadAccess = useAccessStore(s => s.load);

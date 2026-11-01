@@ -1,6 +1,5 @@
 /**
- * What the WhatsApp sales agent says. Written to the reps' measured voice
- * (.claude/skills/wassel-whatsapp-voice): one short Najdi sentence, ONE question,
+ * What the WhatsApp sales agent says, in a measured voice: one short sentence, ONE question,
  * options spoken in one sentence (never bullets), a softener, no fusha, no
  * adjectives, masculine by default and feminine when the customer is.
  *

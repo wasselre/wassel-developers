@@ -53,7 +53,7 @@ export const PROCESSES: readonly ProcessDef[] = [
     trigger_en: 'A new lead arrives (WhatsApp, call or ad)', trigger_ar: 'وصول عميل جديد (واتساب أو مكالمة أو إعلان)',
     task_types: ['appointment_booking_call', 'evening_intro_call', 'whatsapp_follow_up'],
     milestones: ['customer_reply'],
-    sequences: ['unknown_interest', 'interested_silent'],
+    sequences: ['unknown_interest', 'interested_silent', 'assistant_follow_up'],
     exits: [{ to: 'appointment_visit', via: 'catalog', en: 'Appointment booked', ar: 'تم حجز موعد' }],
   },
   {

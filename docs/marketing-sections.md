@@ -1,11 +1,11 @@
 # Marketing: three sections and a settings gear
 
-`/m` opens the first section a person's role holds (`src/pages/Marketing/sections.ts`). The older pages have no routes: their API was removed, and their addresses land on `/m`.
+`/m` opens the first section a person's role holds (`src/pages/Marketing/sections.ts`). The older pages have no routes: their API was removed, and their addresses land on `/m`. A campaign's own page stays open to someone working on its content; row security decides which campaigns they see.
 
 | Section | Address | Opens with | What it does |
 | --- | --- | --- | --- |
 | Paid ads | `/m/campaigns` | `campaigns.view` | Campaigns, ad sets and ads with budget and results, leads by ad, create paused, pause, resume, rename and budget |
-| Social | `/m/social` | `content.view` | Connected accounts, calendar, posts and results, through one publishing path |
+| Social | `/m/social` | `content.view` or `publishing.schedule` | Connected accounts, calendar, posts and results, through one publishing path |
 | Studio | `/m/studio` | `studio.view` | The writer, writing profiles, Brand, and an empty place for the designer |
 | Settings gear | `/m/settings` | each block's own key | Paid ad settings, team and roles, connections, the writer's switch |
 

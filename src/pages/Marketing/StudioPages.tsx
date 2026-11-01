@@ -151,6 +151,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
 }
 export function CampaignDetail() {
   const s = useStudio();
+  const canList = useHas("marketing", "campaigns.view");
   const { campaignId } = useParams();
   const c = s.data.campaigns.find((x) => x.id === campaignId);
   const [creating, setCreating] = useState(false);
@@ -186,9 +187,9 @@ export function CampaignDetail() {
   };
   return (
     <>
-      <Link className="app-back" to={s.href("/m/campaigns")}>
+      <Link className="app-back" to={s.href(canList ? "/m/campaigns" : "/m/content")}>
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
-        {s.text("جميع الحملات", "All campaigns")}
+        {canList ? s.text("جميع الحملات", "All campaigns") : s.text("المنشورات", "Posts")}
       </Link>
       <div className="app-section-head">
         <div>

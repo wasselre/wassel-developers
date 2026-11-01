@@ -22,6 +22,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // One page id per section of /m (src/pages/Marketing/sections.ts). A person's own
   // content and tasks stay open to every member: an assignee works from them.
   marketing_ads: { kind: 'marketing', key: 'campaigns.view' },
+  // Someone working on a campaign's content opens that campaign; row security decides which.
+  marketing_campaign: { kind: 'marketing', key: 'content.view', or: [['marketing', 'campaigns.view']] },
   marketing_social: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
   marketing_studio: { kind: 'marketing', key: 'studio.view' },
   marketing_library: { kind: 'marketing', key: 'assets.library' },

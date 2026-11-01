@@ -514,11 +514,9 @@ export default function App() {
               Addresses of the older pages land on /m. */}
           <Route element={<RequireMarketingWorkspace><StudioWorkspace /></RequireMarketingWorkspace>}>
             <Route path="/m" element={<MarketingLanding />} />
-            <Route element={<RequirePageAccess pageId="marketing_ads"><Outlet /></RequirePageAccess>}>
-              <Route path="/m/campaigns" element={<PaidAdsPage />} />
-              <Route path="/m/campaigns/:campaignId" element={<CampaignDetail />} />
-              <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
-            </Route>
+            <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><PaidAdsPage /></RequirePageAccess>} />
+            <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><CampaignDetail /></RequirePageAccess>} />
+            <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
             <Route element={<RequirePageAccess pageId="marketing_social"><Outlet /></RequirePageAccess>}>
               <Route path="/m/social" element={<SocialAccounts />} />
               <Route path="/m/publishing" element={<OrganicPublishing />} />

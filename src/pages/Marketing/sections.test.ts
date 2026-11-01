@@ -40,6 +40,9 @@ describe('the three sections', () => {
       expect(workspacePageGrant(me({}), s.page), s.key).toBe(false);
     }
     expect(workspacePageGrant(me({ 'publishing.schedule': 'all' }), 'marketing_social')).toBe(true);
+    // Someone working on a campaign's content still opens that campaign from it.
+    expect(workspacePageGrant(me({ 'content.view': 'all' }), 'marketing_campaign')).toBe(true);
+    expect(workspacePageGrant(me({ 'content.view': 'all' }), 'marketing_ads')).toBe(false);
     expect(workspacePageGrant(me({ 'performance.view': 'all' }), 'marketing_results')).toBe(true);
     expect(workspacePageGrant(me({ 'content.view': 'all' }), 'marketing_results')).toBe(false);
     expect(workspacePageGrant(me({ 'assets.library': 'all' }), 'marketing_library')).toBe(true);
@@ -50,7 +53,7 @@ describe('the routes', () => {
   const app = readFileSync('src/App.tsx', 'utf8');
   const block = app.slice(app.indexOf('path="/m"'), app.indexOf('path="/m/*"'));
   it('gate every section with its page', () => {
-    for (const id of ['marketing_ads', 'marketing_social', 'marketing_studio', 'marketing_results', 'marketing_library', 'competitor_watch']) expect(block).toContain(`pageId="${id}"`);
+    for (const id of ['marketing_ads', 'marketing_campaign', 'marketing_social', 'marketing_studio', 'marketing_results', 'marketing_library', 'competitor_watch']) expect(block).toContain(`pageId="${id}"`);
   });
   it('have no page of the removed API left', () => {
     expect(block).not.toMatch(/\/m\/(month|overview|performance|analytics|shoots|account|legacy|search|releases)/);

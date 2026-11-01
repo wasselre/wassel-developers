@@ -7,6 +7,27 @@ const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&
 const name=(v:unknown)=>typeof v==='string'&&/^AKW-[a-z0-9:-]+$/.test(v)&&v.length<=200;
 const same=(v:unknown,w:unknown)=>JSON.stringify(v)===JSON.stringify(w);
 export type WorkflowEdge='adsets'|'adcreatives'|'ads'|'adimages'|'advideos';
+const PLACEMENT_KEYS=['publisher_platforms','instagram_positions','device_platforms','facebook_positions','messenger_positions','audience_network_positions','threads_positions'];
+const AUDIENCE_GEO=['countries','regions','cities','zips','location_types','custom_locations'];
+const list=(each:(v:unknown)=>boolean)=>(v:unknown)=>Array.isArray(v)&&v.every(each);
+const audiences=list(v=>object(v)&&digits(v.id));
+// Housing ads reach every adult: a Saved Audience states the full age range and never a gender.
+const AUDIENCE_RULES:Record<string,(v:unknown)=>boolean>={age_min:v=>v===18,age_max:v=>v===65,locales:list(Number.isInteger),flexible_spec:list(object),exclusions:object,
+  custom_audiences:audiences,excluded_custom_audiences:audiences,targeting_automation:object,targeting_relaxation_types:object,excluded_geo_locations:object};
+/** A Saved Audience's targeting without its placements, which stay the company's. */
+export const audienceTargeting=(targeting:Record<string,unknown>)=>Object.fromEntries(Object.entries(targeting).filter(([k])=>!PLACEMENT_KEYS.includes(k)));
+/** Whether a Saved Audience (without placements) holds only targeting this app may send. */
+export function audienceTargetingAllowed(t:Record<string,unknown>):boolean {
+  const {geo_locations:geo,...rest}=t;
+  return object(geo)&&keys(geo,AUDIENCE_GEO)&&t.age_min===18&&t.age_max===65&&Object.entries(rest).every(([k,v])=>AUDIENCE_RULES[k]?.(v)===true);
+}
+const plainGeo=(t:Record<string,unknown>)=>{
+  const g=t.geo_locations;
+  if(!keys(t,['geo_locations'])||!object(g))return false;
+  if(same(g,{countries:['SA']}))return true;
+  const city=Array.isArray(g.cities)&&keys(g,['cities'])&&g.cities.length===1?g.cities[0]:null;
+  return object(city)&&keys(city,['key','radius','distance_unit'])&&digits(city.key)&&city.radius===25&&city.distance_unit==='kilometer';
+};
 /** The entire reviewed POST body is validated, not only its top-level status. */
 export function validWorkflowPayload(edge:string,p:Record<string,unknown>):boolean {
   if(!name(p.name)|| (p.execution_options!==undefined&&!same(p.execution_options,['validate_only']))) return false;
@@ -14,14 +35,11 @@ export function validWorkflowPayload(edge:string,p:Record<string,unknown>):boole
   if(edge==='adsets') {
     if(!keys(p,[...base,'campaign_id','status','billing_event','optimization_goal','bid_strategy','daily_budget','targeting','destination_type','promoted_object'])
       ||p.status!=='PAUSED'||!digits(p.campaign_id)||p.billing_event!=='IMPRESSIONS'||p.bid_strategy!=='LOWEST_COST_WITHOUT_CAP'
-      ||!Number.isInteger(p.daily_budget)||Number(p.daily_budget)<2000||Number(p.daily_budget)>5000000||!object(p.targeting)) return false;
-    const t=p.targeting,g=t.geo_locations;
-    if(!keys(t,['geo_locations','publisher_platforms','instagram_positions','device_platforms'])||!same(t.publisher_platforms,['instagram'])
-      ||!same(t.device_platforms,['mobile'])||!(same(t.instagram_positions,['stream'])||same(t.instagram_positions,['story','reels']))||!object(g)) return false;
-    if(!same(g,{countries:['SA']})) {
-      if(!keys(g,['cities'])||!Array.isArray(g.cities)||g.cities.length!==1) return false;
-      const city=g.cities[0]; if(!object(city)||!keys(city,['key','radius','distance_unit'])||!digits(city.key)||city.radius!==25||city.distance_unit!=='kilometer')return false;
-    }
+      ||!Number.isInteger(p.daily_budget)||Number(p.daily_budget)<100||Number(p.daily_budget)>5000000||!object(p.targeting)) return false;
+    const t=p.targeting,audience=audienceTargeting(t);
+    if(!same(t.publisher_platforms,['instagram'])||!(same(t.device_platforms,['mobile'])||same(t.device_platforms,['mobile','desktop']))
+      ||!(same(t.instagram_positions,['stream'])||same(t.instagram_positions,['story','reels']))||Object.keys(t).length!==Object.keys(audience).length+3
+      ||!(plainGeo(audience)||audienceTargetingAllowed(audience))) return false;
     if(p.destination_type==='WEBSITE')return ['REACH','LINK_CLICKS','POST_ENGAGEMENT'].includes(String(p.optimization_goal))&&p.promoted_object===undefined;
     return (p.destination_type==='ON_AD'&&p.optimization_goal==='LEAD_GENERATION'||p.destination_type==='WHATSAPP'&&p.optimization_goal==='CONVERSATIONS')
       &&same(p.promoted_object,{page_id:metaAds.pageId});

@@ -24,16 +24,20 @@ import {
   dateText,
 } from "./StudioWorkspace";
 import { Field, Modal } from "./StudioForms";
-import { InstagramConnection } from './InstagramConnection';
 import { supabase } from "@/lib/supabase";
+import { useHas } from "@/lib/access/useAccess";
+import { SocialNav, platformName } from "./social/SocialPage";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { fitsPlacement } from "@/lib/marketingOS/formats";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 
+/** The platforms that publish through the app, each with its one account in the company's team. */
+const PUBLISHED_PLATFORMS = ["instagram", "tiktok", "snapchat"];
+
 /** "Instagram story" for a publication's placement, or the platform alone for older ones. */
 function placementLabel(p: Publication, catalog: Placement[], ar: boolean) {
   const place = catalog.find((x) => x.key === p.placement);
-  return place ? (ar ? place.name_ar : place.name_en) : p.platform;
+  return place ? (ar ? place.name_ar : place.name_en) : platformName(p.platform, ar);
 }
 function usePlacementCatalog() {
   const [catalog, setCatalog] = useState<Placement[]>([]);
@@ -80,8 +84,10 @@ export function SchedulePublication({
     contentId ?? publication?.content_id ?? eligible[0]?.id ?? "",
   );
   const content = eligible.find((c) => c.id === id);
-  const platform = 'instagram';
   const catalog = usePlacementCatalog();
+  const planned = PUBLISHED_PLATFORMS.filter((p) => catalog.some((x) => x.platform === p && (content?.placements ?? []).includes(x.key)));
+  const [platformChoice, setPlatformChoice] = useState(publication?.platform ?? "");
+  const platform = (PUBLISHED_PLATFORMS.includes(platformChoice) ? platformChoice : planned[0]) ?? "instagram";
   // Each placement is its own publication with the files of its shape.
   const choices = catalog.filter((p) => p.platform === platform && (content?.placements ?? []).includes(p.key));
   const [placementKey, setPlacementKey] = useState(publication?.placement ?? "");
@@ -89,7 +95,8 @@ export function SchedulePublication({
   const placed = Boolean(content?.placements?.length);
   const showsCaption = placement ? placement.shows_caption !== false : true;
   const [dims, setDims] = useState<Record<string, { width: number; height: number; kind: string | null }>>({});
-  const [account, setAccount] = useState(publication?.account_id ?? s.instagram.accountId ?? "");
+  const destination = s.data.accounts.find((a) => a.platform === platform && a.is_connected && a.can_publish);
+  const account = publication?.platform === platform && publication.account_id ? publication.account_id : destination?.id ?? "";
   const [date, setDate] = useState(
     riyadhInput(
       publication?.scheduled_at ?? content?.target_publish_at ?? null,
@@ -130,6 +137,7 @@ export function SchedulePublication({
   );
   const connected =
     s.data.accounts.find((a) => a.id === account)?.is_connected ?? false;
+  const activated = s.instagram.activated ?? s.instagram.ready;
   async function schedule() {
     setError(null);
     try {
@@ -177,7 +185,7 @@ export function SchedulePublication({
           </button>
           <button
             className="app-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok || !s.instagram.ready || !connected || (placed && !placement)}
+            disabled={s.busy || !eligible.length || !rules.ok || !activated || !connected || (placed && !placement)}
             onClick={() => void schedule()}
           >
             {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
@@ -205,17 +213,18 @@ export function SchedulePublication({
             <Field label={s.text("القناة", "Channel")}>
               <select
                 value={platform}
-                disabled
+                disabled={Boolean(publication)}
+                onChange={(e) => { setPlatformChoice(e.target.value); setPlacementKey(""); }}
               >
-                {["instagram"].map((p) => (
+                {PUBLISHED_PLATFORMS.map((p) => (
                   <option key={p} value={p}>
-                    {p}
+                    {platformName(p, s.ar)}
                   </option>
                 ))}
               </select>
             </Field>
             {placed && (
-              <Field label={s.text("الموضع", "Placement")} hint={choices.length ? undefined : s.text("هذا المحتوى غير مخطط لإنستغرام.", "This content is not planned for Instagram.")}>
+              <Field label={s.text("الموضع", "Placement")} hint={choices.length ? undefined : s.text("هذا المحتوى غير مخطط لهذه المنصة.", "This content is not planned for this platform.")}>
                 <select value={placement?.key ?? ""} disabled={Boolean(publication?.placement)} onChange={(e) => setPlacementKey(e.target.value)}>
                   {choices.length !== 1 && <option value="">{s.text("اختر الموضع", "Choose placement")}</option>}
                   {choices.map((p) => (
@@ -225,21 +234,7 @@ export function SchedulePublication({
               </Field>
             )}
             <Field label={s.text("حساب الوجهة", "Destination account")}>
-              <select
-                value={account}
-                onChange={(e) => setAccount(e.target.value)}
-              >
-                <option value="">
-                  {s.text("لم يُربط بعد", "Not connected yet")}
-                </option>
-                {s.data.accounts
-                  .filter((a) => a.platform === platform && a.id === s.instagram.accountId)
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.handle}
-                    </option>
-                  ))}
-              </select>
+              <input readOnly dir="ltr" value={destination?.handle ?? s.text("لم يُربط بعد", "Not connected yet")} />
             </Field>
             <Field
               full
@@ -285,7 +280,7 @@ export function SchedulePublication({
               s.text("حساب الوجهة مربوط", "Destination account connected"),
             ],
             [
-              s.instagram.ready,
+              activated,
               s.text(
                 "خدمة النشر التلقائي مهيأة",
                 "Automatic publishing service configured",
@@ -312,8 +307,8 @@ export function SchedulePublication({
           <div className="app-notice">
             <AlertCircle size={17} />
             {s.text(
-              "بعد الجدولة، تُرسل النسخة المعتمدة إلى إنستغرام للنشر التلقائي في الموعد المحدد بتوقيت الرياض، حتى لو أغلقت التطبيق. اختر موعداً بعد دقيقتين على الأقل.",
-              "Scheduling sends the approved version for automatic Instagram publishing at the selected Riyadh time, even while the app is closed. Choose a time at least two minutes ahead.",
+              "بعد الجدولة، تُرسل النسخة المعتمدة إلى المنصة للنشر التلقائي في الموعد المحدد بتوقيت الرياض، حتى لو أغلقت التطبيق. اختر موعداً بعد دقيقتين على الأقل.",
+              "Scheduling sends the approved version for automatic publishing at the selected Riyadh time, even while the app is closed. Choose a time at least two minutes ahead.",
             )}
           </div>
         </>
@@ -344,6 +339,8 @@ export function SchedulePublication({
 }
 export function OrganicPublishing() {
   const s = useStudio();
+  const canPublish = useHas("marketing", "publishing.publish");
+  const canSchedule = useHas("marketing", "publishing.schedule");
   const catalog = usePlacementCatalog();
   const [view, setView] = useState("calendar");
   const [filter, setFilter] = useState("all");
@@ -381,13 +378,15 @@ export function OrganicPublishing() {
     const ex = job(p);
     return (
       p.bundle_error ||
-      p.hold_detail ||
+      (p.hold_reason === "waiting_release" ? "" : p.hold_detail) ||
       (ex?.reason === "account_not_connected"
         ? s.text(
             "اربط حساب الوجهة وخدمة النشر الخاصة بالشركة.",
             "Connect the company destination account and publishing service.",
           )
-        : ex?.reason) ||
+        : ex?.reason === "waiting_release"
+          ? s.text("ينتظر من يملك صلاحية النشر ليرسله.", "Waiting for someone who can publish to send it.")
+          : ex?.reason) ||
       (p.scheduled_at &&
       Date.parse(p.scheduled_at) < Date.now() &&
       state(p) !== "published"
@@ -428,7 +427,7 @@ export function OrganicPublishing() {
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("النشر العضوي", "Organic Publishing")}</h2>
+          <h2>{s.text("تقويم النشر", "Publishing calendar")}</h2>
           <p>
             {s.text(
               "تقويم واضح لكل وجهة، مع نتيجة نشر فعلية وحالات تحتاج إجراء.",
@@ -436,12 +435,12 @@ export function OrganicPublishing() {
             )}
           </p>
         </div>
-        <button className="app-btn primary" onClick={() => setCreating(true)}>
+        {canSchedule && <button className="app-btn primary" onClick={() => setCreating(true)}>
           <Plus size={17} />
           {s.text("جدولة منشور", "Schedule publication")}
-        </button>
+        </button>}
       </div>
-      <InstagramConnection />
+      <SocialNav />
       <div className="app-kpis">
         {["scheduled", "publishing", "published", "attention"].map((key) => (
           <button
@@ -683,6 +682,22 @@ export function OrganicPublishing() {
                 state(selected),
               ) && (
                 <>
+                  {selected.hold_reason === "waiting_release" && canPublish && (
+                    <button
+                      className="app-btn primary"
+                      disabled={s.busy}
+                      onClick={async () => {
+                        try {
+                          await s.act("publication_release", { publication_id: selected.id });
+                          setSelected(null);
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : String(e));
+                        }
+                      }}
+                    >
+                      {s.text("إرسال للنشر", "Send to publishing")}
+                    </button>
+                  )}
                   <button
                     className="app-btn danger"
                     disabled={s.busy}

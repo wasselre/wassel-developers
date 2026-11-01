@@ -4,12 +4,11 @@
   "credentialEnvironmentVariable": "BUNDLE_SOCIAL_API_KEY",
   "teamEnvironmentVariable": "BUNDLE_SOCIAL_TEAM_ID",
   "platforms": [
-    "instagram"
-  ],
-  "deferredPlatforms": [
+    "instagram",
     "tiktok",
     "snapchat"
   ],
+  "connectionChecksEnabled": true,
   "automaticPublishingEnabled": false,
   "pending": [
     "Explicit owner authorization for separate Instagram activation",

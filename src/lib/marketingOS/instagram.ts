@@ -1,14 +1,23 @@
 import { supabase } from '@/lib/supabase';
-export interface InstagramConnection {ready:boolean;connected:boolean;handle:string;accountId?:string;error?:string}
-export async function instagramRequest<T>(payload?:Record<string,unknown>):Promise<T> {
+export interface InstagramConnection {ready:boolean;connected:boolean;handle:string;accountId?:string;error?:string;
+  /** Publishing is switched on, whichever platforms are connected. */
+  activated?:boolean}
+export type SocialPlatform='instagram'|'tiktok'|'snapchat';
+export interface ChannelState {platform:SocialPlatform;state:'connected'|'not_connected';handle:string|null}
+/** Each platform's account in this company's bundle.social team, and whether publishing is switched on. */
+export interface ChannelsView {activated:boolean;team:'ok'|'not_configured'|'mismatch'|'unreachable';channels:ChannelState[]}
+export async function instagramRequest<T>(payload?:Record<string,unknown>,query=''):Promise<T> {
   const session=await supabase?.auth.getSession();
-  if (!session?.data.session) throw new Error('Sign in to manage Instagram publishing.');
-  const response=await fetch('/api/instagram',{method:payload?'POST':'GET',headers:{Authorization:`Bearer ${session.data.session.access_token}`,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
+  if (!session?.data.session) throw new Error('Sign in to manage publishing.');
+  const response=await fetch(`/api/instagram${query}`,{method:payload?'POST':'GET',headers:{Authorization:`Bearer ${session.data.session.access_token}`,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
   const result=await response.json();
-  if (!response.ok) throw new Error(result.error ?? 'Instagram publishing could not be reached.');
+  if (!response.ok) throw new Error(result.error ?? 'Publishing could not be reached.');
   return result as T;
 }
 export async function loadInstagram():Promise<InstagramConnection> {
   try {return await instagramRequest<InstagramConnection>();}
-  catch(e){return {ready:false,connected:false,handle:'',error:e instanceof Error?e.message:'Instagram connection unavailable'};}
+  catch(e){return {ready:false,connected:false,handle:'',error:e instanceof Error?e.message:'Publishing connection unavailable'};}
 }
+export const loadChannels=()=>instagramRequest<ChannelsView>(undefined,'?view=channels');
+/** Reads bundle.social's latest numbers for the newest published posts. */
+export const refreshSocialResults=()=>instagramRequest<{checked:number;updated:number}>({action:'results'});

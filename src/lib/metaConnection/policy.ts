@@ -1,5 +1,6 @@
 import { metaAds } from '../isolation/deployment.js';
 import { metaInsightsPathEnabled, permitsMetaInsightsRead } from '../isolation/metaInsights.js';
+import { permitsManagedRead } from './management.js';
 
 export function metaPathEnabled(path: string): boolean {
   return (metaAds.connectionChecksEnabled && metaAds.apiPaths.includes(path)) || metaInsightsPathEnabled(path);
@@ -7,7 +8,7 @@ export function metaPathEnabled(path: string): boolean {
 
 /** Server-only exception: read the bound account and its Instagram identities; Insights reads (src/lib/isolation/metaInsights.ts). */
 export function permitsMetaRead(url: URL, method: string): boolean {
-  return permitsMetaInsightsRead(url, method) || permitsMetaConnectionRead(url, method);
+  return permitsMetaInsightsRead(url, method) || permitsMetaConnectionRead(url, method) || permitsManagedRead(url, method);
 }
 
 function permitsMetaConnectionRead(url: URL, method: string): boolean {

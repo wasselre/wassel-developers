@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   Megaphone,
   PenLine,
@@ -18,17 +18,23 @@ import {
   Plus,
 } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
-import { useCanAccessPage } from "@/hooks/usePermission";
+import { useAccessStore, useHas } from "@/lib/access/useAccess";
+import { MARKETING_SECTIONS, sectionOfPath, settingsVisible, visibleSections } from "./sections";
+import { DEFAULT_AD_SETTINGS } from "@/lib/metaConnection/adSettings";
+import { paidAdsApi } from "@/lib/paidAds/client";
 import {
   loadMarketing,
   marketingAction,
   type WorkspaceData,
 } from "@/lib/marketingOS/app";
 import "./studio.css";
+import "./sectionPages.css";
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
 
 interface StudioContext {
   instagram: InstagramConnection;
+  /** The company's advertising currency, from the paid ad settings. */
+  currency: string;
   data: WorkspaceData;
   ar: boolean;
   userId: string | null;
@@ -45,7 +51,7 @@ interface StudioContext {
   personName: (id: string | null) => string;
   href: (path: string) => string;
 }
-const Studio = createContext<StudioContext | null>(null);
+export const Studio = createContext<StudioContext | null>(null);
 export function useStudio() {
   const ctx = useContext(Studio);
   if (!ctx) throw new Error("Marketing studio context required");
@@ -105,8 +111,10 @@ export function Status({
 }) {
   return <span className={`app-status ${tone}`}>{children}</span>;
 }
+/** A currency as it reads beside a number. */
+export const currencyLabel = (currency: string, ar: boolean) => (ar && currency === "SAR" ? "ر.س" : currency);
 export function Money({ value }: { value: number | null | undefined }) {
-  const { ar } = useStudio();
+  const { ar, currency } = useStudio();
   return (
     <>
       {value == null
@@ -114,7 +122,7 @@ export function Money({ value }: { value: number | null | undefined }) {
         : new Intl.NumberFormat(ar ? "ar-SA" : "en-SA", {
             maximumFractionDigits: 0,
           }).format(value)}{" "}
-      {value == null ? "" : ar ? "ر.س" : "SAR"}
+      {value == null ? "" : currencyLabel(currency, ar)}
     </>
   );
 }
@@ -154,12 +162,34 @@ export function PlusButton({
   );
 }
 
-export default function StudioWorkspace() {
+/** /m opens the first section this person holds; everyone in marketing has their own tasks. */
+export function MarketingLanding() {
+  const ar = useAppStore((s) => s.language) === "ar";
+  const me = useAccessStore((s) => s.me);
+  const status = useAccessStore((s) => s.status);
+  useHas("marketing", "studio.view"); // starts the access load
+  if (status === "idle" || status === "loading") {
+    return <div className="app-loading" role="status">{ar ? "جارٍ التحميل…" : "Loading…"}</div>;
+  }
+  return <Navigate to={visibleSections(me)[0]?.to ?? "/m/my-work"} replace />;
+}
+
+/** What the shell reads and writes. The dev preview passes a stand-in. */
+export interface StudioShellApi {
+  instagram: typeof loadInstagram;
+  marketing: typeof loadMarketing;
+  action: typeof marketingAction;
+  currency: () => Promise<string>;
+}
+const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
+
+export default function StudioWorkspace({ api = liveShell }: { api?: StudioShellApi }) {
   const ar = useAppStore((s) => s.language) === "ar";
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:''});
+  const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -168,14 +198,16 @@ export default function StudioWorkspace() {
   );
   const text = (a: string, e: string) => (ar ? a : e);
   async function reload() {
-    setInstagram(await loadInstagram());
-    const next = await loadMarketing();
+    setInstagram(await api.instagram());
+    const next = await api.marketing();
     setData(next);
     setError(null);
   }
   useEffect(() => {
     let active = true;
-    loadInstagram().then(connection=>{if(active)setInstagram(connection);return loadMarketing();})
+    // A number still reads without this; it keeps the product's default currency.
+    api.currency().then((c) => { if (active) setCurrency(c); }).catch((e) => console.error("[marketing] paid ad settings", e));
+    api.instagram().then(connection=>{if(active)setInstagram(connection);return api.marketing();})
       .then((d) => {
         if (active) {
           setData(d);
@@ -188,14 +220,14 @@ export default function StudioWorkspace() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [api]);
   async function act<T = { id?: string }>(
     action: string,
     payload: Record<string, unknown>,
   ) {
     setBusy(true);
     try {
-      const result = await marketingAction<T>(action, payload);
+      const result = await api.action<T>(action, payload);
       await reload();
       return result;
     } finally {
@@ -206,30 +238,19 @@ export default function StudioWorkspace() {
     project
       ? `${path}${path.includes("?") ? "&" : "?"}project=${project}`
       : path;
-  const canCampaigns = useCanAccessPage("marketing_campaigns");
-  const canContent = useCanAccessPage("marketing_content");
-  const canPublishing = useCanAccessPage("marketing_publishing");
-  const open: Record<string, boolean> = { marketing_campaigns: canCampaigns, marketing_content: canContent, marketing_publishing: canPublishing };
-  const tabs = [
-    { to: "/m/campaigns", page: "marketing_campaigns", ar: "الحملات", en: "Campaigns", Icon: Megaphone },
-    {
-      to: "/m/content",
-      page: "marketing_content",
-      ar: "المحتوى والمهام",
-      en: "Content & Tasks",
-      Icon: PenLine,
-    },
-    {
-      to: "/m/publishing",
-      page: "marketing_publishing",
-      ar: "النشر العضوي",
-      en: "Organic Publishing",
-      Icon: CalendarDays,
-    },
-  ];
-  const onContent =
-    location.pathname.startsWith("/m/my-work") ||
-    location.pathname.startsWith("/m/content");
+  // Until access has loaded every section shows, so nothing flashes away.
+  const me = useAccessStore((s) => s.me);
+  const accessReady = useAccessStore((s) => s.status) === "ready";
+  useHas("marketing", "studio.view"); // starts the access load
+  const canLibrary = useHas("marketing", "assets.library");
+  const sections = accessReady ? visibleSections(me) : MARKETING_SECTIONS;
+  const section = sectionOfPath(location.pathname);
+  const count = (key: string) => {
+    if (!data) return "—";
+    if (key === "ads") return data.campaigns.length;
+    if (key === "social") return data.publications.filter((p) => p.status !== "cancelled").length;
+    return null;
+  };
   return (
     <div className="app-marketing" dir={ar ? "rtl" : "ltr"}>
       <header className="app-header">
@@ -240,23 +261,23 @@ export default function StudioWorkspace() {
           <h1>{text("التسويق", "Marketing")}</h1>
           <p>
             {text(
-              "من فكرة المشروع إلى محتوى معتمد، ثم إلى الجمهور.",
-              "From a project idea to approved creative, then to your audience.",
+              "الإعلانات المدفوعة، والسوشال، والاستوديو.",
+              "Paid ads, social and the studio.",
             )}
           </p>
         </div>
         <div className="app-header-actions">
-          <Link className="app-btn" to="/files/library?view=marketing">
+          {canLibrary && <Link className="app-btn" to="/m/library">
             <FolderOpen size={16} />
             {text("الملفات", "Files")}
-          </Link>
-          <Link
+          </Link>}
+          {(!accessReady || settingsVisible(me)) && <Link
             className="app-btn icon"
             to={href("/m/settings")}
             aria-label={text("إعدادات التسويق", "Marketing settings")}
           >
             <Settings2 size={18} />
-          </Link>
+          </Link>}
           <button
             className="app-btn icon"
             disabled={refreshing}
@@ -277,31 +298,20 @@ export default function StudioWorkspace() {
         </div>
       </header>
       <nav className="app-tabs" aria-label={text("التسويق", "Marketing")}>
-        {tabs.map(({ to, page, ar: a, en, Icon }, i) => open[page] && (
+        {sections.map(({ key, to, ar: a, en, Icon }, i) => (
           <NavLink
             key={to}
             to={href(to)}
-            className={({ isActive }) =>
-              `app-tab ${isActive || (i === 1 && onContent) ? "active" : ""}`
-            }
+            className={() => `app-tab ${section?.key === key ? "active" : ""}`}
           >
             <span className="app-tab-number">0{i + 1}</span>
             <Icon size={18} />
             {text(a, en)}
-            <span className="app-tab-count">
-              {data
-                ? i === 0
-                  ? data.campaigns.length
-                  : i === 1
-                    ? data.content.length
-                    : data.publications.filter((p) => p.status !== "cancelled")
-                        .length
-                : "—"}
-            </span>
+            {count(key) !== null && <span className="app-tab-count">{count(key)}</span>}
           </NavLink>
         ))}
       </nav>
-      <div className="app-project-filter">
+      {section && section.key !== "studio" && <div className="app-project-filter">
         <label htmlFor="marketing-project">{text("المشروع", "Project")}</label>
         <select
           id="marketing-project"
@@ -321,7 +331,7 @@ export default function StudioWorkspace() {
             "Plan as you go. No monthly setup required.",
           )}
         </span>
-      </div>
+      </div>}
       <ErrorNotice error={error} />
       {!data && !error ? (
         <div className="app-loading" role="status">
@@ -341,6 +351,7 @@ export default function StudioWorkspace() {
         <Studio.Provider
           value={{
             instagram,
+            currency,
             data,
             ar,
             userId,

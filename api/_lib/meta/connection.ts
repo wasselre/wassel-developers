@@ -1,9 +1,10 @@
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { loadMetaConfig, MetaMarketingClient, type MetaConfig } from '../marketing/metaMarketingApi.js';
 import type { MetaConnectionStatus } from '../../../src/lib/metaConnection/types.js';
+import { managementOn, spendingOn } from '../../../src/lib/metaConnection/management.js';
 
 export function emptyConnection(): MetaConnectionStatus {
-  return { configured: false, connected: false, advertisingEnabled: false,
+  return { configured: false, connected: false, advertisingEnabled: false, management: managementOn(), spending: spendingOn(),
     adAccount: { id: metaAds.adAccountId }, pageId: metaAds.pageId,
     instagram: { id: metaAds.instagramId, handle: metaAds.instagramHandle, connected: false } };
 }

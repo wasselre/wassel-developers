@@ -2,6 +2,7 @@ import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservati
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
 import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
+import { managedNode, spendingOn, spendsMoney, validManagementPayload } from '../../../src/lib/metaConnection/management.js';
 
 /** Defense at the global server transport, including raw fetch and legacy callers. */
 export function guardMetaMutations(original: typeof fetch): typeof fetch {
@@ -10,6 +11,16 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     // The reservation code/link templates (src/lib/isolation/reservationLink.ts) are messages, not advertising changes.
     if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method)) {
+      if (managedNode(url,method)) {
+        if (!(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
+        const change: Record<string, unknown> = {};
+        for (const [key, value] of init.body) {
+          if (key in change) throw new Error('Duplicate Meta fields are not permitted.');
+          change[key] = key==='daily_budget'?Number(value):value;
+        }
+        if (!validManagementPayload(change) || (spendsMoney(change) && !spendingOn())) throw new Error('Only one reviewed change to an existing object may be sent.');
+        return original(input, init);
+      }
       const edge=workflowEdge(url,method);
       const campaign=permitsMetaPausedCreation(url,method)&&process.env.APP_META_DRAFTS_ENABLED==='true';
       const workflow=edge&&process.env.APP_META_WORKFLOW_ENABLED==='true';

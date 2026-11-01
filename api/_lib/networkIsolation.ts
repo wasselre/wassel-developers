@@ -6,6 +6,7 @@ import { permitsReservationSms, permitsReservationWhatsApp } from '../../src/lib
 import { permitsMetaRead, permitsMetaPausedCreation } from '../../src/lib/metaConnection/policy.js';
 import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
+import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 
@@ -28,6 +29,7 @@ if (!state[marker]) {
     (url, method) => permitsMaqsam(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
       || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
       || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url,method))
+      || !!managedNode(url, method)
       || permitsWhatsAppLine(url, method)));
   state[marker] = true;
 }

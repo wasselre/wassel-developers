@@ -11,6 +11,7 @@ of one per query.
 | Vercel edge routes enabled by `apiPathEnabled` | `regions: ['bom1']` in each route's `config` | the edge region nearest the caller; `vercel.json` `regions` does not apply to edge functions |
 | Edge Function `maqsam-incoming-alerts`, called from the browser | `config/maqsam-voice.json` `functionRegion` (`ap-south-1`), sent as `?forceFunctionRegion=` | the Supabase region nearest the caller |
 | File AI worker | `infra/file-ai/fly.toml` `primary_region = 'bom'` | |
+| Studio writer worker | `infra/studio-writer/fly.toml` `primary_region = 'bom'` | |
 
 The browser uses the documented `forceFunctionRegion` query parameter, not the
 `x-region` header: the function's CORS allow-list is `authorization, content-type`,

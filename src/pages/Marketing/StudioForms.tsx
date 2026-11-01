@@ -19,7 +19,7 @@ import {
   type CampaignSettings,
   type Preset,
 } from "@/lib/marketingOS/app";
-import { useStudio, ErrorNotice, Money } from "./StudioWorkspace";
+import { useStudio, ErrorNotice, Money, currencyLabel } from "./StudioWorkspace";
 
 export function Modal({
   title,
@@ -133,7 +133,7 @@ export function SettingsFields({
   settings: CampaignSettings;
   setSettings: (v: CampaignSettings) => void;
 }) {
-  const { text } = useStudio();
+  const { text, currency, ar } = useStudio();
   const set = (key: keyof CampaignSettings, value: unknown) =>
     setSettings({ ...settings, [key]: value });
   return (
@@ -155,7 +155,7 @@ export function SettingsFields({
           ))}
         </select>
       </Field>
-      <Field label={text("الميزانية اليومية (ر.س)", "Daily budget (SAR)")}>
+      <Field label={`${text("الميزانية اليومية", "Daily budget")} (${currencyLabel(currency, ar)})`}>
         <input
           type="number"
           min="1"

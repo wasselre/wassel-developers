@@ -94,6 +94,7 @@ const guards = {
   'api/_lib/serviceClient.ts': ['assertServiceAccessAllowed()', 'assertProjectUrl(url)'],
   'worker/src/lib/isolationPolicy.ts': ['process.env.APP_PROJECT_REF', '`https://${ref}.supabase.co`'],
   'worker/src/fileAi/capability.ts': ['env.APP_PROJECT_REF', 'claims.ref !== ref'],
+  'worker/src/studioWriter/capability.ts': ['env.APP_PROJECT_REF', 'claims.ref !== ref'],
   'scripts/_lib/serviceClient.mjs': ['deploymentBinding()'],
   'supabase/functions/invite-user/handler.ts': ['deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`'],
   'supabase/functions/delete-user/handler.ts': ['deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`'],

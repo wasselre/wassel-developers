@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useState } from "react";
+import { NavLink } from "react-router-dom";
+import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
+import { useHas } from "@/lib/access/useAccess";
+import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
+import { supabase } from "@/lib/supabase";
+import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+
+const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [string, string] }> = {
+  instagram: { name: ["إنستغرام", "Instagram"], supports: ["الفيد، الكاروسيل، الريلز والستوري", "Feed, carousel, Reels and Stories"] },
+  tiktok: { name: ["تيك توك", "TikTok"], supports: ["الفيديو والصور", "Video and images"] },
+  snapchat: { name: ["سناب شات", "Snapchat"], supports: ["ستوري بملف واحد", "A single-file Story"] },
+};
+
+export const platformName = (p: string, ar: boolean) => {
+  const known = PLATFORM[p as SocialPlatform];
+  return known ? known.name[ar ? 0 : 1] : p;
+};
+
+/** The four views of the Social section. Posts and the calendar are the production screens. */
+export function SocialNav() {
+  const s = useStudio();
+  const canResults = useHas("marketing", "performance.view");
+  const items: [string, string][] = [
+    ["/m/social", s.text("الحسابات", "Accounts")],
+    ["/m/publishing", s.text("التقويم", "Calendar")],
+    ["/m/content", s.text("المنشورات", "Posts")],
+    ...(canResults ? [["/m/social/results", s.text("النتائج", "Results")] as [string, string]] : []),
+  ];
+  return (
+    <nav className="sec-nav" aria-label={s.text("أقسام السوشال", "Social sections")}>
+      {items.map(([to, label]) => <NavLink key={to} end to={s.href(to)} className={({ isActive }) => (isActive ? "on" : "")}>{label}</NavLink>)}
+    </nav>
+  );
+}
+
+/** What a person does when a platform is not connected, in order. */
+function nextStep(view: ChannelsView, s: ReturnType<typeof useStudio>): string {
+  if (view.team === "not_configured") return s.text("لم يُربط فريق bundle.social الخاص بالشركة بعد. أضف قيم BUNDLE_SOCIAL_* إلى إعدادات نظام الشركة.", "This company's bundle.social team is not linked yet. Add the BUNDLE_SOCIAL_* values to the company's deployment settings.");
+  if (view.team === "mismatch") return s.text("فريق bundle.social لا يطابق هذه الشركة. راجع قيم BUNDLE_SOCIAL_*.", "The bundle.social team does not match this company. Check the BUNDLE_SOCIAL_* values.");
+  if (view.team === "unreachable") return s.text("تعذر الوصول إلى bundle.social الآن. أعد المحاولة بعد قليل.", "bundle.social cannot be reached right now. Try again shortly.");
+  return s.text("افتح لوحة bundle.social، واختر فريق الشركة، واربط هذا الحساب، ثم اضغط «تحديث الحالة».", "Open the bundle.social dashboard, choose the company's team, connect this account, then press Refresh status.");
+}
+
+/** Connected accounts: each platform's state, and what to do when one is not connected. */
+export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<ChannelsView> }) {
+  const s = useStudio();
+  const [view, setView] = useState<ChannelsView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(async () => {
+    setBusy(true);
+    try { setView(await load()); setError(null); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }, [load]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  return (
+    <>
+      <div className="app-section-head">
+        <div>
+          <h2>{s.text("الحسابات المرتبطة", "Connected accounts")}</h2>
+          <p>{s.text("ينشر النظام عبر bundle.social بفريق خاص بالشركة وحساب واحد لكل منصة.", "Posts go out through bundle.social, with one team for the company and one account per platform.")}</p>
+        </div>
+        <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
+          <RefreshCw size={15} className={busy ? "app-spin" : ""} />
+          {s.text("تحديث الحالة", "Refresh status")}
+        </button>
+      </div>
+      <SocialNav />
+      <ErrorNotice error={error} />
+      {view && !view.activated && (
+        <div className="app-notice">{s.text("النشر التلقائي غير مفعّل لهذه الشركة بعد. يمكنك تجهيز المنشورات وجدولتها في التقويم، ولن يُرسل شيء.", "Automatic publishing is not switched on for this company yet. You can prepare posts and plan them on the calendar; nothing is sent.")}</div>
+      )}
+      <div className="app-grid cards">
+        {(view?.channels ?? []).map((c) => (
+          <article className="app-card" key={c.platform}>
+            <div className="app-card-top">
+              <strong>{PLATFORM[c.platform].name[s.ar ? 0 : 1]}</strong>
+              <Status tone={c.state === "connected" ? "success" : "attention"}>{c.state === "connected" ? s.text("مرتبط", "Connected") : s.text("غير مرتبط", "Not connected")}</Status>
+            </div>
+            <p className="app-muted">{PLATFORM[c.platform].supports[s.ar ? 0 : 1]}</p>
+            {c.handle && <p dir="ltr" className="sec-handle">@{c.handle}</p>}
+            {c.state === "connected"
+              ? <p className="app-sidebar-note"><CheckCircle2 size={14} /> {view?.activated ? s.text("جاهز للنشر.", "Ready to publish.") : s.text("الحساب جاهز، والنشر ينتظر التفعيل.", "The account is ready; publishing waits for activation.")}</p>
+              : <p className="app-sidebar-note">{view ? nextStep(view, s) : null}</p>}
+          </article>
+        ))}
+      </div>
+      {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
+    </>
+  );
+}
+
+interface ResultPost {
+  publication_id: string; content_id: string; title: string; platform: string; placement: string | null; published_at: string; external_url: string | null;
+  views: number | null; engagement: number | null; likes: number | null; comments: number | null; saves: number | null; measured_at: string | null;
+}
+export interface SocialResultsApi {
+  load(): Promise<{ posts: ResultPost[] }>;
+  refresh(): Promise<{ checked: number; updated: number }>;
+}
+const liveResults: SocialResultsApi = {
+  load: async () => {
+    if (!supabase) throw new Error("Backend is not configured.");
+    const { data, error } = await supabase.rpc("app_social_results", { p_from: null, p_to: null });
+    if (error) throw new Error(error.message);
+    return data as { posts: ResultPost[] };
+  },
+  refresh: refreshSocialResults,
+};
+
+/** Published posts with their newest numbers. A missing number stays a dash, never a zero. */
+export function SocialResults({ api = liveResults }: { api?: SocialResultsApi }) {
+  const s = useStudio();
+  const [posts, setPosts] = useState<ResultPost[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { setPosts((await api.load()).posts); setError(null); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }, [api]);
+  useEffect(() => { void load(); }, [load]);
+  async function refresh() {
+    setBusy(true); setNote("");
+    try {
+      const r = await api.refresh();
+      setNote(s.text(`فُحص ${r.checked} وحُدّث ${r.updated}.`, `Checked ${r.checked}, updated ${r.updated}.`));
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+  const n = (v: number | null) => (v == null ? "—" : new Intl.NumberFormat(s.ar ? "ar-SA" : "en-US").format(v));
+  const head = [s.text("المنشور", "Post"), s.text("المنصة", "Platform"), s.text("نُشر", "Published"), s.text("المشاهدات", "Views"), s.text("التفاعل", "Engagement"), s.text("الإعجابات", "Likes")];
+  return (
+    <>
+      <div className="app-section-head">
+        <div>
+          <h2>{s.text("النتائج", "Results")}</h2>
+          <p>{s.text("المنشورات المنشورة في آخر ٣٠ يوماً وأرقامها.", "Posts published in the last 30 days, with their numbers.")}</p>
+        </div>
+        <button className="app-btn" disabled={busy} onClick={() => void refresh()}>
+          <RefreshCw size={15} className={busy ? "app-spin" : ""} />
+          {s.text("تحديث الأرقام", "Update numbers")}
+        </button>
+      </div>
+      <SocialNav />
+      <ErrorNotice error={error} />
+      {note && <div className="app-notice" role="status">{note}</div>}
+      {posts?.length ? (
+        <div className="app-table-wrap pa-table-wrap">
+          <table className="app-table pa-table">
+            <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {posts.map((p) => (
+                <tr key={p.publication_id}>
+                  <td className="app-title-cell" data-label={head[0]}>
+                    {p.external_url
+                      ? <a href={p.external_url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={12} /></a>
+                      : <strong>{p.title}</strong>}
+                  </td>
+                  <td data-label={head[1]}>{platformName(p.platform, s.ar)}</td>
+                  <td data-label={head[2]}>{dateText(p.published_at, s.ar)}</td>
+                  <td data-label={head[3]}>{n(p.views)}</td>
+                  <td data-label={head[4]}>{n(p.engagement)}</td>
+                  <td data-label={head[5]}>{n(p.likes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : posts ? (
+        <StudioEmpty icon="calendar" title={s.text("لا منشورات منشورة في هذه الفترة", "No published posts in this period")} description={s.text("تظهر هنا نتائج كل منشور بعد نشره.", "Each post's results appear here after it is published.")} />
+      ) : !error ? <div className="app-loading" role="status">{s.text("جارٍ التحميل…", "Loading…")}</div> : null}
+    </>
+  );
+}

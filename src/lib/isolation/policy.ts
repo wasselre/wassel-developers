@@ -5,6 +5,7 @@ import { whatsappPathEnabled } from './whatsapp.js';
 import { metaPathEnabled } from '../metaConnection/policy.js';
 import { clientSummaryPathEnabled } from './clientSummary.js';
 import { reservationLinkPathEnabled } from './reservationLink.js';
+import { studioWriterPathEnabled } from './studioWriter.js';
 
 export const PROJECT_REF = deploymentProjectRef();
 export const CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF ?? 'unconfigured'}:`;
@@ -43,7 +44,7 @@ export function assertServiceAccessAllowed(): void {
 // Reviewed routes authenticate callers and enforce their own runtime activation.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || reservationLinkPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

@@ -22,7 +22,7 @@ export async function approvedBytes(db:SupabaseClient,f:ApprovedFile):Promise<{b
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   return {bytes,url:signed.data.signedUrl};
 }
-export async function inspectContent(db:SupabaseClient,row:Record<string,unknown>):Promise<WorkflowContent> {
+export async function inspectContent(db:SupabaseClient,row:Record<string,unknown>,variants:Variant[]=['feed','vertical']):Promise<WorkflowContent> {
   const data=row.data as Record<string,unknown>,a=data?.app_approval as Record<string,unknown>|undefined;
   if(!a||a.caption!==data.caption||data.caption_confirmed_text!==data.caption||!String(a.caption??'').trim()||String(a.caption).length>2200||!Array.isArray(a.files)||!a.files.length)throw Error('Final approved files and confirmed caption are required.');
   const links=await db.from('mos_asset_links').select('asset_id,role').eq('content_id',String(row.id)).is('superseded_at',null);
@@ -40,12 +40,12 @@ export async function inspectContent(db:SupabaseClient,row:Record<string,unknown
     media[variant].push({fileId:f.file_id,assetId:f.asset_id,bucket:f.bucket,path:f.path,...probe,
       sha256:createHash('sha256').update(bytes).digest('hex'),warnings:check.warnings});
   }
-  for(const variant of ['feed','vertical'] as const) {
-    const files=media[variant];if(!files.length||files.length>10)throw Error('Provide both approved feed and 9:16 exports, with no more than ten cards per placement.');
+  for(const variant of variants) {
+    const files=media[variant];if(!files.length||files.length>10)throw Error('Provide approved exports for each placement this company uses, with no more than ten cards per placement.');
     if(files.length>1&&files.some(f=>mediaPreflight(f,variant,true).errors.length))throw Error('Carousels need two to ten compatible image cards.');
     if(files.some(f=>f.kind!==files[0]!.kind))throw Error('Do not mix image and video cards.');
   }
-  if(media.feed[0]!.kind!==media.vertical[0]!.kind)throw Error('Feed and vertical exports must use the same media type.');
+  if(variants.length===2&&media.feed[0]!.kind!==media.vertical[0]!.kind)throw Error('Feed and vertical exports must use the same media type.');
   return {id:String(row.id),title:String(row.title),revision:Number(a.round),caption:String(a.caption),approval:a,media};
 }
 export async function mediaUploadPayload(db:SupabaseClient,plan:WorkflowPlan,step:WorkflowReceipt):Promise<Record<string,unknown>> {

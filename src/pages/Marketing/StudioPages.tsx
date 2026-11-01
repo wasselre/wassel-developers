@@ -3,18 +3,20 @@ import { InstagramConnection } from './InstagramConnection';
 import { StudioMetaConnection } from './StudioMetaConnection';
 import { StudioMetaCampaign } from './StudioMetaCampaign';
 import { StudioMetaWorkflow } from './StudioMetaWorkflow';
-import { CampaignCardLive, CampaignLive, type Creative } from './StudioCampaignView';
+import { CampaignLive, type Creative } from './StudioCampaignView';
+import { SocialNav } from "./social/SocialPage";
+import { AdSettingsCard } from "./paidAds/AdSettingsCard";
+import type { PaidAdsApi } from "@/lib/paidAds/client";
+import { WriterSettingsCard } from "./studio/WriterSettingsCard";
 import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { BatchPlanner } from "./BatchPlanner";
 import { BatchList } from "./BatchList";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Megaphone,
-  SlidersHorizontal,
   Plus,
   ExternalLink,
   CalendarRange,
@@ -40,177 +42,8 @@ import {
   Money,
   dateText,
 } from "./StudioWorkspace";
-import { NewCampaign, NewContent, PresetEditor } from "./StudioForms";
+import { NewContent, PresetEditor } from "./StudioForms";
 
-export function Campaigns() {
-  const s = useStudio();
-  const nav = useNavigate();
-  const canManageCampaigns = useHas("marketing", "campaigns.manage");
-  const [creating, setCreating] = useState(false);
-  const [presets, setPresets] = useState(false);
-  const [editing, setEditing] = useState<Preset | null | undefined>(undefined);
-  const [query, setQuery] = useState("");
-  const campaigns = s.data.campaigns.filter(
-    (c) =>
-      (!s.project || c.project_id === s.project) &&
-      (!query ||
-        `${c.name} ${c.ref}`
-          .toLocaleLowerCase()
-          .includes(query.toLocaleLowerCase())),
-  );
-  return (
-    <>
-      <div className="app-section-head">
-        <div>
-          <h2>{s.text("الحملات المدفوعة", "Paid campaigns")}</h2>
-          <p>
-            {s.text(
-              "ابدأ بمشروع وقالب. تابع الإنتاج والإنشاء والتشغيل كلّاً على حدة.",
-              "Start with a project and preset. Track production, creation and activation separately.",
-            )}
-          </p>
-        </div>
-        <div className="app-actions">
-          <button className="app-btn" onClick={() => setPresets(!presets)}>
-            <SlidersHorizontal size={15} />
-            {s.text("القوالب", "Presets")}
-          </button>
-          {canManageCampaigns && <PlusButton onClick={() => setCreating(true)}>
-            {s.text("حملة جديدة", "New campaign")}
-          </PlusButton>}
-        </div>
-      </div>
-      {presets && (
-        <section className="app-card" style={{ marginBottom: 18 }}>
-          <div className="app-section-head">
-            <h3>{s.text("قوالب الحملات", "Campaign presets")}</h3>
-            <button className="app-btn" onClick={() => setEditing(null)}>
-              <Plus size={14} />
-              {s.text("قالب جديد", "New preset")}
-            </button>
-          </div>
-          <div className="app-grid cards">
-            {s.data.presets.map((p) => (
-              <button
-                key={p.id}
-                className="app-card clickable"
-                style={{ textAlign: "start" }}
-                onClick={() => setEditing(p)}
-              >
-                <h3>{s.ar ? p.name_ar : p.name_en}</h3>
-                <p className="app-muted" style={{ marginTop: 9 }}>
-                  {p.settings.objective} ·{" "}
-                  <Money value={p.settings.daily_budget} />
-                  {s.text(" / يوم", " / day")}
-                </p>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      {s.data.execution.some(
-        (e) => e.kind === "meta_structure" && e.status === "blocked",
-      ) && (
-        <div className="app-notice">
-          <AlertCircle size={17} />
-          <span>
-            {s.text(
-              "افتح الحملة لإنشائها في Meta بحالة متوقفة. حفظ الحملة محلياً لا يشغّل الإعلانات.",
-              "Open a campaign to create it in Meta as paused. Saving a local campaign does not launch advertising.",
-            )}{" "}
-            <Link to={s.href("/m/settings")}>
-              {s.text("إعدادات الربط", "Connection settings")}
-            </Link>
-          </span>
-        </div>
-      )}
-      {s.data.campaigns.length > 0 && (
-        <div className="app-filters">
-          <input
-            aria-label={s.text("بحث عن حملة", "Search campaigns")}
-            placeholder={s.text("ابحث عن حملة…", "Search campaigns…")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      )}
-      {campaigns.length ? (
-        <div className="app-grid cards">
-          {campaigns.map((c) => {
-            const items = s.data.content.filter((x) => x.campaign_id === c.id);
-            const job = s.data.execution.find(
-              (e) => e.kind === "meta_structure" && e.campaign_id === c.id,
-            );
-            // A click anywhere on the card opens the campaign; its name stays a real link (keyboard, new tab).
-            return (
-              <article
-                className="app-card clickable"
-                key={c.id}
-                onClick={() => nav(s.href(`/m/campaigns/${c.id}`))}
-              >
-                <div className="app-card-top">
-                  <span className="app-ref">{c.ref}</span>
-                  {job?.status === "blocked" && (
-                    <Status tone="attention">
-                      {s.text("إنشاؤها في Meta يحتاج إجراء", "Creating it in Meta needs attention")}
-                    </Status>
-                  )}
-                </div>
-                <Link
-                  className="app-card-title"
-                  to={s.href(`/m/campaigns/${c.id}`)}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {c.name}
-                </Link>
-                <ProjectChip id={c.project_id} />
-                <div className="app-divider" />
-                {/* The real state and numbers, from Meta and the app (never the app's plan). */}
-                <CampaignCardLive campaignId={c.id} ar={s.ar} />
-                <div className="app-card-footer">
-                  <span>
-                    {s.text("المواد المعتمدة", "Approved creatives")}{" "}
-                    {items.filter((x) => approved(x, s.data.tasks)).length} /{" "}
-                    {items.length}
-                  </span>
-                  <Megaphone size={15} />
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <StudioEmpty
-          icon="campaign"
-          title={
-            s.data.campaigns.length
-              ? s.text("لا توجد حملات مطابقة", "No matching campaigns")
-              : s.text(
-                  "حملتك الأولى تبدأ هنا",
-                  "Your first campaign starts here",
-                )
-          }
-          description={s.text(
-            "اختر مشروعاً وقالباً محفوظاً، راجع الميزانية والجمهور، ثم أنشئ الحملة. لا حاجة لخطة شهرية.",
-            "Choose a project and saved preset, review the budget and audience, then create your campaign. No monthly plan needed.",
-          )}
-          action={
-            <PlusButton onClick={() => setCreating(true)}>
-              {s.text("إنشاء حملة", "Create campaign")}
-            </PlusButton>
-          }
-        />
-      )}
-      {creating && <NewCampaign onClose={() => setCreating(false)} />}{" "}
-      {editing !== undefined && (
-        <PresetEditor
-          preset={editing ?? undefined}
-          onClose={() => setEditing(undefined)}
-        />
-      )}
-    </>
-  );
-}
 export function ExecutionCard({ execution }: { execution: Execution }) {
   const s = useStudio();
   const [error, setError] = useState("");
@@ -464,8 +297,8 @@ export function CampaignDetail() {
               <StudioMetaCampaign campaignId={c.id} />
               <div className="app-notice">
                 {s.text(
-                  "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",
-                  "Successful creation does not launch the campaign. Ad activation and spending remain disabled in the app.",
+                  "نجاح الإنشاء لا يشغّل الحملة. يُشغَّل الإعلان من شاشة الإعلانات المدفوعة، ولمن يملك صلاحية التشغيل فقط.",
+                  "Successful creation does not launch the campaign. Ads are turned on from the Paid ads screen, by someone who holds that permission.",
                 )}
               </div>
             </div>
@@ -613,7 +446,7 @@ export function ContentTasks() {
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("المحتوى والمهام", "Content & Tasks")}</h2>
+          <h2>{s.text("المنشورات", "Posts")}</h2>
           <p>
             {s.text(
               "المهمة هي المرحلة التالية على المحتوى. افتح العنصر لتكتب أو تراجع أو تنتج.",
@@ -635,6 +468,7 @@ export function ContentTasks() {
           </PlusButton>
         </div>}
       </div>
+      <SocialNav />
       <div className="app-kpis">
         {[
           [s.text("يتطلب عملي", "Needs my action"), own.length],
@@ -806,10 +640,29 @@ export function ContentTasks() {
     </>
   );
 }
-export function MarketingStudioSettings() {
+/**
+ * The settings gear: each block opens with its own permission. The workspace's tabs
+ * (members, roles, teams, workflows, capacity) and the connections stay where they
+ * are: Roles decides who holds what, Technical owns the connections.
+ */
+export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
   const s = useStudio();
   const canConnect = useHas("technical", "connections.manage");
+  const canSeeConnections = useHas("technical", "connections.view");
+  const canAds = useHas("marketing", "campaigns.view");
+  const canManageCampaigns = useHas("marketing", "campaigns.manage");
+  const canAi = useHas("technical", "ai.manage");
+  const canBrand = useHas("marketing", "studio.brand");
   const canConfigure = useHas("marketing", "workspace.settings.view");
+  const [params, setParams] = useSearchParams();
+  const views = [
+    ...(canAds ? [["ads", s.text("الإعلانات المدفوعة", "Paid ads")]] : []),
+    ...(canConfigure ? [["team", s.text("الفريق والأدوار", "Team and roles")]] : []),
+    ...(canConnect || canSeeConnections ? [["connections", s.text("الربط", "Connections")]] : []),
+    ...(canAi || canBrand ? [["writer", s.text("الكاتب", "The writer")]] : []),
+  ] as [string, string][];
+  const asked = params.get("tab");
+  const view = views.some(([key]) => key === asked) ? asked : views[0]?.[0];
   const [editing, setEditing] = useState<Preset | null | undefined>(undefined);
   return (
     <>
@@ -818,81 +671,60 @@ export function MarketingStudioSettings() {
           <h2>{s.text("إعدادات التسويق", "Marketing settings")}</h2>
           <p>
             {s.text(
-              "القوالب ومسارات الإنتاج وحالة الربط، في مكان واحد.",
-              "Presets, production paths and connection status in one place.",
+              "إعدادات الإعلانات والفريق والربط والكاتب، في مكان واحد.",
+              "Paid ads, the team, connections and the writer, in one place.",
             )}
           </p>
         </div>
       </div>
-      <div className="app-detail-grid">
+      {views.length > 0 ? (
+        <nav className="sec-nav" aria-label={s.text("أقسام الإعدادات", "Settings sections")}>
+          {views.map(([key, label]) => (
+            <button key={key} className={view === key ? "on" : ""} onClick={() => setParams({ tab: key }, { replace: true })}>{label}</button>
+          ))}
+        </nav>
+      ) : (
+        <StudioEmpty title={s.text("لا إعدادات لدورك", "No settings for your role")} description={s.text("يديرها مسؤولو المساحة.", "The workspace's admins manage these.")} />
+      )}
+      {view === "ads" && (
         <div className="app-stack">
+          <AdSettingsCard api={adsApi} />
           <section className="app-card">
             <div className="app-section-head">
               <h3>{s.text("قوالب الحملات", "Campaign presets")}</h3>
-              <button className="app-btn" onClick={() => setEditing(null)}>
-                <Plus size={14} />
-                {s.text("قالب جديد", "New preset")}
-              </button>
+              {canManageCampaigns && (
+                <button className="app-btn" onClick={() => setEditing(null)}>
+                  <Plus size={14} />
+                  {s.text("قالب جديد", "New preset")}
+                </button>
+              )}
             </div>
             {s.data.presets.map((p) => (
               <div className="app-card-footer" key={p.id}>
                 <span>{s.ar ? p.name_ar : p.name_en}</span>
-                <button className="app-btn" onClick={() => setEditing(p)}>
-                  {s.text("تعديل", "Edit")}
-                </button>
+                {canManageCampaigns && (
+                  <button className="app-btn" onClick={() => setEditing(p)}>
+                    {s.text("تعديل", "Edit")}
+                  </button>
+                )}
               </div>
             ))}
-          </section>
-          <section className="app-card">
-            <h3 className="app-panel-title">
-              {s.text("الفريق والأدوار ومسار الإنتاج", "Team, roles & production workflow")}
-            </h3>
-            {canConfigure ? (
-              <WorkspacesSettings initialKind="marketing" />
-            ) : (
-              <p className="app-muted">
-                {s.text(
-                  "يدير مسؤولو مساحة التسويق الأعضاء والأدوار ومسار الإنتاج والطاقة اليومية.",
-                  "Marketing workspace admins manage members, roles, the production workflow and daily capacity.",
-                )}
-              </p>
-            )}
           </section>
         </div>
-        <aside className="app-stack">
+      )}
+      {view === "team" && (
+        <section className="app-card">
+          <h3 className="app-panel-title">
+            {s.text("الفريق والأدوار ومسار الإنتاج", "Team, roles & production workflow")}
+          </h3>
+          <WorkspacesSettings initialKind="marketing" />
+        </section>
+      )}
+      {view === "connections" && (
+        <div className="app-stack">
           {/* Connections belong to the Technical workspace. */}
-          {canConnect && <InstagramConnection />}
-          {canConnect && <StudioMetaConnection />}
-          <section className="app-card">
-            <h3 className="app-panel-title">
-              {s.text("حالة الربط", "Connections")}
-            </h3>
-            {[
-              [
-                s.text("مساعد الكتابة", "Writing assistant"),
-                s.text(
-                  "اقتراح التعليقات مع تأكيد الكاتب",
-                  "Caption drafting with writer confirmation",
-                ),
-              ],
-            ].map(([title, body]) => (
-              <div className="app-comment" key={title}>
-                <div className="app-card-top">
-                  <strong>{title}</strong>
-                  <Status tone="attention">
-                    {s.text("غير مهيأ", "Not configured")}
-                  </Status>
-                </div>
-                <p>{body}</p>
-              </div>
-            ))}
-            <div className="app-notice">
-              {s.text(
-                "يتطلب تشغيل الأتمتة بيانات حسابات الشركة ومراجعة صلاحيات الربط. لن تُستخدم حسابات الشركة المصدر.",
-                "Automation requires the company's account details and reviewed connection permissions. Source company accounts are excluded.",
-              )}
-            </div>
-          </section>
+          <InstagramConnection />
+          <StudioMetaConnection />
           {s.data.accounts.length > 0 && (
             <section className="app-card">
               <h3>{s.text("حسابات الوجهات", "Destination accounts")}</h3>
@@ -902,11 +734,8 @@ export function MarketingStudioSettings() {
                     {a.platform} · {a.handle}
                   </strong>
                   <p>
-                    {a.is_connected && s.instagram.ready
-                      ? s.text(
-                          "الحساب مربوط وخدمة النشر التلقائي جاهزة.",
-                          "Account connected; automatic publishing is ready.",
-                        )
+                    {a.is_connected
+                      ? s.text("الحساب مربوط.", "Account connected.")
                       : s.text("غير مربوط", "Not connected")}
                   </p>
                 </div>
@@ -922,8 +751,9 @@ export function MarketingStudioSettings() {
               )}
             </p>
           </section>
-        </aside>
-      </div>
+        </div>
+      )}
+      {view === "writer" && <WriterSettingsCard />}
       {editing !== undefined && (
         <PresetEditor
           preset={editing ?? undefined}

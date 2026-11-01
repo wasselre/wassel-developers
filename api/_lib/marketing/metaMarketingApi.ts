@@ -26,6 +26,7 @@
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { pausedCampaignPayload, isPausedCampaignPayload, type DraftSnapshot } from '../../../src/lib/metaConnection/drafts.js';
 import { validWorkflowPayload, type WorkflowEdge } from '../../../src/lib/metaConnection/workflowPolicy.js';
+import { managementOn, spendingOn, spendsMoney, validManagementPayload, validMetaId, type ManagedLevel } from '../../../src/lib/metaConnection/management.js';
 
 const DEFAULT_GRAPH_VERSION = metaAds.graphVersion;
 
@@ -130,12 +131,15 @@ export class MetaMarketingClient {
     params: Record<string, unknown>,
     authorization = this.cfg.token,
     pausedDraft = false,
+    managedChange = false,
   ): Promise<T> {
     // This cannot be activated by supplying credentials or a runtime env flag.
     const campaignAllowed=metaAds.pausedCampaignCreationEnabled&&process.env.APP_META_DRAFTS_ENABLED==='true'&&path===`${this.act}/campaigns`&&isPausedCampaignPayload(params);
     const edge=path.startsWith(`${this.act}/`)?path.slice(this.act.length+1):'';
     const workflowAllowed=metaAds.pausedWorkflowEnabled&&process.env.APP_META_WORKFLOW_ENABLED==='true'&&validWorkflowPayload(edge,params);
-    if (method === 'POST' && (!pausedDraft||(!campaignAllowed&&!workflowAllowed))) throw new Error('Meta advertising changes are not activated.');
+    // A change to something that already exists: one reviewed field, under its own switches.
+    const changeAllowed=managedChange&&validMetaId(path)&&managementOn()&&validManagementPayload(params)&&(!spendsMoney(params)||spendingOn());
+    if (method === 'POST' && !changeAllowed && (!pausedDraft||(!campaignAllowed&&!workflowAllowed))) throw new Error('Meta advertising changes are not activated.');
     const url = `${this.base}/${path.replace(/^\//, '')}`;
     const auth = await this.authParams();
     let res: Response;
@@ -397,6 +401,17 @@ export class MetaMarketingClient {
     const thumbs = res.thumbnails?.data ?? [];
     const preferred = thumbs.find((t) => t.is_preferred) ?? thumbs[0];
     return { ready: status === 'ready', status, thumbnailUrl: preferred?.uri ?? null };
+  }
+
+  /** One object as Meta has it now, with the fields a change is checked against. */
+  async readNode(id: string, level: ManagedLevel): Promise<{ id: string; account_id?: string; name?: string; status?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string }> {
+    const fields = level === 'ad' ? 'id,account_id,name,status,effective_status' : 'id,account_id,name,status,effective_status,daily_budget,lifetime_budget';
+    return this.request('GET', id, { fields });
+  }
+
+  /** One reviewed change to an existing object (src/lib/metaConnection/management.ts). */
+  async manageNode(id: string, change: Record<string, unknown>): Promise<{ success?: boolean }> {
+    return this.request('POST', id, change, this.cfg.token, false, true);
   }
 
   /** Update a node's mutable fields (status, budget, name…). id = node id. */

@@ -1,0 +1,136 @@
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { CheckCircle2, Circle, Sparkles } from "lucide-react";
+import { useHas } from "@/lib/access/useAccess";
+import { useWriterApi, useWriterLive, type WritingCard } from "@/lib/studioWriter/client";
+import { POST_GOALS, type CardStep } from "@/lib/studioWriter/core";
+import { ErrorNotice, PlusButton, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { Field, Modal } from "../StudioForms";
+import { StudioNav, useAct, useLoad } from "./common";
+
+const STEP_TONE: Record<CardStep, string> = { brief: "neutral", writing: "purple", words: "attention", approved: "success" };
+
+export function stepLabel(step: CardStep, text: (a: string, e: string) => string): string {
+  return { brief: text("موجز", "Brief"), writing: text("يُكتب الآن", "Being written"), words: text("تنتظر المراجعة", "Waiting for review"), approved: text("معتمدة", "Approved") }[step];
+}
+
+/**
+ * The writer's home: what is missing before it can write, and every card. A brief
+ * picks an approved profile, and the profile writes the card; a person approves the
+ * words. Nothing waits on a request: the list follows the rows through Realtime.
+ */
+export function WriterHome() {
+  const s = useStudio();
+  const api = useWriterApi();
+  const nav = useNavigate();
+  const canMake = useHas("marketing", "studio.make");
+  const setup = useLoad(() => api.setup());
+  const cards = useLoad(() => api.cards());
+  useWriterLive(["mos_writing_cards"], () => void cards.reload());
+  const { busy, run } = useAct();
+  const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState<CardStep | "all">("all");
+  const list = useMemo(() => (cards.data ?? []).filter((c) => filter === "all" || c.step === filter), [cards.data, filter]);
+  const counts = (step: CardStep) => (cards.data ?? []).filter((c) => c.step === step).length;
+  const steps = setup.data ? [
+    { done: setup.data.brand_named, ar: "اكتب اسم الشركة وهويتها", en: "Set the company's name and brand", to: "/m/studio/brand" },
+    { done: setup.data.projects_with_facts > 0, ar: "أضف مشروعاً واحداً بمعلوماته", en: "Add one project with its facts", to: "/model/all_projects" },
+    { done: setup.data.approved_profiles > 0, ar: "اعتمد ملف كتابة واحداً", en: "Approve one writing profile", to: "/m/studio/profiles" },
+  ] : [];
+  return (
+    <>
+      <div className="app-section-head">
+        <div>
+          <h2>{s.text("الكاتب", "The writer")}</h2>
+          <p>{s.text("اختر الهدف والملف، ويكتب الملف كلمات التصميم والكابشن من معلومات المشروع.", "Pick the goal and a profile, and the profile writes the design's words and the caption from the project's facts.")}</p>
+        </div>
+        {canMake && <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton>}
+      </div>
+      <StudioNav />
+      <ErrorNotice error={setup.error ?? cards.error} />
+      {setup.data && !setup.data.enabled && (
+        <div className="app-notice">{s.text("الكاتب غير مفعّل لهذه الشركة بعد. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات. يمكنك تجهيز الهوية والملفات الآن.", "The writer is not switched on for this company yet. An AI manager switches it on in Settings. You can prepare the brand and the profiles now.")}</div>
+      )}
+      {steps.some((x) => !x.done) && (
+        <section className="app-card sec-checklist" aria-label={s.text("قبل أن يبدأ الكاتب", "Before the writer starts")}>
+          <h3 className="app-panel-title">{s.text("قبل أن يبدأ الكاتب", "Before the writer starts")}</h3>
+          {steps.map((x) => (
+            <Link key={x.to} to={x.to} className={x.done ? "done" : ""}>
+              {x.done ? <CheckCircle2 size={17} /> : <Circle size={17} />}
+              <span>{s.text(x.ar, x.en)}</span>
+            </Link>
+          ))}
+        </section>
+      )}
+      <div className="sec-pills">
+        <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>{s.text("الكل", "All")}</button>
+        {(["words", "writing", "brief", "approved"] as CardStep[]).map((k) => (
+          <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{stepLabel(k, s.text)} <span>{counts(k)}</span></button>
+        ))}
+      </div>
+      {cards.data && !list.length && (
+        <StudioEmpty title={s.text("لا بطاقات هنا", "No cards here")} description={s.text("البطاقة منشور واحد: مشروع وهدف وملف كتابة.", "A card is one post: a project, a goal and a writing profile.")}
+          action={canMake ? <PlusButton onClick={() => setCreating(true)}>{s.text("بطاقة جديدة", "New card")}</PlusButton> : undefined} />
+      )}
+      <div className="app-grid cards">
+        {list.map((c) => <CardTile key={c.id} card={c} />)}
+      </div>
+      {creating && (
+        <NewCard busy={busy} onClose={() => setCreating(false)} onCreate={async (project, purpose) => {
+          await run(async () => {
+            const r = await api.act<{ card_id: string }>("card_create", { project_id: project, purpose });
+            setCreating(false);
+            nav(`/m/studio/cards/${r.card_id}`);
+          });
+        }} />
+      )}
+    </>
+  );
+}
+
+function CardTile({ card: c }: { card: WritingCard }) {
+  const s = useStudio();
+  const goal = POST_GOALS.find((g) => g.key === c.brief.goals?.[0]);
+  return (
+    <Link className="app-card clickable" to={`/m/studio/cards/${c.id}`}>
+      <div className="app-card-top">
+        <Status tone={STEP_TONE[c.step]}>{stepLabel(c.step, s.text)}</Status>
+        {c.step === "writing" && <Sparkles size={15} className="app-spin" />}
+      </div>
+      <strong className="app-card-title">{c.draft?.headline || (goal ? (s.ar ? goal.label_ar : goal.label_en) : s.text("بطاقة بلا هدف", "A card with no goal"))}</strong>
+      <span className="app-muted">{s.projectName(c.project_id)}</span>
+      {c.attention && <p className="pa-issue">{c.attention}</p>}
+      <div className="app-card-footer">
+        <span>{c.purpose === "paid" ? s.text("إعلان", "Paid ad") : s.text("منشور", "Organic post")}</span>
+        <span>{dateText(c.updated_at, s.ar)}</span>
+      </div>
+    </Link>
+  );
+}
+
+function NewCard({ busy, onClose, onCreate }: { busy: boolean; onClose: () => void; onCreate: (project: string, purpose: "paid" | "organic") => Promise<void> }) {
+  const s = useStudio();
+  const [project, setProject] = useState(s.project || s.data.projects[0]?.id || "");
+  const [purpose, setPurpose] = useState<"paid" | "organic">("paid");
+  return (
+    <Modal title={s.text("بطاقة جديدة", "New card")} onClose={onClose} footer={<>
+      <button className="app-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
+      <button className="app-btn primary" disabled={busy || !project} onClick={() => void onCreate(project, purpose)}>{s.text("متابعة إلى الموجز", "Continue to the brief")}</button>
+    </>}>
+      <div className="app-fields">
+        <Field full label={s.text("المشروع", "Project")}>
+          <select value={project} onChange={(e) => setProject(e.target.value)}>
+            {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
+          </select>
+        </Field>
+        <Field full label={s.text("النوع", "Kind")}>
+          <select value={purpose} onChange={(e) => setPurpose(e.target.value as "paid" | "organic")}>
+            <option value="paid">{s.text("إعلان مدفوع", "Paid ad")}</option>
+            <option value="organic">{s.text("منشور عضوي", "Organic post")}</option>
+          </select>
+        </Field>
+      </div>
+      {!s.data.projects.length && <p className="app-muted">{s.text("أضف مشروعاً أولاً.", "Add a project first.")}</p>}
+    </Modal>
+  );
+}

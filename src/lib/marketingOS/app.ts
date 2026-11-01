@@ -326,7 +326,7 @@ export async function marketingAction<T = { id?: string }>(
   payload: Record<string, unknown>,
 ): Promise<T> {
   if (!supabase) throw new Error("Supabase is not configured");
-  const instagramAction = ({publication_schedule:'schedule',instagram_cancel:'cancel',instagram_recheck:'recheck'} as Record<string,string>)[action];
+  const instagramAction = ({publication_schedule:'schedule',publication_release:'publish',instagram_cancel:'cancel',instagram_recheck:'recheck'} as Record<string,string>)[action];
   if (instagramAction) {
     return instagramRequest<T>({...payload,action:instagramAction});
   }

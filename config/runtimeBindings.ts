@@ -44,6 +44,9 @@ export const metaAds = {
   "connectionChecksEnabled": true,
   "pausedCampaignCreationEnabled": true,
   "pausedWorkflowEnabled": true,
+  "managementEnabled": true,
+  "managementEnvironmentVariable": "APP_META_MANAGE_ENABLED",
+  "spendingEnvironmentVariable": "APP_META_SPENDING_ENABLED",
   "writesEnabled": false,
   "apiPaths": [
     "/api/meta"
@@ -68,4 +71,35 @@ export const whatsappAgent = {
   "maxOutputTokens": 4000,
   "debounceSeconds": 8,
   "timezone": "Asia/Riyadh"
+};
+
+export const studioWriter = {
+  "application": "wassel-developers",
+  "purpose": "The Studio's writer: writing profiles and the cards they write. Reviewed as its own capability; the generic worker stays off.",
+  "apiPaths": [
+    "/api/marketing-studio"
+  ],
+  "activation": {
+    "enabled": false,
+    "scope": "writer-only"
+  },
+  "credentials": {
+    "providerKey": "ANTHROPIC_API_KEY"
+  },
+  "models": {
+    "writer": "claude-opus-5-5",
+    "reader": "claude-sonnet-5-5"
+  },
+  "queue": {
+    "table": "mos_writing_jobs",
+    "settingsTable": "mos_writing_settings",
+    "pollIntervalMs": 4000,
+    "idleIntervalMs": 30000,
+    "watchdogIntervalMs": 300000,
+    "workerConcurrency": 1,
+    "requireEnableCheckAtClaim": true
+  },
+  "egress": [
+    "https://api.anthropic.com"
+  ]
 };

@@ -30,13 +30,13 @@ describe('Instagram capability',()=>{
   it('uploads approved files and creates exactly one scheduled Instagram post',async()=>{
     const f=fixture();await runJob(f.db,job,f.fake);
     expect(f.fake.create).toHaveBeenCalledOnce();
-    expect(f.fake.create).toHaveBeenCalledWith(post.referenceKey,job.snapshot.scheduled_at,{INSTAGRAM:{type:'POST',text:job.snapshot.caption,uploadIds:[uuid(9)],autoFitImage:true}});
+    expect(f.fake.create).toHaveBeenCalledWith(post.referenceKey,job.snapshot.scheduled_at,{INSTAGRAM:{type:'POST',text:job.snapshot.caption,uploadIds:[uuid(9)],autoFitImage:true}},expect.objectContaining({platform:'instagram'}));
     expect(f.writes.map(w=>w.action)).toEqual(['attempt','finish']);
     expect(f.writes[1]!.payload.status).toBe('scheduled');
   });
   it('publishes a story placement as a story, without a caption',async()=>{
     const f=fixture();await runJob(f.db,{...job,snapshot:{...job.snapshot,placement:'instagram_story',caption:null}},f.fake);
-    expect(f.fake.create).toHaveBeenCalledWith(post.referenceKey,job.snapshot.scheduled_at,{INSTAGRAM:{type:'STORY',uploadIds:[uuid(9)]}});
+    expect(f.fake.create).toHaveBeenCalledWith(post.referenceKey,job.snapshot.scheduled_at,{INSTAGRAM:{type:'STORY',uploadIds:[uuid(9)]}},expect.objectContaining({platform:'instagram'}));
     expect(f.writes[1]!.payload.status).toBe('scheduled');
   });
   it('recovers an existing reference without uploading or creating again',async()=>{

@@ -3,6 +3,8 @@ import { useStudio } from './StudioWorkspace';
 import { approved } from '@/lib/marketingOS/app';
 import { loadMetaWorkflow,prepareMetaWorkflow,runMetaWorkflowStep,metaWorkflowOptions,previewMetaApprovedFile } from '@/lib/metaConnection/client';
 import type { WorkflowSettings,WorkflowView,WorkflowReceipt } from '@/lib/metaConnection/workflow';
+import { DEFAULT_AD_SETTINGS,defaultDestinationUrl,enabledVariants,type PaidAdSettings } from '@/lib/metaConnection/adSettings';
+import { paidAdsApi } from '@/lib/paidAds/client';
 export interface WorkflowApi {
   load:typeof loadMetaWorkflow;prepare:typeof prepareMetaWorkflow;run:typeof runMetaWorkflowStep;options:typeof metaWorkflowOptions;
   preview?:typeof previewMetaApprovedFile;
@@ -15,14 +17,21 @@ function ApprovedExport({fileId,kind,ar,preview}:{fileId:string;kind:'image'|'vi
 }
 export function StudioMetaWorkflow({campaignId}:{campaignId:string}) {
   const s=useStudio(),c=s.data.campaigns.find(x=>x.id===campaignId)!;
-  return <MetaWorkflowPanel campaignId={campaignId} objective={c.objective} dailyBudget={c.requirements.execution_settings?.daily_budget??100}
-    destination={c.requirements.execution_settings?.destination??'website'} url={c.requirements.execution_settings?.destination_url??''}
+  const [ad,setAd]=useState<PaidAdSettings|null>(null),[failed,setFailed]=useState(false);
+  useEffect(()=>{let live=true;void paidAdsApi.settings().then(v=>{if(live)setAd(v);}).catch(e=>{console.error('[meta-workflow] paid ad settings',e);if(live)setFailed(true);});return()=>{live=false;};},[]);
+  // A plan must carry the company's settings, so nothing is prepared on a guess.
+  if(failed)return <p role="alert" className="app-notice">{s.text('تعذرت قراءة إعدادات الإعلانات. حدّث الصفحة.','The paid ad settings could not be read. Refresh the page.')}</p>;
+  if(!ad)return null;
+  const destination=c.requirements.execution_settings?.destination??ad.default_destination;
+  return <MetaWorkflowPanel campaignId={campaignId} objective={c.objective} dailyBudget={c.requirements.execution_settings?.daily_budget??ad.min_daily_budget} adSettings={ad}
+    destination={destination} url={c.requirements.execution_settings?.destination_url||defaultDestinationUrl(ad,destination==='whatsapp'||destination==='instant_form'?destination:'website')}
     items={s.data.content.filter(x=>x.campaign_id===campaignId&&['paid','both'].includes(x.purpose)).map(x=>({id:x.id,title:x.title,approved:approved(x,s.data.tasks)}))}
     ar={s.ar} api={api} onChange={()=>void s.reload()}/>;
 }
 export function MetaWorkflowPanel(p:{campaignId:string;objective:string;dailyBudget:number;destination:string;url:string;
-  items:{id:string;title:string;approved:boolean}[];ar:boolean;api:WorkflowApi;onChange?:()=>void}) {
+  items:{id:string;title:string;approved:boolean}[];ar:boolean;api:WorkflowApi;onChange?:()=>void;adSettings?:PaidAdSettings}) {
   const t=(ar:string,en:string)=>p.ar?ar:en;
+  const ad=p.adSettings??DEFAULT_AD_SETTINGS,both=enabledVariants(ad).length===2;
   const [view,setView]=useState<WorkflowView|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(true),[review,setReview]=useState(false),[editing,setEditing]=useState(false);
   const [selected,setSelected]=useState<string[]>([]),[settings,setSettings]=useState<WorkflowSettings>({dailyBudget:p.dailyBudget,country:'SA',destination:p.destination==='instant_form'?'instant_form':p.destination==='whatsapp'?'whatsapp':'website',url:p.url,policyReviewed:false});
   const [forms,setForms]=useState<{id:string;name:string;status:string}[]>([]),[formsError,setFormsError]=useState('');
@@ -54,18 +63,20 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;dailyBud
   const done=!!view?.steps.length&&view.steps.every(x=>x.state==='created');
   return <section className="app-card" aria-label="Full Meta advertising workflow" style={{marginTop:20}}>
     <div className="app-section-head"><h3>{t('المجموعات والإعلانات في Instagram','Instagram ad sets and ads')}</h3><span className="app-chip">{t('متوقفة · دون إنفاق','Paused · no spending')}</span></div>
-    <p className="app-muted">{t('تصميم مستقل للفيد وآخر للستوري والريلز. تُستخدم الملفات والتعليقات المعتمدة فقط.','Separate feed and Stories/Reels exports. Only approved designs and captions are used.')}</p>
+    <p className="app-muted">{both?t('تصميم مستقل للفيد وآخر للستوري والريلز. تُستخدم الملفات والتعليقات المعتمدة فقط.','Separate feed and Stories/Reels exports. Only approved designs and captions are used.'):ad.instagram_feed?t('الفيد فقط. تُستخدم الملفات والتعليقات المعتمدة فقط.','Feed only. Only approved designs and captions are used.'):t('الستوري والريلز فقط. تُستخدم الملفات والتعليقات المعتمدة فقط.','Stories and Reels only. Only approved designs and captions are used.')}</p>
     {error&&<p role="alert" className="app-notice">{error}</p>}
     {!view?.plan||editing?<div>
       {editing&&<p className="app-notice">{frozen?t('أضف محتوى معتمداً دون تغيير الإعدادات أو الإعلانات السابقة.','Add approved content while preserving the existing settings and ads.'):t('يمكن تعديل الخطة قبل إرسال أول طلب.','The plan can be changed before the first request is sent.')}</p>}
       <div className="app-grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',marginTop:16}}>
-        <label>{t('إجمالي الميزانية اليومية (ريال)','Total daily budget (SAR)')}<input disabled={frozen} type="number" min={40} step="0.01" value={settings.dailyBudget} onChange={e=>setSettings({...settings,dailyBudget:Number(e.target.value)})}/></label>
+        <label>{t(`إجمالي الميزانية اليومية (${ad.currency})`,`Total daily budget (${ad.currency})`)}<input disabled={frozen} type="number" min={ad.min_daily_budget} step="0.01" value={settings.dailyBudget} onChange={e=>setSettings({...settings,dailyBudget:Number(e.target.value)})}/></label>
         <label>{t('وجهة الإعلان','Ad destination')}<select disabled={frozen} value={settings.destination} onChange={e=>{setSettings({...settings,destination:e.target.value as WorkflowSettings['destination']});setFormsError('');}}>
           <option value="website">{t('موقع إلكتروني','Website')}</option><option value="instant_form">{t('نموذج فوري','Instant form')}</option><option value="whatsapp">{t('واتساب','WhatsApp')}</option>
         </select></label>
         <label>{t(settings.destination==='whatsapp'?'رابط رقم واتساب المتصل':'رابط وجهة الإعلان',settings.destination==='whatsapp'?'Connected WhatsApp wa.me link':'Ad destination URL')}<input disabled={frozen} type="url" value={settings.url} onChange={e=>setSettings({...settings,url:e.target.value})} placeholder="https://"/></label>
-        <label>{t('الجمهور داخل السعودية','Saudi audience')}<select disabled={frozen} value={settings.city??''} onChange={e=>setSettings({...settings,city:e.target.value||undefined})}><option value="">{t('جميع مناطق السعودية','All Saudi Arabia')}</option>{settings.city&&!cities.some(c=>c.key===settings.city)&&<option value={settings.city}>{cityName||settings.city}</option>}{cities.map(c=><option key={c.key} value={c.key}>{c.name}</option>)}</select></label>
-        <label>{t('البحث عن مدينة','Find a city')}<input disabled={frozen} value={cityName} onChange={e=>{setCityName(e.target.value);setSettings({...settings,city:undefined});setCities([]);}}/><button className="app-btn" disabled={frozen||busy||cityName.length<2} onClick={()=>void options(cityName)}>{t('بحث','Search')}</button></label>
+        {ad.saved_audience_id?<p>{t('الجمهور المحفوظ','Saved Audience')}: <bdi>{ad.saved_audience_name||ad.saved_audience_id}</bdi></p>:<>
+          <label>{t('الجمهور داخل السعودية','Saudi audience')}<select disabled={frozen} value={settings.city??''} onChange={e=>setSettings({...settings,city:e.target.value||undefined})}><option value="">{t('جميع مناطق السعودية','All Saudi Arabia')}</option>{settings.city&&!cities.some(c=>c.key===settings.city)&&<option value={settings.city}>{cityName||settings.city}</option>}{cities.map(c=><option key={c.key} value={c.key}>{c.name}</option>)}</select></label>
+          <label>{t('البحث عن مدينة','Find a city')}<input disabled={frozen} value={cityName} onChange={e=>{setCityName(e.target.value);setSettings({...settings,city:undefined});setCities([]);}}/><button className="app-btn" disabled={frozen||busy||cityName.length<2} onClick={()=>void options(cityName)}>{t('بحث','Search')}</button></label>
+        </>}
       </div>
       {settings.destination==='instant_form'&&<div style={{marginTop:12}}><button className="app-btn" disabled={busy||frozen} onClick={()=>void options()}>{t('جلب النماذج المنشورة','Load published forms')}</button><label>{t('نموذج العملاء المحتملين','Lead form')}<select disabled={frozen} value={settings.leadFormId??''} onChange={e=>setSettings({...settings,leadFormId:e.target.value})}><option value="">{t('اختر نموذجاً','Choose a form')}</option>{settings.leadFormId&&!forms.some(f=>f.id===settings.leadFormId)&&<option value={settings.leadFormId}>{t('النموذج المحفوظ','Saved form')} {settings.leadFormId}</option>}{forms.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>{formsError&&<p role="alert">{formsError}</p>}</div>}
       <h4 style={{marginTop:20}}>{t('المحتوى المعتمد للحملة','Approved campaign content')}</h4>
@@ -76,8 +87,8 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;dailyBud
       <button className="app-btn primary" style={{marginTop:12}} disabled={busy||!selected.length||!settings.policyReviewed} onClick={()=>void prepare()}>{busy?t('جارٍ فحص الملفات…','Checking files…'):t('فحص الملفات وتجهيز الإعلانات','Check files and prepare ads')}</button>
       {editing&&<button className="app-btn" disabled={busy} onClick={()=>setEditing(false)}>{t('إلغاء','Cancel')}</button>}
     </div>:<div>
-      <div className="app-notice" style={{marginTop:14}}>{t('ميزانية مخططة','Planned daily budget')}: {view.plan.settings.dailyBudget} SAR · {t('تُقسم بين الفيد والستوري والريلز. لا يبدأ الإنفاق.','Split across feed and Stories/Reels. Spending stays off.')}</div>
-      {view.plan.content.map(c=><div key={c.id} style={{marginTop:14}}><strong>{c.title}</strong><p style={{whiteSpace:'pre-wrap'}}>{c.caption}</p>{(['feed','vertical'] as const).map(v=><div key={v} style={{marginTop:12}}><b>{v==='feed'?t('فيد','Feed'):t('ستوري وريلز','Stories/Reels')}</b>{c.media[v].map(m=><div key={m.fileId}><p>{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB {m.duration?` · ${m.duration.toFixed(1)} s`:''}<br/>{m.warnings.join(' ')}</p><ApprovedExport fileId={m.fileId} kind={m.kind} ar={p.ar} preview={p.api.preview}/></div>)}</div>)}</div>)}
+      <div className="app-notice" style={{marginTop:14}}>{t('ميزانية مخططة','Planned daily budget')}: {view.plan.settings.dailyBudget} {ad.currency} · {(view.plan.settings.variants??['feed','vertical']).length===2?t('تُقسم بين الفيد والستوري والريلز. لا يبدأ الإنفاق.','Split across feed and Stories/Reels. Spending stays off.'):t('لا يبدأ الإنفاق.','Spending stays off.')}</div>
+      {view.plan.content.map(c=><div key={c.id} style={{marginTop:14}}><strong>{c.title}</strong><p style={{whiteSpace:'pre-wrap'}}>{c.caption}</p>{(view.plan?.settings.variants??(['feed','vertical'] as const)).map(v=><div key={v} style={{marginTop:12}}><b>{v==='feed'?t('فيد','Feed'):t('ستوري وريلز','Stories/Reels')}</b>{c.media[v].map(m=><div key={m.fileId}><p>{m.width} × {m.height} · {(m.bytes/1048576).toFixed(1)} MB {m.duration?` · ${m.duration.toFixed(1)} s`:''}<br/>{m.warnings.join(' ')}</p><ApprovedExport fileId={m.fileId} kind={m.kind} ar={p.ar} preview={p.api.preview}/></div>)}</div>)}</div>)}
       {done?<p role="status" className="app-notice">{t('تم إنشاء جميع المجموعات والمواد والإعلانات والتحقق منها. الحملات والمجموعات والإعلانات متوقفة؛ الإنفاق غير مفعّل.','All ad sets, creatives and ads are created and verified. Campaigns, ad sets and ads remain paused; spending is disabled.')}</p>:<button className="app-btn primary" disabled={busy} onClick={()=>setReview(true)}>{t('إنشاء جميع الإعلانات متوقفة','Create all ads as paused')}</button>}
       <button className="app-btn" disabled={busy} onClick={edit}>{frozen?t('إضافة محتوى معتمد','Add approved content'):t('تعديل الخطة','Edit plan')}</button>
       {busy&&<button className="app-btn" onClick={()=>{stop.current=true;}}>{t('إيقاف بعد الطلب الحالي','Stop after current request')}</button>}

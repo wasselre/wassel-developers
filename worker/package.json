@@ -11,6 +11,8 @@
     "dev": "node ../scripts/check-isolation.mjs --worker",
     "start:file-ai": "node dist/fileAi.js",
     "dev:file-ai": "tsx src/fileAi.ts",
+    "start:studio-writer": "node dist/studioWriter.js",
+    "dev:studio-writer": "tsx src/studioWriter.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

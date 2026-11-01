@@ -46,7 +46,7 @@ export const OPEN_ROUTES = {
 export const TAB_SOURCES = [
   { file: 'src/pages/Sales/SalesWorkspace.tsx', list: 'sections' },
   { file: 'src/pages/ProjectsInventory/InventoryHome.tsx', list: 'tabs' },
-  { file: 'src/pages/Marketing/StudioWorkspace.tsx', list: 'tabs' },
+  { file: 'src/pages/Marketing/sections.ts', list: 'MARKETING_SECTIONS' },
   { file: 'src/pages/Settings/SettingsPage.tsx', list: 'CARDS' },
   { file: 'src/pages/Settings/TeamAccessPage.tsx', list: 'tabs' },
   { file: 'src/pages/Settings/WhatsAppSettingsPage.tsx', list: 'tabs' },

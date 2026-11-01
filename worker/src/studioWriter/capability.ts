@@ -1,0 +1,44 @@
+import { readFileSync } from 'node:fs';
+
+interface WriterProfile {
+  application: string;
+  activation: { enabled: boolean; scope: string };
+  credentials: { providerKey: string };
+  egress: string[];
+}
+
+/** The writer runs only when its own capability is switched on, against this deployment's own project. */
+export function validateWriterEnvironment(env: NodeJS.ProcessEnv, profile: WriterProfile, isolation: { application: string }) {
+  const ref = env.APP_PROJECT_REF?.trim();
+  if (isolation.application !== 'wassel-developers' || !ref || !/^[a-z0-9]{20}$/.test(ref)
+      || profile.application !== isolation.application
+      || profile.activation.enabled !== true || profile.activation.scope !== 'writer-only') {
+    throw new Error('The writer capability is not approved for this application');
+  }
+  const origin = `https://${ref}.supabase.co`;
+  if (env.SUPABASE_URL !== origin) throw new Error('The writer database URL must match this deployment\'s project exactly');
+  for (const key of ['SUPABASE_SERVICE_ROLE_KEY', profile.credentials.providerKey]) {
+    if (!env[key]?.trim()) throw new Error(`The writer requires ${key}`);
+  }
+  const claims = JSON.parse(Buffer.from(env.SUPABASE_SERVICE_ROLE_KEY!.split('.')[1] ?? '', 'base64url').toString()) as { ref?: string; role?: string };
+  if (claims.ref !== ref || claims.role !== 'service_role') throw new Error('Wrong writer database credential');
+  return { SUPABASE_URL: origin, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY!,
+    WORKER_ID: env.FLY_MACHINE_ID ?? `studio-writer-${process.pid}` };
+}
+
+export function loadWriterEnvironment() {
+  const root = new URL('../../../', import.meta.url);
+  return validateWriterEnvironment(process.env,
+    JSON.parse(readFileSync(new URL('config/studio-writer.json', root), 'utf8')) as WriterProfile,
+    JSON.parse(readFileSync(new URL('config/isolation.json', root), 'utf8')) as { application: string });
+}
+
+/** This project and the AI provider, and nothing else. */
+export function writerFetch(base: typeof fetch, projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
+  const allowed = new Set([projectOrigin, 'https://api.anthropic.com']);
+  return (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (!allowed.has(url.origin) || url.username || url.password) throw new Error('The writer\'s network destination is not approved');
+    return base(input, { ...init, redirect: 'error' });
+  };
+}

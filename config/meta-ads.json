@@ -4,6 +4,9 @@
   "connectionChecksEnabled": true,
   "pausedCampaignCreationEnabled": true,
   "pausedWorkflowEnabled": true,
+  "managementEnabled": true,
+  "managementEnvironmentVariable": "APP_META_MANAGE_ENABLED",
+  "spendingEnvironmentVariable": "APP_META_SPENDING_ENABLED",
   "writesEnabled": false,
   "apiPaths": ["/api/meta"],
   "wrappedEntryPoints": ["api/meta.ts"]

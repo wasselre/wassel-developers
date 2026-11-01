@@ -37,7 +37,8 @@ export function verifyWorkflowObject(plan:WorkflowPlan,step:WorkflowReceipt,rows
     const t=remote.targeting as Record<string,unknown>|undefined,expected=p.targeting as Record<string,unknown>;
     if(remote.status!=='PAUSED'||String(remote.campaign_id)!==plan.metaCampaignId||Number(remote.daily_budget)!==p.daily_budget
       ||remote.destination_type!==p.destination_type||remote.optimization_goal!==p.optimization_goal||!sameSet(t?.publisher_platforms,expected.publisher_platforms)
-      ||!sameSet(t?.instagram_positions,expected.instagram_positions)||!sameSet(t?.device_platforms,expected.device_platforms)||!sameGeo(t?.geo_locations,expected.geo_locations))return null;
+      ||!sameSet(t?.instagram_positions,expected.instagram_positions)||!sameSet(t?.device_platforms,expected.device_platforms)
+      ||!(plan.settings.audience?includesExpected(t?.geo_locations,expected.geo_locations):sameGeo(t?.geo_locations,expected.geo_locations)))return null;
     return {status:'PAUSED',campaignId:plan.metaCampaignId,budget:p.daily_budget,targeting:t};
   }
   if(step.kind==='ad') {

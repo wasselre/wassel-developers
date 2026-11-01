@@ -1,0 +1,103 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+import { expectedCopies } from '../../../scripts/sync-writer-core.mjs';
+import { validateWriterEnvironment, writerFetch } from './capability.js';
+import { loadBrand, loadCompanyFacts, spentUsd } from './context.js';
+import { retryable } from './runner.js';
+import { writerFrame } from './write.js';
+import { resolveBrand } from './core/index.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '../../..');
+
+const key = (claims: object) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`;
+const ref = 'faketestproject00000';
+const env = () => ({ APP_PROJECT_REF: ref, SUPABASE_URL: `https://${ref}.supabase.co`, SUPABASE_SERVICE_ROLE_KEY: key({ ref, role: 'service_role' }), ANTHROPIC_API_KEY: 'synthetic' });
+const profile = (enabled = true) => ({ application: 'wassel-developers', activation: { enabled, scope: 'writer-only' }, credentials: { providerKey: 'ANTHROPIC_API_KEY' }, egress: [] });
+const isolation = { application: 'wassel-developers' };
+
+describe('the writer capability', () => {
+  it('runs only when switched on, against its own project', () => {
+    expect(validateWriterEnvironment(env(), profile(), isolation).SUPABASE_URL).toBe(`https://${ref}.supabase.co`);
+    expect(() => validateWriterEnvironment(env(), profile(false), isolation)).toThrow(/not approved/);
+    expect(() => validateWriterEnvironment({ ...env(), SUPABASE_URL: 'https://otherproject000000000.supabase.co' }, profile(), isolation)).toThrow(/must match/);
+    expect(() => validateWriterEnvironment({ ...env(), ANTHROPIC_API_KEY: ' ' }, profile(), isolation)).toThrow(/ANTHROPIC_API_KEY/);
+    expect(() => validateWriterEnvironment({ ...env(), SUPABASE_SERVICE_ROLE_KEY: key({ ref: 'otherproject000000000', role: 'service_role' }) }, profile(), isolation)).toThrow(/Wrong/);
+    expect(() => validateWriterEnvironment({ ...env(), SUPABASE_SERVICE_ROLE_KEY: key({ ref, role: 'anon' }) }, profile(), isolation)).toThrow(/Wrong/);
+  });
+  it('reaches its project and the AI provider, and nothing else', async () => {
+    const base = vi.fn(async () => new Response('{}'));
+    const guarded = writerFetch(base as unknown as typeof fetch, `https://${ref}.supabase.co`);
+    await guarded(`https://${ref}.supabase.co/rest/v1/x`);
+    await guarded('https://api.anthropic.com/v1/messages', { method: 'POST' });
+    expect(base).toHaveBeenCalledTimes(2);
+    expect(base.mock.calls[1]).toEqual(['https://api.anthropic.com/v1/messages', { method: 'POST', redirect: 'error' }]);
+    expect(() => guarded('https://example.com/')).toThrow(/not approved/);
+    expect(() => guarded('https://api.anthropic.com@example.com/')).toThrow(/not approved/);
+  });
+  it('never reaches the generic worker, which throws on import', () => {
+    const seen = new Set<string>();
+    const walk = (file: string) => {
+      // A comment can quote an import; a real one always resolves, or the worker would not compile.
+      if (seen.has(file) || !existsSync(file)) return;
+      seen.add(file);
+      for (const [, spec] of readFileSync(file, 'utf8').matchAll(/from '(\.[^']+)'/g)) walk(resolve(dirname(file), spec!.replace(/\.js$/, '.ts')));
+    };
+    walk(join(root, 'worker/src/studioWriter.ts'));
+    expect(seen.size).toBeGreaterThan(10);
+    for (const file of seen) expect(file.replaceAll('\\', '/')).not.toMatch(/worker\/src\/(index|isolation)\.ts$/);
+  });
+  it('keeps its copy of the shared core in step', () => {
+    const copies = expectedCopies();
+    expect(copies.length).toBeGreaterThan(5);
+    for (const { file, text } of copies) expect(readFileSync(join(here, 'core', file), 'utf8').replaceAll('\r\n', '\n'), file).toBe(text);
+  });
+});
+
+describe('the writer names no company', () => {
+  const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const file = join(dir, name);
+    if (statSync(file).isDirectory()) return sources(file);
+    return /\.tsx?$/.test(name) && !name.endsWith('.test.ts') ? [file] : [];
+  });
+  it.each(['worker/src/studioWriter', 'src/lib/studioWriter', 'api/_lib/studio', 'src/pages/Marketing/studio', 'src/pages/Marketing/paidAds', 'src/pages/Marketing/social'])('in %s', (dir) => {
+    // The product's own name is the application id. scripts/product/check-neutral.mjs covers every other company.
+    const banned = /wassel(?!-developers)|وصل العقارية/i;
+    for (const file of sources(join(root, dir))) expect(readFileSync(file, 'utf8'), file).not.toMatch(banned);
+  });
+  it('and frames every prompt with this company', () => {
+    const frame = writerFrame(resolveBrand({ name_ar: 'شركة تجريبية', name_en: 'Test Developer', house_rules: [{ ar: '', en: 'Say homes.' }] }, null));
+    expect(frame).toContain('Test Developer');
+    expect(frame).toContain('Say homes.');
+    expect(frame).not.toContain('{{company}}');
+    const other = writerFrame(resolveBrand({ name_en: 'Another Company' }, null));
+    expect(other).toContain('Another Company');
+    expect(other).not.toContain('Test Developer');
+  });
+  it('and refuses to write without a name', async () => {
+    const sb = {
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name_ar: '', name_en: '' }, error: null }) }) }) }),
+      rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'no function' } }),
+    };
+    await expect(loadBrand(sb as never)).rejects.toThrow(/company name/);
+  });
+  it('and falls back only when the company profile does not exist', async () => {
+    await expect(loadCompanyFacts({ rpc: async () => ({ data: null, error: { code: '42883', message: 'missing' } }) } as never)).resolves.toBeNull();
+    await expect(loadCompanyFacts({ rpc: async () => ({ data: { display_name_en: 'X' }, error: null }) } as never)).resolves.toEqual({ display_name_en: 'X' });
+    await expect(loadCompanyFacts({ rpc: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) } as never)).rejects.toThrow(/company profile/);
+  });
+});
+
+describe('a failed job', () => {
+  it('retries provider hiccups, never quota or a refusal', () => {
+    for (const m of ['provider: overloaded', 'request timed out', 'anthropic 529', '429 rate limited', 'fetch failed']) expect(retryable(m), m).toBe(true);
+    for (const m of ['credit balance too low', 'provider: refusal', '401 invalid api key', 'insufficient_quota', 'set the company name']) expect(retryable(m), m).toBe(false);
+  });
+  it('reports an unknown cost as unknown, never as free', () => {
+    expect(spentUsd({ usd: 0, unknown: 1 })).toBeNull();
+    expect(spentUsd({ usd: 0.12344, unknown: 0 })).toBe(0.1234);
+    expect(spentUsd({ usd: 0, unknown: 0 })).toBe(0);
+  });
+});

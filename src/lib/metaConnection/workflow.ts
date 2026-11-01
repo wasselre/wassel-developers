@@ -4,6 +4,9 @@ export type Destination = 'website' | 'instant_form' | 'whatsapp';
 export interface WorkflowSettings {
   dailyBudget: number; country: 'SA'; city?: string; destination: Destination;
   url: string; leadFormId?: string; policyReviewed: boolean;
+  /** Written by the server from the company's paid ad settings; absent on older plans. */
+  variants?: Variant[]; mobileOnly?: boolean; minDailyBudget?: number;
+  audience?: { id: string; name: string; targeting: Record<string, unknown> };
 }
 export interface MediaEvidence {
   fileId: string; assetId: string; bucket: string; path: string; mime: string;
@@ -37,9 +40,9 @@ export function safeDestination(raw: string): string {
   return url.href;
 }
 export function validateSettings(s: WorkflowSettings, objective: string): void {
-  if (!s || Object.keys(s).some(k=>!['dailyBudget','country','city','destination','url','leadFormId','policyReviewed'].includes(k)) || s.country !== 'SA' || s.policyReviewed !== true || !Number.isFinite(s.dailyBudget)
-    || s.dailyBudget < 40 || s.dailyBudget > 100000 || Math.abs(Math.round(s.dailyBudget * 100)-s.dailyBudget * 100)>0.00001)
-    throw new Error('Choose Saudi targeting, a daily budget of at least SAR 40, and complete the content review.');
+  if (!s || Object.keys(s).some(k=>!['dailyBudget','country','city','destination','url','leadFormId','policyReviewed','variants','mobileOnly','minDailyBudget','audience'].includes(k)) || s.country !== 'SA' || s.policyReviewed !== true || !Number.isFinite(s.dailyBudget)
+    || s.dailyBudget < (s.minDailyBudget ?? 40) || s.dailyBudget > 100000 || Math.abs(Math.round(s.dailyBudget * 100)-s.dailyBudget * 100)>0.00001)
+    throw new Error(`Choose Saudi targeting, a daily budget of at least ${s?.minDailyBudget ?? 40}, and complete the content review.`);
   if (s.city && !/^\d{1,20}$/.test(s.city)) throw new Error('Choose a city returned by Meta.');
   const url = safeDestination(s.url);
   if (s.destination === 'instant_form') {
@@ -52,7 +55,7 @@ export function validateSettings(s: WorkflowSettings, objective: string): void {
 }
 export function workflowSteps(plan: WorkflowPlan): WorkflowStep[] {
   const result: WorkflowStep[] = [];
-  for (const variant of ['feed', 'vertical'] as const) {
+  for (const variant of plan.settings.variants ?? (['feed', 'vertical'] as const)) {
     const set = `set:${variant}`;
     result.push({key: set, kind: 'adset', variant, depends: [], name: `AKW-${plan.campaignId}-${variant}`});
     for (const c of plan.content) {
@@ -71,13 +74,15 @@ export function workflowSteps(plan: WorkflowPlan): WorkflowStep[] {
 export function adSetPayload(plan: WorkflowPlan, step: WorkflowStep): Record<string, unknown> {
   validateSettings(plan.settings, plan.objective);
   const s = plan.settings;
-  const total=Math.round(s.dailyBudget*100),feed=Math.floor(total/2);
+  const variants=s.variants??['feed','vertical'];
+  const total=Math.round(s.dailyBudget*100),feed=variants.length===1?total:Math.floor(total/2);
   const goal = s.destination === 'instant_form' ? 'LEAD_GENERATION' : s.destination === 'whatsapp' ? 'CONVERSATIONS'
     : plan.objective === 'awareness' ? 'REACH' : plan.objective === 'engagement' ? 'POST_ENGAGEMENT' : 'LINK_CLICKS';
-  const geo = s.city ? {cities: [{key:s.city, radius:25, distance_unit:'kilometer'}]} : {countries:['SA']};
+  // A Saved Audience brings its own targeting; the placements stay the company's.
+  const audience = s.audience ? s.audience.targeting : {geo_locations: s.city ? {cities: [{key:s.city, radius:25, distance_unit:'kilometer'}]} : {countries:['SA']}};
   return {name:step.name, campaign_id:plan.metaCampaignId, status:'PAUSED', billing_event:'IMPRESSIONS',
-    optimization_goal:goal, bid_strategy:'LOWEST_COST_WITHOUT_CAP', daily_budget:step.variant==='feed'?feed:total-feed,
-    targeting:{geo_locations:geo, publisher_platforms:['instagram'], instagram_positions:step.variant === 'feed' ? ['stream'] : ['story','reels'], device_platforms:['mobile']},
+    optimization_goal:goal, bid_strategy:'LOWEST_COST_WITHOUT_CAP', daily_budget:variants.length===1||step.variant==='feed'?feed:total-feed,
+    targeting:{...audience, publisher_platforms:['instagram'], instagram_positions:step.variant === 'feed' ? ['stream'] : ['story','reels'], device_platforms:s.mobileOnly===false?['mobile','desktop']:['mobile']},
     destination_type:s.destination === 'instant_form' ? 'ON_AD' : s.destination === 'whatsapp' ? 'WHATSAPP' : 'WEBSITE',
     ...(['instant_form','whatsapp'].includes(s.destination) ? {promoted_object:{page_id:metaAds.pageId}} : {})};
 }

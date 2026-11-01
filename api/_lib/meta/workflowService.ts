@@ -7,6 +7,15 @@ import { campaignRequest } from './campaigns.js';
 import { inspectContent, mediaUploadPayload } from './workflowMedia.js';
 import { runWorkflowStep, type WorkflowStore } from './workflowRunner.js';
 import { workflowSteps, validateSettings, publicWorkflowView, type WorkflowPlan, type WorkflowSettings, type WorkflowView, type WorkflowReceipt } from '../../../src/lib/metaConnection/workflow.js';
+import { applyAdSettings, DEFAULT_AD_SETTINGS, enabledVariants, type PaidAdSettings } from '../../../src/lib/metaConnection/adSettings.js';
+import { audienceTargeting, audienceTargetingAllowed } from '../../../src/lib/metaConnection/workflowPolicy.js';
+
+/** The company's paid ad settings. A database that has not run their migration yet uses the product's defaults. */
+async function readAdSettings(db:SupabaseClient):Promise<PaidAdSettings> {
+  const r=await db.from('app_marketing_ad_settings').select('*').eq('id',true).maybeSingle();
+  if(r.error){if(['42P01','PGRST205'].includes((r.error as {code?:string}).code??''))return DEFAULT_AD_SETTINGS;throw new AuthError(503,'Paid ad settings are unavailable.');}
+  return (r.data as PaidAdSettings|null)??DEFAULT_AD_SETTINGS;
+}
 const rowReceipt=(r:Record<string,unknown>):WorkflowReceipt=>({...r.definition as WorkflowReceipt,state:r.state as WorkflowReceipt['state'],providerId:r.provider_id as string|undefined,evidence:r.evidence as Record<string,unknown>|undefined,reason:r.reason as string|undefined,token:r.attempt_token as string|undefined,checkedAt:r.checked_at as string|undefined});
 export async function workflowService(db:SupabaseClient,id:string,action:'status'|'options'|'prepare'|'step',payload:Record<string,unknown>={}):Promise<unknown> {
   const campaign=await db.from('mos_campaigns').select('id,name,objective,requirements').eq('id',id).is('archived_at',null).maybeSingle();
@@ -27,9 +36,18 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
     if(result.error)throw new AuthError(result.error.message.includes('META:RATE_LIMIT')?429:409,result.error.message.includes('META:RATE_LIMIT')?'Meta has temporarily rate-limited this check. Wait before rechecking the same request.':'The workflow or approval changed. Recheck it before continuing.');return result.data as Record<string,unknown>;
   };
   if(action==='prepare') {
-    const settings=payload.settings as WorkflowSettings;
+    const ad=await readAdSettings(db);
+    const settings=applyAdSettings(payload.settings as WorkflowSettings,ad);
+    if(ad.saved_audience_required&&!ad.saved_audience_id)throw new AuthError(409,'Choose the required Saved Audience in the paid ad settings first.');
+    if(ad.saved_audience_id) {
+      const audience=(await provider.listSavedAudiences()).find(x=>x.id===ad.saved_audience_id);
+      if(!audience?.targeting)throw new AuthError(409,'The Saved Audience in the paid ad settings is no longer available at Meta.');
+      const targeting=audienceTargeting(audience.targeting);
+      if(!audienceTargetingAllowed(targeting))throw new AuthError(409,'This Saved Audience narrows age or gender, or uses targeting the app does not send. Housing ads reach every adult from 18 to 65+.');
+      settings.audience={id:audience.id,name:audience.name,targeting};delete settings.city;
+    }
     try{validateSettings(settings,campaign.data.objective);}catch(e){throw new AuthError(400,e instanceof Error?e.message:'Invalid advertising settings.');}
-    const account=await provider.getAdAccount();if(account.currency!=='SAR'||account.account_status!==1)throw new AuthError(409,'This workflow requires the connected active SAR ad account.');
+    const account=await provider.getAdAccount();if(account.currency!==ad.currency||account.account_status!==1)throw new AuthError(409,`This workflow requires the connected active ${ad.currency} ad account.`);
     const ids=payload.content_ids;
     if(!Array.isArray(ids)||!ids.length||ids.length>10||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'||!/^[0-9a-f-]{36}$/i.test(x)))throw new AuthError(400,'Choose one to ten approved creatives.');
     const existing=await campaignRequest(db,id,'recheck');if(existing.state!=='created'||!existing.metaId)throw new AuthError(409,'Create and verify the paused campaign first.');
@@ -45,7 +63,7 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
     const result=await db.from('mos_content').select('id,title,data,purpose').eq('campaign_id',id).in('id',ids).is('archived_at',null);
     if(result.error||result.data?.length!==ids.length||result.data.some(x=>!['paid','both'].includes(x.purpose)))throw new AuthError(400,'Selected paid creatives are unavailable.');
     const plan:WorkflowPlan={campaignId:id,campaignName:campaign.data.name,objective:campaign.data.objective,metaCampaignId:existing.metaId,settings,content:[],...(settings.city?{cityName:payload.city_name as string}:{})};
-    for(const row of result.data)try{plan.content.push(await inspectContent(db,row));}catch(e){throw new AuthError(400,e instanceof Error?e.message:'Approved file preflight failed.');}
+    for(const row of result.data)try{plan.content.push(await inspectContent(db,row,enabledVariants(ad)));}catch(e){throw new AuthError(400,e instanceof Error?e.message:'Approved file preflight failed.');}
     await rpc('prepare',{plan,steps:workflowSteps(plan)});return publicWorkflowView(await read());
   }
   const store:WorkflowStore={read,claim:async(key,retry)=>{const r=await rpc('claim',{key,retry});return {receipt:rowReceipt(r),claimed:r.claimed===true};},

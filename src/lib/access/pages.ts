@@ -19,10 +19,13 @@ export interface PageGrant {
  */
 export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_management: { kind: 'marketing' },
-  // The Studio tabs open with content.view too: the server limits what each role sees in them.
-  marketing_campaigns: { kind: 'marketing', key: 'content.view', or: [['marketing', 'campaigns.view']] },
-  marketing_content: { kind: 'marketing', key: 'content.view' },
-  marketing_publishing: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
+  // One page id per section of /m (src/pages/Marketing/sections.ts). A person's own
+  // content and tasks stay open to every member: an assignee works from them.
+  marketing_ads: { kind: 'marketing', key: 'campaigns.view' },
+  marketing_social: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
+  marketing_studio: { kind: 'marketing', key: 'studio.view' },
+  marketing_library: { kind: 'marketing', key: 'assets.library' },
+  marketing_results: { kind: 'marketing', key: 'performance.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
   sales_workspace: { kind: 'sales' },
   sw_work_queue: { kind: 'sales', key: 'followups.view' },

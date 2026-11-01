@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useSearchParams } from 'react-router-dom';
 import MaqsamDock from '@/components/MaqsamDock';
 import { useEffect, lazy, Suspense, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
@@ -61,56 +61,28 @@ const MarketIntelligencePage = lazy(() => import('@/pages/MarketIntelligence/Mar
 const MarketAutomationPage = lazy(() => import('@/pages/MarketAutomation/MarketAutomationPage'));
 const MarketingIntelligencePage = lazy(() => import('@/pages/MarketingIntelligence/MarketingIntelligencePage'));
 const CompetitorWatchPage = lazy(() => import('@/pages/CompetitorWatch/CompetitorWatchPage'));
-// ── The Marketing WORKSPACE ────────────────────────────────────────────
-// A second workspace, not a page inside the Sales one: it mounts OUTSIDE
-// AppLayout with its own shell, rail and visual system, under /m. The switcher
-// in each shell's header is how you move between the two.
-// Lazy like every other page: its code (studio, settings, marketingOS client,
-// drag-and-drop) stays out of the bundle every Sales user downloads.
+// ── The Marketing workspace ─────────────────────────────────────────────
+// Three sections and a settings gear (src/pages/Marketing/sections.ts). Lazy like
+// every other page: its code stays out of the bundle every Sales user downloads.
 const MarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace'));
 const RequireMarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace').then((m) => ({ default: m.RequireMarketingWorkspace })));
 const StudioWorkspace = lazy(() => import('@/pages/Marketing/StudioWorkspace'));
-const Campaigns = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.Campaigns })));
+const MarketingLanding = lazy(() => import('@/pages/Marketing/StudioWorkspace').then((m) => ({ default: m.MarketingLanding })));
+const PaidAdsPage = lazy(() => import('@/pages/Marketing/paidAds/PaidAdsPage').then((m) => ({ default: m.PaidAdsPage })));
 const CampaignDetail = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.CampaignDetail })));
+const SocialAccounts = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialAccounts })));
+const SocialResults = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialResults })));
 const ContentTasks = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.ContentTasks })));
 const MarketingStudioSettings = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.MarketingStudioSettings })));
 const ContentDetail = lazy(() => import('@/pages/Marketing/StudioContent').then((m) => ({ default: m.ContentDetail })));
 const OrganicPublishing = lazy(() => import('@/pages/Marketing/StudioPublishing').then((m) => ({ default: m.OrganicPublishing })));
-const MarketingOverviewPage = lazy(() => import('@/pages/Marketing/OverviewPage'));
-const MarketingMonthPage = lazy(() => import('@/pages/Marketing/MonthPage'));
-const MarketingWorkPage = lazy(() => import('@/pages/Marketing/WorkPage'));
-const MarketingAssetDetailPage = lazy(() => import('@/pages/Marketing/AssetDetailPage'));
-const MarketingShootRequestPage = lazy(() => import('@/pages/Marketing/ShootRequestPage'));
-const MarketingLibraryUnusedPage = lazy(() => import('@/pages/Marketing/LibraryUnusedPage'));
-const MarketingAccountPage = lazy(() => import('@/pages/Marketing/AccountPage'));
-const MarketingContentListPage = lazy(() => import('@/pages/Marketing/ContentListPage'));
-const MarketingSearchPage = lazy(() => import('@/pages/Marketing/SearchPage'));
-const MarketingContentRedirect = lazy(() => import('@/pages/Marketing/ContentRedirect'));
-// The publication task (2026-09-14): ONE finished creative, ONE destination,
-// ONE date. Its own screen, never a tab on the content record — see ReleasePage.
-const MarketingReleasePage = lazy(() => import('@/pages/Marketing/ReleasePage'));
-const MarketingMyPerfPage = lazy(() => import('@/pages/Marketing/MyPerfPage'));
-const MarketingPerformanceDeskPage = lazy(() => import('@/pages/Marketing/PerformanceDeskPage'));
-const MarketingContentInventoryPage = lazy(() => import('@/pages/Marketing/ContentInventoryPage'));
-const MarketingContentReadinessPage = lazy(() => import('@/pages/Marketing/ContentReadinessPage'));
-const MarketingUploadPage = lazy(() => import('@/pages/Marketing/UploadPage'));
-const MarketingShootsPage = lazy(() => import('@/pages/Marketing/ShootsPage'));
-const MarketingAnalyticsPage = lazy(() => import('@/pages/Marketing/AnalyticsPage'));
-const MarketingOrganicPulsePage = lazy(() => import('@/pages/Marketing/OrganicPulsePage'));
-const MarketingPublishingBoardPage = lazy(() => import('@/pages/Marketing/PublishingBoardPage'));
-const MarketingSettingsPage = lazy(() => import('@/pages/Marketing/SettingsPage'));
-const SettingsSectionPage = lazy(() => import('@/pages/Marketing/SettingsPage').then((m) => ({ default: m.SettingsSectionPage })));
-// Post Creative Director settings screens (2026-09-02). Static segments, so
-// React Router ranks them above the generic /m/settings/:section route; each
-// wrapper reads the workspace capabilities and passes the manage gates down.
-const BrandKitSettingsRoute = lazy(() => import('@/pages/Marketing/components/SettingsCreativeRoutes').then((m) => ({ default: m.BrandKitSettingsRoute })));
-const WriterRulesSettingsRoute = lazy(() => import('@/pages/Marketing/components/SettingsCreativeRoutes').then((m) => ({ default: m.WriterRulesSettingsRoute })));
-const AiRolesSettingsRoute = lazy(() => import('@/pages/Marketing/components/SettingsCreativeRoutes').then((m) => ({ default: m.AiRolesSettingsRoute })));
-const CreativeFlagsSettingsRoute = lazy(() => import('@/pages/Marketing/components/SettingsCreativeRoutes').then((m) => ({ default: m.CreativeFlagsSettingsRoute })));
-// Settings → Capacity (2026-09-14): the per-person slots, weekend, holidays and
-// step effort the campaign scheduling engine plans against. Reads the workspace
-// context itself and gates every input on `manage_capacity`.
-const MarketingCapacitySettingsPage = lazy(() => import('@/pages/Marketing/components/SettingsCapacity'));
+const WriterHome = lazy(() => import('@/pages/Marketing/studio/WriterHome').then((m) => ({ default: m.WriterHome })));
+const WritingCardPage = lazy(() => import('@/pages/Marketing/studio/CardPage').then((m) => ({ default: m.CardPage })));
+const WritingProfilesPage = lazy(() => import('@/pages/Marketing/studio/ProfilesPage').then((m) => ({ default: m.ProfilesPage })));
+const WritingProfilePage = lazy(() => import('@/pages/Marketing/studio/ProfilesPage').then((m) => ({ default: m.ProfilePage })));
+const WriterLearnPage = lazy(() => import('@/pages/Marketing/studio/LearnPage').then((m) => ({ default: m.LearnPage })));
+const StudioBrandPage = lazy(() => import('@/pages/Marketing/studio/BrandPage').then((m) => ({ default: m.BrandPage })));
+const DesignerPlace = lazy(() => import('@/pages/Marketing/studio/DesignerPlace').then((m) => ({ default: m.DesignerPlace })));
 const ProjectFinderPage = lazy(() => import('@/pages/ProjectFinder/ProjectFinderPage'));
 const GeoReviewPage = lazy(() => import('@/pages/GeoReview/GeoReviewPage'));
 const FinancingPage = lazy(() => import('@/pages/Financing/FinancingPage'));
@@ -535,83 +507,46 @@ export default function App() {
           <Route path="/settings/project-details" element={<Navigate to="/settings/website" replace />} />
           <Route path="/settings/project-details/:projectId" element={<RequireConfigAccess pageId="settings_website"><ProjectPageRedirect /></RequireConfigAccess>} />
           <Route path="/logs" element={<RequireConfigAccess pageId="logs"><LogsPage /></RequireConfigAccess>} />
-          {/* ── The Marketing workspace (2026-10-04) ───────────────────────
-              Lives INSIDE AppLayout now: the main sidebar carries «التسويق»
-              like «المبيعات», and the workspace shell renders tabs across the
-              top instead of its own rail. Same page-access id
-              (marketing_management), so nobody's permissions changed, and every
-              /m/... address still resolves. */}
+          {/* ── The Marketing workspace ─────────────────────────────────────
+              Three sections and a settings gear. Each section asks for the
+              permission that opens it; a person's own content and tasks stay open
+              to every marketing member, because an assignee works from them.
+              Addresses of the older pages land on /m. */}
           <Route element={<RequireMarketingWorkspace><StudioWorkspace /></RequireMarketingWorkspace>}>
-            <Route path="/m" element={<Navigate to="/m/campaigns" replace />} />
-            <Route path="/m/campaigns" element={<Campaigns />} />
-            <Route path="/m/campaigns/:campaignId" element={<CampaignDetail />} />
+            <Route path="/m" element={<MarketingLanding />} />
+            <Route element={<RequirePageAccess pageId="marketing_ads"><Outlet /></RequirePageAccess>}>
+              <Route path="/m/campaigns" element={<PaidAdsPage />} />
+              <Route path="/m/campaigns/:campaignId" element={<CampaignDetail />} />
+              <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
+            </Route>
+            <Route element={<RequirePageAccess pageId="marketing_social"><Outlet /></RequirePageAccess>}>
+              <Route path="/m/social" element={<SocialAccounts />} />
+              <Route path="/m/publishing" element={<OrganicPublishing />} />
+              <Route path="/m/calendar" element={<OrganicPublishing />} />
+            </Route>
+            <Route path="/m/social/results" element={<RequirePageAccess pageId="marketing_results"><SocialResults /></RequirePageAccess>} />
+            <Route path="/m/organic" element={<Navigate to="/m/publishing" replace />} />
             <Route path="/m/content" element={<ContentTasks />} />
             <Route path="/m/my-work" element={<ContentTasks />} />
             <Route path="/m/content/:contentId" element={<ContentDetail />} />
-            <Route path="/m/publishing" element={<OrganicPublishing />} />
-            <Route path="/m/calendar" element={<OrganicPublishing />} />
-            <Route path="/m/organic" element={<Navigate to="/m/publishing" replace />} />
+            <Route element={<RequirePageAccess pageId="marketing_studio"><Outlet /></RequirePageAccess>}>
+              <Route path="/m/studio" element={<WriterHome />} />
+              <Route path="/m/studio/cards/:cardId" element={<WritingCardPage />} />
+              <Route path="/m/studio/profiles" element={<WritingProfilesPage />} />
+              <Route path="/m/studio/profiles/:profileId" element={<WritingProfilePage />} />
+              <Route path="/m/studio/learn" element={<WriterLearnPage />} />
+              <Route path="/m/studio/brand" element={<StudioBrandPage />} />
+              <Route path="/m/studio/designer" element={<DesignerPlace />} />
+            </Route>
+            {/* Each block inside the settings gear opens with its own permission. */}
             <Route path="/m/settings" element={<MarketingStudioSettings />} />
           </Route>
-          <Route
-            element={
-              <RequireMarketingWorkspace>
-                <MarketingWorkspace />
-              </RequireMarketingWorkspace>
-            }
-          >
-            {/* /m is the workspace's front door → its home tab. Overview moved to
-                /m/overview (a sub-tab of «الشهر»). */}
-            <Route path="/m/overview" element={<MarketingOverviewPage />} />
-            {/* The month — one page in two tenses (?view=plan|report&month=YYYY-MM). */}
-            <Route path="/m/month" element={<MarketingMonthPage />} />
-            <Route path="/m/legacy/work" element={<MarketingWorkPage />} />
-            {/* Old pages the month model replaced (deleted 2026-09-16). Their
-                addresses redirect so bookmarks and sent links still land. */}
-            <Route path="/m/team" element={<Navigate to="/m/month" replace />} />
-            <Route path="/m/search" element={<MarketingSearchPage />} />
-            <Route path="/m/legacy/content" element={<MarketingContentListPage />} />
-            {/* Kept as an ADDRESS, not a page: forwards to the row or item screen
-                in «مهامي». The old per-item content page was deleted 2026-09-16. */}
-            <Route path="/m/legacy/content/:contentId" element={<MarketingContentRedirect />} />
-            {/* The publication task — the destination `taskHref` sends a
-                `publication` task to. One release per screen. */}
-            <Route path="/m/releases/:releaseId" element={<MarketingReleasePage />} />
-            <Route path="/m/me" element={<MarketingMyPerfPage />} />
-            <Route path="/m/performance" element={<MarketingPerformanceDeskPage />} />
-            <Route path="/m/library" element={<MarketingAssetLibrary />} />
-            <Route path="/m/library/upload" element={<MarketingUploadPage />} />
-            <Route path="/m/library/unused" element={<MarketingLibraryUnusedPage />} />
-            <Route path="/m/library/:assetId" element={<MarketingAssetDetailPage />} />
-            <Route path="/m/shoots" element={<MarketingShootsPage />} />
-            <Route path="/m/shoots/:requestId" element={<MarketingShootRequestPage />} />
-            <Route path="/m/account" element={<MarketingAccountPage />} />
-            <Route path="/m/goals" element={<Navigate to="/m/month" replace />} />
-            <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
-            <Route path="/m/numbers" element={<Navigate to="/m/month" replace />} />
-            <Route path="/m/analytics" element={<MarketingAnalyticsPage />} />
-            <Route path="/m/legacy/organic" element={<MarketingOrganicPulsePage />} />
-            <Route path="/m/legacy/publishing" element={<MarketingPublishingBoardPage />} />
-            <Route path="/m/content-inventory" element={<MarketingContentInventoryPage />} />
-            <Route path="/m/content-readiness" element={<MarketingContentReadinessPage />} />
-            <Route path="/m/legacy/settings" element={<MarketingSettingsPage />} />
-            {/* Creative Director settings — static segments outrank :section.
-                Editing inside each screen is gated by manage_settings (and
-                approve_creative for the brand-kit review). */}
-            <Route path="/m/settings/brand-kit" element={<BrandKitSettingsRoute />} />
-            <Route path="/m/settings/writer-rules" element={<WriterRulesSettingsRoute />} />
-            <Route path="/m/settings/ai-roles" element={<AiRolesSettingsRoute />} />
-            <Route path="/m/settings/creative-flags" element={<CreativeFlagsSettingsRoute />} />
-            <Route path="/m/settings/capacity" element={<MarketingCapacitySettingsPage />} />
-            {/* «Load & SLA» is now the lower half of the capacity page (2026-10-04). */}
-            <Route path="/m/settings/load" element={<Navigate to="/m/settings/capacity" replace />} />
-            <Route path="/m/settings/:section" element={<SettingsSectionPage />} />
-            {/* A wrong /m/* path lands on the workspace's own front door rather
-                than on a blank screen inside a shell that already rendered. */}
-            {/* «المنافسون» — Competitor Watch, moved into the workspace 2026-10-04. */}
+          <Route element={<RequireMarketingWorkspace><MarketingWorkspace /></RequireMarketingWorkspace>}>
+            <Route path="/m/library" element={<RequirePageAccess pageId="marketing_library"><MarketingAssetLibrary /></RequirePageAccess>} />
             <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><CompetitorWatchPage /></RequirePageAccess>} />
-            <Route path="/m/*" element={<Navigate to="/m/campaigns" replace />} />
-
+            <Route path="/m/library/*" element={<Navigate to="/m/library" replace />} />
+            <Route path="/m/settings/*" element={<Navigate to="/m/settings" replace />} />
+            <Route path="/m/*" element={<Navigate to="/m" replace />} />
           </Route>
         </Route>
 

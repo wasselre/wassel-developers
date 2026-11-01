@@ -1,0 +1,329 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { AlertCircle, RefreshCw, Settings2 } from "lucide-react";
+import { useHas } from "@/lib/access/useAccess";
+import { useAppStore } from "@/stores/appStore";
+import { accountDay, deliveryLabel, deliveryTone, metaInsightsApi, refreshLabel } from "@/lib/metaInsights/client";
+import { costPerLead, belongsTo, isRunning, paidAdsApi, type ChangeOutcome, type PaidAds, type PaidAdsApi, type PaidObject } from "@/lib/paidAds/client";
+import type { MetaConnectionStatus } from "@/lib/metaConnection/types";
+import type { ManagedAction } from "@/lib/metaConnection/management";
+import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
+import { Field, Modal, NewCampaign } from "../StudioForms";
+import { formats } from "../StudioMetaNumbers";
+
+type Tab = "campaigns" | "adsets" | "ads" | "leads";
+const PERIODS = [7, 30, 90];
+
+interface Pending { object: PaidObject; action: ManagedAction }
+
+/**
+ * Paid ads: what runs at Meta, with its budget and results, and the people each ad
+ * brought. New campaigns and ads are created paused from the campaign's page. Going
+ * live and changing a budget spend money, so each has its own permission as well as
+ * its own switch. The server refuses what the buttons hide.
+ */
+export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
+  const s = useStudio();
+  const addToast = useAppStore((x) => x.addToast);
+  const canManage = useHas("marketing", "campaigns.manage");
+  const canPush = useHas("marketing", "campaigns.push");
+  const canActivate = useHas("marketing", "campaigns.activate");
+  const canBudget = useHas("marketing", "campaigns.budget");
+  const [tab, setTab] = useState<Tab>("campaigns");
+  const [days, setDays] = useState(30);
+  const [ads, setAds] = useState<PaidAds | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [connection, setConnection] = useState<MetaConnectionStatus | null>(null);
+  const [campaign, setCampaign] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [note, setNote] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const to = accountDay(new Date().toISOString());
+      const from = new Date(Date.parse(`${to}T12:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+      setAds(await api.load(from, to));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [api, days]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let live = true;
+    void api.connection().then((c) => { if (live) setConnection(c); }).catch((e) => console.error("[paid-ads] connection", e));
+    return () => { live = false; };
+  }, [api]);
+
+  const projectCampaigns = useMemo(() => new Set(s.data.campaigns.filter((c) => !s.project || c.project_id === s.project).map((c) => c.id)), [s.data.campaigns, s.project]);
+  const inScope = useCallback((o: PaidObject) => belongsTo(o, campaign) && (!s.project || (o.app_campaign_id ? projectCampaigns.has(o.app_campaign_id) : false)), [campaign, s.project, projectCampaigns]);
+  const on = useMemo(() => ({
+    campaigns: (ads?.campaigns ?? []).filter(inScope), adsets: (ads?.adsets ?? []).filter(inScope), ads: (ads?.ads ?? []).filter(inScope),
+  }), [ads, inScope]);
+  const notOnMeta = s.data.campaigns.filter((c) => (!s.project || c.project_id === s.project) && !(ads?.campaigns ?? []).some((x) => x.app_campaign_id === c.id));
+  const f = formats(s.ar, ads?.currency ?? null);
+  const sum = (key: "spend" | "conversations" | "leads") => on.campaigns.reduce((t, c) => t + (c[key] ?? 0), 0);
+  const spend = sum("spend"), leads = sum("leads");
+
+  async function refreshNumbers() {
+    setRefreshing(true);
+    try {
+      const r = await metaInsightsApi.refresh();
+      setNote(refreshLabel(r.outcome, s.ar));
+      await load();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    } finally { setRefreshing(false); }
+  }
+  async function settled(out: ChangeOutcome) {
+    const text = out.status === "confirmed" ? s.text("أكدت ميتا التغيير.", "Meta confirmed the change.")
+      : out.status === "rejected" ? s.text("رفضت ميتا التغيير. راجع الإعدادات ثم أعد المحاولة.", "Meta refused the change. Check the settings and try again.")
+        : s.text("لم تتأكد النتيجة. قد يكون التغيير وصل إلى ميتا؛ اضغط «تحقق» بدل إرساله مرة أخرى.", "The outcome is not confirmed. Meta may have received it: press Check instead of sending it again.");
+    addToast(text, out.status === "confirmed" ? "success" : "error");
+    await load();
+  }
+  const recheck = (id: string) => void api.recheck(id).then(settled).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+
+  const tabs: [Tab, string, number][] = [
+    ["campaigns", s.text("الحملات", "Campaigns"), on.campaigns.length],
+    ["adsets", s.text("المجموعات", "Ad sets"), on.adsets.length],
+    ["ads", s.text("الإعلانات", "Ads"), on.ads.length],
+    ["leads", s.text("العملاء حسب الإعلان", "Leads by ad"), on.ads.filter((a) => (a.leads ?? 0) > 0).length],
+  ];
+  const management = connection?.management ?? false, spending = connection?.spending ?? false;
+  const reasons: Record<string, [string, string]> = {
+    not_configured: ["لم تُضف بيانات ميتا الخاصة بالشركة إلى إعدادات هذا النظام بعد.", "This company's Meta details have not been added to this deployment yet."],
+    binding_mismatch: ["بيانات ميتا لا تطابق حسابات هذه الشركة.", "The Meta details do not match this company's accounts."],
+    verification_failed: ["تعذر التحقق من الصلاحيات لدى ميتا. راجع الربط من الإعدادات.", "Meta access could not be verified. Check the connection in Settings."],
+    instagram_missing: ["حساب إنستغرام يحتاج ربطاً بحساب الإعلانات.", "The Instagram account needs connecting to the ad account."],
+    account_unavailable: ["حساب الإعلانات غير متاح للتشغيل لدى ميتا.", "The ad account is not available at Meta."],
+  };
+  const reason = connection?.reason ? reasons[connection.reason] : null;
+
+  return (
+    <>
+      <div className="app-section-head">
+        <div>
+          <h2>{s.text("الإعلانات المدفوعة", "Paid ads")}</h2>
+          <p>{s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}</p>
+        </div>
+        <div className="app-actions">
+          <button className="app-btn" disabled={refreshing} onClick={() => void refreshNumbers()}>
+            <RefreshCw size={15} className={refreshing ? "app-spin" : ""} />
+            {s.text("تحديث الأرقام", "Update numbers")}
+          </button>
+          {canManage && <PlusButton onClick={() => setCreating(true)}>{s.text("حملة جديدة", "New campaign")}</PlusButton>}
+        </div>
+      </div>
+      <ErrorNotice error={error} />
+      {note && <div className="app-notice" role="status">{note}</div>}
+      {reason && (
+        <div className="app-notice">
+          <AlertCircle size={17} />
+          <span>{s.text(...reason)} <Link to={s.href("/m/settings?tab=connections")}>{s.text("إعدادات الربط", "Connection settings")}</Link></span>
+        </div>
+      )}
+      {connection && !spending && (canActivate || canBudget) && (
+        <div className="app-notice">
+          <Settings2 size={17} />
+          <span>{management
+            ? s.text("تشغيل الإعلانات وتغيير الميزانيات غير مفعّلين لهذه الشركة. الإيقاف وتغيير الاسم يعملان.", "Turning ads on and changing budgets are not switched on for this company. Pausing and renaming work.")
+            : s.text("تغيير الإعلانات في ميتا غير مفعّل لهذه الشركة بعد. يبقى العرض متاحاً، وتُنشأ الحملات متوقفة.", "Changing ads at Meta is not switched on for this company yet. You can still see everything, and campaigns are created paused.")}</span>
+        </div>
+      )}
+      {ads?.results && (
+        <div className="app-kpis">
+          <div className="app-kpi"><label>{s.text("الإنفاق", "Spend")}</label><strong>{f.money(spend)}</strong></div>
+          <div className="app-kpi"><label>{s.text("المحادثات", "Conversations")}</label><strong>{f.n(sum("conversations"))}</strong></div>
+          <div className="app-kpi"><label>{s.text("العملاء", "Leads")}</label><strong>{f.n(leads)}</strong></div>
+          <div className="app-kpi"><label>{s.text("تكلفة العميل", "Cost per lead")}</label><strong>{f.money(leads ? spend / leads : null)}</strong></div>
+        </div>
+      )}
+      <div className="pa-bar">
+        <div className="app-switch" role="tablist">
+          {tabs.map(([key, label, n]) => (
+            <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label} <span className="app-muted">{n}</span></button>
+          ))}
+        </div>
+        <div className="pa-filters">
+          <select aria-label={s.text("الفترة", "Period")} value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {PERIODS.map((d) => <option key={d} value={d}>{s.text(`آخر ${d} يوماً`, `Last ${d} days`)}</option>)}
+          </select>
+          <select aria-label={s.text("الحملة", "Campaign")} value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+            <option value="">{s.text("كل الحملات", "All campaigns")}</option>
+            {(ads?.campaigns ?? []).map((c) => <option key={c.meta_id} value={c.meta_id}>{c.name ?? c.meta_id}</option>)}
+          </select>
+        </div>
+      </div>
+      {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}
+      {ads && tab !== "leads" && (
+        on[tab].length ? (
+          <ObjectTable rows={on[tab]} level={tab} ads={ads} f={f} canPush={canPush && management} canActivate={canActivate && spending} canBudget={canBudget && spending}
+            onAct={(object, action) => setPending({ object, action })} onRecheck={recheck} />
+        ) : !notOnMeta.length || tab !== "campaigns" ? (
+          <StudioEmpty icon="campaign" title={s.text("لا شيء هنا بعد", "Nothing here yet")}
+            description={ads.enabled
+              ? s.text("تظهر هنا الحملات والإعلانات بعد أول استيراد من ميتا.", "Campaigns and ads appear here after the first import from Meta.")
+              : s.text("استيراد أرقام ميتا غير مفعّل لهذه الشركة بعد.", "Importing from Meta is not switched on for this company yet.")} />
+        ) : null
+      )}
+      {ads && tab === "leads" && <LeadsByAd ads={ads} rows={on.ads} f={f} />}
+      {tab === "campaigns" && notOnMeta.length > 0 && (
+        <section className="pa-local">
+          <h3>{s.text("لم تُنشأ في ميتا بعد", "Not at Meta yet")}</h3>
+          <p className="app-muted">{s.text("افتح الحملة لإنشائها متوقفة، ثم جهّز مجموعاتها وإعلاناتها. لا يبدأ أي إنفاق.", "Open a campaign to create it paused, then prepare its ad sets and ads. No spending starts.")}</p>
+          <div className="app-grid cards">
+            {notOnMeta.map((c) => (
+              <Link key={c.id} className="app-card clickable" to={s.href(`/m/campaigns/${c.id}`)}>
+                <div className="app-card-top"><span className="app-ref">{c.ref}</span><Status tone="neutral">{s.text("في التطبيق فقط", "In the app only")}</Status></div>
+                <strong className="app-card-title">{c.name}</strong>
+                <span className="app-muted">{c.project_id ? s.projectName(c.project_id) : s.text("بلا مشروع", "No project")}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+      {creating && <NewCampaign onClose={() => setCreating(false)} />}
+      {pending && <ChangeDialog pending={pending} ads={ads} api={api} f={f} onClose={() => setPending(null)} onDone={async (out) => { setPending(null); await settled(out); }} />}
+    </>
+  );
+}
+
+type Fmt = ReturnType<typeof formats>;
+
+function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onAct, onRecheck }: {
+  rows: PaidObject[]; level: Exclude<Tab, "leads">; ads: PaidAds; f: Fmt; canPush: boolean; canActivate: boolean; canBudget: boolean;
+  onAct: (o: PaidObject, action: ManagedAction) => void; onRecheck: (changeId: string) => void;
+}) {
+  const s = useStudio();
+  const parent = (o: PaidObject) => (level === "ads"
+    ? ads.adsets.find((x) => x.meta_id === o.adset_meta_id)?.name
+    : level === "adsets" ? ads.campaigns.find((x) => x.meta_id === o.campaign_meta_id)?.name : null);
+  const budget = (o: PaidObject) => (o.daily_budget != null ? `${f.money(o.daily_budget)} ${s.text("/ يوم", "/ day")}`
+    : o.lifetime_budget != null ? `${f.money(o.lifetime_budget)} ${s.text("إجمالي", "total")}` : "—");
+  const head = [s.text("الاسم", "Name"), s.text("الحالة", "Status"), s.text("الميزانية", "Budget"),
+    ...(ads.results ? [s.text("الإنفاق", "Spend"), s.text("المحادثات", "Conversations"), s.text("العملاء", "Leads")] : []), s.text("الإجراء", "Action")];
+  return (
+    <div className="app-table-wrap pa-table-wrap">
+      <table className="app-table pa-table">
+        <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((o) => (
+            <tr key={o.meta_id}>
+              <td className="app-title-cell" data-label={head[0]}>
+                {o.app_campaign_id ? <Link to={s.href(`/m/campaigns/${o.app_campaign_id}`)}>{o.name ?? o.meta_id}</Link> : <strong>{o.name ?? o.meta_id}</strong>}
+                {parent(o) && <span className="app-muted">{parent(o)}</span>}
+                {(o.issues ?? []).slice(0, 1).map((i, k) => <span key={k} className="pa-issue">{i.summary ?? i.message}</span>)}
+              </td>
+              <td data-label={head[1]}><Status tone={deliveryTone(o.effective_status)}>{deliveryLabel(o.effective_status, s.ar)}</Status></td>
+              <td data-label={head[2]}>{budget(o)}</td>
+              {ads.results && <td data-label={head[3]}>{f.money(o.spend)}</td>}
+              {ads.results && <td data-label={head[4]}>{f.n(o.conversations)}</td>}
+              {ads.results && <td data-label={head[5]}>{f.n(o.leads)}</td>}
+              <td data-label={head[head.length - 1]}>
+                {o.open_change ? (
+                  <div className="pa-actions">
+                    <Status tone="attention">{s.text("بانتظار التأكيد", "Waiting for confirmation")}</Status>
+                    <button className="app-btn" onClick={() => onRecheck(o.open_change!.id)}>{s.text("تحقق", "Check")}</button>
+                  </div>
+                ) : (
+                  <div className="pa-actions">
+                    {isRunning(o) && canPush && <button className="app-btn" onClick={() => onAct(o, "pause")}>{s.text("إيقاف", "Pause")}</button>}
+                    {!isRunning(o) && canActivate && <button className="app-btn primary" onClick={() => onAct(o, "resume")}>{s.text("تشغيل", "Turn on")}</button>}
+                    {canPush && <button className="app-btn" onClick={() => onAct(o, "rename")}>{s.text("تعديل الاسم", "Rename")}</button>}
+                    {o.daily_budget != null && canBudget && <button className="app-btn" onClick={() => onAct(o, "budget")}>{s.text("الميزانية", "Budget")}</button>}
+                  </div>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt }) {
+  const s = useStudio();
+  if (!ads.results) return <div className="app-notice">{s.text("عرض النتائج يتطلب صلاحية النتائج في دورك.", "Seeing results needs the results permission in your role.")}</div>;
+  const sorted = [...rows].filter((a) => (a.leads ?? 0) > 0 || (a.spend ?? 0) > 0).sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0));
+  if (!sorted.length) return <StudioEmpty icon="campaign" title={s.text("لا عملاء من الإعلانات في هذه الفترة", "No leads from ads in this period")} description={s.text("يظهر هنا كل إعلان والعملاء الذين جاؤوا منه.", "Each ad appears here with the people who came from it.")} />;
+  const head = [s.text("الإعلان", "Ad"), s.text("العملاء", "Leads"), s.text("جدد", "New"), s.text("المحادثات", "Conversations"), s.text("الإنفاق", "Spend"), s.text("تكلفة العميل", "Cost per lead")];
+  return (
+    <div className="app-table-wrap pa-table-wrap">
+      <table className="app-table pa-table">
+        <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>
+          {sorted.map((a) => (
+            <tr key={a.meta_id}>
+              <td className="app-title-cell" data-label={head[0]}><strong>{a.name ?? a.meta_id}</strong><span className="app-muted">{ads.campaigns.find((c) => c.meta_id === a.campaign_meta_id)?.name}</span></td>
+              <td data-label={head[1]}>{f.n(a.leads)}</td>
+              <td data-label={head[2]}>{f.n(a.new_clients)}</td>
+              <td data-label={head[3]}>{f.n(a.conversations)}</td>
+              <td data-label={head[4]}>{f.money(a.spend)}</td>
+              <td data-label={head[5]}>{f.money(costPerLead(a))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pending; ads: PaidAds | null; api: PaidAdsApi; f: Fmt; onClose: () => void; onDone: (out: ChangeOutcome) => Promise<void> }) {
+  const s = useStudio();
+  const { object: o, action } = pending;
+  const [name, setName] = useState(o.name ?? "");
+  const [budget, setBudget] = useState(String(o.daily_budget ?? ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titles: Record<ManagedAction, [string, string]> = {
+    pause: ["إيقاف", "Pause"], resume: ["تشغيل في ميتا", "Turn on at Meta"], rename: ["تعديل الاسم", "Rename"], budget: ["تغيير الميزانية اليومية", "Change the daily budget"],
+  };
+  const parents = [ads?.campaigns.find((c) => c.meta_id === o.campaign_meta_id), ads?.adsets.find((c) => c.meta_id === o.adset_meta_id)].filter((p) => p && !isRunning(p));
+  const next = Number(budget);
+  const raising = action === "budget" && o.daily_budget != null && next > o.daily_budget;
+  async function submit() {
+    setBusy(true); setError(null);
+    try {
+      await onDone(await api.change(o.meta_id, { action, ...(action === "rename" ? { name } : {}), ...(action === "budget" ? { dailyBudget: next } : {}) }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={s.text(...titles[action])} onClose={onClose}
+      footer={<>
+        <button className="app-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
+        <button className={`app-btn ${action === "resume" || raising ? "danger" : "primary"}`} disabled={busy || (action === "rename" && !name.trim()) || (action === "budget" && !(next > 0))} onClick={() => void submit()}>
+          {action === "resume" ? s.text("تشغيل وبدء الإنفاق", "Turn on and start spending") : action === "budget" ? s.text("تغيير الميزانية", "Change the budget") : s.text("تأكيد", "Confirm")}
+        </button>
+      </>}>
+      <ErrorNotice error={error} />
+      <p><strong>{o.name ?? o.meta_id}</strong></p>
+      {action === "resume" && (
+        <div className="app-notice danger">
+          <AlertCircle size={17} />
+          <span>{s.text("سيعمل هذا في ميتا وقد يبدأ الإنفاق فوراً.", "This goes live at Meta and spending can start at once.")}
+            {o.daily_budget != null ? ` ${s.text("الميزانية اليومية", "Daily budget")}: ${f.money(o.daily_budget)}.` : ""}</span>
+        </div>
+      )}
+      {action === "resume" && parents.length > 0 && (
+        <p className="app-muted">{s.text(`ما زال ما فوقه متوقفاً (${parents.map((p) => p!.name).join("، ")})، فلن يبدأ الإنفاق حتى يعمل هو أيضاً.`, `What sits above it is still paused (${parents.map((p) => p!.name).join(", ")}), so nothing spends until that runs too.`)}</p>
+      )}
+      {action === "pause" && <p className="app-muted">{s.text("يتوقف الإنفاق على هذا العنصر. يمكن تشغيله لاحقاً.", "Spending on this stops. It can be turned on again later.")}</p>}
+      {action === "rename" && <div className="app-fields"><Field full label={s.text("الاسم", "Name")}><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field></div>}
+      {action === "budget" && (
+        <div className="app-fields">
+          <Field full label={s.text(`الميزانية اليومية (${ads?.currency ?? ""})`, `Daily budget (${ads?.currency ?? ""})`)} hint={`${s.text("الحالية", "Now")}: ${f.money(o.daily_budget)}`}>
+            <input type="number" min={1} step="0.01" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          </Field>
+          {raising && <div className="app-notice danger"><AlertCircle size={17} /><span>{s.text("سيزيد الإنفاق اليومي.", "Daily spending goes up.")}</span></div>}
+        </div>
+      )}
+    </Modal>
+  );
+}

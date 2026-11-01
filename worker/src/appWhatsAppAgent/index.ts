@@ -10,7 +10,7 @@ export async function drainAlkhoyoolWhatsAppOnce(svc: SupabaseClient, lane: 'mod
 }> {
     if (!isolation.workersEnabled || !agent.enabled || !agent.workerEnabled)
         return { ran: false, reason: 'worker_inactive' };
-    const secret = process.env.ALK_WHATSAPP_AGENT_SECRET;
+    const secret = process.env.APP_WHATSAPP_AGENT_SECRET;
     if (!secret || Buffer.byteLength(secret) < 32)
         throw new Error('Independent worker secret required');
     const invoke = async (body: Record<string, unknown>) => {

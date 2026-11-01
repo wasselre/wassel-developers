@@ -17,7 +17,8 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const BINARY = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|zip)$/i;
-const SELF = ['scripts/product/neutralize.mjs', 'scripts/product/check-neutral.mjs'];
+// The contract names the source repository on purpose, so the rules leave it alone.
+const SELF = ['scripts/product/neutralize.mjs', 'scripts/product/check-neutral.mjs', 'AGENTS.md'];
 
 /** Order matters: hosts and whole phrases first, then prefixes, then bare words. */
 export const TEXT_RULES = [
@@ -29,6 +30,7 @@ export const TEXT_RULES = [
   [/(\d{14})_alkhoyool_/g, '$1_'],
   [/\bALKHOYOOL_/g, 'APP_'],
   [/\bALKHOYOOL\b/g, 'APP'],
+  [/\bALK_/g, 'APP_'],
   [/\balkhoyool_/g, 'app_'],
   [/_alkhoyool_/g, '_app_'],
   // Custom settings such as alkhoyool.inventory_action; never file names or domains.

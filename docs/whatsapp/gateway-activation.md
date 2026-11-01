@@ -154,8 +154,8 @@ If another session owns the lock, wait. Do not clear it by age alone.
 Provisioning does not activate the app. Prepare and review a separate capability
 diff with the actual own origin and selected transport, and integrate on fresh
 main. Do not broadly enable disabled workers, arbitrary HTTP, AI or schedules.
-The server settings use `WAHA_PROXY_URL`, `ALK_WHATSAPP_PROXY_SECRET`,
-`WAHA_WEBHOOK_SECRET`, `APP_URL` and `ALK_WHATSAPP_WEBHOOK_BYPASS`.
+The server settings use `WAHA_PROXY_URL`, `APP_WHATSAPP_PROXY_SECRET`,
+`WAHA_WEBHOOK_SECRET`, `APP_URL` and `APP_WHATSAPP_WEBHOOK_BYPASS`.
 Check the existing isolation/API checks against the exact target before release.
 
 Create/update only the registered session with its signed webhook configuration.

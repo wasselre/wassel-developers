@@ -29,8 +29,8 @@ need a subsequent reviewed change after the exact phone identity is verified.
 1. On an explicit deployment request, acquire the release lock, fetch/rebase,
    inspect and pass full checks against the independent resource bindings.
 2. Configure production server-only `WAHA_PROXY_URL`,
-   `ALK_WHATSAPP_PROXY_SECRET`, `WAHA_WEBHOOK_SECRET`, `APP_URL`, and
-   `ALK_WHATSAPP_WEBHOOK_BYPASS` from independent settings. The bypass is the
+   `APP_WHATSAPP_PROXY_SECRET`, `WAHA_WEBHOOK_SECRET`, `APP_URL`, and
+   `APP_WHATSAPP_WEBHOOK_BYPASS` from independent settings. The bypass is the
    existing Alkhoyool automation key; keep deployment protection enabled. Do not
    copy the WAHA API key into Vercel or put credentials in URLs/logs.
 3. Inspect actual migration history and the `app_sales` registry row.

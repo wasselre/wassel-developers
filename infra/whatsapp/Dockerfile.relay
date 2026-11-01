@@ -1,5 +1,5 @@
-ARG ALK_NODE_IMAGE
-FROM ${ALK_NODE_IMAGE}
+ARG APP_NODE_IMAGE
+FROM ${APP_NODE_IMAGE}
 WORKDIR /srv
 COPY --chown=node:node proxy.mjs server.mjs ./
 USER node

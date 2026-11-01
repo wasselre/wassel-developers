@@ -3,8 +3,8 @@ import { Readable } from 'node:stream';
 import { proxyWaha } from './proxy.mjs';
 
 const limit = 25 * 1024 * 1024;
-const apiKey = process.env.ALK_WAHA_API_KEY;
-const proxySecret = process.env.ALK_WHATSAPP_PROXY_SECRET;
+const apiKey = process.env.APP_WAHA_API_KEY;
+const proxySecret = process.env.APP_WHATSAPP_PROXY_SECRET;
 if (!apiKey || !proxySecret || proxySecret.length < 32) throw new Error('Independent gateway secrets are required');
 const server = createServer(async (incoming, outgoing) => {
   try {

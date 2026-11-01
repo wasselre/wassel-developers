@@ -20,8 +20,8 @@ export function gatewayTransport(env: Environment, binding: GatewayApproval = ap
     throw new WhatsAppSetupError(503, 'PROJECT_BINDING_MISMATCH', 'Invalid WhatsApp project binding.');
   if (env.WAHA_PROXY_URL) {
     const origin = boundOrigin(env.WAHA_PROXY_URL, binding.proxyOrigin);
-    if (!env.ALK_WHATSAPP_PROXY_SECRET) throw new WhatsAppSetupError(503, 'PROXY_SECRET_MISSING', 'WhatsApp proxy credentials are not configured.');
-    return { url: origin + '/waha', headers: { 'x-app-proxy-secret': env.ALK_WHATSAPP_PROXY_SECRET } };
+    if (!env.APP_WHATSAPP_PROXY_SECRET) throw new WhatsAppSetupError(503, 'PROXY_SECRET_MISSING', 'WhatsApp proxy credentials are not configured.');
+    return { url: origin + '/waha', headers: { 'x-app-proxy-secret': env.APP_WHATSAPP_PROXY_SECRET } };
   }
   const origin = boundOrigin(env.WAHA_URL, binding.gatewayOrigin);
   if (!env.WAHA_API_KEY) throw new WhatsAppSetupError(503, 'GATEWAY_KEY_MISSING', 'WhatsApp gateway credentials are not configured.');

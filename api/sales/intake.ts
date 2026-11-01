@@ -3,7 +3,7 @@ import { getServiceSupabase } from '../_lib/supabaseServer.js';
 export const config = { runtime: 'nodejs' };
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return Response.json({ error: 'POST required' }, { status: 405 });
-  const secret = process.env.ALK_SALES_INTAKE_SECRET;
+  const secret = process.env.APP_SALES_INTAKE_SECRET;
   if (!secret) return Response.json({ error: 'Sales intake is not configured' }, { status: 503 });
   if (req.headers.get('authorization') !== `Bearer ${secret}`) return Response.json({ error: 'Unauthorized' }, { status: 401 });
   const body = await req.json().catch(() => null) as { event_id?: string; source?: string; data?: Record<string, unknown> } | null;

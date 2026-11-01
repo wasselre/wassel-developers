@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 export function authorized(req: IncomingMessage): boolean {
-    const secret = process.env.ALK_WHATSAPP_AGENT_SECRET;
+    const secret = process.env.APP_WHATSAPP_AGENT_SECRET;
     const supplied = req.headers['x-app-agent-secret'];
     if (!secret || Buffer.byteLength(secret) < 32 || typeof supplied !== 'string')
         return false;

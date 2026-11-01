@@ -147,6 +147,11 @@ async function main() {
   const created = await ensureOwner({ ref, slug, url, serviceRoleKey, email, name: ownerName, origin });
   console.log(created ? 'owner created; password link saved in .fleet' : 'owner already exists');
 
+  // Contact capture feeds the sales board, so it starts on from a company's first message.
+  await runSql(ref, `UPDATE public.app_workspaces
+    SET settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', now()))
+    WHERE kind = 'sales' AND coalesce((settings#>>'{capture,enabled}')::boolean, false) = false`);
+
   step('Edge Functions');
   await deployFunctions(ref, origin);
 

@@ -59,19 +59,19 @@ describe('guarded model turn without external providers', () => {
     it('tools cannot sneak into final rewrite', async () => { const plan = await planAgentTurn(ctx(), sequence([textBlock('Your visit is confirmed.')], [toolBlock('send_project', { project_id: 'p1' })])); expect(plan.fallback).toBe(true); expect(plan.actions.every(a => a.kind !== 'project')).toBe(true); });
     it('runtime capability flags all stay off with no selected model', () => { expect([config.enabled, config.providerEnabled, config.workerEnabled, config.sendingEnabled]).toEqual([false, false, false, false]); expect(config.model).toBeNull(); });
     it('internal authentication requires an independent strong secret', () => {
-        const original = process.env.ALK_WHATSAPP_AGENT_SECRET;
+        const original = process.env.APP_WHATSAPP_AGENT_SECRET;
         try {
-            process.env.ALK_WHATSAPP_AGENT_SECRET = 'short';
+            process.env.APP_WHATSAPP_AGENT_SECRET = 'short';
             expect(authorized({ headers: { 'x-app-agent-secret': 'short' } } as never)).toBe(false);
-            process.env.ALK_WHATSAPP_AGENT_SECRET = 'x'.repeat(40);
+            process.env.APP_WHATSAPP_AGENT_SECRET = 'x'.repeat(40);
             expect(authorized({ headers: { 'x-wassel-ai-secret': 'x'.repeat(40) } } as never)).toBe(false);
             expect(authorized({ headers: { 'x-app-agent-secret': 'x'.repeat(40) } } as never)).toBe(true);
         }
         finally {
             if (original === undefined)
-                delete process.env.ALK_WHATSAPP_AGENT_SECRET;
+                delete process.env.APP_WHATSAPP_AGENT_SECRET;
             else
-                process.env.ALK_WHATSAPP_AGENT_SECRET = original;
+                process.env.APP_WHATSAPP_AGENT_SECRET = original;
         }
     });
 });

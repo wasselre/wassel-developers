@@ -25,10 +25,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const proxyKey = randomBytes(32).toString('hex');
   const hmac = randomBytes(32).toString('hex');
   const env = {
-    ALK_WAHA_IMAGE: plan.images.waha, ALK_CADDY_IMAGE: plan.images.caddy, ALK_NODE_IMAGE: plan.images.node,
-    ALK_WHATSAPP_HOST: host, ALK_WAHA_API_KEY: apiKey,
-    ALK_WAHA_API_KEY_HASH: 'sha512:' + createHash('sha512').update(apiKey).digest('hex'),
-    ALK_WHATSAPP_PROXY_SECRET: proxyKey,
+    APP_WAHA_IMAGE: plan.images.waha, APP_CADDY_IMAGE: plan.images.caddy, APP_NODE_IMAGE: plan.images.node,
+    APP_WHATSAPP_HOST: host, APP_WAHA_API_KEY: apiKey,
+    APP_WAHA_API_KEY_HASH: 'sha512:' + createHash('sha512').update(apiKey).digest('hex'),
+    APP_WHATSAPP_PROXY_SECRET: proxyKey,
   };
   writeFileSync(resolve(target, '.env.gateway'), Object.entries(env).map(([key, val]) => key + '=' + val).join('\n') + '\n', { mode: 0o600, flag: 'wx' });
   // Vercel receives only the relay key, HMAC and existing deployment access key.

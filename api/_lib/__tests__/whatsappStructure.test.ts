@@ -15,7 +15,7 @@ describe('independent WhatsApp structure',()=>{
  });
  it('does not accept source or arbitrary session names',()=>{expect(validOwnSession('sales')).toBe(false);expect(validOwnSession('app_sales')).toBe(true);expect(validOwnSession('app_../sales')).toBe(false);});
  it('binds direct gateway requests and keeps the provider key on the server',()=>{expect(gatewayTransport({WAHA_URL:binding.gatewayOrigin,WAHA_API_KEY:'fixture-key'},binding)).toEqual({url:binding.gatewayOrigin,headers:{'X-Api-Key':'fixture-key'}});});
- it('retains the source proxy topology with a separate non-AI secret',()=>{expect(gatewayTransport({WAHA_PROXY_URL:binding.proxyOrigin,ALK_WHATSAPP_PROXY_SECRET:'fixture-secret'},binding)).toEqual({url:binding.proxyOrigin+'/waha',headers:{'x-app-proxy-secret':'fixture-secret'}});});
+ it('retains the source proxy topology with a separate non-AI secret',()=>{expect(gatewayTransport({WAHA_PROXY_URL:binding.proxyOrigin,APP_WHATSAPP_PROXY_SECRET:'fixture-secret'},binding)).toEqual({url:binding.proxyOrigin+'/waha',headers:{'x-app-proxy-secret':'fixture-secret'}});});
  it('rejects unbound gateways, HTTP, embedded auth, paths, redirects to other origins and foreign projects',()=>{
   for(const url of ['https://unapproved.example.test','http://gateway.example.test','https://user:pass@gateway.example.test','https://gateway.example.test/path'])expect(()=>gatewayTransport({WAHA_URL:url,WAHA_API_KEY:'test'},binding)).toThrow();
   expect(()=>gatewayTransport({WAHA_URL:binding.gatewayOrigin,WAHA_API_KEY:'test'})).toThrow();

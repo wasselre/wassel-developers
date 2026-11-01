@@ -424,7 +424,7 @@ export async function getSessionStatus(session: string): Promise<WahaSessionStat
  */
 export async function createSession(session: string, webhookUrl: string, hmacKey: string): Promise<void> {
   const origin = new URL(webhookUrl).origin;
-  const config = buildWhatsAppSessionConfig(origin, hmacKey, process.env.ALK_WHATSAPP_WEBHOOK_BYPASS);
+  const config = buildWhatsAppSessionConfig(origin, hmacKey, process.env.APP_WHATSAPP_WEBHOOK_BYPASS);
   if (config.webhooks[0]?.url !== webhookUrl) throw new WahaError(503, 'Unexpected webhook destination');
   try {
     await request(`/api/sessions`, { method: 'POST', body: JSON.stringify({ name: session, start: true, config }) });

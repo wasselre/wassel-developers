@@ -1,0 +1,13 @@
+{
+  "companies": {
+    "test": {
+      "slug": "test",
+      "ref": "rcuynkyurmclemfbccvj",
+      "region": "ap-south-1",
+      "origin": "https://test.app.wassel.re",
+      "nameEn": "Test Developer",
+      "createdAt": "2026-11-01T09:19:05.531Z",
+      "hosting": null
+    }
+  }
+}

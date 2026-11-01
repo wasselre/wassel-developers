@@ -204,7 +204,7 @@
 .mos-root .m2-btn.p {
   background: var(--copper);
   border-color: var(--copper);
-  color: #fff9f2;
+  color: #f8f5e9;
 }
 .mos-root .m2-btn:disabled {
   opacity: 0.6;

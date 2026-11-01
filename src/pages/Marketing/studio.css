@@ -1,11 +1,11 @@
 .app-marketing {
-  --app-purple: #4c3c70;
-  --app-lavender: #aa91d5;
-  --app-harvest: #b38c69;
-  --app-stone: #a49a93;
-  --app-light: #f5f2ee;
-  --app-line: #e6e1ec;
-  --app-ink: #332943;
+  --app-earth: #6b4226;
+  --app-accent: #b8734f;
+  --app-copper: #b8734f;
+  --app-sand: #e8d9c0;
+  --app-cream: #f8f5e9;
+  --app-line: #e8d9c0;
+  --app-ink: #302820;
   max-width: 1480px;
   color: var(--app-ink);
   font-size: 14px;
@@ -40,7 +40,7 @@
   margin-bottom: 24px;
 }
 .app-header p {
-  color: #82788b;
+  color: #6b4226;
   margin-top: 5px;
 }
 .app-eyebrow {
@@ -63,7 +63,7 @@
   padding: 6px;
   border-radius: 15px;
   gap: 6px;
-  box-shadow: 0 3px 12px #4c3c7004;
+  box-shadow: 0 3px 12px #6b422604;
 }
 .app-tab {
   flex: 1;
@@ -73,11 +73,11 @@
   padding: 15px 17px;
   border-radius: 10px;
   font-weight: 700;
-  color: #82788b;
+  color: #6b4226;
   transition: background 0.15s;
 }
 .app-tab.active {
-  background: var(--app-purple);
+  background: var(--app-earth);
   color: white;
 }
 .app-tab:not(.active):hover {
@@ -91,7 +91,7 @@
 .app-tab-count {
   margin-inline-start: auto;
   border-radius: 6px;
-  background: #4c3c700c;
+  background: #6b42260c;
   font-size: 11px;
   padding: 2px 7px;
 }
@@ -103,7 +103,7 @@
   align-items: center;
   gap: 10px;
   padding: 18px 0;
-  color: #82788b;
+  color: #6b4226;
   font-size: 12px;
 }
 .app-project-filter select {
@@ -128,8 +128,8 @@
 .app-marketing input:focus,
 .app-marketing textarea:focus,
 .app-marketing select:focus {
-  border-color: var(--app-lavender);
-  box-shadow: 0 0 0 3px #aa91d520;
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 3px #b8734f20;
 }
 .app-marketing textarea {
   resize: vertical;
@@ -138,7 +138,7 @@
   width: 100%;
 }
 .app-marketing input[type="checkbox"] {
-  accent-color: var(--app-purple);
+  accent-color: var(--app-earth);
   width: 16px;
   height: 16px;
 }
@@ -158,12 +158,12 @@
   cursor: pointer;
 }
 .app-btn:hover {
-  border-color: var(--app-lavender);
+  border-color: var(--app-accent);
   background: #faf8fd;
 }
 .app-btn.primary {
-  background: var(--app-purple);
-  border-color: var(--app-purple);
+  background: var(--app-earth);
+  border-color: var(--app-earth);
   color: white;
 }
 .app-btn.primary:hover {
@@ -194,7 +194,7 @@
   margin: 12px 0 20px;
 }
 .app-section-head p {
-  color: #82788b;
+  color: #6b4226;
   margin-top: 5px;
   font-size: 12px;
   line-height: 1.7;
@@ -215,7 +215,7 @@
   border: 1px solid var(--app-line);
   border-radius: 14px;
   padding: 21px;
-  box-shadow: 0 3px 14px #4c3c7003;
+  box-shadow: 0 3px 14px #6b422603;
 }
 .app-card.clickable {
   transition:
@@ -225,7 +225,7 @@
 }
 .app-card.clickable:hover {
   transform: translateY(-2px);
-  border-color: var(--app-lavender);
+  border-color: var(--app-accent);
 }
 .app-card-top {
   display: flex;
@@ -265,7 +265,7 @@
   margin-top: 20px;
   padding-top: 14px;
   font-size: 11px;
-  color: #82788b;
+  color: #6b4226;
 }
 .app-status {
   display: inline-flex;
@@ -300,7 +300,7 @@
   color: #a75c64;
 }
 .app-muted {
-  color: #908797;
+  color: #6b4226;
   font-size: 12px;
 }
 .app-empty {
@@ -328,7 +328,7 @@
 }
 .app-empty p {
   max-width: 450px;
-  color: #908797;
+  color: #6b4226;
   line-height: 1.9;
   font-size: 13px;
 }
@@ -369,7 +369,7 @@
 .app-kpi label {
   display: block;
   font-size: 11px;
-  color: #908797;
+  color: #6b4226;
 }
 .app-kpi strong {
   display: block;
@@ -398,8 +398,8 @@
 }
 .app-switch button.active {
   background: white;
-  box-shadow: 0 2px 5px #4c3c7008;
-  color: var(--app-purple);
+  box-shadow: 0 2px 5px #6b422608;
+  color: var(--app-earth);
 }
 .app-filters {
   display: flex;
@@ -424,7 +424,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #82788b;
+  color: #6b4226;
 }
 .app-table-wrap {
   border: 1px solid var(--app-line);
@@ -441,7 +441,7 @@
 .app-table th {
   text-align: start;
   padding: 13px 17px;
-  background: #faf8fc;
+  background: #f8f5e9;
   color: #94889f;
   font-weight: 600;
   font-size: 11px;
@@ -553,9 +553,9 @@
   color: #9b8bac;
 }
 .app-stage-track > div.active {
-  background: #4c3c70;
+  background: #6b4226;
   color: white;
-  border-color: #4c3c70;
+  border-color: #6b4226;
 }
 .app-stage-track > div.done {
   background: #efe6fa;
@@ -590,7 +590,7 @@
   padding: 20px;
 }
 .app-modal {
-  background: #faf8fc;
+  background: #f8f5e9;
   border: 1px solid #e3dceb;
   border-radius: 17px;
   width: 660px;
@@ -712,7 +712,7 @@
   color: #c2b9ca;
 }
 .app-calendar-days .today > strong {
-  background: var(--app-purple);
+  background: var(--app-earth);
   color: white;
   padding: 3px 6px;
   border-radius: 6px;
@@ -757,7 +757,7 @@
 }
 .app-marketing button:focus-visible,
 .app-marketing a:focus-visible {
-  outline: 2px solid var(--app-lavender);
+  outline: 2px solid var(--app-accent);
   outline-offset: 3px;
 }
 .app-inline-code {

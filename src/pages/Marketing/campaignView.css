@@ -26,7 +26,7 @@
   min-width: 0;
 }
 .app-camp-facts {
-  color: #6f6580;
+  color: #6b4226;
   font-size: 13px;
 }
 .app-camp-facts strong {
@@ -49,7 +49,7 @@
   gap: 8px;
   font-size: 16px;
   font-weight: 700;
-  color: #6f6580;
+  color: #6b4226;
 }
 .app-run .app-dot {
   width: 11px;
@@ -128,14 +128,14 @@
   cursor: pointer;
 }
 .app-camp-row:hover td {
-  background: #faf8fc;
+  background: #f8f5e9;
 }
 .app-camp-row.open td {
   background: #f3eff8;
 }
 .app-camp-fold {
   flex: 0 0 14px;
-  color: var(--app-purple);
+  color: var(--app-earth);
   font-size: 12px;
   text-align: center;
 }
@@ -158,7 +158,7 @@
 }
 .app-camp-thumb:hover,
 .app-camp-thumb:focus-visible {
-  outline: 2px solid #aa91d5;
+  outline: 2px solid #b8734f;
   outline-offset: 1px;
 }
 /* The design popup (rendered outside the page, so plain colours): each final file as large as the screen allows. */
@@ -182,19 +182,19 @@
   max-height: 72vh;
   margin: 0 auto;
   border-radius: 8px;
-  border: 1px solid #e6e1ec;
+  border: 1px solid #e8d9c0;
 }
 .app-camp-images figcaption {
   margin-top: 8px;
   font-size: 12px;
-  color: #6f6580;
+  color: #6b4226;
 }
 .app-camp-nothumb {
   font-size: 9px;
   line-height: 1.25;
   text-align: center;
   padding: 3px;
-  color: #a49a93;
+  color: #6b4226;
 }
 .app-camp-warn {
   color: #b96e60;
@@ -205,7 +205,7 @@
   border: 0;
   padding: 0;
   font: inherit;
-  color: var(--app-purple);
+  color: var(--app-earth);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -228,7 +228,7 @@
 }
 .app-camp-sort:hover,
 .app-camp-sort.on {
-  color: var(--app-purple);
+  color: var(--app-earth);
 }
 .app-camp-sort-idle {
   opacity: 0.35;
@@ -247,10 +247,10 @@
 }
 .app-camp-funnel:hover {
   background: #efe9f7;
-  color: var(--app-purple);
+  color: var(--app-earth);
 }
 .app-camp-funnel.on {
-  background: var(--app-purple);
+  background: var(--app-earth);
   color: #fff;
 }
 /* A column's filter, outside the table (which scrolls sideways). */
@@ -280,7 +280,7 @@
   display: grid;
   gap: 4px;
   font-size: 12px;
-  color: #6f6580;
+  color: #6b4226;
 }
 .app-camp-pop input:not([type="checkbox"]) {
   width: 100%;
@@ -306,7 +306,7 @@
   padding: 0;
   margin-bottom: 4px;
   font-size: 12px;
-  color: #6f6580;
+  color: #6b4226;
 }
 .app-camp-pop .app-camp-pop-checks label {
   display: flex;
@@ -317,7 +317,7 @@
 }
 .app-camp-pop-hint {
   font-size: 11px;
-  color: #82788b;
+  color: #6b4226;
 }
 .app-camp-filter-note {
   display: flex;
@@ -325,12 +325,12 @@
   align-items: center;
   gap: 4px 10px;
   font-size: 13px;
-  color: #6f6580;
+  color: #6b4226;
 }
 .app-camp-none td {
   padding: 18px;
   text-align: center;
-  color: #6f6580;
+  color: #6b4226;
 }
 /* The campaigns list: each card's real state. */
 .app-camp-card {

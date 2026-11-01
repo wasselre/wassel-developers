@@ -46,12 +46,12 @@ self.addEventListener('push', (event) => {
   const expiredCall = payload.kind === 'maqsam_incoming' && !liveCall;
   // Every push still shows a notification on iOS. A late call alert becomes a
   // quiet history notice, never a new ringing call. No background audio loop.
-  const title = expiredCall ? 'تنبيه مكالمة سابق' : payload.title || 'الخيول العربية';
+  const title = expiredCall ? 'تنبيه مكالمة سابق' : payload.title || 'وصل';
   const targetUrl = typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//') && !payload.url.includes('\\') ? payload.url : '/';
   const options = {
     body: expiredCall ? 'افتح التطبيق لمعرفة حالة المكالمة' : payload.body || '',
-    icon: '/assets/app-mark.png',
-    badge: '/assets/app-mark.png',
+    icon: '/assets/icon-192.png',
+    badge: '/assets/icon-192.png',
     // Same tag replaces an earlier notification for the same follow-up rather
     // than stacking three copies of "customer replied" for one conversation.
     tag: payload.tag || undefined,

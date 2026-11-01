@@ -1,40 +1,53 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-amiri: Alkhoyool Arabic, serif;
+  /* The Wassel identity (brand/tokens.json in the Wassel repository). The app's
+     `copper` utilities are the interaction colour, so they read Earth; raw Copper
+     is `brand-copper`, an accent that never carries body text. `font-amiri` is a
+     compatibility name for the UI face: Amiri itself is `font-expressive`, for
+     short expressive headlines only. */
+  --font-amiri: Tajawal, Arial, sans-serif;
+  --font-tajawal: Tajawal, Arial, sans-serif;
+  --font-expressive: Amiri, serif;
 
-  --color-copper-50: #fdfaf5;
-  --color-copper-100: #e3ccb8;
-  --color-copper-200: #e3ccb8;
-  --color-copper-300: #c2a285;
-  --color-copper-400: #4c3c70;
-  --color-copper-500: #3a2d57;
-  --color-copper-600: #4c3c70;
-  --color-copper: #4c3c70;
+  --color-brand-cream: #f8f5e9;
+  --color-brand-sand: #e8d9c0;
+  --color-brand-copper: #b8734f;
+  --color-brand-earth: #6b4226;
+  --color-brand-shade: #302820;
 
-  --color-charcoal-700: #3a3d42;
-  --color-charcoal-800: #2d2f33;
-  --color-charcoal-900: #1f2124;
-  --color-charcoal: #4a4e54;
+  --color-copper-50: #f8f5e9;
+  --color-copper-100: #f0e7d7;
+  --color-copper-200: #e8d9c0;
+  --color-copper-300: #b8734f;
+  --color-copper-400: #6b4226;
+  --color-copper-500: #302820;
+  --color-copper-600: #6b4226;
+  --color-copper: #6b4226;
 
-  --color-cream-50: #fbf8f3;
-  --color-cream-100: #fdfaf5;
-  --color-cream-200: #ede1cf;
-  --color-cream: #fdfaf5;
-  --color-cream-light: #fdfaf5;
+  --color-charcoal-700: #302820;
+  --color-charcoal-800: #302820;
+  --color-charcoal-900: #302820;
+  --color-charcoal: #302820;
 
-  --color-sand: #e3ccb8;
-  --color-sand-light: #e5d5bd;
-  --color-sand-dark: #c0a67e;
+  --color-cream-50: #f8f5e9;
+  --color-cream-100: #f8f5e9;
+  --color-cream-200: #e8d9c0;
+  --color-cream: #f8f5e9;
+  --color-cream-light: #f8f5e9;
 
-  --color-terracotta: #3a2d57;
-  --color-terracotta-light: #a66b53;
+  --color-sand: #e8d9c0;
+  --color-sand-light: #f0e7d7;
+  --color-sand-dark: #b8734f;
 
-  --color-chocolate: #4c3c70;
-  --color-chocolate-light: #9680cd;
+  --color-terracotta: #302820;
+  --color-terracotta-light: #6b4226;
 
-  --color-gold: #c2a285;
-  --color-gold-light: #d4b680;
+  --color-chocolate: #6b4226;
+  --color-chocolate-light: #6b4226;
+
+  --color-gold: #b8734f;
+  --color-gold-light: #e8d9c0;
 }
 
 /*
@@ -55,18 +68,15 @@
   }
 }
 
-@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/app-arabic.otf') format('opentype'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/app-arabic-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
-
 :root {
-  --copper: #4C3C70;
-  --copper-hover: #3A2D57;
-  --charcoal: #4A4E54;
-  --chocolate: #4C3C70;
-  --sand: #E3CCB8;
-  --cream: #FDFAF5;
-  --cream-light: #FDFAF5;
-  --gold: #C2A285;
+  --copper: #6B4226;
+  --copper-hover: #302820;
+  --charcoal: #302820;
+  --chocolate: #6B4226;
+  --sand: #E8D9C0;
+  --cream: #F8F5E9;
+  --cream-light: #F8F5E9;
+  --gold: #6B4226;
   --sidebar-width: 280px;
   --sidebar-collapsed-width: 72px;
   /* Visual-viewport height (shrinks when the on-screen keyboard opens). JS keeps
@@ -76,7 +86,8 @@
 
 @layer base {
   body {
-    font-family: 'Alkhoyool Arabic', serif;
+    font-family: 'Tajawal', Arial, sans-serif;
+    font-weight: 500;
     background-color: var(--cream-light);
     color: var(--charcoal);
     -webkit-font-smoothing: antialiased;
@@ -102,7 +113,7 @@
     inset-inline-start: 0;
     width: var(--sidebar-width);
     background: var(--cream-light);
-    border-inline-end: 1px solid rgba(212, 184, 150, 0.3);
+    border-inline-end: 1px solid rgba(107, 66, 38, 0.3);
     color: var(--charcoal);
     overflow-y: auto;
     z-index: 50;
@@ -143,7 +154,7 @@
   @media (max-width: 767px) {
     .sidebar {
       inset-inline-start: calc(-1 * var(--sidebar-width));
-      box-shadow: 0 0 40px rgba(74, 44, 42, 0.18);
+      box-shadow: 0 0 40px rgba(48, 40, 32, 0.18);
     }
     .sidebar.is-open {
       inset-inline-start: 0;
@@ -203,7 +214,7 @@
   .sidebar-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(74, 46, 42, 0.4);
+    background: rgba(48, 40, 32, 0.4);
     backdrop-filter: blur(2px);
     z-index: 45;
     animation: fadeIn 0.2s ease;
@@ -222,12 +233,12 @@
   }
 
   .nav-item:hover {
-    background: rgba(184, 115, 79, 0.06);
+    background: rgba(107, 66, 38, 0.06);
     opacity: 1;
   }
 
   .nav-item.active {
-    background: rgba(184, 115, 79, 0.1);
+    background: rgba(107, 66, 38, 0.1);
     color: var(--copper);
     opacity: 1;
     font-weight: 700;
@@ -248,8 +259,8 @@
   .card {
     background: white;
     border-radius: 1rem;
-    box-shadow: 0 1px 3px rgba(74, 44, 42, 0.04), 0 4px 12px rgba(74, 44, 42, 0.02);
-    border: 1px solid rgba(212, 184, 150, 0.2);
+    box-shadow: 0 1px 3px rgba(48, 40, 32, 0.04), 0 4px 12px rgba(48, 40, 32, 0.02);
+    border: 1px solid rgba(107, 66, 38, 0.2);
   }
 
   .card-hover {
@@ -258,18 +269,19 @@
 
   .card-hover:hover {
     transform: translateY(-2px);
-    box-shadow: 0 4px 16px rgba(74, 44, 42, 0.08), 0 8px 32px rgba(74, 44, 42, 0.04);
+    box-shadow: 0 4px 16px rgba(48, 40, 32, 0.08), 0 8px 32px rgba(48, 40, 32, 0.04);
   }
 
   /* ======= FORM INPUTS ======= */
   .form-input {
     width: 100%;
     padding: 0.75rem 1rem;
-    border: 1.5px solid rgba(212, 184, 150, 0.4);
+    border: 1.5px solid rgba(107, 66, 38, 0.4);
     border-radius: 0.75rem;
     background: white;
     color: var(--charcoal);
-    font-family: 'Alkhoyool Arabic', serif;
+    font-family: 'Tajawal', Arial, sans-serif;
+    font-weight: 500;
     font-size: 0.9375rem;
     transition: all 0.2s ease;
   }
@@ -277,28 +289,28 @@
   .form-input:focus {
     outline: none;
     border-color: var(--copper);
-    box-shadow: 0 0 0 4px rgba(184, 115, 79, 0.1);
+    box-shadow: 0 0 0 4px rgba(107, 66, 38, 0.1);
   }
 
   .form-input::placeholder {
-    color: rgba(212, 184, 150, 0.7);
+    color: rgba(107, 66, 38, 0.7);
   }
 
   /* ======= RECORD CARD ======= */
   .record-card {
     background: white;
-    border: 1px solid rgba(212, 184, 150, 0.2);
+    border: 1px solid rgba(107, 66, 38, 0.2);
     border-radius: 1rem;
     overflow: hidden;
-    box-shadow: 0 1px 3px rgba(74, 44, 42, 0.04);
+    box-shadow: 0 1px 3px rgba(48, 40, 32, 0.04);
     transition: all 0.2s ease;
     cursor: pointer;
   }
 
   .record-card:hover {
     transform: translateY(-3px);
-    box-shadow: 0 8px 24px rgba(74, 44, 42, 0.08);
-    border-color: rgba(184, 115, 79, 0.3);
+    box-shadow: 0 8px 24px rgba(48, 40, 32, 0.08);
+    border-color: rgba(107, 66, 38, 0.3);
   }
 
   /* ======= BADGE ======= */
@@ -329,12 +341,12 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
     background: transparent;
-    border-bottom: 1px solid rgba(212, 184, 150, 0.2);
+    border-bottom: 1px solid rgba(107, 66, 38, 0.2);
   }
 
   .data-table td {
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid rgba(212, 184, 150, 0.12);
+    border-bottom: 1px solid rgba(107, 66, 38, 0.12);
     font-size: 0.9375rem;
   }
 
@@ -343,14 +355,14 @@
   }
 
   .data-table tbody tr:hover td {
-    background: rgba(245, 237, 224, 0.4);
+    background: rgba(248, 245, 233, 0.4);
   }
 
   /* ======= MODAL ======= */
   .modal-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(74, 46, 42, 0.3);
+    background: rgba(48, 40, 32, 0.3);
     backdrop-filter: blur(8px);
     display: flex;
     align-items: center;
@@ -362,7 +374,7 @@
   .modal-box {
     background: white;
     border-radius: 1.25rem;
-    box-shadow: 0 24px 80px rgba(74, 44, 42, 0.12), 0 0 0 1px rgba(212, 184, 150, 0.1);
+    box-shadow: 0 24px 80px rgba(48, 40, 32, 0.12), 0 0 0 1px rgba(107, 66, 38, 0.1);
     max-height: 85vh;
     overflow-y: auto;
     width: 100%;
@@ -374,8 +386,8 @@
     background: white;
     border-radius: 1.25rem;
     padding: 1.75rem;
-    box-shadow: 0 1px 3px rgba(74, 44, 42, 0.04);
-    border: 1px solid rgba(212, 184, 150, 0.15);
+    box-shadow: 0 1px 3px rgba(48, 40, 32, 0.04);
+    border: 1px solid rgba(107, 66, 38, 0.15);
     display: flex;
     align-items: center;
     gap: 1.25rem;
@@ -385,14 +397,14 @@
   .section-block {
     background: white;
     border-radius: 1rem;
-    box-shadow: 0 1px 4px rgba(74, 44, 42, 0.04), 0 0 0 1px rgba(212, 184, 150, 0.10);
+    box-shadow: 0 1px 4px rgba(48, 40, 32, 0.04), 0 0 0 1px rgba(107, 66, 38, 0.10);
     border: none;
     overflow: visible;
     transition: box-shadow 0.2s ease;
   }
 
   .section-block:hover {
-    box-shadow: 0 3px 12px rgba(74, 44, 42, 0.06), 0 0 0 1px rgba(212, 184, 150, 0.15);
+    box-shadow: 0 3px 12px rgba(48, 40, 32, 0.06), 0 0 0 1px rgba(107, 66, 38, 0.15);
   }
 
   /* ======= PILL BUTTON ======= */
@@ -404,7 +416,7 @@
     border-radius: 9999px;
     font-size: 0.8125rem;
     font-weight: 700;
-    border: 1.5px solid rgba(212, 184, 150, 0.3);
+    border: 1.5px solid rgba(107, 66, 38, 0.3);
     background: white;
     color: var(--charcoal);
     transition: all 0.15s ease;
@@ -413,12 +425,12 @@
 
   .pill:hover {
     border-color: var(--copper);
-    background: rgba(184, 115, 79, 0.04);
+    background: rgba(107, 66, 38, 0.04);
   }
 
   .pill.active {
     border-color: var(--copper);
-    background: rgba(184, 115, 79, 0.08);
+    background: rgba(107, 66, 38, 0.08);
     color: var(--copper);
   }
 }

@@ -5,7 +5,7 @@
 /* Edge path — default stroke uses Tailwind's sand token so edges read as
    woven into the cream background rather than black on white. */
 .react-flow__edge-path {
-  stroke: #D4B896;
+  stroke: #E8D9C0;
   stroke-width: 2;
   transition: stroke 0.15s ease, stroke-width 0.15s ease;
 }
@@ -31,11 +31,11 @@
 .react-flow__controls-button {
   background: #ffffff;
   border-bottom: 1px solid rgba(212, 184, 150, 0.4);
-  color: #4A4E54;
+  color: #302820;
 }
 .react-flow__controls-button:hover {
-  background: #F5EDE0;
-  color: #4A2C2A;
+  background: #F8F5E9;
+  color: #302820;
 }
 .react-flow__controls-button svg {
   fill: currentColor;

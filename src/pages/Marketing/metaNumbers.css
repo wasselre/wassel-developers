@@ -18,7 +18,7 @@
   min-width: 180px;
 }
 .app-meta-muted {
-  color: #908797;
+  color: #6b4226;
   font-size: 12px;
 }
 .app-meta-kpis {
@@ -49,12 +49,12 @@
 }
 .app-meta-band th {
   background: #f3eff8;
-  color: var(--app-purple);
+  color: var(--app-earth);
   text-align: center;
   border-inline-start: 1px solid var(--app-line);
 }
 .app-meta-group td {
-  background: #faf8fc;
+  background: #f8f5e9;
   white-space: normal;
 }
 .app-meta-name {
@@ -80,14 +80,14 @@
   padding: 14px 16px;
 }
 .app-simple-card:first-child {
-  background: var(--app-purple);
-  border-color: var(--app-purple);
+  background: var(--app-earth);
+  border-color: var(--app-earth);
   color: #fff;
 }
 .app-simple-card label {
   display: block;
   font-size: 12px;
-  color: #908797;
+  color: #6b4226;
 }
 .app-simple-card:first-child label,
 .app-simple-card:first-child small {
@@ -101,7 +101,7 @@
 .app-simple-card small {
   display: block;
   font-size: 12px;
-  color: #6f6580;
+  color: #6b4226;
   white-space: nowrap;
 }
 @media (max-width: 900px) {
@@ -127,7 +127,7 @@
   flex-wrap: wrap;
   gap: 4px 10px;
   font-size: 11px;
-  color: #908797;
+  color: #6b4226;
   margin-top: 2px;
 }
 .app-dot-label {
@@ -153,11 +153,11 @@
 /* Campaign → ad set → ad: each level its own weight and tint. */
 .app-tree-campaign td {
   background: #efe9f6;
-  border-top: 2px solid var(--app-lavender);
+  border-top: 2px solid var(--app-accent);
 }
 .app-tree-campaign .app-meta-name strong {
   font-size: 14px;
-  color: var(--app-purple);
+  color: var(--app-earth);
 }
 .app-tree-adset td {
   background: #f8f5fb;
@@ -194,7 +194,7 @@
   border: 1px solid var(--app-line);
   border-radius: 6px;
   background: #fff;
-  color: var(--app-purple);
+  color: var(--app-earth);
   cursor: pointer;
   font-size: 11px;
   line-height: 1;
@@ -211,7 +211,7 @@
   color: #9a8fae;
 }
 .app-tree-campaign .app-tree-level {
-  color: var(--app-purple);
+  color: var(--app-earth);
 }
 .app-meta-details-row td {
   background: #fdfbff;
@@ -235,7 +235,7 @@
 .app-meta-group-box h4 {
   margin: 0 0 8px;
   font-size: 12px;
-  color: var(--app-purple);
+  color: var(--app-earth);
 }
 .app-meta-group-box dl {
   display: grid;
@@ -245,7 +245,7 @@
   font-size: 12px;
 }
 .app-meta-group-box dt {
-  color: #82788b;
+  color: #6b4226;
   overflow-wrap: anywhere;
 }
 .app-meta-group-box dd {

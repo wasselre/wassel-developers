@@ -289,7 +289,7 @@
 .mos-root .m3-btn.p {
   background: var(--copper);
   border-color: var(--copper);
-  color: #fff9f2;
+  color: #f8f5e9;
 }
 .mos-root .m3-btn.g {
   background: var(--go);
@@ -473,7 +473,7 @@
   .mos-root .m3-step.on2 .n6 {
     background: var(--copper);
     border-color: var(--copper);
-    color: #fff9f2;
+    color: #f8f5e9;
   }
   .mos-root .m3-step.did .n6 {
     background: color-mix(in srgb, var(--go) 16%, transparent);

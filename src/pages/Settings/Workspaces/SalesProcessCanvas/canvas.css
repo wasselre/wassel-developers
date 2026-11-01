@@ -18,13 +18,13 @@
 .spc-wrap .react-flow__node.selected { box-shadow: none !important; outline: none !important; }
 .spc-wrap .react-flow__edge-path { stroke: #C09B78; stroke-width: 1.8; }
 .spc-wrap .react-flow__edge.selected .react-flow__edge-path,
-.spc-wrap .react-flow__edge:hover .react-flow__edge-path { stroke: #8E4E3A; stroke-width: 2.6; }
+.spc-wrap .react-flow__edge:hover .react-flow__edge-path { stroke: #6B4226; stroke-width: 2.6; }
 .spc-wrap .react-flow__handle {
   width: 11px; height: 11px; border: 2px solid #fff; background: #B8734F;
 }
-.spc-wrap .react-flow__handle.target { background: #4A4E54; }
+.spc-wrap .react-flow__handle.target { background: #302820; }
 .spc-wrap .react-flow__controls { box-shadow: 0 4px 12px rgba(74, 44, 42, 0.08); border-radius: 10px; overflow: hidden; border: 1px solid rgba(212, 184, 150, 0.5); }
-.spc-wrap .react-flow__controls-button { background: #fff; border-bottom: 1px solid rgba(212, 184, 150, 0.4); color: #4A4E54; }
+.spc-wrap .react-flow__controls-button { background: #fff; border-bottom: 1px solid rgba(212, 184, 150, 0.4); color: #302820; }
 .spc-wrap .react-flow__minimap { background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(212, 184, 150, 0.5); border-radius: 10px; }
 .spc-wrap .react-flow__attribution { display: none; }
 
@@ -63,7 +63,7 @@
 .spc-row.is-system .spc-row-label { font-style: italic; font-weight: 500; }
 .spc-row.is-dead .spc-row-target { color: #B91C1C; font-weight: 600; }
 .spc-row.has-problem { background: #FEF2F2; }
-.spc-row.is-more { color: #8E4E3A; font-weight: 600; font-size: 13px; }
+.spc-row.is-more { color: #6B4226; font-weight: 600; font-size: 13px; }
 .spc-row.is-hover { background: #F7E9DA; }
 .spc-loop { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 0 8px; border-radius: 999px; background: #F3EEFB; color: #5B21B6; font-size: 13px; line-height: 20px; }
 .spc-node.is-faint { opacity: 0.45; }
@@ -75,7 +75,7 @@
   border-radius: 999px;
   border: 1px solid rgba(212, 184, 150, 0.9);
   background: #fff;
-  color: #4A2C2A;
+  color: #302820;
   font-size: 13px;
   line-height: 17px;
   white-space: nowrap;
@@ -85,11 +85,11 @@
   pointer-events: all;
 }
 .spc-edge-label.is-dotted { border-style: dashed; color: #5B21B6; background: #FAF5FF; }
-.spc-edge-label.is-dashed { color: #4A4E54; background: #F8F7F5; }
+.spc-edge-label.is-dashed { color: #302820; background: #F8F7F5; }
 .spc-edge-label.is-faded { opacity: 0.55; }
 .spc-edge-label.is-problem { border-color: #DC2626; color: #B91C1C; background: #FEF2F2; }
 .spc-edge-label.is-selected { box-shadow: 0 0 0 2px rgba(142, 78, 58, 0.5); }
-.spc-edge-badge { margin-inline-start: 6px; font-weight: 700; color: #8E4E3A; }
+.spc-edge-badge { margin-inline-start: 6px; font-weight: 700; color: #6B4226; }
 
 .spc-drawer {
   position: absolute;

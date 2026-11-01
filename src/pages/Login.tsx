@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Mail, Lock, Languages } from 'lucide-react';
 import Button from '@/components/ui/Button';
-import BrandCredit from '@/components/BrandCredit';
 import { useAppStore } from '@/stores/appStore';
 import { signIn, sendPasswordResetEmail } from '@/lib/auth';
 
@@ -79,7 +78,7 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-cream-light flex items-center justify-center px-4">
+    <div className="brand-login min-h-screen bg-cream-light flex items-center justify-center px-4">
       {/* Language toggle — absolute top-left/right */}
       <button
         onClick={toggleLanguage}
@@ -95,22 +94,22 @@ export default function Login() {
         {/* Logo + title */}
         <div className="flex flex-col items-center mb-8">
           <img
-            src="/assets/app-mark.png"
-            alt="Alkhoyool"
-            className="w-16 h-16 mb-4 object-contain"
+            src="/brand/wassel-logo-earth.svg"
+            alt={isAr ? 'وصل' : 'Wassel'}
+            className="brand-logo"
             onError={(e) => {
               // Graceful fallback when the logo asset is missing
               e.currentTarget.style.display = 'none';
             }}
           />
-          <h1 className="text-2xl font-bold text-chocolate mb-1">
-            {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
-          </h1>
-          <p className="text-sm text-charcoal/60">
+          <p className="brand-promise">
+            {isAr ? 'وصل للمطورين' : 'Wassel for Developers'}
+          </p>
+          <h1 className="text-lg font-bold text-chocolate">
             {mode === 'sign-in'
               ? isAr ? 'تسجيل الدخول إلى النظام' : 'Sign in to your CRM'
               : isAr ? 'إعادة تعيين كلمة المرور' : 'Reset your password'}
-          </p>
+          </h1>
         </div>
 
         {/* Card */}
@@ -137,7 +136,7 @@ export default function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal placeholder:text-charcoal/30 focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
-                  placeholder="you@app.com"
+                  placeholder="you@example.com"
                   disabled={submitting}
                 />
               </div>
@@ -224,7 +223,6 @@ export default function Login() {
             ? 'للوصول إلى حسابك تواصل مع مسؤول النظام.'
             : 'Need an account? Contact your administrator.'}
         </p>
-        <BrandCredit isAr={isAr} className="mt-3" />
       </div>
     </div>
   );

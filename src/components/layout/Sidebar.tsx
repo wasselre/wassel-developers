@@ -48,7 +48,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
-import BrandCredit from '@/components/BrandCredit';
 import { hasPermission, canAccessPage, isModelSidebarHidden, resolveEffectiveProfile } from '@/lib/permissions';
 import { CUSTOM_PAGES } from '@/lib/customPages';
 import { isRetiredModel, isWorkspaceHiddenModel } from '@/lib/featureFlags';
@@ -218,23 +217,12 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             railCollapsed ? 'px-3 flex-col' : 'px-6 justify-between'
           }`}
         >
-          <div className={`flex min-w-0 flex-col gap-3 ${railCollapsed ? 'items-center' : 'items-start'}`}>
-            <div className="flex items-center gap-3">
-              <img
-                src="/assets/app-mark.png"
-                alt="Alkhoyool"
-                className={`${railCollapsed ? 'w-10 h-10' : 'w-12 h-12'} shrink-0 object-contain`}
-              />
-              {!railCollapsed && (
-                <div className="flex flex-col items-start gap-0.5">
-                  <div className="text-base font-bold text-chocolate">
-                    {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
-                  </div>
-                  <BrandCredit isAr={isAr} withLogo small />
-                </div>
-              )}
-            </div>
-            {railCollapsed && <BrandCredit isAr={isAr} withLogo compact />}
+          <div className={`flex items-center gap-3 ${railCollapsed ? 'justify-center' : ''}`}>
+            <img
+              src={railCollapsed ? '/brand/wassel-symbol-earth.svg' : '/brand/wassel-logo-earth.svg'}
+              alt={isAr ? 'وصل' : 'Wassel'}
+              className={railCollapsed ? 'w-10 h-10 object-contain' : 'brand-logo'}
+            />
           </div>
           <div className="flex items-center gap-1">
             {onMobileClose && !railCollapsed && (

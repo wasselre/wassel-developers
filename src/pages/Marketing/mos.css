@@ -37,8 +37,8 @@
   --rail-ink: #f4e9d9;
   --rail-mute: #c4a98c;
   --shadow: 0 1px 2px rgba(70, 50, 30, 0.06), 0 8px 24px rgba(70, 50, 30, 0.07);
-  --serif: 'Alkhoyool Arabic', 'Noto Naskh Arabic', 'Traditional Arabic', Georgia, serif;
-  --sans: 'Alkhoyool Arabic', 'Noto Naskh Arabic', 'Traditional Arabic', 'Segoe UI', Tahoma, sans-serif;
+  --serif: Tajawal, Arial, sans-serif;
+  --sans: Tajawal, Arial, sans-serif;
 
   background: var(--cream);
   color: var(--ink);
@@ -344,7 +344,7 @@
 .mos-root .btn-p {
   background: var(--copper);
   border-color: var(--copper);
-  color: #fff9f2;
+  color: #f8f5e9;
   font-weight: 700;
 }
 .mos-root .btn-p:hover:not(:disabled) {
@@ -450,7 +450,7 @@
 .mos-root .fbtn.on {
   background: var(--copper);
   border-color: var(--copper);
-  color: #fff9f2;
+  color: #f8f5e9;
   font-weight: 700;
 }
 .mos-root .fbtn .x {
@@ -489,7 +489,7 @@
 }
 .mos-root .p-now {
   background: var(--copper);
-  color: #fff9f2;
+  color: #f8f5e9;
 }
 .mos-root .p-go {
   background: color-mix(in srgb, var(--go) 14%, transparent);
@@ -651,7 +651,7 @@
   place-items: center;
   font-size: 10px;
   font-weight: 700;
-  color: #fff9f2;
+  color: #f8f5e9;
   flex: 0 0 22px;
 }
 .mos-root .a-m {
@@ -933,7 +933,7 @@
   display: inline-block;
   margin-inline-start: 5px;
   background: var(--copper);
-  color: #fff9f2;
+  color: #f8f5e9;
   font-size: 9.5px;
   padding: 1px 5px;
   border-radius: 8px;
@@ -1129,7 +1129,7 @@
   place-items: center;
   font-size: 10px;
   font-weight: 700;
-  color: #fff9f2;
+  color: #f8f5e9;
   border-inline-end: 1px solid rgba(255, 255, 255, 0.25);
   font-variant-numeric: tabular-nums;
 }
@@ -1355,7 +1355,7 @@
   opacity: 0.45;
 }
 .mos-root .cal-c.today .d {
-  color: #fff9f2;
+  color: #f8f5e9;
   background: var(--copper);
   width: 20px;
   height: 20px;

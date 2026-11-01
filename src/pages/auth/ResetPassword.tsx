@@ -82,9 +82,9 @@ export default function ResetPassword() {
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center mb-8">
           <img
-            src="/assets/app-mark.png"
-            alt="Alkhoyool"
-            className="w-16 h-16 mb-4 object-contain"
+            src="/brand/wassel-logo-earth.svg"
+            alt={isAr ? 'وصل' : 'Wassel'}
+            className="brand-logo mb-4"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
             }}

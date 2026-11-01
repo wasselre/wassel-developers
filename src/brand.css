@@ -1,0 +1,44 @@
+/* The Wassel identity for the app's own screens (src/pages/Login.tsx, the
+   sidebar, every workspace). Customer-facing pages and documents never take
+   these values: they carry the company's own identity (src/lib/companyProfile). */
+@font-face { font-family: Tajawal; src: url("/brand/fonts/Tajawal-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: Tajawal; src: url("/brand/fonts/Tajawal-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: Amiri; src: url("/brand/fonts/Amiri-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+
+:root { --wassel-cream: #F8F5E9; --wassel-sand: #E8D9C0; --wassel-copper: #B8734F; --wassel-earth: #6B4226; --wassel-shade: #302820; }
+html { font-synthesis: none; }
+html[lang="ar"] { letter-spacing: normal; }
+html[lang="en"] body { font-family: Arial, Helvetica, sans-serif; }
+.brand-logo { display: block; width: 156px; height: auto; flex-shrink: 0; }
+.brand-login { position: relative; isolation: isolate; padding-block: 80px 40px; }
+.brand-login::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: min(28vw, 320px); background: url('/brand/triangles.svg') repeat; background-size: 48px 41.569219px; opacity: .10; mask-image: linear-gradient(to right, #000, transparent); pointer-events: none; z-index: -1; }
+[dir="rtl"] .brand-login::before { mask-image: linear-gradient(to left, #000, transparent); }
+.brand-login .brand-logo { width: 200px; margin-block-end: 24px; }
+.brand-login .brand-promise { font-family: Amiri, serif; font-weight: 400; color: var(--wassel-earth); font-size: 28px; line-height: 1.7; margin-block-end: 12px; }
+html[lang="en"] .brand-login .brand-promise { font-family: Arial, sans-serif; font-size: 22px; }
+.sidebar { background: var(--wassel-cream); }
+.sidebar .nav-item { opacity: .85; }
+.sidebar .nav-item.active { background: rgb(107 66 38 / 9%); color: var(--wassel-earth); box-shadow: inset 3px 0 var(--wassel-copper); }
+[dir="rtl"] .sidebar .nav-item.active { box-shadow: inset -3px 0 var(--wassel-copper); }
+.sidebar .nav-item:hover { background: rgb(107 66 38 / 5%); }
+html[lang="ar"] .data-table th { letter-spacing: normal; }
+:focus-visible { outline: 2px solid var(--wassel-earth); outline-offset: 3px; }
+
+/* Specialized workspaces keep their status colours and inherit the identity. */
+.mos-root.mos-embed-light.mos-in-app, .mos-root.mos-embed-light {
+  --cream: #F8F5E9; --sand: #E8D9C0; --sand-2: #F8F5E9;
+  --copper: #6B4226; --terracotta: #302820; --choc: #6B4226;
+  --gold: #B8734F; --ink: #302820; --ink-2: #302820; --mute: #6B4226;
+  --line: #E8D9C0; --line-soft: rgb(107 66 38 / 12%);
+  --serif: 'Tajawal', Arial, sans-serif; --sans: 'Tajawal', Arial, sans-serif;
+  font-family: var(--sans); font-weight: 500;
+}
+html[lang="en"] .mos-root { --sans: Arial, Helvetica, sans-serif; --serif: Arial, Helvetica, sans-serif; }
+html body .cw-root {
+  --cw-bg: #F8F5E9; --cw-bg2: #E8D9C0; --cw-ink: #302820;
+  --cw-ink2: #6B4226; --cw-ink3: #6B4226; --cw-line: #E8D9C0;
+  --cw-copper: #6B4226; --cw-copper2: #302820; --cw-gold: #B8734F;
+  --cw-choco: #6B4226; --cw-choco-ink: #F8F5E9;
+  font-family: Tajawal, Arial, sans-serif;
+}
+html[lang="en"] body .cw-root { font-family: Arial, Helvetica, sans-serif; }

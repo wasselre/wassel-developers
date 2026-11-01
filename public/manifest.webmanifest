@@ -1,33 +1,27 @@
 {
   "id": "/",
-  "name": "الخيول العربية | Wassel for Developers",
-  "short_name": "الخيول",
-  "description": "نظام عمليات الخيول العربية للتطوير العمراني",
+  "name": "وصل للمطورين | Wassel for Developers",
+  "short_name": "وصل",
+  "description": "نظام وصل لإدارة أعمال المطورين العقاريين",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#FDFAF5",
-  "theme_color": "#4C3C70",
+  "background_color": "#F8F5E9",
+  "theme_color": "#6B4226",
   "icons": [
     {
-      "src": "/assets/app-icons/icon-192.png",
+      "src": "/assets/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
     },
     {
-      "src": "/assets/app-icons/icon-512.png",
+      "src": "/assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/assets/app-icons/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "purpose": "any maskable"
     }
   ]
 }

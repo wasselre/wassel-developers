@@ -7,6 +7,7 @@
  * before anything is written. «سجّل النتيجة» records the result; a message
  * sent also marks the task sent (migration 20261018140000).
  */
+import { useCompanyProfile } from '@/lib/companyProfile/client';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { X, ClipboardCheck, MessageCircle } from 'lucide-react';
 import type { AppRecord } from '@/types';
@@ -29,6 +30,7 @@ export default function TaskChatModal({ taskId, onClose }: { taskId: string; onC
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const salesProcess = useLiveSalesProcess();
+  const company = useCompanyProfile();
   const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
   const model = (name: string) => models.find((m) => m.name === name);
   const followupModel = model('followups');
@@ -53,7 +55,7 @@ export default function TaskChatModal({ taskId, onClose }: { taskId: string; onC
   useEffect(() => { if (done && !recording) onClose(); }, [done, recording, onClose]);
 
   if (!task || !followupModel) return null;
-  const reason = followupReason(d, salesProcess.sequences, me);
+  const reason = followupReason(d, salesProcess.sequences, me, company);
   const picked = client && clientsModel ? recordToPickedClient(client, resolveClientSlugs(clientsModel), isAr) : null;
 
   return (

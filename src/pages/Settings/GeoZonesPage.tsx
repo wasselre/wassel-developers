@@ -36,8 +36,8 @@ import { ZONES, zoneLabel, type Zone } from '@/lib/market/zones';
  */
 
 const COPPER = '#B8734F';
-const CHOCOLATE = '#4A2C2A';
-const SAND = '#D4B896';
+const CHOCOLATE = '#302820';
+const SAND = '#E8D9C0';
 
 /** The 3×3 compass grid, laid out visually. Same nine zones as ZONES. */
 const COMPASS_GRID: Zone[][] = [

@@ -357,12 +357,12 @@ export async function runEnrichmentJob(
     ...(stateValues.length ? ['production_state'] : [])];
   const tool = {
     name: 'propose_metadata',
-    description: 'Propose metadata for an Alkhoyool real-estate file.',
+    description: 'Propose metadata for a real-estate file.',
     input_schema: { type: 'object' as const, properties: props, required },
   };
   const pcatMenu = menu(pcatRows);
   let prompt =
-    `أنت تصنّف ملفاً عقارياً لشركة الخيول العربية للتطوير العمراني. استدعِ الأداة propose_metadata واملأ كل الحقول.\n` +
+    `أنت تصنّف ملفاً عقارياً لشركة تطوير عقاري. استدعِ الأداة propose_metadata واملأ كل الحقول.\n` +
     // primary_category is the REQUIRED, most consequential field, and until
     // 2026-09-15 it was the ONLY one handed to the model as a bare list of
     // labels, while acquisition_source / production_state / usage_rights each
@@ -435,7 +435,7 @@ export async function runEnrichmentJob(
       `\n- ocr_text: انسخ كل النص الظاهر في الصورة كما هو حرفياً (٥٠٠ حرف كحد أقصى)، واتركها فارغة إن لم يوجد نص.` +
       `\n- scene_subjects: صنّف محتوى المشهد من هذه القائمة المغلقة فقط: ${SCENE_SUBJECTS.join('، ')}.`;
     const call = await callRole<EnrichModelOutput>(v2Role, {
-      system: 'أنت تصنّف ملفات عقارية لشركة الخيول العربية للتطوير العمراني. التزم بالمخطط المطلوب وبالقوائم المغلقة فقط.',
+      system: 'أنت تصنّف ملفات عقارية لشركة تطوير عقاري. التزم بالمخطط المطلوب وبالقوائم المغلقة فقط.',
       user: v2Prompt,
       images: [{ base64: imageJpegB64, mime: 'image/jpeg' }],
       schema: v2Schema,

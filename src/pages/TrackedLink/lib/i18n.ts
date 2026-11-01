@@ -6,7 +6,6 @@
  */
 
 const DICT = {
-  brand: { ar: 'الخيول العربية', en: 'Alkhoyool Alarabia' },
   photos: { ar: 'الصور', en: 'Photos' },
   videos: { ar: 'الفيديوهات', en: 'Videos' },
   brochure: { ar: 'البروشور', en: 'Brochure' },

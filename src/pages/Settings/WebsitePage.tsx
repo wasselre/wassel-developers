@@ -1,7 +1,7 @@
 /**
  * «الموقع الإلكتروني» — Website (2026-09-30).
  *
- * ONE page for the projects on the public site (app.com): every project
+ * ONE page for the projects on the company's public site: every project
  * that is on the website, with its page photos and WhatsApp number edited in a
  * dialog, in place. It replaced the "Project Details Pages" picker (which led
  * to a third, per-project form) and the "Website Settings" card. The
@@ -17,6 +17,8 @@
  * that project's dialog (used by the Website tab on a project record, and by
  * the old /settings/project-details/:projectId URL).
  */
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Globe, Building2, Search, ImageOff, ExternalLink, Images, Loader2, MapPin } from 'lucide-react';
@@ -92,6 +94,7 @@ function ProjectCard({
   isAr: boolean;
   onEdit: () => void;
 }) {
+  const website = companyWebsiteUrl(useCompanyProfile());
   // Small batched thumbnail, requested only once the card is near the screen.
   const [cardRef, near] = useNearViewport<HTMLDivElement>();
   const signed = useSignedThumb(near ? hero : null);
@@ -129,15 +132,17 @@ function ProjectCard({
           <button type="button" onClick={onEdit} className="text-copper font-bold hover:underline">
             {isAr ? 'الصور ورقم الواتساب' : 'Photos and WhatsApp'}
           </button>
-          <a
-            href={`https://app.com/project?id=${encodeURIComponent(view.id)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-charcoal/45 hover:text-copper transition"
-          >
-            <span>{isAr ? 'فتح في الموقع' : 'Open on site'}</span>
-            <ExternalLink size={10} />
-          </a>
+          {website && (
+            <a
+              href={`${website}/project?id=${encodeURIComponent(view.id)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-charcoal/45 hover:text-copper transition"
+            >
+              <span>{isAr ? 'فتح في الموقع' : 'Open on site'}</span>
+              <ExternalLink size={10} />
+            </a>
+          )}
         </div>
       </div>
     </div>
@@ -284,7 +289,7 @@ export default function WebsitePage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-chocolate">{isAr ? 'الموقع الإلكتروني' : 'Website'}</h1>
           <p className="text-sm text-charcoal/45">
-            {isAr ? 'المشاريع المعروضة على app.com، وصور صفحاتها ورقم الواتساب.' : 'The projects shown on app.com, with their page photos and WhatsApp number.'}
+            {isAr ? 'المشاريع المعروضة على موقع الشركة، وصور صفحاتها ورقم الواتساب.' : 'The projects shown on the company website, with their page photos and WhatsApp number.'}
           </p>
         </div>
       </div>

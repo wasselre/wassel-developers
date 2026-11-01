@@ -58,8 +58,8 @@ const fromLocalInput = fromRiyadhInput;
 
 const toneClasses: Record<string, string> = {
   positive: 'border-[#10B981] text-[#10B981] data-[on=true]:bg-[#10B981] data-[on=true]:text-white',
-  neutral: 'border-[#C09B5F] text-[#8E4E3A] data-[on=true]:bg-[#C09B5F] data-[on=true]:text-white',
-  negative: 'border-[#8E4E3A] text-[#8E4E3A] data-[on=true]:bg-[#8E4E3A] data-[on=true]:text-white',
+  neutral: 'border-[#B8734F] text-[#6B4226] data-[on=true]:bg-[#B8734F] data-[on=true]:text-white',
+  negative: 'border-[#6B4226] text-[#6B4226] data-[on=true]:bg-[#6B4226] data-[on=true]:text-white',
 };
 
 export default function OutcomePanel(props: OutcomePanelProps) {
@@ -166,7 +166,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
 
   const dt = (slug: string, label: string) => (
     <label className="block text-sm">
-      <span className="mb-1 block text-[#8E4E3A]">{label}</span>
+      <span className="mb-1 block text-[#6B4226]">{label}</span>
       <input
         type="datetime-local"
         disabled={readOnly}
@@ -211,7 +211,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
               type="button"
               disabled={readOnly}
               onClick={() => onMarkWaiting?.()}
-              className="flex flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-[#C09B5F] px-3 py-2.5 text-sm font-bold text-[#8E4E3A] transition hover:bg-[#C09B5F]/10 disabled:opacity-40"
+              className="flex flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-[#B8734F] px-3 py-2.5 text-sm font-bold text-[#6B4226] transition hover:bg-[#B8734F]/10 disabled:opacity-40"
             >
               <Clock size={16} /> {isAr ? 'بانتظار رد العميل' : 'Waiting for reply'}
               <span className="text-[10px] font-normal text-charcoal/50">{isAr ? 'أرسلت الرسالة مسبقاً' : 'already sent'}</span>
@@ -264,7 +264,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
                   type="button"
                   disabled={saving}
                   onClick={() => onMarkWaiting()}
-                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#C09B5F] px-3 py-2 text-sm font-bold text-[#8E4E3A] transition hover:bg-[#C09B5F]/10 disabled:opacity-40"
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#B8734F] px-3 py-2 text-sm font-bold text-[#6B4226] transition hover:bg-[#B8734F]/10 disabled:opacity-40"
                 >
                   <Clock size={15} /> {isAr ? 'ما زلت بانتظار رد العميل' : 'Still waiting for a reply'}
                   <span className="text-[10px] font-normal text-charcoal/50">{isAr ? 'أرسلت رسالة جديدة — أعد التذكير التلقائي' : 'sent a new message — re-arm auto-reminder'}</span>
@@ -274,7 +274,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
           )}
           {waitingPhase && (
             <div className="mb-3">
-              <div className="flex items-center gap-2 rounded-xl border border-[#C09B5F]/40 bg-[#C09B5F]/10 px-3 py-2.5 text-sm text-[#8E4E3A]">
+              <div className="flex items-center gap-2 rounded-xl border border-[#B8734F]/40 bg-[#B8734F]/10 px-3 py-2.5 text-sm text-[#6B4226]">
                 <Clock size={16} className="shrink-0" />
                 <span className="flex-1">
                   {isAr ? 'تم إرسال الرسالة — بانتظار رد العميل' : 'Message sent — awaiting the customer reply'}
@@ -349,7 +349,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
             {moreToggle}
           </div>
         );
-        const fill: Record<string, string> = { positive: '#10B981', neutral: '#C09B5F', negative: '#8E4E3A' };
+        const fill: Record<string, string> = { positive: '#10B981', neutral: '#B8734F', negative: '#6B4226' };
         return (
           <div className="space-y-2">
             {primary && (() => {
@@ -409,13 +409,13 @@ export default function OutcomePanel(props: OutcomePanelProps) {
             </div>
           )}
           {revealed.includes('appointment_id') && !outcomeCfg?.requires?.appointment_created && (
-            <p className="text-sm text-[#8E4E3A]">
+            <p className="text-sm text-[#6B4226]">
               {draft.appointment_id ? (isAr ? 'الموعد مرتبط ✓' : 'Appointment linked ✓') : (isAr ? 'لا يوجد موعد مرتبط' : 'No appointment linked')}
             </p>
           )}
           {choice && (
             <label className="block text-sm">
-              <span className="mb-1 block text-[#8E4E3A]">
+              <span className="mb-1 block text-[#6B4226]">
                 {choice.field === 'financing_next_step' ? (isAr ? 'الخطوة التالية' : 'Next step') : (isAr ? 'السبب (يحدد الإجراء التالي)' : 'Reason (picks the next action)')}
                 {choice.required ? ' *' : ''}
               </span>
@@ -454,7 +454,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
           {revealed.includes('new_appointment_datetime') && dt('new_appointment_datetime', isAr ? 'موعد الزيارة الجديد' : 'New appointment time')}
           {revealed.includes('lost_reason') && (
             <label className="block text-sm">
-              <span className="mb-1 block text-[#8E4E3A]">{isAr ? 'سبب الخسارة' : 'Lost reason'}</span>
+              <span className="mb-1 block text-[#6B4226]">{isAr ? 'سبب الخسارة' : 'Lost reason'}</span>
               <select
                 disabled={readOnly}
                 value={(draft.lost_reason as string) ?? ''}
@@ -471,7 +471,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
           {dt('actual_datetime', isAr ? 'وقت الإكمال' : 'Completed at')}
           {revealed.includes('outcome_notes') && (
             <label className="block text-sm">
-              <span className="mb-1 block text-[#8E4E3A]">{isAr ? 'ملاحظات' : 'Notes'}</span>
+              <span className="mb-1 block text-[#6B4226]">{isAr ? 'ملاحظات' : 'Notes'}</span>
               <textarea
                 disabled={readOnly}
                 value={(draft.outcome_notes as string) ?? ''}

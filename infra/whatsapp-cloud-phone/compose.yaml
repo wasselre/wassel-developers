@@ -28,7 +28,7 @@ services:
     image: ${HTTPS_PROXY_IMAGE:?Set the reviewed caddy image digest}
     restart: unless-stopped
     environment:
-      GATEWAY_HOST: ${GATEWAY_HOST:?Set the independent Alkhoyool gateway hostname}
+      GATEWAY_HOST: ${GATEWAY_HOST:?Set the independent gateway hostname}
     ports: ['80:80', '443:443']
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

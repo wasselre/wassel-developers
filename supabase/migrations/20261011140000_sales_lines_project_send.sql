@@ -339,35 +339,6 @@ BEGIN
   EXECUTE replace(d, old_text, 'IF o.company_number NOT LIKE ''waha:%'' AND r.assigned_user_id IS NOT NULL AND r.assigned_user_id IS DISTINCT FROM o.assigned_user_id');
 END $tick$;
 
--- ================================================================ seed: the ManyChat project messages (exact texts)
-DO $seed$
-DECLARE x record; pid uuid;
-BEGIN
-  FOR x IN SELECT * FROM (VALUES
-    ('سما الخيول العربية',
-     E'مشروع سما الخيول العربية - أدوار\n- حي العليا\n- عدد الوحدات 31\n- تبدأ المساحات من 151 الى 343 متر مربع\n- غرف النوم :2-3 بالإضافة الى غرفة خادمة\n- جناح نوم رئيسي، غرفة ماستر\n- وحدات مكونة من دور ودور ونصف\n- موقف خاص - مصعد - غرفة خادمة - غرفة غسيل - تراس - مساحات خارجية - حدائق خاصة - مدخل خاص - سمارت هوم\n- سنة صيانة مجانية',
-     E'Samma Alkhoyool Project - Floors:\n- Al Olaya\n- 31 Units.\n- Average unit area: 172 - 258 sqm.\n- Bedrooms: 2 to 3 + Maid''s room.'),
-    ('الخيول 58',
-     E'مشروع الخيول 58 - فلل\nالمساحات: 250 - 400 متر مربع\nمسطحات البناء: 405 - 425 متر مربع\nغرف النوم: 3 - 4 بالإضافة لغرفة خادمة\nالموقع: https://mc.ht/s/UWEgouS\nالأسعار: تبدأ من 3,189,000',
-     E'Al Khoyool 58 - Villas:\n- Land areas: 250 - 400 sqm.\n- Unit area: 405 - 425 sqm.\n- Bedrooms: 3 to 4 + maid''s room.\n- location: https://mc.ht/s/qwi5eBh\n- Prices start from: 3,189,000 SAR'),
-    ('سكينة',
-     E'مجتمع سكينة\n- وحدات بمدخل مستقل و مشترك\n- وحدات مكونه من دور و دورين\nالمساحات: 127 - 206\nغرف النوم: 2 - 3\nالمواقف: مواقف خارجية و في القبو\nالموقع: https://maps.app.goo.gl/isi8rgNPUgL2kKyX7\nالأسعار: تبدأ من 1,060,000 ريال',
-     E'Sakina Project:\n- Unit area: 127 - 206 sqm.\n- Bedrooms: 2 to 3.\n- Parking: Outdoor and basement.\n- location: https://mc.ht/s/DqPtDXJ\n- Prices start from: 1,060,000 SAR.'),
-    ('ديار الخيول', E'مشروع ديار الخيول العربية - أدوار\n- حي النفل', '')
-  ) v(name, ar, en) LOOP
-    pid := app_private.mc_project_by_name(x.name);
-    CONTINUE WHEN pid IS NULL;
-    INSERT INTO public.app_project_messages(project_id, body_ar, body_en, file_ids, source)
-    VALUES (pid, x.ar, x.en,
-      -- Default files: the project's brochures, then its hero image (at most 3).
-      coalesce((SELECT array_agg(f.id ORDER BY CASE f.category WHEN 'brochure' THEN 0 WHEN 'hero_image' THEN 1 ELSE 2 END, f.name)
-                  FROM (SELECT * FROM app_private.project_sendable_files(pid) s WHERE s.category IN ('brochure','hero_image')
-                        ORDER BY CASE s.category WHEN 'brochure' THEN 0 ELSE 1 END, s.name LIMIT 3) f), '{}'),
-      'manychat')
-    ON CONFLICT (project_id) DO NOTHING;
-  END LOOP;
-END $seed$;
-
 -- ================================================================ grants
 REVOKE ALL ON FUNCTION app_private.sales_line_of(uuid), app_private.sales_line_ready(public.app_whatsapp_connections),
   app_private.project_sendable_files(uuid), app_private.capture_line_message(public.chat_messages), app_private.capture_line_trigger()

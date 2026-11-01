@@ -3,7 +3,7 @@
  * cards, grouped one of seven ways — what needs doing, stage, project, sales
  * rep, lead source, budget, lead age. Ported from Wassel's board (2026-10-12);
  * its interest, last-contact and visit groupings need a per-client summary
- * Alkhoyool does not compute yet, so they are not here.
+ * the database does not compute yet, so they are not here.
  *
  * Pure grouping — no React, no store — so it is testable. Every grouping keeps
  * every client: an empty / unrecognised value gets its own column, never a

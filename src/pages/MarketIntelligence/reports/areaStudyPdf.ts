@@ -8,25 +8,17 @@
  * study can always be produced, and produced identically, without a model.
  *
  * Same rasterize-and-paginate pattern as marketSnapshotPdf (html2canvas + jsPDF),
- * which is the proven path for Arabic RTL + the Amiri webfont in this app.
+ * which is the proven path for Arabic RTL + the app webfont.
  */
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import type { AreaStats, GeoCoverage } from '@/lib/market/client';
 import { propertyTypeLabel } from '@/lib/market/propertyType';
+import { COMPANY_COLOR, applyCompany, companyMarkToken } from '@/lib/companyProfile/client';
+import { CUSTOMER_COLORS } from '@/lib/companyProfile/format';
 
-const BRAND = { chocolate: '#4A2C2A', copper: '#B8734F', sand: '#D4B896', cream: '#F5EDE0', charcoal: '#4A4E54' };
+const BRAND = { chocolate: COMPANY_COLOR, copper: COMPANY_COLOR, sand: CUSTOMER_COLORS.line, cream: CUSTOMER_COLORS.tint, charcoal: CUSTOMER_COLORS.text };
 
-/**
- * The real Wassel horizontal lockup, white version, for the chocolate header.
- *
- * The asset is TRIMMED to its artwork (≈3.4:1). The brand pack ships it on a
- * 2000×2000 square where the lockup occupies a 1961×575 band — sizing that by
- * height renders the mark at ~29% of the box and it reads as a stray mote in
- * the corner, which is exactly what shipped first. If this file is ever replaced
- * from the brand pack, trim the transparent padding again.
- */
-const LOGO_WHITE = '/assets/app-logo.png';
 const LOGO_HEIGHT_PX = 54;
 
 export interface AreaStudyPayload {
@@ -154,7 +146,7 @@ function buildHtml(p: AreaStudyPayload): string {
 
   const ourBlock = (our.unit_count ?? 0) > 0 ? `
     <div style="margin-top:16px">
-      <div style="font-weight:700;color:${BRAND.chocolate};margin-bottom:6px">${isAr ? 'مخزون وصل داخل المنطقة' : 'Wassel inventory inside this area'}</div>
+      <div style="font-weight:700;color:${BRAND.chocolate};margin-bottom:6px">${isAr ? 'مخزوننا داخل المنطقة' : 'Our inventory inside this area'}</div>
       <div style="font-size:13px;line-height:1.9">
         ${isAr ? 'مشاريع' : 'Projects'}: <b>${fmt(our.project_count)}</b> ·
         ${isAr ? 'وحدات' : 'Units'}: <b>${fmt(our.unit_count)}</b> ·
@@ -180,9 +172,9 @@ function buildHtml(p: AreaStudyPayload): string {
   // No min-height: forcing a full A4 made a one-page study spill a blank second
   // page (the rasterized height landed a hair over 297mm).
   return `
-  <div dir="${dir}" style="width:794px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal};padding-bottom:22px">
-    <div style="background:${BRAND.chocolate};color:#fff;padding:18px 30px;display:flex;justify-content:space-between;align-items:center">
-      <img src="${LOGO_WHITE}" alt="" style="height:${LOGO_HEIGHT_PX}px;width:auto;display:block" />
+  <div dir="${dir}" style="width:794px;box-sizing:border-box;background:#fff;font-family:Tajawal,Arial,sans-serif;color:${BRAND.charcoal};padding-bottom:22px">
+    <div style="background:#fff;color:${BRAND.chocolate};border-bottom:3px solid ${BRAND.sand};padding:18px 30px;display:flex;justify-content:space-between;align-items:center">
+      ${companyMarkToken(isAr, LOGO_HEIGHT_PX)}
       <div style="text-align:${end}">
         <div style="font-size:15px;font-weight:700">${isAr ? 'دراسة سوق لمنطقة محددة' : 'Area Market Study'}</div>
         <div style="font-size:11px;opacity:.8">${stats.snapshot_date}</div>
@@ -267,7 +259,7 @@ export async function downloadAreaStudyPdf(payload: AreaStudyPayload): Promise<v
   container.style.position = 'fixed';
   container.style.left = '-10000px';
   container.style.top = '0';
-  container.innerHTML = buildHtml(payload);
+  container.innerHTML = await applyCompany(buildHtml(payload));
   document.body.appendChild(container);
   try {
     // The logo must be DECODED before html2canvas runs, or it rasterizes an
@@ -280,7 +272,7 @@ export async function downloadAreaStudyPdf(payload: AreaStudyPayload): Promise<v
         }),
       ),
     );
-    // Let the Amiri webfont settle before rasterizing (same wait as the snapshot).
+    // Let the webfont settle before rasterizing (same wait as the snapshot).
     await new Promise<void>((r) => setTimeout(r, 400));
     const el = container.firstElementChild as HTMLElement;
     const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });

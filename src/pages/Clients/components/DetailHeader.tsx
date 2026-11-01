@@ -70,7 +70,7 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
 
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <MetaChip label={view.stageLabel} />
-            {view.statusLabel && <Chip label={view.statusLabel} color="#8E4E3A" />}
+            {view.statusLabel && <Chip label={view.statusLabel} color="#6B4226" />}
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">

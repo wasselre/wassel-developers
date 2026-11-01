@@ -1,4 +1,4 @@
--- Rolled-back permission and record-read verification on independent Alkhoyool.
+-- Rolled-back permission and record-read verification on the independent project.
 begin;
 grant execute on function public.try_jsonb(text) to authenticated;
 do $$

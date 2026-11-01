@@ -12,7 +12,6 @@
 import type { Bi, Range } from './api';
 
 const DICT = {
-  brand: { ar: 'الخيول العربية', en: 'Alkhoyool Alarabia' },
   portalName: { ar: 'بوابة الوسطاء', en: 'Broker Portal' },
   intro: {
     ar: 'كل ما تحتاجه لتسويق مشاريعنا في مكان واحد: الوحدات المتاحة، المخططات، خطط الدفع، الصور، الفيديوهات، والمكتبة التسويقية.',
@@ -72,8 +71,8 @@ const DICT = {
   loading: { ar: 'جارٍ التحميل…', en: 'Loading…' },
   notFoundTitle: { ar: 'الرابط غير متاح', en: 'Link not available' },
   notFoundBody: {
-    ar: 'قد يكون الرابط منتهياً أو تم إيقافه. تواصل مع الخيول العربية للحصول على رابط جديد.',
-    en: 'This link may have expired or been turned off. Contact Alkhoyool Alarabia for a new one.',
+    ar: 'قد يكون الرابط منتهياً أو تم إيقافه. تواصل مع الشركة للحصول على رابط جديد.',
+    en: 'This link may have expired or been turned off. Contact the company for a new one.',
   },
   errorTitle: { ar: 'تعذّر التحميل', en: 'Could not load' },
   retry: { ar: 'إعادة المحاولة', en: 'Try again' },
@@ -97,7 +96,6 @@ const DICT = {
   externalLinks: { ar: 'روابط خارجية', en: 'External links' },
   contact: { ar: 'التواصل', en: 'Contact' },
   website: { ar: 'الموقع الإلكتروني', en: 'Website' },
-  poweredBy: { ar: 'بدعم من الخيول العربية', en: 'Powered by Alkhoyool Alarabia' },
   searchProjects: { ar: 'ابحث عن مشروع أو حي…', en: 'Search a project or district…' },
   totalUnits: { ar: 'إجمالي الوحدات', en: 'Total units' },
   priceRange: { ar: 'نطاق الأسعار', en: 'Price range' },
@@ -109,7 +107,7 @@ const DICT = {
     ar: 'المبالغ تقديرية محسوبة من سعر الوحدة ونسب خطة الدفع.',
     en: 'Amounts are estimates calculated from the unit price and plan percentages.',
   },
-  lastUpdated: { ar: 'البيانات مباشرة من نظام وصل', en: 'Live data from the Wassel system' },
+  lastUpdated: { ar: 'البيانات مباشرة من نظام الشركة', en: 'Live data from the company system' },
   prev: { ar: 'السابق', en: 'Previous' },
   next: { ar: 'التالي', en: 'Next' },
   play: { ar: 'تشغيل', en: 'Play' },
@@ -117,8 +115,8 @@ const DICT = {
   sendToClient: { ar: 'أرسل معلومات المشروع لعميلك', en: 'Send the project to your client' },
   sendShort: { ar: 'أرسل لعميلك', en: 'Send to client' },
   sendIntro: {
-    ar: 'نرسل لعميلك بطاقة المشروع وصورة الغلاف وروابط الصور والفيديوهات والبروشور والوحدات والموقع على واتساب من رقم الخيول العربية، ونذكر اسمك فيها.',
-    en: 'We send your client the project card, a cover photo and links to the photos, videos, brochure, units and location on WhatsApp from Alkhoyool Alarabia’s number, with your name on it.',
+    ar: 'نرسل لعميلك بطاقة المشروع وصورة الغلاف وروابط الصور والفيديوهات والبروشور والوحدات والموقع على واتساب من رقم الشركة، ونذكر اسمك فيها.',
+    en: 'We send your client the project card, a cover photo and links to the photos, videos, brochure, units and location on WhatsApp from the company’s number, with your name on it.',
   },
   clientPhone: { ar: 'جوال العميل', en: 'Client mobile' },
   clientName: { ar: 'اسم العميل (اختياري)', en: 'Client name (optional)' },
@@ -150,7 +148,7 @@ const DICT = {
   err_phone_limit: { ar: 'وصل هذا الرقم الحد اليومي (3 مشاريع). جرّب غداً أو انسخ الرسالة وأرسلها بنفسك', en: 'This number reached today’s limit (3 projects). Try tomorrow or copy the message' },
   err_daily_cap: { ar: 'اكتمل حد الإرسال اليومي لهذه البوابة. انسخ الرسالة وأرسلها بنفسك', en: 'Today’s sending limit for this portal is reached. Copy the message instead' },
   err_rate_limited: { ar: 'محاولات كثيرة من هذا الجهاز. انتظر قليلاً ثم حاول', en: 'Too many sends from this device. Please wait a bit' },
-  err_sending_disabled: { ar: 'الإرسال من رقم وصل متوقف حالياً. انسخ الرسالة وأرسلها بنفسك', en: 'Sending from Wassel’s number is paused. Copy the message instead' },
+  err_sending_disabled: { ar: 'الإرسال من رقم الشركة متوقف حالياً. انسخ الرسالة وأرسلها بنفسك', en: 'Sending from the company’s number is paused. Copy the message instead' },
   err_generic: { ar: 'تعذّر الإرسال. حاول مرة أخرى', en: 'Could not send. Please try again' },
   // ── Library ──
   libraryOf: { ar: 'مكتبة', en: 'Library' },

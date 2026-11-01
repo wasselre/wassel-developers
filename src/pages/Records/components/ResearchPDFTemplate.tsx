@@ -1,3 +1,4 @@
+import { CUSTOMER_COLORS, companyDisplayName, companyPrimaryColor, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 import { forwardRef } from 'react';
 
 /**
@@ -22,12 +23,13 @@ export interface ResearchComparisonData {
 }
 
 interface ResearchPDFTemplateProps {
+  company: PublicCompanyProfile;
   data: ResearchComparisonData;
   landscape: boolean;
 }
 
 const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>(
-  ({ data, landscape }, ref) => {
+  ({ data, landscape, company }, ref) => {
     // A4 at 96 DPI: portrait 794×1123, landscape 1123×794. html2canvas rasterizes
     // whatever size we render — setting the exact target prevents aspect-ratio drift.
     const width = landscape ? 1123 : 794;
@@ -46,15 +48,15 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
         style={{
           width: `${width}px`,
           minHeight: `${minHeight}px`,
-          fontFamily: 'Amiri, serif',
+          fontFamily: 'Tajawal, Arial, sans-serif',
           backgroundColor: '#fff',
-          color: '#4A4E54',
+          color: CUSTOMER_COLORS.text,
         }}
       >
         {/* Header */}
-        <div style={{ backgroundColor: '#4A2C2A', padding: '28px 36px', color: '#fff' }}>
-          <div style={{ fontSize: '13px', color: '#C09B5F', fontWeight: 'bold', marginBottom: '6px' }}>
-            الخيول العربية — Alkhoyool Alarabia
+        <div style={{ backgroundColor: companyPrimaryColor(company), padding: '28px 36px', color: '#fff' }}>
+          <div style={{ fontSize: '13px', fontWeight: 'bold', marginBottom: '6px', opacity: 0.85 }}>
+            {companyDisplayName(company, 'ar')}
           </div>
           <div style={{ fontSize: '26px', fontWeight: 'bold' }}>{title}</div>
           {data.projectRows.length >= 2 && (
@@ -67,11 +69,11 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
         {/* Comparison table — projects as rows, fields as columns */}
         <div style={{ padding: '24px 36px' }}>
           {data.projectRows.length === 0 ? (
-            <div style={{ fontSize: '14px', color: '#8E4E3A', textAlign: 'center', padding: '48px 0' }}>
+            <div style={{ fontSize: '14px', color: CUSTOMER_COLORS.soft, textAlign: 'center', padding: '48px 0' }}>
               لم يتم اختيار أي مشروع بعد
             </div>
           ) : data.fieldLabels.length === 0 ? (
-            <div style={{ fontSize: '14px', color: '#8E4E3A', textAlign: 'center', padding: '48px 0' }}>
+            <div style={{ fontSize: '14px', color: CUSTOMER_COLORS.soft, textAlign: 'center', padding: '48px 0' }}>
               لم يتم اختيار أي حقل لهذا العرض
             </div>
           ) : (
@@ -90,14 +92,14 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
                 ))}
               </colgroup>
               <thead>
-                <tr style={{ backgroundColor: '#F5EDE0' }}>
+                <tr style={{ backgroundColor: CUSTOMER_COLORS.tint }}>
                   <th
                     style={{
                       padding: '10px 12px',
                       textAlign: 'start',
                       fontWeight: 'bold',
-                      color: '#4A2C2A',
-                      borderBottom: '2px solid #D4B896',
+                      color: companyPrimaryColor(company),
+                      borderBottom: `2px solid ${CUSTOMER_COLORS.line}`,
                       fontSize: '13px',
                     }}
                   >
@@ -110,8 +112,8 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
                         padding: '10px 12px',
                         textAlign: 'start',
                         fontWeight: 'bold',
-                        color: '#4A2C2A',
-                        borderBottom: '2px solid #D4B896',
+                        color: companyPrimaryColor(company),
+                        borderBottom: `2px solid ${CUSTOMER_COLORS.line}`,
                         borderInlineStart: '1px solid #E7D8BE',
                         fontSize: '11px',
                       }}
@@ -134,7 +136,7 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
                         padding: '10px 12px',
                         textAlign: 'start',
                         fontWeight: 'bold',
-                        color: '#4A2C2A',
+                        color: companyPrimaryColor(company),
                         borderBottom: '1px solid #EBD9B8',
                         verticalAlign: 'top',
                         fontSize: '12px',
@@ -147,7 +149,7 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
                         key={i}
                         style={{
                           padding: '10px 12px',
-                          color: '#4A2C2A',
+                          color: companyPrimaryColor(company),
                           borderBottom: '1px solid #EBD9B8',
                           borderInlineStart: '1px solid #F1E5CD',
                           verticalAlign: 'top',
@@ -164,7 +166,7 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
                               display: 'inline-block',
                               padding: '3px 10px',
                               borderRadius: '8px',
-                              backgroundColor: '#B8734F',
+                              backgroundColor: companyPrimaryColor(company),
                               color: '#fff',
                               fontWeight: 'bold',
                               fontSize: '11px',
@@ -187,16 +189,16 @@ const ResearchPDFTemplate = forwardRef<HTMLDivElement, ResearchPDFTemplateProps>
         {/* Footer */}
         <div
           style={{
-            borderTop: '2px solid #D4B896',
+            borderTop: `2px solid ${CUSTOMER_COLORS.line}`,
             padding: '14px 36px',
             display: 'flex',
             justifyContent: 'space-between',
             fontSize: '11px',
-            color: '#4A4E54',
+            color: CUSTOMER_COLORS.text,
             opacity: 0.6,
           }}
         >
-          <span>تم إعداد هذه الدراسة بواسطة الخيول العربية</span>
+          <span>{companyDisplayName(company, 'ar') ? `تم إعداد هذه الدراسة بواسطة ${companyDisplayName(company, 'ar')}` : ''}</span>
           <span>{data.generatedAt}</span>
         </div>
       </div>

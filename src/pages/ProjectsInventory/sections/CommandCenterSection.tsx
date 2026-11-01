@@ -209,7 +209,7 @@ export default function CommandCenterSection({ isAr }: { isAr: boolean }) {
         <h2 className="text-[0.6875rem] font-bold text-charcoal/30 uppercase tracking-widest mb-3">{isAr ? 'نظرة على المعروض' : 'Supply overview'}</h2>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           <Kpi icon={<Building2 size={18} />} label={isAr ? 'مشاريع معروفة (السجل)' : 'Known projects (registry)'} value={n(data.knownProjects)} />
-          <Kpi icon={<Star size={18} />} tone="#C09B5F" label={isAr ? 'مشاريع المحفظة' : 'Portfolio projects'} value={n(data.portfolioProjects)} hint={isAr ? `${n(data.linkedMasters)} مرتبطة` : `${n(data.linkedMasters)} linked`} />
+          <Kpi icon={<Star size={18} />} tone="#B8734F" label={isAr ? 'مشاريع المحفظة' : 'Portfolio projects'} value={n(data.portfolioProjects)} hint={isAr ? `${n(data.linkedMasters)} مرتبطة` : `${n(data.linkedMasters)} linked`} />
           <Kpi icon={<CheckCircle2 size={18} />} tone="#10B981" label={isAr ? 'وحدات متاحة' : 'Available units'} value={n(data.available)} />
           <Kpi icon={<Users size={18} />} tone="#B8734F" label={isAr ? 'عملاء نشطون (طلب)' : 'Active clients (demand)'} value={clientsLoaded ? n(data.demandCount) : '…'} />
           <Kpi icon={<Clock size={18} />} tone="#3B82F6" label={isAr ? 'محجوزة' : 'Reserved'} value={n(data.reserved)} />

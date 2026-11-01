@@ -21,11 +21,11 @@ export interface BadgeStyle {
 
 const TONE_COLOR: Record<Tone, string> = {
   success: '#3F7D54', // calm green
-  warning: '#C09B5F', // subtle gold
+  warning: '#B8734F', // subtle gold
   danger: '#B5462F', // strong terracotta/red
   muted: '#9A8E7E', // sand-grey
   info: '#4A6FA5', // muted blue
-  neutral: '#4A4E54', // charcoal
+  neutral: '#302820', // charcoal
 };
 
 export function toneColor(tone: Tone): string {

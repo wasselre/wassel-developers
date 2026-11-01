@@ -33,7 +33,7 @@ const task = {
   assignee_user_id: "u",
   due_at: "2020-01-01",
 } as Task;
-describe("Alkhoyool marketing production and execution", () => {
+describe("marketing production and execution", () => {
   it("derives grouped members from their shared task and keeps an old approval in revision", () => {
     expect(openTask(content, [task])?.id).toBe("t");
     expect(approved(content, [task])).toBe(false);

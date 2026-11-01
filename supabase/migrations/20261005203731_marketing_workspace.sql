@@ -1,4 +1,4 @@
--- Local marketing production capability. Bound to Alkhoyool; no external calls.
+-- Local marketing production capability. No external calls.
 -- Reuses mos_* records and canonical versioned role paths. Legacy rows are retained.
 CREATE TABLE public.app_marketing_presets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -56,7 +56,7 @@ BEGIN
       jsonb_build_object('key','final_approval','label_ar','الاعتماد النهائي','label_en','Final approval','role_key','marketing_manager','due_days',1,'required_fields',jsonb_build_array('caption'),'required_files',jsonb_build_array('final'),'is_approval',true,'auto_meta_ad',true)
     );
     INSERT INTO public.workflows(label_ar,label_en,kind,metadata)
-      VALUES(CASE WHEN video THEN 'الخيول — إنتاج فيديو' ELSE 'الخيول — إنتاج منشور' END,CASE WHEN video THEN 'Alkhoyool video production' ELSE 'Alkhoyool post production' END,'role_path',jsonb_build_object('app_marketing',true,'steps',steps)) RETURNING id INTO w;
+      VALUES(CASE WHEN video THEN 'إنتاج فيديو' ELSE 'إنتاج منشور' END,CASE WHEN video THEN 'Video production' ELSE 'Post production' END,'role_path',jsonb_build_object('app_marketing',true,'steps',steps)) RETURNING id INTO w;
     -- The inherited workflow trigger creates the immutable version automatically.
     SELECT v.id INTO STRICT ver FROM public.workflow_versions v WHERE v.workflow_id=w ORDER BY v.version_no DESC LIMIT 1;
     UPDATE public.mos_content_types SET workflow_id=w WHERE workflow_id IS NULL AND ((video AND key='video') OR (NOT video AND key IN ('post','carousel','story')));

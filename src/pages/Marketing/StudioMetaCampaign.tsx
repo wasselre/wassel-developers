@@ -31,7 +31,7 @@ export function StudioMetaCampaign({ campaignId }: { campaignId: string }) {
     {error && <p role="alert">{error}</p>}
     {draft?.checkedAt && <p className="app-sidebar-note">{s.text('آخر تأكيد للتوقف', 'Last confirmed paused')}: {new Date(draft.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
     {review ? <div className="app-notice">
-      <p>{s.text('سيُرسل اسم الحملة وهدفها إلى حساب Alkhoyool - 2 بالحالة PAUSED، دون ميزانية أو إعلانات. لن يبدأ أي إنفاق.', 'The campaign name and objective will be sent to Alkhoyool - 2 with PAUSED status, without a budget or ads. Spending will not begin.')}</p>
+      <p>{s.text('سيُرسل اسم الحملة وهدفها إلى حساب الإعلانات المربوط بالحالة PAUSED، دون ميزانية أو إعلانات. لن يبدأ أي إنفاق.', 'The campaign name and objective will be sent to the connected ad account with PAUSED status, without a budget or ads. Spending will not begin.')}</p>
       <button className="app-btn primary" disabled={busy} onClick={() => void act(draft?.state === 'rejected' ? 'retry_paused' : 'create_paused')}>{s.text('تأكيد إنشاء حملة متوقفة', 'Confirm paused campaign creation')}</button>
       <button className="app-btn" disabled={busy} onClick={() => setReview(false)}>{s.text('إلغاء', 'Cancel')}</button>
     </div> : <div className="app-actions" style={{ marginTop: 12 }}>

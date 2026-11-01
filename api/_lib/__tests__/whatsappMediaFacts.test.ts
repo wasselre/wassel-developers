@@ -44,7 +44,7 @@ describe('WhatsApp document names and sizes', () => {
   });
 
   it('sends a project file under its own name, with its extension', () => {
-    expect(outgoingFileName('سما_الخيول_العربية_-_الملف_التعريفي', 'application/pdf')).toBe('سما_الخيول_العربية_-_الملف_التعريفي.pdf');
+    expect(outgoingFileName('مشروع_الواحة_-_الملف_التعريفي', 'application/pdf')).toBe('مشروع_الواحة_-_الملف_التعريفي.pdf');
     expect(outgoingFileName('قائمة الأسعار.PDF', 'application/pdf')).toBe('قائمة الأسعار.PDF');
     expect(outgoingFileName('Untitled', 'application/pdf')).toBeUndefined();
     expect(outgoingFileName(null, 'application/pdf')).toBeUndefined();

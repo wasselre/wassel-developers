@@ -80,7 +80,7 @@ const reservation: RecordDocStarter = {
     isAr
       ? doc(
           hCenter(1, 'سند حجز وحدة'),
-          pCenter(b('الخيول العربية')),
+          pCenter(b('{{company}}')),
           p(t('التاريخ: {{today}}')),
           hr(),
           h(2, t('بيانات الحجز')),
@@ -109,7 +109,7 @@ const reservation: RecordDocStarter = {
         )
       : doc(
           hCenter(1, 'Unit Reservation'),
-          pCenter(b('Alkhoyool Alarabia')),
+          pCenter(b('{{company}}')),
           p(t('Date: {{today}}')),
           hr(),
           h(2, t('Reservation Details')),
@@ -148,7 +148,7 @@ const offer: RecordDocStarter = {
     isAr
       ? doc(
           hCenter(1, 'عرض سعر'),
-          pCenter(b('الخيول العربية')),
+          pCenter(b('{{company}}')),
           p(t('التاريخ: {{today}}')),
           hr(),
           h(2, t('بيانات العرض')),
@@ -175,7 +175,7 @@ const offer: RecordDocStarter = {
         )
       : doc(
           hCenter(1, 'Price Offer'),
-          pCenter(b('Alkhoyool Alarabia')),
+          pCenter(b('{{company}}')),
           p(t('Date: {{today}}')),
           hr(),
           h(2, t('Offer Details')),
@@ -204,7 +204,7 @@ const offer: RecordDocStarter = {
 
 export const RECORD_DOC_STARTERS: RecordDocStarter[] = [
   reservation, offer,
-  {id:'app_reservation_photo',modelName:'reservations',labelAr:'حجز وحدة سكنية — نموذج الخيول',labelEn:'Alkhoyool residential reservation form',templateKey:'app_reservation_photo',build:()=>buildPhotoReservationTemplate()},
+  {id:'app_reservation_photo',modelName:'reservations',labelAr:'حجز وحدة سكنية — النموذج المعتمد',labelEn:'Residential reservation form',templateKey:'app_reservation_photo',build:()=>buildPhotoReservationTemplate()},
 ];
 
 /** Starters designed for a given model (by name), for the New-template picker. */

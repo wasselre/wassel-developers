@@ -20,4 +20,4 @@ chmod 600 .env.gateway
 rm bundle.tar.gz
 docker compose --env-file .env.gateway --profile manual-whatsapp up -d --build
 # Volumes and TLS certificates survive container restarts; disk auto-delete is off.
-printf 'Alkhoyool WhatsApp containers started; verify TLS, access and identity before activation.\n'
+printf 'WhatsApp containers started; verify TLS, access and identity before activation.\n'

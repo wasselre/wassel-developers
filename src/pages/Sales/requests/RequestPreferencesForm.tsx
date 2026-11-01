@@ -67,13 +67,13 @@ export default function RequestPreferencesForm({ client, clientsModel, draft, pa
   return (
     <div className="space-y-3">
       {gaps.length > 0 ? (
-        <div className="flex items-start gap-2 rounded-xl border border-[#C09B5F]/40 bg-[#C09B5F]/10 px-3 py-2.5 text-xs text-[#8E4E3A]">
+        <div className="flex items-start gap-2 rounded-xl border border-[#B8734F]/40 bg-[#B8734F]/10 px-3 py-2.5 text-xs text-[#6B4226]">
           <AlertCircle size={15} className="mt-0.5 shrink-0" />
           <span>
             {L('الطلب يُبنى من تفضيلات العميل المحفوظة. أكمل أولاً: ', "The request is built from the client's saved preferences. Fill in first: ")}
             <b>{gapListText(gaps, isAr)}</b>
             {gaps.includes('districts') && (
-              <span className="block text-[#8E4E3A]/80">
+              <span className="block text-[#6B4226]/80">
                 {L('المكاتب تُختار حسب الأحياء — أضف حياً واحداً على الأقل من «إضافة حي».', 'Offices are matched by district — add at least one with «Add district».')}
               </span>
             )}
@@ -100,7 +100,7 @@ export default function RequestPreferencesForm({ client, clientsModel, draft, pa
                   <span className="text-[10px] font-normal text-charcoal/45">{L('(واحد من الميزانية / الغرف / المساحة يكفي)', '(budget, bedrooms or size — one is enough)')}</span>
                 )}
               </label>
-              <div className={missing ? 'rounded-lg ring-1 ring-[#C09B5F]/60' : ''}>
+              <div className={missing ? 'rounded-lg ring-1 ring-[#B8734F]/60' : ''}>
                 <DynamicField
                   field={field}
                   value={draft[field.name]}

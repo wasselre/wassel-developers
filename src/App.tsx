@@ -24,6 +24,7 @@ const ProfilesPage = lazy(() => import('@/pages/Settings/ProfilesPage'));
 const RolesPage = lazy(() => import('@/pages/Settings/RolesPage'));
 const TeamAccessPage = lazy(() => import('@/pages/Settings/TeamAccessPage'));
 const AuditLogPage = lazy(() => import('@/pages/Settings/AuditLogPage'));
+const CompanyProfilePage = lazy(() => import('@/pages/Settings/CompanyProfilePage'));
 const AiUsagePage = lazy(() => import('@/pages/Settings/AiUsagePage'));
 const GeoElementsPage = lazy(() => import('@/pages/Settings/GeoElementsPage'));
 const GeoZonesPage = lazy(() => import('@/pages/Settings/GeoZonesPage'));
@@ -125,15 +126,6 @@ const TrackedLinkPage = lazy(() => import('@/pages/TrackedLink/TrackedLinkPage')
 // The customer's reservation page: secret link + one-time SMS code (docs/reservation-signing.md).
 const ReservationLinkPage = lazy(() => import('@/pages/ReservationLink/ReservationLinkPage'));
 const PrivacyPolicyPage = lazy(() => import('@/pages/Privacy/PrivacyPolicyPage'));
-const SalesConsultantApplicationPage = lazy(() => import('@/pages/Careers/SalesConsultantApplicationPage'));
-const JobApplicationsPage = lazy(() => import('@/pages/Careers/JobApplicationsPage'));
-// Private, per-candidate pre-interview experience (public link, no auth, RTL).
-// First content page = HireExperiencePage; the next (video) stage is a stub.
-const HireExperiencePage = lazy(() => import('@/pages/Hire/HireExperiencePage'));
-const HireVideoPage = lazy(() => import('@/pages/Hire/HireVideoPage'));
-const HireTaskPage = lazy(() => import('@/pages/Hire/HireTaskPage'));
-const HireOfferPage = lazy(() => import('@/pages/Hire/HireOfferPage'));
-const HireDecisionPage = lazy(() => import('@/pages/Hire/HireDecisionPage'));
 import RequireAdmin from '@/components/guards/RequireAdmin';
 import RequirePageAccess from '@/components/guards/RequirePageAccess';
 import RequireWorkflowView from '@/components/guards/RequireWorkflowView';
@@ -401,19 +393,6 @@ export default function App() {
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route path="/v/:token" element={<TrackedLinkPage />} />
         <Route path="/v/:token/:section" element={<TrackedLinkPage />} />
-        {/* Public job-application landing (ad traffic). No auth, no layout,
-            fully Arabic/RTL. Private applicant files are handled server-side. */}
-        <Route path="/careers/sales-consultant" element={<SalesConsultantApplicationPage />} />
-        {/* Private pre-interview experience for a shortlisted candidate. Token
-            identifies the invitation; no token = testable preview. No auth,
-            no layout, fully Arabic/RTL. */}
-        <Route path="/careers/experience" element={<HireExperiencePage />} />
-        <Route path="/careers/experience/:token" element={<HireExperiencePage />} />
-        <Route path="/careers/experience/:token/video" element={<HireVideoPage />} />
-        <Route path="/careers/experience/:token/task" element={<HireTaskPage />} />
-        <Route path="/careers/experience/:token/offer" element={<HireOfferPage />} />
-        <Route path="/careers/experience/:token/book" element={<HireDecisionPage />} />
-        <Route path="/careers/experience/:token/decline" element={<HireDecisionPage />} />
 
         {/* ── Protected app routes (auth required, inside layout) ────── */}
         <Route
@@ -531,6 +510,7 @@ export default function App() {
               list URLs redirect to its tabs; single profile / role editors keep
               their own URLs and return to the right tab. */}
           <Route path="/settings/team" element={<RequireAdmin><TeamAccessPage /></RequireAdmin>} />
+          <Route path="/settings/company" element={<RequirePageAccess pageId="company_profile"><CompanyProfilePage /></RequirePageAccess>} />
           <Route path="/settings/users" element={<Navigate to="/settings/team?tab=people" replace />} />
           <Route path="/settings/profiles" element={<Navigate to="/settings/team?tab=access" replace />} />
           <Route path="/settings/whatsapp-permissions" element={<Navigate to="/settings/team?tab=access" replace />} />
@@ -558,9 +538,6 @@ export default function App() {
           <Route path="/settings/project-details" element={<Navigate to="/settings/website" replace />} />
           <Route path="/settings/project-details/:projectId" element={<ProjectPageRedirect />} />
           <Route path="/logs" element={<RequireAdmin><LogsPage /></RequireAdmin>} />
-          {/* Internal review of public job applications (admin-only; RLS gates
-              the data too). */}
-          <Route path="/careers/applications" element={<RequireAdmin><JobApplicationsPage /></RequireAdmin>} />
           {/* ── The Marketing workspace (2026-10-04) ───────────────────────
               Lives INSIDE AppLayout now: the main sidebar carries «التسويق»
               like «المبيعات», and the workspace shell renders tabs across the

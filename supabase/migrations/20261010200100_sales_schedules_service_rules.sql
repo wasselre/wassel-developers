@@ -1846,8 +1846,8 @@ BEGIN
      "hours":[{"days":[0,1,2,3,4],"start":"08:00","end":"22:00"},{"days":[5,6],"start":"16:00","end":"22:00"}],"target_minutes":5,"target_pct":95,"responsible":"on_duty",
      "clock_start":"missed_call","outside":{"mode":"window","not_before":"12:00","due_by":"13:00","after_open_minutes":5},
      "apology":{"enabled":true,"template_key":"missed_call_apology",
-       "message_ar":"نعتذر عن عدم الرد على اتصالك، سنعاود الاتصال بك في أقرب وقت. — الخيول العربية",
-       "message_en":"Sorry we missed your call — we will call you back shortly. Alkhoyool"},"sort":3},
+       "message_ar":"نعتذر عن عدم الرد على اتصالك، سنعاود الاتصال بك في أقرب وقت. — {{company}}",
+       "message_en":"Sorry we missed your call — we will call you back shortly. {{company}}"},"sort":3},
     {"key":"inbound_calls_answered","label_en":"Inbound calls answered","label_ar":"الرد على المكالمات الواردة","what":"inbound_call_answer",
      "hours":[{"days":[0,1,2,3,4],"start":"08:00","end":"16:00"}],"target_pct":95,"responsible":"role:customer_service",
      "clock_start":"call_arrival","outside":{"mode":"not_measured"},"sort":4}

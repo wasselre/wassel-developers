@@ -76,7 +76,7 @@ export function hashString(input: string, seed = 0): string {
 
 /**
  * Everything the database's row security reads about the caller. In
- * Alkhoyool that is NOT the profile's model permissions (those policies are
+ * this product that is NOT the profile's model permissions (those policies are
  * the service role's): it is the users row (is_active — the account boundary)
  * and the workspace access app_access_me reports (system owner, workspace
  * membership, the scope of every permission such as clients.view or

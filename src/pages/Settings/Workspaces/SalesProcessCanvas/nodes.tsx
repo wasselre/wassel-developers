@@ -134,7 +134,7 @@ export const MissingNode = memo(function MissingNode({ data: d }: P) {
   return <Shell d={d} accent="#DC2626" icon={<TriangleAlert size={15} />} title={x.label} sub={x.sub} extra="bg-red-50" />;
 });
 const TONES: Record<EndNodeData['tone'], { accent: string; bg: string }> = {
-  won: { accent: '#059669', bg: 'bg-emerald-50' }, loss: { accent: '#8E4E3A', bg: 'bg-rose-50/60' }, unqualified: { accent: '#6B7280', bg: 'bg-gray-50' },
+  won: { accent: '#059669', bg: 'bg-emerald-50' }, loss: { accent: '#6B4226', bg: 'bg-rose-50/60' }, unqualified: { accent: '#6B7280', bg: 'bg-gray-50' },
   unresponsive: { accent: '#D97706', bg: 'bg-amber-50' }, suspended: { accent: '#8B5CF6', bg: 'bg-violet-50' }, neutral: { accent: '#6B7280', bg: 'bg-white' },
 };
 export const EndNode = memo(function EndNode({ data: d }: P) {
@@ -144,7 +144,7 @@ export const EndNode = memo(function EndNode({ data: d }: P) {
 });
 export const GotoNode = memo(function GotoNode({ data: d }: P) {
   const x = d.node.data as GotoNodeData;
-  return <Shell d={d} accent="#C09B5F" icon={<CircleArrowRight size={15} />} title={`${T(d.isAr, 'Go to', 'إلى')}: ${x.label}`} sub={x.sub}
+  return <Shell d={d} accent="#B8734F" icon={<CircleArrowRight size={15} />} title={`${T(d.isAr, 'Go to', 'إلى')}: ${x.label}`} sub={x.sub}
     lines={[T(d.isAr, 'Click to open that process', 'انقر لفتح تلك العملية')]} extra="bg-[#FBF3E8]" />;
 });
 export const ServiceNode = memo(function ServiceNode({ data: d }: P) {

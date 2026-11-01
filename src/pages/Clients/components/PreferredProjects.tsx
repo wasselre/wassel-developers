@@ -21,7 +21,7 @@ function OptionRow({ option, isAr }: { option: AppRecord; isAr: boolean }) {
       <Link className="text-sm font-bold text-chocolate hover:underline" to={`/model/${source}/${String(option.data.source_id)}`}>{String(option.data.source_name || (isAr ? 'خيار بدون اسم' : 'Unnamed option'))}</Link>
       <p className="mt-1 text-xs text-charcoal/50">{option.data.source_type === 'unit' ? (isAr ? 'وحدة' : 'Unit') : option.data.source_type === 'market_listing' ? (isAr ? 'إعلان سوق' : 'Market listing') : (isAr ? 'مشروع' : 'Project')}</p>
     </div>
-    <span className="rounded-full px-2.5 py-1 text-xs font-bold" style={{ color: meta?.color, background: `${meta?.color ?? '#8E4E3A'}14` }}>{meta ? isAr ? meta.ar : meta.en : status}</span>
+    <span className="rounded-full px-2.5 py-1 text-xs font-bold" style={{ color: meta?.color, background: `${meta?.color ?? '#6B4226'}14` }}>{meta ? isAr ? meta.ar : meta.en : status}</span>
   </li>;
 }
 

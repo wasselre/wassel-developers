@@ -60,12 +60,12 @@ interface DocxCtx {
 const AR_RE = /[؀-ۿ]/;
 const EMU_PER_PX = 9525; // 914400 EMU/in ÷ 96 px/in
 
-// ─── Wassel brand palette (hex without '#', as docx wants) ──────────────────
+// ─── Neutral document palette (hex without '#', as docx wants) ──────────────────
 const BRAND = {
-  chocolate: '4A2C2A', // headings / strong text
-  copper: 'B8734F', // secondary headings / accents
-  sand: 'D4B896', // borders / dividers
-  cream: 'F5EDE0', // table header / band fill
+  chocolate: '1F2937', // headings / strong text
+  copper: '374151', // secondary headings / accents
+  sand: 'D1D5DB', // borders / dividers
+  cream: 'F3F4F6', // table header / band fill
   charcoal: '4A4E54', // body text
 };
 
@@ -124,7 +124,7 @@ export async function buildDocxBuffer(
   const document = new Document({
     styles: {
       default: {
-        document: { run: { font: 'Amiri', size: 24 } }, // 12pt body
+        document: { run: { font: 'Tajawal', size: 24 } }, // 12pt body
       },
     },
     numbering: {
@@ -246,7 +246,7 @@ function blockToDocx(
     case 'horizontalRule':
       return [
         new Paragraph({
-          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D4B896' } },
+          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D1D5DB' } },
         }),
       ];
     case 'pageBreak':
@@ -398,7 +398,7 @@ function inlineToDocx(nodes: JSONContent[], bidi: boolean, forceColor?: string):
       continue;
     }
     if (n.type === 'mention') {
-      out.push(new TextRun({ text: `@${String(n.attrs?.label ?? '')}`, bold: true, color: '8E4E3A', rightToLeft: bidi }));
+      out.push(new TextRun({ text: `@${String(n.attrs?.label ?? '')}`, bold: true, color: '374151', rightToLeft: bidi }));
       continue;
     }
     if (n.type !== 'text') {
@@ -418,7 +418,7 @@ function inlineToDocx(nodes: JSONContent[], bidi: boolean, forceColor?: string):
       underline: has('underline') || sIns ? {} : undefined,
       // forceColor (e.g. branded heading color) applies unless a suggestion
       // mark needs its own signal color.
-      color: sDel ? 'B91C1C' : sIns ? '8E4E3A' : forceColor ?? undefined,
+      color: sDel ? 'B91C1C' : sIns ? '374151' : forceColor ?? undefined,
       rightToLeft: bidi,
     });
     const link = marks.find((x) => x.type === 'link');

@@ -1,4 +1,4 @@
-throw new Error('Alkhoyool agents are disabled during foundation setup.');
+throw new Error('Agents are disabled during foundation setup.');
 #!/usr/bin/env node
 /**
  * app-wa-agent — the WhatsApp AI reply runner.

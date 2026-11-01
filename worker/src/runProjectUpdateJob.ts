@@ -42,7 +42,7 @@ import { developerSourcedCompanies, runWhatsAppGroup } from './projectUpdates/wh
 import { binghattiProjectId, binghattiProjectIdFromRow, binghattiOptionsOf, fetchBinghattiProject, enrichBinghattiTypes, binghattiPolicy, BINGHATTI_DEVELOPER_ID } from './projectUpdates/binghatti.js';
 import { ensureBinghattiCapture } from './projectUpdates/binghattiCapture.js';
 import { rebuildBinghattiMapping, validateBinghattiAreaConventions } from './projectUpdates/binghattiMapping.js';
-const binghattiHistoricalMapping = { captured_at: '', source: 'Alkhoyool: no historical business mappings imported', projects: [] };
+const binghattiHistoricalMapping = { captured_at: '', source: 'no historical business mappings imported', projects: [] };
 import type { CrmUnit, ReconcilePolicy, ReconcileResult, SourceProject } from './projectUpdates/types.js';
 
 const LEAD_PORTALS_MODEL_ID = '1ead0000-0000-4000-8000-000000000001';

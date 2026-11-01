@@ -6,9 +6,9 @@ import MessageBubble, { type MessageProjectActions } from './MessageBubble';
 import type { ChatMessage } from '@/types';
 import { trackedTokenIn } from '@/lib/trackedLinks/text';
 
-const PROJECT_LINK_RE = /wassel\.re\/project\?id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const PROJECT_LINK_RE = /\/project\?id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
-/** The all_projects id in a project card's «app.com/project?id=…» link. */
+/** The all_projects id in a project card's «<website>/project?id=…» link. */
 function projectIdFromBody(body: string | null | undefined): string | null {
   const m = body ? PROJECT_LINK_RE.exec(body) : null;
   return m?.[1] ? m[1].toLowerCase() : null;
@@ -177,7 +177,7 @@ export default function MessageThread({
   // Content settles AFTER the initial scroll-to-bottom: media bubbles swap
   // fixed-height skeletons for the real (taller) image/video when their
   // authenticated blob fetch resolves, and a fresh-cache load reflows every
-  // bubble when the Amiri webfont arrives. None of that touches `messages`,
+  // bubble when the webfont arrives. None of that touches `messages`,
   // so the effect above never re-runs and the thread ends up scrolled short
   // of the newest message. Re-anchor to the bottom whenever the content OR
   // the container resizes, as long as the user is pinned there.
@@ -202,7 +202,7 @@ export default function MessageThread({
   // increases the distance without any user intent, and a scroll event from
   // a browser-side adjustment would then read as "user scrolled up" and
   // block the ResizeObserver from re-anchoring (live bug 2026-07-04 — a
-  // hard refresh re-downloaded Amiri, the post-pin reflow fired exactly
+  // hard refresh re-downloaded the webfont, the post-pin reflow fired exactly
   // such an event, and the newest message stayed below the fold).
   const handleScroll = () => {
     const el = scrollRef.current;

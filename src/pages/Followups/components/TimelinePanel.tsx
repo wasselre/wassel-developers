@@ -111,7 +111,7 @@ export default function TimelinePanel({ clientId, currentFollowupId, phones, sho
     return sortTimeline(out, 'desc');
   }, [clientId, currentFollowupId, models, records, users, isAr]);
 
-  const toneColor = (t?: string) => (t === 'positive' ? '#10B981' : t === 'negative' ? '#8E4E3A' : '#C09B5F');
+  const toneColor = (t?: string) => (t === 'positive' ? '#10B981' : t === 'negative' ? '#6B4226' : '#B8734F');
   const fmt = (iso: string) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'short', timeStyle: 'short' });

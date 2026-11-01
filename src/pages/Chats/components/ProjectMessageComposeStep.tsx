@@ -1,3 +1,5 @@
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useEffect, useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { X, Loader2, Sparkles, MessageCircle, RefreshCw, FileText, ArrowRight, ArrowLeft, ShieldCheck, AlertTriangle, Link2 } from 'lucide-react';
@@ -154,6 +156,8 @@ export default function ProjectMessageComposeStep({
     return record;
   }
 
+  const companyWebsite = companyWebsiteUrl(useCompanyProfile());
+
   /**
    * The project's current facts — the source for the fact-check skip test AND
    * for the off-plan disclosure floor below.
@@ -163,6 +167,7 @@ export default function ProjectMessageComposeStep({
       { id: 'wa-synthetic', data: { project: projectId } } as unknown as AppRecord,
       models,
       records,
+      companyWebsite,
     );
   }
 

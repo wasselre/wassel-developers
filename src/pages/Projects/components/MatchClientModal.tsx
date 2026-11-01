@@ -24,7 +24,7 @@ const GROUP_LABELS: Record<FinderGroupKey, { ar: string; en: string }> = {
   broader_fallback: { ar: 'خيارات أوسع', en: 'Broader options' },
 };
 
-const BAND_COLOR: Record<string, string> = { strong: '#10B981', good: '#C09B5F', partial: '#F59E0B', weak: '#9CA3AF' };
+const BAND_COLOR: Record<string, string> = { strong: '#10B981', good: '#B8734F', partial: '#F59E0B', weak: '#9CA3AF' };
 
 /**
  * "Match client request" — collects requirements and runs the DETERMINISTIC

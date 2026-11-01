@@ -41,7 +41,7 @@ interface MapsViewProps {
 const mapContainerStyle = { width: '100%', height: '100%' };
 // Default pill background — Wassel charcoal slate. Per-record `pin_color`
 // overrides take effect when a `pin_color_field_id` is configured.
-const PILL_DEFAULT_COLOR = '#4A4E54';
+const PILL_DEFAULT_COLOR = '#302820';
 
 // Hard ceiling on how many markers we instantiate on the map at once. Each pin
 // is a real google.maps.Marker (SVG data-URI icon + click listener), so tens of

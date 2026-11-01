@@ -1,4 +1,4 @@
-// Explicit, owner-locked Alkhoyool release checks. Credentials are never printed.
+// Explicit, owner-locked release checks. Credentials are never printed.
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -76,7 +76,7 @@ async function liveCheck() {
   );
   const url = `https://${config.supabaseProjectRef}.supabase.co`;
   if (runtime.VITE_SUPABASE_URL !== url)
-    throw Error("Runtime points outside Alkhoyool");
+    throw Error("Runtime points outside the bound project");
   const { createClient } = await import(
     pathToFileURL(
       resolve(root, "node_modules/@supabase/supabase-js/dist/index.mjs"),
@@ -119,7 +119,7 @@ async function liveCheck() {
         content: [
           {
             type: "text",
-            text: "Disposable Alkhoyool release verification only",
+            text: "Disposable release verification only",
           },
         ],
       },

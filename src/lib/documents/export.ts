@@ -2,8 +2,8 @@
  * Document export — PDF / DOCX / HTML / Markdown.
  *
  * Format strategies (each picked for ACCURACY, per the PRD):
- *   - HTML:     the live editor HTML wrapped in a standalone Wassel-styled
- *               shell (Amiri webfont, RTL dir, brand palette). Opens
+ *   - HTML:     the live editor HTML wrapped in a standalone styled
+ *               shell (Tajawal webfont, RTL dir, neutral palette). Opens
  *               anywhere, byte-faithful to the editor render.
  *   - Markdown: hand-rolled TipTap-JSON → GFM walk (headings, marks, lists,
  *               quotes, code, hr, links, images, GFM tables, @mentions,
@@ -14,7 +14,7 @@
  *               picks "Save as PDF" in the dialog.
  *   - DOCX:     real .docx via the `docx` package — headings, marks, lists,
  *               quotes, code, tables, mentions; per-paragraph bidi flags
- *               driven by Arabic-content detection; Amiri as default font.
+ *               driven by Arabic-content detection; Tajawal as default font.
  *               Images are SKIPPED in v1 (they live behind signed URLs).
  */
 
@@ -51,12 +51,12 @@ import {
 
 const AR_RE = /[؀-ۿ]/;
 
-// Wassel brand palette (hex without '#'). KEEP IN SYNC with worker/src/documents/docx.ts.
+// Neutral document palette (hex without '#'). KEEP IN SYNC with worker/src/documents/docx.ts.
 const BRAND = {
-  chocolate: '4A2C2A',
-  copper: 'B8734F',
-  sand: 'D4B896',
-  cream: 'F5EDE0',
+  chocolate: '1F2937',
+  copper: '374151',
+  sand: 'D1D5DB',
+  cream: 'F3F4F6',
 };
 
 function nodeText(node: JSONContent): string {
@@ -117,31 +117,31 @@ export function buildHtmlShell(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
 <style>
-  body { font-family: 'Alkhoyool Arabic', serif; color: #4A4E54; background: #fff; margin: 0; }
+  body { font-family: Tajawal, Arial, sans-serif; font-weight: 500; color: #1F2937; background: #fff; margin: 0; }
   main { max-width: 760px; margin: 0 auto; padding: 48px 32px; line-height: 1.7; font-size: 17px; }
-  h1, h2, h3 { color: #4A2C2A; }
+  h1, h2, h3 { color: #111827; }
   h1 { font-size: 1.875rem; } h2 { font-size: 1.5rem; } h3 { font-size: 1.25rem; }
   p { margin: 0 0 0.6em; }
   p, h1, h2, h3, li, blockquote { unicode-bidi: plaintext; }
-  blockquote { border-inline-start: 3px solid #C09B5F; margin-inline-start: 0; padding-inline-start: 14px; color: #6b6f75; }
-  pre { background: #F5EDE0; border-radius: 8px; padding: 12px; overflow-x: auto; direction: ltr; }
+  blockquote { border-inline-start: 3px solid #9CA3AF; margin-inline-start: 0; padding-inline-start: 14px; color: #6b6f75; }
+  pre { background: #F3F4F6; border-radius: 8px; padding: 12px; overflow-x: auto; direction: ltr; }
   table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
-  th, td { border: 1px solid #D4B896; padding: 6px 10px; text-align: start; vertical-align: top; }
-  th { background: #F5EDE0; color: #4A2C2A; }
+  th, td { border: 1px solid #D1D5DB; padding: 6px 10px; text-align: start; vertical-align: top; }
+  th { background: #F3F4F6; color: #111827; }
   img { max-width: 100%; height: auto; border-radius: 8px; }
   img[data-align='start'] { display: block; margin-inline-end: auto; }
   img[data-align='center'] { display: block; margin-inline: auto; }
   img[data-align='end'] { display: block; margin-inline-start: auto; }
   img[data-align='wrap-start'] { float: inline-start; margin: 4px 0 8px; margin-inline-end: 16px; }
   img[data-align='wrap-end'] { float: inline-end; margin: 4px 0 8px; margin-inline-start: 16px; }
-  hr { border: none; border-top: 1px solid #D4B896; margin: 1.4em 0; }
-  a { color: #8E4E3A; }
-  [data-mention] { background: rgba(184,115,79,.12); border-radius: 6px; padding: 0 4px; color: #8E4E3A; font-weight: 700; }
-  span[data-suggest='insert'] { color: #8E4E3A; background: rgba(184,115,79,.08); text-decoration: underline; text-underline-offset: 3px; }
+  hr { border: none; border-top: 1px solid #D1D5DB; margin: 1.4em 0; }
+  a { color: #374151; }
+  [data-mention] { background: rgba(55,65,81,.1); border-radius: 6px; padding: 0 4px; color: #374151; font-weight: 700; }
+  span[data-suggest='insert'] { color: #374151; background: rgba(55,65,81,.06); text-decoration: underline; text-underline-offset: 3px; }
   span[data-suggest='delete'] { color: #B91C1C; background: rgba(185,28,28,.06); text-decoration: line-through; }
-  .doc-page-break { border-top: 1px dashed #C09B5F; margin: 1.4em 0; }
+  .doc-page-break { border-top: 1px dashed #9CA3AF; margin: 1.4em 0; }
   .page-running { display: none; }
   @media print {
     main { padding: ${hasHeader ? '10mm' : '0'} 0 ${hasFooter ? '10mm' : '0'}; max-width: none; }
@@ -169,7 +169,7 @@ function escapeHtml(s: string): string {
 }
 
 /** PDF via the browser print engine — the only client-side path with correct
- *  Arabic shaping. Opens a window, waits for Amiri to load, then prints. */
+ *  Arabic shaping. Opens a window, waits for the webfont to load, then prints. */
 export function openPrintPdf(
   title: string,
   bodyHtml: string,
@@ -332,7 +332,7 @@ export async function buildDocxBlob(
   const document = new Document({
     styles: {
       default: {
-        document: { run: { font: 'Alkhoyool Arabic', size: 24 } }, // 12pt body
+        document: { run: { font: 'Tajawal', size: 24 } }, // 12pt body
       },
     },
     numbering: {
@@ -461,7 +461,7 @@ function blockToDocx(node: JSONContent, isAr: boolean, listCtx?: { kind: 'bullet
     case 'horizontalRule':
       return [
         new Paragraph({
-          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D4B896' } },
+          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D1D5DB' } },
         }),
       ];
     case 'pageBreak':
@@ -519,7 +519,7 @@ function inlineToDocx(nodes: JSONContent[], bidi: boolean, forceColor?: string):
       continue;
     }
     if (n.type === 'mention') {
-      out.push(new TextRun({ text: `@${String(n.attrs?.label ?? '')}`, bold: true, color: '8E4E3A', rightToLeft: bidi }));
+      out.push(new TextRun({ text: `@${String(n.attrs?.label ?? '')}`, bold: true, color: '374151', rightToLeft: bidi }));
       continue;
     }
     if (n.type !== 'text') {
@@ -539,7 +539,7 @@ function inlineToDocx(nodes: JSONContent[], bidi: boolean, forceColor?: string):
       italics: has('italic'),
       strike: has('strike') || sDel,
       underline: has('underline') || sIns ? {} : undefined,
-      color: sDel ? 'B91C1C' : sIns ? '8E4E3A' : forceColor ?? undefined,
+      color: sDel ? 'B91C1C' : sIns ? '374151' : forceColor ?? undefined,
       rightToLeft: bidi,
     });
     const link = marks.find((x) => x.type === 'link');

@@ -60,8 +60,8 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             {stage && <Chip label={isAr ? 'المرحلة' : 'Stage'} value={stage} color="#B8734F" />}
-            {status && <Chip label={isAr ? 'الحالة' : 'Status'} value={status} color="#8E4E3A" />}
-            {priority && <Chip label={isAr ? 'الأولوية' : 'Priority'} value={priority} color="#C09B5F" />}
+            {status && <Chip label={isAr ? 'الحالة' : 'Status'} value={status} color="#6B4226" />}
+            {priority && <Chip label={isAr ? 'الأولوية' : 'Priority'} value={priority} color="#B8734F" />}
           </div>
           {/* Rep actions — available on every step (record a client-reported visit,
               or book a visit appointment). */}
@@ -95,7 +95,7 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
             </div>
           )}
           {attemptNumber != null && (
-            <span className="badge" style={{ backgroundColor: '#C09B5F1A', color: '#8E4E3A' }}>
+            <span className="badge" style={{ backgroundColor: '#B8734F1A', color: '#6B4226' }}>
               {isAr ? `المحاولة ${attemptNumber}` : `Attempt ${attemptNumber}`}
             </span>
           )}

@@ -4,15 +4,15 @@ import { isPriceList, priceListFiles, sendFileIds } from './priceList';
 const file = (id: string, name: string) => ({ id, name, mime: 'application/pdf', category: 'brochure', size_bytes: 1 });
 const sama = {
   file_ids: ['brochure'],
-  files: [file('brochure', 'سما_الخيول_العربية_-_الملف_التعريفي'), file('prices', 'قائمة الاسعار المعتمدة'), file('hero', 'Samma hero.png')],
+  files: [file('brochure', 'مشروع_الواحة_-_الملف_التعريفي'), file('prices', 'قائمة الاسعار المعتمدة'), file('hero', 'Waha hero.png')],
 };
 
 describe('price list', () => {
   it('recognises price lists by name, with or without the hamza, in English too', () => {
     expect(isPriceList({ name: 'قائمة الاسعار المعتمدة' })).toBe(true);
     expect(isPriceList({ name: 'قائمة الأسعار' })).toBe(true);
-    expect(isPriceList({ name: 'Samma price list.pdf' })).toBe(true);
-    expect(isPriceList({ name: 'Samma brochure.pdf' })).toBe(false);
+    expect(isPriceList({ name: 'Waha price list.pdf' })).toBe(true);
+    expect(isPriceList({ name: 'Waha brochure.pdf' })).toBe(false);
     expect(isPriceList({ name: null })).toBe(false);
     expect(priceListFiles(sama).map((f) => f.id)).toEqual(['prices']);
   });

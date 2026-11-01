@@ -109,8 +109,8 @@ describe('sorting and filtering the tables', () => {
   // A1 spent 200.02 for 5 leads (40.004 a lead, shown 40.00), A2 100 for 2, A3 200 with no customer yet (no people),
   // A4 paused with 50 and no lead, A9 linked but not reported by Meta.
   const m = meta([obj('C', 'campaign', null, 550), obj('S1', 'adset', null, 550),
-    obj('A1', 'ad', 'S1', 200.02, { name: 'Samma Ad1' }), obj('A2', 'ad', 'S1', 100, { name: 'Samma Ad2' }),
-    obj('A3', 'ad', 'S1', 200, { name: 'Other Ad3' }), obj('A4', 'ad', 'S1', 50, { name: 'Samma Ad4', effective_status: 'PAUSED' })]);
+    obj('A1', 'ad', 'S1', 200.02, { name: 'Waha Ad1' }), obj('A2', 'ad', 'S1', 100, { name: 'Waha Ad2' }),
+    obj('A3', 'ad', 'S1', 200, { name: 'Other Ad3' }), obj('A4', 'ad', 'S1', 50, { name: 'Waha Ad4', effective_status: 'PAUSED' })]);
   const v = buildView(m, [app([{ id: 'A1', set: 'S1', leads: 5, fresh: 4 }, { id: 'A2', set: 'S1', leads: 2, fresh: 1 }, { id: 'A4', set: 'S1', leads: 0, fresh: 0 }],
     { leads: 7, fresh: 5 })], [link('A1', 6), link('A2', 2), link('A4', 0), link('A9', 1)]);
   const keys = (rows: ViewRow[]) => rows.map((r) => r.key);
@@ -131,7 +131,7 @@ describe('sorting and filtering the tables', () => {
     expect(keys(tableRows(v.ads, state('name', 'desc'), 'en'))).toEqual(['A4', 'A2', 'A1', 'A3', 'A9']);
   });
   it('filters by part of the name and by Meta status', () => {
-    expect(keys(tableRows(v.ads, state('spend', 'desc', { text: '  SAMMA ' }), 'en'))).toEqual(['A1', 'A2', 'A4']);
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { text: '  WAHA ' }), 'en'))).toEqual(['A1', 'A2', 'A4']);
     expect(keys(tableRows(v.ads, state('spend', 'desc', { statuses: ['PAUSED'] }), 'en'))).toEqual(['A4']);
     expect(keys(tableRows(v.ads, state('spend', 'desc', { statuses: [''] }), 'en'))).toEqual(['A9']);
     expect(rowStatus(v.ads.find((a) => a.key === 'A1')!)).toBe('ACTIVE');
@@ -141,7 +141,7 @@ describe('sorting and filtering the tables', () => {
     // 40.004 shows as 40.00, so «at most 40» keeps it.
     expect(keys(tableRows(v.ads, state('spend', 'desc', { ranges: { cost_per_lead: { min: null, max: 40 } } }), 'en'))).toEqual(['A1']);
     expect(keys(tableRows(v.ads, state('spend', 'desc', { ranges: { spend: { min: 100, max: 200 } } }), 'en'))).toEqual(['A3', 'A2']);
-    expect(keys(tableRows(v.ads, state('spend', 'desc', { text: 'samma', ranges: { leads: { min: 1, max: null } } }), 'en'))).toEqual(['A1', 'A2']);
+    expect(keys(tableRows(v.ads, state('spend', 'desc', { text: 'waha', ranges: { leads: { min: 1, max: null } } }), 'en'))).toEqual(['A1', 'A2']);
   });
   it('counts the filters that are set', () => {
     expect(filterCount(TABLE_START.filters)).toBe(0);
@@ -155,11 +155,11 @@ describe('sorting and filtering the tables', () => {
     expect(columnValue(v.ads.find((a) => a.key === 'A2')!, 'ctr')).toBe(1);
   });
   it('finds the name text at the start of a word', () => {
-    expect(nameHas('Samma - IG1 - G1 - Ad1', 'g1', 'en')).toBe(true);
-    expect(nameHas('Samma - IG1 - Option1 - Ad1', 'g1', 'en')).toBe(false);
-    expect(nameHas('Samma - IG1 - Option1 Olaya+Nafel', 'opt', 'en')).toBe(true);
-    expect(nameHas('Samma - IG1 - Option1 Olaya+Nafel', 'nafel', 'en')).toBe(true);
-    expect(nameHas('Samma - IG1 - G1 - Ad1', 'g1 - ad1', 'en')).toBe(true);
+    expect(nameHas('Waha - IG1 - G1 - Ad1', 'g1', 'en')).toBe(true);
+    expect(nameHas('Waha - IG1 - Option1 - Ad1', 'g1', 'en')).toBe(false);
+    expect(nameHas('Waha - IG1 - Option1 Olaya+Nafel', 'opt', 'en')).toBe(true);
+    expect(nameHas('Waha - IG1 - Option1 Olaya+Nafel', 'nafel', 'en')).toBe(true);
+    expect(nameHas('Waha - IG1 - G1 - Ad1', 'g1 - ad1', 'en')).toBe(true);
     expect(nameHas('اختبار ربط Meta — متوقف دون إنفاق', 'متوقف', 'ar')).toBe(true);
     expect(nameHas('اختبار ربط Meta — متوقف دون إنفاق', 'وقف', 'ar')).toBe(false);
     expect(nameHas('anything', '  ', 'en')).toBe(true);

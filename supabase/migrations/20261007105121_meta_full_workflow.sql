@@ -48,7 +48,7 @@ BEGIN
   SELECT id INTO eid FROM public.mos_campaign_executions WHERE campaign_id=cid AND platform='meta' AND platform_campaign_id=p_payload->'plan'->>'metaCampaignId' AND archived_at IS NULL;
   IF eid IS NULL THEN
    INSERT INTO public.mos_campaign_executions(campaign_id,platform,label,status,source,platform_campaign_id,platform_settings)
-    VALUES(cid,'meta','Alkhoyool paused '||(p_payload->'plan'->>'metaCampaignId'),'paused','api',p_payload->'plan'->>'metaCampaignId',p_payload->'plan'->'settings') RETURNING id INTO eid;
+    VALUES(cid,'meta','Paused '||(p_payload->'plan'->>'metaCampaignId'),'paused','api',p_payload->'plan'->>'metaCampaignId',p_payload->'plan'->'settings') RETURNING id INTO eid;
   END IF;
   INSERT INTO public.app_meta_workflows(campaign_id,execution_id,plan) VALUES(cid,eid,p_payload->'plan')
    ON CONFLICT(campaign_id) DO UPDATE SET plan=EXCLUDED.plan,updated_at=now();

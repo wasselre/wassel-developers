@@ -85,7 +85,7 @@ export const ARCHIVED_MODULE_MODELS = [
   'advertisers',
   // 2026-10-10 (owner request: "we don't need this module, it is Wassel's").
   // The real-estate office directory and the office outreach built on it are
-  // inherited from Wassel; Alkhoyool never had office rows. Archiving hides
+  // inherited from the source system; this product has no office rows. Archiving hides
   // the model, the Sourcing view and every office part of the unanswered
   // requests tab (see `OFFICES_ARCHIVED`). Restore = remove this line.
   'real_estate_offices',

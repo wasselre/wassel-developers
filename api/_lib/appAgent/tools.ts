@@ -7,7 +7,7 @@ const searchProperties = {
 };
 const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({ name, description, input_schema: { type: 'object' as const, properties, required, additionalProperties: false } });
 export const AGENT_TOOLS = [
-    tool('search_projects', 'Search only approved Alkhoyool projects with exact unit-level filters and facets.', searchProperties),
+    tool('search_projects', 'Search only approved company projects with exact unit-level filters and facets.', searchProperties),
     tool('find_project', 'Resolve a customer name inside the approved catalog; ambiguity returns multiple names.', { name: { type: 'string' } }, ['name']),
     tool('get_project_facts', 'Current approved customer knowledge and available units, never internal records.', { project_id: { type: 'string' } }, ['project_id']),
     tool('search_units', 'Available units in an approved project; all conditions must hold on the same unit.', searchProperties, ['project_id']),
@@ -38,7 +38,7 @@ export class TurnTools {
     private project(id: string) {
         const p = this.ctx.projects.find(p => p.id === id);
         if (!p)
-            throw new Error('Project is outside the approved Alkhoyool catalog');
+            throw new Error('Project is outside the approved catalog');
         return p;
     }
     private evidence(input: Record<string, unknown>) {

@@ -890,8 +890,8 @@ export function MarketingStudioSettings() {
             ))}
             <div className="app-notice">
               {s.text(
-                "يتطلب تشغيل الأتمتة بيانات حسابات الخيول ومراجعة صلاحيات الربط. لن تُستخدم حسابات الشركة المصدر.",
-                "Automation requires Alkhoyool account details and reviewed connection permissions. Source company accounts are excluded.",
+                "يتطلب تشغيل الأتمتة بيانات حسابات الشركة ومراجعة صلاحيات الربط. لن تُستخدم حسابات الشركة المصدر.",
+                "Automation requires the company's account details and reviewed connection permissions. Source company accounts are excluded.",
               )}
             </div>
           </section>

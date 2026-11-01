@@ -81,7 +81,7 @@ export default function SalesWorkspace() {
     if (active && requested !== active)
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
     if (active === 'whatsapp') return <SalesWhatsAppFrame isAr={isAr} visible={visible} field={fieldRep}><ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><Suspense fallback={null}><ChatsSplitPage embedded /></Suspense></ChatsBasePathContext.Provider></SalesWhatsAppFrame>;
-    return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/assets/app-mark.png" alt="Alkhoyool Alarabia"/><div><p className="app-eyebrow">{isAr ? 'الخيول العربية' : 'APP ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
+    return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/brand/wassel-symbol-earth.svg" alt=""/><div><p className="app-eyebrow">{isAr ? 'وصل' : 'WASSEL'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
  <SalesSectionBar className="shrink-0" sections={visible} active={active} isAr={isAr} field={fieldRep} onPick={key => navigate(`/sales-workspace/${key}`)}/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
  {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'deals' && <Suspense fallback={null}><DealsPage /></Suspense>}{active === 'overview' && <AppOverview />}{active === 'settings' && <SalesSettingsPage />}

@@ -1,5 +1,5 @@
--- Alkhoyool file-only capability. Same Haiku/fal analyzer and automatic
--- single-project linking contract as Wassel, on independent Alkhoyool resources.
+-- File-only capability. Same Haiku/fal analyzer and automatic
+-- single-project linking contract as the source system, on independent resources.
 -- Existing files are never automatically backfilled. Activation is a separate
 -- release step after the dedicated worker is healthy.
 INSERT INTO public.file_enrichment_settings(id,is_enabled,max_queue_depth,auto_link_enabled)
@@ -263,7 +263,7 @@ ON CONFLICT(value) DO NOTHING;
 -- Same source upload trigger, already present in the baseline. Settings remain dark.
 ALTER TABLE public.files ENABLE TRIGGER files_enqueue_enrichment;
 
--- Restore review UI access only for the approved Alkhoyool administrator.
+-- Restore review UI access only for the approved administrator.
 CREATE OR REPLACE FUNCTION public.file_ai_review_queue(p_limit integer DEFAULT 200, p_offset integer DEFAULT 0)
  RETURNS TABLE(id uuid, original_name text, kind text, mime_type text, document_type text, asset_nature text, ai_description text, tags text[], ai_suggestions jsonb, ai_fields text[], ai_subjects text[], created_at timestamp with time zone)
  LANGUAGE sql
@@ -339,7 +339,7 @@ CREATE OR REPLACE FUNCTION public.file_suggestions_approve(p_file_id uuid)
 AS $function$
 DECLARE v_n integer;
 BEGIN
-  IF NOT app_private.is_foundation_administrator() THEN RAISE EXCEPTION 'Alkhoyool administrator required'; END IF;
+  IF NOT app_private.is_foundation_administrator() THEN RAISE EXCEPTION 'Administrator required'; END IF;
   IF NOT public.wassell_can_access_file(p_file_id, 'edit') THEN
     RAISE EXCEPTION 'not allowed to edit this file';
   END IF;
@@ -358,7 +358,7 @@ CREATE OR REPLACE FUNCTION public.file_suggestions_dismiss(p_file_id uuid)
 AS $function$
 DECLARE v_n integer; v_primary text;
 BEGIN
-  IF NOT app_private.is_foundation_administrator() THEN RAISE EXCEPTION 'Alkhoyool administrator required'; END IF;
+  IF NOT app_private.is_foundation_administrator() THEN RAISE EXCEPTION 'Administrator required'; END IF;
   IF NOT public.wassell_can_access_file(p_file_id, 'edit') THEN
     RAISE EXCEPTION 'not allowed to edit this file';
   END IF;

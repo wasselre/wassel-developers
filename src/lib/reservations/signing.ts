@@ -5,7 +5,8 @@
  */
 import { supabase } from '@/lib/supabase';
 import type { ReservationSigningState, ReservationSignature } from './pdf';
-import { RESERVATION_BANK, RESERVATION_FORM_TITLE, RESERVATION_TERMS } from './template';
+import { RESERVATION_FORM_TITLE } from './template';
+import { companyDisplayName, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 import { reservationLinkFor } from '@/lib/isolation/reservationLink';
 
 export interface ReservationFormSettings {
@@ -21,12 +22,12 @@ export interface ReservationFormSettings {
 }
 export interface ReservationFormVersion { id: string; version: number; form: ReservationFormSettings; created_at: string; created_by: string | null; can_edit: boolean }
 
-/** The owner's Word form as first seeded (20261020090000); used where there is no backend (local QA). */
+/** The blank form every company starts from (20261020090000); used where there is no backend (local QA). */
 export const DEFAULT_RESERVATION_FORM: ReservationFormSettings = {
   title: RESERVATION_FORM_TITLE,
-  terms: [...RESERVATION_TERMS],
-  bank: { name: RESERVATION_BANK.bank_name, account_name: RESERVATION_BANK.bank_account_name, iban: RESERVATION_BANK.bank_iban },
-  fee: 20000, days: 2, projects: {}, signatory: { name: '', title: '' }, signature_image: null, stamp_image: null,
+  terms: [],
+  bank: { name: '', account_name: '', iban: '' },
+  fee: 0, days: 2, projects: {}, signatory: { name: '', title: '' }, signature_image: null, stamp_image: null,
 };
 
 export async function getReservationForm(): Promise<ReservationFormVersion> {
@@ -79,8 +80,9 @@ export async function reservationStaff<T = Record<string, unknown>>(action: stri
 export const reservationLinkUrl = (token: string) => reservationLinkFor(token, window.location.origin);
 /** wa.me opens the sender's own WhatsApp with the message ready; nothing is sent by the app. */
 export const whatsappShareUrl = (phone: string, text: string) => `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
-export const linkMessage = (url: string) => `الخيول العربية: نموذج حجز الوحدة جاهز للمراجعة والتوقيع:\n${url}`;
-export const copyMessage = (url: string) => `الخيول العربية: نسختك الموقعة من نموذج الحجز جاهزة:\n${url}`;
+const fromCompany = (company: PublicCompanyProfile) => { const name = companyDisplayName(company, 'ar'); return name ? `${name}: ` : ''; };
+export const linkMessage = (url: string, company: PublicCompanyProfile) => `${fromCompany(company)}نموذج حجز الوحدة جاهز للمراجعة والتوقيع:\n${url}`;
+export const copyMessage = (url: string, company: PublicCompanyProfile) => `${fromCompany(company)}نسختك الموقعة من نموذج الحجز جاهزة:\n${url}`;
 
 async function authHeaders(): Promise<Record<string, string>> {
   const token = (await supabase?.auth.getSession())?.data.session?.access_token;

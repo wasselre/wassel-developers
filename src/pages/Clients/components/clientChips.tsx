@@ -27,7 +27,7 @@ export function HealthBadge({ value, isAr, className }: { value: LifecycleHealth
 /** Stage / status chip — neutral charcoal so it doesn't compete with health. */
 export function MetaChip({ label }: { label: string | null | undefined }) {
   if (!label) return null;
-  return <Chip label={label} color="#4A4E54" />;
+  return <Chip label={label} color="#302820" />;
 }
 
 /** Next-action-type chip in copper. */
@@ -41,7 +41,7 @@ export function NextActionChip({ value, isAr }: { value: string | null | undefin
 export function VisitRatingStars({ rating, size = 14 }: { rating: number | null | undefined; size?: number }) {
   if (typeof rating !== 'number' || rating <= 0) return null;
   const full = Math.round(rating);
-  const tone = rating <= 2 ? '#B5462F' : rating >= 4 ? '#3F7D54' : '#C09B5F';
+  const tone = rating <= 2 ? '#B5462F' : rating >= 4 ? '#3F7D54' : '#B8734F';
   return (
     <span className="inline-flex items-center gap-0.5" title={`${rating}/5`}>
       {[1, 2, 3, 4, 5].map((i) => (

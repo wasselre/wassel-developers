@@ -37,8 +37,8 @@ interface Props {
 // Pin color by source — mirrors the card SourcePill so map & list read the same.
 const SOURCE_COLOR: Record<FinderSource, string> = {
   our_projects: '#16A34A',   // green — our portfolio
-  market_listings: '#4A2C2A', // chocolate — external market ads
-  all_projects: '#4A4E54',   // charcoal — the listings DB
+  market_listings: '#302820', // chocolate — external market ads
+  all_projects: '#302820',   // charcoal — the listings DB
 };
 const SOURCE_LABEL: Record<FinderSource, { ar: string; en: string }> = {
   our_projects: { ar: 'مشاريعنا', en: 'Our Projects' },

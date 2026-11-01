@@ -1,5 +1,5 @@
 // Owner-authorized provider reuse. Reads only selected provider secret values
-// from the named source Vercel project, and data-resource keys from Alkhoyool.
+// from the named source Vercel project, and data-resource keys from the bound project.
 // Never pulls a source .env file or changes either project's deployment settings.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -56,7 +56,7 @@ const keys = captureJson(resolve(root, 'node_modules/supabase/dist/supabase.js')
 const keyOf = (name) => {
   const row = keys.find((item) => item.name === name && item.type === 'legacy');
   const value = row?.api_key ?? row?.key;
-  assert.equal(typeof value, 'string', `Alkhoyool ${name} key unavailable`);
+  assert.equal(typeof value, 'string', `Project ${name} key unavailable`);
   // Validate the legacy token's project claim before any local persistence.
   const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
   assert.equal(claims.ref, isolation.supabaseProjectRef);
@@ -84,5 +84,5 @@ if (!existsSync(browserPath)) {
   execFileSync('git', ['check-ignore', '--quiet', browserPath], { cwd: root });
   writeFileSync(browserPath, `VITE_SUPABASE_URL=${local.SUPABASE_URL}\nVITE_SUPABASE_ANON_KEY=${anonKey}\n`, { mode: 0o600 });
 }
-console.log('Configured only the authorized Anthropic/fal production keys and independent Alkhoyool database keys.');
+console.log('Configured only the authorized Anthropic/fal production keys and independent project database keys.');
 console.log('Secrets saved to ignored .env.file-ai.local; no remote settings, migrations, deployment or worker activation changed.');

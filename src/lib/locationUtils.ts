@@ -47,22 +47,22 @@ export const WASSEL_MAP_STYLE: google.maps.MapTypeStyle[] = [
   // Water — gold-sand, NOT blue (the brand has no blue)
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#CBA877' }] },
   // Administrative borders — gold hairlines, terracotta provinces, chocolate country
-  { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#C09B5F' }, { weight: 0.7 }] },
-  { featureType: 'administrative.province', elementType: 'geometry.stroke', stylers: [{ color: '#8E4E3A' }, { weight: 1 }] },
-  { featureType: 'administrative.country', elementType: 'geometry.stroke', stylers: [{ color: '#4A2C2A' }, { weight: 1.4 }] },
+  { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#B8734F' }, { weight: 0.7 }] },
+  { featureType: 'administrative.province', elementType: 'geometry.stroke', stylers: [{ color: '#6B4226' }, { weight: 1 }] },
+  { featureType: 'administrative.country', elementType: 'geometry.stroke', stylers: [{ color: '#302820' }, { weight: 1.4 }] },
   // Roads — the branded backbone. Copper highways with terracotta casing carry
   // the identity; arterials in sand/gold; local streets warm-white.
   { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FBF4E6' }] },
   { featureType: 'road.local', elementType: 'geometry', stylers: [{ color: '#FBF4E6' }] },
   { featureType: 'road.arterial', elementType: 'geometry.fill', stylers: [{ color: '#E1C99F' }] },
-  { featureType: 'road.arterial', elementType: 'geometry.stroke', stylers: [{ color: '#C09B5F' }] },
+  { featureType: 'road.arterial', elementType: 'geometry.stroke', stylers: [{ color: '#B8734F' }] },
   { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#B8734F' }] },
-  { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#8E4E3A' }] },
+  { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#6B4226' }] },
   { featureType: 'road.highway.controlled_access', elementType: 'geometry.fill', stylers: [{ color: '#A9633F' }] },
-  { featureType: 'road.highway.controlled_access', elementType: 'geometry.stroke', stylers: [{ color: '#4A2C2A' }] },
+  { featureType: 'road.highway.controlled_access', elementType: 'geometry.stroke', stylers: [{ color: '#302820' }] },
   // Transit — sand beds, terracotta lines
   { featureType: 'transit', elementType: 'geometry', stylers: [{ color: '#D6C097' }] },
-  { featureType: 'transit.line', elementType: 'geometry', stylers: [{ color: '#8E4E3A' }] },
+  { featureType: 'transit.line', elementType: 'geometry', stylers: [{ color: '#6B4226' }] },
 ];
 
 // appLocalStorage key for cached server-resolved coordinates. Keyed by raw URL
@@ -376,7 +376,7 @@ export function buildColoredPinIcon(color: string): GoogleMapsIcon | undefined {
   };
 }
 
-const PILL_FONT = '600 13px Amiri, "Segoe UI", system-ui, sans-serif';
+const PILL_FONT = '700 13px Tajawal, Arial, sans-serif';
 const PILL_HEIGHT = 28;
 const PILL_PAD_X = 14;
 const PILL_MAX_TEXT_WIDTH = 200;
@@ -434,7 +434,7 @@ export function buildPillIcon(label: string, color: string): GoogleMapsIcon | un
   const xml = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${totalH}" viewBox="0 0 ${w} ${totalH}">
     <rect x="0" y="0" width="${w}" height="${h}" rx="${h / 2}" ry="${h / 2}" fill="${color}" stroke="#ffffff" stroke-width="1.5"/>
     <path d="M${w / 2 - 5} ${h - 1} L${w / 2} ${h + tail - 2} L${w / 2 + 5} ${h - 1} Z" fill="${color}" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
-    <text x="${w / 2}" y="${h / 2 + 5}" text-anchor="middle" fill="#ffffff" font-family="Amiri, 'Segoe UI', system-ui, sans-serif" font-weight="600" font-size="13">${escapeXmlText(truncated)}</text>
+    <text x="${w / 2}" y="${h / 2 + 5}" text-anchor="middle" fill="#ffffff" font-family="Tajawal, Arial, sans-serif" font-weight="600" font-size="13">${escapeXmlText(truncated)}</text>
   </svg>`;
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(xml)}`,
@@ -470,7 +470,7 @@ export function buildClusterIcon(count: number, color: string = '#B8734F'): Goog
   const fontSize = count >= 100 ? 14 : count >= 10 ? 15 : 16;
   const xml = `<svg xmlns="http://www.w3.org/2000/svg" width="${d}" height="${d}" viewBox="0 0 ${d} ${d}">
     <circle cx="${r}" cy="${r}" r="${r - 2}" fill="${color}" stroke="#ffffff" stroke-width="2"/>
-    <text x="${r}" y="${r + fontSize / 3 + 1}" text-anchor="middle" fill="#ffffff" font-family="Amiri, 'Segoe UI', system-ui, sans-serif" font-weight="700" font-size="${fontSize}">${text}</text>
+    <text x="${r}" y="${r + fontSize / 3 + 1}" text-anchor="middle" fill="#ffffff" font-family="Tajawal, Arial, sans-serif" font-weight="700" font-size="${fontSize}">${text}</text>
   </svg>`;
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(xml)}`,

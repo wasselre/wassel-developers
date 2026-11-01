@@ -363,27 +363,38 @@ const PNG = 'data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'A');
 const PJ = await mkProject('Synthetic signing project');
 const P2 = await mkProject('Synthetic project with its own fee');
 
-await test("the seeded form is the owner's Word form; agents read it but cannot change it", async () => {
+// What a company writes in Sales settings before it issues anything.
+const COMPANY_FORM = {
+  title: 'نموذج حجز وحدة', terms: Array.from({ length: 13 }, (_, i) => `بند اختبار ${i + 1}`),
+  bank: { name: 'بنك الاختبار', account_name: 'شركة الاختبار', iban: 'SA1100000000000000000011' },
+  fee: 20000, days: 2, projects: {}, signatory: { name: '', title: '' }, signature_image: null, stamp_image: null,
+};
+
+await test('the seeded form is blank: no reservation is issued until the company writes its own', async () => {
   const f = await formGet(U.yusuf);
   assert.equal(f.version, 1);
   assert.equal(f.form.title, 'نموذج حجز وحدة');
-  assert.equal(f.form.terms.length, 13);
-  assert.equal(f.form.bank.iban, 'SA9480000454608016990120');
+  assert.deepEqual(f.form.terms, []);
+  assert.deepEqual(f.form.bank, { name: '', account_name: '', iban: '' });
   assert.equal(f.can_edit, false);
   await rejects(formSave(U.yusuf, f.form, 1), /administrator or a sales manager/);
   await rejects(formGet(U.outsider), /Sales workspace access required/);
+  const p = await mkProject('مشروع نموذج فارغ'), u = await mkUnit(p), c = await insert('clients', { client_name: 'عميل', phone_number: '0551234599' });
+  await rejects(generate(U.owner, u, c), /Set up the reservation form/);
+  const saved = await formSave(U.owner, COMPANY_FORM, 1);
+  assert.equal(saved.version, 2);
 });
 
 await test('a sales manager saves a new version; stale saves and invalid values are refused', async () => {
   const f = await formGet(U.manager);
   assert.equal(f.can_edit, true);
-  await rejects(formSave(U.manager, { ...f.form, bank: { ...f.form.bank, iban: 'SA12' } }, 1), /Saudi IBAN/);
-  await rejects(formSave(U.manager, { ...f.form, terms: [] }, 1), /1 to 40 terms/);
-  await rejects(formSave(U.manager, { ...f.form, signature_image: 'data:text/html;base64,AAAA' }, 1), /PNG or JPEG/);
-  const saved = await formSave(U.manager, { ...f.form, projects: { [P2]: { fee: 15000, days: 5 } } }, 1);
-  assert.equal(saved.version, 2);
+  await rejects(formSave(U.manager, { ...f.form, bank: { ...f.form.bank, iban: 'SA12' } }, 2), /Saudi IBAN/);
+  await rejects(formSave(U.manager, { ...f.form, terms: [] }, 2), /1 to 40 terms/);
+  await rejects(formSave(U.manager, { ...f.form, signature_image: 'data:text/html;base64,AAAA' }, 2), /PNG or JPEG/);
+  const saved = await formSave(U.manager, { ...f.form, projects: { [P2]: { fee: 15000, days: 5 } } }, 2);
+  assert.equal(saved.version, 3);
   assert.deepEqual(saved.form.projects, { [P2]: { fee: 15000, days: 5 } });
-  await rejects(formSave(U.manager, saved.form, 1), /changed by someone else/);
+  await rejects(formSave(U.manager, saved.form, 2), /changed by someone else/);
   await rejects(q(`update app_reservation_form_versions set form='{}' where version=1`), /immutable/);
 });
 
@@ -398,7 +409,7 @@ await test('the agent creates a request: fee, duration, form and bank come from 
   const doc = (await q('select * from app_inventory_documents where transaction_id=$1', [TX1]))[0];
   assert.equal(doc.template_json.attrs.reservationLayout, 'v3');
   assert.equal(doc.snapshot.reservation_days, 2);
-  assert.equal(doc.snapshot.bank_iban, 'SA9480000454608016990120', "the browser's bank values are ignored");
+  assert.equal(doc.snapshot.bank_iban, COMPANY_FORM.bank.iban, "the browser's bank values are ignored");
   assert.equal(doc.snapshot.form.terms.length, 13);
   assert.equal(doc.snapshot.client_id_number, '1000000001');
   assert.equal(tx.document_hash, await scalar('select app_private.reservation_doc_hash($1)', [TX1]));

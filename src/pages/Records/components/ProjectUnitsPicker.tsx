@@ -11,7 +11,7 @@
  * on purpose so its own unit drawer / compare modal can stack above it — and it
  * can only do that if the browser is rendered OUTSIDE the modal.
  *
- * The browser lists every `all_projects` project (all of them are Alkhoyool's
+ * The browser lists every `all_projects` project (all of them are the company's
  * own). The form's project field normally looks up All Projects (appointments,
  * visits, financing and ownership transfer since 2026-10-11) → stored as picked.
  * A field still pointing at Our Projects stores the Our Projects entry whose

@@ -11,9 +11,9 @@
 
 const GRADE_META: Record<string, { ar: string; en: string; color: string }> = {
   A: { ar: 'ممتاز', en: 'Excellent', color: '#B8734F' },
-  B: { ar: 'جيد', en: 'Good', color: '#C09B5F' },
-  C: { ar: 'متوسط', en: 'Fair', color: '#8E4E3A' },
-  D: { ar: 'ضعيف', en: 'Poor', color: '#4A4E54' },
+  B: { ar: 'جيد', en: 'Good', color: '#B8734F' },
+  C: { ar: 'متوسط', en: 'Fair', color: '#6B4226' },
+  D: { ar: 'ضعيف', en: 'Poor', color: '#302820' },
 };
 
 interface Props {

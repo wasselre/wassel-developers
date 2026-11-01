@@ -1,3 +1,5 @@
+import type { PublicCompanyProfile } from '../companyProfile/format';
+
 export type Language = 'ar' | 'en';
 export interface AgentPolicy {
     mode: 'off' | 'test' | 'on';
@@ -51,6 +53,8 @@ export interface SearchCriteria {
     unit_code?:string;
 }
 export interface AgentContext {
+    /** Who the assistant speaks for; read at the start of a turn. */
+    company?: PublicCompanyProfile;
     session: string;
     chat_wid: string;
     client_id: string;

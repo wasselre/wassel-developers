@@ -13,6 +13,9 @@
  * not touch the logged-in app's stored preference).
  */
 
+import type { CSSProperties } from 'react';
+import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyDisplayName, companyThemeVars } from '@/lib/companyProfile/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Building2, CheckCircle2, Globe, Library, Loader2, MapPin, Phone, Search, Send } from 'lucide-react';
@@ -38,6 +41,9 @@ export default function BrokerPortalPage() {
   const [params, setParams] = useSearchParams();
   const isAr = params.get('lang') !== 'en';
   const t = makeT(isAr);
+  const company = useCompanyProfile();
+  const brand = companyDisplayName(company, isAr ? 'ar' : 'en');
+  const logo = companyLogoUrl(company);
   const projectId = params.get('p');
   const tabParam = params.get('tab') as TabKey | null;
   const tab: TabKey = tabParam && TABS.includes(tabParam) ? tabParam : (params.get('u') ? 'units' : 'overview');
@@ -149,15 +155,15 @@ export default function BrokerPortalPage() {
 
 
   return (
-    <div className="min-h-screen bg-cream-light text-charcoal overflow-x-hidden" style={{ fontFamily: '"Amiri", serif' }}>
+    <div className="min-h-screen bg-cream-light text-charcoal overflow-x-hidden" style={companyThemeVars(company) as CSSProperties}>
       {/* Top bar */}
       <header className="bg-white/90 backdrop-blur-sm border-b border-sand/40">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <img src="/assets/app-mark.png" alt="" className="w-9 h-9 object-contain shrink-0" />
+            {logo && <img src={logo} alt="" className="w-9 h-9 object-contain shrink-0" />}
             <div className="min-w-0">
-              <div className="text-sm font-bold text-chocolate truncate">{title || t('brand')}</div>
-              <div className="text-[11px] text-charcoal/50 truncate">{t('portalName')} · {t('brand')}</div>
+              <div className="text-sm font-bold text-chocolate truncate">{title || brand}</div>
+              <div className="text-[11px] text-charcoal/50 truncate">{[t('portalName'), brand].filter(Boolean).join(' · ')}</div>
             </div>
           </div>
           <button
@@ -199,7 +205,7 @@ export default function BrokerPortalPage() {
           <div className="space-y-8">
             {/* Developer hero */}
             <section className="relative overflow-hidden rounded-3xl bg-chocolate text-white px-6 sm:px-10 py-10 sm:py-14 shadow-xl">
-              <img src="/assets/app-mark.png" alt="" className="absolute -bottom-10 -inset-e-10 w-64 opacity-[0.07] pointer-events-none" />
+              {logo && <img src={logo} alt="" className="absolute -bottom-10 -inset-e-10 w-64 opacity-[0.07] pointer-events-none" />}
               <div className="relative max-w-3xl">
                 <div className="text-copper-200 text-sm font-bold mb-2">{t('portalName')}</div>
                 <h1 className="text-3xl sm:text-5xl font-bold leading-tight">{title}</h1>
@@ -290,8 +296,8 @@ export default function BrokerPortalPage() {
       <footer className="border-t border-sand/40 mt-10">
         <div className="max-w-7xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-charcoal/55">
           <div className="inline-flex items-center gap-2">
-            <img src="/assets/app-mark.png" alt="" className="w-5 h-5 object-contain" />
-            {t('poweredBy')}
+            {logo && <img src={logo} alt="" className="w-5 h-5 object-contain" />}
+            {brand}
           </div>
           <div>{t('lastUpdated')}</div>
         </div>

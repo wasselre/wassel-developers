@@ -49,7 +49,7 @@ export default function TriggerNode({ data, selected }: NodeProps & { data: Trig
         type="source"
         position={Position.Bottom}
         isConnectable={false}
-        style={{ background: '#F5EDE0', border: '2px solid #B8734F', width: 10, height: 10 }}
+        style={{ background: '#F8F5E9', border: '2px solid #B8734F', width: 10, height: 10 }}
       />
     </div>
   );

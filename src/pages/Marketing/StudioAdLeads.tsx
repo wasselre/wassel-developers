@@ -264,10 +264,10 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
       </p>
       <div className="app-fields">
         <Field label={s.text("اسم الإعلان", "Ad name")} hint={s.text("يظهر على مهمة الاتصال: «إعلان: …»", "Shown on the call task: «إعلان: …»")}>
-          <input maxLength={120} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Samma Ad3" />
+          <input maxLength={120} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Project Ad3" />
         </Field>
         <Field label={s.text("رقم إعلان Meta", "Meta ad ID")}>
-          <input dir="ltr" inputMode="numeric" value={form.meta_ad_id} onChange={(e) => setForm({ ...form, meta_ad_id: e.target.value })} placeholder="120252392129360732" />
+          <input dir="ltr" inputMode="numeric" value={form.meta_ad_id} onChange={(e) => setForm({ ...form, meta_ad_id: e.target.value })} placeholder="120000000000000000" />
         </Field>
         {form.id && (
           <Field label={s.text("الحالة", "Status")}>

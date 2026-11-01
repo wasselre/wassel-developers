@@ -7,7 +7,7 @@ export function buildWhatsAppSessionConfig(appOrigin: string, hmacKey: string, p
   // The approved Vercel deployment is protected. A signed webhook still needs
   // to reach the handler before that handler can check its HMAC.
   if (!protectionBypass || !/^[\x21-\x7e]{16,256}$/.test(protectionBypass))
-    throw new WhatsAppSetupError(503, 'WEBHOOK_ACCESS_MISSING', 'Configure server-side webhook access to the protected Alkhoyool deployment.');
+    throw new WhatsAppSetupError(503, 'WEBHOOK_ACCESS_MISSING', 'Configure server-side webhook access to the protected deployment.');
   return { webhooks: [{
     url: approvedWebhookUrl(appOrigin),
     events: ['message.any', 'message.ack', 'message.reaction', 'message.revoked', 'message.edited', 'session.status'],

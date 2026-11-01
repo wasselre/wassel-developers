@@ -23,7 +23,7 @@ export async function proxyWaha(request, { gatewayOrigin, apiKey, proxySecret, i
     /^\/api\/app_[a-z0-9_]+\/(?:auth\/(?:qr|request-code)|chats|lids|contacts|groups)(?:\/[^?#]*)?$/.test(path) ||
     /^\/api\/files\/app_[a-z0-9_]+\/[^/]+$/.test(path)
   );
-  if (!(registry || sendRoute || sessionRoute)) return fail(403,'Gateway route is outside the Alkhoyool session scope');
+  if (!(registry || sendRoute || sessionRoute)) return fail(403,'Gateway route is outside the session scope');
   if (!['GET','POST','PUT','DELETE'].includes(request.method) || (request.method === 'DELETE' && !/^\/api\/app_[a-z0-9_]+\/chats\//.test(path))) return fail(405,'Unsupported method');
   // Linking codes must stay in a body, never in a logged URL query.
   if (/\/auth\/request-code$/.test(path) && (request.method !== 'POST' || url.search)) return fail(405,'Unsupported pairing request');
@@ -32,7 +32,7 @@ export async function proxyWaha(request, { gatewayOrigin, apiKey, proxySecret, i
   if (body && body.length > MAX_BODY) return fail(413,'Body too large');
   if ((registry && request.method !== 'GET') || sendRoute) {
     let payload; try { payload=JSON.parse(new TextDecoder().decode(body)); } catch { return fail(400,'JSON body required'); }
-    if (!ownSession(registry ? payload.name : payload.session)) return fail(403,'Only Alkhoyool sessions are allowed');
+    if (!ownSession(registry ? payload.name : payload.session)) return fail(403,'Only app sessions are allowed');
   }
   try {
     const response = await fetchImpl(origin.origin + url.pathname.slice('/waha'.length) + url.search,{ method:request.method, body, redirect:'error', signal:AbortSignal.timeout(25_000), headers:{'X-Api-Key':apiKey,...(request.headers.get('content-type') ? {'Content-Type':request.headers.get('content-type')} : {})} });

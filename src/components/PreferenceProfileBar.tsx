@@ -141,7 +141,7 @@ export default function PreferenceProfileBar({
             <span
               key={p.id}
               className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold transition"
-              style={active ? { backgroundColor: '#B8734F', borderColor: '#B8734F', color: '#fff' } : { backgroundColor: '#fff', borderColor: '#D4B89655', color: '#4A4E54' }}
+              style={active ? { backgroundColor: '#B8734F', borderColor: '#B8734F', color: '#fff' } : { backgroundColor: '#fff', borderColor: '#E8D9C055', color: '#302820' }}
             >
               <button type="button" onClick={() => doSwitch(p.id)} disabled={disabled || busy} className="disabled:cursor-not-allowed">
                 {p.name}

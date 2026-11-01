@@ -1,7 +1,8 @@
 import type { AgentContext, AgentPlan, Language } from '../../../src/lib/whatsappAgent/types.js';
 import { checkReply, groundedNumbers } from '../salesAgent/guard.js';
 import { AGENT_TOOLS, TurnTools } from './tools.js';
-import { APP_SYSTEM } from './prompt.js';
+import { appSystemPrompt } from './prompt.js';
+import { EMPTY_COMPANY_PROFILE, companyDisplayName } from '../../../src/lib/companyProfile/format.js';
 import config from '../../../config/whatsapp-agent.json';
 export type ModelBlock = {
     type: 'text';
@@ -50,6 +51,8 @@ export function checkAgentReply(reply: string, tools: TurnTools, ctx: AgentConte
 /** No SQL or sends inside the model loop. A single durable commit later stages its validated plan. */
 export async function planAgentTurn(ctx: AgentContext, generate: Generate, limits = { rounds: config.maxRounds, deadlineMs: config.deadlineMs }): Promise<AgentPlan> {
     const tools = new TurnTools(ctx);
+    const company = ctx.company ?? EMPTY_COMPANY_PROFILE;
+    const companyName = companyDisplayName(company, ctx.language);
     const trace: AgentPlan['trace'] = [];
     let usage = { input_tokens: 0, output_tokens: 0 };
     let problems: string[] = [];
@@ -65,7 +68,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         return make(fallbackText(ctx.language), true);
     }
     if (/^(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|هلا|مرحبا|أهلا|hello|hi|hey)[! .،]*$/i.test(raw))
-        return make(ctx.language === 'ar' ? 'حياك الله في الخيول العربية، كيف أقدر أخدمك؟' : 'Welcome to Alkhoyool. How can I help you?');
+        return make(ctx.language === 'ar' ? `حياك الله${companyName ? ` في ${companyName}` : ''}، كيف أقدر أخدمك؟` : `Welcome${companyName ? ` to ${companyName}` : ''}. How can I help you?`);
     const messages: ModelMessage[] = [{ role: 'user', content: JSON.stringify({ now: ctx.now, language: ctx.language, history: ctx.messages.slice(-config.maxHistory), calls: ctx.calls, profiles: ctx.profiles, main_project: ctx.main_project, original_attribution: ctx.original_attribution, commitments: ctx.commitments, asked: ctx.asked, sent_projects: ctx.sent_projects, pending_questions: ctx.pending_questions, colleague_answers: ctx.colleague_answers }) }];
     const signal = AbortSignal.timeout(limits.deadlineMs);
     let rewritten = false;
@@ -73,7 +76,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
         for (let round = 0; round < limits.rounds; round++) {
             if (signal.aborted)
                 throw new Error('Turn deadline exceeded');
-            const response = await generate({ system: APP_SYSTEM, messages, tools: AGENT_TOOLS, signal });
+            const response = await generate({ system: appSystemPrompt(company), messages, tools: AGENT_TOOLS, signal });
             usage = { input_tokens: usage.input_tokens + (response.usage?.input_tokens ?? 0), output_tokens: usage.output_tokens + (response.usage?.output_tokens ?? 0) };
             messages.push({ role: 'assistant', content: response.content });
             const calls = response.content.filter((b): b is Extract<ModelBlock, {

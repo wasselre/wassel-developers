@@ -1,3 +1,4 @@
+import { EMPTY_COMPANY_PROFILE } from '@/lib/companyProfile/format';
 import { describe,it,expect } from 'vitest';
 import type { AppRecord } from '@/types';
 import { clientDocumentFields,unitDocumentFields,reservationExpiry,searchReservationClients } from './form';
@@ -35,14 +36,19 @@ describe('reservation field resolution',()=>{
     expect(()=>reservationExpiry('2026-09-14',1.5)).toThrow();
     expect(()=>reservationExpiry('2026-02-31',2)).toThrow();
   });
-  it("prints the owner's complete Word form with its bank details",()=>{
-    const template=buildPhotoReservationTemplate(), text=JSON.stringify(template);
+  it("prints the company's own terms with its bank details",()=>{
+    const terms=['تدفع الرسوم إلى {{company}} في البنك {{bank_name}} باسم ({{bank_account_name}}) وآيبان رقم ({{bank_iban}}).'];
+    const template=buildPhotoReservationTemplate({title:'نموذج حجز وحدة',terms}), text=JSON.stringify(template);
     expect(hasIncompleteTerms(template)).toBe(false);
     expect(isPhotoReservationTemplate(template) && isReservationFormV2(template)).toBe(true);
     expect(text).toContain('نموذج حجز وحدة');
-    expect(text).toContain('بعد الإفراغ وسداد كامل القيمة');
-    const filled=JSON.stringify(fillReservationTemplate(template,{bank_name:'الراجحي',bank_account_name:'الخيول العربية للتطوير العمراني',bank_iban:'SA9480000454608016990120'}));
-    expect(filled).toContain('في البنك الراجحي باسم (الخيول العربية للتطوير العمراني) وآيبان رقم (SA9480000454608016990120)');
+    const filled=JSON.stringify(fillReservationTemplate(template,{...reservationDisplayValues({},{...EMPTY_COMPANY_PROFILE,display_name_ar:'شركة الاختبار'}),bank_name:'بنك الاختبار',bank_account_name:'شركة الاختبار',bank_iban:'TEST-IBAN-0001'}));
+    expect(filled).toContain('تدفع الرسوم إلى شركة الاختبار في البنك بنك الاختبار باسم (شركة الاختبار) وآيبان رقم (TEST-IBAN-0001)');
+  });
+  it('prints no company terms when none are written',()=>{
+    const text=JSON.stringify(buildPhotoReservationTemplate({title:'نموذج حجز وحدة',terms:[]}));
+    expect(text).toContain('إعدادات المبيعات');
+    expect(JSON.stringify(buildPhotoReservationTemplate())).toContain('إعدادات المبيعات');
   });
   it('keeps documents frozen from the photographed form on their own layout',()=>{
     const legacy={type:'doc',content:[{type:'heading',content:[{type:'text',text:'حجز وحدة سكنية'}]}]};

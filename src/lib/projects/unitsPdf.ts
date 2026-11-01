@@ -24,6 +24,8 @@ import {
   resolveUnitPaymentPlans, type PaymentPlanRow,
 } from '@/lib/projects/paymentPlans';
 import { resolveProjectDelivery } from '@/lib/projectMessage/delivery';
+import { COMPANY_COLOR, applyCompany, companyMarkToken } from '@/lib/companyProfile/client';
+import { CUSTOMER_COLORS, documentFontFaces } from '@/lib/companyProfile/format';
 
 /** jsPDF + html2canvas are ~600 KB. Pages that only offer a PDF button (client
  *  options, units, unit drawer) import this module; the libraries load on the
@@ -33,13 +35,15 @@ async function loadPdfLibs() {
   return { jsPDF, html2canvas };
 }
 
+/** A customer reads these: neutral greys, and the company's own colour as the accent. */
 const BRAND = {
-  chocolate: '#4C3C70',
-  copper: '#4C3C70',
-  sand: '#E3CCB8',
-  cream: '#FDFAF5',
-  charcoal: '#4A4E54',
+  chocolate: COMPANY_COLOR,
+  copper: COMPANY_COLOR,
+  sand: CUSTOMER_COLORS.line,
+  cream: CUSTOMER_COLORS.tint,
+  charcoal: CUSTOMER_COLORS.text,
 };
+const FONT = 'Tajawal,Arial,sans-serif';
 
 /**
  * What a customer document prints where a fact is missing: an em-dash, in both
@@ -79,12 +83,12 @@ function place(project: ProjectView, isAr: boolean): string {
   return [project.district, project.city].filter(Boolean).join(isAr ? '، ' : ', ');
 }
 
-/** Official Alkhoyool logo on white, with the brand's sand divider. */
+/** The company's own logo on white, with a quiet divider. */
 function headerHtml(project: ProjectView, isAr: boolean, subtitle: string): string {
   const loc = place(project, isAr);
   return `
     <div style="background:#fff;color:${BRAND.chocolate};border-bottom:3px solid ${BRAND.sand};padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/app-logo.png" alt="" style="height:52px;width:auto;display:block" />
+      ${companyMarkToken(isAr, 52)}
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:16px;font-weight:700">${esc(project.name) || (isAr ? 'مشروع' : 'Project')}</div>
         <div style="font-size:11px;opacity:.85">${esc(loc)}</div>
@@ -124,20 +128,21 @@ function pdfContainer() {
   frame.style.cssText = 'position:absolute;left:-9999px;top:0;width:1200px;height:1600px;border:0';
   document.body.appendChild(frame);
   const doc = frame.contentDocument!;
-  doc.head.innerHTML = `<style>@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/app-arabic-bold.otf');font-weight:700}html,body{margin:0;background:#fff;color:#4a4e54}*{border-color:#e3ccb8}table{border-collapse:collapse}</style>`;
+  doc.head.innerHTML = `<style>${documentFontFaces(location.origin)}html,body{margin:0;background:#fff;color:${CUSTOMER_COLORS.text}}*{border-color:${CUSTOMER_COLORS.line}}table{border-collapse:collapse}</style>`;
   const container = doc.createElement('div');
   doc.body.appendChild(container);
   return { container, doc, frame };
 }
 async function pdfFonts(doc: Document) {
-  await Promise.all([doc.fonts.load("400 16px 'Alkhoyool Arabic'"), doc.fonts.load("700 16px 'Alkhoyool Arabic'")]);
+  await Promise.all([doc.fonts.load('500 16px Tajawal'), doc.fonts.load('700 16px Tajawal')]);
   await doc.fonts.ready;
 }
 /** Measure complete table rows in the same isolated font context as the PDF. */
 export async function paginateTableHtml(html: string, orientation: 'portrait' | 'landscape'): Promise<string[]> {
+  const painted = await applyCompany(html);
   const { container, doc, frame } = pdfContainer();
   try {
-    container.innerHTML = html;
+    container.innerHTML = painted;
     await Promise.all(Array.from(container.querySelectorAll('img')).map(imgReady));
     await pdfFonts(doc);
     const root = container.firstElementChild as HTMLElement;
@@ -171,8 +176,9 @@ export async function paginateTableHtml(html: string, orientation: 'portrait' | 
 }
 export async function rasterizeToPdf(html: string, orientation: 'portrait' | 'landscape'): Promise<Blob> {
   const { jsPDF, html2canvas } = await loadPdfLibs();
+  const painted = await applyCompany(html);
   const { container, doc, frame } = pdfContainer();
-  container.innerHTML = html;
+  container.innerHTML = painted;
   try {
     await Promise.all(Array.from(container.querySelectorAll('img')).map(imgReady));
     await pdfFonts(doc);
@@ -233,9 +239,10 @@ export async function rasterizeSectionsToPdf(
   const pageW = orientation === 'landscape' ? 297 : 210;
   const pageH = orientation === 'landscape' ? 210 : 297;
 
+  const painted = await Promise.all(present.map(applyCompany));
   const { container, doc, frame } = pdfContainer();
   try {
-    for (const [index, html] of present.entries()) {
+    for (const [index, html] of painted.entries()) {
       container.innerHTML = html;
       await Promise.all(Array.from(container.querySelectorAll('img')).map(imgReady));
       await pdfFonts(doc);
@@ -346,7 +353,7 @@ export async function buildUnitsTablePdf({
     : `${units.length} units · ${today(false)}`;
 
   const html = `
-  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:1123px;box-sizing:border-box;background:#fff;font-family:'Alkhoyool Arabic',Arial,sans-serif;color:${BRAND.charcoal}">
+  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:1123px;box-sizing:border-box;background:#fff;font-family:${FONT};color:${BRAND.charcoal}">
     ${headerHtml(project, isAr, subtitle)}
     <div style="padding:22px 32px">
       <table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid ${BRAND.sand}66">
@@ -462,7 +469,7 @@ async function unitSheetSections({
   const sar = (n: number | null) => (n != null ? `${fmt(n)} ${cur}` : null);
   const m2 = (n: number | null) => (n != null ? `${fmt(n)} ${isAr ? 'م²' : 'm²'}` : null);
   const sheet = (body: string) =>
-    `<div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:'Alkhoyool Arabic',Arial,sans-serif;color:${BRAND.charcoal}">${body}</div>`;
+    `<div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:${FONT};color:${BRAND.charcoal}">${body}</div>`;
 
   const planUri = await resolvePlanDataUri(unit.planImage);
   const planRows = resolveUnitPaymentPlans(unit.raw, isAr);
@@ -660,7 +667,7 @@ export async function buildPaymentPlansPdf({
     : `Payment plans · ${rows.length} plan${rows.length === 1 ? '' : 's'} · ${today(false)}`;
 
   const html = `
-  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:'Alkhoyool Arabic',Arial,sans-serif;color:${BRAND.charcoal}">
+  <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;box-sizing:border-box;background:#fff;font-family:${FONT};color:${BRAND.charcoal}">
     ${headerHtml(project, isAr, subtitle)}
     <div style="padding:24px 32px">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid ${BRAND.copper};padding-bottom:8px;margin-bottom:14px">

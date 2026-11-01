@@ -36,7 +36,7 @@ BEGIN
  extra:=jsonb_strip_nulls(jsonb_build_object('client_id_number',extra->'client_id_number','client_email',extra->'client_email','client_phone',extra->'client_phone'));
  IF NULLIF(btrim(extra->>'client_id_number'),'') IS NULL THEN RAISE EXCEPTION 'Enter the client identity number'; END IF;
  form:=app_private.reservation_form();
- IF form.id IS NULL THEN RAISE EXCEPTION 'Set up the reservation form in Sales settings first'; END IF;
+ IF form.id IS NULL OR jsonb_array_length(coalesce(form.form->'terms','[]'::jsonb))=0 OR NULLIF(btrim(form.form->'bank'->>'iban'),'') IS NULL THEN RAISE EXCEPTION 'Set up the reservation form in Sales settings first'; END IF;
  -- Date and price are authoritative; reject stale previews before creating anything.
  start_date:=(now() AT TIME ZONE 'Asia/Riyadh')::date;
  unit_price:=(u.data->>'total_price')::numeric;

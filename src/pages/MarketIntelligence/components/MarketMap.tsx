@@ -40,7 +40,7 @@ const RIYADH = { lat: 24.7136, lng: 46.6753 };
 
 /** Sequential copper ramp — light (cheap) to dark (expensive). Brand-derived,
  *  and monotonic in lightness so it still reads when printed in greyscale. */
-const RAMP = ['#F5EDE0', '#E8D5BC', '#D4B896', '#C09B5F', '#B8734F', '#8E4E3A', '#4A2C2A'];
+const RAMP = ['#F8F5E9', '#E8D5BC', '#E8D9C0', '#B8734F', '#B8734F', '#6B4226', '#302820'];
 const NO_DATA = '#E5E7EB';
 const COPPER = '#B8734F';
 

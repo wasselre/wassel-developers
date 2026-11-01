@@ -1,3 +1,4 @@
+import { useCompanyProfile } from '@/lib/companyProfile/client';
 import { useEffect, useState } from 'react';
 import { MessageCircle, AlertTriangle, Clock, Flame, BellRing, PhoneIncoming, CalendarClock, ArrowUpRight } from 'lucide-react';
 import type { FollowupTask, PriorityTier } from '../lib/myWork';
@@ -39,7 +40,7 @@ const TIER_STRIPE: Record<PriorityTier, string> = {
   1: '#DC2626', // hot lead — red
   2: '#DC2626', // customer replied — red
   3: '#D97706', // overdue — amber
-  4: '#4C3C70', // due today — copper
+  4: '#6B4226', // due today — copper
   5: '#9CA3AF', // quiet — muted
 };
 
@@ -95,6 +96,7 @@ function fmt(iso: string | null, isAr: boolean): string {
  */
 export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWhatsApp, onOpenChat, tier, hotLeadMinutes = HOT_LEAD_SLA_MS / 60_000, callback = false, contactSatisfied = false }: Props) {
   const salesProcess = useLiveSalesProcess();
+  const company = useCompanyProfile();
   const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
   const cfg = getFollowUpTypeConfig(task.typeKey);
   const typeLabel = cfg ? (isAr ? cfg.label_ar : cfg.label_en) : (task.typeKey ?? '');
@@ -102,7 +104,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
   const isWhatsApp = task.channel === 'whatsapp';
   // Why this WhatsApp follow-up exists and what to write (owner, 2026-10-18).
   const reason = isWhatsApp ? followupReason({ next_action_rule: task.nextActionRule, whatsapp_state: task.whatsappState,
-    whatsapp_attempt_number: task.whatsappAttempt, escalation_reason: task.escalationReason }, salesProcess.sequences, me) : null;
+    whatsapp_attempt_number: task.whatsappAttempt, escalation_reason: task.escalationReason }, salesProcess.sequences, me, company) : null;
   const objective = reason ? (isAr ? reason.ar : reason.en) : cfg ? (isAr ? cfg.objective_ar : cfg.objective_en) : '';
   const openTask = () => navigate(withReturnTo(`/model/followups/${task.followupId}`, returnTo));
   const chat = isWhatsApp && task.clientId && onOpenChat ? () => onOpenChat(task) : null;

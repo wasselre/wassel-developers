@@ -43,7 +43,7 @@ import { CALL_RESULT_TYPE, needsClassification } from '@/lib/callResult';
  * The guided Follow-up Workspace — replaces the generic form for `followups`.
  * The rep sees the mission + only-relevant context, acts (call/WhatsApp), records
  * an outcome, and saves. The save writes the follow-up (call_result +
- * actual_datetime + followup_status='completed' + snapshots); the checked Alkhoyool database engine then moves the client and creates the next task. The generic
+ * actual_datetime + followup_status='completed' + snapshots); the checked database engine then moves the client and creates the next task. The generic
  * form remains reachable via "Advanced Fields" (?generic=1).
  */
 export default function FollowUpWorkspacePage() {
@@ -149,9 +149,9 @@ export default function FollowUpWorkspacePage() {
   // Client preferences stay behind one button; the suggested options follow it.
   const [prefsOpenFor, setPrefsOpenFor] = useState<string | null>(null);
 
-  if (!model) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;
-  if (!record) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'المتابعة غير موجودة' : 'Follow-up not found'}</div>;
-  if (!canView) return <div className="p-6 text-[#8E4E3A]">{isAr ? 'لا تملك صلاحية عرض هذا السجل' : 'You do not have permission to view this record'}</div>;
+  if (!model) return <div className="p-6 text-[#6B4226]">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;
+  if (!record) return <div className="p-6 text-[#6B4226]">{isAr ? 'المتابعة غير موجودة' : 'Follow-up not found'}</div>;
+  if (!canView) return <div className="p-6 text-[#6B4226]">{isAr ? 'لا تملك صلاحية عرض هذا السجل' : 'You do not have permission to view this record'}</div>;
 
   const readOnly = !canEdit || ['completed', 'cancelled', 'skipped'].includes(String(record.data.followup_status));
   // The calls this task is about (a registered call, a missed call, a client who called): shown first.

@@ -421,7 +421,7 @@ export function ReadinessMeter({
         <div
           style={{
             height: '100%', width: `${Math.round(frac * 100)}%`,
-            background: done ? 'var(--go, #2E7D32)' : 'var(--gold, #C09B5F)',
+            background: done ? 'var(--go, #2E7D32)' : 'var(--gold, #B8734F)',
           }}
         />
       </div>

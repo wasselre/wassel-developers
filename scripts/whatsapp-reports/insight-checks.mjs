@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const db=new PGlite();
 await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text);
+  CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),model_id uuid,data jsonb);
+  GRANT USAGE ON SCHEMA public TO authenticated; GRANT SELECT ON public.models,public.records TO authenticated;
+  INSERT INTO public.models(name) VALUES('all_projects');
+  INSERT INTO public.records(model_id,data) SELECT id,jsonb_build_object('project_name',n) FROM public.models,unnest(ARRAY['واحة 58','واحة 70','مجتمع الندى']) n;
   CREATE SCHEMA app_private; GRANT USAGE ON SCHEMA app_private TO authenticated;
   CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('test.admin',true),'')='true' $$;`);
 for(const name of ['20261007145622_manychat_read_mirror','20261007161502_whatsapp_reporting','20261007164428_whatsapp_client_insights','20261007173954_whatsapp_report_memory','20261012091244_whatsapp_broadcast_replies','20261012121341_whatsapp_flow_replies'])await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'));
@@ -17,8 +22,8 @@ const item=async(contact,time,direction,text,payload={},message=null,channel='wh
 };
 const human={bot:false,senderSource:{user_id:'77'},authorLabel:'Synthetic Agent'};
 await item('a','2026-10-05T10:00:00Z','in','السلام عليكم');
-await item('a','2026-10-06T08:00:00Z','in','كم سعر الخيول ٥٨ والخيول 70؟',{}, 'price'); // recognized projects, Arabic digits
-await item('a','2026-10-06T08:00:00Z','in','كم سعر الخيول ٥٨ والخيول 70؟',{},'price', 'whatsapp','message',1);
+await item('a','2026-10-06T08:00:00Z','in','كم سعر واحة ٥٨ و واحة 70؟',{}, 'price'); // recognized projects, Arabic digits
+await item('a','2026-10-06T08:00:00Z','in','كم سعر واحة ٥٨ و واحة 70؟',{},'price', 'whatsapp','message',1);
 await item('a','2026-10-06T08:05:00Z','out','Hello',human); // cannot start timer before explicit request
 await item('a','2026-10-06T09:00:00Z','in','التحدث مع المبيعات');
 await item('a','2026-10-06T09:01:00Z','out','Unknown sender'); // cannot prove human reply
@@ -27,7 +32,7 @@ await item('a','2026-10-06T09:10:00Z','out','How can I help?',human);
 await item('a','2026-10-06T09:20:00Z','in','تحدث مع المبيعات');
 await item('a','2026-10-06T09:50:00Z','out','Second reply',human); // repeat request doesn't duplicate client
 await item('b','2026-10-05T10:00:00Z','in','SMS',{},null,'sms');
-await item('b','2026-10-06T10:00:00Z','in','سكينة - وحدات سكنية');
+await item('b','2026-10-06T10:00:00Z','in','مجتمع الندى - وحدات سكنية');
 await item('b','2026-10-06T10:01:00Z','in','هل يوجد مبيعات بالاقساط للمقيمين');
 await item('b','2026-10-06T10:02:00Z','in','أرغب بزيارة المشروع ومعرفة الوحدات المتاحة');
 await item('c','2026-10-06T10:00:00Z','in','مرحبا',{},'multipart','whatsapp','message',0);
@@ -71,7 +76,7 @@ const r=await report();
 await test('clients counted once, outbound/system/SMS excluded and history distinguishes new/returning',()=>{assert.deepEqual(r.clients,{total:59,new:58,returning:1,broadcast:0,organic:59,organic_new:58,organic_returning:1});});
 await test('source-menu requests, Arabic/English normalization, multipart text, negatives and sales mentions',async()=>{assert.equal(r.requests.clients,2);assert.equal(r.topics.find(t=>t.topic==='sales').clients,2);assert.equal(r.topics.find(t=>t.topic==='finance').clients,1);const english=(await db.query("SELECT body,sales_request FROM app_private.whatsapp_insight_messages('2026-10-05','2026-10-06') WHERE contact_id='5' ORDER BY occurred_at")).rows;assert.deepEqual(english.map(x=>x.sales_request),[true,false]);});
 await test('timer begins at request, first request per client; unknown/bot/source-code/same-time/late replies excluded',()=>{assert.equal(r.requests.answered,1);assert.equal(r.requests.waiting,1);assert.equal(r.requests.average_seconds,600);assert.equal(r.requests.median_seconds,600);});
-await test('multiple project names, Arabic digits and duplicate message parts do not inflate clients',()=>{assert.deepEqual(r.projects,[{project:'الخيول 58',clients:1},{project:'الخيول 70',clients:1},{project:'سكينة',clients:1}]);assert.equal(r.topics.find(t=>t.topic==='price').clients,1);assert.equal(r.topics.find(t=>t.topic==='other').clients,56);});
+await test('multiple project names, Arabic digits and duplicate message parts do not inflate clients',()=>{assert.deepEqual(r.projects,[{project:'مجتمع الندى',clients:1},{project:'واحة 58',clients:1},{project:'واحة 70',clients:1}]);assert.equal(r.topics.find(t=>t.topic==='price').clients,1);assert.equal(r.topics.find(t=>t.topic==='other').clients,56);});
 await test('all displayed cohorts have matching client evidence and request/reply excerpts',async()=>{
   for(const [filter,n] of [[{clients:'all'},59],[{clients:'new'},58],[{clients:'returning'},1],[{cohort:'replied'},1],[{cohort:'waiting'},1],...r.topics.map(t=>[{topic:t.topic},t.clients]),...r.projects.map(p=>[{project:p.project},p.clients])])assert.equal((await evidence(filter)).total,n,JSON.stringify(filter));
   const answered=(await evidence({cohort:'replied'})).rows[0];assert.equal(answered.text,'التحدث مع المبيعات');assert.equal(answered.reply_text,'How can I help?');assert.equal(answered.delay_seconds,600);

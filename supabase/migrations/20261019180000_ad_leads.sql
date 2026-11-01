@@ -1,8 +1,8 @@
 -- Customers who come from an ad (owner, 2026-10-19; docs/ad-attribution.md).
 --
--- A Meta Click-to-WhatsApp ad opens WhatsApp 920006015, which ManyChat runs.
+-- A Meta Click-to-WhatsApp ad opens the company's WhatsApp, which ManyChat runs.
 -- Each ad has its own ManyChat automation (trigger: that ad's ID) that adds the
--- ad's own tag, e.g. «Samma-IG1-G1(3P)». Here each such tag is linked to its ad
+-- ad's own tag, e.g. «Project-IG1-G1(3P)». Here each such tag is linked to its ad
 -- (Meta ad ID → the app's ad, ad set, campaign and project), and every customer
 -- who arrives with it:
 --   • is recorded as an ad lead (app_ad_leads): which ad, campaign, project, when;

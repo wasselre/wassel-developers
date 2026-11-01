@@ -248,7 +248,7 @@ function slugForFilename(s: string | null | undefined, fallback: string): string
  * not next to `buildPaymentPlansPdf`: the send dialog needs the name up front
  * while the ~600 KB PDF stack is only imported when the rep actually builds a
  * document. Sent to a client, it is the name their WhatsApp shows, so it
- * carries Alkhoyool's name like the units PDFs.
+ * carries the project's name like the units PDFs.
  */
 export function paymentPlansPdfFilename(project: Pick<ProjectView, 'id' | 'projectId' | 'name'>): string {
   return `app-payment-plans-${slugForFilename(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;

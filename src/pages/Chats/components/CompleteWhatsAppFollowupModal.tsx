@@ -1,3 +1,4 @@
+import { useCompanyProfile } from '@/lib/companyProfile/client';
 import { completeFollowUp } from '@/pages/Followups/lib/completeFollowup';
 import { useState } from 'react';
 import { X, Loader2, Clock } from 'lucide-react';
@@ -78,9 +79,10 @@ export default function CompleteWhatsAppFollowupModal({
 
   const typeKey = readFollowupType(followup.data);
   const salesProcess = useLiveSalesProcess();
+  const company = useCompanyProfile();
   const typeConfig = getFollowUpTypeConfig(typeKey, salesProcess);
   const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
-  const reason = followupReason(followup.data as Record<string, unknown>, salesProcess.sequences, me);
+  const reason = followupReason(followup.data as Record<string, unknown>, salesProcess.sequences, me, company);
 
   // Local editable draft, seeded from the follow-up's real state. The panel then
   // shows the honest choice ("did the client reply?"): send a check-in, mark as
@@ -197,7 +199,7 @@ export default function CompleteWhatsAppFollowupModal({
               {typeConfig ? (isAr ? typeConfig.label_ar : typeConfig.label_en) : (typeKey ?? '')}
               {scheduledISO ? ` · ${new Date(scheduledISO).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'medium' })}` : ''}
             </p>
-            {reason && <p className="mt-1 text-xs font-semibold text-[#8E4E3A]">{isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}</p>}
+            {reason && <p className="mt-1 text-xs font-semibold text-[#6B4226]">{isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}</p>}
           </div>
           <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-1 text-charcoal/50 hover:bg-sand/40 hover:text-charcoal">
             <X size={18} />
@@ -246,7 +248,7 @@ export default function CompleteWhatsAppFollowupModal({
               catch (err) { console.error('[CompleteWhatsAppFollowup] resolving the chat failed:', err); }
               finally { setSaving(false); onClose(); }
             }}
-            className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#C09B5F] bg-[#C09B5F]/10 px-4 py-2.5 text-sm font-bold text-[#8E4E3A] transition hover:bg-[#C09B5F]/20 disabled:opacity-40"
+            className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#B8734F] bg-[#B8734F]/10 px-4 py-2.5 text-sm font-bold text-[#6B4226] transition hover:bg-[#B8734F]/20 disabled:opacity-40"
             title={isAr ? 'إغلاق المحادثة وترك المتابعة في حالة انتظار الرد' : 'Close the chat and leave the follow-up waiting for a reply'}
           >
             {saving ? <Loader2 size={15} className="animate-spin" /> : <Clock size={15} />}

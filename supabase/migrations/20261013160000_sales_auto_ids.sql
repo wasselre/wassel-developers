@@ -31,7 +31,7 @@ BEGIN
   -- M13 (unchanged): gate behind the same model-level 'create' permission
   -- that gates record creation, so a low-privilege user can't inflate
   -- counters for a model they can't create on.
-  -- Alkhoyool Sales (2026-10-13): a Sales member may number the Sales records
+  -- Sales (2026-10-13): a Sales member may number the Sales records
   -- they can create (appointments.app_id, clients.client_code); the record
   -- itself is still checked by app_sales_record_save.
   IF NOT public.wassell_user_has_action((SELECT auth.uid()), p_model_id, 'create')

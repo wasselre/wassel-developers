@@ -40,7 +40,7 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
   let attempted = Boolean(job.create_attempted_at);
   try {
     // Validate the selected external channel afresh before every handoff or cancellation.
-    if (!provider.verifyTeam(await provider.getTeam())) throw new Error('The Alkhoyool Instagram account needs reconnection.');
+    if (!provider.verifyTeam(await provider.getTeam())) throw new Error('The Instagram account needs reconnection.');
     let post: liveProvider.ProviderPost | null;
     try {post = job.provider_id ? await provider.getPost(job.provider_id,key) : await provider.findPost(key);}
     catch(e) {

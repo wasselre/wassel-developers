@@ -43,7 +43,7 @@ export default function BenchmarkTab({ isAr }: { isAr: boolean }) {
         </select>
         <select className={selClass} value={filters.source_type ?? 'asking'} onChange={(e) => set({ source_type: e.target.value })}>
           <option value="asking">{isAr ? 'السوق المعروض' : 'Asking market'}</option>
-          <option value="our_verified">{isAr ? 'مخزون وصل' : 'Wassel verified'}</option>
+          <option value="our_verified">{isAr ? 'مخزون الشركة' : 'Company verified'}</option>
           <option value="transaction">{isAr ? 'صفقات فعلية' : 'Transactions'}</option>
         </select>
         <select className={selClass} value={filters.confidence_grade ?? ''} onChange={(e) => set({ confidence_grade: e.target.value || undefined })}>

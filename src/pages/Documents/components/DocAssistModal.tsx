@@ -146,7 +146,7 @@ export default function DocAssistModal({
               <div
                 dir="auto"
                 className="rounded-xl border border-sand/40 bg-cream/40 p-4 text-sm text-charcoal leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto mb-4"
-                style={{ fontFamily: "'Alkhoyool Arabic', serif" }}
+                style={{ fontFamily: "Tajawal, Arial, sans-serif" }}
               >
                 {result}
               </div>
@@ -192,7 +192,7 @@ export default function DocAssistModal({
               <div
                 dir="auto"
                 className="rounded-xl border border-sand/30 bg-cream/30 px-3 py-2 text-xs text-charcoal/60 leading-relaxed mb-4 max-h-20 overflow-hidden"
-                style={{ fontFamily: "'Alkhoyool Arabic', serif" }}
+                style={{ fontFamily: "Tajawal, Arial, sans-serif" }}
               >
                 {selectionText.slice(0, 220)}
                 {selectionText.length > 220 ? '…' : ''}

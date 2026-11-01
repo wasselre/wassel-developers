@@ -1,3 +1,5 @@
+import { companyLogoUrl, companyProfileNow } from '@/lib/companyProfile/client';
+import { companyDisplayName, fillCompanyInDocument, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -20,12 +22,14 @@ interface Props {
 
 const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
 
-/** Fetch the Wassel logo and downscale it to a compact PNG data URI so it can
+/** Fetch the company's logo and downscale it to a compact PNG data URI so it can
  *  be embedded directly in the template content (the DOCX builder only embeds
  *  data-URI images). Best-effort — returns null on any failure. */
-async function fetchLogoDataUri(maxWidth = 600): Promise<string | null> {
+async function fetchLogoDataUri(company: PublicCompanyProfile, maxWidth = 600): Promise<string | null> {
+  const logo = companyLogoUrl(company);
+  if (!logo) return null;
   try {
-    const res = await fetch('/assets/app-logo-full.png');
+    const res = await fetch(logo);
     if (!res.ok) return null;
     const blob = await res.blob();
     const bmp = await createImageBitmap(blob);
@@ -96,13 +100,15 @@ export default function NewTemplateModal({ open, onClose, onCreated }: Props) {
     setBusy(true);
     try {
       const starter = starters.find((s) => s.id === starterId);
+      const company = await companyProfileNow();
+      const lang = isAr ? 'ar' : 'en';
       let contentJson: Record<string, unknown> = starter
-        ? (buildStarterContent(starter, isAr) as Record<string, unknown>)
+        ? (fillCompanyInDocument(buildStarterContent(starter, isAr), company, lang) as Record<string, unknown>)
         : EMPTY_DOC;
-      // Brand the starter with the Wassel logo (centered, top) so the generated
+      // Brand the starter with the company's logo (centered, top) so the generated
       // PDF looks official out of the box. Best-effort — skip if fetch fails.
       if (starter) {
-        const logo = await fetchLogoDataUri();
+        const logo = await fetchLogoDataUri(company);
         if (logo) {
           const logoNode = { type: 'image', attrs: { src: logo, width: 18, align: 'center' } };
           const existing = Array.isArray(contentJson.content) ? (contentJson.content as unknown[]) : [];
@@ -118,7 +124,7 @@ export default function NewTemplateModal({ open, onClose, onCreated }: Props) {
           ...DEFAULT_PAGE_SETTINGS,
           // Narrow margins keep a full info-table + terms + signatures on one A4 page.
           margin: 'narrow',
-          footer_text: isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia',
+          footer_text: companyDisplayName(company, lang),
           show_page_numbers: true,
         });
       }

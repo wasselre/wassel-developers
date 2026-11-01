@@ -127,8 +127,8 @@ export const ASSET_USAGE_LABELS: Record<AssetUsage, Lbl> = {
 export const REF_KIND_LABELS: Record<RefKind, Lbl> = {
   competitor_post:  { ar: 'منشور منافس', en: 'Competitor post' },
   competitor_media: { ar: 'وسيط منافس', en: 'Competitor media' },
-  wassel_content:   { ar: 'محتوى وصل', en: 'Wassel content' },
-  wassel_file:      { ar: 'ملف وصل', en: 'Wassel file' },
+  wassel_content:   { ar: 'محتوى الشركة', en: 'Company content' },
+  wassel_file:      { ar: 'ملف الشركة', en: 'Company file' },
   file:             { ar: 'ملف', en: 'File' },
 };
 

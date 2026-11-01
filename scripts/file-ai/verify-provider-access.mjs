@@ -1,5 +1,5 @@
 // Uses the actual inherited analyzer and fal helper with synthetic inputs.
-// No source-company data is accessed. A private temporary Alkhoyool audio object
+// No source-company data is accessed. A private temporary audio object
 // is removed after the fal request; no application rows or metering rows are written.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -83,7 +83,7 @@ try {
   assert.ok(typeof result.description === 'string' && result.description.trim());
   assert.ok(profile.metadata.proposedVocabularyValues.primary_category.includes(result.primary_category));
   assert.ok(profile.metadata.proposedVocabularyValues.asset_nature.includes(result.asset_nature));
-  console.log('PASS: Wassel analyzer with Alkhoyool branding/private-storage adapters returned real Haiku metadata.');
+  console.log('PASS: analyzer with private-storage adapters returned real Haiku metadata.');
 
   // Two seconds of silence, not a customer recording; tests authentication and
   // the original queue/transcription API without requiring external sample media.
@@ -119,7 +119,7 @@ try {
   assert.equal(transcript.provider, 'fal');
   assert.equal(transcript.model, profile.transcription.model);
   assert.ok(Array.isArray(transcript.segments));
-  console.log('PASS: original fal wizper helper completed using private Alkhoyool audio and explicit language=null.');
+  console.log('PASS: original fal wizper helper completed using private audio and explicit language=null.');
 } catch (error) {
   // No provider bodies, headers, URLs or secret-bearing process errors in logs.
   console.error(`Provider verification failed (${error?.status ?? error?.code ?? error?.name ?? 'error'}).`);

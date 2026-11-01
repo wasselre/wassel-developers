@@ -146,7 +146,7 @@ export default function UnitDrawer({ unit, projectName, isAr, project, chatPdf, 
             )}
             <div className="text-sm text-charcoal/50">{projectName ?? ''}</div>
             <div className="mt-1 flex gap-1.5">
-              {unit.type && <Badge label={lab(unit.type)} color={unit.type.color ?? '#C09B5F'} />}
+              {unit.type && <Badge label={lab(unit.type)} color={unit.type.color ?? '#B8734F'} />}
             </div>
           </div>
           <button onClick={onClose} className="text-charcoal/40 hover:text-charcoal p-1" aria-label="close"><X size={20} /></button>

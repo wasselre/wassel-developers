@@ -233,7 +233,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
     const pMin = priceMin ? Number(priceMin) : null;
     const pMax = priceMax ? Number(priceMax) : null;
     const out = views.filter((v) => {
-      // Every All Projects project is Alkhoyool's own (a developer, unlike
+      // Every All Projects project is the company's own (a developer, unlike
       // Wassel's broker split into all/our projects): the whole catalogue shows.
       if (city && v.city !== city) return false;
       if (district && v.district !== district) return false;
@@ -939,7 +939,7 @@ function ProjectDetail({
           <div className="flex flex-wrap items-center gap-1.5">
             {v.status && <Badge label={isAr ? v.status.label_ar : v.status.label_en} color={v.status.color ?? undefined} />}
             {v.construction && (
-              <Badge label={isAr ? v.construction.label_ar : v.construction.label_en} color={v.construction.color ?? '#C09B5F'} />
+              <Badge label={isAr ? v.construction.label_ar : v.construction.label_en} color={v.construction.color ?? '#B8734F'} />
             )}
             {v.unitTypes.slice(0, 4).map((u) => (
               <span key={u.value} className="rounded-sm border border-sand/50 bg-cream px-1.5 py-0.5 text-[11px] text-charcoal/60">

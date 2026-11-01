@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyDisplayName, companyThemeVars } from '@/lib/companyProfile/format';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { fetchPage, type LinkPage, type LinkSection } from './lib/api';
@@ -24,6 +26,9 @@ export default function TrackedLinkPage() {
   const { token = '', section } = useParams();
   const { search } = useLocation();
   const isAr = new URLSearchParams(search).get('lang') !== 'en';
+  const company = useCompanyProfile();
+  const companyName = companyDisplayName(company, isAr ? 'ar' : 'en');
+  const theme = companyThemeVars(company) as CSSProperties;
   const [page, setPage] = useState<LinkPage | null>(null);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [reload, setReload] = useState(0);
@@ -60,12 +65,12 @@ export default function TrackedLinkPage() {
   }, [tracker]);
 
   useEffect(() => {
-    if (page) document.title = `${page.project.name} — ${tr('brand', isAr)}`;
-  }, [page, isAr]);
+    if (page) document.title = [page.project.name, companyName].filter(Boolean).join(' — ');
+  }, [page, companyName]);
 
   if (error) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-cream px-6 text-center">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-cream px-6 text-center" style={theme}>
         <p className="text-lg font-semibold text-chocolate">{error === 'missing' ? tr('notAvailable', isAr) : tr('loadFailed', isAr)}</p>
         {error === 'missing'
           ? <p className="text-sm text-charcoal/70">{tr('notAvailableHint', isAr)}</p>
@@ -74,7 +79,7 @@ export default function TrackedLinkPage() {
     );
   }
   if (!page || !tracker) {
-    return <div className="flex min-h-screen items-center justify-center bg-cream"><Loader2 size={26} className="animate-spin text-copper" /></div>;
+    return <div className="flex min-h-screen items-center justify-center bg-cream" style={theme}><Loader2 size={26} className="animate-spin text-copper" /></div>;
   }
 
   const p = page.project;
@@ -82,7 +87,7 @@ export default function TrackedLinkPage() {
   const langQs = isAr ? '' : '?lang=en';
 
   return (
-    <div className="min-h-screen bg-cream text-charcoal">
+    <div className="min-h-screen bg-cream text-charcoal" style={theme}>
       <header className="relative">
         {p.cover_url
           ? <img src={p.cover_url} alt="" className="h-52 w-full object-cover sm:h-72" />
@@ -136,7 +141,7 @@ export default function TrackedLinkPage() {
         )}
       </main>
 
-      <footer className="py-6 text-center text-xs text-charcoal/50">{tr('brand', isAr)}</footer>
+      <footer className="py-6 text-center text-xs text-charcoal/50">{companyName}</footer>
     </div>
   );
 }

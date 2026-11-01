@@ -20,6 +20,7 @@ import { linkedId } from '@/lib/inventory/commercial';
 import { openInventoryPdf } from '@/lib/inventory/documents';
 import { refreshInventory } from '@/lib/inventory/client';
 import { buildSignedReservationPdf, type ReservationSignatures } from '@/lib/reservations/pdf';
+import { companyProfileNow } from '@/lib/companyProfile/client';
 import { copyMessage, linkMessage, reservationLinkUrl, reservationStaff, sendReservationSms, SmsDisabledError, whatsappShareUrl, type StaffSigningState } from '@/lib/reservations/signing';
 
 export interface ReservationFile { id: string; name: string; mime?: string }
@@ -126,7 +127,8 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     const tab = window.open('', '_blank');
     const { token, phone } = await freshLink('whatsapp');
     const url = reservationLinkUrl(token);
-    const target = whatsappShareUrl(phone, kind === 'copy' ? copyMessage(url) : linkMessage(url));
+    const company = await companyProfileNow();
+    const target = whatsappShareUrl(phone, kind === 'copy' ? copyMessage(url, company) : linkMessage(url, company));
     if (tab) tab.location.href = target; else window.location.href = target;
     if (kind === 'copy') await staff('mark_copy_sent', reservation.id, { channel: 'whatsapp' });
   });

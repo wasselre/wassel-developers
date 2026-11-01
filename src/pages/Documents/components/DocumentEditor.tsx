@@ -56,7 +56,7 @@ const ListIndentShortcuts = Extension.create({
 
 /**
  * Strip every font-family declaration from incoming HTML so pasted content
- * can never escape the Amiri-only rule.
+ * can never escape the one-font rule.
  *
  * We mutate two places:
  *   1. Inline `style="...; font-family: X;..."` attributes on every node —

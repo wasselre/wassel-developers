@@ -1,3 +1,4 @@
+import { EMPTY_COMPANY_PROFILE } from '@/lib/companyProfile/format';
 import { describe, expect, it } from 'vitest';
 import { followupReason } from './followupReason';
 import type { SequenceConfig } from './types';
@@ -34,8 +35,9 @@ describe('followupReason', () => {
   });
 
   it('the suggested message names the salesperson', () => {
-    const seq = { ...SEQ, interested_silent: { ...SEQ.interested_silent!, steps: [step(0, 'معك {{salesperson}} من الخيول')] } };
-    expect(followupReason({ next_action_rule: 'sequence:interested_silent:step1' }, seq, 'أحمد')?.suggestion_ar).toBe('معك أحمد من الخيول');
+    const seq = { ...SEQ, interested_silent: { ...SEQ.interested_silent!, steps: [step(0, 'معك {{salesperson}} من {{company}}')] } };
+    expect(followupReason({ next_action_rule: 'sequence:interested_silent:step1' }, seq, 'أحمد', { ...EMPTY_COMPANY_PROFILE, display_name_ar: 'شركة الاختبار' })?.suggestion_ar).toBe('معك أحمد من شركة الاختبار');
+    expect(followupReason({ next_action_rule: 'sequence:interested_silent:step1' }, seq, 'أحمد')?.suggestion_ar).toBe('معك أحمد من فريقنا');
   });
 
   it('without the catalog the step number still shows', () => {

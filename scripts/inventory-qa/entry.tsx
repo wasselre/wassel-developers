@@ -57,8 +57,8 @@ function App() {
               ...project,
               name:
                 lang === "ar"
-                  ? "مشروع الخيول السكني التجريبي للتحقق من التفاف أسماء المشاريع الطويلة"
-                  : "Synthetic Alkhoyool residential project with a deliberately long wrapping name",
+                  ? "مشروع سكني تجريبي للتحقق من التفاف أسماء المشاريع الطويلة"
+                  : "Synthetic residential project with a deliberately long wrapping name",
             }
           : project;
       const blob =

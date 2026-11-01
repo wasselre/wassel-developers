@@ -267,7 +267,7 @@ export default function StartChatModal({
 
           {/* Why this message (a follow-up task's reason), when opened from a task */}
           {note && (
-            <div className="shrink-0 border-b border-[#C09B5F]/30 bg-[#C09B5F]/10 px-5 py-2.5 text-sm text-[#8E4E3A]">
+            <div className="shrink-0 border-b border-[#B8734F]/30 bg-[#B8734F]/10 px-5 py-2.5 text-sm text-[#6B4226]">
               <p className="font-semibold">{isAr ? note.ar : note.en}</p>
               {(isAr ? note.suggestion_ar : note.suggestion_en ?? note.suggestion_ar) && (
                 <p className="mt-1 text-xs text-charcoal/60">

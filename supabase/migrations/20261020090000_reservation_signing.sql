@@ -200,24 +200,13 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     'fee', coalesce((p_form->'projects'->(p_project::text)->>'fee')::numeric, (p_form->>'fee')::numeric),
     'days', coalesce((p_form->'projects'->(p_project::text)->>'days')::integer, (p_form->>'days')::integer)) $$;
 
+-- Blank on purpose: each company writes its own terms and bank details in
+-- Sales settings → Reservation form before it can issue a reservation.
 INSERT INTO public.app_reservation_form_versions(version, form) VALUES (1, jsonb_build_object(
   'title', 'نموذج حجز وحدة',
-  'terms', jsonb_build_array(
-    'قامت الخيول العربية بتطوير الوحدة السكنية المذكورة في الجدول (2) أعلاه لغرض البيع.',
-    'قام العميل المذكور في الجدول (1) أعلاه بحجز الوحدة المذكورة في الجدول (2) أعلاه مقابل رسوم الحجز المذكورة في الجدول (3) أعلاه وذلك لغرض الشراء بالقيمة المذكورة في الجدول (3) أعلاه خلال مدة الحجز المذكورة في الجدول (2) أعلاه ووافق المطور على ذلك.',
-    'لا يعد هذا الحجز عقد بيع ولا يقوم مقامه.',
-    'يتم حجز الوحدة للعميل مدة الحجز في الجدول (2) أعلاه وفي حال لم يقم العميل بالشراء حسب ما ورد في البند (2) أعلاه وانتهت مدة الحجز المذكورة في الجدول (2) أعلاه فسيتم وفورا رفع الحجز عن الوحدة السكنية ويكون العميل بعدم شراءه خلال مدة الحجز أعطى المطور الحق في ذلك بدون الرجوع له ولن يتم إعادة رسوم الحجز مالم يكن التأخير بسبب رفض التمويل للعميل من جهات التمويل.',
-    'لا تعد رسوم الحجز جزء من قيمة الوحدة السكنية ويقوم العميل عند جاهزيته للشراء بإصدار شيك مصرفي بكامل قيمة الوحدة المذكورة في الجدول (3) وما يتبعها من ضرائب ويرسل صورة من الشيك لعنوان المطور ويطلب شراء الوحدة السكنية المذكورة في الجدول (2) أعلاه ويجب أن يكون ذلك خلال مدة الحجز وسيتم إعادة رسوم الحجز بعد الإفراغ وسداد كامل القيمة.',
-    'في حال الشراء عن طريق جهات التمويل لن يتم توقيع أي عقود بيع أو شراء أو نحوه مع العميل وإنما مع جهة التمويل وعنده سيكون الحجز لاغي فور التوقيع مع جهة التمويل وبدون الرجوع للعميل وسيتم تسليم العميل نسخة من الضمانات ونسخة من مخططات البناء ونسخة من رخصة البناء فقط.',
-    'جميع الضمانات تقدم من منفذي الأعمال من مقاولين وموردين ولا يقدم المطور أي ضمانات.',
-    'للشركة في أي وقت وحسب تقديرها أن تعيد إلى العميل كامل رسوم الحجز وتنهي حجز الوحدة السكنية إذا وجد لديها ما يقتضي ذلك بدون قيد أو شرط وبدون الرجوع للعميل وأخذ موافقته إنما يكتفي بإشعاره بذلك.',
-    'لا تتقاضى الخيول العربية أي عمولات أو سعي لهذه الفيلا وتكون مسؤولية العمولات والسعي لأي أطراف أخرى على العميل.',
-    'شيك رسوم الحجز يصدر باسم شركة الخيول العربية للتطوير العمراني، أو حوالة على حساب الشركة في البنك {{bank_name}} باسم ({{bank_account_name}}) وآيبان رقم ({{bank_iban}}).',
-    'شيك الشراء يصدر باسم شركة الخيول العربية للتطوير العمراني.',
-    'عنوان العميل هو المذكور في الجدول (1) أعلاه وعنوان المطور هو إيميل: (hello@app.com).',
-    'بتوقيع العميل أدناه فإنه يُقر ويؤكد ويوافق على كل ما تضمنه هذا الحجز.'),
-  'bank', jsonb_build_object('name', 'الراجحي', 'account_name', 'الخيول العربية للتطوير العمراني', 'iban', 'SA9480000454608016990120'),
-  'fee', 20000, 'days', 2, 'projects', '{}'::jsonb,
+  'terms', '[]'::jsonb,
+  'bank', jsonb_build_object('name', '', 'account_name', '', 'iban', ''),
+  'fee', 0, 'days', 2, 'projects', '{}'::jsonb,
   'signatory', jsonb_build_object('name', '', 'title', ''), 'signature_image', NULL, 'stamp_image', NULL));
 
 -- ---------------------------------------------------------------- shared helpers
@@ -523,7 +512,7 @@ BEGIN
     SELECT * INTO cf FROM public.files WHERE id = copy.file_id;
     INSERT INTO public.app_reservation_link_events(transaction_id, link_id, event, ip, user_agent) VALUES (tx.id, link.id, 'signed_copy_downloaded', left(p->>'ip', 100), left(p->>'user_agent', 300));
     RETURN jsonb_build_object('bucket', cf.storage_bucket, 'path', cf.storage_path,
-      'name', 'نموذج-حجز-موقع-' || coalesce(doc.snapshot->>'reservation_number', 'الخيول') || '.pdf');
+      'name', 'نموذج-حجز-موقع-' || coalesce(doc.snapshot->>'reservation_number', 'نسخة') || '.pdf');
   END IF;
   RAISE EXCEPTION 'Unknown reservation link action';
 END $$;
@@ -582,7 +571,7 @@ BEGIN
  extra:=jsonb_strip_nulls(jsonb_build_object('client_id_number',extra->'client_id_number','client_email',extra->'client_email','client_phone',extra->'client_phone'));
  IF NULLIF(btrim(extra->>'client_id_number'),'') IS NULL THEN RAISE EXCEPTION 'Enter the client identity number'; END IF;
  form:=app_private.reservation_form();
- IF form.id IS NULL THEN RAISE EXCEPTION 'Set up the reservation form in Sales settings first'; END IF;
+ IF form.id IS NULL OR jsonb_array_length(coalesce(form.form->'terms','[]'::jsonb))=0 OR NULLIF(btrim(form.form->'bank'->>'iban'),'') IS NULL THEN RAISE EXCEPTION 'Set up the reservation form in Sales settings first'; END IF;
  -- Date and price are authoritative; reject stale previews before creating anything.
  start_date:=(now() AT TIME ZONE 'Asia/Riyadh')::date;
  unit_price:=(u.data->>'total_price')::numeric;

@@ -18,7 +18,7 @@ assert.equal(git('status','--porcelain'),'','Commit before releasing');
 const version='20261010145241',name='app_maqsam_auto_import';
 const sql=readFileSync(join(root,`supabase/migrations/${version}_${name}.sql`),'utf8');
 const digest=createHash('sha256').update(sql).digest('hex');
-// Independently issued Alkhoyool foundation credentials, used by the existing
+// Independently issued foundation credentials, used by the existing
 // project's migration release process. Never copy another session's env file.
 const env=readFileSync('D:/Claude/wassel-developers/.env.foundation','utf8');
 const password=/^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g,'');
@@ -80,7 +80,7 @@ try {
   const token=/^MAQSAM_AUTO_IMPORT_SYNC_SECRET=(.*)$/m.exec(secretEnv)?.[1]?.trim();assert.ok(token?.length>=32);
   const existing=await query('select decrypted_secret from vault.decrypted_secrets where name=$1',['maqsam_auto_import_sync_secret']);
   if(existing.length) {assert.equal(existing.length,1);assert.equal(existing[0].decrypted_secret,token,'Do not overwrite another scheduler token');}
-  else await query('select vault.create_secret($1,$2,$3)',[token,'maqsam_auto_import_sync_secret','Alkhoyool Maqsam importer scheduler authentication']);
+  else await query('select vault.create_secret($1,$2,$3)',[token,'maqsam_auto_import_sync_secret','Maqsam importer scheduler authentication']);
   console.log('scheduler token saved privately; no schedule activated');
  } else {assert.ok(prior,'Migration not applied');await verify();}
 } finally {await client.end();}

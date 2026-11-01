@@ -1,6 +1,6 @@
 # Wassel for Developers
 
-Independent application for الخيول العربية للتطوير العمراني. The audited source revision is recorded in `config/provenance.json`. This repository has fresh Git history, its own Supabase project and its own Vercel project.
+The product Wassel sells to real-estate developers. The audited source revision is recorded in `config/provenance.json`. This repository has fresh Git history, its own Supabase project and its own Vercel project.
 
 ## Foundation installed
 
@@ -10,7 +10,7 @@ Independent application for الخيول العربية للتطوير العم�
 - Configuration only: 43 models, five model groups, seven roles, four profiles, five workflow groups and four marketing content types. Marketing content workflow references were cleared because business workflows are excluded.
 - Eleven private, empty storage buckets. No source users, records, conversations, files, credentials or historical migrations were imported.
 - Each company's first administrator is provisioned deliberately and recorded as its first system owner in the database. The one-time setup endpoint is permanently closed. No first-user adoption is allowed.
-- Supplied Alkhoyool logos, Arabic fonts and brand palette are applied.
+- The app carries the Wassel identity. What a company's customers see carries that company's identity, read from its company profile (Settings → Company profile).
 
 The successful migrations in `supabase/migrations` reproduce the reviewed architecture. PostGIS and pg_trgm live in `extensions`. Browser storage is scoped to the deployment's project. Runtime and deployment guards compare every Supabase URL with `APP_PROJECT_REF` and refuse a missing or different one.
 

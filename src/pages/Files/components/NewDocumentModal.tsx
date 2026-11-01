@@ -1,3 +1,5 @@
+import { companyProfileNow } from '@/lib/companyProfile/client';
+import { fillCompanyInDocument } from '@/lib/companyProfile/format';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -62,7 +64,7 @@ export default function NewDocumentModal({ open, folderId, onClose, onCreated }:
     try {
       let row: FileRow;
       if (template) {
-        const json = buildTemplateContent(template, isAr);
+        const json = fillCompanyInDocument(buildTemplateContent(template, isAr), await companyProfileNow(), isAr ? 'ar' : 'en');
         row = await createDocument({
           title: isAr ? template.labelAr : template.labelEn,
           folderId,

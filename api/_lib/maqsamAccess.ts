@@ -9,7 +9,7 @@ export async function maqsamCaller(req: Request): Promise<{ client: SupabaseClie
   if (!authorization?.startsWith('Bearer ') || !authorization.slice(7).trim()) throw new MaqsamError(401, 'Sign in to use Maqsam.');
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key) throw new MaqsamError(503, 'Alkhoyool server configuration is missing.');
+  if (!url || !key) throw new MaqsamError(503, 'Server configuration is missing.');
   const client = createClient(assertProjectUrl(url), key, { auth: { persistSession: false }, global: { headers: { Authorization: authorization, ...serviceIdentityHeaders('api:maqsam') } } });
   const { data: auth, error: authError } = await client.auth.getUser(authorization.slice(7));
   if (authError || !auth.user) throw new MaqsamError(401, 'Your session has expired.');

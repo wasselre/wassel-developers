@@ -179,7 +179,7 @@ export default function LogUnansweredRequestModal({ clientId, isAr, onClose, onC
         )}
 
         {existingOpen && (
-          <div className="flex items-start gap-2 rounded-xl border border-[#C09B5F]/40 bg-[#C09B5F]/10 px-3 py-2.5 text-sm text-[#8E4E3A]">
+          <div className="flex items-start gap-2 rounded-xl border border-[#B8734F]/40 bg-[#B8734F]/10 px-3 py-2.5 text-sm text-[#6B4226]">
             <AlertCircle size={16} className="mt-0.5 shrink-0" />
             <span>
               {L('يوجد طلب بحث مفتوح لهذا العميل بالفعل — حدّثه بدلاً من فتح طلب جديد.',

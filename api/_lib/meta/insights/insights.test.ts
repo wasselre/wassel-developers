@@ -5,7 +5,7 @@ import { runInsightsSync, safeError, type Claim, type InsightsDb, type InsightsS
 
 const A = '120252390372720732', S = '120248871281790732', C = '120248871281800732';
 const row = (extra: Record<string, unknown> = {}) => ({
-  campaign_id: C, campaign_name: 'Samma - IG1', adset_id: S, adset_name: 'G1', ad_id: A, ad_name: 'Ad1', date_start: '2026-10-18', date_stop: '2026-10-18',
+  campaign_id: C, campaign_name: 'Waha - IG1', adset_id: S, adset_name: 'G1', ad_id: A, ad_name: 'Ad1', date_start: '2026-10-18', date_stop: '2026-10-18',
   spend: '123.45', impressions: '10000', reach: '7000', frequency: '1.43', clicks: '210', inline_link_clicks: '150', ctr: '2.1', cpm: '12.345',
   actions: [
     { action_type: 'onsite_conversion.messaging_conversation_started_7d', value: '12' },

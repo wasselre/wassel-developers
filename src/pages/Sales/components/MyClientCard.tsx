@@ -92,7 +92,7 @@ export default function MyClientCard({ sc, isAr, now, returnTo, onOpen, onWhatsA
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <MetaChip label={v.stage} />
-            {v.status && <Chip label={v.status} color="#8E4E3A" />}
+            {v.status && <Chip label={v.status} color="#6B4226" />}
           </div>
           {/* Related-records summary */}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

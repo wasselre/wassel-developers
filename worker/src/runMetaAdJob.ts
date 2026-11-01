@@ -841,6 +841,14 @@ export async function failMetaAdJob(sb: SupabaseClient, job: MetaAdJob, message:
   });
 }
 
+async function companyWebsite(sb: SupabaseClient): Promise<string> {
+  const { data, error } = await sb.rpc('app_company_profile_public');
+  if (error) throw new Error(`Could not read the company profile: ${error.message}`);
+  const site = str((data as { website?: unknown } | null)?.website);
+  if (!site) throw new Error('Set the campaign destination address or the company website first');
+  return /^https?:\/\//i.test(site) ? site : `https://${site}`;
+}
+
 export async function runMetaAdJob({ supabase: sb, job, log }: Deps): Promise<MetaAdJobResult> {
   const cfg = loadMetaConfig();
   if (!cfg) throw new Error('Meta credentials are not configured on the worker (META_SYSTEM_USER_TOKEN / META_AD_ACCOUNT_ID)');
@@ -989,7 +997,8 @@ export async function runMetaAdJob({ supabase: sb, job, log }: Deps): Promise<Me
   );
   const destination = String(exec?.platform_settings?.destination_type ?? adSet.destination_type ?? 'WHATSAPP').toUpperCase();
   const isWhatsapp = destination === 'WHATSAPP';
-  const linkUrl = isWhatsapp ? 'https://api.whatsapp.com/send' : (str(camp?.destination_url) ?? 'https://app.com');
+  // A website ad needs an address: the campaign's own, else the company's website.
+  const linkUrl = isWhatsapp ? 'https://api.whatsapp.com/send' : (str(camp?.destination_url) ?? await companyWebsite(sb));
   const ctaType = isWhatsapp ? 'WHATSAPP_MESSAGE' : 'LEARN_MORE';
   const headline = isWhatsapp ? 'تواصل معنا على الواتساب' : 'اعرف المزيد';
   const cta = isWhatsapp

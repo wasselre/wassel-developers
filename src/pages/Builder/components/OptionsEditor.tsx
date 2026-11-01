@@ -14,7 +14,7 @@ import type { FieldOption, FieldOptionGroup } from '@/types';
 
 const OPTION_COLORS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899',
-  '#14B8A6', '#F97316', '#6366F1', '#6B7280', '#B8734F', '#C09B5F',
+  '#14B8A6', '#F97316', '#6366F1', '#6B7280', '#B8734F', '#B8734F',
 ];
 
 // A bare UUID (or empty) is machine-junk, never a deliberate api_name — e.g.

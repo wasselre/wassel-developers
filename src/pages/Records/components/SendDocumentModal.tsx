@@ -1,3 +1,4 @@
+import { useCompanyName } from '@/lib/companyProfile/client';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Clock, Loader2, Send } from 'lucide-react';
@@ -65,7 +66,10 @@ export default function SendDocumentModal({ open, onClose, fileId, fileName, mod
   const activeDevices = useMemo(() => waDevices.filter((d) => d.is_active), [waDevices]);
   const defaultDeviceId = activeDevices.find((d) => d.is_default)?.device_id ?? activeDevices[0]?.device_id ?? '';
   const [deviceId, setDeviceId] = useState(defaultDeviceId);
-  const [caption, setCaption] = useState(t('doc.send.caption_default'));
+  const companyName = useCompanyName(isAr);
+  // Until the person edits it, the caption follows the company's name as it arrives.
+  const [edited, setCaption] = useState<string | null>(null);
+  const caption = edited ?? t('doc.send.caption_default', { company: companyName });
   const [busy, setBusy] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
 

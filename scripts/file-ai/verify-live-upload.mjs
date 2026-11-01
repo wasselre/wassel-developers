@@ -1,5 +1,5 @@
 // A disposable authenticated upload, real AI, database matching and record link.
-// Requires our release lock. Uses only the independent Alkhoyool project.
+// Requires our release lock. Uses only the independent project.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
@@ -26,7 +26,7 @@ assert.equal(claims.ref,config.supabaseProjectRef);assert.equal(claims.role,'ser
 const serviceHeaders={apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`};
 const request=async(path,init={},headers=serviceHeaders)=>{
  const response=await fetch(base+path,{...init,headers:{...headers,'content-type':'application/json',...init.headers},signal:AbortSignal.timeout(30000),redirect:'error'});
- if(!response.ok) throw Error(`Alkhoyool ${path.split('?')[0]} returned ${response.status}`);
+ if(!response.ok) throw Error(`Project ${path.split('?')[0]} returned ${response.status}`);
  const content=await response.text();return content?JSON.parse(content):null;
 };
 const credentialFile=readFileSync('C:/Users/rayan/Claude/app-schema-review/Administrator access.txt','utf8');
@@ -35,7 +35,7 @@ const password=credentialFile.match(/^Temporary password: (.+)$/m)?.[1].trim();
 assert.ok(email && password,'Independent administrator credentials missing');
 const authHeaders={apikey:publicEnv.VITE_SUPABASE_ANON_KEY};
 let authToken,appUser,fileIds=[],recordIds=[],paths=[];
-const projectLabel=`Alkhoyool QA Project ${Date.now().toString().slice(-7)}`;
+const projectLabel=`QA Project ${Date.now().toString().slice(-7)}`;
 const fixtureMarker=crypto.randomUUID();
 const checked=(r,label)=>{if(r.error) throw Error(`${label}: ${r.error.code??r.error.status??'error'}`);return r.data;};
 try {

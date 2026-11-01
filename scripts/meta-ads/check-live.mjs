@@ -12,7 +12,7 @@ try {
   if(!connection.connected) throw Error(`Connection unavailable: ${connection.reason}`);
   const {loadMetaConfig,MetaMarketingClient}=await server.ssrLoadModule('/api/_lib/marketing/metaMarketingApi.ts');
   const client=new MetaMarketingClient(loadMetaConfig());
-  const name=`Alkhoyool validation-only ${crypto.randomUUID()}`;
+  const name=`Validation-only ${crypto.randomUUID()}`;
   const result=await client.createPausedCampaign({name,objective:'leads'},true);
   if(result.id || result.success!==true) throw Error('Unexpected validation-only result.');
   if((await client.findDraft(name)).length) throw Error('Validation-only unexpectedly created a campaign.');

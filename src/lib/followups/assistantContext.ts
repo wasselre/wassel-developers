@@ -197,8 +197,8 @@ export function buildAssistantContext(args: BuildContextArgs): AssistantContext 
   if (notes) lines.push(`- ${isAr ? 'ملاحظات المتابعة' : 'Follow-up notes'}: ${notes}`);
 
   const header = isAr
-    ? 'أنت الآن داخل سجل متابعة في الخيول العربية — نفس مساعد المبيعات، لكن في سياق هذه المتابعة. اعتمد على تفضيلات العميل الحالية التالية من نموذج المتابعة (قد تتضمن تعديلات لم تُحفظ بعد) كمصدر لتفضيلات العميل، وقدّمها على أي قيمة محفوظة سابقاً. إن نقص تفضيل مهم، اسأل سؤالاً أو سؤالين دقيقين بدل التخمين. اذكر باختصار في بداية ردك التفضيلات التي اعتمدت عليها.'
-    : 'You are now inside a Follow-up record at Wassel — the same Sales Assistant, in the context of this follow-up. Use the following CURRENT client preferences from the follow-up form (they may include unsaved edits) as the source of the customer\'s preferences, ahead of any previously saved value. If an important preference is missing, ask one or two sharp questions instead of guessing. Briefly state at the start of your reply which preferences you relied on.';
+    ? 'أنت الآن داخل سجل متابعة — نفس مساعد المبيعات، لكن في سياق هذه المتابعة. اعتمد على تفضيلات العميل الحالية التالية من نموذج المتابعة (قد تتضمن تعديلات لم تُحفظ بعد) كمصدر لتفضيلات العميل، وقدّمها على أي قيمة محفوظة سابقاً. إن نقص تفضيل مهم، اسأل سؤالاً أو سؤالين دقيقين بدل التخمين. اذكر باختصار في بداية ردك التفضيلات التي اعتمدت عليها.'
+    : 'You are now inside a Follow-up record — the same Sales Assistant, in the context of this follow-up. Use the following CURRENT client preferences from the follow-up form (they may include unsaved edits) as the source of the customer\'s preferences, ahead of any previously saved value. If an important preference is missing, ask one or two sharp questions instead of guessing. Briefly state at the start of your reply which preferences you relied on.';
 
   const body = lines.length
     ? `\n${isAr ? 'التفضيلات الحالية في نموذج المتابعة:' : 'Current preferences in the follow-up form:'}\n${lines.join('\n')}`

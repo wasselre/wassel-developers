@@ -191,8 +191,8 @@ export default function InventoryHome() {
           </h1>
           <p className="text-sm text-charcoal/50 mt-1">
             {txt(
-              "مشاريع الخيول، الوحدات، العروض والحجوزات",
-              "Alkhoyool projects, units, offers and reservations",
+              "المشاريع والوحدات والعروض والحجوزات",
+              "Projects, units, offers and reservations",
             )}
           </p>
         </div>

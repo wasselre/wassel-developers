@@ -50,7 +50,7 @@ export default function ReservationFilePreview({ fileId, name, viewLabel, isAr, 
       {failed ? <p className="text-[11px] text-red-600">{t('تعذر فتح الملف.', 'The file could not be opened.')}</p>
         : <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setOpen(true)} disabled={!file}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#4c3c70] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"><Eye size={13} />{viewLabel}</button>
+            className="inline-flex items-center gap-1 rounded-lg bg-[#6b4226] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"><Eye size={13} />{viewLabel}</button>
           {file && <a href={file.url} download={name} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-copper"><Download size={12} />{t('تحميل', 'Download')}</a>}
         </div>}
     </div>

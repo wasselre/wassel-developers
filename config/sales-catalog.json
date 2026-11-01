@@ -2177,32 +2177,32 @@
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "salesperson_introduction",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية، حاولنا التواصل معك بخصوص طلبك. متى يناسبك الاتصال؟",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. We tried to reach you about your enquiry. When is a good time to call?"
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}، حاولنا التواصل معك بخصوص طلبك. متى يناسبك الاتصال؟",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. We tried to reach you about your enquiry. When is a good time to call?"
         },
         {
           "day": 7,
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "weekly_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 14,
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "weekly_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 21,
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "weekly_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 28,
@@ -2234,32 +2234,32 @@
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "interested_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 7,
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "weekly_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 14,
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "weekly_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 21,
           "channel": "whatsapp",
           "mode": "task",
           "template_key": "weekly_check_in",
-          "message_ar": "السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
-          "message_en": "Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help."
+          "message_ar": "السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.",
+          "message_en": "Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help."
         },
         {
           "day": 28,

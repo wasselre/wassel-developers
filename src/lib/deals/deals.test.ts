@@ -8,7 +8,7 @@ const row = (patch: Partial<DealRow> = {}): DealRow => ({
   sent_at: at(-9), client_signed_at: at(-9), receipt_at: at(-8), confirmed_at: at(-8), sold_at: null, cancelled_at: null,
   payment_method: null, agreed_price: 1000000, reservation_amount: 20000, refund_status: null, refund_amount: null, hold_extended_at: null,
   handover: {}, client: { id: 'c1', name: 'عميل', phone: '966551234567' }, unit: { id: 'u1', number: '11', status: 'reserved' },
-  project: { id: 'p1', name: 'سما الخيول العربية' }, sales_rep: { id: 'a1', name_ar: 'يوسف', name_en: 'Yousef' }, financing: null, transfer: null,
+  project: { id: 'p1', name: 'مشروع الواحة' }, sales_rep: { id: 'a1', name_ar: 'يوسف', name_en: 'Yousef' }, financing: null, transfer: null,
   ...patch,
 });
 
@@ -53,7 +53,7 @@ describe('what a deal waits for', () => {
 describe('filters and counts', () => {
   const rows = [
     row({ id: 'a', status: 'draft', sent_at: null }),
-    row({ id: 'b', payment_method: 'cash', project: { id: 'p2', name: 'الخيول 58' } }),
+    row({ id: 'b', payment_method: 'cash', project: { id: 'p2', name: 'الواحة 58' } }),
     row({ id: 'c', status: 'expired' }),
     row({ id: 'd', status: 'sold', payment_method: 'financing', financing: { id: 'f', status: 'completed', bank_name: null, last_step_at: at(-3) },
       transfer: { id: 't', status: 'completed', transfer_date: null, last_step_at: at(-2) }, handover: { completed_at: at(-1) }, client: { id: 'c9', name: 'سارة', phone: '966500000009' } }),

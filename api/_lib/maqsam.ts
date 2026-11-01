@@ -1,4 +1,4 @@
-/** Alkhoyool-only server adapter, verified against Maqsam's public v3 docs. */
+/** Server adapter, verified against Maqsam's public v3 docs. */
 import { maqsam as binding } from '../../config/runtimeBindings.js';
 
 export class MaqsamError extends Error {
@@ -22,7 +22,7 @@ export function assertMaqsamConfigured(): void {
   if (!binding.enabled || process.env.MAQSAM_ENABLED !== 'true') throw new MaqsamError(503, 'Maqsam activation is pending.');
   if (!process.env.MAQSAM_ACCESS_KEY_ID || !process.env.MAQSAM_ACCESS_SECRET) throw new MaqsamError(503, 'Maqsam server credentials are missing.');
   if (process.env.MAQSAM_API_BASE && process.env.MAQSAM_API_BASE.replace(/\/$/, '') !== binding.apiOrigin) {
-    throw new MaqsamError(503, 'Maqsam account domain does not match Alkhoyool.');
+    throw new MaqsamError(503, 'Maqsam account domain does not match this deployment.');
   }
 }
 export function providerId(value: unknown): string {
@@ -127,7 +127,7 @@ export function mapMaqsamDirection(type: string | null | undefined): import('../
 export function mapMaqsamSentiment(s: string | null | undefined): import('../../src/types').CallSentiment | null {
   return ['positive','neutral','negative','mixed'].includes(s ?? '') ? s as import('../../src/types').CallSentiment : null;
 }
-// Independent Alkhoyool namespace; shared helper is also used by the parked Retell adapter.
+// Independent namespace; shared helper is also used by the parked Retell adapter.
 const CALL_UUID_NAMESPACE = 'd31a4c9e-6cf8-48ac-bb2d-83236b64b02a';
 export const MAQSAM_CHANNEL_ID = '8a67e98a-f4bc-4a30-8dcc-fbcdb1ac2f31';
 export const maqsamCallUuid = (id: string | number) => deterministicUuid(`maqsam-call:${providerId(id)}`);

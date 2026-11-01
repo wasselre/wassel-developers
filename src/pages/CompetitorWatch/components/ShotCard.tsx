@@ -56,7 +56,7 @@ export default function ShotCard({ r, isAr, onOpen, onVideo, onOrg, compact }: P
       <div className="cw-vl-body">
         <div className="cw-metaline">
           {r.owner === 'wassel'
-            ? <span className="cw-co" style={{ cursor: 'default' }}>{isAr ? 'من مكتبة وصل' : 'Wassel library'}</span>
+            ? <span className="cw-co" style={{ cursor: 'default' }}>{isAr ? 'من مكتبة الشركة' : 'Company library'}</span>
             : onOrg
               ? <button className="cw-co" type="button" onClick={onOrg}>{r.org_name ?? '—'}</button>
               : <span className="cw-co" style={{ cursor: 'default' }}>{r.org_name ?? '—'}</span>}

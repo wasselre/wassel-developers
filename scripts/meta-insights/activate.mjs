@@ -79,7 +79,7 @@ try {
     try {
       const [existing] = await q(`SELECT id FROM vault.secrets WHERE name = 'meta_insights_sync_secret'`);
       if (existing) await q('SELECT vault.update_secret($1, $2)', [existing.id, secret]);
-      else await q(`SELECT vault.create_secret($1, 'meta_insights_sync_secret', 'Alkhoyool Meta insights scheduler (api/meta-insights.ts)')`, [secret]);
+      else await q(`SELECT vault.create_secret($1, 'meta_insights_sync_secret', 'Meta insights scheduler (api/meta-insights.ts)')`, [secret]);
       await q(`SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'app-meta-insights'`);
       await q(`SELECT cron.schedule('app-meta-insights', '*/5 * * * *', $job$
   select net.http_post(

@@ -3,7 +3,7 @@ import { allSends, startProjectSend } from './background';
 import type { ProjectSendApi } from './client';
 
 const input = (reference: string) => ({ clientId: 'c1', taskId: 't1', projectId: 'p1', lang: 'ar' as const, body: 'نص', fileIds: ['f1'], reference });
-const labels = { project: 'الخيول 58', client: 'N', isAr: true };
+const labels = { project: 'الواحة 58', client: 'N', isAr: true };
 const apiWith = (send: ProjectSendApi['send']) => ({ send } as unknown as ProjectSendApi);
 
 describe('startProjectSend', () => {
@@ -13,7 +13,7 @@ describe('startProjectSend', () => {
     const done = await startProjectSend(input('ps_once_000001'), labels, apiWith(send), toast);
     expect(done.state).toBe('sent');
     expect(send).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('الخيول 58'), 'success');
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('الواحة 58'), 'success');
     expect(allSends().find((s) => s.reference === 'ps_once_000001')?.state).toBe('sent');
   });
 

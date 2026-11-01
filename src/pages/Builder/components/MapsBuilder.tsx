@@ -21,7 +21,7 @@ import type { AppModel, MapsConfig } from '@/types';
 // url or text field (e.g. a project's location mirrored from All Projects).
 const LOCATION_MIRROR_TARGET_TYPES = new Set(['url', 'text']);
 
-const PILL_DEFAULT_COLOR = '#4A4E54';
+const PILL_DEFAULT_COLOR = '#302820';
 
 interface MapsBuilderProps {
   model: AppModel;

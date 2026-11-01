@@ -1,4 +1,4 @@
-// Exact-version Alkhoyool migration transport, with mandatory owner lock,
+// Exact-version migration transport, with mandatory owner lock,
 // baseline drift checks and rollback-only workflow verification.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';

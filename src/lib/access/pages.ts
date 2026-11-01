@@ -33,6 +33,7 @@ const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
   marketing_intelligence: { kind: 'marketing', key: 'performance.view' },
   competitor_watch: { kind: 'marketing', key: 'performance.view' },
   market_automation: { kind: 'marketing', key: 'campaigns.manage' },
+  company_profile: { kind: 'technical', key: 'company.profile.manage' },
 };
 
 /** Every app page decided by workspace permissions. */

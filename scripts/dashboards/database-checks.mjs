@@ -148,10 +148,10 @@ await check('the timeline joins every source for a client, newest first', async 
   const at = (min) => new Date(Date.now() - 600 * 60000 + min * 60000).toISOString();
   await db.query(`insert into app_manychat_client_links(account_id, contact_id, client_id) values ('1569714', 'c1', $1)`, [CLIENT]);
   await db.query(`insert into app_manychat_items(account_id, contact_id, source_key, item_kind, direction, occurred_at, text_content, payload) values
-    ('1569714','c1','m1','message','out',$1,'قالب','{"sourceEventType":"msgout_whatsapp","model":{"type":"template","content":{"name":"samma_general_2"}}}'),
+    ('1569714','c1','m1','message','out',$1,'قالب','{"sourceEventType":"msgout_whatsapp","model":{"type":"template","content":{"name":"waha_general_2"}}}'),
     ('1569714','c1','m2','message','in',$2,'بيانات المشروع','{"model":{"type":"text","reply":{"_mid":"x"}}}'),
     ('1569714','c1','m3','message','out',$3,'أهلاً','{"sourceEventType":"msgout_lc_whatsapp","authorLabel":"أحمد","model":{"type":"text"}}')`, [at(0), at(2), at(5)]);
-  await db.query(`insert into app_manychat_signal_events values ('s1','1569714','c1',null,'register_interest',null,'Samma-General.2','سجل اهتمام',$1)`, [at(3)]);
+  await db.query(`insert into app_manychat_signal_events values ('s1','1569714','c1',null,'register_interest',null,'Waha-General.2','سجل اهتمام',$1)`, [at(3)]);
   const B = uuid(90);
   await db.query(`insert into app_broadcasts values ($1, 'سما', 'BC-x', $2)`, [B, MANAGER]);
   await db.query(`insert into app_broadcast_recipients values ($1, 'c1', $2, 'tagged', $3)`, [B, CLIENT, at(-10)]);
@@ -287,10 +287,10 @@ await check('tasks, results, funnel and journey for a broadcast group, counted f
 
 await check('campaign groups and the pickers', async () => {
   await as(MANAGER, 'manager');
-  const r = await card({ group: { kind: 'campaigns', campaigns: ['Samma-General.2'] }, period: period(24), measure: 'clients' });
+  const r = await card({ group: { kind: 'campaigns', campaigns: ['Waha-General.2'] }, period: period(24), measure: 'clients' });
   assert.equal(r.clients, 1);
   const o = (await rpc(`select public.app_dashboard_options() r`)).r;
-  assert.equal(o.broadcasts[0].label, 'سما'); assert.equal(o.campaigns[0].name, 'Samma-General.2'); assert.ok(o.owners.length >= 3);
+  assert.equal(o.broadcasts[0].label, 'سما'); assert.equal(o.campaigns[0].name, 'Waha-General.2'); assert.ok(o.owners.length >= 3);
   await assert.rejects(db.query(`select public.app_dashboard_card('{"measure":"nope"}')`), /invalid_measure/);
 });
 
@@ -298,7 +298,7 @@ await check('a report: every client with what they tapped, their tasks and how e
   await as(MANAGER, 'manager');
   const B = uuid(90);
   await db.query(`insert into app_broadcast_recipients values ($1, 'c2', $2, 'tagged', $3)`, [B, C2, new Date(Date.now() - 3600_000).toISOString()]);
-  await db.query(`insert into app_manychat_signal_events values ('s9','1569714','c1',null,'campaign',null,'Samma-General.2','الحملة',now())`);
+  await db.query(`insert into app_manychat_signal_events values ('s9','1569714','c1',null,'campaign',null,'Waha-General.2','الحملة',now())`);
   const spec = { group: { kind: 'broadcasts', broadcast_ids: [B] }, period: period(24), measure: 'report' };
   const r = await card(spec);
   const by = Object.fromEntries(r.rows.map((x) => [x.key, x.clients]));

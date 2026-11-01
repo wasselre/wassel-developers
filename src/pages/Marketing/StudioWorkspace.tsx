@@ -228,7 +228,7 @@ export default function StudioWorkspace() {
       <header className="app-header">
         <div>
           <span className="app-eyebrow">
-            {text("الخيول العربية · مساحة العمل", "APP · WORKSPACE")}
+            {text("وصل · مساحة العمل", "APP · WORKSPACE")}
           </span>
           <h1>{text("التسويق", "Marketing")}</h1>
           <p>

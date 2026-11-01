@@ -31,15 +31,13 @@ export { composeProjectMessage } from './projectMessage/compose.js';
 export type { Bilingual, NumericRange, ProjectMessageFacts };
 
 /**
- * Public marketing website base. The project unit-details link points at
- * `/project?id=<all_projects id>#units` — `cleanUrls` rewrites `/project` →
- * `project.html`, and the `#units` anchor jumps straight to the units grid.
+ * The project unit-details link on the company's own website (its profile): it
+ * points at `/project?id=<all_projects id>#units`, and the `#units` anchor jumps
+ * straight to the units grid. A company with no website sends no link.
  */
-const WEBSITE_BASE = 'https://app.com';
-
-function websiteUnitsLinkFor(allProjectId: string | null): string | null {
-  if (!allProjectId) return null;
-  return `${WEBSITE_BASE}/project?id=${encodeURIComponent(allProjectId)}#units`;
+function websiteUnitsLinkFor(allProjectId: string | null, website: string): string | null {
+  if (!allProjectId || !website) return null;
+  return `${website}/project?id=${encodeURIComponent(allProjectId)}#units`;
 }
 
 function asString(v: unknown): string | null {
@@ -119,6 +117,7 @@ export function resolveProjectFacts(
   ourProject: AppRecord,
   models: AppModel[],
   records: Record<string, AppRecord[]>,
+  website = '',
 ): ProjectMessageFacts {
   const ourProjectsModel = models.find((m) => m.name === 'our_projects');
   const allProjectsModel = models.find((m) => m.name === 'all_projects');
@@ -248,7 +247,7 @@ export function resolveProjectFacts(
 
   const brochureLink = brochureSlug ? asString(ap[brochureSlug]) : null;
   const locationLink = resolveLocationLink(locationSlug ? asString(ap[locationSlug]) : null);
-  const websiteUnitsLink = websiteUnitsLinkFor(allProjectId);
+  const websiteUnitsLink = websiteUnitsLinkFor(allProjectId, website);
 
   // Every image saved on the project — the all_projects `project_images`
   // multi-image field (an array of CRM `files` ids), falling back to the single

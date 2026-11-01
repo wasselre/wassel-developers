@@ -27,6 +27,8 @@ import { assertProjectUrl } from '../src/lib/isolation/policy.js';
 import { reservationLinkFor } from '../src/lib/isolation/reservationLink.js';
 import { sendSms, smsConfig, SmsError } from './_lib/sms.js';
 import { sendWhatsAppTemplate, whatsappConfig, WhatsAppTemplateError } from './_lib/whatsappTemplates.js';
+import { loadCompanyProfile } from './_lib/companyProfile.js';
+import { companyDisplayName, type PublicCompanyProfile } from '../src/lib/companyProfile/format.js';
 
 export const config = {
   runtime: 'edge',
@@ -61,11 +63,16 @@ function withCookie(res: Response, session: string): Response {
   headers.append('Set-Cookie', `${COOKIE}=${session}; Path=/api/reservation-link; HttpOnly; Secure; SameSite=Strict; Max-Age=1800`);
   return new Response(res.body, { status: res.status, headers });
 }
-const smsText = {
-  code: (code: string) => `رمز التحقق لنموذج حجز الخيول العربية: ${code}\nصالح لمدة 5 دقائق. لا تشاركه مع أحد.`,
-  link: (url: string) => `الخيول العربية: نموذج حجز الوحدة جاهز للمراجعة والتوقيع:\n${url}`,
-  copy: (url: string) => `الخيول العربية: نسختك الموقعة من نموذج الحجز جاهزة:\n${url}`,
-};
+/** Texts carry the company's own name; a company with no name yet sends them without one. */
+export function smsText(company: PublicCompanyProfile) {
+  const name = companyDisplayName(company, 'ar');
+  const from = name ? `${name}: ` : '';
+  return {
+    code: (code: string) => `رمز التحقق لنموذج الحجز${name ? ` من ${name}` : ''}: ${code}\nصالح لمدة 5 دقائق. لا تشاركه مع أحد.`,
+    link: (url: string) => `${from}نموذج حجز الوحدة جاهز للمراجعة والتوقيع:\n${url}`,
+    copy: (url: string) => `${from}نسختك الموقعة من نموذج الحجز جاهزة:\n${url}`,
+  };
+}
 
 type Body = Record<string, unknown> & { action?: string; token?: string };
 const sendFailed = (e: unknown) => e instanceof SmsError || e instanceof WhatsAppTemplateError;
@@ -119,7 +126,7 @@ async function customer(req: Request, body: Body): Promise<Response> {
       if (issued.error) return jsonOk(issued);
       try {
         if (wa) await sendWhatsAppTemplate(wa, String(issued.phone), 'code', code);
-        else await sendSms(sms!, String(issued.phone), smsText.code(code));
+        else await sendSms(sms!, String(issued.phone), smsText(await loadCompanyProfile(svc)).code(code));
       } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, 'The code could not be sent; try again in a minute.'); }
       return jsonOk({ ok: true, channel: wa ? 'whatsapp' : 'sms' });
     }
@@ -178,7 +185,10 @@ async function staffSend(req: Request, body: Body): Promise<Response> {
   const link = reservationLinkFor(token);
   try {
     if (channel === 'whatsapp_api') await sendWhatsAppTemplate(whatsappConfig()!, phone, kind, token);
-    else await sendSms(smsConfig()!, phone, kind === 'copy' ? smsText.copy(link) : smsText.link(link));
+    else {
+      const text = smsText(await loadCompanyProfile(scoped));
+      await sendSms(smsConfig()!, phone, kind === 'copy' ? text.copy(link) : text.link(link));
+    }
   } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, 'The message could not be sent; try again or send the link another way.'); }
   if (kind === 'copy') {
     const marked = await scoped.rpc('app_reservation_staff', { p_action: 'mark_copy_sent', p_tx: tx, p_payload: { channel } });
@@ -206,7 +216,7 @@ async function staffTestCode(req: Request, body: Body): Promise<Response> {
   if (form.error || !(form.data as { can_edit?: boolean } | null)?.can_edit) return jsonError(403, 'Only an administrator or a sales manager can send a test.');
   try {
     if (wa) return jsonOk({ ok: true, channel: 'whatsapp', message_id: await sendWhatsAppTemplate(wa, phone, 'code', newCode()) });
-    await sendSms(sms!, phone, smsText.code(newCode()));
+    await sendSms(sms!, phone, smsText(await loadCompanyProfile(scoped)).code(newCode()));
     return jsonOk({ ok: true, channel: 'sms' });
   } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, e instanceof Error ? e.message : 'The message could not be sent.'); }
 }

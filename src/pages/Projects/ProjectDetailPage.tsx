@@ -27,7 +27,7 @@ type TabKey = 'overview' | 'units' | 'payments' | 'location' | 'files' | 'invent
 function Kpi({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
     <div className="card p-3 text-center">
-      <div className="text-lg font-bold" style={{ color: tone ?? '#4A2C2A' }}>{value}</div>
+      <div className="text-lg font-bold" style={{ color: tone ?? '#302820' }}>{value}</div>
       <div className="text-[11px] text-charcoal/50 mt-0.5">{label}</div>
     </div>
   );
@@ -280,8 +280,8 @@ export default function ProjectDetailPage(
               <h1 className="text-2xl font-bold text-charcoal">{heroName}</h1>
               {portfolioStatus && <Badge label={isAr ? portfolioStatus.label_ar : portfolioStatus.label_en} color={portfolioStatus.color ?? undefined} />}
               {view?.status && <Badge label={isAr ? view.status.label_ar : view.status.label_en} color={view.status.color ?? undefined} />}
-              {view?.construction && <Badge label={isAr ? view.construction.label_ar : view.construction.label_en} color={view.construction.color ?? '#C09B5F'} />}
-              {view?.isTargeted && <Badge label={isAr ? 'مستهدف' : 'Targeted'} color="#8E4E3A" />}
+              {view?.construction && <Badge label={isAr ? view.construction.label_ar : view.construction.label_en} color={view.construction.color ?? '#B8734F'} />}
+              {view?.isTargeted && <Badge label={isAr ? 'مستهدف' : 'Targeted'} color="#6B4226" />}
             </div>
             <div className="text-sm text-charcoal/60 mt-1 flex items-center gap-1">
               <MapPin size={14} /> {[view?.district, view?.city].filter(Boolean).join(isAr ? '، ' : ', ') || dash}

@@ -180,18 +180,18 @@ function interestedFirstCall(): FollowUpOutcomeConfig {
 
 const STAGES: SalesStageConfig[] = [
   { value: 'جديد', label_ar: 'جديد', label_en: 'New', order: 0, color: '#3B82F6', followup_types: ['appointment_booking_call'] },
-  { value: 'مهتم', label_ar: 'مهتم', label_en: 'Interested', order: 1, color: '#C09B5F', followup_types: ['appointment_booking_call', 'whatsapp_follow_up'] },
+  { value: 'مهتم', label_ar: 'مهتم', label_en: 'Interested', order: 1, color: '#B8734F', followup_types: ['appointment_booking_call', 'whatsapp_follow_up'] },
   { value: 'موعد زيارة', label_ar: 'تم حجز موعد', label_en: 'Appointment Booked', order: 2, color: '#10B981', followup_types: ['appointment_confirmation_call', 'same_day_appointment_confirmation', 'no_show_recovery_call', 'appointment_reminder'] },
   { value: 'زيارة', label_ar: 'زار المشروع', label_en: 'Visited', order: 3, color: '#10B981', followup_types: ['follow_up_call_after_visit'] },
-  { value: 'طلب حجز', label_ar: 'طلب حجز', label_en: 'Requested Reservation', order: 4, color: '#C09B5F', followup_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'] },
+  { value: 'طلب حجز', label_ar: 'طلب حجز', label_en: 'Requested Reservation', order: 4, color: '#B8734F', followup_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'] },
   { value: 'حجز', label_ar: 'حجز', label_en: 'Reservation', order: 5, color: '#10B981', followup_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'] },
-  { value: 'تمويل', label_ar: 'تمويل', label_en: 'Financing', order: 6, color: '#C09B5F', followup_types: ['financing_follow_up'] },
-  { value: 'الإفراغ', label_ar: 'الإفراغ', label_en: 'Ownership Transfer', order: 7, color: '#C09B5F', followup_types: ['ownership_transfer_follow_up'] },
+  { value: 'تمويل', label_ar: 'تمويل', label_en: 'Financing', order: 6, color: '#B8734F', followup_types: ['financing_follow_up'] },
+  { value: 'الإفراغ', label_ar: 'الإفراغ', label_en: 'Ownership Transfer', order: 7, color: '#B8734F', followup_types: ['ownership_transfer_follow_up'] },
   { value: 'مغلق ناجح', label_ar: 'مغلق ناجح', label_en: 'Closed Won', order: 8, color: '#10B981', followup_types: [] },
   { value: 'غير مؤهل', label_ar: 'غير مؤهل', label_en: 'Unqualified', order: 10, color: '#6B7280', followup_types: [] },
-  { value: 'خاسر', label_ar: 'خاسر', label_en: 'Lost', order: 11, color: '#8E4E3A', followup_types: [] },
+  { value: 'خاسر', label_ar: 'خاسر', label_en: 'Lost', order: 11, color: '#6B4226', followup_types: [] },
   // Terminal — client wants a rental we don't offer. No follow-up type maps here.
-  { value: 'يريد إيجار', label_ar: 'يريد إيجار', label_en: 'Wants Rent', order: 12, color: '#8E4E3A', followup_types: [] },
+  { value: 'يريد إيجار', label_ar: 'يريد إيجار', label_en: 'Wants Rent', order: 12, color: '#6B4226', followup_types: [] },
   // SUSPENDED, not terminal — the client is still live demand; we are the ones
   // searching. No follow-up type maps here because the replacement work is a
   // `sales_tasks` search task, not a follow-up.
@@ -695,7 +695,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
   },
 ];
 
-// Alkhoyool uses the inherited catalog, with source-only property search removed
+// The inherited catalog, with source-only property search removed
 // from new interactions. Historical outcome labels remain in outcomes.ts.
 for (const type of FOLLOWUP_TYPES) {
   type.allowed_outcomes = type.allowed_outcomes.filter(o => o.value !== 'unanswered_request');
@@ -861,14 +861,14 @@ const MILESTONES: Partial<Record<MilestoneKey, MilestoneConfig>> = {
 const UNANSWERED_END = 'غير متجاوب';
 const step = (day: number, template_key: string, message_ar: string, message_en: string) =>
   ({ day, channel: 'whatsapp' as const, mode: 'task' as const, template_key, message_ar, message_en });
-const CHECK_IN_AR = 'السلام عليكم، معك {{salesperson}} من الخيول العربية. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.';
-const CHECK_IN_EN = 'Hello, this is {{salesperson}} from Alkhoyool. Are you still looking for a property? Happy to help.';
+const CHECK_IN_AR = 'السلام عليكم، معك {{salesperson}} من {{company}}. هل ما زلت تبحث عن عقار؟ يسعدني مساعدتك.';
+const CHECK_IN_EN = 'Hello, this is {{salesperson}} from {{company}}. Are you still looking for a property? Happy to help.';
 const SEQUENCES: Record<string, SequenceConfig> = {
   unknown_interest: {
     label_en: 'Never reached: introduction, then weekly WhatsApp', label_ar: 'لم نتمكن من الوصول: تعريف ثم واتساب أسبوعي',
     task_type: 'whatsapp_follow_up',
     steps: [
-      step(0, 'salesperson_introduction', 'السلام عليكم، معك {{salesperson}} من الخيول العربية، حاولنا التواصل معك بخصوص طلبك. متى يناسبك الاتصال؟', 'Hello, this is {{salesperson}} from Alkhoyool. We tried to reach you about your enquiry. When is a good time to call?'),
+      step(0, 'salesperson_introduction', 'السلام عليكم، معك {{salesperson}} من {{company}}، حاولنا التواصل معك بخصوص طلبك. متى يناسبك الاتصال؟', 'Hello, this is {{salesperson}} from {{company}}. We tried to reach you about your enquiry. When is a good time to call?'),
       step(7, 'weekly_check_in', CHECK_IN_AR, CHECK_IN_EN),
       step(14, 'weekly_check_in', CHECK_IN_AR, CHECK_IN_EN),
       step(21, 'weekly_check_in', CHECK_IN_AR, CHECK_IN_EN),

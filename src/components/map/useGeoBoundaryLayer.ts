@@ -28,12 +28,12 @@ import { pickVisibleLabels, geometryExtent, type LabelCandidate } from '@/lib/ge
 
 /** Wassel palette (CLAUDE.md). Deliberately muted — this is context, never the subject. */
 const COLORS = {
-  country: '#4A2C2A',  // rich chocolate — the heaviest line on screen
-  region: '#8E4E3A',   // deep terracotta
+  country: '#302820',  // rich chocolate — the heaviest line on screen
+  region: '#6B4226',   // deep terracotta
   city: '#B8734F',     // copper
-  district: '#4A4E54', // charcoal, drawn thin and translucent
-  road: '#8E4E3A',
-  landmark: '#C09B5F', // subtle gold
+  district: '#302820', // charcoal, drawn thin and translucent
+  road: '#6B4226',
+  landmark: '#B8734F', // subtle gold
 };
 
 /**

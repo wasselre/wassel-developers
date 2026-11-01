@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 export default function PublicDashboardRetired() {
   const { t } = useTranslation();
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F5EDE0] px-4">
+    <div className="min-h-screen flex items-center justify-center bg-[#F8F5E9] px-4">
       <p className="text-charcoal text-lg text-center">{t('dashboard.not_available')}</p>
     </div>
   );

@@ -124,25 +124,25 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
       {override && !readOnly && (
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#8E4E3A]">{isAr ? 'المهمة التالية' : 'Next task'}</span>
+            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'المهمة التالية' : 'Next task'}</span>
             <select className="form-input" value={override.type} onChange={(e) => setOverride({ type: e.target.value })}>
               {types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}
             </select>
           </label>
           <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#8E4E3A]">{isAr ? 'الموعد' : 'When'} <span className="font-normal text-charcoal/50">({tz})</span></span>
+            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'الموعد' : 'When'} <span className="font-normal text-charcoal/50">({tz})</span></span>
             <input type="datetime-local" className="form-input" value={override.due_at ? zonedInput(override.due_at, tz) : ''}
               onChange={(e) => { const iso = fromZonedInput(e.target.value, tz); if (iso) setOverride({ due_at: iso }); }} />
           </label>
           <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#8E4E3A]">{isAr ? 'سبب التغيير' : 'Why change it'}</span>
+            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'سبب التغيير' : 'Why change it'}</span>
             <select className="form-input" value={String(draft.override_reason ?? '')} onChange={(e) => patchDraft({ override_reason: e.target.value || null })}>
               <option value="">{isAr ? '— اختر —' : '— choose —'}</option>
               {OVERRIDE_REASONS.map((r) => <option key={r.value} value={r.value}>{isAr ? r.ar : r.en}</option>)}
             </select>
           </label>
           <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#8E4E3A]">{isAr ? 'ملاحظة' : 'Note'}{draft.override_reason === 'other' ? ' *' : ''}</span>
+            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'ملاحظة' : 'Note'}{draft.override_reason === 'other' ? ' *' : ''}</span>
             <input className="form-input" maxLength={1000} value={String(draft.override_note ?? '')} onChange={(e) => patchDraft({ override_note: e.target.value || null })} />
           </label>
         </div>

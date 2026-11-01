@@ -22,7 +22,7 @@ describe('sending a generated PDF to a client', () => {
     }));
   });
 
-  it("names a payment-plans PDF for Alkhoyool, since the client's WhatsApp shows the name", () => {
+  it("names a payment-plans PDF for the company, since the client's WhatsApp shows the name", () => {
     expect(paymentPlansPdfFilename({ id: '0f6e2d1c-0000-4000-8000-000000000001', projectId: 'SAMA-01', name: 'سما' })).toBe('app-payment-plans-SAMA-01.pdf');
   });
 });

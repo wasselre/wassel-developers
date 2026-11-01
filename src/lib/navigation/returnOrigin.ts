@@ -23,7 +23,7 @@ export interface TrailEntry {
 
 const STORAGE_KEY = 'navigation:page-trail';
 const MAX_TRAIL = 30;
-const PUBLIC_PREFIXES = ['/login', '/auth/', '/public/', '/share/', '/rate/', '/brokers/', '/v/', '/careers/', '/privacy'];
+const PUBLIC_PREFIXES = ['/login', '/auth/', '/public/', '/share/', '/rate/', '/brokers/', '/v/', '/privacy'];
 
 let trail: TrailEntry[] | null = null;
 

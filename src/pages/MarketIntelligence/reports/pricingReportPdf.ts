@@ -3,8 +3,10 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import type { PricingReportRow } from '@/lib/market/client';
 import { propertyTypeLabel } from '@/lib/market/propertyType';
+import { COMPANY_COLOR, applyCompany, companyMarkToken } from '@/lib/companyProfile/client';
+import { CUSTOMER_COLORS } from '@/lib/companyProfile/format';
 
-const BRAND = { chocolate: '#4A2C2A', copper: '#B8734F', sand: '#D4B896', cream: '#F5EDE0', charcoal: '#4A4E54' };
+const BRAND = { chocolate: COMPANY_COLOR, copper: COMPANY_COLOR, sand: CUSTOMER_COLORS.line, cream: CUSTOMER_COLORS.tint, charcoal: CUSTOMER_COLORS.text };
 const fmt = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString('en-US'));
 
 function posLabel(p: string, isAr: boolean) {
@@ -31,9 +33,9 @@ export async function generatePricingReportPdf(rows: PricingReportRow[], isAr: b
   }).join('');
 
   const html = `
-  <div dir="${dir}" style="width:794px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal}">
-    <div style="background:${BRAND.chocolate};color:#fff;padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/app-logo.png" alt="" style="height:54px;width:auto;display:block" />
+  <div dir="${dir}" style="width:794px;box-sizing:border-box;background:#fff;font-family:Tajawal,Arial,sans-serif;color:${BRAND.charcoal}">
+    <div style="background:#fff;color:${BRAND.chocolate};border-bottom:3px solid ${BRAND.sand};padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
+      ${companyMarkToken(isAr, 54)}
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:15px;font-weight:700">${isAr ? 'تقرير تسعير المشاريع' : 'Project Pricing Report'}</div>
         <div style="font-size:11px;opacity:.8">${isAr ? `لقطة السوق: ${snapshot ?? '—'}` : `Market snapshot: ${snapshot ?? '—'}`}</div>
@@ -63,7 +65,7 @@ export async function generatePricingReportPdf(rows: PricingReportRow[], isAr: b
 
   const container = document.createElement('div');
   container.style.cssText = 'position:absolute;left:-9999px;top:0';
-  container.innerHTML = html;
+  container.innerHTML = await applyCompany(html);
   document.body.appendChild(container);
   try {
     // Decode the logo first — html2canvas would otherwise rasterize a gap.

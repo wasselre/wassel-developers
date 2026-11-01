@@ -1,3 +1,4 @@
+import { loadCompanyProfile } from '../companyProfile.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentContext, AgentPlan } from '../../../src/lib/whatsappAgent/types.js';
 import { readStoredProfiles } from '../clientPrefs/profileTarget.js';
@@ -34,13 +35,13 @@ export async function runClaimedAgent(svc: SupabaseClient, job: {
     const snapshot = await rpc<AgentContext & {
         client_preferences?: Record<string, unknown>;
     }>(svc, 'app_wa_agent_context', { p_job: job.id, p_token: job.token });
-    const context = contextFromSnapshot(snapshot);
+    const context = { ...contextFromSnapshot(snapshot), company: await loadCompanyProfile(svc) };
     const plan = await planAgentTurn(context, generate);
     return rpc(svc, 'app_wa_agent_commit', { p_job: job.id, p_token: job.token, p_plan: plan });
 }
 export function assertAgentActivated(): void {
     if (!config.enabled || !config.providerEnabled || !whatsapp.aiRepliesEnabled)
-        throw new Error('Alkhoyool WhatsApp agent is prepared but inactive');
+        throw new Error('WhatsApp agent is prepared but inactive');
 }
 type Delivery = {
     id: string;

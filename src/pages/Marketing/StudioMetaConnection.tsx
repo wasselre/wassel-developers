@@ -16,7 +16,7 @@ export function StudioMetaConnection() {
   useEffect(() => { void refresh(); }, []);
   const reasons: Record<string, [string, string]> = {
     not_configured: ['بيانات الربط لم تضف إلى هذا الإصدار بعد.', 'Connection credentials have not been added to this deployment.'],
-    binding_mismatch: ['بيانات الربط لا تطابق حسابات الخيول المعتمدة.', 'Connection settings do not match the approved Alkhoyool accounts.'],
+    binding_mismatch: ['بيانات الربط لا تطابق الحسابات المعتمدة.', 'Connection settings do not match the approved accounts.'],
     verification_failed: ['تعذر التحقق من الصلاحيات لدى Meta. أعد المحاولة أو راجع إعدادات الحساب.', 'Meta access could not be verified. Retry or review account permissions.'],
     instagram_missing: ['حساب إنستغرام يحتاج ربطاً بحساب الإعلانات.', 'The Instagram identity needs to be connected to the ad account.'],
     account_unavailable: ['حساب الإعلانات غير متاح للتشغيل لدى Meta.', 'The ad account is not available for use at Meta.'],

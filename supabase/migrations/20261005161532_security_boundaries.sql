@@ -156,7 +156,7 @@ ALTER TABLE public."project_points" ENABLE ROW LEVEL SECURITY;
 -- ============================================================================
 -- branch-bootstrap-03.sql — foreign keys
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -4455,7 +4455,7 @@ $fk$;
 -- ============================================================================
 -- branch-bootstrap-04.sql — functions
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -16611,7 +16611,7 @@ END $function$;
 -- ============================================================================
 -- branch-bootstrap-05.sql — functions
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -28455,7 +28455,7 @@ END $function$;
 -- ============================================================================
 -- branch-bootstrap-06.sql — functions
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -41552,7 +41552,7 @@ END $function$;
 -- ============================================================================
 -- branch-bootstrap-07.sql — functions
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -42711,7 +42711,7 @@ ALTER TABLE public."mkt_internal_campaigns" ALTER COLUMN "code" SET DEFAULT mkt_
 -- ============================================================================
 -- branch-bootstrap-08.sql — views
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -45337,7 +45337,7 @@ DROP TRIGGER IF EXISTS "workflow_role_tasks_touch_tg" ON public."workflow_role_t
 DROP TRIGGER IF EXISTS "set_updated_at_workflows" ON public."workflows";
 DROP TRIGGER IF EXISTS "workflows_write_version_tg" ON public."workflows";
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -45631,7 +45631,7 @@ CREATE EVENT TRIGGER "ensure_rls" ON ddl_command_end WHEN TAG IN ('CREATE TABLE'
 -- ============================================================================
 -- branch-bootstrap-10.sql — indexes
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -46425,7 +46425,7 @@ CREATE INDEX IF NOT EXISTS workflows_webhook_slug_idx ON public.workflows USING 
 -- ============================================================================
 -- branch-bootstrap-11.sql — row level security + policies
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -50342,7 +50342,7 @@ CREATE POLICY app_account_boundary ON storage.objects AS RESTRICTIVE FOR ALL TO 
 -- ============================================================================
 -- branch-bootstrap-12.sql — grants (per-object ACL replay from prod)
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -52907,7 +52907,7 @@ GRANT SELECT, UPDATE, USAGE ON SEQUENCE public."system_alerts_id_seq" TO "servic
 -- ============================================================================
 -- branch-bootstrap-13.sql — grants (functions)
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;
@@ -56238,7 +56238,7 @@ GRANT EXECUTE ON FUNCTION public."workflows_tg_write_version"() TO "service_role
 -- ============================================================================
 -- branch-bootstrap-14.sql — storage buckets + storage.objects policies + realtime publication
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;

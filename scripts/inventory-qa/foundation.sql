@@ -1,4 +1,4 @@
--- Read-only Alkhoyool function definitions inspected 2026-10-06.
+-- Read-only function definitions inspected 2026-10-06.
 -- Fixture includes record_save, unit rollups and follow-up supersession only.
 CREATE OR REPLACE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL::uuid, p_expected_version integer DEFAULT NULL::integer)
  RETURNS uuid

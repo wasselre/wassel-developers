@@ -1,3 +1,5 @@
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import {
@@ -64,15 +66,16 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
   const allOurProjects = ourProjectsModel ? (records[ourProjectsModel.id] ?? []) : [];
   const scopedProjects = useApplyViewScope(ourProjectsModel, allOurProjects);
 
+  const companyWebsite = companyWebsiteUrl(useCompanyProfile());
   // Resolve facts once for every our_projects record on mount. Reused for both
   // the picker's search index AND generation, so we never re-resolve. our_projects
   // is a small curated set, so resolving all up front is cheap.
   const factsByRecord = useMemo(() => {
     const map = new Map<string, ProjectMessageFacts>();
-    for (const r of scopedProjects) map.set(r.id, resolveProjectFacts(r, models, records));
+    for (const r of scopedProjects) map.set(r.id, resolveProjectFacts(r, models, records, companyWebsite));
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopedProjects, models, records]);
+  }, [scopedProjects, models, records, companyWebsite]);
 
   // Search string per project, built from the resolved facts so it matches the
   // spec's "name / city / district / unit type / price" scope.

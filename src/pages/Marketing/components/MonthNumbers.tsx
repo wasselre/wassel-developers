@@ -57,7 +57,7 @@ function RangePicker({
   };
   const inputStyle = {
     font: 'inherit', fontSize: 12, padding: '3px 6px', borderRadius: 8,
-    border: '1px solid var(--line, #D4B896)', background: 'transparent', color: 'inherit',
+    border: '1px solid var(--line, #E8D9C0)', background: 'transparent', color: 'inherit',
   } as const;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

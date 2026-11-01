@@ -100,14 +100,14 @@ export interface SimpleResult {
 
 /** Shared status display metadata — single source for labels + badge colors. */
 export const CLIENT_OPTION_STATUS_META: Record<ClientOptionStatus, { ar: string; en: string; color: string }> = {
-  suitable: { ar: 'مناسبة', en: 'Suitable', color: '#C09B5F' },
+  suitable: { ar: 'مناسبة', en: 'Suitable', color: '#B8734F' },
   main_focus: { ar: 'التركيز الرئيسي', en: 'Main Focus', color: '#B8734F' },
   presented: { ar: 'تم العرض', en: 'Presented', color: '#3B82F6' },
   interested: { ar: 'مهتم', en: 'Interested', color: '#16A34A' },
   not_interested: { ar: 'غير مهتم', en: 'Not Interested', color: '#6B7280' },
   eliminated: { ar: 'مستبعدة', en: 'Eliminated', color: '#DC2626' },
   reserved: { ar: 'محجوزة', en: 'Reserved', color: '#D97706' },
-  closed: { ar: 'مغلقة', en: 'Closed', color: '#4A2C2A' },
+  closed: { ar: 'مغلقة', en: 'Closed', color: '#302820' },
 };
 
 export const CLIENT_OPTION_SOURCE_META: Record<ClientOptionSourceType, { ar: string; en: string }> = {

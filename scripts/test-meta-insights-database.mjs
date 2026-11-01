@@ -62,11 +62,11 @@ const APP = uuid(100), OTHER_APP = uuid(101);
 const C = '120248871281800732', C2 = '120248871281800999', C3 = '120248871281800777';
 const S = '120248871281790732', S2 = '120248871281790999', S3 = '120248871281790777';
 const G1 = '120252390372720732', OPT1 = '120252401027550732', UNLINKED = '120252390372720999', FOREIGN = '120252390372720777';
-await q(`insert into mos_campaigns values ($1,'Samma - IG1'),($2,'Other')`, [APP, OTHER_APP]);
+await q(`insert into mos_campaigns values ($1,'Waha - IG1'),($2,'Other')`, [APP, OTHER_APP]);
 const EXEC = await one(`insert into mos_campaign_executions(campaign_id, platform, platform_campaign_id) values ($1,'meta',$2) returning id`, [APP, C]);
 await q(`insert into mos_execution_ads(execution_id, label, platform_ad_id) values ($1,'G1 Ad1',$2)`, [EXEC, G1]);
-const TAG_G1 = await one(`insert into app_ad_tags(tag_id, meta_ad_id, label, campaign_id) values ('99268548',$1,'Samma G1 Ad1',$2) returning id`, [G1, APP]);
-const TAG_OPT = await one(`insert into app_ad_tags(tag_id, meta_ad_id, label, campaign_id) values ('99338402',$1,'Samma Option1 Ad1',$2) returning id`, [OPT1, APP]);
+const TAG_G1 = await one(`insert into app_ad_tags(tag_id, meta_ad_id, label, campaign_id) values ('99268548',$1,'Waha G1 Ad1',$2) returning id`, [G1, APP]);
+const TAG_OPT = await one(`insert into app_ad_tags(tag_id, meta_ad_id, label, campaign_id) values ('99338402',$1,'Waha Option1 Ad1',$2) returning id`, [OPT1, APP]);
 
 // Leases are checked against the real clock; claims take the moment they are asked at.
 const T0 = new Date().toISOString();
@@ -94,7 +94,7 @@ await test('switched on: one run at a time, then the interval and the manual spa
 await test('storing needs the lease; objects listed versus seen only in Insights', async () => {
   await assert.rejects(store(crypto.randomUUID(), { objects: [] }), /lease/);
   const r = await store(lease, { account: { timezone: 'Asia/Riyadh', currency: 'SAR' }, objects: [
-    { meta_id: C, level: 'campaign', name: 'Samma - IG1', campaign_meta_id: C, effective_status: 'ACTIVE', listed: true },
+    { meta_id: C, level: 'campaign', name: 'Waha - IG1', campaign_meta_id: C, effective_status: 'ACTIVE', listed: true },
     { meta_id: S, level: 'adset', name: 'G1', campaign_meta_id: C, adset_meta_id: S, effective_status: 'ACTIVE', daily_budget: 150, budget_remaining: 42.5,
       learning_stage: 'LEARNING', issues: [{ summary: 'x' }], listed: true },
     { meta_id: G1, level: 'ad', name: 'Ad1', campaign_meta_id: C, adset_meta_id: S, effective_status: 'ACTIVE', listed: true },
@@ -105,7 +105,7 @@ await test('storing needs the lease; objects listed versus seen only in Insights
   await store(lease, { objects: [
     { meta_id: G1, level: 'ad', name: 'Ad1 (renamed)', campaign_meta_id: C, adset_meta_id: S, listed: false },
     { meta_id: OPT1, level: 'ad', name: 'Option1 Ad1', campaign_meta_id: C2, adset_meta_id: S2, listed: false },
-    { meta_id: C2, level: 'campaign', name: 'Samma - Option1', campaign_meta_id: C2, listed: false },
+    { meta_id: C2, level: 'campaign', name: 'Waha - Option1', campaign_meta_id: C2, listed: false },
     { meta_id: S2, level: 'adset', name: 'Option1', campaign_meta_id: C2, adset_meta_id: S2, listed: false },
     { meta_id: FOREIGN, level: 'ad', name: 'Someone else', campaign_meta_id: C3, adset_meta_id: S3, listed: false },
   ] });
@@ -188,7 +188,7 @@ await test('the tab: Meta campaigns of the app campaign, sums, today, totals, pl
   assert.equal(by[G1].period.video_watch_seconds, 120);
   assert.equal(by[G1].period.actions.post, 3);
   assert.equal(by[G1].total.reach, 2500); assert.equal(by[G1].total.quality_ranking, 'AVERAGE');
-  assert.equal(by[G1].link.label, 'Samma G1 Ad1');
+  assert.equal(by[G1].link.label, 'Waha G1 Ad1');
   assert.equal(by[OPT1].link.id, TAG_OPT);
   assert.equal(by[S].budget_remaining, 42.5); assert.equal(by[S].learning_stage, 'LEARNING');
   assert.deepEqual(r.days.map((d) => [d.day, d.spend]), [['2026-10-19', 17], ['2026-10-18', 61]]);

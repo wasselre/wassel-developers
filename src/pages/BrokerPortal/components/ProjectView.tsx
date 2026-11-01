@@ -92,7 +92,7 @@ export default function ProjectView({
               <span key={u.ar} className="px-2.5 py-1 rounded-full bg-copper/80 text-xs font-bold">{bi(u, isAr)}</span>
             ))}
           </div>
-          <h1 className="text-3xl sm:text-5xl font-bold leading-tight" style={{ fontFamily: '"Amiri", serif' }}>{p.name}</h1>
+          <h1 className="text-3xl sm:text-5xl font-bold leading-tight">{p.name}</h1>
           {place && (
             <div className="mt-2 inline-flex items-center gap-1.5 text-white/85 text-sm">
               <MapPin size={15} /> {place}

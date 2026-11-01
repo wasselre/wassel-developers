@@ -197,7 +197,7 @@ export function alternativeOptions(plan: PlanResult, requestedItems: number): Pl
  * projects to a row — is checkable at a glance instead of by reading names.
  */
 export const PROJECT_COLORS = [
-  '#B8734F', '#4A6FA5', '#5C8A5C', '#8E4E3A', '#7A5C9E', '#C09B5F', '#4A7C7E', '#A2555C',
+  '#B8734F', '#4A6FA5', '#5C8A5C', '#6B4226', '#7A5C9E', '#B8734F', '#4A7C7E', '#A2555C',
 ] as const;
 
 /** Keyed by `string | null`: a general-row post belongs to NO project (A8b). */

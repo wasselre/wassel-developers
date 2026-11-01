@@ -38,8 +38,15 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $function$
    SELECT m.*,translate(regexp_replace(lower(coalesce(m.body,'')),'[ـًٌٍَُِّْٰ]','','g'),
      'أإآى٠١٢٣٤٥٦٧٨٩','اااي0123456789') n
    FROM app_private.whatsapp_report_messages(p_start,p_end) m
+ ), known_projects AS MATERIALIZED (
+   SELECT DISTINCT btrim(r.data->>'project_name') AS name,
+     translate(regexp_replace(lower(btrim(r.data->>'project_name')),'[ـًٌٍَُِّْٰ]','','g'),
+       'أإآى٠١٢٣٤٥٦٧٨٩','اااي0123456789') AS key
+   FROM public.records r JOIN public.models pm ON pm.id=r.model_id
+   WHERE pm.name='all_projects' AND nullif(btrim(r.data->>'project_name'),'') IS NOT NULL
  ), classified AS MATERIALIZED (
-   SELECT n.*, direction='in' AND n !~ '^(العودة|عودة)' AND n !~ '(لا اريد|لا ارغب|لا احتاج|ما ابي|ما ابغي|ما ابغى|do not|don.t|no thanks)'
+   SELECT n.*,ARRAY(SELECT kp.name FROM known_projects kp WHERE position(kp.key IN n.n)>0 ORDER BY kp.name) mentioned,
+     direction='in' AND n !~ '^(العودة|عودة)' AND n !~ '(لا اريد|لا ارغب|لا احتاج|ما ابي|ما ابغي|ما ابغى|do not|don.t|no thanks)'
      AND (n IN ('التحدث مع المبيعات','تحدث مع المبيعات')
        OR n ~ '(ارغب|اريد|ابي|ابغي|ابغى|احتاج|ممكن|لو سمحت|بانتظار|انتظر|اتحدث|اكلم|اتواصل|التحدث|تحدث|تواصل|الاتصال|اتصال|رقم).{0,55}(المبيعات|موظف|مندوب|بشري)'
        OR n ~ '(المبيعات|موظف|مندوب).{0,35}(يتواصل|يكلمني|يتصل|تواصل معي)'
@@ -48,7 +55,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $function$
  )
  SELECT contact_id,message_id,occurred_at,direction,kind,human_sender,author,source_error,body,requested,
    CASE WHEN direction='in' AND n !~ '^(العودة|عودة)' THEN array_remove(ARRAY[
-     CASE WHEN n ~ '(مشروع|مشاريع|تفاصيل|فلل|شقق|سكينة|ابتاون|سما الخيول|الخيول[[:space:]]+[0-9]+|projects?|details|villas?|apartments?|uptown)' THEN 'projects' END,
+     CASE WHEN n ~ '(مشروع|مشاريع|تفاصيل|فلل|شقق|projects?|details|villas?|apartments?)' OR cardinality(mentioned)>0 THEN 'projects' END,
      CASE WHEN n ~ '(متاح|متوفر|available|availability)' THEN 'availability' END,
      CASE WHEN n ~ '(سعر|اسعار|تكلف|prices?|cost)' THEN 'price' END,
      CASE WHEN n ~ '(تمويل|اقساط|قسط|دفعة|بنك|mortgage|financ|installment)' THEN 'finance' END,
@@ -56,14 +63,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $function$
      CASE WHEN n ~ '(صيان|اصلاح|maintenance|repair)' THEN 'maintenance' END,
      CASE WHEN requested THEN 'sales' END
    ],NULL) ELSE ARRAY[]::text[] END,
-   CASE WHEN direction='in' THEN
-   ARRAY(SELECT DISTINCT 'الخيول '||matched[1] FROM regexp_matches(n,'الخيول[[:space:]]+([0-9]+)','g') matched)
-   || array_remove(ARRAY[
-     CASE WHEN n ~ 'سكينة' THEN 'سكينة' END,
-     CASE WHEN n ~ 'ابتاون[[:space:]]+لايت|uptown[[:space:]]+light' THEN 'أبتاون لايت' END,
-     CASE WHEN n ~ 'سما[[:space:]]+الخيول' THEN 'سما الخيول' END,
-     CASE WHEN n ~ 'فيلا[[:space:]]*9|villa[[:space:]]*9' THEN 'فيلا 9' END
-   ],NULL) ELSE ARRAY[]::text[] END
+   CASE WHEN direction='in' THEN mentioned ELSE ARRAY[]::text[] END
  FROM classified
 $function$;
 

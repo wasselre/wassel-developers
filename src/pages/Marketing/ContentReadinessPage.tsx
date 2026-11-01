@@ -31,7 +31,7 @@ import { num } from './lib/format';
 
 const OK = '#1a9e5f';
 const BAD = '#d64545';
-const WARN = '#C09B5F';
+const WARN = '#B8734F';
 
 const HERO_TARGET = 3;
 
@@ -128,7 +128,7 @@ export default function ContentReadinessPage() {
             className="hero-note"
             style={{
               margin: '12px 0', padding: '8px 12px', borderRadius: 8,
-              background: 'rgba(192,155,95,0.12)', color: 'var(--ink, #4A4E54)',
+              background: 'rgba(192,155,95,0.12)', color: 'var(--ink, #302820)',
               fontSize: 13, border: '1px solid rgba(192,155,95,0.35)',
             }}
           >
@@ -255,7 +255,7 @@ function StatusRow({
       >
         {icon}
       </span>
-      <span style={{ flex: 1, fontSize: 13, color: 'var(--ink, #4A4E54)' }}>{label}</span>
+      <span style={{ flex: 1, fontSize: 13, color: 'var(--ink, #302820)' }}>{label}</span>
       <span style={{ fontSize: 13, fontWeight: 700, color }}>{value}</span>
     </button>
   );
@@ -290,7 +290,7 @@ function ProjectCard({
 
   return (
     <div className="card" style={{ padding: 14 }}>
-      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: 'var(--ink, #4A4E54)' }}>
+      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: 'var(--ink, #302820)' }}>
         {p.name || (isAr ? 'مشروع' : 'Project')}
       </div>
       <StatusRow label={isAr ? 'كتيّب (المطلوب: ١)' : 'Brochure (need 1)'} value={brochureValue} status={brochureStatus} isAr={isAr} onClick={onFiles} />

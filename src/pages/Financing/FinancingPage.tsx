@@ -16,6 +16,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Calculator, Copy } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyDisplayName } from '@/lib/companyProfile/format';
 import {
   DEFAULT_BANKS, DEFAULT_TERM_YEARS, FIRST_HOME_MIN_DOWN_PCT, MAX_DOWN_PCT, MAX_TERM_YEARS,
   MIN_TERM_YEARS, STANDARD_MIN_DOWN_PCT, loadBanks, rateFor, type FinancingBank,
@@ -72,9 +74,9 @@ function FinancingDonut({ interestShare, totalPayable, isAr }: {
   return (
     <div className="relative mx-auto h-40 w-40">
       <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
-        <circle cx="64" cy="64" r={R} fill="none" stroke="#D4B896" strokeOpacity="0.45" strokeWidth="12" />
+        <circle cx="64" cy="64" r={R} fill="none" stroke="#E8D9C0" strokeOpacity="0.45" strokeWidth="12" />
         <circle
-          cx="64" cy="64" r={R} fill="none" stroke="#4A2C2A" strokeWidth="12" strokeLinecap="butt"
+          cx="64" cy="64" r={R} fill="none" stroke="#302820" strokeWidth="12" strokeLinecap="butt"
           strokeDasharray={`${interestLen} ${C - interestLen}`}
         />
       </svg>
@@ -152,6 +154,7 @@ function SliderRow({ label, suffix, badge, value, display, min, max, inputMax, s
 
 export default function FinancingPage() {
   const isAr = useAppStore((s) => s.language) === 'ar';
+  const companyName = companyDisplayName(useCompanyProfile(), isAr ? 'ar' : 'en');
   const addToast = useAppStore((s) => s.addToast);
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const [params] = useSearchParams();
@@ -203,7 +206,7 @@ export default function FinancingPage() {
     const bankName = bank ? (isAr ? bank.name_ar : bank.name_en) : '';
     const lines = isAr
       ? [
-          'حاسبة التمويل — الخيول العربية',
+          companyName ? `حاسبة التمويل — ${companyName}` : 'حاسبة التمويل',
           `سعر العقار: ${fmt(price, true)} ر.س`,
           `الدفعة الأولى: ${fmt(result.downPaymentAmount, true)} ر.س (${downPct}%)`,
           `مبلغ التمويل: ${fmt(result.totalLoanAmount, true)} ر.س`,
@@ -339,7 +342,7 @@ export default function FinancingPage() {
             <FinancingDonut interestShare={result.interestShare} totalPayable={result.totalPayableValue} isAr={isAr} />
             <div className="mt-2 flex items-center justify-center gap-4 text-[11px] text-charcoal/60">
               <span className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#4A2C2A]" /> {t('الفائدة', 'Interest')}
+                <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#302820]" /> {t('الفائدة', 'Interest')}
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-sand" /> {t('قيمة التمويل', 'Financing value')}

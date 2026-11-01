@@ -19,7 +19,7 @@ function accentColor(v: ClientView, now: number): string | null {
   if (isOverdue(v, now)) return '#B5462F'; // strong red — overdue
   if (isClosedWon(v)) return '#3F7D54'; // success
   if (isLostOrUnqualified(v)) return '#C9BCA8'; // muted
-  if (hasNoNextAction(v) || isAtRisk(v)) return '#C09B5F'; // warning gold
+  if (hasNoNextAction(v) || isAtRisk(v)) return '#B8734F'; // warning gold
   return null;
 }
 
@@ -89,7 +89,7 @@ export default function ClientsTable({ views, isAr, returnTo, now = Date.now() }
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <MetaChip label={v.stageLabel} />
-                  {v.statusLabel && <Chip label={v.statusLabel} color="#8E4E3A" />}
+                  {v.statusLabel && <Chip label={v.statusLabel} color="#6B4226" />}
                 </div>
               </div>
 

@@ -239,19 +239,12 @@ const chat = async (device, phone, flow, local, extra = {}) => {
     ['m' + msgSeq, wa(phone) + '@c.us', device, flow, flow === 'in' ? '+' + wa(phone) : null, flow === 'out' ? '+' + wa(phone) : null, riyadh(local), extra.source ?? null]);
 };
 
-await test('seed: the ManyChat project messages (exact texts, no AI) with the brochure and hero image as default files; settings list sendable files only', async () => {
+await test('no project messages are seeded: each company writes its own; settings list sendable files only', async () => {
   const rows = await asUser(U.ahmed, () => scalar('select public.app_project_messages_settings()'));
   const sama = rows.find((r) => r.project_id === SAMA);
-  assert.ok(sama.body_ar.startsWith('مشروع سما الخيول العربية - أدوار\n- حي العليا\n- عدد الوحدات 31'));
-  assert.ok(sama.body_en.startsWith('Samma Alkhoyool Project - Floors:'));
-  assert.equal(sama.source, 'manychat');
+  assert.equal(sama.body_ar, '');
+  assert.equal(sama.body_en, '');
   assert.deepEqual(sama.files.map((f) => f.name).sort(), ['brochure.pdf', 'hero.png', 'render.png'], 'floor plans, internal and archived files are not sendable');
-  assert.deepEqual(sama.file_ids, [FILES.brochure, FILES.hero], 'default: brochure, then hero image');
-  const p58 = rows.find((r) => r.project_id === P58);
-  assert.ok(p58.body_ar.includes('الموقع: https://mc.ht/s/UWEgouS'), 'ManyChat location buttons become their links');
-  const sakina = rows.find((r) => r.name === 'سكينة');
-  assert.ok(sakina.body_en.endsWith('Prices start from: 1,060,000 SAR.'));
-  assert.equal(rows.find((r) => r.name === 'الخيول 70').body_ar, '', 'no ManyChat text: left for a manager');
 });
 
 await test('project message editing: settings managers only; files must be the project’s sendable files', async () => {
@@ -284,6 +277,7 @@ await test('line owners: a Sales manager links a sales line to one member; opera
 });
 
 await test('send prepare/finish: own ready line only, the project message and its files in order, idempotent per reference, the task keeps the evidence, 30 an hour per line', async () => {
+  await asMgr(() => scalar('select public.app_project_message_save($1,$2)', [SAMA, JSON.stringify({ body_ar: 'مشروع اختبار - عدد الوحدات 31', body_en: 'Test project - 31 units', file_ids: [FILES.brochure, FILES.hero] })]));
   const cid = await client('0501200002', { client_owner: U.ahmed });
   const task = await insert('followups', { client_id: cid, followup_type: ['appointment_booking_call'], followup_status: 'open' });
   await rejects(prepare(U.yusuf, cid, task, SAMA, 'ar', null, [], 'ref-yusuf-01'), /No WhatsApp line is linked to you/);

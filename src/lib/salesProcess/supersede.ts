@@ -1,7 +1,7 @@
 // Phase B — the canonical supersede policy.
 //
 // Human-readable policy for which open follow-up types a stronger lifecycle
-// event retires. The active Alkhoyool implementation is sales_effects in
+// event retires. The active implementation is sales_effects in
 // supabase/sales-engine.sql. The inherited records_supersede_followups trigger
 // is disabled by the sales operating-model migration.
 
@@ -31,7 +31,7 @@ export const SUPERSEDE_MATRIX: Record<SupersedeEvent, readonly string[] | 'ALL'>
     'appointment_confirmation_call', 'same_day_appointment_confirmation',
   ],
   // Quotation issuance is parallel to the buyer's milestones. The active
-  // Alkhoyool engine replaces only obsolete quotation tasks of the same type.
+  // The engine replaces only obsolete quotation tasks of the same type.
   offer_created: [],
   reservation_created: [
     'appointment_booking_call', 'whatsapp_follow_up', 'no_show_recovery_call',

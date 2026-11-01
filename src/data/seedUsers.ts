@@ -137,8 +137,8 @@ export const SEED_ROLES: Role[] = [
               show_in_table: true,
               options: [
                 { id: uuid(), label_ar: 'الرياض', label_en: 'Riyadh', value: 'riyadh', color: '#B8734F' },
-                { id: uuid(), label_ar: 'جدة', label_en: 'Jeddah', value: 'jeddah', color: '#8E4E3A' },
-                { id: uuid(), label_ar: 'الدمام', label_en: 'Dammam', value: 'dammam', color: '#C09B5F' },
+                { id: uuid(), label_ar: 'جدة', label_en: 'Jeddah', value: 'jeddah', color: '#6B4226' },
+                { id: uuid(), label_ar: 'الدمام', label_en: 'Dammam', value: 'dammam', color: '#B8734F' },
               ],
             },
             {

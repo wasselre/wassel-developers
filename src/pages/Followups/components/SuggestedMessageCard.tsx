@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { Copy, ListOrdered, MessageSquareText } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useCompanyName } from '@/lib/companyProfile/client';
 
 const fill = (text: string, values: Record<string, string>) =>
   text.replace(/\{\{(\w+)\}\}/g, (all, key: string) => values[key] ?? all);
@@ -15,6 +16,7 @@ export default function SuggestedMessageCard({ draft, client, isAr }: {
   draft: Record<string, unknown>; client: Record<string, unknown> | null; isAr: boolean;
 }) {
   const users = useAppStore((s) => s.users);
+  const companyName = useCompanyName(isAr);
   const [copied, setCopied] = useState(false);
   const step = typeof draft.sequence_step === 'number' ? draft.sequence_step : null;
   const steps = typeof draft.sequence_steps === 'number' ? draft.sequence_steps : null;
@@ -23,7 +25,7 @@ export default function SuggestedMessageCard({ draft, client, isAr }: {
   const repId = Array.isArray(draft.sales_rep) ? draft.sales_rep[0] : draft.sales_rep;
   const rep = users.find((u) => u.id === repId);
   const message = typeof raw === 'string'
-    ? fill(raw, { salesperson: (isAr ? rep?.name_ar : rep?.name_en) || rep?.name_ar || '', client: String(client?.client_name ?? '') })
+    ? fill(raw, { company: companyName, salesperson: (isAr ? rep?.name_ar : rep?.name_en) || rep?.name_ar || '', client: String(client?.client_name ?? '') })
     : null;
   const copy = async () => {
     if (!message) return;
@@ -40,7 +42,7 @@ export default function SuggestedMessageCard({ draft, client, isAr }: {
       )}
       {message && (
         <div className="rounded-xl border border-sand bg-cream/60 p-3">
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[#8E4E3A]">
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[#6B4226]">
             <MessageSquareText size={14} /> {isAr ? 'الرسالة المقترحة (تُرسل يدوياً)' : 'Suggested message (sent by you)'}
             {typeof draft.suggested_template === 'string' && <code className="text-[10px] font-normal text-charcoal/40">{draft.suggested_template}</code>}
           </p>

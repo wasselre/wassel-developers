@@ -15,8 +15,8 @@ const mapContainerStyle = { width: '100%', height: '68vh' };
 // WASSEL_MAP_STYLE basemap — no neon Tailwind hues. Hero categories anchor on
 // brand tokens; the rest are desaturated earth tones from the same family.
 const CATEGORY_COLORS: Record<string, string> = {
-  roads_major: '#8E4E3A',       // terracotta
-  ring_roads: '#4A2C2A',        // chocolate
+  roads_major: '#6B4226',       // terracotta
+  ring_roads: '#302820',        // chocolate
   metro_lines: '#6B4E8E',       // muted plum
   metro_stations: '#8E72B0',    // light plum (pairs with metro_lines)
   malls: '#B8734F',             // copper (brand primary)
@@ -24,7 +24,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   hospitals: '#A33B2A',         // brick
   airports_transport: '#2F5E73',// slate-blue
   parks: '#5C7A3D',             // olive
-  landmarks: '#C09B5F',         // gold (brand accent)
+  landmarks: '#B8734F',         // gold (brand accent)
   business_zones: '#9A7B2E',    // bronze-olive
   lifestyle: '#C2683A',         // burnt-copper
   zones: '#7A5C8E',             // soft plum (informal corridors)
@@ -32,13 +32,13 @@ const CATEGORY_COLORS: Record<string, string> = {
                                 // islands (Palm Jumeirah, Yas, Saadiyat, Al Reem,
                                 // Al Maryah) are primary anchors, not scenery
 };
-const catColor = (c: string | null | undefined) => (c && CATEGORY_COLORS[c]) || '#4A4E54';
+const catColor = (c: string | null | undefined) => (c && CATEGORY_COLORS[c]) || '#302820';
 // Below this confidence an element is faded — captures the 9 informal zones
 // (0.35) and any other low-trust anchor. Visual signal for the review workflow.
 const LOW_CONF = 0.6;
 const isFaded = (conf: number | null | undefined) => typeof conf === 'number' && conf < LOW_CONF;
 
-const SELECT_OUTLINE = '#4A2C2A'; // chocolate — the selected/highlight accent
+const SELECT_OUTLINE = '#302820'; // chocolate — the selected/highlight accent
 
 interface Props {
   filters: GeoListFilters;
@@ -129,10 +129,10 @@ export default function GeoElementsMap({ filters, isAr, selected, onSelect }: Pr
     const sub = [props.category, props.type].filter(Boolean).join(' · ');
     const conf = typeof props.confidence_score === 'number' ? props.confidence_score.toFixed(2) : '—';
     infoRef.current.setContent(
-      `<div style="font-family:Amiri,'Segoe UI',system-ui,sans-serif;min-width:120px;max-width:240px;padding:2px 4px;color:#4A2C2A">
+      `<div style="font-family:Tajawal,Arial,sans-serif;min-width:120px;max-width:240px;padding:2px 4px;color:#302820">
          <div style="font-weight:700;font-size:13px;line-height:1.3">${escapeHtml(String(name))}</div>
-         <div style="font-size:11px;color:#8E4E3A;margin-top:2px">${escapeHtml(sub)}</div>
-         <div style="font-size:10px;color:#4A4E54;opacity:.7;margin-top:1px">${escapeHtml(props.external_id)} · conf ${conf}</div>
+         <div style="font-size:11px;color:#6B4226;margin-top:2px">${escapeHtml(sub)}</div>
+         <div style="font-size:10px;color:#302820;opacity:.7;margin-top:1px">${escapeHtml(props.external_id)} · conf ${conf}</div>
        </div>`,
     );
     infoRef.current.setPosition(pos);
@@ -270,7 +270,7 @@ export default function GeoElementsMap({ filters, isAr, selected, onSelect }: Pr
     const propsById = new Map(fcFeat.map((f) => [f.properties.external_id, f.properties]));
     markersRef.current.forEach((marker, id) => {
       const p = propsById.get(id);
-      const color = p ? catColor(p.category) : '#4A4E54';
+      const color = p ? catColor(p.category) : '#302820';
       marker.setIcon(pointSymbol(color, isFaded(p?.confidence_score), id === selected) as google.maps.Symbol);
       marker.setZIndex(id === selected ? 9999 : undefined);
     });

@@ -26,7 +26,7 @@ export default function DemandMeter({ lines, isAr }: { lines: DemandLine[]; isAr
         const headroom = Math.max(0, cap - prod);
         const tight = !over && !noCap && headroom <= cap * 0.2;
 
-        const statusColor = over ? 'var(--late)' : noCap ? 'var(--mute)' : tight ? 'var(--gold, #C09B5F)' : 'var(--go)';
+        const statusColor = over ? 'var(--late)' : noCap ? 'var(--mute)' : tight ? 'var(--gold, #B8734F)' : 'var(--go)';
         const statusText = noCap
           ? (isAr ? 'لم نحدّد طاقة الفريق بعد' : 'no capacity set')
           : over

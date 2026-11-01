@@ -1,3 +1,5 @@
+import { companyProfileNow } from "@/lib/companyProfile/client";
+import { fillCompanyInDocument } from "@/lib/companyProfile/format";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AppRecord } from "@/types";
@@ -250,13 +252,12 @@ export default function CommercialPanel({
         : action === "confirm_reservation"
           ? "reservations"
           : null;
+      const starter = kind ? RECORD_DOC_STARTERS.find((s) => s.modelName === kind)?.build(isAr) : undefined;
       const transactionId = await inventoryAction(action, unit.id, id, {
         ...payload,
         language: isAr ? "ar" : "en",
         template_id: form ? values.template_id || undefined : undefined,
-        template_json: kind
-          ? RECORD_DOC_STARTERS.find((s) => s.modelName === kind)?.build(isAr)
-          : undefined,
+        template_json: starter ? fillCompanyInDocument(starter, await companyProfileNow(), isAr ? "ar" : "en") : undefined,
       });
       // Transactions survive a PDF failure; the frozen document remains visible for retry.
       for (const doc of useInventoryState
@@ -499,7 +500,7 @@ export default function CommercialPanel({
                 }
               >
                 <option value="">
-                  {txt("قالب الخيول", "Alkhoyool default")}
+                  {txt("القالب الافتراضي", "Default template")}
                 </option>
                 {templates.map((t) => (
                   <option key={t.id} value={t.id}>

@@ -4,7 +4,7 @@
  * WhatsApp shows a document under the name the sender gave it, and a document
  * sent without one arrives as "Untitled" — WhatsApp's placeholder, not a name.
  * That is how clients received every project brochure and price list sent
- * from Alkhoyool until 2026-10-18: the send passed WAHA a signed URL and no
+ * from the app until 2026-10-18: the send passed WAHA a signed URL and no
  * name (activity_log, 2026-10-14: fileName "Untitled", fileLength 5205732 for
  * the 5.2 MB brochure). The bubble then had nothing to show but the storage
  * ref, `wf_<session>/<message>.pdf`.

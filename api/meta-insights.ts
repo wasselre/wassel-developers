@@ -36,7 +36,7 @@ function schedulerCall(authorization: string | null, secret: string | undefined)
 function userDatabase(authorization: string) {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key) throw new AuthError(503, 'Alkhoyool authentication is not configured.');
+  if (!url || !key) throw new AuthError(503, 'Authentication is not configured.');
   return createClient(assertProjectUrl(url), key, { auth: { persistSession: false }, global: { headers: { Authorization: authorization } } });
 }
 

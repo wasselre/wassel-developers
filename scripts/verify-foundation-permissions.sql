@@ -1,4 +1,4 @@
--- Run only against the bound Alkhoyool project. All fixture changes roll back.
+-- Run only against the bound project. All fixture changes roll back.
 BEGIN;
 SET LOCAL request.jwt.claims = '{"sub":"ea99982f-c645-4406-b590-440d2425510d","role":"authenticated","aal":"aal1"}';
 SET LOCAL ROLE authenticated;

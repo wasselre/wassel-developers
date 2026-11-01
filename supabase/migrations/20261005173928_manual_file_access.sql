@@ -51,7 +51,7 @@ REVOKE ALL ON FUNCTION public.wassell_effective_file_roles(uuid[]), public.wasse
 GRANT EXECUTE ON FUNCTION public.wassell_effective_file_roles(uuid[]), public.wassell_effective_folder_roles(uuid[]) TO authenticated;
 
 -- Fresh, generic classifications required by the inherited upload contract.
--- These are newly defined Alkhoyool labels, not copied company configuration.
+-- These are newly defined labels, not copied company configuration.
 INSERT INTO public.file_document_types(value,label_ar,label_en,applies_to_kinds,default_confidentiality,sort,active)
 VALUES ('other','ملف عام','General file','{}','internal',10,true),
        ('gallery_image','صورة','Image',ARRAY['image'],'internal',20,true),

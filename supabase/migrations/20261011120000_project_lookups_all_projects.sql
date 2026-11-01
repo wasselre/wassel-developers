@@ -1,4 +1,4 @@
--- Alkhoyool is a developer: every All Projects project is its own, and the
+-- The company is a developer: every All Projects project is its own, and the
 -- Wassel-inherited Our Projects portfolio (a broker's "projects we market"
 -- subset) was never filled. The project field of appointments, visits,
 -- financing and ownership transfer still looked up Our Projects, so the

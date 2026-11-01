@@ -6,16 +6,18 @@
  * frozen document, signs it on screen, uploads the payment receipt, and later
  * downloads the copy signed by the company. Arabic, right to left, phone first.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, CircleDashed, Clock3, Copy, Download, FileUp, Loader2, LockKeyhole, RefreshCw } from 'lucide-react';
 import type { JSONContent } from '@tiptap/core';
 import SignaturePad from '@/components/SignaturePad';
-import { reservationDocumentHtml } from '@/lib/reservations/pdf';
+import { reservationDisplayValues, reservationDocumentHtml } from '@/lib/reservations/pdf';
 import { customerCall, uploadReceipt, type CustomerView } from '@/lib/reservations/signing';
+import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyDisplayName, companyThemeVars, companyWebsiteLabel, documentFontFaces, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 
 type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired'; phone_masked?: string; title?: string; code_channel?: 'whatsapp' | 'sms' | null; signed_in?: boolean };
-const FONTS = `@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic-bold.otf');font-weight:700}`;
+const FONTS = documentFontFaces();
 const money = (v: unknown) => Number(v).toLocaleString('ar-SA-u-nu-latn', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 export default function ReservationLinkPage() {
@@ -23,7 +25,10 @@ export default function ReservationLinkPage() {
   const [opened, setOpened] = useState<Opened | null>(null);
   const [view, setView] = useState<CustomerView | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { document.documentElement.dir = 'rtl'; document.documentElement.lang = 'ar'; document.title = 'نموذج حجز وحدة — الخيول العربية'; }, []);
+  const company = useCompanyProfile();
+  const companyName = companyDisplayName(company, 'ar');
+  const logo = companyLogoUrl(company);
+  useEffect(() => { document.documentElement.dir = 'rtl'; document.documentElement.lang = 'ar'; document.title = companyName ? `نموذج حجز وحدة — ${companyName}` : 'نموذج حجز وحدة'; }, [companyName]);
 
   const loadView = useCallback(async () => {
     const v = await customerCall<CustomerView>(token, 'view');
@@ -42,11 +47,11 @@ export default function ReservationLinkPage() {
   }, [token, loadView]);
 
   return (
-    <div className="min-h-screen bg-[#f6f2ec] text-charcoal" dir="rtl" style={{ fontFamily: "'Alkhoyool Arabic', Tajawal, Arial, sans-serif" }}>
+    <div className="min-h-screen bg-cream-light text-charcoal" dir="rtl" style={{ ...companyThemeVars(company), fontFamily: 'Tajawal, Arial, sans-serif' } as CSSProperties}>
       <style>{FONTS}</style>
       <header className="bg-white border-b border-sand/60">
         <div className="mx-auto max-w-3xl px-4 py-3 flex items-center justify-between">
-          <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-8 w-auto" />
+          {logo ? <img src={logo} alt={companyName} className="h-8 w-auto" /> : <span className="text-sm font-bold text-chocolate">{companyName}</span>}
           <span className="inline-flex items-center gap-1 text-xs text-charcoal/60"><LockKeyhole size={13} />رابط آمن</span>
         </div>
       </header>
@@ -56,10 +61,10 @@ export default function ReservationLinkPage() {
           : opened.state === 'gone' ? <Notice tone="error" title="هذا الرابط لم يعد صالحاً" body="ربما أُرسل لك رابط أحدث. تواصل مع موظف المبيعات للحصول على الرابط الصحيح." />
           : opened.state === 'cancelled' ? <Notice tone="error" title="تم إلغاء هذا الحجز" />
           : opened.state === 'expired' ? <Notice tone="error" title="انتهت مدة هذا الحجز" body="تواصل مع موظف المبيعات إذا كنت ما زلت ترغب بالحجز." />
-          : !view ? <Verify token={token} opened={opened} onVerified={loadView} />
-          : <Reservation token={token} view={view} reload={loadView} />}
+          : !view ? <Verify token={token} opened={opened} onVerified={loadView} companyName={companyName} />
+          : <Reservation token={token} view={view} reload={loadView} company={company} />}
       </main>
-      <footer className="pb-8 text-center text-xs text-charcoal/45" dir="ltr">app.com</footer>
+      <footer className="pb-8 text-center text-xs text-charcoal/45" dir="ltr">{companyWebsiteLabel(company)}</footer>
     </div>
   );
 }
@@ -72,7 +77,7 @@ function Notice({ tone, title, body }: { tone: 'error' | 'ok'; title: string; bo
   </section>;
 }
 
-function Verify({ token, opened, onVerified }: { token: string; opened: Opened; onVerified: () => Promise<boolean> }) {
+function Verify({ token, opened, onVerified, companyName }: { token: string; opened: Opened; onVerified: () => Promise<boolean>; companyName: string }) {
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
   const [wait, setWait] = useState(0);
@@ -100,10 +105,10 @@ function Verify({ token, opened, onVerified }: { token: string; opened: Opened; 
   return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
     <div>
       <h1 className="text-xl font-bold text-chocolate">{opened.title || 'نموذج حجز وحدة'}</h1>
-      <p className="mt-2 text-sm text-charcoal/70 leading-relaxed">للحفاظ على خصوصيتك، سنرسل رمز تحقق {opened.code_channel === 'sms' ? 'برسالة نصية' : 'عبر واتساب من حساب الخيول العربية الرسمي'} إلى رقم جوالك المسجل لدينا <b dir="ltr" className="inline-block">{opened.phone_masked}</b>.</p>
+      <p className="mt-2 text-sm text-charcoal/70 leading-relaxed">للحفاظ على خصوصيتك، سنرسل رمز تحقق {opened.code_channel === 'sms' ? 'برسالة نصية' : `عبر واتساب من الحساب الرسمي${companyName ? ` لـ${companyName}` : ''}`} إلى رقم جوالك المسجل لدينا <b dir="ltr" className="inline-block">{opened.phone_masked}</b>.</p>
     </div>
     {!opened.code_channel && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">إرسال الرمز غير متاح حالياً. تواصل مع موظف المبيعات لإرسال النموذج بطريقة أخرى.</p>}
-    {sent && opened.code_channel === 'whatsapp' && <p className="text-sm text-charcoal/70 bg-[#f6f2ec] rounded-xl p-3">وصلك الرمز في واتساب. اضغط «نسخ الرمز» في الرسالة ثم الصقه هنا.</p>}
+    {sent && opened.code_channel === 'whatsapp' && <p className="text-sm text-charcoal/70 bg-cream-light rounded-xl p-3">وصلك الرمز في واتساب. اضغط «نسخ الرمز» في الرسالة ثم الصقه هنا.</p>}
     {!sent ? <button type="button" disabled={busy || !opened.code_channel} onClick={() => void send()} className="w-full rounded-xl bg-copper py-3 font-bold text-white disabled:opacity-50">{busy ? 'جارٍ الإرسال…' : 'أرسل رمز التحقق'}</button>
       : <form onSubmit={(e) => { e.preventDefault(); void verify(); }} className="space-y-3">
           <label className="block text-sm font-semibold">رمز التحقق
@@ -117,14 +122,14 @@ function Verify({ token, opened, onVerified }: { token: string; opened: Opened; 
   </section>;
 }
 
-function Reservation({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
+function Reservation({ token, view, reload, company }: { token: string; view: CustomerView; reload: () => Promise<boolean>; company: PublicCompanyProfile }) {
   // Once the receipt is in (or the reservation is confirmed) the customer only sees the thank-you page (owner, 2026-10-25).
   if (view.receipt_at || view.status !== 'draft') return <ThankYou token={token} view={view} reload={reload} />;
-  return <ReservationForm token={token} view={view} reload={reload} />;
+  return <ReservationForm token={token} view={view} reload={reload} company={company} />;
 }
 
-function ReservationForm({ token, view, reload }: { token: string; view: CustomerView; reload: () => Promise<boolean> }) {
-  const s = view.snapshot;
+function ReservationForm({ token, view, reload, company }: { token: string; view: CustomerView; reload: () => Promise<boolean>; company: PublicCompanyProfile }) {
+  const s = reservationDisplayValues(view.snapshot, company);
   const signed = !!view.client_signature || view.paper_signed;
   const draft = view.status === 'draft';
   const frame = useRef<HTMLIFrameElement>(null);
@@ -135,7 +140,7 @@ function ReservationForm({ token, view, reload }: { token: string; view: Custome
   const terms = ((s.form as { terms?: string[] } | undefined)?.terms ?? []).map((term) => term.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => String(s[k] ?? '')));
   // The A4 page is laid out at its own width (794px) and the whole frame is scaled to the screen, so phone
   // browsers do not enlarge its small text on their own (which made the lines run into each other).
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=794"><style>${FONTS}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{margin:0;background:white;width:794px}</style></head><body>${reservationDocumentHtml(view.template_json as JSONContent, s, false,
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=794"><style>${FONTS}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{margin:0;background:white;width:794px}</style></head><body>${reservationDocumentHtml(view.template_json as JSONContent, view.snapshot, company, false,
     { client: view.client_signature, company: view.company_signature, paperSigned: view.paper_signed })}</body></html>`;
   const fit = () => {
     const body = frame.current?.contentDocument?.body, width = box.current?.clientWidth;
@@ -185,7 +190,7 @@ function Sign({ token, view, reload }: { token: string; view: CustomerView; relo
   };
   return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
     <h2 className="text-lg font-bold text-chocolate">توقيع النموذج</h2>
-    <label className="flex items-start gap-2 text-sm leading-relaxed"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-4 w-4 accent-[#b87333]" />
+    <label className="flex items-start gap-2 text-sm leading-relaxed"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-4 w-4 accent-copper" />
       قرأت نموذج الحجز وجميع الشروط والأحكام أعلاه، وأوافق عليها.</label>
     <label className="block text-sm font-semibold">الاسم الكامل
       <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className="mt-1.5 w-full rounded-xl border border-sand px-3 py-2.5" autoComplete="name" />
@@ -217,7 +222,7 @@ function Receipt({ token, view, reload }: { token: string; view: CustomerView; r
     <div className="flex items-center gap-2 text-emerald-700 text-sm font-semibold"><CheckCircle2 size={18} />تم توقيع النموذج</div>
     <h2 className="text-lg font-bold text-chocolate">إيصال دفع رسوم الحجز</h2>
     <p className="text-sm text-charcoal/70 leading-relaxed">حوّل رسوم الحجز <b>{money(s.reservation_amount)} ر.س</b> إلى حساب الشركة، ثم ارفع صورة الإيصال أو ملف PDF.</p>
-    <dl className="rounded-xl bg-[#f6f2ec] p-3 text-sm grid gap-1.5">
+    <dl className="rounded-xl bg-cream-light p-3 text-sm grid gap-1.5">
       <div className="flex justify-between gap-3"><dt className="text-charcoal/60">البنك</dt><dd className="font-semibold">{String(s.bank_name ?? '')}</dd></div>
       <div className="flex justify-between gap-3"><dt className="text-charcoal/60">اسم الحساب</dt><dd className="font-semibold text-start">{String(s.bank_account_name ?? '')}</dd></div>
       <div className="flex justify-between gap-3 items-center"><dt className="text-charcoal/60">الآيبان</dt>
@@ -265,7 +270,7 @@ function ThankYou({ token, view, reload }: { token: string; view: CustomerView; 
       <CheckCircle2 size={44} className="mx-auto text-emerald-600" />
       <h1 className="text-2xl font-bold text-chocolate">{first ? `شكراً لك يا ${first}` : 'شكراً لك'}</h1>
       <p className="text-sm leading-relaxed text-charcoal/70">{confirmed ? 'تم تأكيد حجزك. نسعد بخدمتك.' : 'استلمنا إيصال الدفع وتوقيعك. سنؤكد حجزك بعد التحقق من وصول المبلغ.'}</p>
-      <dl className="mx-auto grid max-w-sm gap-1.5 rounded-xl bg-[#f6f2ec] p-3 text-sm text-start">
+      <dl className="mx-auto grid max-w-sm gap-1.5 rounded-xl bg-cream-light p-3 text-sm text-start">
         {s.project_name ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">المشروع</dt><dd className="font-semibold">{String(s.project_name)}</dd></div> : null}
         {s.unit_number ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">الوحدة</dt><dd className="font-semibold">{String(s.unit_number)}</dd></div> : null}
         {s.reservation_number ? <div className="flex justify-between gap-3"><dt className="text-charcoal/60">رقم الحجز</dt><dd className="font-semibold" dir="ltr">{String(s.reservation_number)}</dd></div> : null}

@@ -54,7 +54,7 @@ try {
      files[variant].push({fileId:crypto.randomUUID(),assetId:crypto.randomUUID(),bucket:'synthetic-qa',path:variant,...probe,sha256:createHash('sha256').update(bytes).digest('hex'),warnings:[]});
     }
    }
-   journal={format,campaignState:'pending',campaignName:`Alkhoyool ${format} workflow QA PAUSED [AK-${campaignId}]`,plan:{campaignId,campaignName:'Full workflow QA',metaCampaignId:'',objective:'traffic',settings:{dailyBudget:100,country:'SA',destination:'website',url:'https://www.instagram.com/app_ar/',policyReviewed:true},content:[{id:contentId,title:'Alkhoyool paused QA',revision:1,caption:'تجربة تقنية لحساب الخيول العربية — حملة متوقفة دون إنفاق.',approval:{round:1,synthetic_qa:true},media:files}]},steps:[]};save();
+   journal={format,campaignState:'pending',campaignName:`${format} workflow QA PAUSED [AK-${campaignId}]`,plan:{campaignId,campaignName:'Full workflow QA',metaCampaignId:'',objective:'traffic',settings:{dailyBudget:100,country:'SA',destination:'website',url:'https://www.instagram.com/app_ar/',policyReviewed:true},content:[{id:contentId,title:'Paused QA',revision:1,caption:'تجربة تقنية للحساب المربوط — حملة متوقفة دون إنفاق.',approval:{round:1,synthetic_qa:true},media:files}]},steps:[]};save();
   }
   if(journal.campaignState==='pending'){
    journal.campaignState='attempted';save();

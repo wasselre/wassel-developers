@@ -22,7 +22,7 @@ export function SourcePill({ source, isAr }: { source: string; isAr: boolean }) 
   const map: Record<string, { ar: string; en: string; cls: string }> = {
     asking,
     transaction: { ar: 'صفقات فعلية', en: 'Transactions', cls: 'bg-copper/15 text-terracotta border-copper/30' },
-    our_verified: { ar: 'مخزون وصل', en: 'Wassel verified', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    our_verified: { ar: 'مخزون الشركة', en: 'Company verified', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   };
   const m = map[source] ?? asking;
   return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold ${m.cls}`}>{isAr ? m.ar : m.en}</span>;

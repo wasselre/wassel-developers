@@ -5,6 +5,7 @@
 // WhatsApp state; the live catalog supplies the sequence day and its
 // suggested message.
 
+import { EMPTY_COMPANY_PROFILE, fillCompany, type CompanyLang, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 import type { SequenceConfig } from './types';
 
 export interface FollowupReason {
@@ -26,8 +27,8 @@ const ORDINAL_AR = ['الأولى', 'الثانية', 'الثالثة', 'الر�
  * The reason for a follow-up, or null when nothing specific is known (the
  * caller then shows the type's own objective).
  */
-export function followupReason(data: Record<string, unknown>, sequences?: Record<string, SequenceConfig>, salesperson?: string | null): FollowupReason | null {
-  const fill = (m: string) => (salesperson ? m.replace(/\{\{\s*salesperson\s*\}\}/g, salesperson) : m);
+export function followupReason(data: Record<string, unknown>, sequences?: Record<string, SequenceConfig>, salesperson?: string | null, company: PublicCompanyProfile = EMPTY_COMPANY_PROFILE): FollowupReason | null {
+  const fill = (m: string, lang: CompanyLang) => fillCompany(salesperson ? m.replace(/\{\{\s*salesperson\s*\}\}/g, salesperson) : m, company, lang);
   if (str(data.whatsapp_state) === 'replied') {
     return { ar: 'العميل ردّ على واتساب — أكمل المحادثة ثم سجّل النتيجة', en: 'The client replied on WhatsApp — continue the conversation, then record the result' };
   }
@@ -46,8 +47,8 @@ export function followupReason(data: Record<string, unknown>, sequences?: Record
     const dayEn = step && step.day > 0 ? ` (day ${step.day})` : '';
     const withSuggestion = (r: FollowupReason): FollowupReason => ({
       ...r,
-      ...(step?.message_ar ? { suggestion_ar: fill(step.message_ar) } : {}),
-      ...(step?.message_en ? { suggestion_en: fill(step.message_en) } : {}),
+      ...(step?.message_ar ? { suggestion_ar: fill(step.message_ar, 'ar') } : {}),
+      ...(step?.message_en ? { suggestion_en: fill(step.message_en, 'en') } : {}),
     });
     if (key === 'unknown_interest') {
       return withSuggestion(index === 0

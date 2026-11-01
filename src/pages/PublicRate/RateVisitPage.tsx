@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyDisplayName, companyThemeVars } from '@/lib/companyProfile/format';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useParams } from 'react-router-dom';
 import { Star, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -8,8 +10,8 @@ import { useAppStore } from '@/stores/appStore';
  * /rate/:token — the public, no-login page a client opens from the visit-rating
  * WhatsApp link. It reads ONLY a minimal, PII-free context (project name + visit
  * date) via the anon `get_visit_for_rating` RPC and writes the 1–5 score back to
- * the visit via `submit_visit_rating`. No AppLayout — paints its own Wassel-brand
- * canvas, RTL-aware like the other public pages (PublicShareFilePage).
+ * the visit via `submit_visit_rating`. No AppLayout — paints its own canvas in the
+ * company's identity, RTL-aware like the other public pages (PublicShareFilePage).
  */
 
 type Phase = 'loading' | 'ready' | 'submitting' | 'done' | 'not-found' | 'error';
@@ -37,6 +39,9 @@ export default function RateVisitPage() {
   const isAr = useAppStore((s) => s.language === 'ar');
   const tr = (k: keyof typeof STR) => (isAr ? STR[k].ar : STR[k].en);
 
+  const company = useCompanyProfile();
+  const companyName = companyDisplayName(company, isAr ? 'ar' : 'en');
+  const logo = companyLogoUrl(company);
   const [phase, setPhase] = useState<Phase>('loading');
   const [ctx, setCtx] = useState<VisitContext | null>(null);
   const [rating, setRating] = useState(0);
@@ -90,16 +95,16 @@ export default function RateVisitPage() {
   return (
     <div
       className="min-h-screen relative overflow-hidden flex flex-col"
-      style={{ background: 'radial-gradient(ellipse at top, #F5EDE0 0%, #EBDDC9 60%, #D4B896 100%)' }}
+      style={{ ...companyThemeVars(company), background: 'radial-gradient(ellipse at top, #FFFFFF 0%, #F9FAFB 60%, #F3F4F6 100%)' } as CSSProperties}
     >
       <header className="relative z-10 px-6 py-6 flex items-center justify-center">
-        <img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-12" />
+        {logo ? <img src={logo} alt={companyName} className="h-12" /> : <span className="text-xl font-bold text-chocolate">{companyName}</span>}
       </header>
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 pb-12">
         <div
           className="w-full max-w-md rounded-2xl bg-white/80 backdrop-blur-sm shadow-xl border p-8 text-center"
-          style={{ borderColor: 'rgba(212,184,150,0.5)' }}
+          style={{ borderColor: 'rgba(209,213,219,0.7)' }}
         >
           {phase === 'loading' && (
             <div className="flex flex-col items-center gap-3 py-8 text-charcoal/50">
@@ -110,24 +115,24 @@ export default function RateVisitPage() {
 
           {phase === 'not-found' && (
             <div className="flex flex-col items-center gap-3 py-8">
-              <AlertTriangle className="w-10 h-10" style={{ color: '#8E4E3A' }} />
-              <p className="text-lg font-bold" style={{ color: '#4A4E54' }}>{tr('notfound')}</p>
+              <AlertTriangle className="w-10 h-10" style={{ color: 'var(--color-copper)' }} />
+              <p className="text-lg font-bold" style={{ color: 'var(--color-charcoal)' }}>{tr('notfound')}</p>
             </div>
           )}
 
           {phase === 'done' && (
             <div className="flex flex-col items-center gap-3 py-8">
               <CheckCircle2 className="w-12 h-12" style={{ color: '#10B981' }} />
-              <p className="text-xl font-bold" style={{ color: '#4A4E54' }}>{tr('thanks')}</p>
+              <p className="text-xl font-bold" style={{ color: 'var(--color-charcoal)' }}>{tr('thanks')}</p>
             </div>
           )}
 
           {(phase === 'ready' || phase === 'submitting' || phase === 'error') && (
             <>
-              <h1 className="text-2xl font-bold mb-2" style={{ color: '#4A2C2A' }}>{tr('title')}</h1>
-              <p className="mb-1" style={{ color: '#4A4E54' }}>{tr('subtitle')}</p>
+              <h1 className="text-2xl font-bold mb-2" style={{ color: 'var(--color-charcoal)' }}>{tr('title')}</h1>
+              <p className="mb-1" style={{ color: 'var(--color-charcoal)' }}>{tr('subtitle')}</p>
               {(ctx?.project_name || visitDate) && (
-                <p className="text-sm mb-6" style={{ color: '#B8734F' }}>
+                <p className="text-sm mb-6" style={{ color: 'var(--color-copper)' }}>
                   {ctx?.project_name ? `${tr('visitTo')} ${ctx.project_name}` : ''}
                   {ctx?.project_name && visitDate ? ' — ' : ''}
                   {visitDate ? `${tr('on')} ${visitDate}` : ''}
@@ -149,8 +154,8 @@ export default function RateVisitPage() {
                     >
                       <Star
                         className="w-10 h-10"
-                        style={{ color: active ? '#C09B5F' : '#D4B896' }}
-                        fill={active ? '#C09B5F' : 'none'}
+                        style={{ color: active ? 'var(--color-copper)' : 'var(--color-sand)' }}
+                        fill={active ? 'var(--color-copper)' : 'none'}
                       />
                     </button>
                   );
@@ -158,7 +163,7 @@ export default function RateVisitPage() {
               </div>
 
               {phase === 'error' && (
-                <p className="text-sm mb-4" style={{ color: '#8E4E3A' }}>{tr('error')}</p>
+                <p className="text-sm mb-4" style={{ color: 'var(--color-copper)' }}>{tr('error')}</p>
               )}
 
               <button
@@ -166,7 +171,7 @@ export default function RateVisitPage() {
                 disabled={rating < 1 || phase === 'submitting'}
                 onClick={submit}
                 className="w-full py-3 rounded-lg font-bold text-white transition-opacity disabled:opacity-40 flex items-center justify-center gap-2"
-                style={{ background: '#B8734F' }}
+                style={{ background: 'var(--color-copper)' }}
               >
                 {phase === 'submitting' && <Loader2 className="w-4 h-4 animate-spin" />}
                 {tr('submit')}

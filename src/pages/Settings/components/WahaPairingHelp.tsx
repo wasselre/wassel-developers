@@ -10,7 +10,7 @@ export default function WahaPairingHelp({isAr, phone, method, code, qrUrl, busy,
       <Button variant={method === 'qr' ? 'primary' : 'secondary'} onClick={() => onMethod('qr')} disabled={busy}>{isAr ? 'رمز QR' : 'QR code'}</Button>
     </div>
     {method === 'code' ? <div className="space-y-3 text-sm">
-      <p>{isAr ? `افتح واتساب للأعمال على هاتف Alkhoyool WhatsApp (${phone ?? ''}) ← الأجهزة المرتبطة ← ربط جهاز ← الربط باستخدام رقم الهاتف.` : `On the Alkhoyool WhatsApp cloud phone (${phone ?? ''}), open WhatsApp Business → Linked devices → Link a device → Link with phone number.`}</p>
+      <p>{isAr ? `افتح واتساب للأعمال على هاتف واتساب الشركة (${phone ?? ''}) ← الأجهزة المرتبطة ← ربط جهاز ← الربط باستخدام رقم الهاتف.` : `On the company's WhatsApp cloud phone (${phone ?? ''}), open WhatsApp Business → Linked devices → Link a device → Link with phone number.`}</p>
       {code ? <div className="rounded-lg bg-white border border-sand p-4 text-center"><span dir="ltr" className="text-2xl font-mono tracking-widest select-all">{code}</span><p className="text-xs mt-2">{isAr ? 'أدخل هذا الرمز في الهاتف الآن. لا تشاركه.' : 'Enter this code on the phone now. Keep it private.'}</p></div> : <Button onClick={onRequestCode} disabled={busy || !canRequestCode}>{isAr ? 'إظهار رمز الربط' : 'Show linking code'}</Button>}
       <p className="text-xs text-charcoal/50">{isAr ? 'المحاولة محدودة بدقيقتين. لا تجري إعادة المحاولة تلقائياً. إذا تعذر استخدام الرمز، استخدم QR.' : 'Each attempt lasts up to two minutes. Retries are manual. Use QR if the code is unavailable.'}</p>
     </div> : <div className="flex flex-col sm:flex-row items-center gap-4">

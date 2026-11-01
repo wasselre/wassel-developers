@@ -497,7 +497,7 @@ BEGIN
   UPDATE public.app_workspaces SET settings = settings || app_private.ops_settings_normalize(sl, '{}'::jsonb), updated_at = now()
   WHERE id = sl AND NOT (settings ? 'targets');
 
-  -- Alkhoyool hours: customer service Sunday–Thursday 08:00–16:00; the sales
+  -- Default hours: customer service Sunday–Thursday 08:00–16:00; the sales
   -- team every day 16:00–22:00. People are assigned in settings.
   IF NOT EXISTS (SELECT 1 FROM public.app_shifts WHERE workspace_id = sl) THEN
     INSERT INTO public.app_shifts(workspace_id, coverage, name_en, name_ar, days, start_time, end_time, sort) VALUES

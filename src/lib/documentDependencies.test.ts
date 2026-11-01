@@ -28,7 +28,7 @@ describe('updated document libraries', () => {
   });
   it('produces a complete multipage PDF with the upgraded generator', () => {
     const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    pdf.text('Alkhoyool verification', 20, 20);
+    pdf.text('Document verification', 20, 20);
     pdf.addPage();
     pdf.text('Second page', 20, 20);
     const content = pdf.output();

@@ -1,4 +1,4 @@
-// Reviewed Alkhoyool migration transport and transactional smoke checks.
+// Reviewed migration transport and transactional smoke checks.
 // Explicit release lock required, including for dry runs. Never prints secrets.
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -19,7 +19,7 @@ assert.equal(owner.branch,execFileSync('git',['branch','--show-current'],{encodi
 assert.equal(resolve(owner.worktree).toLowerCase(),resolve(root).toLowerCase(),'Another worktree owns release');
 if (!args['--env-file'] || !args['--pg-module'] || !args['--ca']) throw Error('Supply independent --env-file, --pg-module and --ca paths');
 const env=Object.fromEntries(readFileSync(args['--env-file'],'utf8').split(/\r?\n/).filter(l=>/^[A-Z_]+=/.test(l)).map(l=>{const i=l.indexOf('=');return[l.slice(0,i),l.slice(i+1).replace(/^['"]|['"]$/g,'')]}));
-if (!env.APP_DB_PASSWORD) throw Error('Independent Alkhoyool database credential missing');
+if (!env.APP_DB_PASSWORD) throw Error('Independent database credential missing');
 const pg=await import(pathToFileURL(args['--pg-module']).href);
 const connect=async()=>{
  const db=new pg.default.Client({host:`db.${config.supabaseProjectRef}.supabase.co`,user:'postgres',password:env.APP_DB_PASSWORD,database:'postgres',port:5432,ssl:{rejectUnauthorized:true,ca:readFileSync(args['--ca'],'utf8')},connectionTimeoutMillis:10000,statement_timeout:45000});

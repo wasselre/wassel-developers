@@ -87,7 +87,7 @@ function newFile(title) {
   const hdr = `-- ============================================================================
 -- ${current.name} — ${title}
 -- Generated offline from the reviewed schema/configuration capture.
--- Apply reviewed migration files in order to the bound Alkhoyool project only.
+-- Apply reviewed migration files in order to the bound project only.
 -- ============================================================================
 SET check_function_bodies = off;
 SET client_min_messages = warning;

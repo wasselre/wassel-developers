@@ -12,6 +12,8 @@ import { refreshInventory,useInventoryState,type InventoryDocument } from '@/lib
 import { buildPhotoReservationTemplate } from '@/lib/reservations/template';
 import { DEFAULT_RESERVATION_FORM,getReservationForm,reservationTermsFor,saudiMobile,type ReservationFormSettings } from '@/lib/reservations/signing';
 import { reservationDocumentHtml,buildPhotoReservationPdf } from '@/lib/reservations/pdf';
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { documentFontFaces } from '@/lib/companyProfile/format';
 import { clientDocumentFields,unitDocumentFields,projectForUnit,riyadhToday,reservationExpiry,searchReservationClients } from '@/lib/reservations/form';
 import { generateReservation,saveReservationPdf,ReservationRequestRejected,type ReservationRequest } from '@/lib/reservations/client';
 import './reservationTool.css';
@@ -77,9 +79,10 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     setFields(f=>({...f,client_phone:source.client_phone,client_email:source.client_email,client_id_number:''}));
   },[client]);
   useEffect(()=>{const update=()=>setDate(riyadhToday());const timer=window.setInterval(update,30000);window.addEventListener('focus',update);return()=>{clearInterval(timer);window.removeEventListener('focus',update);};},[]);
+  const company=useCompanyProfile();
   useEffect(()=>{
     let alive=true;
-    // Disposable local QA has no backend; it previews the owner's form.
+    // Disposable local QA has no backend; it previews the blank form.
     if(actions)setForm(DEFAULT_RESERVATION_FORM);
     else void getReservationForm().then(r=>{if(alive)setForm(r.form);}).catch(e=>{if(alive)setError(e instanceof Error?e.message:String(e));});
     return()=>{alive=false;};
@@ -92,8 +95,8 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     bank_name:form?.bank.name,bank_account_name:form?.bank.account_name,bank_iban:form?.bank.iban,
     agreed_price:price,reservation_amount:amount,reservation_date:date,reservation_days:days,expires_at:expiry,
     sales_rep:store.users.find(u=>u.id===store.currentUserId)?.name_ar??'',reservation_number:t('يُخصص عند الإنشاء','Assigned when created')};
-  const sourceHtml=reservationDocumentHtml((created?.template_json as JSONContent|null)??template,created?.snapshot??previewValues,!created);
-  const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
+  const sourceHtml=reservationDocumentHtml((created?.template_json as JSONContent|null)??template,created?.snapshot??previewValues,company,!created);
+  const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>${documentFontFaces()}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
   const setField=(key:string,value:string)=>setFields(f=>({...f,[key]:value}));
   const input=(key:string,ar:string,en:string,required=false,type='text')=> <label>{t(ar,en)}<input type={type} value={fields[key]??''} onChange={e=>setField(key,e.target.value)} required={required} maxLength={250} /></label>;
   const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && !!form && Number(amount)>=0 && !busy && (!!actions || inventory.ready || (ownClient && !canManage));

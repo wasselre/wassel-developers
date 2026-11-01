@@ -1,4 +1,4 @@
--- Run against independent Alkhoyool after the reviewed forward migration.
+-- Run against the independent project after the reviewed forward migration.
 -- All fixture rows/settings changes are rolled back. No storage/provider calls.
 BEGIN;
 DO $verify$

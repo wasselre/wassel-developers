@@ -65,7 +65,7 @@ export function probeMedia(b:Uint8Array): MediaProbe {
   }
   throw new Error('Use JPEG, PNG, or an H.264 MP4 export.');
 }
-/** Conservative Alkhoyool export contract, stricter than some Meta placements. */
+/** Conservative export contract, stricter than some Meta placements. */
 export function mediaPreflight(m:MediaProbe,variant:Variant,carousel=false):{errors:string[];warnings:string[]} {
   const errors:string[]=[],warnings:string[]=[]; const ratio=m.width/m.height;
   if(!Number.isFinite(ratio)||m.width<=0||m.height<=0) errors.push('Invalid dimensions.');

@@ -1,3 +1,5 @@
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 /**
@@ -261,6 +263,7 @@ export function WebsiteTab({
   onSavePortfolio?: (data: Record<string, unknown>) => Promise<void>;
 }) {
   const navigate = useNavigate();
+  const website = companyWebsiteUrl(useCompanyProfile());
   const d = (record.data ?? {}) as Record<string, unknown>;
   const isPublic = d.is_public === true;
   const [order, setOrder] = useState(asFiniteNumber(portfolioRecord?.data?.website_display_order)?.toString() ?? '');
@@ -288,10 +291,10 @@ export function WebsiteTab({
             ? 'يظهر المشروع على الموقع إذا كان ضمن «مشاريعنا»، ويختفي عند إزالته منها.'
             : 'A project is on the website while it is in Our Projects, and leaves it when removed from there.'}
         </div>
-        {isPublic && (
+        {isPublic && website && (
           <div className="flex flex-wrap gap-2 mt-3">
             <a
-              href={`https://app.com/project?id=${record.id}`}
+              href={`${website}/project?id=${record.id}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-xs font-bold text-copper hover:underline"

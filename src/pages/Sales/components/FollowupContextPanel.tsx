@@ -5,6 +5,7 @@
  * call was recorded), and the client's whole timeline — WhatsApp on both
  * numbers, calls, tasks and their results, appointments and visits.
  */
+import { useCompanyProfile } from '@/lib/companyProfile/client';
 import { useState } from 'react';
 import { ChevronDown, Info, History } from 'lucide-react';
 import type { AppRecord } from '@/types';
@@ -30,6 +31,7 @@ export default function FollowupContextPanel({ task, clientId, clientName, isAr 
   /** Which number to answer on, and why (from the popup's routing). */
 }) {
   const salesProcess = useLiveSalesProcess();
+  const company = useCompanyProfile();
   const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
   const previous = useAppStore((s) => {
     const prevId = str((task.data as Record<string, unknown>).previous_followup_id);
@@ -44,7 +46,7 @@ export default function FollowupContextPanel({ task, clientId, clientName, isAr 
   const [timelineOpen, setTimelineOpen] = useState(false);
 
   const d = task.data as Record<string, unknown>;
-  const reason = followupReason(d, salesProcess.sequences, me);
+  const reason = followupReason(d, salesProcess.sequences, me, company);
   const suggestion = reason ? (isAr ? reason.suggestion_ar : reason.suggestion_en ?? reason.suggestion_ar) : undefined;
   const prev = previous ? describeFollowup(previous.data as Record<string, unknown>, isAr, previous.updated_at) : null;
   const prevCalls = previous ? taskCallIds(previous.data as Record<string, unknown>) : [];
@@ -55,8 +57,8 @@ export default function FollowupContextPanel({ task, clientId, clientName, isAr 
       {/* The AI summary of everything with this client, first (owner, 2026-10-18). */}
       <ClientContextCard clientId={clientId} client={(client?.data ?? null) as Record<string, unknown> | null} currentFollowupId={task.id}
         phones={[...new Set([str((client?.data as Record<string, unknown> | undefined)?.phone_number), str(d.client_phone)].filter((p): p is string => !!p))]} />
-      <section className="rounded-xl border border-[#C09B5F]/40 bg-[#C09B5F]/10 p-3" aria-label={isAr ? 'سبب المتابعة' : 'Why this follow-up'}>
-        <p className="flex items-center gap-1.5 text-xs font-bold text-[#8E4E3A]"><Info size={13} />{isAr ? 'سبب المتابعة' : 'Why this follow-up'}</p>
+      <section className="rounded-xl border border-[#B8734F]/40 bg-[#B8734F]/10 p-3" aria-label={isAr ? 'سبب المتابعة' : 'Why this follow-up'}>
+        <p className="flex items-center gap-1.5 text-xs font-bold text-[#6B4226]"><Info size={13} />{isAr ? 'سبب المتابعة' : 'Why this follow-up'}</p>
         <p className="mt-1 font-semibold text-chocolate">{reason ? (isAr ? reason.ar : reason.en) : (isAr ? 'متابعة واتساب' : 'WhatsApp follow-up')}</p>
         {suggestion && <p className="mt-1.5 text-xs text-charcoal/65">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}<span className="italic">{suggestion}</span></p>}
         <p className="mt-1.5 text-[11px] text-charcoal/50">{isAr ? 'مستحقة: ' : 'Due: '}{fmt(str(d.scheduled_datetime), isAr)}</p>

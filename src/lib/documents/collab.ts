@@ -63,7 +63,7 @@ export function b64ToU8(b64: string): Uint8Array {
 
 // ─── Cursor colors ───────────────────────────────────────────────────────────
 
-const CARET_COLORS = ['#B8734F', '#8E4E3A', '#C09B5F', '#4A6FA5', '#5B8C5A', '#9B5BA5', '#C04949'];
+const CARET_COLORS = ['#B8734F', '#6B4226', '#B8734F', '#4A6FA5', '#5B8C5A', '#9B5BA5', '#C04949'];
 
 export function caretColorFor(userId: string): string {
   let h = 0;

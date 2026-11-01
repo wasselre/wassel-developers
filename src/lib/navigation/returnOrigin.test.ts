@@ -88,7 +88,7 @@ describe('page trail', () => {
   });
 
   it('never records public or sign-in pages', () => {
-    for (const path of ['/login', '/auth/reset-password', '/share/t', '/brokers/t', '/v/t/units', '/careers/sales-consultant', '/rate/t']) {
+    for (const path of ['/login', '/auth/reset-password', '/share/t', '/brokers/t', '/v/t/units', '/rate/t']) {
       visit(path);
     }
     expect(previousPageFor('/model/clients/a')).toBeNull();

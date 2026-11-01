@@ -64,9 +64,9 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('مراحل الصفقات', 'Deal stages')}>
         {SHOWN.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.stage === s}
           onClick={() => set({ stage: s })}
-          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${filters.stage === s ? 'border-[#4c3c70] bg-[#4c3c70] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>
+          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${filters.stage === s ? 'border-[#6b4226] bg-[#6b4226] text-white' : 'border-[#e8d9c0aa] bg-white text-charcoal'}`}>
           {s === 'open' ? t('كل المفتوحة', 'All open') : STAGE_LABEL[s][isAr ? 0 : 1]}
-          <b className={`rounded-md px-1.5 ${filters.stage === s ? 'bg-white/20' : 'bg-[#f2eef9] text-[#4c3c70]'}`}>{counts[s]}</b>
+          <b className={`rounded-md px-1.5 ${filters.stage === s ? 'bg-white/20' : 'bg-[#f0e7d7] text-[#6b4226]'}`}>{counts[s]}</b>
         </button>)}
       </div>
 
@@ -111,14 +111,14 @@ function DealCard({ d, isAr, now, showAgent, onOpen }: { d: DealRow; isAr: boole
   const days = daysSince(lastMoveAt(d), now);
   const method = d.payment_method === 'cash' ? t('نقداً', 'Cash') : d.payment_method === 'financing' ? t('تمويل', 'Financing') : null;
   return <li>
-    <button type="button" onClick={onOpen} aria-label={`${d.client.name ?? t('عميل', 'Client')} · ${STAGE_LABEL[stage][isAr ? 0 : 1]}`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3 text-start hover:border-[#9680cd]">
+    <button type="button" onClick={onOpen} aria-label={`${d.client.name ?? t('عميل', 'Client')} · ${STAGE_LABEL[stage][isAr ? 0 : 1]}`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e8d9c066] bg-white p-3 text-start hover:border-[#b8734f]">
       <span className="min-w-[180px] flex-1">
-        <strong className="block text-sm text-[#4c3c70]">{d.client.name ?? t('عميل', 'Client')}</strong>
+        <strong className="block text-sm text-[#6b4226]">{d.client.name ?? t('عميل', 'Client')}</strong>
         <small className="block text-xs text-charcoal/60">{[d.project.name, d.unit.number && t(`وحدة ${d.unit.number}`, `Unit ${d.unit.number}`)].filter(Boolean).join(' · ')}</small>
         {showAgent && <small className="block text-[11px] text-charcoal/50">{isAr ? d.sales_rep.name_ar : d.sales_rep.name_en ?? d.sales_rep.name_ar}</small>}
       </span>
       <span className="text-xs">
-        <span className="rounded-full bg-[#f2eef9] px-2 py-0.5 font-semibold text-[#4c3c70]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
+        <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 font-semibold text-[#6b4226]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
         <small className="mt-1 block text-[11px] text-charcoal/50">{days === 0 ? t('تحرّكت اليوم', 'Moved today') : t(`منذ ${arabicDays(days)}`, `${days} day${days === 1 ? '' : 's'} in stage`)}</small>
       </span>
       <span className="text-xs text-charcoal/70">{money(d.agreed_price, isAr)}{method && <small className="block text-[11px] text-charcoal/50">{method}{d.financing?.bank_name ? ` · ${d.financing.bank_name}` : ''}</small>}</span>

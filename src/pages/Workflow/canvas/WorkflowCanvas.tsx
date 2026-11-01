@@ -462,7 +462,7 @@ function WorkflowCanvasInner({ workflow, setWorkflow, triggerFields, toolbarRef,
         maxZoom={1.5}
         defaultViewport={{ x: 0, y: 0, zoom: 0.85 }}
       >
-        <Background color="#D4B896" gap={20} size={1} />
+        <Background color="#E8D9C0" gap={20} size={1} />
         <Controls position={isAr ? 'bottom-left' : 'bottom-right'} showInteractive={false} />
         <MiniMap
           position={isAr ? 'top-left' : 'top-right'}
@@ -474,7 +474,7 @@ function WorkflowCanvasInner({ workflow, setWorkflow, triggerFields, toolbarRef,
             if (n.type === 'conditionGroup') return '#0EA5E9';
             if (n.type === 'action') return '#B8734F';
             if (n.type === 'branchHeader') return 'rgba(74, 44, 42, 0.4)';
-            return '#D4B896';
+            return '#E8D9C0';
           }}
         />
       </ReactFlow>

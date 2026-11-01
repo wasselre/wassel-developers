@@ -160,8 +160,8 @@ export default function CompanyDetail({ orgId, isAr, onBack }: { orgId: string; 
                 <YAxis yAxisId="v" tick={{ fontSize: 10 }} width={44} />
                 <YAxis yAxisId="p" orientation="right" allowDecimals={false} tick={{ fontSize: 10 }} width={28} />
                 <Tooltip />
-                <Bar yAxisId="p" dataKey="posts" name={isAr ? 'منشورات' : 'Posts'} fill="#D4B896" radius={[3, 3, 0, 0]} />
-                <Line yAxisId="v" dataKey="views" name={isAr ? 'متوسط المشاهدات' : 'Avg views'} stroke="#4A2C2A" strokeWidth={2} dot={false} />
+                <Bar yAxisId="p" dataKey="posts" name={isAr ? 'منشورات' : 'Posts'} fill="#E8D9C0" radius={[3, 3, 0, 0]} />
+                <Line yAxisId="v" dataKey="views" name={isAr ? 'متوسط المشاهدات' : 'Avg views'} stroke="#302820" strokeWidth={2} dot={false} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>

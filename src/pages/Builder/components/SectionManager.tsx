@@ -37,7 +37,7 @@ interface SectionManagerProps {
   readOnly?: boolean;
 }
 
-const SECTION_COLORS = ['#B8734F', '#C09B5F', '#8E4E3A', '#4A2C2A', '#4A4E54', '#3B82F6'];
+const SECTION_COLORS = ['#B8734F', '#B8734F', '#6B4226', '#302820', '#302820', '#3B82F6'];
 
 export default function SectionManager({ model, onChange, ownerKind = 'model', readOnly = false }: SectionManagerProps) {
   const { t } = useTranslation();

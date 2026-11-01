@@ -13,6 +13,8 @@ import SignaturePad from '@/components/SignaturePad';
 import { buildPhotoReservationTemplate } from '@/lib/reservations/template';
 import { reservationDocumentHtml } from '@/lib/reservations/pdf';
 import { getReservationForm, saveReservationForm, sendTestCode, type ReservationFormSettings, type ReservationFormVersion } from '@/lib/reservations/signing';
+import { useCompanyProfile } from '@/lib/companyProfile/client';
+import { documentFontFaces } from '@/lib/companyProfile/format';
 import { Button, Field, Panel, inputClass, useIsAr, type SectionProps } from './ui';
 
 const MAX_IMAGE = 500 * 1024;
@@ -37,6 +39,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
   const [drawn, setDrawn] = useState<string | null>(null);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
+  const companyProfile = useCompanyProfile();
   const projects = useMemo(() => {
     const pm = models.find((m) => m.name === 'all_projects');
     return (pm ? records[pm.id] ?? [] : []).map((p) => ({ id: p.id, name: String(p.data.project_name ?? p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
@@ -83,7 +86,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
     form: { title: form.title, terms: form.terms },
   };
   const company = form.signature_image ? { signer_name: form.signatory.name, signer_title: form.signatory.title, image: form.signature_image, stamp_image: form.stamp_image, signed_at: new Date().toISOString() } : null;
-  const preview = `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3;zoom:.62}</style></head><body>${reservationDocumentHtml(buildPhotoReservationTemplate({ title: form.title, terms: form.terms }), sample, false, { company })}</body></html>`;
+  const preview = `<!doctype html><html><head><meta charset="utf-8"><style>${documentFontFaces()}body{margin:0;background:#ece9e3;zoom:.62}</style></head><body>${reservationDocumentHtml(buildPhotoReservationTemplate({ title: form.title, terms: form.terms }), sample, companyProfile, false, { company })}</body></html>`;
   const ready = !!form.signature_image && !!form.signatory.name.trim();
 
   return <div>
@@ -155,7 +158,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
           </div>
         </Panel>
 
-        <Panel title={t('نص النموذج', 'Form text')} hint={t('يمكن استخدام {{bank_name}} و{{bank_account_name}} و{{bank_iban}} داخل البنود.', 'Terms may use {{bank_name}}, {{bank_account_name}} and {{bank_iban}}.')}
+        <Panel title={t('نص النموذج', 'Form text')} hint={t('يمكن استخدام {{company}} و{{company_legal_name}} و{{bank_name}} و{{bank_account_name}} و{{bank_iban}} داخل البنود.', 'Terms may use {{company}}, {{company_legal_name}}, {{bank_name}}, {{bank_account_name}} and {{bank_iban}}.')}
           actions={canEdit ? <Button tone="secondary" onClick={() => set({ terms: [...form.terms, ''] })} disabled={form.terms.length >= 40}><Plus size={15} />{t('بند جديد', 'Add term')}</Button> : undefined}>
           <Field label={t('العنوان', 'Title')}><input className={`${inputClass} mb-3`} value={form.title} maxLength={120} disabled={!canEdit} onChange={(e) => set({ title: e.target.value })} /></Field>
           <ol className="grid gap-2">{form.terms.map((term, i) => <li key={i} className="flex gap-2 items-start">

@@ -269,7 +269,7 @@ const developersModel: AppModel = {
   label_ar: 'المطورون',
   label_en: 'Developers',
   icon: 'briefcase',
-  color: '#8E4E3A',
+  color: '#6B4226',
   group_id: PROJECTS_GROUP_ID,
   is_system: true,
   created_at: now(),
@@ -289,7 +289,7 @@ const developersModel: AppModel = {
         label_en: 'Developer Info',
         order: 0,
         is_base: true,
-        color: '#8E4E3A',
+        color: '#6B4226',
         fields: [
           {
             id: developerNameFieldId,
@@ -598,7 +598,7 @@ const clientsModel: AppModel = {
         label_en: 'Client Preferences',
         order: 1,
         is_base: true,
-        color: '#C09B5F',
+        color: '#B8734F',
         fields: [
           {
             // Guided location cascade (country → region → city → district) for
@@ -700,10 +700,10 @@ const clientsModel: AppModel = {
             width: 'half',
             show_in_table: false,
             options: [
-              { id: uuid(), label_ar: 'جديد فقط', label_en: 'New only', value: '0', color: '#C09B5F' },
+              { id: uuid(), label_ar: 'جديد فقط', label_en: 'New only', value: '0', color: '#B8734F' },
               { id: uuid(), label_ar: 'حتى سنتين', label_en: 'Up to 2 years', value: '2', color: '#B8734F' },
-              { id: uuid(), label_ar: 'حتى 5 سنوات', label_en: 'Up to 5 years', value: '5', color: '#8E4E3A' },
-              { id: uuid(), label_ar: 'حتى 10 سنوات', label_en: 'Up to 10 years', value: '10', color: '#4A4E54' },
+              { id: uuid(), label_ar: 'حتى 5 سنوات', label_en: 'Up to 5 years', value: '5', color: '#6B4226' },
+              { id: uuid(), label_ar: 'حتى 10 سنوات', label_en: 'Up to 10 years', value: '10', color: '#302820' },
             ],
           },
           {
@@ -850,7 +850,7 @@ const fuAppointmentFieldId = uuid();
 // 2026-06-16_sales_os_phase1 migration; this keeps brand-new installs in sync.)
 const OUTCOME_TONE_COLOR: Record<string, string> = {
   positive: '#10B981',
-  neutral: '#C09B5F',
+  neutral: '#B8734F',
   negative: '#EF4444',
 };
 const CALL_RESULT_OPTIONS = (): FieldOption[] =>
@@ -876,7 +876,7 @@ const followupsModel: AppModel = {
   label_ar: 'المتابعات',
   label_en: 'Follow-ups',
   icon: 'phone-call',
-  color: '#C09B5F',
+  color: '#B8734F',
   group_id: null,
   is_system: true,
   created_at: now(),
@@ -897,7 +897,7 @@ const followupsModel: AppModel = {
         label_en: 'Basic Info',
         order: 0,
         is_base: true,
-        color: '#C09B5F',
+        color: '#B8734F',
         fields: [
           {
             id: fuClientFieldId,
@@ -1021,7 +1021,7 @@ const followupsModel: AppModel = {
         label_en: 'Client Preferences',
         order: 1,
         is_base: true,
-        color: '#C09B5F',
+        color: '#B8734F',
         fields: [],
         is_mirrored: true,
         mirror_via_lookup_field_id: fuClientFieldId,
@@ -1469,7 +1469,7 @@ const unitsModel: AppModel = {
   label_ar: 'الوحدات',
   label_en: 'Units',
   icon: 'home',
-  color: '#8E4E3A',
+  color: '#6B4226',
   group_id: PROJECTS_GROUP_ID,
   is_system: true,
   created_at: now(),
@@ -1489,7 +1489,7 @@ const unitsModel: AppModel = {
         label_en: 'Basic',
         order: 0,
         is_base: true,
-        color: '#8E4E3A',
+        color: '#6B4226',
         fields: [
           {
             id: unitNameFieldId,
@@ -1633,7 +1633,7 @@ const allProjectsModel: AppModel = {
   label_ar: 'جميع المشاريع',
   label_en: 'All Projects',
   icon: 'building-2',
-  color: '#8E4E3A',
+  color: '#6B4226',
   group_id: PROJECTS_GROUP_ID,
   is_system: true,
   created_at: now(),
@@ -1671,7 +1671,7 @@ const allProjectsModel: AppModel = {
         label_en: 'Project Information',
         order: 0,
         is_base: true,
-        color: '#8E4E3A',
+        color: '#6B4226',
         fields: [
           {
             id: apNameFieldId,
@@ -1906,7 +1906,7 @@ const targetedProjectsModel: AppModel = {
   label_ar: 'المشاريع المستهدفة',
   label_en: 'Targeted Projects',
   icon: 'target',
-  color: '#4A2C2A',
+  color: '#302820',
   group_id: PROJECTS_GROUP_ID,
   is_system: true,
   created_at: now(),
@@ -1926,7 +1926,7 @@ const targetedProjectsModel: AppModel = {
         label_en: 'Project Information',
         order: 0,
         is_base: true,
-        color: '#4A2C2A',
+        color: '#302820',
         fields: [
           {
             id: tpNameFieldId,
@@ -2038,7 +2038,7 @@ const ourProjectsModel: AppModel = {
   label_ar: 'مشاريعنا',
   label_en: 'Our Projects',
   icon: 'star',
-  color: '#C09B5F',
+  color: '#B8734F',
   group_id: PROJECTS_GROUP_ID,
   is_system: true,
   created_at: now(),
@@ -2058,7 +2058,7 @@ const ourProjectsModel: AppModel = {
         label_en: 'Project Information',
         order: 0,
         is_base: true,
-        color: '#C09B5F',
+        color: '#B8734F',
         fields: [
           {
             id: opNameFieldId,
@@ -3166,7 +3166,7 @@ const reelScriptsModel: AppModel = {
         label_en: 'Brief',
         order: 1,
         is_base: true,
-        color: '#C09B5F',
+        color: '#B8734F',
         fields: [
           { id: uuid(), name: 'reel_idea', label_ar: 'فكرة الريل', label_en: 'Reel Idea', type: 'textarea', required: false, order: 0, section_id: reelScriptsBriefSectionId, width: 'full', show_in_table: false },
           { id: uuid(), name: 'objective', label_ar: 'الهدف', label_en: 'Objective', type: 'text', required: false, order: 1, section_id: reelScriptsBriefSectionId, width: 'half', show_in_table: false },
@@ -3180,7 +3180,7 @@ const reelScriptsModel: AppModel = {
         label_en: 'Script',
         order: 2,
         is_base: true,
-        color: '#8E4E3A',
+        color: '#6B4226',
         fields: [
           { id: uuid(), name: 'hook', label_ar: 'الخطّاف', label_en: 'Hook', type: 'textarea', required: false, order: 0, section_id: reelScriptsScriptSectionId, width: 'full', show_in_table: false },
           { id: uuid(), name: 'angle', label_ar: 'الزاوية / المحفّز', label_en: 'Angle / Trigger', type: 'text', required: false, order: 1, section_id: reelScriptsScriptSectionId, width: 'full', show_in_table: false },
@@ -3202,7 +3202,7 @@ const reelScriptsModel: AppModel = {
         label_en: 'Production',
         order: 3,
         is_base: true,
-        color: '#4A2C2A',
+        color: '#302820',
         fields: [
           { id: uuid(), name: 'approval_status', label_ar: 'حالة الاعتماد', label_en: 'Approval Status', type: 'dropdown', required: false, order: 0, section_id: reelScriptsProductionSectionId, width: 'half', show_in_table: true, options: [
             { id: uuid(), label_ar: 'معلّق', label_en: 'Pending', value: 'pending', color: '#9ca3af' },
@@ -3766,7 +3766,7 @@ const marketingOperationsModel: AppModel = {
         label_en: 'Project Info',
         order: 1,
         is_base: true,
-        color: '#8E4E3A',
+        color: '#6B4226',
         // Ten individual `mirror` fields hopping through the `project`
         // lookup. Section_mirror would have been more compact, but the
         // requested fields span three different sections on the
@@ -4055,7 +4055,7 @@ const chatTemplatesModel: AppModel = {
             show_in_table: true,
             options: [
               { id: uuid(), label_ar: 'رسائل المشاريع', label_en: 'Project messages', value: 'project', color: '#B8734F' },
-              { id: uuid(), label_ar: 'رسائل التواصل', label_en: 'Contact messages', value: 'contact', color: '#C09B5F' },
+              { id: uuid(), label_ar: 'رسائل التواصل', label_en: 'Contact messages', value: 'contact', color: '#B8734F' },
             ],
           },
         ],
@@ -4753,19 +4753,19 @@ const cpoStatusFieldId = uuid();
 
 const CPO_SOURCE_TYPE_OPTIONS: FieldOption[] = [
   { id: uuid(), label_ar: 'مشروع', label_en: 'Project', value: 'project', color: '#B8734F' },
-  { id: uuid(), label_ar: 'وحدة', label_en: 'Unit', value: 'unit', color: '#8E4E3A' },
-  { id: uuid(), label_ar: 'إعلان سوق', label_en: 'Market Listing', value: 'market_listing', color: '#4A2C2A' },
+  { id: uuid(), label_ar: 'وحدة', label_en: 'Unit', value: 'unit', color: '#6B4226' },
+  { id: uuid(), label_ar: 'إعلان سوق', label_en: 'Market Listing', value: 'market_listing', color: '#302820' },
 ];
 
 const CPO_STATUS_OPTIONS: FieldOption[] = [
-  { id: uuid(), label_ar: 'مناسبة', label_en: 'Suitable', value: 'suitable', color: '#C09B5F' },
+  { id: uuid(), label_ar: 'مناسبة', label_en: 'Suitable', value: 'suitable', color: '#B8734F' },
   { id: uuid(), label_ar: 'التركيز الرئيسي', label_en: 'Main Focus', value: 'main_focus', color: '#B8734F' },
   { id: uuid(), label_ar: 'تم العرض', label_en: 'Presented', value: 'presented', color: '#3B82F6' },
   { id: uuid(), label_ar: 'مهتم', label_en: 'Interested', value: 'interested', color: '#16A34A' },
   { id: uuid(), label_ar: 'غير مهتم', label_en: 'Not Interested', value: 'not_interested', color: '#6B7280' },
   { id: uuid(), label_ar: 'مستبعدة', label_en: 'Eliminated', value: 'eliminated', color: '#DC2626' },
   { id: uuid(), label_ar: 'محجوزة', label_en: 'Reserved', value: 'reserved', color: '#D97706' },
-  { id: uuid(), label_ar: 'مغلقة', label_en: 'Closed', value: 'closed', color: '#4A2C2A' },
+  { id: uuid(), label_ar: 'مغلقة', label_en: 'Closed', value: 'closed', color: '#302820' },
 ];
 
 const CPO_ADDED_FROM_OPTIONS: FieldOption[] = [

@@ -141,7 +141,7 @@ export interface TranslateResult {
   provider: 'deepseek' | 'anthropic';
 }
 
-const SYSTEM_PROMPT = `You translate CRM record values between Arabic and English for a Saudi Arabian real-estate company (Wassel / وصل العقارية).
+const SYSTEM_PROMPT = `You translate CRM record values between Arabic and English for a Saudi Arabian real-estate company.
 
 You will receive a JSON array of items: {"i": <index>, "kind": "name"|"text"|"mixed", "target": "ar"|"en", "src": "<source text>"}.
 

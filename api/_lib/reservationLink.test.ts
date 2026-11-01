@@ -6,7 +6,7 @@ import { newCode, sha256, codeChannel, codeRequired, linkChannel } from '../rese
 import { whatsappConfig, whatsappRequest, sendWhatsAppTemplate, WhatsAppTemplateError } from './whatsappTemplates';
 import { guardMetaMutations } from './meta/transport';
 
-const env = { APP_SMS_ENABLED: 'true', APP_SMS_PROVIDER: 'taqnyat', APP_SMS_API_KEY: 'k', APP_SMS_SENDER: 'Alkhoyool' };
+const env = { APP_SMS_ENABLED: 'true', APP_SMS_PROVIDER: 'taqnyat', APP_SMS_API_KEY: 'k', APP_SMS_SENDER: 'TestDev' };
 
 describe('reservation link capability', () => {
   it('opens only its own route', () => {
@@ -28,7 +28,7 @@ describe('reservation link capability', () => {
 
 describe('SMS', () => {
   it('needs every setting before it sends', () => {
-    expect(smsConfig(env)).toEqual({ provider: 'taqnyat', apiKey: 'k', sender: 'Alkhoyool', username: undefined });
+    expect(smsConfig(env)).toEqual({ provider: 'taqnyat', apiKey: 'k', sender: 'TestDev', username: undefined });
     expect(smsConfig({ ...env, APP_SMS_ENABLED: 'false' })).toBeNull();
     expect(smsConfig({ ...env, APP_SMS_PROVIDER: 'other' })).toBeNull();
     expect(smsConfig({ ...env, APP_SMS_PROVIDER: 'msegat' })).toBeNull();

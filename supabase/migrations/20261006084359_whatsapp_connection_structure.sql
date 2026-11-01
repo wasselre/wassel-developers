@@ -36,7 +36,7 @@ BEGIN
   IF EXISTS(SELECT 1 FROM jsonb_object_keys(p_draft) k WHERE k NOT IN ('session_name','expected_phone','purpose','label_ar','label_en','version'))
     THEN RAISE EXCEPTION 'Only draft settings may be saved'; END IF;
   v_session := p_draft->>'session_name';
-  IF v_session IS NULL OR v_session !~ '^app_[a-z0-9_]{1,48}$' THEN RAISE EXCEPTION 'Invalid Alkhoyool session'; END IF;
+  IF v_session IS NULL OR v_session !~ '^app_[a-z0-9_]{1,48}$' THEN RAISE EXCEPTION 'Invalid session'; END IF;
   v_phone := nullif(regexp_replace(translate(trim(coalesce(p_draft->>'expected_phone','')),'٠١٢٣٤٥٦٧٨٩','0123456789'),'[[:space:]()-]','','g'),'');
   IF v_phone ~ '^05[0-9]{8}$' THEN v_phone := '+966'||substring(v_phone FROM 2);
   ELSIF v_phone ~ '^9665[0-9]{8}$' THEN v_phone := '+'||v_phone; END IF;

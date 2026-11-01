@@ -80,15 +80,15 @@ interface Props {
 }
 
 const COPPER = '#B8734F';
-const CHARCOAL = '#4A4E54';
+const CHARCOAL = '#302820';
 const RED = '#B91C1C';
-const GOLD = '#C09B5F'; // drawn areas — distinct from the copper district fill
-const TERRACOTTA = '#8E4E3A'; // landmark pins + element-rule areas
+const GOLD = '#B8734F'; // drawn areas — distinct from the copper district fill
+const TERRACOTTA = '#6B4226'; // landmark pins + element-rule areas
 /** Selected-road highlight. Deliberately NOT terracotta/copper: WASSEL_MAP_STYLE
- *  paints highway fills #B8734F and their casings #8E4E3A, so those colours are
+ *  paints highway fills #B8734F and their casings #6B4226, so those colours are
  *  invisible against the basemap (live report 2026-07-27). Rich Chocolate Brown
  *  is the darkest brand colour and nothing else on this map comes close to it. */
-const ROAD_HIGHLIGHT = '#4A2C2A';
+const ROAD_HIGHLIGHT = '#302820';
 /** Flowing-dash animation on the selected road. Google Maps can only draw dashes
  *  as repeated `icons` on a Polyline (Data layers can't dash at all), and each
  *  frame costs one `set()` PER line part — so this is deliberately bounded:
@@ -414,7 +414,7 @@ export default function DistrictMapPicker({ cityId, items, onApply, onClose, isA
   //
   // HIGHLIGHT TREATMENT (2026-07-27): the old style was a TERRACOTTA line — the
   // exact colour WASSEL_MAP_STYLE paints every highway casing with
-  // (road.highway geometry.stroke = #8E4E3A), so a picked road vanished into the
+  // (road.highway geometry.stroke = #6B4226), so a picked road vanished into the
   // basemap. It's now drawn as a two-layer "route" treatment:
   //   • a wide WHITE casing underneath, which separates the road from its copper
   //     neighbours no matter what colour they are, and

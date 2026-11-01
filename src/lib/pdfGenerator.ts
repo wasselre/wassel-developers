@@ -1,3 +1,4 @@
+import { companyProfileNow } from '@/lib/companyProfile/client';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { resolveMirror, resolveLookupDisplayValue } from './mirrorResolver';
@@ -275,6 +276,7 @@ export async function generateResearchPDF(
   if (!model) return;
 
   const data = buildComparisonData(record, model, allRecords, allModels, activeView);
+  const company = await companyProfileNow();
   // Landscape when we have many columns (fields are now the wide axis).
   const landscape = data.fieldLabels.length >= 3;
 
@@ -295,7 +297,7 @@ export async function generateResearchPDF(
 
   await new Promise<void>((resolve) => {
     root.render(
-      React.createElement(ResearchPDFTemplate, { data, landscape, ref: templateRef }),
+      React.createElement(ResearchPDFTemplate, { data, landscape, company, ref: templateRef }),
     );
     setTimeout(resolve, 500);
   });

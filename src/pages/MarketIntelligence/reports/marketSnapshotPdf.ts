@@ -11,8 +11,10 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import type { MarketBenchmark, BestValueListing } from '@/lib/market/types';
 import { propertyTypeLabel } from '@/lib/market/propertyType';
+import { COMPANY_COLOR, applyCompany, companyMarkToken } from '@/lib/companyProfile/client';
+import { CUSTOMER_COLORS } from '@/lib/companyProfile/format';
 
-const BRAND = { chocolate: '#4A2C2A', copper: '#B8734F', sand: '#D4B896', cream: '#F5EDE0', charcoal: '#4A4E54' };
+const BRAND = { chocolate: COMPANY_COLOR, copper: COMPANY_COLOR, sand: CUSTOMER_COLORS.line, cream: CUSTOMER_COLORS.tint, charcoal: CUSTOMER_COLORS.text };
 
 export interface SnapshotPayload {
   isAr: boolean;
@@ -85,9 +87,9 @@ function buildHtml(p: SnapshotPayload): string {
     </div>` : '';
 
   return `
-  <div dir="${dir}" style="width:794px;min-height:1123px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal};padding:0">
-    <div style="background:${BRAND.chocolate};color:#fff;padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/app-logo.png" alt="" style="height:54px;width:auto;display:block" />
+  <div dir="${dir}" style="width:794px;min-height:1123px;box-sizing:border-box;background:#fff;font-family:Tajawal,Arial,sans-serif;color:${BRAND.charcoal};padding:0">
+    <div style="background:#fff;color:${BRAND.chocolate};border-bottom:3px solid ${BRAND.sand};padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
+      ${companyMarkToken(isAr, 54)}
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:15px;font-weight:700">${isAr ? 'تقرير سوق إرشادي' : 'Indicative Market Report'}</div>
       </div>
@@ -128,7 +130,7 @@ export async function generateMarketSnapshotPdf(payload: SnapshotPayload): Promi
   container.style.position = 'absolute';
   container.style.left = '-9999px';
   container.style.top = '0';
-  container.innerHTML = buildHtml(payload);
+  container.innerHTML = await applyCompany(buildHtml(payload));
   document.body.appendChild(container);
   try {
     // Decode the logo first — html2canvas would otherwise rasterize a gap.
@@ -139,7 +141,7 @@ export async function generateMarketSnapshotPdf(payload: SnapshotPayload): Promi
         }),
       ),
     );
-    // Let the Amiri webfont settle before rasterizing.
+    // Let the webfont settle before rasterizing.
     await new Promise<void>((r) => setTimeout(r, 400));
     const el = container.firstElementChild as HTMLElement;
     const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });

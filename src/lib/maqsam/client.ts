@@ -18,7 +18,7 @@ export function maqsamEnabled() { return binding.enabled || (import.meta.env.DEV
 export async function maqsamApi<T>(path: string, body?: unknown): Promise<T> {
   if (import.meta.env.DEV && preview) return await preview(path, body) as T;
   if (!binding.enabled) throw new Error('Maqsam setup is pending activation.');
-  if (!supabase) throw new Error('Sign in to Alkhoyool to use Maqsam.');
+  if (!supabase) throw new Error('Sign in to use Maqsam.');
   const { data: { session }, error } = await supabase.auth.getSession();
   if (error || !session) throw new Error('Please sign in again.');
   const response = await fetch(`/api/maqsam/${path}`, {

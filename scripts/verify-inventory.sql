@@ -1,9 +1,9 @@
--- Run only against the bound Alkhoyool database. Every fixture rolls back.
+-- Run only against the bound database. Every fixture rolls back.
 BEGIN;
 DO $test$
 DECLARE actor uuid; auth_id uuid; project uuid:=gen_random_uuid(); unit uuid:=gen_random_uuid();
  client uuid:=gen_random_uuid(); offer uuid; second_offer uuid; reservation uuid; second_reservation uuid;
- snapshot jsonb; held jsonb; rejected boolean; template jsonb:='{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Disposable Alkhoyool release verification"}]}]}';
+ snapshot jsonb; held jsonb; rejected boolean; template jsonb:='{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Disposable release verification"}]}]}';
 BEGIN
  SELECT id,auth_uid INTO STRICT actor,auth_id FROM public.users WHERE is_active AND profile_id='ed8349bc-e083-46cb-9bcb-34727fb7fb78' LIMIT 1;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',auth_id,'role','authenticated','aal','aal1')::text,true);

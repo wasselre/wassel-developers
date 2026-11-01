@@ -12,18 +12,18 @@ import type { AppRecord } from '@/types';
 
 const SOURCE_META: Record<string, { ar: string; en: string; color: string }> = {
   project: { ar: 'مشروع', en: 'Project', color: '#B8734F' },
-  unit: { ar: 'وحدة', en: 'Unit', color: '#8E4E3A' },
-  market_listing: { ar: 'إعلان سوق', en: 'Market listing', color: '#4A2C2A' },
+  unit: { ar: 'وحدة', en: 'Unit', color: '#6B4226' },
+  market_listing: { ar: 'إعلان سوق', en: 'Market listing', color: '#302820' },
 };
 
 const STATUS_META: Record<string, { ar: string; en: string; color: string }> = {
   main_focus: { ar: 'التركيز الرئيسي', en: 'Main focus', color: '#10B981' },
-  reserved: { ar: 'محجوزة', en: 'Reserved', color: '#8E4E3A' },
+  reserved: { ar: 'محجوزة', en: 'Reserved', color: '#6B4226' },
   interested: { ar: 'مهتم', en: 'Interested', color: '#B8734F' },
   presented: { ar: 'تم العرض', en: 'Presented', color: '#3B82F6' },
-  suitable: { ar: 'مناسبة', en: 'Suitable', color: '#C09B5F' },
-  not_interested: { ar: 'غير مهتم', en: 'Not interested', color: '#8E4E3A' },
-  closed: { ar: 'مغلقة', en: 'Closed', color: '#4A4E54' },
+  suitable: { ar: 'مناسبة', en: 'Suitable', color: '#B8734F' },
+  not_interested: { ar: 'غير مهتم', en: 'Not interested', color: '#6B4226' },
+  closed: { ar: 'مغلقة', en: 'Closed', color: '#302820' },
 };
 
 const UNIT_TYPE_AR: Record<string, string> = {

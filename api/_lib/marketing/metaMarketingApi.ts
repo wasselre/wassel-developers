@@ -3,7 +3,7 @@
 // ----------------------------------------------------------------------------
 // This is NOT the Meta Ad Library scraper (that's competitor intelligence, via
 // Apify, in worker/src/marketing/metaAdsLifecycle.ts). This client authenticates
-// with a System User token bound to the independent Alkhoyool ad account.
+// with a System User token bound to the independent ad account.
 // Credentials permit connection checks; campaign writes remain disabled.
 //
 //   Campaign  → GET/POST /act_<id>/campaigns

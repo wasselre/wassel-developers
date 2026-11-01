@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import agent from '../../../config/whatsapp-agent.json' with { type: 'json' };
 import isolation from '../../../config/isolation.json' with { type: 'json' };
 import { requireAppUrl } from '../lib/isolationPolicy.js';
-export async function drainAlkhoyoolWhatsAppOnce(svc: SupabaseClient, lane: 'model' | 'delivery' | 'both' = 'both'): Promise<{
+export async function drainWhatsAppAgentOnce(svc: SupabaseClient, lane: 'model' | 'delivery' | 'both' = 'both'): Promise<{
     ran: boolean;
     reason?: string;
 }> {
@@ -36,16 +36,16 @@ export async function drainAlkhoyoolWhatsAppOnce(svc: SupabaseClient, lane: 'mod
     return { ran: !!job };
 }
 /** Explicit startup hook for the independently deployed agent process after capability review. */
-export async function runAlkhoyoolWhatsAppWorker(svc: SupabaseClient, signal: AbortSignal): Promise<void> {
+export async function runWhatsAppAgentWorker(svc: SupabaseClient, signal: AbortSignal): Promise<void> {
     if (!isolation.workersEnabled || !agent.enabled || !agent.workerEnabled)
         return;
     const loop = async (lane: 'model' | 'delivery', ms: number) => {
         while (!signal.aborted) {
             try {
-                await drainAlkhoyoolWhatsAppOnce(svc, lane);
+                await drainWhatsAppAgentOnce(svc, lane);
             }
             catch {
-                console.error('Alkhoyool agent lane failed; inspect durable job/delivery exceptions.');
+                console.error('Agent lane failed; inspect durable job/delivery exceptions.');
             }
             try {
                 await delay(ms, undefined, { signal });

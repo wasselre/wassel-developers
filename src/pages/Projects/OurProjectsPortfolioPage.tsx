@@ -216,8 +216,8 @@ export default function OurProjectsPortfolioPage() {
       {/* KPI summary (reflects the current filter) */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <PortfolioKpi icon={<Building2 size={18} />} label={isAr ? 'إجمالي المحفظة' : 'Portfolio total'} value={filtered.length} tone="#B8734F" />
-        <PortfolioKpi icon={<Building2 size={18} />} label={isAr ? 'إجمالي الوحدات' : 'Total units'} value={unitCount.toLocaleString()} tone="#C09B5F" />
-        <PortfolioKpi icon={<LayoutGrid size={18} />} label={isAr ? 'الوحدات المتاحة' : 'Available units'} value={availableUnits.toLocaleString()} tone="#8E4E3A" />
+        <PortfolioKpi icon={<Building2 size={18} />} label={isAr ? 'إجمالي الوحدات' : 'Total units'} value={unitCount.toLocaleString()} tone="#B8734F" />
+        <PortfolioKpi icon={<LayoutGrid size={18} />} label={isAr ? 'الوحدات المتاحة' : 'Available units'} value={availableUnits.toLocaleString()} tone="#6B4226" />
         <PortfolioKpi icon={<FileText size={18} />} label={isAr ? 'بدون بروشورنا' : 'Without our brochure'} value={withoutOurBrochure} tone="#EF4444" />
         <PortfolioKpi icon={<FileText size={18} />} label={isAr ? 'بدون بروشور المطور' : 'Without developer brochure'} value={withoutDevBrochure} tone="#F59E0B" />
         <PortfolioKpi icon={<MapPin size={18} />} label={isAr ? 'بدون موقع' : 'Without location'} value={withoutLocation} tone="#EF4444" />

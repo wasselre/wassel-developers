@@ -320,7 +320,7 @@ export default function UnansweredRequestsSection() {
                 </div>
                 <div className="text-sm text-charcoal/80">{describeAsk(facts)}</div>
                 {isOpenRequest(r) && requestPreferenceGaps(cd).length > 0 && (
-                  <div className="text-xs font-semibold text-[#8E4E3A]">
+                  <div className="text-xs font-semibold text-[#6B4226]">
                     {t(`تفضيلات ناقصة: ${gapListText(requestPreferenceGaps(cd), true)}`, `Incomplete preferences: ${gapListText(requestPreferenceGaps(cd), false)}`)}
                   </div>
                 )}

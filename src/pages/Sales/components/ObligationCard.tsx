@@ -97,7 +97,7 @@ export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssigne
   const late = isLate(o, now);
   const left = countdown(o.due_at, now);
   const soon = !late && !!left && left.seconds <= 120;
-  const stripe = late ? '#DC2626' : soon ? '#D97706' : '#4C3C70';
+  const stripe = late ? '#DC2626' : soon ? '#D97706' : '#6B4226';
   const person = (id: string | null) => {
     const u = users.find((x) => x.id === id);
     return u ? (isAr ? u.name_ar : u.name_en) : (isAr ? 'غير معيّن' : 'Unassigned');

@@ -42,7 +42,7 @@ export default defineConfig({
                   label_en: m.name,
                   is_system: false,
                   icon: "Building2",
-                  color: "#4c3c70",
+                  color: "#6b4226",
                   card_config: {},
                   maps_config: {},
                   schema: {

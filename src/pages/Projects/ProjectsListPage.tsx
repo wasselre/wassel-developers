@@ -208,8 +208,8 @@ export default function ProjectsListPage() {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <Kpi icon={<Building2 size={18} />} label={isAr ? 'إجمالي المشاريع' : 'Total projects'} value={kpis.total.toLocaleString()} tone="#B8734F" />
         <Kpi icon={<LayoutGrid size={18} />} label={isAr ? 'الوحدات المتاحة' : 'Available units'} value={kpis.availableUnits.toLocaleString()} tone="#10B981" />
-        <Kpi icon={<Target size={18} />} label={isAr ? 'مشاريع مستهدفة' : 'Targeted projects'} value={kpis.targeted.toLocaleString()} tone="#8E4E3A" />
-        <Kpi icon={<Globe size={18} />} label={isAr ? 'مشاريع منشورة' : 'Public projects'} value={kpis.publicCount.toLocaleString()} tone="#C09B5F" />
+        <Kpi icon={<Target size={18} />} label={isAr ? 'مشاريع مستهدفة' : 'Targeted projects'} value={kpis.targeted.toLocaleString()} tone="#6B4226" />
+        <Kpi icon={<Globe size={18} />} label={isAr ? 'مشاريع منشورة' : 'Public projects'} value={kpis.publicCount.toLocaleString()} tone="#B8734F" />
         <Kpi icon={<AlertTriangle size={18} />} label={isAr ? 'بدون موقع جغرافي' : 'Missing geo'} value={kpis.missingGeo.toLocaleString()} tone="#EF4444" />
       </div>
 
@@ -409,7 +409,7 @@ function ProjectCard({
         </div>
         {v.construction && (
           <div className="absolute bottom-2 inset-s-2">
-            <Badge label={isAr ? v.construction.label_ar : v.construction.label_en} color={v.construction.color ?? '#C09B5F'} />
+            <Badge label={isAr ? v.construction.label_ar : v.construction.label_en} color={v.construction.color ?? '#B8734F'} />
           </div>
         )}
         {v.isTargeted && (

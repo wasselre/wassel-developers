@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 const BUCKET = 'marketing-assets';
 const PREFIX = 'file-ai/tmp';
 
-/** Same fal API as Wassel; Alkhoyool keeps its bucket private. */
+/** Same fal API as the source system; the bucket stays private here. */
 export async function withPrivateAudio<T>(sb: SupabaseClient, bytes: Buffer, read: (url: string) => Promise<T>): Promise<T> {
   const path = `${PREFIX}/${randomUUID()}.m4a`;
   const bucket = sb.storage.from(BUCKET);

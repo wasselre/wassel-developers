@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import { useEffect, useMemo, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,6 +14,8 @@ import { fetchSharedFile, fetchSharedFileDownload } from '@/lib/files/client';
 import type { SharedFileResponse } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { formatBytes, kindIcon, kindLabel } from '@/lib/files/format';
+import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
+import { companyDisplayName, companyThemeVars, companyWebsiteLabel } from '@/lib/companyProfile/format';
 
 // In-app PDF viewer (pdf.js), lazy so its worker only loads when a shared PDF is
 // opened. Renders to canvas — scrolls the whole document on every device
@@ -39,17 +41,18 @@ function SharePdf({ url, isAr }: { url: string; isAr: boolean }) {
 /**
  * /share/:token — the page external customers land on.
  *
- * Design intent: this is a "brag-worthy" surface. Wassel branding is
- * unmistakable, layout is generous, palette uses the brand cream/copper/
- * chocolate tokens, and the file is shown beautifully whatever its mime.
+ * Design intent: this surface belongs to the company sharing the file. Its name,
+ * logo and colour come from the company profile, the layout is generous, and the
+ * file is shown beautifully whatever its mime.
  *
- * No AppLayout wrapper — the page paints its own full-bleed canvas with
- * a Wassel watermark pattern, hero header, and brand footer.
+ * No AppLayout wrapper — the page paints its own full-bleed canvas with the
+ * company's logo as a watermark, a hero header and a footer.
  */
 export default function PublicShareFilePage() {
   const { token } = useParams<{ token: string }>();
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
+  const company = useCompanyProfile();
 
   type Phase = 'loading' | 'password' | 'ready' | 'not-found';
   const [phase, setPhase] = useState<Phase>('loading');
@@ -120,11 +123,11 @@ export default function PublicShareFilePage() {
     <div
       className="min-h-screen relative overflow-hidden"
       style={{
-        background:
-          'radial-gradient(ellipse at top, #F5EDE0 0%, #EBDDC9 60%, #D4B896 100%)',
-      }}
+        ...companyThemeVars(company),
+        background: 'radial-gradient(ellipse at top, #FFFFFF 0%, #F9FAFB 60%, #F3F4F6 100%)',
+      } as CSSProperties}
     >
-      {/* Subtle watermark castle in the corner — gives every share page a Wassel signature. */}
+      {/* The company's logo as a quiet watermark, when it has one. */}
       <WatermarkSignature />
 
       <div className="relative z-10 flex flex-col min-h-screen">
@@ -158,21 +161,26 @@ export default function PublicShareFilePage() {
 function BrandHeader() {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
+  const company = useCompanyProfile();
+  const name = companyDisplayName(company, isAr ? 'ar' : 'en');
+  const logo = companyLogoUrl(company);
   return (
     <header className="px-6 lg:px-10 pt-8 pb-4">
       <div className="max-w-6xl mx-auto flex items-center justify-between flex-wrap gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-white shadow-md shadow-chocolate/10 p-2 flex items-center justify-center">
-            <img src="/assets/app-mark.png" alt="Alkhoyool" className="w-full h-full object-contain" />
-          </div>
-          <div>
-            <div className="text-xl font-bold text-chocolate" style={{ fontFamily: '"Amiri", serif' }}>
-              {isAr ? 'الخيول العربية' : 'Alkhoyool Alarabia'}
+          {logo && (
+            <div className="w-14 h-14 rounded-2xl bg-white shadow-md shadow-chocolate/10 p-2 flex items-center justify-center">
+              <img src={logo} alt={name} className="w-full h-full object-contain" />
             </div>
-            <div className="text-xs text-chocolate/60 tracking-wider uppercase font-bold mt-0.5">
-              {t('files.share.shared_by')}
+          )}
+          {name && (
+            <div>
+              <div className="text-xl font-bold text-chocolate">{name}</div>
+              <div className="text-xs text-chocolate/60 tracking-wider uppercase font-bold mt-0.5">
+                {t('files.share.shared_by', { company: name })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/50 backdrop-blur-xs border border-sand/40 text-xs font-bold text-chocolate/70">
           <Sparkles size={12} className="text-copper" />
@@ -185,14 +193,14 @@ function BrandHeader() {
 
 function BrandFooter() {
   const isAr = useAppStore((s) => s.language === 'ar');
+  const company = useCompanyProfile();
+  const line = [companyDisplayName(company, isAr ? 'ar' : 'en'), companyWebsiteLabel(company)].filter(Boolean).join(' · ');
+  if (!line) return null;
   return (
     <footer className="px-6 lg:px-10 pb-6 pt-4">
       <div className="max-w-6xl mx-auto flex items-center justify-center">
         <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-white/40 backdrop-blur-xs border border-sand/30 text-xs text-chocolate/60">
-          <img src="/assets/app-mark.png" alt="" className="w-5 h-5 object-contain opacity-80" />
-          <span className="font-bold tracking-wide" style={{ fontFamily: '"Amiri", serif' }}>
-            {isAr ? 'مدعوم من الخيول العربية' : 'Powered by Alkhoyool Alarabia'}
-          </span>
+          <span className="font-bold tracking-wide">{line}</span>
         </div>
       </div>
     </footer>
@@ -200,16 +208,18 @@ function BrandFooter() {
 }
 
 function WatermarkSignature() {
+  const logo = companyLogoUrl(useCompanyProfile());
+  if (!logo) return null;
   return (
     <>
       <img
-        src="/assets/app-mark.png"
+        src={logo}
         alt=""
         aria-hidden="true"
         className="absolute -bottom-12 -inset-e-12 w-80 h-80 object-contain opacity-[0.04] pointer-events-none select-none"
       />
       <img
-        src="/assets/app-mark.png"
+        src={logo}
         alt=""
         aria-hidden="true"
         className="absolute -top-20 -inset-s-20 w-72 h-72 object-contain opacity-[0.03] pointer-events-none select-none"
@@ -234,7 +244,7 @@ function NotFoundState() {
       <div className="w-16 h-16 rounded-2xl bg-amber-50 mx-auto mb-5 flex items-center justify-center">
         <AlertTriangle size={32} className="text-amber-600" />
       </div>
-      <h1 className="text-xl font-bold text-chocolate mb-2" style={{ fontFamily: '"Amiri", serif' }}>
+      <h1 className="text-xl font-bold text-chocolate mb-2">
         {t('files.share.not_found')}
       </h1>
       <p className="text-charcoal/60 text-sm">{t('files.share.not_found_subtitle')}</p>
@@ -256,7 +266,7 @@ function PasswordGate({ password, error, submitting, onChange, onSubmit }: PWPro
       <div className="w-20 h-20 rounded-3xl mx-auto mb-5 flex items-center justify-center bg-linear-to-br from-copper/15 to-terracotta/10 ring-1 ring-copper/20">
         <Lock size={36} className="text-copper" />
       </div>
-      <h1 className="text-xl font-bold text-chocolate mb-2" style={{ fontFamily: '"Amiri", serif' }}>
+      <h1 className="text-xl font-bold text-chocolate mb-2">
         {t('files.share.password_required')}
       </h1>
       <p className="text-charcoal/60 text-sm mb-6">{t('files.share.password_locked')}</p>
@@ -308,7 +318,6 @@ function ReadyState({ data, onDownload, isAr }: ReadyProps) {
             <div className="min-w-0">
               <h2
                 className="text-lg font-bold text-chocolate truncate"
-                style={{ fontFamily: '"Amiri", serif' }}
               >
                 {data.original_name}
               </h2>

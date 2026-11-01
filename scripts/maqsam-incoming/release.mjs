@@ -1,4 +1,4 @@
-// Exact, lock-owned release for the independent Alkhoyool incoming-alert feature.
+// Exact, lock-owned release for the independent incoming-alert feature.
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,realpathSync,writeFileSync,unlinkSync,existsSync} from 'node:fs';
 import {join} from 'node:path';

@@ -1,11 +1,11 @@
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useCanAccessPage, useIsAdmin } from '@/hooks/usePermission';
 import { useHas } from '@/lib/access/useAccess';
 import {
   Hammer, Zap, Languages, Megaphone,
-  Briefcase, Users, ChevronRight,
+  Building2, Users, ChevronRight,
   Settings, ScrollText, ListOrdered, MessageCircle,
   Globe, FileText, MapPin, Activity, Film, Wallet, Compass,
 } from 'lucide-react';
@@ -37,9 +37,24 @@ interface SettingsCard {
   route: string;
   adminOnly: boolean;
   section: SectionId;
+  /** Opened by this page's workspace permission instead of by being an administrator. */
+  pageId?: string;
 }
 
 const CARDS: SettingsCard[] = [
+  {
+    titleAr: 'ملف الشركة',
+    titleEn: 'Company profile',
+    descAr: 'الاسم والشعار والختم وبيانات التواصل والسجل التجاري واللون، كما يراها عملاؤكم',
+    descEn: 'Name, logo, stamp, contact details, commercial registration and colour, as your customers see them',
+    icon: Building2,
+    color: '#6B4226',
+    bg: '#6B422614',
+    route: '/settings/company',
+    section: 'system_admin',
+    adminOnly: false,
+    pageId: 'company_profile',
+  },
   {
     titleAr: 'بناء النماذج',
     titleEn: 'Model Builder',
@@ -58,8 +73,8 @@ const CARDS: SettingsCard[] = [
     descAr: 'ترتيب المجموعات والنماذج في القائمة الجانبية',
     descEn: 'Reorder groups and models in the sidebar',
     icon: ListOrdered,
-    color: '#C09B5F',
-    bg: '#C09B5F14',
+    color: '#B8734F',
+    bg: '#B8734F14',
     route: '/settings/menu',
     section: 'system_admin',
     adminOnly: true,
@@ -149,18 +164,6 @@ const CARDS: SettingsCard[] = [
     adminOnly: true,
   },
   {
-    titleAr: 'طلبات التوظيف',
-    titleEn: 'Job Applications',
-    descAr: 'مراجعة طلبات التوظيف الواردة لوظيفة مستشار مبيعات عقارية',
-    descEn: 'Review incoming applications for the sales-consultant role',
-    icon: Briefcase,
-    color: '#8E4E3A',
-    bg: '#8E4E3A14',
-    route: '/careers/applications',
-    section: 'documents',
-    adminOnly: true,
-  },
-  {
     titleAr: 'الموقع الإلكتروني',
     titleEn: 'Website',
     descAr: 'المشاريع على الموقع وصور صفحاتها ورقم الواتساب',
@@ -187,11 +190,11 @@ const CARDS: SettingsCard[] = [
   {
     titleAr: 'قوالب المستندات',
     titleEn: 'Document Templates',
-    descAr: 'قوالب وصل الرسمية لإنشاء مستندات العملاء (الحجوزات، العروض…) كـ PDF مُوحّد',
+    descAr: 'القوالب الرسمية لإنشاء مستندات العملاء (الحجوزات، العروض…) كـ PDF مُوحّد',
     descEn: 'Official templates for generating branded customer PDFs (reservations, offers…)',
     icon: FileText,
-    color: '#8E4E3A',
-    bg: '#8E4E3A14',
+    color: '#6B4226',
+    bg: '#6B422614',
     route: '/settings/document-templates',
     section: 'documents',
     adminOnly: true,
@@ -240,8 +243,8 @@ const CARDS: SettingsCard[] = [
     descAr: 'صحة التجميع، المزوّدون، قائمة المهام، التكلفة، والتنبيهات التشغيلية لنظام ذكاء التسويق',
     descEn: 'Collection health, providers, queue, cost, and operational alerts for Marketing Intelligence',
     icon: Activity,
-    color: '#8E4E3A',
-    bg: '#8E4E3A14',
+    color: '#6B4226',
+    bg: '#6B422614',
     route: '/settings/marketing-ops',
     section: 'marketing',
     adminOnly: true,
@@ -252,8 +255,8 @@ const CARDS: SettingsCard[] = [
     descAr: 'الوسائط الدائمة، التفريغ الصوتي، النص المرئي، الإثراء، وإسناد المشاريع لكل منشور تم جمعه',
     descEn: 'Permanent media, transcripts, visual text, enrichment, and project attribution per collected post',
     icon: Film,
-    color: '#4A2C2A',
-    bg: '#4A2C2A14',
+    color: '#302820',
+    bg: '#30282014',
     route: '/settings/content-intelligence',
     section: 'marketing',
     adminOnly: true,
@@ -268,7 +271,9 @@ export default function SettingsPage() {
   const isAr = language === 'ar';
 
   const canConnect = useHas('technical', 'connections.manage');
-  const visibleCards = isAdmin ? CARDS : CARDS.filter((c) => !c.adminOnly || (canConnect && c.route === '/settings/whatsapp'));
+  const canManageCompany = useCanAccessPage('company_profile');
+  const opens = (c: SettingsCard) => (c.pageId ? canManageCompany : isAdmin || !c.adminOnly || (canConnect && c.route === '/settings/whatsapp'));
+  const visibleCards = CARDS.filter(opens);
 
   return (
     <div className="max-w-4xl">

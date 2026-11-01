@@ -14,7 +14,7 @@ import { MAPS_CONFIG_DEFAULT } from '@/types';
 import type { AppModel } from '@/types';
 
 const COLOR_PRESETS = [
-  '#B8734F', '#8E4E3A', '#C09B5F', '#4A2C2A', '#4A4E54', '#D4B896',
+  '#B8734F', '#6B4226', '#B8734F', '#302820', '#302820', '#E8D9C0',
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899',
   '#14B8A6', '#F97316', '#6366F1', '#84CC16',
 ];

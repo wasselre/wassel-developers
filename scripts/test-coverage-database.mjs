@@ -56,7 +56,7 @@ async function test(label, body) {
   catch (e) { console.error('FAIL ' + label); console.error(e.message, e.where ?? ''); process.exit(1); }
 }
 
-await test('seed: customer-service role, Alkhoyool shifts and default operating settings', async () => {
+await test('seed: customer-service role, default shifts and default operating settings', async () => {
   const perms = (await q(`select rp.permission_key from app_workspace_role_permissions rp join app_workspace_roles r on r.id=rp.role_id
     where r.workspace_id=$1 and r.key='customer_service' order by 1`, [SALES])).map((r) => r.permission_key);
   assert.deepEqual(perms, ['calls.recordings', 'clients.edit', 'clients.view', 'conversations.send', 'conversations.view', 'followups.view']);

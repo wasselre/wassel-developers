@@ -52,6 +52,9 @@
  * 20261025120000 these call dashboard_test_clients/_contacts and phone_key; all
  * only read.
  *
+ * app_company_profile_public and app_company_profile_get (2026-11-01) are STABLE,
+ * read one row and call only app_user_id and has, which read.
+ *
  * A call to one of these that cannot travel as a GET (an argument that is not
  * a plain value, or too long for a URL) stays a POST to the primary; it writes
  * nothing, so it does not keep the next reads there either.
@@ -60,6 +63,8 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_access_me: [],
   app_access_workspace: [],
   app_callback_lookup: [],
+  app_company_profile_get: [],
+  app_company_profile_public: [],
   app_client_timeline: ['p_from', 'p_to'],
   app_coverage_windows: [],
   app_dashboard_ignored: [],

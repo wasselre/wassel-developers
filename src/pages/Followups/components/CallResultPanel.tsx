@@ -255,7 +255,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
                   {isAr ? 'جدولة المحاولة' : 'Schedule the retry'}
                 </button>
                 <button type="button" disabled={saving} onClick={() => submitNoAnswer(true)}
-                  className="rounded-xl border border-[#8E4E3A] px-4 py-2.5 text-sm font-semibold text-[#8E4E3A] transition hover:bg-[#8E4E3A]/5 disabled:opacity-40">
+                  className="rounded-xl border border-[#6B4226] px-4 py-2.5 text-sm font-semibold text-[#6B4226] transition hover:bg-[#6B4226]/5 disabled:opacity-40">
                   {isAr ? 'إغلاق — تعذّر الوصول' : 'Close — not reached'}
                 </button>
               </div>

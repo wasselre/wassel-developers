@@ -141,7 +141,7 @@ export default function ClientsFilterBar({ filters, onChange, onReset, options, 
           {isAr ? 'المتأخرون فقط' : 'Overdue only'}
         </label>
         <label className="inline-flex items-center gap-2 font-semibold text-charcoal/70">
-          <input type="checkbox" checked={filters.noNextActionOnly} onChange={(e) => onChange({ noNextActionOnly: e.target.checked })} className="accent-[#C09B5F]" />
+          <input type="checkbox" checked={filters.noNextActionOnly} onChange={(e) => onChange({ noNextActionOnly: e.target.checked })} className="accent-[#B8734F]" />
           {isAr ? 'بلا إجراء تالٍ فقط' : 'No next action only'}
         </label>
       </div>

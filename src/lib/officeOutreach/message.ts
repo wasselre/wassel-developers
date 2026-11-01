@@ -164,7 +164,7 @@ export function variantFor(key: string, count: number): number {
 
 // Time-neutral on purpose: a paced message can land hours after it was queued.
 const GREETINGS = ['السلام عليكم', 'حياكم الله', 'السلام عليكم ورحمة الله', 'هلا والله'];
-const WHO = ['معكم الخيول العربية', 'معكم فريق الخيول العربية', 'من الخيول العربية', 'معكم الخيول العربية'];
+const whoLines = (company: string) => [`معكم ${company}`, `معكم فريق ${company}`, `من ${company}`, `معكم ${company}`];
 // No «يدور»: with the type «دور» it reads «يدور دور» (caught live, 2026-10-05).
 const ASKERS = ['عندنا عميل يبي يشتري', 'عندنا عميل حاب يشتري', 'معنا عميل يبي يشتري', 'عندنا مشتري يبي'];
 const CLOSERS = [
@@ -179,14 +179,14 @@ const OPT_OUT = 'ولو ما تبون طلبات منا ردوا بكلمة «إ
  * Build one office's message. `variantKey` is normally the office id, so the
  * same office always reads the same wording but neighbours read different ones.
  */
-export function buildOfficeMessage(f: RequestFacts, office: OfficeTarget, variantKey: string): string {
+export function buildOfficeMessage(f: RequestFacts, office: OfficeTarget, variantKey: string, company: string): string {
   const v = variantFor(variantKey, GREETINGS.length);
   const district = office.district && office.district.trim() ? office.district : null;
   const head = `${typesText(f)} ${whereText(f, district)}`.trim();
   const specs = [roomsText(f.bedroomsMin, f.bedroomsMax), areaText(f.areaMin, f.areaMax), budgetText(f.budgetMin, f.budgetMax), readinessText(f.readiness)]
     .filter((s): s is string => !!s);
   const ask = `${at(ASKERS, v)} ${[head, ...specs].join('، ')}.`;
-  const text = [`${at(GREETINGS, v)}، ${at(WHO, v)}.`, ask, at(CLOSERS, v), OPT_OUT].join('\n');
+  const text = [`${at(GREETINGS, v)}، ${at(whoLines(company), v)}.`, ask, at(CLOSERS, v), OPT_OUT].join('\n');
   return text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS - 1) + '…' : text;
 }
 

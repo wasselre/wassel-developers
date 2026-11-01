@@ -47,7 +47,7 @@ import {
 /**
  * Editor toolbar for Wassel documents.
  *
- * Deliberately omits any font-family control — Wassel docs are Amiri-only
+ * Deliberately omits any font-family control — documents use one font
  * by brand policy (enforced in documents.css + the paste sanitizer). The
  * formatting buttons here cover what TipTap StarterKit + our extra
  * extensions support: marks, headings, lists, blockquotes, code, links,

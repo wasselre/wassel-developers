@@ -366,8 +366,8 @@ function Legend({ isAr }: { isAr: boolean }) {
         {box('#0284C7', 'Record event (cancels and creates tasks)', 'حدث في السجل (يلغي وينشئ مهام)')}
         {box('#7C3AED', 'Sequence of WhatsApp steps', 'سلسلة خطوات واتساب')}
         {box('#0F766E', 'Service step with its settings', 'خطوة خدمة مع إعداداتها')}
-        {box('#C09B5F', 'Go to another process', 'انتقال إلى عملية أخرى')}
-        {box('#059669', 'Closed won', 'مغلق ناجح')}{box('#8E4E3A', 'Lost / Unqualified', 'خاسر / غير مؤهل')}{box('#D97706', 'Unresponsive', 'غير متجاوب')}
+        {box('#B8734F', 'Go to another process', 'انتقال إلى عملية أخرى')}
+        {box('#059669', 'Closed won', 'مغلق ناجح')}{box('#6B4226', 'Lost / Unqualified', 'خاسر / غير مؤهل')}{box('#D97706', 'Unresponsive', 'غير متجاوب')}
       </ul>
     </div>
   );

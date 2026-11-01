@@ -45,7 +45,7 @@ function storage(bytes: number, isAr: boolean): string {
 const NATURE = {
   real: 'var(--copper)',
   ai: '#5B8DEF',
-  graphic: '#C09B5F',
+  graphic: '#B8734F',
   other: '#9AA0A6',
 } as const;
 
@@ -323,7 +323,7 @@ function ProjectCard({
           {natureTotal > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div
-                style={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--ink, #4A4E54) 8%, transparent)' }}
+                style={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--ink, #302820) 8%, transparent)' }}
               >
                 {natureSegs.map((s) => (
                   <span
@@ -385,7 +385,7 @@ function ProjectCard({
                   key={t.tag}
                   style={{
                     fontSize: 11, color: 'var(--mute)',
-                    border: '1px solid color-mix(in srgb, var(--ink, #4A4E54) 14%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--ink, #302820) 14%, transparent)',
                     borderRadius: 999, padding: '2px 8px',
                   }}
                   title={`${t.tag} · ${num(t.n, isAr)}`}
@@ -427,7 +427,7 @@ function Chip({
     borderRadius: 8,
     background: tone === 'soft'
       ? 'color-mix(in srgb, var(--copper) 8%, transparent)'
-      : 'color-mix(in srgb, var(--ink, #4A4E54) 6%, transparent)',
+      : 'color-mix(in srgb, var(--ink, #302820) 6%, transparent)',
     color: tone === 'soft' ? 'var(--copper)' : 'inherit',
     whiteSpace: 'nowrap',
     border: 'none',

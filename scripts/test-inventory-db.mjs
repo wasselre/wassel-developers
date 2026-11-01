@@ -331,6 +331,6 @@ await deny("Anonymous role cannot call workflow", () =>
 );
 await db.exec("RESET ROLE");
 console.log(
-  `${checks} database checks passed. Isolated PGlite fixtures with inspected Alkhoyool record_save, rollup and sales supersession functions; remaining foundation triggers/storage and multi-connection races require release verification.`,
+  `${checks} database checks passed. Isolated PGlite fixtures with inspected record_save, rollup and sales supersession functions; remaining foundation triggers/storage and multi-connection races require release verification.`,
 );
 await db.close();

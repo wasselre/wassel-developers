@@ -22,7 +22,7 @@ import type { LocationItemDTO } from '../lib/shared';
 
 const COPPER = '#B8734F';
 const RED = '#B91C1C';
-const CHOCOLATE = '#4A2C2A';
+const CHOCOLATE = '#302820';
 
 /** Wassel basemap + Google's own district (neighborhood) names forced ON — the
  *  grader must read district names like a normal map. Exported because the
@@ -31,7 +31,7 @@ const CHOCOLATE = '#4A2C2A';
 export const GRADER_MAP_STYLE: google.maps.MapTypeStyle[] = [
   ...WASSEL_MAP_STYLE,
   { featureType: 'administrative.neighborhood', elementType: 'labels.text', stylers: [{ visibility: 'on' }] },
-  { featureType: 'administrative.neighborhood', elementType: 'labels.text.fill', stylers: [{ color: '#4A2C2A' }] },
+  { featureType: 'administrative.neighborhood', elementType: 'labels.text.fill', stylers: [{ color: '#302820' }] },
   { featureType: 'administrative.locality', elementType: 'labels.text', stylers: [{ visibility: 'on' }] },
 ];
 

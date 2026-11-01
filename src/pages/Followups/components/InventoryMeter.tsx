@@ -18,8 +18,8 @@ const CORE_LABELS: Record<CorePref, { ar: string; en: string }> = {
 const BAND_STYLE: Record<InventoryBand, { color: string; ar: string | null; en: string | null }> = {
   broad: { color: '#3B82F6', ar: 'النطاق واسع', en: 'Broad' },
   healthy: { color: '#10B981', ar: null, en: null },
-  narrow: { color: '#C09B5F', ar: 'نطاق ضيّق', en: 'Narrow' },
-  zero: { color: '#8E4E3A', ar: null, en: null },
+  narrow: { color: '#B8734F', ar: 'نطاق ضيّق', en: 'Narrow' },
+  zero: { color: '#6B4226', ar: null, en: null },
 };
 
 function MissingChips({ missing, isAr }: { missing: CorePref[]; isAr: boolean }) {
@@ -74,11 +74,11 @@ export default function InventoryMeter({ state }: { state: OwnInventoryCount }) 
       ) : (
         <div className={stale ? 'opacity-60' : ''}>
           <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold tabular-nums" style={{ color: band ? BAND_STYLE[band].color : '#4A4E54' }} dir="ltr">
+            <span className="text-3xl font-bold tabular-nums" style={{ color: band ? BAND_STYLE[band].color : '#302820' }} dir="ltr">
               {count}
             </span>
             <span className="text-sm text-charcoal/70">
-              {isAr ? 'من مشاريعنا مناسبة' : 'Wassell projects'}
+              {isAr ? 'من مشاريعنا مناسبة' : 'Our projects'}
             </span>
             {band && BAND_STYLE[band].ar ? (
               <span

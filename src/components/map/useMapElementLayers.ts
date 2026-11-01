@@ -72,7 +72,7 @@ export function useMapElementLayers(
     const lines = new google.maps.Data({ map });
     lines.setStyle((feature) => {
       const cat = String(feature.getProperty('category') ?? '');
-      const color = CATEGORY_COLOR[cat] ?? '#8E4E3A';
+      const color = CATEGORY_COLOR[cat] ?? '#6B4226';
       // Ring roads read as the heaviest frame; metro a touch thinner than streets.
       const weight = cat === 'ring_roads' ? 3 : cat === 'metro_lines' ? 2 : 2.4;
       return { strokeColor: color, strokeWeight: weight, strokeOpacity: 0.85, clickable: false, zIndex: 2 };
@@ -161,7 +161,7 @@ export function useMapElementLayers(
         const title = (isAr ? f.properties.name_ar : f.properties.name_en) || f.properties.name_ar || f.properties.name_en || '';
         markers.push(new google.maps.Marker({
           position: { lat, lng },
-          icon: dotIcon(CATEGORY_COLOR[cat] ?? '#C09B5F'),
+          icon: dotIcon(CATEGORY_COLOR[cat] ?? '#B8734F'),
           title: title || undefined,
           zIndex: 1, // below property pins
           optimized: true,

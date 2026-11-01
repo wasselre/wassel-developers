@@ -30,8 +30,8 @@ export const MAP_LAYER_GROUPS: { label_ar: string; label_en: string; layers: Map
   {
     label_ar: 'الطرق', label_en: 'Roads',
     layers: [
-      { id: 'streets', label_ar: 'الشوارع الرئيسية', label_en: 'Main streets', categories: ['roads_major'], color: '#8E4E3A', kind: 'line' },
-      { id: 'ring', label_ar: 'الطرق الدائرية', label_en: 'Ring roads', categories: ['ring_roads'], color: '#4A2C2A', kind: 'line' },
+      { id: 'streets', label_ar: 'الشوارع الرئيسية', label_en: 'Main streets', categories: ['roads_major'], color: '#6B4226', kind: 'line' },
+      { id: 'ring', label_ar: 'الطرق الدائرية', label_en: 'Ring roads', categories: ['ring_roads'], color: '#302820', kind: 'line' },
       { id: 'metro', label_ar: 'المترو', label_en: 'Metro', categories: ['metro_lines', 'metro_stations'], color: '#6B4E8E', kind: 'mixed' },
     ],
   },
@@ -42,7 +42,7 @@ export const MAP_LAYER_GROUPS: { label_ar: string; label_en: string; layers: Map
       { id: 'parks', label_ar: 'الحدائق', label_en: 'Parks', categories: ['parks'], color: '#5C7A3D', kind: 'point' },
       { id: 'hospitals', label_ar: 'المستشفيات', label_en: 'Hospitals', categories: ['hospitals'], color: '#A33B2A', kind: 'point' },
       { id: 'universities', label_ar: 'الجامعات', label_en: 'Universities', categories: ['universities'], color: '#3E6B6E', kind: 'point' },
-      { id: 'landmarks', label_ar: 'المعالم', label_en: 'Landmarks', categories: ['landmarks'], color: '#C09B5F', kind: 'point' },
+      { id: 'landmarks', label_ar: 'المعالم', label_en: 'Landmarks', categories: ['landmarks'], color: '#B8734F', kind: 'point' },
     ],
   },
 ];
@@ -51,15 +51,15 @@ export const ALL_MAP_LAYERS: MapLayerDef[] = MAP_LAYER_GROUPS.flatMap((g) => g.l
 
 /** category → brand colour, for styling features the RPC returns. */
 export const CATEGORY_COLOR: Record<string, string> = {
-  roads_major: '#8E4E3A',
-  ring_roads: '#4A2C2A',
+  roads_major: '#6B4226',
+  ring_roads: '#302820',
   metro_lines: '#6B4E8E',
   metro_stations: '#8E72B0',
   malls: '#B8734F',
   parks: '#5C7A3D',
   hospitals: '#A33B2A',
   universities: '#3E6B6E',
-  landmarks: '#C09B5F',
+  landmarks: '#B8734F',
 };
 
 /** Turn a set of enabled layer ids into the flat geo_elements category list. */

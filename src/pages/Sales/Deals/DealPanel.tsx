@@ -23,7 +23,7 @@ import {
 export interface DealFiles { upload: (file: File, reservation: AppRecord) => Promise<string>; open: (fileId: string) => Promise<void> }
 const field = 'form-input w-full text-xs';
 const small = 'inline-flex items-center gap-1 rounded-lg border border-sand px-2 py-1 text-xs text-copper disabled:opacity-40';
-const primary = 'inline-flex items-center gap-1 rounded-lg bg-[#4c3c70] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40';
+const primary = 'inline-flex items-center gap-1 rounded-lg bg-[#6b4226] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40';
 
 export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   row: DealRow; isAr: boolean; files: DealFiles; onClose: () => void; onChanged: () => void;
@@ -98,24 +98,24 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   return (
     <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label={t('الصفقة', 'Deal')}>
       <div className="flex-1 bg-charcoal/40" onClick={onClose} />
-      <div className="flex h-full w-full max-w-xl flex-col overflow-y-auto bg-[#fdfaf5] shadow-2xl" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex h-full w-full max-w-xl flex-col overflow-y-auto bg-[#f8f5e9] shadow-2xl" dir={isAr ? 'rtl' : 'ltr'}>
         <header className="sticky top-0 z-10 space-y-2 border-b border-sand/50 bg-white p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-lg font-bold text-[#4c3c70]">{row.client.name ?? t('عميل', 'Client')}</p>
+              <p className="text-lg font-bold text-[#6b4226]">{row.client.name ?? t('عميل', 'Client')}</p>
               <p className="text-sm text-charcoal/60">{[row.project.name, row.unit.number && t(`وحدة ${row.unit.number}`, `Unit ${row.unit.number}`)].filter(Boolean).join(' · ')}</p>
               <p className="text-xs text-charcoal/50">{[isAr ? row.sales_rep.name_ar : row.sales_rep.name_en ?? row.sales_rep.name_ar, row.number].filter(Boolean).join(' · ')}</p>
             </div>
             <button type="button" onClick={onClose} className="p-1 text-charcoal/40 hover:text-charcoal" aria-label={t('إغلاق', 'Close')}><X size={20} /></button>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full bg-[#f2eef9] px-2 py-0.5 font-semibold text-[#4c3c70]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
+            <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 font-semibold text-[#6b4226]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
             <span>{t('السعر', 'Price')}: <b>{money(row.agreed_price, isAr)}</b></span>
             <span>{t('العربون', 'Deposit')}: <b>{money(row.reservation_amount, isAr)}</b></span>
           </div>
           {flags.length > 0 && <div className="flex flex-wrap gap-1">{flags.map((f) => <span key={f} className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">{FLAG_LABEL[f][isAr ? 0 : 1]}</span>)}</div>}
           {stage !== 'refund' && stage !== 'closed' && <ol className="flex flex-wrap items-center gap-1 text-[11px]" aria-label={t('مراحل الصفقة', 'Deal journey')}>
-            {journey.map((s, i) => <li key={s} className={`flex items-center gap-1 ${i <= reached ? 'text-[#4c3c70] font-semibold' : 'text-charcoal/40'}`}>
+            {journey.map((s, i) => <li key={s} className={`flex items-center gap-1 ${i <= reached ? 'text-[#6b4226] font-semibold' : 'text-charcoal/40'}`}>
               {i < reached || s === 'completed' && reached === i ? <CheckCircle2 size={13} /> : <CircleDashed size={13} />}{STAGE_LABEL[s][isAr ? 0 : 1]}{i < journey.length - 1 && <span className="text-charcoal/30">‹</span>}
             </li>)}
           </ol>}
@@ -123,7 +123,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
 
         <div className="flex-1 space-y-4 p-4 text-xs">
           {error && <p role="alert" className="rounded-lg bg-red-50 p-2 text-red-700">{error}</p>}
-          {done && <p role="status" className="rounded-lg bg-[#f2eef9] p-2 text-[#4c3c70]">{done}</p>}
+          {done && <p role="status" className="rounded-lg bg-[#f0e7d7] p-2 text-[#6b4226]">{done}</p>}
           {!state && !error && <p className="flex items-center gap-2 text-charcoal/60"><Loader2 size={14} className="animate-spin" />{t('جارٍ التحميل…', 'Loading…')}</p>}
 
           {state && <Section icon={<FileText size={15} />} title={t('الحجز', 'Reservation')}>
@@ -147,7 +147,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
               {(['cash', 'financing'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={live.payment_method === m}
                 disabled={stepsDisabled || live.transfer?.status === 'completed' || live.payment_method === m}
                 onClick={() => void run('set_method', { payment_method: m }, m === 'cash' ? t('الدفع نقداً.', 'Paying cash.') : t('الدفع بتمويل بنكي.', 'Paying with bank financing.'))}
-                className={`rounded-lg border px-3 py-1.5 text-xs ${live.payment_method === m ? 'border-[#4c3c70] bg-[#4c3c70] text-white' : 'border-sand text-copper'} disabled:cursor-default`}>
+                className={`rounded-lg border px-3 py-1.5 text-xs ${live.payment_method === m ? 'border-[#6b4226] bg-[#6b4226] text-white' : 'border-sand text-copper'} disabled:cursor-default`}>
                 {m === 'cash' ? t('نقداً', 'Cash') : t('تمويل بنكي', 'Bank financing')}</button>)}
             </div>
             {!live.payment_method && <p className="text-charcoal/60">{t('اختر كيف سيدفع العميل لتظهر الخطوة التالية.', 'Choose how the client pays to see the next step.')}</p>}
@@ -177,7 +177,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
           {state && <Section icon={<NotebookPen size={15} />} title={t('ملاحظات فريق المبيعات', 'Sales team notes')}>
             <NoteBox t={t} disabled={busy || !canWrite} onAdd={(note) => run('note', { note }, t('أُضيفت الملاحظة.', 'Note added.'))} />
             <ul className="space-y-2">
-              {notes.map((e, i) => <li key={i} className="rounded-lg bg-[#f2eef9] p-2">
+              {notes.map((e, i) => <li key={i} className="rounded-lg bg-[#f0e7d7] p-2">
                 <p className="whitespace-pre-wrap text-[13px] text-charcoal">{String(e.details?.note ?? '')}</p>
                 <p className="mt-1 text-[11px] text-charcoal/55">{(isAr ? e.by_ar : e.by_en ?? e.by_ar) ?? t('موظف', 'Staff')} · {when(e.at)}</p>
               </li>)}
@@ -202,7 +202,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
 }
 
 function Section({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return <section className="space-y-2 rounded-xl border border-sand/60 bg-white p-3"><h3 className="flex items-center gap-2 text-sm font-bold text-[#4c3c70]">{icon}{title}</h3>{children}</section>;
+  return <section className="space-y-2 rounded-xl border border-sand/60 bg-white p-3"><h3 className="flex items-center gap-2 text-sm font-bold text-[#6b4226]">{icon}{title}</h3>{children}</section>;
 }
 
 function Steps({ steps, label, day, isAr }: { steps?: Array<{ status: string; date: string; note?: string }>; label: (s: string) => string; day: (v: unknown) => string; isAr: boolean }) {
@@ -256,7 +256,7 @@ function TransferForm({ isAr, t, disabled, current, onSave }: {
     <label className="grid gap-1">{status === 'scheduled' ? t('موعد الإفراغ', 'Transfer date') : t('التاريخ', 'Date')}<input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
     <label className="grid gap-1">{t('رقم الصك (اختياري)', 'Deed number (optional)')}<input className={field} dir="ltr" value={deed} onChange={(e) => setDeed(e.target.value)} maxLength={60} /></label>
     <label className="col-span-2 grid gap-1">{t('ملاحظة', 'Note')}<input className={field} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></label>
-    {status === 'completed' && <p className="col-span-2 text-[#4c3c70]">{t('تسجيل الإفراغ يسجّل البيع: يصبح الحجز «مباع» والوحدة «مباعة».', 'Recording the transfer records the sale: the reservation and the unit become sold.')}</p>}
+    {status === 'completed' && <p className="col-span-2 text-[#6b4226]">{t('تسجيل الإفراغ يسجّل البيع: يصبح الحجز «مباع» والوحدة «مباعة».', 'Recording the transfer records the sale: the reservation and the unit become sold.')}</p>}
     <div className="col-span-2"><button type="submit" disabled={disabled} className={primary}>{t('تسجيل الخطوة', 'Record step')}</button></div>
   </form>;
 }

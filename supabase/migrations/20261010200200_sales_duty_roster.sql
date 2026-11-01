@@ -1855,7 +1855,7 @@ DECLARE ws uuid := app_private.workspace_of_kind('sales'); hours jsonb := '[{"da
       "responsible":"duty:inbound_calls","clock_start":"call_arrival","outside":{"mode":"not_measured"}},
     "missed_call_callback": {"key":"missed_call_callback","label_en":"Missed calls called back within 5 minutes","label_ar":"معاودة الاتصال بالمكالمات الفائتة خلال 5 دقائق","sort":2,
       "target_minutes":5,"responsible":"duty:missed_call_callbacks","clock_start":"missed_call","outside":{"mode":"window","not_before":"12:00","due_by":"13:00","after_open_minutes":5},
-      "apology":{"enabled":true,"template_key":"missed_call_apology","message_ar":"نعتذر عن عدم الرد على اتصالك، سنعاود الاتصال بك في أقرب وقت. — الخيول العربية","message_en":"Sorry we missed your call — we will call you back shortly. Alkhoyool"}},
+      "apology":{"enabled":true,"template_key":"missed_call_apology","message_ar":"نعتذر عن عدم الرد على اتصالك، سنعاود الاتصال بك في أقرب وقت. — {{company}}","message_en":"Sorry we missed your call — we will call you back shortly. {{company}}"}},
     "message_reply": {"key":"official_whatsapp_reply","label_en":"Official WhatsApp: a person replies within 5 minutes","label_ar":"واتساب الرسمي: رد شخص خلال 5 دقائق","sort":3,
       "target_minutes":5,"responsible":"duty:whatsapp_replies","clock_start":"salesperson_requested",
       "clock_signal":{"kind":"tag","value":"","event_type":"tag_added","human_session_hours":24},"outside":{"mode":"next_open","after_open_minutes":15}},

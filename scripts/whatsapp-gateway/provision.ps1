@@ -12,7 +12,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Gateway plan rejected; no remote actions perfo
 $plan = $planJson | ConvertFrom-Json
 
 $lockPath = 'C:\Users\rayan\Claude\app-sessions\.release.lock\owner.json'
-if (-not (Test-Path -LiteralPath $lockPath)) { throw 'Acquire the Alkhoyool release lock before provisioning.' }
+if (-not (Test-Path -LiteralPath $lockPath)) { throw 'Acquire the release lock before provisioning.' }
 $lockOwner = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
 if ([IO.Path]::GetFullPath($lockOwner.worktree) -ne $repo) { throw 'Another session owns the release lock.' }
 $branch = (& git -C $repo branch --show-current).Trim()
@@ -25,7 +25,7 @@ function Cloud {
 $sa = "$($plan.serviceAccount)@$($plan.projectId).iam.gserviceaccount.com"
 if ($Phase -eq 'project') {
   # This creates a NEW project. It never uses gcloud's default/source project.
-  Cloud @('projects','create',$plan.projectId,'--name=Alkhoyool WhatsApp','--labels=application=wassel-developers,dedicated=whatsapp')
+  Cloud @('projects','create',$plan.projectId,'--name=App WhatsApp','--labels=application=wassel-developers,dedicated=whatsapp')
   Cloud @('billing','projects','link',$plan.projectId,"--billing-account=$($plan.billingAccount)")
   Cloud @('services','enable','compute.googleapis.com','secretmanager.googleapis.com','iam.googleapis.com','iap.googleapis.com')
   Cloud @('compute','networks','create',$plan.network,'--subnet-mode=custom')
@@ -33,7 +33,7 @@ if ($Phase -eq 'project') {
   Cloud @('compute','firewall-rules','create','app-whatsapp-web',"--network=$($plan.network)",'--allow=tcp:80,tcp:443','--source-ranges=0.0.0.0/0','--target-tags=app-whatsapp')
   Cloud @('compute','firewall-rules','create','app-whatsapp-iap',"--network=$($plan.network)",'--allow=tcp:22','--source-ranges=35.235.240.0/20','--target-tags=app-whatsapp')
   Cloud @('compute','addresses','create',$plan.address,"--region=$($plan.region)")
-  Cloud @('iam','service-accounts','create',$plan.serviceAccount,'--display-name=Alkhoyool WhatsApp host')
+  Cloud @('iam','service-accounts','create',$plan.serviceAccount,'--display-name=App WhatsApp host')
   Cloud @('secrets','create',$plan.bundleSecret,'--replication-policy=user-managed',"--locations=$($plan.region)",'--labels=application=wassel-developers')
   Cloud @('secrets','add-iam-policy-binding',$plan.bundleSecret,"--member=serviceAccount:$sa",'--role=roles/secretmanager.secretAccessor')
   Cloud @('compute','addresses','describe',$plan.address,"--region=$($plan.region)",'--format=value(address)')

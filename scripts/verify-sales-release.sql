@@ -1,4 +1,4 @@
--- Bound Alkhoyool database only. All synthetic identities, settings, records,
+-- Bound database only. All synthetic identities, settings, records,
 -- allocation events and notifications roll back. No Auth account is created.
 BEGIN;
 SET LOCAL statement_timeout = '30s';
@@ -78,4 +78,4 @@ BEGIN
 END;
 $sales_check$;
 ROLLBACK;
-SELECT 'PASS: real Alkhoyool triggers, project/overflow routing, duplicate intake, completed accounting, ownership, authenticated checked completion, manager/service/anonymous boundaries; synthetic changes rolled back.' AS sales_release_check;
+SELECT 'PASS: real triggers, project/overflow routing, duplicate intake, completed accounting, ownership, authenticated checked completion, manager/service/anonymous boundaries; synthetic changes rolled back.' AS sales_release_check;

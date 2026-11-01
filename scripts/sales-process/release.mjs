@@ -1,4 +1,4 @@
-// Bound Alkhoyool release transport. Migration and exact CLI-created history
+// Bound release transport. Migration and exact CLI-created history
 // version commit together; dry-run and smoke fixtures always roll back.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';

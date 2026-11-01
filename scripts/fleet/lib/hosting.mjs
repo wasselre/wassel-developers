@@ -46,6 +46,7 @@ export async function deployHosting({ slug, ref, origin, anonKey, serviceRoleKey
       plain('APP_ORIGIN', origin),
       plain('SUPABASE_URL', supabaseUrl),
       plain('VITE_SUPABASE_URL', supabaseUrl),
+      plain('SUPABASE_ANON_KEY', anonKey),
       plain('VITE_SUPABASE_ANON_KEY', anonKey),
       secret('SUPABASE_SERVICE_ROLE_KEY', serviceRoleKey),
     ],

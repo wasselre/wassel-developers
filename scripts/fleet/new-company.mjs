@@ -95,7 +95,11 @@ async function writeCompanyProfile(ref, nameEn, nameAr, origin) {
   return true;
 }
 
-function deployFunctions(ref) {
+async function deployFunctions(ref, origin) {
+  await api(`/projects/${ref}/secrets`, {
+    method: 'POST',
+    body: [{ name: 'APP_PROJECT_REF', value: ref }, { name: 'APP_ORIGIN', value: origin }],
+  });
   const run = spawnSync('npx', ['supabase', 'functions', 'deploy', ...FUNCTIONS, '--project-ref', ref, '--use-api'], {
     stdio: 'inherit', shell: process.platform === 'win32',
   });
@@ -135,6 +139,7 @@ async function main() {
   const workerSecret = secrets.clientSummaryWorkerSecret ?? randomBytes(32).toString('base64url');
   writeCompanySecrets(slug, { clientSummaryWorkerSecret: workerSecret });
   await setVaultSecret(ref, 'app_origin', origin);
+  await setVaultSecret(ref, 'project_url', url);
   await setVaultSecret(ref, 'client_summary_worker_secret', workerSecret);
 
   step('Company profile and first owner');
@@ -143,7 +148,7 @@ async function main() {
   console.log(created ? 'owner created; password link saved in .fleet' : 'owner already exists');
 
   step('Edge Functions');
-  deployFunctions(ref);
+  await deployFunctions(ref, origin);
 
   let hosting = null;
   if (!has('skip-hosting')) {

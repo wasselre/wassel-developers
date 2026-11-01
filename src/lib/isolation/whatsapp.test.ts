@@ -9,7 +9,7 @@ const textOnly = { ...whatsapp, mediaSendingEnabled: false };
 describe('reviewed pairing and messaging capability', () => {
   it('opens the session handler, and messaging routes only once activated', () => {
     expect(whatsappPathEnabled('/api/whatsapp/session')).toBe(true);
-    for (const path of ['/api/webhook/waha', '/api/haberchat/messages', '/api/haberchat/chats/966500000001%40c.us', '/api/haberchat/files/wf_app_sales%2Fa.jpg',
+    for (const path of ['/api/webhook/waha', '/api/haberchat/devices', '/api/haberchat/messages', '/api/haberchat/chats/966500000001%40c.us', '/api/haberchat/files/wf_app_sales%2Fa.jpg',
       '/api/whatsapp/upload-url', '/api/haberchat/files']) {
       expect(whatsappPathEnabled(path)).toBe(true);
       expect(whatsappPathEnabled(path, paused)).toBe(false);

@@ -18,6 +18,7 @@ import { listDevices, HaberchatError } from '../_lib/whatsappGateway.js';
 
 export const config = {
   runtime: 'edge',
+  regions: ['bom1'],
 };
 
 async function handler(req: Request): Promise<Response> {
@@ -27,6 +28,8 @@ async function handler(req: Request): Promise<Response> {
   return withAuth(req, async () => {
     const bindings = new Map<string, string | null>();
     const sessions = await registeredSessions();
+    // A company that has not connected WhatsApp yet has no lines, which is not an error.
+    if (!sessions.length) return jsonOk({ devices: [] });
     for (const session of sessions) {
       try { bindings.set(session, (await requireChatSession(session)).expected_phone); }
       catch { /* Not approved for inbound yet: never listed. */ }

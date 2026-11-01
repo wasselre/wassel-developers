@@ -39,6 +39,7 @@ export function whatsappPathEnabled(path: string, binding: PairingBinding = what
   if (path === '/api/whatsapp/session') return true;
   if (binding.inboundEnabled === true && (
     path === '/api/webhook/waha'
+    || path === '/api/haberchat/devices'
     || new RegExp(`^/api/haberchat/chats/${SEGMENT}$`).test(path)
     || new RegExp(`^/api/haberchat/files/${SEGMENT}$`).test(path)
   )) return true;

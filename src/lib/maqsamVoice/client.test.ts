@@ -1,6 +1,7 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {validVoiceUrl,voiceRequest} from './client';
 vi.mock('@/lib/supabase',()=>({supabase:{auth:{getSession:async()=>({data:{session:{access_token:'user-jwt'}}})}}}));
+vi.mock('../../../config/maqsam-voice.json',async(load)=>({default:{...((await load()) as {default:object}).default,enabled:true}}));
 afterEach(()=>{vi.unstubAllGlobals();});
 describe('trusted receiving URL',()=>{
  const valid='https://portal.mq.maqsam.com/autologin?auth_token=token&continue_path=%2Fphone%2Fdialer';

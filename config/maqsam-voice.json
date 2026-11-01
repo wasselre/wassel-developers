@@ -4,5 +4,5 @@
   "functionRegion": "ap-south-1",
   "portalOrigin": "https://portal.mq.maqsam.com",
   "apiOrigin": "https://api.mq.maqsam.com",
-  "enabled": true
+  "enabled": false
 }

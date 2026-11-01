@@ -1,7 +1,7 @@
 {
   "application": "wassel-developers",
   "functionName": "maqsam-incoming-alerts",
-  "enabled": true,
+  "enabled": false,
   "ringSeconds": 90,
   "maxCallAgeSeconds": 120,
   "portalUrl": "https://portal.mq.maqsam.com/phone/dialer"

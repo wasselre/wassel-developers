@@ -36,6 +36,7 @@ jobs:
       - run: npm run check:isolation
       - run: node scripts/audit-isolation.mjs
       - run: npm run check:service-clients
+      - run: node scripts/product/check-neutral.mjs
       # The full typecheck needs about 2.5 GB; Node's default heap ran out (exit 134).
       - run: npm run build
         env:

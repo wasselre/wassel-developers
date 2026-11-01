@@ -2,7 +2,8 @@
 //
 // Fast mode runs in parallel and only what the diff against origin/main can
 // break: one incremental typecheck (src + api + middleware), the tests related
-// to changed files, the isolation/service-client guards and whitespace. Worker
+// to changed files, the isolation/service-client guards, the check for company
+// facts in runtime files and whitespace. Worker
 // types, session-tool tests and dependency audits run only when their files
 // changed. There is no local `vite build`: Vercel builds every push to main, and a
 // failed build never replaces the live production deployment. CI on main
@@ -26,6 +27,7 @@ const touches = (...prefixes) => full || changed === null || changed.some(f => p
 const tasks = [
   ['whitespace', base ? `git diff --check ${base}` : 'git diff --check'],
   ['guards', 'node scripts/check-isolation.mjs && node scripts/audit-isolation.mjs && node scripts/check-service-clients.mjs && node scripts/check-retryable-sqlstate.mjs'],
+  ['neutral', 'node scripts/product/check-neutral.mjs'],
   ['typecheck', 'npx tsc -p tsconfig.api.json'],
   ['tests', full || !base ? 'npx vitest run' : `npx vitest run --changed ${base} --passWithNoTests`],
 ];

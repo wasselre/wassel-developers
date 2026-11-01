@@ -1,14 +1,19 @@
 # Wassel for Developers
 
-This is an independent application. Work only on its own resources.
-Never read or write the source company database from this repository.
-Never copy source credentials, environment files, encrypted bundles, business rows, or storage objects.
-Historical migrations are deliberately absent. A reviewed schema baseline is required before database setup.
-External actions are switched per capability, not globally: see "Capabilities as configured in code" below. Do not enable further integrations, crons, workers, webhooks, or arbitrary HTTP actions without a reviewed capability change.
-The target project ref in config/isolation.json must match every Supabase URL before any runtime or deployment.
-No automatic first-user administrator adoption. Create Auth and public.users deliberately with the approved administrator address.
-Use fresh Git history. Record source provenance in config/provenance.json.
-All access comes from workspace roles: see "Access comes from workspace roles" below. No access decision lives only in code.
+This is the product Wassel sells to real-estate developers. One codebase runs every company. Each company has its own Supabase project, Vercel project, worker and address (`companyname.app.wassel.re`). Plan and decisions: https://claude.ai/artifact/Q7NmX6AWMobAb4oDgNnhdv
+
+## Product rules
+
+1. **Every feature has a permission.** However small, a feature ships with its own permission that roles control in that workspace's settings. See "Access comes from workspace roles" below. A feature without one is not done.
+2. **No company-specific code.** A company differs only through settings: marketing brand, workspaces, roles, workflows, fields, assistant and connections. A customer's request becomes a setting every customer can switch on. `scripts/product/check-neutral.mjs` fails on any company's facts in runtime files.
+3. **One company, one project.** Companies never share a database. A deployment talks only to its own project, and the guards fail closed when its environment disagrees. Never read or write another company's database or storage, and never copy credentials, business rows or files between companies.
+4. **The app is Wassel's, the customer's view is the company's.** App screens carry the Wassel identity. Everything a company's customers see (designs, captions, assistant, reservation forms, documents) carries that company's identity from its company profile.
+5. **Migrations are the company chain.** `scripts/fleet/apply-chain.mjs` applies `supabase/migrations` to each company and records every file. Add new files only, never edit one a company has applied, keep them backward compatible, keep company data out of them, and keep the chain replayable on a blank database.
+6. **New companies come from one command.** `scripts/fleet/new-company.mjs` builds a company from nothing. If a step needs a person, fix the command.
+7. **No ManyChat.** The product has no ManyChat connection. WhatsApp runs on the current cloud setup (cloud phone and WAHA gateway) behind one connection in the code, until our own messaging layer replaces it.
+8. **The source repository stays separate.** Alkhoyool OS is the source of this code. Changes taken from it pass through `scripts/product/neutralize.mjs` first, and each migration is checked by hand, because some carry that company's data.
+
+External actions are switched per capability, not globally: see "Capabilities as configured in code" below. Do not enable further integrations, crons, workers, webhooks or arbitrary HTTP actions without a reviewed capability change.
 
 ## Access comes from workspace roles (owner rule, 2026-10-29)
 

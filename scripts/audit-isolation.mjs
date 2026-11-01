@@ -35,9 +35,7 @@ function walk(dir) {
 }
 walk('.');
 const posix = file => file.replaceAll('\\', '/');
-// ManyChat is being removed by separate work and is left untouched here: its files still
-// name the old company. Delete this exemption when they are gone.
-const pendingRemoval = file => /manychat|broadcast/i.test(file);
+const pendingRemoval = () => false;
 // Project history may be quoted in docs; everything that runs or deploys is held to the rule.
 const mayNameCompany = file => posix(file).startsWith('docs/') || pendingRemoval(file);
 // The system this repository was forked from: never reachable from any company.
@@ -112,7 +110,7 @@ const instagram = JSON.parse(readFileSync('config/instagram-capability.json', 'u
 const metaAds = JSON.parse(readFileSync('config/meta-ads.json', 'utf8'));
 if (metaAds.writesEnabled !== false) throw new Error('Meta advertising activation requires a separate review; paused campaign creation has its own scope.');
 if (readFileSync('config/runtimeBindings.ts', 'utf8').replaceAll('\r\n', '\n') !== runtimeBindingsSource()) throw new Error('Runtime bindings must match reviewed manifests');
-const inventory = [...JSON.parse(readFileSync('config/api-isolation-inventory.json', 'utf8')).wrappedEntryPoints, ...instagram.wrappedEntryPoints, ...metaAds.wrappedEntryPoints, ...(manychatTags?.wrappedEntryPoints ?? [])];
+const inventory = [...JSON.parse(readFileSync('config/api-isolation-inventory.json', 'utf8')).wrappedEntryPoints, ...instagram.wrappedEntryPoints, ...metaAds.wrappedEntryPoints];
 const actual = files.filter(file => posix(file).startsWith('api/') && !posix(file).includes('/_lib/') && file.endsWith('.ts'));
 for (const file of actual) {
   const source = readFileSync(file, 'utf8');

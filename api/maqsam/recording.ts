@@ -11,7 +11,7 @@ export const maxDuration = 60;
 export async function recordingAction(req: Request) {
   const id = new URL(req.url).searchParams.get('id');
   if (!id || !/^[a-f0-9-]{36}$/i.test(id)) throw new MaqsamError(400, 'Choose a call.');
-  const { client } = await maqsamCaller(req);
+  const { client } = await maqsamCaller(req, [['sales', 'calls.recordings'], ['sales', 'calls.recordings_all']]);
   const { data: call, error: accessError } = await client.from('call_logs').select('id,raw_event').eq('id', id).eq('provider','maqsam').maybeSingle();
   if (accessError) throw new MaqsamError(500, 'Call access could not be verified.');
   if (!call) throw new MaqsamError(404, 'Call unavailable.');

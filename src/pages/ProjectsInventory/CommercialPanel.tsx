@@ -8,7 +8,6 @@ import {
   canEditRecord,
   getFieldPermission,
   hasPermission,
-  isAdmin,
 } from "@/lib/permissions";
 import { modelByName, fieldByCandidates } from "@/lib/projects/projectView";
 import {
@@ -111,14 +110,6 @@ export default function CommercialPanel({
   const open = isOpenForSale(unit);
   // Level Zero phase 4: confirming, discounts and refunds need reservations.confirm.
   const holdsConfirm = useHas("sales", "reservations.confirm");
-  const admin =
-    !!store.currentUserId &&
-    isAdmin(
-      store.currentUserId,
-      store.users,
-      store.profiles,
-      store.previewProfileId,
-    );
   const visibleTransactions = new Set(
     [...offers, ...reservations].map((r) => r.id),
   );
@@ -563,7 +554,7 @@ export default function CommercialPanel({
                   </>
                 )}
                 {o.data.offer_status === "pending_approval" &&
-                  admin &&
+                  holdsConfirm &&
                   btn(
                     txt("اعتماد وإصدار", "Approve & Issue"),
                     "approve_offer",
@@ -653,7 +644,7 @@ export default function CommercialPanel({
               reservation={r}
               isAr={isAr}
               canAct={can(rm, "edit") && canUnit && inventory.ready}
-              canConfirm={admin || holdsConfirm}
+              canConfirm={holdsConfirm}
               busy={busy}
               run={(action, id, payload) => run(action, id, payload)}
             />

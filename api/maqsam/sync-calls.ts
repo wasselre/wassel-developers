@@ -12,7 +12,7 @@ export async function syncAction(req: Request) {
     if (!secret || secret.length < 32 || req.headers.get('authorization') !== `Bearer ${secret}`) throw new MaqsamError(401, 'Sync authorization required.');
     return syncMaqsam();
   }
-  const { client, context } = await maqsamCaller(req); const body = await requestBody(req);
+  const { client, context } = await maqsamCaller(req, [['sales', 'conversations.view'], ['sales', 'calls.settings']]); const body = await requestBody(req);
   if (body.phone != null) return syncMaqsam(await accessiblePhone(client, body.phone));
   if (body.agent === true) {
     if (!context.email) throw new MaqsamError(409, 'A Maqsam agent mapping is required.');

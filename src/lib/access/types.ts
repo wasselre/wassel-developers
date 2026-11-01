@@ -1,5 +1,8 @@
-/** Workspace access model — see docs/workspaces-access.md. */
-export type WorkspaceKind = 'marketing' | 'sales' | 'inventory' | 'technical';
+/**
+ * Workspace access model — see docs/workspaces-access.md.
+ * A kind is a row of app_workspace_kinds: a new one takes that row and no code.
+ */
+export type WorkspaceKind = string;
 export type Scope = 'none' | 'own' | 'team' | 'all';
 export type GrantScope = Exclude<Scope, 'none'>;
 
@@ -14,15 +17,36 @@ export interface MyWorkspace {
   permissions: Record<string, GrantScope>;
 }
 
+/** One row of app_workspace_kinds: how a kind of workspace is named and shown. */
+export interface WorkspaceKindEntry { kind: WorkspaceKind; name_en: string; name_ar: string; icon: string; sort: number }
+
+/**
+ * One row of app_model_grants: which permission opens a record type. A null key
+ * means system owners only. The database applies the same row to every save.
+ */
+export interface ModelGrant {
+  model: string;
+  kind: WorkspaceKind;
+  view: string | null;
+  edit: string | null;
+  delete: string | null;
+  /** Never in the menu, for anyone. */
+  hidden: boolean;
+  /** Permission key → fields that also need it. */
+  guarded: Record<string, string[]>;
+}
+
 export interface MyAccess {
   user_id: string;
   is_owner: boolean;
+  kinds: WorkspaceKindEntry[];
+  model_grants: ModelGrant[];
   workspaces: MyWorkspace[];
 }
 
 export interface CatalogEntry {
   key: string;
-  workspace_kind: 'system' | 'any' | WorkspaceKind;
+  workspace_kind: WorkspaceKind;
   scoped: boolean;
   external: boolean;
   label_en: string;

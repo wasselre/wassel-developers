@@ -30,13 +30,13 @@ import {
   PUSH_BUILTIN_DEFAULTS,
   type PushBuiltinSettings,
 } from '@/lib/push/builtinSettings';
+import { useHas } from '@/lib/access/useAccess';
 
 export default function NotificationSettings() {
-  const { language, addToast, currentUserId, users, profiles } = useAppStore();
+  const { language, addToast, currentUserId, users } = useAppStore();
   const isAr = language === 'ar';
 
-  const me = users.find((u) => u.id === currentUserId) ?? null;
-  const isAdmin = !!(me && profiles.find((p) => p.id === me.profile_id)?.is_admin);
+  const canManageAlerts = useHas('technical', 'notifications.manage');
 
   const [state, setState] = useState<PushState>('unsupported');
   const [subscribed, setSubscribed] = useState(false);
@@ -231,7 +231,7 @@ export default function NotificationSettings() {
       {/* Built-in notification switches — WORKSPACE-WIDE, so admin only. Turning
           one off silences it for every rep, which is the point: it exists so a
           hand-built workflow rule can replace a built-in without both firing. */}
-      {checked && isAdmin && (
+      {checked && canManageAlerts && (
         <div className="mt-4 pt-3 border-t border-sand/25 space-y-3">
           <div className="flex items-start gap-2">
             <ShieldAlert size={14} className="mt-0.5 shrink-0 text-copper" />

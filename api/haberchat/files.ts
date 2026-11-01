@@ -14,6 +14,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
  */
 
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
+import { requirePermission } from '../_lib/workspaceAccess.js';
 import { uploadFile, HaberchatError } from '../_lib/whatsappGateway.js';
 
 export const config = {
@@ -26,6 +27,7 @@ async function handler(req: Request): Promise<Response> {
     return jsonError(405, `Method ${req.method} not allowed`);
   }
   return withAuth(req, async () => {
+    await requirePermission(req, [['sales', 'conversations.send']]);
     // Edge runtime gives us req.formData() natively.
     let form: FormData;
     try {

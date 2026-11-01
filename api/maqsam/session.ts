@@ -6,7 +6,7 @@ import { autoLoginUrl, listAgents, MaqsamError } from '../_lib/maqsam.js';
 
 export const maxDuration = 60;
 export async function sessionAction(req: Request) {
-  const { client, context } = await maqsamCaller(req);
+  const { client, context } = await maqsamCaller(req, [['sales', 'conversations.view']]);
   if (!context.email) throw new MaqsamError(409, 'Your app account needs a Maqsam agent mapping in Sales settings.');
   const body = req.method === 'GET' ? {} : await requestBody(req);
   const phone = body.phone == null ? undefined : await accessiblePhone(client, body.phone);

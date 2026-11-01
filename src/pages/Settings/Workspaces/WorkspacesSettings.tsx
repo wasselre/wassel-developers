@@ -5,7 +5,7 @@
  * caller's permissions and refuses grants beyond what the caller holds.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Megaphone, Handshake, Building2, Cpu, RefreshCw } from 'lucide-react';
+import { Megaphone, Handshake, Building2, Cpu, LayoutGrid, RefreshCw } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -23,7 +23,8 @@ import ProjectMessagesSection from './ProjectMessagesSection';
 import ReservationFormSection from './ReservationFormSection';
 import { BrokerRulesPanel, CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
 
-const KIND_ICON: Record<WorkspaceKind, LucideIcon> = { marketing: Megaphone, sales: Handshake, inventory: Building2, technical: Cpu };
+/** Icons a kind may name in app_workspace_kinds; anything else shows the plain grid. */
+const KIND_ICONS: Record<string, LucideIcon> = { megaphone: Megaphone, handshake: Handshake, 'building-2': Building2, cpu: Cpu, 'layout-grid': LayoutGrid };
 const SECTIONS = [
   { id: 'members', en: 'Members', ar: 'الأعضاء' },
   { id: 'roles', en: 'Roles', ar: 'الأدوار' },
@@ -90,7 +91,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
     <div>
       {!only && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         {configurable.map((w) => {
-          const Icon = KIND_ICON[w.kind];
+          const Icon = KIND_ICONS[me.kinds?.find((k) => k.kind === w.kind)?.icon ?? ''] ?? LayoutGrid;
           const on = w.id === workspaceId;
           return (
             <button key={w.id} type="button" onClick={() => setWorkspaceId(w.id)} aria-pressed={on}

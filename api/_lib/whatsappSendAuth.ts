@@ -156,6 +156,12 @@ export async function authorizeWhatsappSend(args: {
   }
 
   if (visible) {
+    // Replying is its own permission; seeing a conversation does not open it.
+    const { data: sendScope, error: scopeError } = await scoped.rpc('app_can', { p_kind: 'sales', p_key: 'conversations.send' });
+    if (scopeError) return { ok: false, status: 503, error: 'Permission check failed', reason: 'lookup_failed' };
+    if (typeof sendScope !== 'string' || sendScope === 'none') {
+      return { ok: false, status: 403, error: 'you do not have permission to send WhatsApp messages', reason: 'not_permitted' };
+    }
     const d = (visible.data ?? {}) as Record<string, unknown>;
     return {
       ok: true,

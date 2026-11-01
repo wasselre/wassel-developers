@@ -4,8 +4,9 @@ import { createDeleteUserHandler } from './handler.ts';
 import config from '../../../config/team-invitations.json' with { type: 'json' };
 
 // Gateway verification is off; getUser validates each Bearer token below.
-// Same caller rule as invite-user: a system owner, at aal2 when the account
-// has MFA enrolled.
+// Same caller rule as invite-user, with the Technical users.manage permission:
+// at aal2 when the account has MFA enrolled. A person is removed from the roster
+// first (isBound below), and only a system owner can remove a system owner.
 Deno.serve(createDeleteUserHandler({
   projectUrl: Deno.env.get('SUPABASE_URL') ?? '',
   config: { ...config, ...deploymentBinding() },
@@ -22,10 +23,9 @@ Deno.serve(createDeleteUserHandler({
       .select('id').eq('auth_uid', authId).eq('is_active', true).maybeSingle();
     if (actorError) throw actorError;
     if (!actor) return { authId, role: 'member' };
-    const { data: owner, error: ownerError } = await client.from('app_system_owners')
-      .select('user_id').eq('user_id', actor.id).maybeSingle();
-    if (ownerError) throw ownerError;
-    return { authId, role: owner ? 'administrator' : 'member' };
+    const { data: allowed, error: allowedError } = await client.rpc('app_user_holds', { p_user: actor.id, p_kind: 'technical', p_key: 'users.manage' });
+    if (allowedError) throw allowedError;
+    return { authId, role: allowed === true ? 'administrator' : 'member' };
   },
   async getIdentity(authId) {
     const { data, error } = await getServiceClient('edge:delete-user').auth.admin.getUserById(authId);

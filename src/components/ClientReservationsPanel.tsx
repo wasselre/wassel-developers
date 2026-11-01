@@ -8,7 +8,6 @@ import { Link } from 'react-router-dom';
 import { FileSignature } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
-import { isAdmin } from '@/lib/permissions';
 import { linkedId } from '@/lib/inventory/commercial';
 import { inventoryAction } from '@/lib/inventory/client';
 import { modelByName } from '@/lib/projects/projectView';
@@ -19,12 +18,12 @@ const OPEN = ['draft', 'confirmed'];
 export default function ClientReservationsPanel({ clientId, isAr }: { clientId: string; isAr: boolean }) {
   const store = useAppStore();
   const holdsConfirm = useHas('sales', 'reservations.confirm');
+  const holdsManage = useHas('sales', 'reservations.manage');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rm = modelByName(store.models, 'reservations'), um = modelByName(store.models, 'units'), pm = modelByName(store.models, 'all_projects');
   const rows = (rm ? store.records[rm.id] ?? [] : []).filter((r) => linkedId(r.data.client_id) === clientId && OPEN.includes(String(r.data.reservation_status)));
   if (!rows.length) return null;
-  const admin = !!store.currentUserId && isAdmin(store.currentUserId, store.users, store.profiles, store.previewProfileId);
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const unitLabel = (unitId: unknown) => {
     const unit = um ? (store.records[um.id] ?? []).find((u) => u.id === linkedId(unitId)) : undefined;
@@ -46,7 +45,7 @@ export default function ClientReservationsPanel({ clientId, isAr }: { clientId: 
         <article key={r.id} className="space-y-2">
           <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-charcoal/80">{unitLabel(r.data.unit_id)}
             <Link to={`/sales-workspace/deals?deal=${r.id}`} className="font-normal text-copper underline">{t('فتح الصفقة', 'Open the deal')}</Link></p>
-          <ReservationGates reservation={r} isAr={isAr} canAct={admin} canConfirm={admin || holdsConfirm} busy={busy} run={run} />
+          <ReservationGates reservation={r} isAr={isAr} canAct={holdsManage} canConfirm={holdsConfirm} busy={busy} run={run} />
         </article>
       ))}
     </section>

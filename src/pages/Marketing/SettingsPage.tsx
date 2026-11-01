@@ -24,7 +24,7 @@ import {
   WorkflowDef, fetchContentList, fetchSettings, saveSetting,
 } from '@/lib/marketingOS/client';
 import { useWorkspace, type Capability } from './MarketingWorkspace';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { Field, LoadError, Modal, PageHead, Skeleton } from './components/kit';
 import { IconBack, IconForward } from './components/icons';
 import SettingsPlatforms from './components/SettingsPlatforms';
@@ -345,8 +345,8 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const roleLabel = ROLE_LABELS[role] ? (isAr ? ROLE_LABELS[role].ar : ROLE_LABELS[role].en) : role;
   const canManage = can('manage_settings' as Capability);
-  // The whole-app Team & Access page is admin-only (RequireAdmin), so its link shows only to admins.
-  const isSalesAdmin = useIsAdmin();
+  // The whole-app Team & Access page has its own permission, so its link shows only to those who hold it.
+  const canOpenTeam = useCanAccessPage('settings_team');
 
   const [data, setData] = useState<SettingsData | null>(null);
   const [inFlight, setInFlight] = useState(0);
@@ -494,7 +494,7 @@ export default function SettingsPage() {
                 action={isAr ? 'فتح' : 'Open'}
                 onOpen={() => navigate('/m/settings/notifications')}
               />
-              {isSalesAdmin && (
+              {canOpenTeam && (
                 <IndexCard
                   icon={IC.people}
                   title={isAr ? 'الفريق والصلاحيات (كل النظام)' : 'Team & Access (whole app)'}

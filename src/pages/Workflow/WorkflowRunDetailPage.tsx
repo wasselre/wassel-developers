@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import { ArrowLeft, CheckCircle2, XCircle, SkipForward, AlertCircle, Clock, User as UserIcon, Database, Hash, ChevronDown, ChevronRight, Trash2, Copy, GitBranch, Loader2 } from 'lucide-react';
 import type { WorkflowRun, WorkflowRunStatus, WorkflowActionTrace, WorkflowConditionTrace, WorkflowBranchTrace, FieldMappingTrace, AppModel } from '@/types';
 
@@ -10,8 +10,8 @@ export default function WorkflowRunDetailPage() {
   const navigate = useNavigate();
   const { workflowRuns, workflows, models, users, language, deleteWorkflowRun, fetchWorkflowRun, addToast } = useAppStore();
   const isAr = language === 'ar';
-  // Read-only for workflow-view profiles; deleting a run stays admin-only.
-  const isAdmin = useIsAdmin();
+  // Read-only with workflows.view; deleting a run needs workflows.manage.
+  const canManage = useHas('technical', 'workflows.manage');
 
   const storeRun = workflowRuns.find((r) => r.id === runId);
   // Only the recent runs live in memory; a deep-link to an older run fetches it.
@@ -90,7 +90,7 @@ export default function WorkflowRunDetailPage() {
           <Copy size={14} />
           {isAr ? 'نسخ JSON' : 'Copy JSON'}
         </button>
-        {isAdmin && (
+        {canManage && (
           <button onClick={onDelete} className="pill border-red-200 text-red-600 hover:bg-red-50">
             <Trash2 size={14} />
             {isAr ? 'حذف' : 'Delete'}

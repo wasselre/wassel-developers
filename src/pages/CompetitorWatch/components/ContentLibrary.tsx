@@ -11,7 +11,7 @@ import VideoFilmstrip from './VideoFilmstrip';
 import VisualLibrarySurface from './VisualLibrarySurface';
 import type { PostRead, SlideRead, VisualDesignReadRow } from '@/lib/creative/contracts';
 import { useAppStore } from '@/stores/appStore';
-import { resolveEffectiveProfile } from '@/lib/permissions';
+import { useHas } from '@/lib/access/useAccess';
 
 const SHELVES: Array<{ key: string; ar: string; en: string; color: string }> = [
   { key: 'brand', ar: 'هوية', en: 'Brand', color: 'var(--cw-plum)' },
@@ -60,7 +60,7 @@ const SORTS: Array<{ key: LibrarySort; ar: string; en: string }> = [
 
 /** `presetOrg` opens the library already filtered to one company (company page). */
 export default function ContentLibrary({ isAr, presetOrg }: { isAr: boolean; presetOrg?: { id: string; name: string } }) {
-  const { currentUserId, users, profiles, previewProfileId, models, records } = useAppStore();
+  const { models, records } = useAppStore();
   // Project choices for the «تصحيح المشروع» picker — the live All Projects
   // catalog from the store (id + name), no extra fetch.
   const projectChoices = useMemo<ProjectChoice[]>(() => {
@@ -77,9 +77,8 @@ export default function ContentLibrary({ isAr, presetOrg }: { isAr: boolean; pre
   const patchRow = (id: string, patch: Partial<LibraryRow>) => {
     setData((d) => (d ? { ...d, rows: d.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : d));
   };
-  const currentUser = users.find((u) => u.id === currentUserId);
-  // Admins see the «مثال للدراسة» action (it writes mos_design_examples).
-  const isAdmin = !!resolveEffectiveProfile(currentUser, profiles, previewProfileId)?.is_admin;
+  // competitors.manage opens the «مثال للدراسة» action (it writes mos_design_examples).
+  const canManage = useHas('marketing', 'competitors.manage');
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [shelf, setShelf] = useState<string | null>(null);
@@ -283,7 +282,7 @@ export default function ContentLibrary({ isAr, presetOrg }: { isAr: boolean; pre
             key={row.id}
             row={row}
             isAr={isAr}
-            isAdmin={isAdmin}
+            canManage={canManage}
             open={openId === row.id}
             onToggle={() => setOpenId(openId === row.id ? null : row.id)}
             onOrg={() => { if (row.organization_id) setOrg({ id: row.organization_id, name: row.org_name ?? '' }); }}
@@ -330,8 +329,8 @@ function designReadSummary(read: VisualDesignReadRow, isAr: boolean): string {
 const SHOTS_READY = new Set(['analyzed', 'partial']);
 const SHOTS_PENDING = new Set(['queued', 'processing', 'frames_done', 'analyzing']);
 
-function Entry({ row, isAr, isAdmin, open, onToggle, onOrg, projectChoices, onPatch, onShots }: {
-  row: LibraryRow; isAr: boolean; isAdmin: boolean; open: boolean; onToggle: () => void; onOrg: () => void;
+function Entry({ row, isAr, canManage, open, onToggle, onOrg, projectChoices, onPatch, onShots }: {
+  row: LibraryRow; isAr: boolean; canManage: boolean; open: boolean; onToggle: () => void; onOrg: () => void;
   projectChoices: ProjectChoice[]; onPatch: (patch: Partial<LibraryRow>) => void; onShots?: () => void;
 }) {
   // «تصحيح المشروع» — the one correction path (writes both tables, locks the post).
@@ -536,7 +535,7 @@ function Entry({ row, isAr, isAdmin, open, onToggle, onOrg, projectChoices, onPa
                 {open ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'اقرأ الكامل' : 'Read full')}
               </button>
             )}
-            {isAdmin && !exDone && (
+            {canManage && !exDone && (
               <button
                 className="cw-expand"
                 type="button"
@@ -545,7 +544,7 @@ function Entry({ row, isAr, isAdmin, open, onToggle, onOrg, projectChoices, onPa
                 {isAr ? 'مثال للدراسة' : 'Study example'}
               </button>
             )}
-            {isAdmin && (
+            {canManage && (
               <button
                 className="cw-expand"
                 type="button"

@@ -18,6 +18,7 @@ import {
   Plus,
 } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
+import { useCanAccessPage } from "@/hooks/usePermission";
 import {
   loadMarketing,
   marketingAction,
@@ -205,16 +206,22 @@ export default function StudioWorkspace() {
     project
       ? `${path}${path.includes("?") ? "&" : "?"}project=${project}`
       : path;
+  const canCampaigns = useCanAccessPage("marketing_campaigns");
+  const canContent = useCanAccessPage("marketing_content");
+  const canPublishing = useCanAccessPage("marketing_publishing");
+  const open: Record<string, boolean> = { marketing_campaigns: canCampaigns, marketing_content: canContent, marketing_publishing: canPublishing };
   const tabs = [
-    { to: "/m/campaigns", ar: "الحملات", en: "Campaigns", Icon: Megaphone },
+    { to: "/m/campaigns", page: "marketing_campaigns", ar: "الحملات", en: "Campaigns", Icon: Megaphone },
     {
       to: "/m/content",
+      page: "marketing_content",
       ar: "المحتوى والمهام",
       en: "Content & Tasks",
       Icon: PenLine,
     },
     {
       to: "/m/publishing",
+      page: "marketing_publishing",
       ar: "النشر العضوي",
       en: "Organic Publishing",
       Icon: CalendarDays,
@@ -270,7 +277,7 @@ export default function StudioWorkspace() {
         </div>
       </header>
       <nav className="app-tabs" aria-label={text("التسويق", "Marketing")}>
-        {tabs.map(({ to, ar: a, en, Icon }, i) => (
+        {tabs.map(({ to, page, ar: a, en, Icon }, i) => open[page] && (
           <NavLink
             key={to}
             to={href(to)}

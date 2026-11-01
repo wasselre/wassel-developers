@@ -12,11 +12,16 @@
  *               jobs, Marketing roles and Access levels tabs.
  */
 import { Users, UsersRound, LayoutGrid } from 'lucide-react';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import SettingsTabsShell from './components/SettingsTabsShell';
 import UsersPage from './UsersPage';
 import WorkspacesSettings from './Workspaces/WorkspacesSettings';
 
 export default function TeamAccessPage() {
+  // People needs users.manage or users.invite; a workspace's tabs, its workspace.settings.view.
+  const canManagePeople = useHas('technical', 'users.manage');
+  const canInvite = useHas('technical', 'users.invite');
+  const canWorkspaces = useAccessStore((s) => s.me?.workspaces.some((w) => w.can_configure) ?? false);
   return (
     <SettingsTabsShell
       titleAr="الفريق والصلاحيات"
@@ -26,8 +31,8 @@ export default function TeamAccessPage() {
       icon={UsersRound}
       color="#4F46E5"
       tabs={[
-        { id: 'workspaces', ar: 'مساحات العمل', en: 'Workspaces', icon: LayoutGrid, render: () => <WorkspacesSettings /> },
-        { id: 'people', ar: 'الأشخاص', en: 'People', icon: Users, render: () => <UsersPage /> },
+        { id: 'workspaces', page: 'settings_team', allowed: canWorkspaces, ar: 'مساحات العمل', en: 'Workspaces', icon: LayoutGrid, render: () => <WorkspacesSettings /> },
+        { id: 'people', page: 'settings_team', allowed: canManagePeople || canInvite, ar: 'الأشخاص', en: 'People', icon: Users, render: () => <UsersPage /> },
       ]}
     />
   );

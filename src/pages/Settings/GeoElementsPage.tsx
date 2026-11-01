@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import BackToSettings from './components/BackToSettings';
@@ -34,7 +34,7 @@ export default function GeoElementsPage() {
   const language = useAppStore((s) => s.language);
   const addToast = useAppStore((s) => s.addToast);
   const isAr = language === 'ar';
-  const canEdit = useIsAdmin(); // page is RequireAdmin; this also gates the edit controls
+  const canEdit = useHas('inventory', 'geo.manage');
 
   const [facets, setFacets] = useState<GeoFacets | null>(null);
   const [rows, setRows] = useState<GeoAdminRow[]>([]);

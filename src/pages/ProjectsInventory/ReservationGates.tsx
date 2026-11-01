@@ -168,7 +168,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     </li>
   );
   const small = 'inline-flex items-center gap-1 rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40';
-  const attach = (kind: 'signed_document' | 'payment_evidence') => (
+  const attach = (kind: 'signed_document' | 'payment_evidence') => !canAct ? undefined : (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       <select aria-label={kind === 'signed_document' ? t('النموذج الموقّع ورقياً', 'Paper-signed form') : t('إيصال الدفع', 'Payment receipt')}
         className="form-input min-w-0 flex-1 text-xs" disabled={disabled || files.length === 0} value={pick[kind]} onChange={(e) => setPick((p) => ({ ...p, [kind]: e.target.value }))}>
@@ -188,11 +188,11 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     const clientSig = state?.signatures.find((s) => s.party === 'client');
     const link = state?.link;
     const sendButtons = <div className="mt-1 flex flex-wrap items-center gap-1">
-      <button type="button" disabled={disabled} onClick={() => void sendSms('link')} className={small}><MessageSquare size={12} />{t('إرسال الرابط للعميل', 'Send the link')}</button>
-      <button type="button" disabled={disabled} onClick={() => void whatsapp('link')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>
-      <button type="button" disabled={disabled} onClick={() => void copyLink()} className={small}><Copy size={12} />{t('نسخ الرابط', 'Copy link')}</button>
+      {canAct && <button type="button" disabled={disabled} onClick={() => void sendSms('link')} className={small}><MessageSquare size={12} />{t('إرسال الرابط للعميل', 'Send the link')}</button>}
+      {canAct && <button type="button" disabled={disabled} onClick={() => void whatsapp('link')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>}
+      {canAct && <button type="button" disabled={disabled} onClick={() => void copyLink()} className={small}><Copy size={12} />{t('نسخ الرابط', 'Copy link')}</button>}
       <button type="button" disabled={busy || !state?.document?.file_id} onClick={() => void documentPdf()} className={small}><Download size={12} />PDF</button>
-      {!d.sent_at && <button type="button" disabled={disabled} onClick={() => void attempt(() => act('mark_reservation_sent', reservation.id, { channel: 'other' }))} className={small}><Send size={12} />{t('أرسلته يدوياً', 'I sent it myself')}</button>}
+      {!d.sent_at && canAct && <button type="button" disabled={disabled} onClick={() => void attempt(() => act('mark_reservation_sent', reservation.id, { channel: 'other' }))} className={small}><Send size={12} />{t('أرسلته يدوياً', 'I sent it myself')}</button>}
     </div>;
     return (
       <div className="rounded-lg border border-sand/70 bg-cream/40 p-2.5 space-y-2" data-testid="reservation-gates">
@@ -212,7 +212,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
             ? <ReservationFilePreview fileId={String(d.payment_evidence_file_id)} name={fileName(d.payment_evidence_file_id)} isAr={isAr}
                 viewLabel={t('عرض الإيصال', 'View the receipt')} note={d.payment_evidence_via === 'link' ? t('رفعه العميل من الرابط', 'Uploaded by the client on the link') : t('أرفقه الموظف', 'Attached by staff')} view={viewFile} />
             : attach('payment_evidence'), d.payment_evidence_at)}
-          {step(!!d.payment_method, t('طريقة الدفع', 'Payment method'), (
+          {step(!!d.payment_method, t('طريقة الدفع', 'Payment method'), !canAct ? undefined : (
             <div className="mt-1 flex flex-wrap items-center gap-1">
               <select aria-label={t('طريقة الدفع', 'Payment method')} className="form-input text-xs" disabled={disabled} value={method} onChange={(e) => setMethod(e.target.value)}>
                 <option value="">{t('— غير محددة —', '— not set —')}</option>
@@ -223,14 +223,14 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
             </div>
           ))}
         </ol>
-        <div className="flex flex-wrap items-center gap-2 border-t border-sand/50 pt-2">
-          <button type="button" disabled={busy || !canAct || gaps.length > 0} onClick={() => void confirm()}
+        {canAct && <div className="flex flex-wrap items-center gap-2 border-t border-sand/50 pt-2">
+          <button type="button" disabled={busy || gaps.length > 0} onClick={() => void confirm()}
             className="inline-flex items-center gap-1 rounded-lg bg-copper px-3 py-1.5 font-semibold text-white disabled:opacity-40" data-testid="confirm-reservation">
             <ShieldCheck size={13} />{working ? t('جارٍ التأكيد والتوقيع…', 'Confirming and signing…') : t('تأكيد استلام الدفعة', 'Confirm payment received')}
           </button>
           {gaps.length > 0 && <ul className="text-[11px] text-charcoal/60" aria-label={t('ما ينقص للتأكيد', 'What is missing')}>{gaps.map((g) => <li key={g.key}>• {isAr ? g.ar : g.en}</li>)}</ul>}
           {gaps.length === 0 && <span className="text-[11px] text-charcoal/60">{t('يؤكد الحجز، ويضيف توقيع الشركة وختمها، ويحفظ النسخة الموقعة.', 'Confirms the reservation, adds the company signature and stamp, and saves the signed copy.')}</span>}
-        </div>
+        </div>}
         {notice}
       </div>
     );
@@ -246,15 +246,15 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
           {step(true, t('تم تأكيد استلام الدفعة — الوحدة محجوزة', 'Payment confirmed — the unit is reserved'), undefined, d.payment_confirmed_at ?? d.confirmed_at)}
           {step(!!company, t('توقيع الشركة وختمها', 'Company signature and stamp'), company
             ? <div className="mt-1 flex items-center gap-2 text-charcoal/60"><img src={company.image} alt="" className="h-8 rounded bg-white px-1" />{company.signer_name}</div>
-            : <button type="button" disabled={disabled} onClick={() => void attempt(async () => { await staff('company_sign', reservation.id); })} className={small}><FileCheck2 size={12} />{t('إضافة توقيع الشركة', 'Add the company signature')}</button>, d.company_signed_at)}
+            : canAct && <button type="button" disabled={disabled} onClick={() => void attempt(async () => { await staff('company_sign', reservation.id); })} className={small}><FileCheck2 size={12} />{t('إضافة توقيع الشركة', 'Add the company signature')}</button>, d.company_signed_at)}
           {step(!!copy, t('النسخة الموقعة', 'Signed copy'), copy
             ? <button type="button" className={small} onClick={() => openFile(copy.file_id)}><Download size={12} />{t('فتح النسخة الموقعة', 'Open the signed copy')}</button>
-            : <button type="button" disabled={disabled || !company} onClick={() => void attempt(async () => { await makeSignedCopy(); return t('حُفظت النسخة الموقعة.', 'Signed copy saved.'); })} className={small}><FileCheck2 size={12} />{t('إنشاء النسخة الموقعة', 'Create the signed copy')}</button>, copy?.created_at)}
+            : canAct && <button type="button" disabled={disabled || !company} onClick={() => void attempt(async () => { await makeSignedCopy(); return t('حُفظت النسخة الموقعة.', 'Signed copy saved.'); })} className={small}><FileCheck2 size={12} />{t('إنشاء النسخة الموقعة', 'Create the signed copy')}</button>, copy?.created_at)}
           {step(!!d.signed_copy_sent_at, t('إرسال النسخة الموقعة للعميل', 'Signed copy sent to the client'), copy ? <div className="mt-1 flex flex-wrap items-center gap-1">
             {!!d.signed_copy_sent_at && <span className="text-charcoal/60 me-1">{t('عبر ', 'by ')}{(CHANNEL[String(d.signed_copy_sent_channel)] ?? CHANNEL.other!)[isAr ? 0 : 1]}</span>}
-            <button type="button" disabled={disabled} onClick={() => void sendSms('copy')} className={small}><MessageSquare size={12} />{t('إرسال للعميل', 'Send to the client')}</button>
-            <button type="button" disabled={disabled} onClick={() => void whatsapp('copy')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>
-            {!d.signed_copy_sent_at && <button type="button" disabled={disabled} onClick={() => void attempt(async () => { await staff('mark_copy_sent', reservation.id, { channel: 'other' }); })} className={small}><Send size={12} />{t('أرسلتها يدوياً', 'I sent it myself')}</button>}
+            {canAct && <button type="button" disabled={disabled} onClick={() => void sendSms('copy')} className={small}><MessageSquare size={12} />{t('إرسال للعميل', 'Send to the client')}</button>}
+            {canAct && <button type="button" disabled={disabled} onClick={() => void whatsapp('copy')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>}
+            {!d.signed_copy_sent_at && canAct && <button type="button" disabled={disabled} onClick={() => void attempt(async () => { await staff('mark_copy_sent', reservation.id, { channel: 'other' }); })} className={small}><Send size={12} />{t('أرسلتها يدوياً', 'I sent it myself')}</button>}
           </div> : undefined, d.signed_copy_sent_at)}
         </ol>
         {notice}
@@ -267,7 +267,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     return (
       <div className="rounded-lg border border-sand/70 bg-cream/40 p-2.5 space-y-2" data-testid="reservation-refund">
         <p className="flex items-center gap-1 font-semibold text-chocolate"><Banknote size={14} />{t('استرداد المبلغ', 'Refund')}</p>
-        {!rs && (
+        {!rs && canAct && (
           <div className="flex flex-wrap items-center gap-1">
             <input type="number" min={0} step="0.01" aria-label={t('مبلغ الاسترداد', 'Refund amount')} className="form-input w-32 text-xs" disabled={disabled} value={refund} onChange={(e) => setRefund(e.target.value)} />
             <button type="button" disabled={disabled || !(Number(refund) > 0)} onClick={() => void act('request_refund', reservation.id, { refund_amount: Number(refund) })}
@@ -275,8 +275,8 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
           </div>
         )}
         {rs && <p>{t('الحالة: ', 'Status: ')}<strong>{({ requested: t('مطلوب', 'requested'), approved: t('معتمد', 'approved'), paid: t('مدفوع', 'paid') } as Record<string, string>)[rs] ?? rs}</strong> · {String(d.refund_amount ?? '')} SAR</p>}
-        {rs === 'requested' && <button type="button" disabled={busy || !canConfirmProp} onClick={() => void act('approve_refund', reservation.id)} className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('اعتماد الاسترداد', 'Approve refund')}</button>}
-        {rs === 'approved' && <button type="button" disabled={busy || !canConfirmProp} onClick={() => void act('mark_refund_paid', reservation.id)} className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('تسجيل الدفع', 'Mark as paid')}</button>}
+        {rs === 'requested' && canConfirmProp && <button type="button" disabled={busy} onClick={() => void act('approve_refund', reservation.id)} className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('اعتماد الاسترداد', 'Approve refund')}</button>}
+        {rs === 'approved' && canConfirmProp && <button type="button" disabled={busy} onClick={() => void act('mark_refund_paid', reservation.id)} className="rounded-lg border border-sand px-2 py-1 text-copper disabled:opacity-40">{t('تسجيل الدفع', 'Mark as paid')}</button>}
         {(rs === 'requested' || rs === 'approved') && !canConfirmProp && <p className="text-[11px] text-charcoal/60">{t('الاعتماد والدفع لمن لديه صلاحية «تأكيد الحجوزات».', 'Approval and payment need “Confirm reservations”.')}</p>}
       </div>
     );

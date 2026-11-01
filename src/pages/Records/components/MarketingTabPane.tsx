@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import {
   fetchProjectOverview, fetchProjectContent, fetchProjectMarketers,
   fetchProviderHealth, decideAttribution, fetchCollectionStatus,
@@ -46,7 +46,7 @@ function Card({ label, value, sub }: { label: string; value: string | number; su
 
 export default function MarketingTabPane({ projectId }: Props) {
   const isAr = useAppStore((s) => s.language === 'ar');
-  const isAdmin = useIsAdmin();
+  const canManage = useHas('marketing', 'competitors.manage');
   const addToast = useAppStore((s) => s.addToast);
   const L = (ar: string, en: string) => (isAr ? ar : en);
 
@@ -150,7 +150,7 @@ export default function MarketingTabPane({ projectId }: Props) {
               </table>
             </div>
           )}
-          <ContentGrid rows={content} isAr={isAr} isAdmin={isAdmin} onDecide={async (id, d) => {
+          <ContentGrid rows={content} isAr={isAr} canManage={canManage} onDecide={async (id, d) => {
             try { await decideAttribution(id, d); addToast(L('تم', 'Done'), 'success'); void load(); }
             catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); }
           }} L={L} timeAgo={timeAgo} />
@@ -160,7 +160,7 @@ export default function MarketingTabPane({ projectId }: Props) {
 
       {/* PAID ADS — empty state (ingestion is Phase 2) */}
       {sub === 'ads' && !loading && (
-        <PaidAdsView ads={ads} events={adEvents} insights={insights} isAr={isAr} isAdmin={isAdmin} L={L} timeAgo={timeAgo}
+        <PaidAdsView ads={ads} events={adEvents} insights={insights} isAr={isAr} canManage={canManage} L={L} timeAgo={timeAgo}
           onDecide={async (id, d) => { try { await decideAttribution(id, d); addToast(L('تم', 'Done'), 'success'); void load(); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }} />
       )}
 
@@ -171,7 +171,7 @@ export default function MarketingTabPane({ projectId }: Props) {
           <div>
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-charcoal/70">{L('صحة المزوّدين', 'Provider health')}</h3>
-              {isAdmin && (
+              {canManage && (
                 <button type="button" className="text-xs px-2 py-1 rounded-sm bg-copper/10 text-copper"
                   onClick={async () => { try { setProviders((await refreshProviderHealthNow()).providers); addToast(L('تم الفحص', 'Checked'), 'success'); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }}>
                   {L('إعادة الفحص', 'Re-check')}
@@ -198,12 +198,12 @@ export default function MarketingTabPane({ projectId }: Props) {
           {/* per-account collection status */}
           <div>
             <h3 className="text-sm font-bold text-charcoal/70 mb-2">{L('حالة التجميع لكل حساب', 'Per-account collection')}</h3>
-            {status && <AccountStatusTable status={status} isAr={isAr} isAdmin={isAdmin} L={L} timeAgo={timeAgo}
+            {status && <AccountStatusTable status={status} isAr={isAr} canManage={canManage} L={L} timeAgo={timeAgo}
               onRun={async (acc, prov) => { try { await runCollection(acc, prov); addToast(L('تم جدولة التجميع', 'Collection queued'), 'success'); void load(); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }}
               onRetry={async (jid) => { try { await retryJob(jid); addToast(L('تمت إعادة المحاولة', 'Retried'), 'success'); void load(); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }}
               onToggle={async (acc, en) => { try { await setAccountCollection(acc, en); addToast(L('تم', 'Done'), 'success'); void load(); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }}
             />}
-            {isAdmin && (
+            {canManage && (
               <div className="mt-3 text-xs text-charcoal/50">
                 {L('المفتاح العام للتجميع:', 'Global collection switch:')}{' '}
                 <button type="button" className="underline text-copper" onClick={async () => { try { await setCollectionPaused(false); addToast(L('تم التفعيل', 'Resumed'), 'success'); } catch (e) { addToast(e instanceof Error ? e.message : 'error', 'error'); } }}>{L('تفعيل', 'Resume')}</button>
@@ -218,8 +218,8 @@ export default function MarketingTabPane({ projectId }: Props) {
   );
 }
 
-function ContentGrid({ rows, isAr, isAdmin, onDecide, L, timeAgo: ago }: {
-  rows: ContentRow[]; isAr: boolean; isAdmin: boolean;
+function ContentGrid({ rows, isAr, canManage, onDecide, L, timeAgo: ago }: {
+  rows: ContentRow[]; isAr: boolean; canManage: boolean;
   onDecide: (id: string, d: 'confirm' | 'reject') => void;
   L: (ar: string, en: string) => string; timeAgo: (iso: string | null, isAr: boolean) => string;
 }) {
@@ -260,7 +260,7 @@ function ContentGrid({ rows, isAr, isAdmin, onDecide, L, timeAgo: ago }: {
                     : <span className="text-charcoal/40">{L('مقبول تلقائيًا', 'auto')} · {Math.round((r.confidence ?? 0) * 100)}%</span>}
                 {r.evidence?.matched && <span className="text-charcoal/35" title={r.evidence.snippet ?? ''}> · «{r.evidence.matched}»</span>}
               </div>
-              {isAdmin && r.review_status === 'candidate' && (
+              {canManage && r.review_status === 'candidate' && (
                 <div className="flex gap-1 pt-1">
                   <button type="button" onClick={() => onDecide(r.id, 'confirm')} className="text-[11px] px-2 py-0.5 rounded-sm bg-green-100 text-green-800">{L('تأكيد', 'Confirm')}</button>
                   <button type="button" onClick={() => onDecide(r.id, 'reject')} className="text-[11px] px-2 py-0.5 rounded-sm bg-red-100 text-red-800">{L('رفض', 'Reject')}</button>
@@ -274,8 +274,8 @@ function ContentGrid({ rows, isAr, isAdmin, onDecide, L, timeAgo: ago }: {
   );
 }
 
-function AccountStatusTable({ status, isAr, isAdmin, L, timeAgo: ago, onRun, onRetry, onToggle }: {
-  status: CollectionStatusData; isAr: boolean; isAdmin: boolean;
+function AccountStatusTable({ status, isAr, canManage, L, timeAgo: ago, onRun, onRetry, onToggle }: {
+  status: CollectionStatusData; isAr: boolean; canManage: boolean;
   L: (ar: string, en: string) => string; timeAgo: (iso: string | null, isAr: boolean) => string;
   onRun: (accountId: string, provider: string) => void;
   onRetry: (jobId: string) => void;
@@ -307,7 +307,7 @@ function AccountStatusTable({ status, isAr, isAdmin, L, timeAgo: ago, onRun, onR
           <th className="p-2.5">{L('آخر فشل', 'Last fail')}</th>
           <th className="p-2.5">{L('العناصر (استلام/إدراج/تحديث/تخطّي)', 'Items (rcv/ins/upd/skip)')}</th>
           <th className="p-2.5">{L('التالي', 'Next')}</th>
-          {isAdmin && <th className="p-2.5">{L('إجراءات', 'Actions')}</th>}
+          {canManage && <th className="p-2.5">{L('إجراءات', 'Actions')}</th>}
         </tr></thead>
         <tbody>
           {accounts.map((a) => {
@@ -331,7 +331,7 @@ function AccountStatusTable({ status, isAr, isAdmin, L, timeAgo: ago, onRun, onR
                   {(lastFail?.errors?.length || failedJob?.error_message) ? <div className="text-[10px] text-red-600 truncate max-w-[180px]">{failedJob?.error_message ?? JSON.stringify(lastFail?.errors?.[0])}</div> : null}
                 </td>
                 <td className="p-2.5 text-center">{queued ? `${queued.kind} · ${queued.status}` : (a.collection_enabled ? ago(a.last_incremental_at, isAr) : '—')}</td>
-                {isAdmin && (
+                {canManage && (
                   <td className="p-2.5">
                     <div className="flex flex-col gap-1 items-start">
                       <button type="button" className="text-[11px] px-2 py-0.5 rounded-sm bg-copper/10 text-copper" onClick={() => onRun(a.id, a.provider ?? 'browserbase')}>{L('تجميع الآن', 'Run now')}</button>
@@ -361,8 +361,8 @@ const CHANGE_LABEL: Record<string, { ar: string; en: string; cls: string }> = {
 
 const INSIGHT_SEV: Record<string, string> = { info: 'bg-blue-100 text-blue-800', opportunity: 'bg-green-100 text-green-800', warning: 'bg-amber-100 text-amber-800' };
 
-function PaidAdsView({ ads, events, insights, isAr, isAdmin, L, timeAgo: ago, onDecide }: {
-  ads: AdRow[]; events: AdTimelineEvent[]; insights: InsightRow[]; isAr: boolean; isAdmin: boolean;
+function PaidAdsView({ ads, events, insights, isAr, canManage, L, timeAgo: ago, onDecide }: {
+  ads: AdRow[]; events: AdTimelineEvent[]; insights: InsightRow[]; isAr: boolean; canManage: boolean;
   L: (ar: string, en: string) => string; timeAgo: (iso: string | null, isAr: boolean) => string;
   onDecide: (attributionId: string, decision: 'confirm' | 'reject') => void;
 }) {
@@ -442,7 +442,7 @@ function PaidAdsView({ ads, events, insights, isAr, isAdmin, L, timeAgo: ago, on
                         ? <span className="text-amber-700">{L('إسناد مبدئي', 'candidate')} · {Math.round((r.confidence ?? 0) * 100)}%</span>
                         : <span className="text-green-700">{r.review_status === 'confirmed' ? L('مؤكَّد', 'confirmed') : L('تلقائي', 'auto')}</span>}
                     </div>
-                    {isAdmin && r.review_status === 'candidate' && (
+                    {canManage && r.review_status === 'candidate' && (
                       <div className="flex gap-1 pt-1">
                         <button type="button" onClick={() => onDecide(r.id, 'confirm')} className="text-[11px] px-2 py-0.5 rounded-sm bg-green-100 text-green-800">{L('تأكيد', 'Confirm')}</button>
                         <button type="button" onClick={() => onDecide(r.id, 'reject')} className="text-[11px] px-2 py-0.5 rounded-sm bg-red-100 text-red-800">{L('رفض', 'Reject')}</button>

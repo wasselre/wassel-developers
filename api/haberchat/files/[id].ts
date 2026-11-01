@@ -22,6 +22,7 @@ import { isolatedHandler } from '../../_lib/isolation.js';
  */
 
 import { withAuth, jsonError } from '../../_lib/auth.js';
+import { requirePermission } from '../../_lib/workspaceAccess.js';
 import { discardPrefetch, downloadFile, prefetchFile, HaberchatError } from '../../_lib/whatsappGateway.js';
 
 // Beside the database, the callers and the WAHA gateway (Doha), all near Mumbai: the
@@ -58,6 +59,7 @@ async function handler(req: Request): Promise<Response> {
   let delivered = false;
   const response = await withAuth(req, async () => {
     if (badPath) throw badPath;
+    await requirePermission(req, [['sales', 'conversations.view']]);
     if (!access) return jsonError(400, 'fileId is missing from path');
 
     await access();

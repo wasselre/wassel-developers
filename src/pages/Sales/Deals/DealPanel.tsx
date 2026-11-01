@@ -11,7 +11,6 @@ import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { modelByName } from '@/lib/projects/projectView';
 import { useHas } from '@/lib/access/useAccess';
-import { isAdmin } from '@/lib/permissions';
 import { inventoryAction } from '@/lib/inventory/client';
 import ReservationGates, { ReservationGateActionsContext } from '@/pages/ProjectsInventory/ReservationGates';
 import {
@@ -35,11 +34,10 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   const rmId = useAppStore((s) => modelByName(s.models, 'reservations')?.id ?? 'reservations');
   const stored = useAppStore((s) => (s.records[rmId] ?? []).find((r) => r.id === row.id));
   const holdsConfirm = useHas('sales', 'reservations.confirm');
-  // Cancelling is the database's inventory_action rule: reservations.manage, inventory editing or an administrator.
+  // Cancelling is the database's inventory_action rule: reservations.manage or inventory editing.
   const holdsManage = useHas('sales', 'reservations.manage');
   const editsInventory = useHas('inventory', 'projects.edit');
   const seesSchedule = useHas('sales', 'collections.view');
-  const admin = useAppStore((s) => !!s.currentUserId && isAdmin(s.currentUserId, s.users, s.profiles, s.previewProfileId));
   const [state, setState] = useState<DealState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -130,12 +128,12 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
 
           {state && <Section icon={<FileText size={15} />} title={t('الحجز', 'Reservation')}>
             <ReservationGateActionsContext.Provider value={gateActions}>
-              <ReservationGates reservation={reservation} isAr={isAr} canAct={canWrite} canConfirm={admin || holdsConfirm} busy={busy} run={runInventory} />
+              <ReservationGates reservation={reservation} isAr={isAr} canAct={canWrite} canConfirm={holdsConfirm} busy={busy} run={runInventory} />
             </ReservationGateActionsContext.Provider>
             {live.status === 'confirmed' && <Hold isAr={isAr} t={t} until={live.expires_at} ended={holdEnded} canExtend={state.can_extend} busy={busy}
               extended={r.hold_extension_reason as string | undefined}
               onExtend={(date, note) => run('extend_hold', { date, note }, t('تم تمديد الحجز.', 'The hold was extended.'))} />}
-            {(live.status === 'draft' || live.status === 'confirmed') && (admin || holdsManage || editsInventory) &&
+            {(live.status === 'draft' || live.status === 'confirmed') && (holdsManage || editsInventory) &&
               <CancelDeal t={t} busy={busy} onCancel={async (reason) => {
                 setBusy(true); setError(null); setDone(null);
                 try { await runInventory('cancel_reservation', row.id, { notes: reason }); setDone(t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.')); return true; }

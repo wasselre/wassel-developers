@@ -17,6 +17,7 @@ import { isolatedHandler } from './_lib/isolation.js';
  */
 
 import { withAuth, jsonError, jsonOk } from './_lib/auth.js';
+import { requirePermission } from './_lib/workspaceAccess.js';
 import { SYSTEM_PROMPT, kimiSummary, summaryUserContent } from './_lib/clientSummaryAi.js';
 
 export const config = {
@@ -30,6 +31,7 @@ const MAX_FACTS_CHARS = 60_000;
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
   return withAuth(req, async () => {
+    await requirePermission(req, [['sales', 'clients.view']]);
     let body: { facts?: unknown; language?: 'ar' | 'en' };
     try {
       body = (await req.json()) as typeof body;

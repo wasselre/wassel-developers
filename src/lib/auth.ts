@@ -248,7 +248,7 @@ export function isAuthAvailable(): boolean {
 //
 // Lifecycle:
 //   1. Admin signs in → currentAal = 'aal1'.
-//   2. RequireAdmin route guard sees aal !== 'aal2' and redirects to
+//   2. RequireConfigAccess route guard sees aal !== 'aal2' and redirects to
 //      /auth/mfa-setup.
 //   3. If the user has no factor: enrollTotpFactor() → user scans the
 //      QR code → verifyMfaEnrollment(factorId, code) → factor is

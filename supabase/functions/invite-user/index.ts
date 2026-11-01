@@ -19,11 +19,10 @@ Deno.serve(createInvitationHandler({
       .select('id').eq('auth_uid', data.user.id).eq('is_active', true).maybeSingle();
     if (actorError) throw actorError;
     if (!actor) return 'member';
-    // System owners invite people (docs/workspaces-access.md).
-    const { data: owner, error: ownerError } = await client.from('app_system_owners')
-      .select('user_id').eq('user_id', actor.id).maybeSingle();
-    if (ownerError) throw ownerError;
-    return owner ? 'administrator' : 'member';
+    // The Technical users.invite permission opens invitations; owners always pass (docs/workspaces-access.md).
+    const { data: allowed, error: allowedError } = await client.rpc('app_user_holds', { p_user: actor.id, p_kind: 'technical', p_key: 'users.invite' });
+    if (allowedError) throw allowedError;
+    return allowed === true ? 'administrator' : 'member';
   },
   async findTarget(email) {
     const { data, error } = await getServiceClient('edge:invite-user').from('users')

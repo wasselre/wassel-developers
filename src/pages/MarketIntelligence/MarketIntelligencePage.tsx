@@ -12,7 +12,7 @@ import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
 import { LineChart, RefreshCw, Building2, Users, MapPin, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { fetchOverview, recomputeBenchmarks } from '@/lib/market/client';
-import { resolveEffectiveProfile } from '@/lib/permissions';
+import { useHas } from '@/lib/access/useAccess';
 import type { MarketOverview } from '@/lib/market/types';
 import MapTab from './components/MapTab';
 import BenchmarkTab from './components/BenchmarkTab';
@@ -25,12 +25,10 @@ type Tab = 'overview' | 'map' | 'benchmarks' | 'demand' | 'opportunities' | 'pri
 
 export default function MarketIntelligencePage() {
   const { t } = useTranslation();
-  const { language, currentUserId, users, profiles, previewProfileId, addToast } = useAppStore();
+  const { language, addToast } = useAppStore();
   const isAr = language === 'ar';
-  const currentUser = users.find((u) => u.id === currentUserId);
   // Preview-aware: honors the "view app as" override for granted users.
-  const currentProfile = resolveEffectiveProfile(currentUser, profiles, previewProfileId);
-  const isAdmin = !!currentProfile?.is_admin;
+  const canRecompute = useHas('inventory', 'market.manage');
 
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<MarketOverview | null>(null);
@@ -85,7 +83,7 @@ export default function MarketIntelligencePage() {
             </p>
           </div>
         </div>
-        {isAdmin && (
+        {canRecompute && (
           <Button variant="secondary" onClick={onRecompute} disabled={recomputing}>
             <RefreshCw size={15} className={recomputing ? 'animate-spin' : ''} />
             {isAr ? 'إعادة حساب المؤشرات' : 'Recompute'}

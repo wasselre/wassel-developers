@@ -3,44 +3,41 @@
  * existing permission check (pages, record types, admin) follows workspaces
  * once they have loaded. Access levels (`profiles`) remain only as account
  * types: System administrator (mirrors system owners) and Team member.
+ *
+ * What opens a record type comes from app_model_grants through app_access_me,
+ * the same rows record_save and record_delete check on the server.
  */
-import type { AppModel, ModelPermission, Profile, ProfileModelPermissions } from '@/types';
-import type { MyAccess, WorkspaceKind } from './types';
+import type { AppModel, FieldPermission, ModelPermission, Profile, ProfileModelPermissions } from '@/types';
+import type { ModelGrant, MyAccess } from './types';
 import { scopeFor } from './useAccess';
 import { PAGE_IDS, workspacePageGrant } from './pages';
 
-interface ModelGrant { kind: WorkspaceKind; view: string; edit?: string }
+export function modelGrantFor(me: MyAccess | null, name: string): ModelGrant | undefined {
+  return me?.model_grants?.find((g) => g.model === name);
+}
 
-/** Record types owned by a workspace: which permission lets people see and edit them. */
-export const MODEL_GRANTS: Record<string, ModelGrant> = {
-  clients: { kind: 'sales', view: 'clients.view', edit: 'clients.edit' },
-  followups: { kind: 'sales', view: 'followups.view', edit: 'followups.view' },
-  appointments: { kind: 'sales', view: 'clients.view', edit: 'clients.edit' },
-  visits: { kind: 'sales', view: 'clients.view', edit: 'clients.edit' },
-  offer_prices: { kind: 'sales', view: 'clients.view', edit: 'reservations.manage' },
-  reservations: { kind: 'sales', view: 'clients.view', edit: 'reservations.manage' },
-  financing: { kind: 'sales', view: 'clients.view', edit: 'clients.edit' },
-  ownership_transfer: { kind: 'sales', view: 'clients.view', edit: 'clients.edit' },
-  phone_calls: { kind: 'sales', view: 'conversations.view' },
-  chats: { kind: 'sales', view: 'conversations.view', edit: 'conversations.send' },
-  all_projects: { kind: 'inventory', view: 'projects.view', edit: 'projects.edit' },
-  our_projects: { kind: 'inventory', view: 'projects.view', edit: 'projects.edit' },
-  project_details: { kind: 'inventory', view: 'projects.view', edit: 'projects.edit' },
-  units: { kind: 'inventory', view: 'projects.view', edit: 'projects.edit' },
-  regions: { kind: 'inventory', view: 'projects.view' },
-  cities: { kind: 'inventory', view: 'projects.view' },
-  districts: { kind: 'inventory', view: 'projects.view' },
-  countries: { kind: 'inventory', view: 'projects.view' },
-};
+/** Fields that need a key the person does not hold are shown but cannot be changed. */
+function guardedFields(me: MyAccess, grant: ModelGrant, model: AppModel): Record<string, FieldPermission> | undefined {
+  const locked = new Set(Object.entries(grant.guarded ?? {})
+    .filter(([key]) => scopeFor(me, grant.kind, key) === 'none')
+    .flatMap(([, fields]) => fields));
+  if (!locked.size) return undefined;
+  const fields = (model.schema?.sections ?? []).flatMap((s) => s.fields).filter((f) => locked.has(f.name));
+  return fields.length ? Object.fromEntries(fields.map((f) => [f.id, 'readonly' as const])) : undefined;
+}
 
 function modelPermissions(me: MyAccess, model: AppModel): ProfileModelPermissions | null {
-  const grant = MODEL_GRANTS[model.name];
-  if (!grant || scopeFor(me, grant.kind, grant.view) === 'none') return null;
+  const grant = modelGrantFor(me, model.name);
+  if (!grant?.view || scopeFor(me, grant.kind, grant.view) === 'none') return null;
   const permissions: ModelPermission[] = ['view'];
   if (grant.edit && scopeFor(me, grant.kind, grant.edit) !== 'none') permissions.push('create', 'edit');
+  if (grant.delete && scopeFor(me, grant.kind, grant.delete) !== 'none') permissions.push('delete');
+  if (scopeFor(me, grant.kind, 'records.import') !== 'none') permissions.push('import');
+  if (scopeFor(me, grant.kind, 'records.export') !== 'none') permissions.push('export');
+  const field_permissions = guardedFields(me, grant, model);
   // Visibility (own / team / all) is enforced by the database; the browser
   // shows whatever rows it is given, so no client-side scope is applied.
-  return { model_id: model.id, permissions };
+  return { model_id: model.id, permissions, ...(field_permissions ? { field_permissions } : {}) };
 }
 
 export function buildWorkspaceProfile(me: MyAccess, base: Profile, models: AppModel[]): Profile {
@@ -52,6 +49,6 @@ export function buildWorkspaceProfile(me: MyAccess, base: Profile, models: AppMo
     page_access: Object.fromEntries(PAGE_IDS.map((id) => [id, workspacePageGrant(me, id)])),
     hidden_view_ids: [],
     hidden_button_ids: [],
-    can_view_workflows: false,
+    can_view_workflows: workspacePageGrant(me, 'workflow_runs'),
   };
 }

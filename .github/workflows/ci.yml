@@ -37,6 +37,8 @@ jobs:
       - run: node scripts/audit-isolation.mjs
       - run: npm run check:service-clients
       - run: node scripts/product/check-neutral.mjs
+      # No feature without a permission (AGENTS.md, Product rule 1).
+      - run: node scripts/product/check-access.mjs
       # The full typecheck needs about 2.5 GB; Node's default heap ran out (exit 134).
       - run: npm run build
         env:

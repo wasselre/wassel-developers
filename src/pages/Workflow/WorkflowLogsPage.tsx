@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import { ScrollText, ChevronRight, Trash2, RefreshCw, Search } from 'lucide-react';
 import BackToSettings from '@/pages/Settings/components/BackToSettings';
 import type { WorkflowRun, WorkflowRunStatus } from '@/types';
@@ -29,8 +29,8 @@ export default function WorkflowLogsPage() {
   const { workflowRuns, workflows, models, users, language, clearWorkflowRuns, addToast } = useAppStore();
   const isAr = language === 'ar';
   // Run history is viewable read-only by workflow-view profiles; destructive
-  // log management stays admin-only.
-  const isAdmin = useIsAdmin();
+  // log management needs workflows.manage.
+  const canManage = useHas('technical', 'workflows.manage');
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [workflowFilter, setWorkflowFilter] = useState<string>('all');
@@ -103,7 +103,7 @@ export default function WorkflowLogsPage() {
           >
             <RefreshCw size={16} />
           </button>
-          {isAdmin && (
+          {canManage && (
             <button
               onClick={onClearAll}
               disabled={!workflowRuns.length}

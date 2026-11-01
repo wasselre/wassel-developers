@@ -1,17 +1,33 @@
 import type { MyAccess, WorkspaceKind } from './types';
 import { scopeFor } from './useAccess';
 
+export interface PageGrant {
+  kind: WorkspaceKind;
+  /** No key: being a member of the workspace opens the page; its tabs carry their own keys. */
+  key?: string;
+  /** Other permissions that also open the page. */
+  or?: ReadonlyArray<readonly [kind: WorkspaceKind, key: string]>;
+  /** Also opens for anyone who may open a workspace's settings. */
+  orConfigure?: boolean;
+}
+
 /**
- * Which workspace permission opens each app page. During the move to
- * workspaces this only ADDS access on top of profile page access; it never
- * removes it (phase 5 retires profile page access for these areas).
+ * Which workspace permission opens each app page and tab. Every route and tab
+ * has an entry here or a reason on the short lists in
+ * scripts/product/check-access.mjs, and that check fails the build otherwise.
+ * The keys are rows of app_permission_catalog; the server checks the same ones.
  */
-const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
+export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_management: { kind: 'marketing' },
+  // The Studio tabs open with content.view too: the server limits what each role sees in them.
+  marketing_campaigns: { kind: 'marketing', key: 'content.view', or: [['marketing', 'campaigns.view']] },
+  marketing_content: { kind: 'marketing', key: 'content.view' },
+  marketing_publishing: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
+  settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
   sales_workspace: { kind: 'sales' },
   sw_work_queue: { kind: 'sales', key: 'followups.view' },
   sw_clients: { kind: 'sales', key: 'clients.view' },
-  sw_deals: { kind: 'sales', key: 'clients.view' },
+  sw_deals: { kind: 'sales', key: 'deals.view' },
   sw_brokers: { kind: 'sales', key: 'brokers.view' },
   sw_broker_registrations: { kind: 'sales', key: 'brokers.registrations.view' },
   sw_commissions: { kind: 'sales', key: 'commissions.view' },
@@ -20,6 +36,7 @@ const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
   sw_unanswered: { kind: 'sales', key: 'conversations.view' },
   sw_dashboard: { kind: 'sales', key: 'workspace.reports.view' },
   sw_overview: { kind: 'sales', key: 'workspace.reports.view' },
+  sw_settings: { kind: 'sales', key: 'workspace.settings.view' },
   my_clients: { kind: 'sales', key: 'clients.view' },
   my_tasks: { kind: 'sales', key: 'followups.view' },
   sales_manager: { kind: 'sales', key: 'workspace.reports.view' },
@@ -38,6 +55,27 @@ const PAGE_GRANTS: Record<string, { kind: WorkspaceKind; key?: string }> = {
   competitor_watch: { kind: 'marketing', key: 'performance.view' },
   market_automation: { kind: 'marketing', key: 'campaigns.manage' },
   company_profile: { kind: 'technical', key: 'company.profile.manage' },
+  // What used to open for system owners alone. Owners still pass every check.
+  builder: { kind: 'technical', key: 'models.manage' },
+  workflows: { kind: 'technical', key: 'workflows.manage' },
+  workflow_runs: { kind: 'technical', key: 'workflows.view', or: [['technical', 'workflows.manage']] },
+  logs: { kind: 'technical', key: 'logs.view' },
+  files_ai_review: { kind: 'technical', key: 'files.manage' },
+  geo_review: { kind: 'inventory', key: 'geo.review' },
+  geo_labeling: { kind: 'inventory', key: 'geo.review' },
+  geo_grade: { kind: 'inventory', key: 'geo.review' },
+  settings_menu: { kind: 'technical', key: 'models.manage' },
+  settings_team: { kind: 'technical', key: 'users.manage', or: [['technical', 'users.invite']], orConfigure: true },
+  settings_translations: { kind: 'technical', key: 'translations.manage' },
+  settings_audit_log: { kind: 'technical', key: 'audit.view' },
+  settings_ai_usage: { kind: 'technical', key: 'ai.usage_view', or: [['technical', 'ai.usage_manage']] },
+  settings_geo_elements: { kind: 'inventory', key: 'geo.manage' },
+  settings_geo_zones: { kind: 'inventory', key: 'geo.manage' },
+  settings_marketing_ops: { kind: 'marketing', key: 'operations.view' },
+  settings_content_intelligence: { kind: 'marketing', key: 'content_intelligence.view' },
+  settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['sales', 'lines.assign'], ['sales', 'assistant.manage']] },
+  settings_document_templates: { kind: 'technical', key: 'document_templates.manage' },
+  settings_website: { kind: 'technical', key: 'website.manage' },
 };
 
 /** Every app page decided by workspace permissions. */
@@ -52,6 +90,8 @@ export function workspacePageGrant(me: MyAccess | null, pageId: string): boolean
   const grant = PAGE_GRANTS[pageId];
   if (!me || !grant) return false;
   if (me.is_owner) return true;
+  if (grant.or?.some(([kind, key]) => scopeFor(me, kind, key) !== 'none')) return true;
+  if (grant.orConfigure && me.workspaces.some((w) => w.can_configure)) return true;
   if (grant.key) return scopeFor(me, grant.kind, grant.key) !== 'none';
   return Boolean(me.workspaces.find((w) => w.kind === grant.kind)?.member);
 }

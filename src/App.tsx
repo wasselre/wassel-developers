@@ -126,15 +126,12 @@ const TrackedLinkPage = lazy(() => import('@/pages/TrackedLink/TrackedLinkPage')
 // The customer's reservation page: secret link + one-time SMS code (docs/reservation-signing.md).
 const ReservationLinkPage = lazy(() => import('@/pages/ReservationLink/ReservationLinkPage'));
 const PrivacyPolicyPage = lazy(() => import('@/pages/Privacy/PrivacyPolicyPage'));
-import RequireAdmin from '@/components/guards/RequireAdmin';
+import RequireConfigAccess from '@/components/guards/RequireConfigAccess';
 import RequirePageAccess from '@/components/guards/RequirePageAccess';
 import RequireWorkflowView from '@/components/guards/RequireWorkflowView';
 import Login from '@/pages/Login';
 import ResetPassword from '@/pages/auth/ResetPassword';
 import MfaSetup from '@/pages/auth/MfaSetup';
-
-/** WhatsApp lines are managed from Settings by whoever holds this permission. */
-const WHATSAPP_CONNECTIONS = { kind: 'technical', key: 'connections.manage' } as const;
 
 /**
  * Auth gate. Renders children only when:
@@ -416,7 +413,7 @@ export default function App() {
           {/* AI review queue — a literal segment, so it must precede
               /files/:folderId. Its own page, always available (the Library
               flag is on for everyone). */}
-          <Route path="/files/ai-review" element={<FilesAiReviewPage />} />
+          <Route path="/files/ai-review" element={<RequirePageAccess pageId="files_ai_review"><FilesAiReviewPage /></RequirePageAccess>} />
           {/* Legacy folders root. Also a literal segment, so it must precede
               /files/:folderId — otherwise "folders" is read as a folder id. */}
           <Route path="/files/folders" element={<FilesPage />} />
@@ -467,11 +464,11 @@ export default function App() {
           {/* Geography Understanding — rep-facing review surface: confirm / edit /
               reject / must-confirm the location preferences the ability proposed
               for a client, before any of it is applied. */}
-          <Route path="/geo-review" element={<RequireAdmin><GeoReviewPage /></RequireAdmin>} />
+          <Route path="/geo-review" element={<RequireConfigAccess pageId="geo_review"><GeoReviewPage /></RequireConfigAccess>} />
           {/* Geography Understanding — gold-set labeling instrument (blind label →
               adjudication → canonical answer key). Internal ability-building tool. */}
-          <Route path="/geo-labeling" element={<RequireAdmin><GeoLabelingPage /></RequireAdmin>} />
-          <Route path="/geo-grade" element={<RequireAdmin><GeoGradePage /></RequireAdmin>} />
+          <Route path="/geo-labeling" element={<RequireConfigAccess pageId="geo_labeling"><GeoLabelingPage /></RequireConfigAccess>} />
+          <Route path="/geo-grade" element={<RequireConfigAccess pageId="geo_grade"><GeoGradePage /></RequireConfigAccess>} />
           {/* Financing calculator. Query params let a client / project / unit
               page deep-link straight into a pre-filled scenario. */}
           <Route path="/financing" element={<RequirePageAccess pageId="financing_calculator"><FinancingPage /></RequirePageAccess>} />
@@ -486,11 +483,11 @@ export default function App() {
               "Done" returns to the client profile). Also precedes the generic route. */}
           <Route path="/model/clients/:recordId/projects" element={<ClientProjectsPage />} />
           <Route path="/model/:modelName/:recordId" element={<RecordDetailDispatcher />} />
-          <Route path="/builder" element={<RequireAdmin><ModelBuilderPage /></RequireAdmin>} />
-          <Route path="/builder/agent" element={<RequireAdmin><BuilderAgentPage /></RequireAdmin>} />
-          <Route path="/builder/:modelId" element={<RequireAdmin><ModelBuilderPage /></RequireAdmin>} />
-          <Route path="/workflow" element={<RequireAdmin><WorkflowListPage /></RequireAdmin>} />
-          <Route path="/workflow/agent" element={<RequireAdmin><WorkflowAgentPage /></RequireAdmin>} />
+          <Route path="/builder" element={<RequireConfigAccess pageId="builder"><ModelBuilderPage /></RequireConfigAccess>} />
+          <Route path="/builder/agent" element={<RequireConfigAccess pageId="builder"><BuilderAgentPage /></RequireConfigAccess>} />
+          <Route path="/builder/:modelId" element={<RequireConfigAccess pageId="builder"><ModelBuilderPage /></RequireConfigAccess>} />
+          <Route path="/workflow" element={<RequireConfigAccess pageId="workflows"><WorkflowListPage /></RequireConfigAccess>} />
+          <Route path="/workflow/agent" element={<RequireConfigAccess pageId="workflows"><WorkflowAgentPage /></RequireConfigAccess>} />
           {/* Run history is viewable by workflow-view profiles (read-only);
               the Builder/list/agent routes below stay admin-only. */}
           <Route path="/workflow/logs" element={<RequireWorkflowView><WorkflowLogsPage /></RequireWorkflowView>} />
@@ -504,40 +501,40 @@ export default function App() {
           <Route path="/dashboards/:dashboardId" element={<Navigate to="/settings" replace />} />
           <Route path="/scheduled-reports" element={<Navigate to="/settings" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/settings/translations" element={<RequireAdmin><TranslationSettingsPage /></RequireAdmin>} />
+          <Route path="/settings/translations" element={<RequireConfigAccess pageId="settings_translations"><TranslationSettingsPage /></RequireConfigAccess>} />
           {/* Team & Access (D28/D29): people, access levels (+ WhatsApp chat
               visibility), Sales jobs and Marketing roles on ONE page. The old
               list URLs redirect to its tabs; single profile / role editors keep
               their own URLs and return to the right tab. */}
-          <Route path="/settings/team" element={<RequireAdmin><TeamAccessPage /></RequireAdmin>} />
+          <Route path="/settings/team" element={<RequireConfigAccess pageId="settings_team"><TeamAccessPage /></RequireConfigAccess>} />
           <Route path="/settings/company" element={<RequirePageAccess pageId="company_profile"><CompanyProfilePage /></RequirePageAccess>} />
           <Route path="/settings/users" element={<Navigate to="/settings/team?tab=people" replace />} />
           <Route path="/settings/profiles" element={<Navigate to="/settings/team?tab=access" replace />} />
           <Route path="/settings/whatsapp-permissions" element={<Navigate to="/settings/team?tab=access" replace />} />
-          <Route path="/settings/profiles/:profileId" element={<RequireAdmin><ProfilesPage /></RequireAdmin>} />
+          <Route path="/settings/profiles/:profileId" element={<RequireConfigAccess pageId="settings_team"><ProfilesPage /></RequireConfigAccess>} />
           <Route path="/settings/roles" element={<Navigate to="/settings/team?tab=jobs" replace />} />
-          <Route path="/settings/roles/:roleId" element={<RequireAdmin><RolesPage /></RequireAdmin>} />
-          <Route path="/settings/audit-log" element={<RequireAdmin><AuditLogPage /></RequireAdmin>} />
-          <Route path="/settings/ai-usage" element={<RequireAdmin><AiUsagePage /></RequireAdmin>} />
-          <Route path="/settings/geo-elements" element={<RequireAdmin><GeoElementsPage /></RequireAdmin>} />
-          <Route path="/settings/geo-zones" element={<RequireAdmin><GeoZonesPage /></RequireAdmin>} />
-          <Route path="/settings/marketing-ops" element={<RequireAdmin><MarketingOpsPage /></RequireAdmin>} />
-          <Route path="/settings/content-intelligence" element={<RequireAdmin><ContentIntelligencePage /></RequireAdmin>} />
+          <Route path="/settings/roles/:roleId" element={<RequireConfigAccess pageId="settings_team"><RolesPage /></RequireConfigAccess>} />
+          <Route path="/settings/audit-log" element={<RequireConfigAccess pageId="settings_audit_log"><AuditLogPage /></RequireConfigAccess>} />
+          <Route path="/settings/ai-usage" element={<RequireConfigAccess pageId="settings_ai_usage"><AiUsagePage /></RequireConfigAccess>} />
+          <Route path="/settings/geo-elements" element={<RequireConfigAccess pageId="settings_geo_elements"><GeoElementsPage /></RequireConfigAccess>} />
+          <Route path="/settings/geo-zones" element={<RequireConfigAccess pageId="settings_geo_zones"><GeoZonesPage /></RequireConfigAccess>} />
+          <Route path="/settings/marketing-ops" element={<RequireConfigAccess pageId="settings_marketing_ops"><MarketingOpsPage /></RequireConfigAccess>} />
+          <Route path="/settings/content-intelligence" element={<RequireConfigAccess pageId="settings_content_intelligence"><ContentIntelligencePage /></RequireConfigAccess>} />
           {/* Marketing Advertisers page deleted (D07b) — bookmarks go to Settings. */}
           <Route path="/settings/marketing-advertisers" element={<Navigate to="/settings" replace />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/settings/menu" element={<RequireAdmin><MenuArrangementPage /></RequireAdmin>} />
+          <Route path="/settings/menu" element={<RequireConfigAccess pageId="settings_menu"><MenuArrangementPage /></RequireConfigAccess>} />
           {/* Webhooks are a tab of Workflows (D31); WhatsApp is one page (D30). */}
           <Route path="/settings/webhooks" element={<Navigate to="/workflow?tab=webhooks" replace />} />
-          <Route path="/settings/whatsapp" element={<RequireAdmin orPermission={WHATSAPP_CONNECTIONS}><WhatsAppSettingsPage /></RequireAdmin>} />
+          <Route path="/settings/whatsapp" element={<RequireConfigAccess pageId="settings_whatsapp"><WhatsAppSettingsPage /></RequireConfigAccess>} />
           <Route path="/settings/whatsapp-numbers" element={<Navigate to="/settings/whatsapp?tab=numbers" replace />} />
           <Route path="/settings/whatsapp-ai" element={<Navigate to="/settings/whatsapp?tab=ai" replace />} />
-          <Route path="/settings/document-templates" element={<RequireAdmin><DocumentTemplatesPage /></RequireAdmin>} />
-          <Route path="/settings/website" element={<RequireAdmin><WebsitePage /></RequireAdmin>} />
+          <Route path="/settings/document-templates" element={<RequireConfigAccess pageId="settings_document_templates"><DocumentTemplatesPage /></RequireConfigAccess>} />
+          <Route path="/settings/website" element={<RequireConfigAccess pageId="settings_website"><WebsitePage /></RequireConfigAccess>} />
           {/* Old two-page URLs — both now live on the one Website page. */}
           <Route path="/settings/project-details" element={<Navigate to="/settings/website" replace />} />
-          <Route path="/settings/project-details/:projectId" element={<ProjectPageRedirect />} />
-          <Route path="/logs" element={<RequireAdmin><LogsPage /></RequireAdmin>} />
+          <Route path="/settings/project-details/:projectId" element={<RequireConfigAccess pageId="settings_website"><ProjectPageRedirect /></RequireConfigAccess>} />
+          <Route path="/logs" element={<RequireConfigAccess pageId="logs"><LogsPage /></RequireConfigAccess>} />
           {/* ── The Marketing workspace (2026-10-04) ───────────────────────
               Lives INSIDE AppLayout now: the main sidebar carries «التسويق»
               like «المبيعات», and the workspace shell renders tabs across the

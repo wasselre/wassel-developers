@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+/**
+ * No feature without a permission (AGENTS.md, Product rule 1). Fails when:
+ *   - an app route or tab has no entry in PAGE_GRANTS and is not on the public list below;
+ *   - an api/ entry point neither checks a permission nor is on the webhook and service list below;
+ *   - a key used in code is not in the permission catalogue (the migrations).
+ * The lists stay short, and each entry says why it needs no permission.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Routes open before sign-in: a customer's link, or the way into the app. */
+export const PUBLIC_ROUTES = {
+  '/login': 'sign-in',
+  '/auth/reset-password': 'sign-in',
+  '/auth/mfa-setup': 'sign-in',
+  '/public/dashboard/:token': 'a notice that old share links ended',
+  '/share/:token': 'a file shared by secret link',
+  '/rate/:token': 'a customer rates a visit from a secret link',
+  '/brokers/:token': 'an outside broker opens a secret link',
+  '/r/:token': 'a customer signs a reservation from a secret link',
+  '/privacy': 'the public privacy policy',
+  '/v/:token': 'a customer opens a tracked link',
+  '/v/:token/:section': 'a customer opens a tracked link',
+};
+
+/** Signed-in routes whose access is decided inside, by something other than a page. */
+export const OPEN_ROUTES = {
+  '/': 'the home page: its dashboards check sw_dashboard',
+  '/profile': 'each person\'s own account',
+  '/settings': 'a list of cards, each filtered by its page in PAGE_GRANTS',
+  '/model/:modelName': 'app_model_grants decides each record type',
+  '/model/:modelName/new': 'app_model_grants decides each record type',
+  '/model/:modelName/:recordId': 'app_model_grants decides each record type',
+  '/model/followups/:recordId/projects': 'a follow-up record, by app_model_grants',
+  '/model/clients/:recordId/projects': 'a client record, by app_model_grants',
+  '/files': 'decided per file and folder by wassell_can_access_file',
+  '/files/shared': 'decided per file and folder by wassell_can_access_file',
+  '/files/doc/:fileId': 'decided per file and folder by wassell_can_access_file',
+  '/files/folders': 'decided per file and folder by wassell_can_access_file',
+  '/files/:folderId': 'decided per file and folder by wassell_can_access_file',
+};
+
+/** Top-level tab lists: every entry must name its PAGE_GRANTS page. */
+export const TAB_SOURCES = [
+  { file: 'src/pages/Sales/SalesWorkspace.tsx', list: 'sections' },
+  { file: 'src/pages/ProjectsInventory/InventoryHome.tsx', list: 'tabs' },
+  { file: 'src/pages/Marketing/StudioWorkspace.tsx', list: 'tabs' },
+  { file: 'src/pages/Settings/SettingsPage.tsx', list: 'CARDS' },
+  { file: 'src/pages/Settings/TeamAccessPage.tsx', list: 'tabs' },
+  { file: 'src/pages/Settings/WhatsAppSettingsPage.tsx', list: 'tabs' },
+];
+
+/** api/ entry points with no signed-in person, or none needed. */
+export const API_WITHOUT_PERMISSION = {
+  'api/version.ts': 'public: the deployed commit and nothing else',
+  'api/reservation-link.ts': 'public: a customer acts on a secret link, with no account',
+  'api/webhook/waha.ts': 'webhook: signed by the gateway (WAHA_WEBHOOK_SECRET)',
+  'api/webhook/maqsam-call.ts': 'webhook: switched off, always answers 503',
+  'api/sales/intake.ts': 'service: bearer APP_SALES_INTAKE_SECRET',
+  'api/sales/sweep.ts': 'service: bearer CRON_SECRET',
+  'api/client-summary-worker.ts': 'service: bearer CLIENT_SUMMARY_WORKER_SECRET',
+  'api/whatsapp/agent-turn.ts': 'service: the agent runner\'s secret',
+  'api/whatsapp/basic-reply.ts': 'service: the agent runner\'s secret',
+  'api/meta-insights.ts': 'service: the scheduler\'s secret, or app_meta_insights_can_refresh, which checks the person in SQL',
+};
+
+const PERMISSION_CALL = /\b(requirePermission|hasAnyPermission|holdsAny|authorizeWhatsappSend|maqsamCaller)\s*\(|['"]app_authorize['"]/;
+
+const CATALOG_INSERT = /INSERT INTO public\.app_permission_catalog[^;]*?VALUES([\s\S]*?)(?:ON CONFLICT[^;]*)?;/g;
+const CATALOG_ROW = /\(\s*'([a-z_]+(?:\.[a-z_]+)+)'\s*,\s*'([a-z_]+)'\s*,/g;
+const CATALOG_MOVE = /UPDATE public\.app_permission_catalog SET workspace_kind = '([a-z_]+)'[^;]*?WHERE key = '([a-z_.]+)'/g;
+
+/** key → workspace kind, from the migrations in order. */
+export function parseCatalog(migrations) {
+  const catalog = new Map();
+  for (const [, sql] of migrations) {
+    for (const block of sql.matchAll(CATALOG_INSERT)) {
+      for (const row of block[1].matchAll(CATALOG_ROW)) catalog.set(row[1], row[2]);
+    }
+    for (const move of sql.matchAll(CATALOG_MOVE)) catalog.set(move[2], move[1]);
+  }
+  return catalog;
+}
+
+/** PAGE_GRANTS: pageId → { kind, keys }. */
+export function parsePageGrants(source) {
+  const body = /PAGE_GRANTS[^=]*=\s*\{([\s\S]*?)\n\s*\};/.exec(source)?.[1] ?? '';
+  const grants = new Map();
+  for (const line of body.split('\n')) {
+    const entry = /^\s*([a-z_]+):\s*\{\s*kind:\s*'([a-z_]+)'(.*)\},?\s*$/.exec(line);
+    if (!entry) continue;
+    const keys = [];
+    const main = /key:\s*'([^']+)'/.exec(entry[3]);
+    if (main) keys.push([entry[2], main[1]]);
+    for (const other of entry[3].matchAll(/\[\s*'([a-z_]+)'\s*,\s*'([a-z_.]+)'\s*\]/g)) keys.push([other[1], other[2]]);
+    grants.set(entry[1], { kind: entry[2], keys });
+  }
+  return grants;
+}
+
+/** Guards that open one known page without naming it in JSX. */
+const GUARD_PAGES = { RequireMarketingWorkspace: 'marketing_management', RequireWorkflowView: 'workflow_runs' };
+
+/** Every <Route> with its path and the page its guard (or a parent's) opens. */
+export function parseRoutes(appSource) {
+  const routes = [];
+  const parents = [];
+  const tags = /<Route\b|<\/Route>/g;
+  for (let m = tags.exec(appSource); m; m = tags.exec(appSource)) {
+    if (m[0] === '</Route>') { parents.pop(); continue; }
+    let end = m.index + m[0].length;
+    for (let depth = 0; end < appSource.length; end += 1) {
+      const c = appSource[end];
+      if (c === '{') depth += 1;
+      else if (c === '}') depth -= 1;
+      else if (c === '>' && depth === 0) break;
+    }
+    tags.lastIndex = end + 1;
+    const tag = appSource.slice(m.index, end + 1);
+    const path = /\bpath="([^"]+)"/.exec(tag)?.[1] ?? null;
+    const guard = Object.keys(GUARD_PAGES).find((name) => tag.includes(`<${name}`));
+    const page = /\bpageId="([a-z_]+)"/.exec(tag)?.[1] ?? (guard ? GUARD_PAGES[guard] : null);
+    if (path) routes.push({ path, page: page ?? parents.filter(Boolean).at(-1) ?? null, redirect: /element=\{\s*<Navigate\b/.test(tag) });
+    if (!tag.endsWith('/>')) parents.push(page);
+  }
+  return routes;
+}
+
+export function routeProblems(routes, grants, lists = { PUBLIC_ROUTES, OPEN_ROUTES }) {
+  const problems = [];
+  for (const route of routes) {
+    if (route.redirect) continue;
+    if (route.page) {
+      if (!grants.has(route.page)) problems.push(`route ${route.path} names page ${route.page}, which is not in PAGE_GRANTS`);
+      continue;
+    }
+    if (route.path in lists.PUBLIC_ROUTES || route.path in lists.OPEN_ROUTES) continue;
+    problems.push(`route ${route.path} has no entry in PAGE_GRANTS`);
+  }
+  const known = new Set(routes.map((r) => r.path));
+  for (const list of [lists.PUBLIC_ROUTES, lists.OPEN_ROUTES]) {
+    for (const path of Object.keys(list)) if (!known.has(path)) problems.push(`listed route ${path} no longer exists`);
+  }
+  return problems;
+}
+
+/** The object literals directly inside `const <list> ... = [ ... ]` or `tabs={[ ... ]}`. */
+export function tabEntries(source, list) {
+  const start = new RegExp(`(?:const\\s+${list}\\b[^=]*=|\\b${list}=\\{)\\s*\\[`).exec(source);
+  if (!start) return null;
+  const entries = [];
+  let depth = 0; let from = -1; let quote = null;
+  for (let i = start.index + start[0].length; i < source.length; i += 1) {
+    const c = source[i];
+    if (quote) { if (c === '\\') i += 1; else if (c === quote) quote = null; continue; }
+    if (c === '"' || c === "'" || c === '`') { quote = c; continue; }
+    if (c === '{' || c === '[' || c === '(') { if (depth === 0 && c === '{') from = i; depth += 1; continue; }
+    if (c === '}' || c === ')' || c === ']') {
+      if (depth === 0) break;
+      depth -= 1;
+      if (depth === 0 && c === '}') entries.push(source.slice(from, i + 1));
+    }
+  }
+  return entries;
+}
+
+export function tabProblems(sources, grants, read) {
+  const problems = [];
+  for (const { file, list } of sources) {
+    const entries = tabEntries(read(file), list);
+    if (!entries?.length) { problems.push(`${file}: tab list ${list} not found`); continue; }
+    for (const entry of entries) {
+      const page = /\bpage:\s*["']([a-z_]+)["']/.exec(entry)?.[1];
+      const name = /\b(?:key|id|to|route):\s*["']([^"']+)["']/.exec(entry)?.[1] ?? entry.slice(0, 40);
+      if (!page) problems.push(`${file}: tab ${name} has no page`);
+      else if (!grants.has(page)) problems.push(`${file}: tab ${name} names page ${page}, which is not in PAGE_GRANTS`);
+    }
+  }
+  return problems;
+}
+
+export function apiProblems(entries, read, allowed = API_WITHOUT_PERMISSION) {
+  const problems = [];
+  for (const file of entries) {
+    const source = read(file);
+    let checked = PERMISSION_CALL.test(source);
+    // A thin entry only hands over to its handler in _lib.
+    if (!checked && source.split('\n').length <= 10) {
+      for (const match of source.matchAll(/from\s+'(\.[^']*_lib\/[^']+)\.js'/g)) {
+        const lib = join(dirname(file), `${match[1]}.ts`).replaceAll('\\', '/');
+        if (!/isolation$/.test(match[1]) && PERMISSION_CALL.test(read(lib))) checked = true;
+      }
+    }
+    if (checked && file in allowed) problems.push(`${file} checks a permission, so it no longer belongs on the list`);
+    if (!checked && !(file in allowed)) problems.push(`${file} checks no permission and is not on the webhook or public list`);
+  }
+  for (const file of Object.keys(allowed)) if (!entries.includes(file)) problems.push(`listed entry ${file} no longer exists`);
+  return problems;
+}
+
+const KIND = '[a-z_]+';
+const KEY = '[a-z_]+(?:\\.[a-z_]+)+';
+const CODE_KEYS = [
+  new RegExp(`\\b(?:useHas|useCan)\\(\\s*["'](${KIND})["']\\s*,\\s*["'](${KEY})["']`, 'g'),
+  new RegExp(`\\bscopeFor\\([^,()]+,\\s*["'](${KIND})["']\\s*,\\s*["'](${KEY})["']`, 'g'),
+  new RegExp(`p_kind:\\s*'(${KIND})'\\s*,\\s*p_key:\\s*'(${KEY})'`, 'g'),
+];
+/** A Need in server code: ['sales', 'clients.view']. */
+const API_NEED = new RegExp(`\\[\\s*'(${KIND})'\\s*,\\s*'(${KEY})'\\s*\\]`, 'g');
+const SQL_KEYS = [
+  new RegExp(`app_private\\.(?:has|can|sees)\\(\\s*'(${KIND})'\\s*,\\s*'(${KEY})'`, 'g'),
+];
+const SQL_ANY_KIND = [
+  new RegExp(`app_private\\.(?:can_in|require|sales_scope_all|sales_scope_client_ids|sales_scope_people)\\([^,'()]*(?:\\([^()]*\\))?[^,'()]*,?\\s*'(${KEY})'`, 'g'),
+  new RegExp(`app_private\\.sales_client_scope\\([^']*?'(${KEY})'`, 'g'),
+];
+
+/** [file, kind or null, key] for every permission named in code. */
+export function usedKeys(file, source) {
+  const found = [];
+  const patterns = file.endsWith('.sql') ? SQL_KEYS : file.startsWith('api/') ? [...CODE_KEYS, API_NEED] : CODE_KEYS;
+  for (const pattern of patterns) for (const m of source.matchAll(pattern)) found.push([file, m[1], m[2]]);
+  if (file.endsWith('.sql')) for (const pattern of SQL_ANY_KIND) for (const m of source.matchAll(pattern)) found.push([file, null, m[1]]);
+  return found;
+}
+
+export function keyProblems(used, catalog) {
+  const problems = new Set();
+  for (const [file, kind, key] of used) {
+    const owner = catalog.get(key);
+    if (!owner) problems.add(`${file}: permission ${key} is not in the catalogue`);
+    else if (kind && owner !== 'any' && owner !== kind) problems.add(`${file}: permission ${key} belongs to ${owner}, not ${kind}`);
+  }
+  return [...problems];
+}
+
+export function grantKeyProblems(grants, catalog) {
+  const used = [];
+  for (const [page, grant] of grants) for (const [kind, key] of grant.keys) used.push([`PAGE_GRANTS.${page}`, kind, key]);
+  return keyProblems(used, catalog);
+}
+
+function walk(dir, keep, out = []) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name).replaceAll('\\', '/');
+    if (name === 'node_modules') continue;
+    if (statSync(path).isDirectory()) walk(path, keep, out);
+    else if (keep(path)) out.push(path);
+  }
+  return out;
+}
+
+export function checkRepository(root) {
+  const read = (file) => readFileSync(join(root, file), 'utf8');
+  const rel = (path) => path.slice(root.replaceAll('\\', '/').length + 1);
+  const migrations = readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql')).sort()
+    .map((f) => [`supabase/migrations/${f}`, read(`supabase/migrations/${f}`)]);
+  const catalog = parseCatalog(migrations);
+  const grants = parsePageGrants(read('src/lib/access/pages.ts'));
+  const isTest = (path) => /\.test\.|__tests__/.test(path);
+  const code = ['src', 'api', 'supabase/functions'].flatMap((dir) => walk(join(root, dir).replaceAll('\\', '/'), (p) => /\.tsx?$/.test(p) && !isTest(p) && !p.includes('/src/dev/')))
+    .map(rel);
+  const api = walk(join(root, 'api').replaceAll('\\', '/'), (p) => /\.ts$/.test(p) && !isTest(p) && !/\/api\/_lib\//.test(p)).map(rel);
+  const used = [...code.flatMap((f) => usedKeys(f, read(f))), ...migrations.flatMap(([f, sql]) => usedKeys(f, sql))];
+  const customPages = [...read('src/lib/customPages.ts').matchAll(/^\s+id:\s*'([a-z_]+)',/gm)].map((m) => m[1]);
+  const named = new Set(code.flatMap((f) => [...read(f).matchAll(/\b(?:useCanAccessPage|workspacePageGrant)\(\s*["']([a-z_]+)["']|\bpageId="([a-z_]+)"/g)].map((m) => m[1] ?? m[2])));
+  const pageProblems = [...new Set([...customPages, ...named])].filter((id) => !grants.has(id) && !RETIRED_PAGES[id]).map((id) => `page ${id} has no entry in PAGE_GRANTS`);
+  return [
+    ...routeProblems(parseRoutes(read('src/App.tsx')), grants),
+    ...tabProblems(TAB_SOURCES, grants, read),
+    ...apiProblems(api, read),
+    ...keyProblems(used, catalog),
+    ...grantKeyProblems(grants, catalog),
+    ...pageProblems,
+  ];
+}
+
+/** In customPages.ts for old links, with no route or tab left to open. */
+export const RETIRED_PAGES = { follow_up_queue: 'its route was deleted' };
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const problems = checkRepository(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
+  for (const problem of problems) console.error(problem);
+  if (problems.length) {
+    console.error(`\n${problems.length} problem(s): every feature needs a permission (AGENTS.md, Product rule 1).`);
+    process.exit(1);
+  }
+  console.log('Access check passed: every route, tab and endpoint has a permission or a listed reason, and every key is in the catalogue.');
+}

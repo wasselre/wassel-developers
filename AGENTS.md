@@ -32,10 +32,13 @@ When you build something:
 - **Give it a permission.** A new area or action gets its own key in `app_permission_catalog`, added by the feature's migration, with Arabic and English labels the owner understands. Make it `scoped` when it decides how many rows someone sees, so the role picks own, team or all. Share a key only when the access really is the same (`sw_whatsapp` and `sw_unanswered` both follow `conversations.view`), never as a shortcut: the Sales «الصفقات» tab borrowed `clients.view`, so no role setting could change it.
 - **Seed it in the same migration**: to the roles that had the access before, so the release changes no one's access; for something new, to the roles the owner named (the default role when it is for everyone). The owner changes it per role afterwards.
 - **Check that one key at every layer:**
-  - pages and tabs: `PAGE_GRANTS` in `src/lib/access/pages.ts`, read with `useCanAccessPage`;
+  - pages and tabs: `PAGE_GRANTS` in `src/lib/access/pages.ts`, read with `useCanAccessPage` and the guards `RequirePageAccess` / `RequireConfigAccess`;
   - buttons and forms: `useCan` / `useHas` (`src/lib/access/useAccess.ts`);
   - the database: `app_private.can` / `has` / `sees` in RPCs and row security, applying the role's own / team / all;
-  - server endpoints: `app_authorize(kind, key)` through `api/_lib/workspaceAccess.ts`.
+  - record types: `app_model_grants`, one row per model, read by `record_save`, `record_delete`, row security and the browser alike;
+  - server endpoints: `requirePermission` through `api/_lib/workspaceAccess.ts`.
+- **A new record type** gets a row in `app_model_grants` in its migration; until then it is on the `custom_models.*` keys. **A new workspace kind** is one row of `app_workspace_kinds` and no code.
+- `scripts/product/check-access.mjs` (in `scripts/verify.mjs` and CI) fails a route or tab with no `PAGE_GRANTS` entry, an `api/` entry point that checks no permission, and a key that is not in the catalog. A new entry on its public or webhook lists needs a reason.
 
   The database or the endpoint enforces it; the browser only hides what the person cannot use.
 - **Never decide access at runtime by** a role's name or key, a user id or email, a "manager" flag, a fixed rule such as "agents see their own, managers see all", the workspace-administration permissions standing in for a feature's own permission, or a check that exists only in the browser.

@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import { ArrowRight, Save, GitBranch, Plus, Maximize2, Minimize2, Eye } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -31,9 +31,8 @@ export default function WorkflowEditorPage() {
   const isAr = language === 'ar';
   // Non-admins with can_view_workflows reach this page read-only: they can
   // open + read the whole workflow but cannot edit or save. Editing stays
-  // admin-only. (RLS also blocks writes server-side.)
-  const isAdmin = useIsAdmin();
-  const readOnly = !isAdmin;
+  // workflows.manage only. (RLS also blocks writes server-side.)
+  const readOnly = !useHas('technical', 'workflows.manage');
   // The read-only referrer used to be the Sales Process "Workflow Map" page
   // (deleted in D18); non-admins now return home.
   const backTo = readOnly ? '/' : '/workflow';

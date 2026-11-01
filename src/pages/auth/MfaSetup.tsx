@@ -15,7 +15,7 @@
  * `listMfaFactors()`. Once aal2 is reached, navigates to the originally-
  * requested route (or `/` as a fallback).
  *
- * Enrollment is optional. The `RequireAdmin` route guard challenges an
+ * Enrollment is optional. The `RequireConfigAccess` route guard challenges an
  * administrator only when they have already enabled a verified factor.
  */
 import { useEffect, useState, type FormEvent } from 'react';

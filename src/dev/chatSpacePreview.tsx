@@ -42,7 +42,7 @@ useAppStore.setState({
   loadMessageProjects: async () => {}, loadLinkEngagement: async () => {},
   saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Preview: writes disabled.' }),
 });
-useAccessStore.setState({ me: { user_id: user.id, is_owner: true, workspaces: [] }, status: 'ready', load: async () => {} });
+useAccessStore.setState({ me: { user_id: user.id, is_owner: true, kinds: [], model_grants: [], workspaces: [] }, status: 'ready', load: async () => {} });
 function Preview() {
   const ar = useAppStore(s => s.language === 'ar');
   React.useEffect(() => { document.documentElement.dir = ar ? 'rtl' : 'ltr'; }, [ar]);

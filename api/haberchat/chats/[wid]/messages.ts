@@ -10,6 +10,7 @@ import { isolatedHandler } from '../../../_lib/isolation.js';
  */
 
 import { withAuth, jsonOk, jsonError } from '../../../_lib/auth.js';
+import { requirePermission } from '../../../_lib/workspaceAccess.js';
 import { listMessages, resolveDefaultDeviceId, HaberchatError } from '../../../_lib/whatsappGateway.js';
 
 export const config = {
@@ -21,6 +22,7 @@ async function handler(req: Request): Promise<Response> {
     return jsonError(405, `Method ${req.method} not allowed`);
   }
   return withAuth(req, async () => {
+    await requirePermission(req, [['sales', 'conversations.view']]);
     const url = new URL(req.url);
 
     // Extract chatWid from the path. Vercel routes `api/haberchat/chats/[wid]/messages.ts`

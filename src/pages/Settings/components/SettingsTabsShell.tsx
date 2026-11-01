@@ -7,6 +7,10 @@ import { SettingsEmbedded } from './settingsEmbed';
 
 export interface SettingsTab {
   id: string;
+  /** Its entry in PAGE_GRANTS. */
+  page: string;
+  /** Whether this person sees the tab; its permission, decided by the page that lists it. */
+  allowed?: boolean;
   ar: string;
   en: string;
   icon: LucideIcon;
@@ -19,7 +23,7 @@ export interface SettingsTab {
  * editor sends the admin back to `?tab=access` / `?tab=jobs`).
  */
 export default function SettingsTabsShell({
-  titleAr, titleEn, descAr, descEn, icon: Icon, color, tabs,
+  titleAr, titleEn, descAr, descEn, icon: Icon, color, tabs: allTabs,
 }: {
   titleAr: string;
   titleEn: string;
@@ -31,7 +35,10 @@ export default function SettingsTabsShell({
 }) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const [params, setParams] = useSearchParams();
-  const active = tabs.find((t) => t.id === params.get('tab')) ?? tabs[0]!;
+  const tabs = allTabs.filter((t) => t.allowed !== false);
+  const active = tabs.find((t) => t.id === params.get('tab')) ?? tabs[0];
+  // Workspace access may still be on its way: an owner reaches this before it lands.
+  if (!active) return null;
 
   const select = (id: string) => {
     const next = new URLSearchParams(params);

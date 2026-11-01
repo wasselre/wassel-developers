@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Film, Search } from 'lucide-react';
-import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import {
   cvBackfillStatus, cvEnqueue, cvHealth, cvSearch, cvWasselBackfill, cvWasselStatus, fetchCompanyRoster,
   type CvBackfillStatus, type CvHealth, type CvSearchFilters, type CvSearchMode, type CvSearchResult, type CvWasselStatus, type CompanyRow,
@@ -27,7 +27,7 @@ type Overlay = { kind: 'shot'; id: string } | { kind: 'video'; id: string } | nu
 
 const VIDEO_STATUSES = ['queued', 'processing', 'frames_done', 'analyzing', 'analyzed', 'partial', 'failed'];
 
-function HealthStrip({ isAr, isAdmin, tick, onEnqueued }: { isAr: boolean; isAdmin: boolean; tick: number; onEnqueued: () => void }) {
+function HealthStrip({ isAr, canManage, tick, onEnqueued }: { isAr: boolean; canManage: boolean; tick: number; onEnqueued: () => void }) {
   const [health, setHealth] = useState<CvHealth | null>(null);
   const [backfill, setBackfill] = useState<CvBackfillStatus | null>(null);
   const [wassel, setWassel] = useState<CvWasselStatus | null>(null);
@@ -170,7 +170,7 @@ function HealthStrip({ isAr, isAdmin, tick, onEnqueued }: { isAr: boolean; isAdm
             {wassel.failed > 0 && <span className="cw-vl-bad">{num(wassel.failed)} {isAr ? 'فشل' : 'failed'} · </span>}
             {num(wassel.videos)} {isAr ? 'فيديو' : 'video'} · {num(wassel.images)} {isAr ? 'صورة' : 'photo'}
           </div>
-          {isAdmin && (
+          {canManage && (
             <div style={{ marginTop: 4 }}>
               <button type="button" className="cw-rvbtn ok" disabled={wasBusy || wassel.indexed + wassel.processing >= wassel.eligible} onClick={() => void processOurContent()}>
                 {wasBusy ? '…' : (isAr ? 'عالِج ١٠ التالية' : 'Process next 10')}
@@ -180,7 +180,7 @@ function HealthStrip({ isAr, isAdmin, tick, onEnqueued }: { isAr: boolean; isAdm
           )}
         </div>
       )}
-      {isAdmin && (
+      {canManage && (
         <div className="cw-vl-hcell admin">
           <div className="cw-vl-hk">{isAr ? 'عالج فيديو منافس (مسؤول)' : 'Process competitor video (admin)'}</div>
           <div className="cw-vl-enq">
@@ -203,7 +203,7 @@ function HealthStrip({ isAr, isAdmin, tick, onEnqueued }: { isAr: boolean; isAdm
 }
 
 export default function VisualLibrarySurface({ isAr }: { isAr: boolean }) {
-  const isAdmin = useIsAdmin();
+  const canManage = useHas('marketing', 'competitors.manage');
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [mode, setMode] = useState<CvSearchMode>('shot');
@@ -287,7 +287,7 @@ export default function VisualLibrarySurface({ isAr }: { isAr: boolean }) {
 
   return (
     <div className="cw-surface cw-vl">
-      <HealthStrip isAr={isAr} isAdmin={isAdmin} tick={healthTick} onEnqueued={() => setHealthTick((t) => t + 1)} />
+      <HealthStrip isAr={isAr} canManage={canManage} tick={healthTick} onEnqueued={() => setHealthTick((t) => t + 1)} />
 
       <div className="cw-vl-lens" role="tablist" aria-label={isAr ? 'مصدر اللقطات' : 'Shot source'}>
         {([

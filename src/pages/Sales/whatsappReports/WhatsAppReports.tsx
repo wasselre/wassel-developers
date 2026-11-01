@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Clock3, RefreshCw, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useCanAccessPage, useIsAdmin, usePermission } from '@/hooks/usePermission';
+import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import { reportApi } from '@/lib/whatsappReports/client';
 import type { MessageFilter, Report, ReportApi, ReportQuery } from '@/lib/whatsappReports/types';
 import { makeRange, precedingRange, presetRange, type Preset } from '../dashboard/callMetrics';
@@ -18,8 +19,8 @@ export default function WhatsAppReports() {
   const isAr=useAppStore(s=>s.language)==='ar';
   const authUid=useAppStore(s=>s.authUid),userId=useAppStore(s=>s.currentUserId);
   const modelId=useAppStore(s=>s.models.find(m=>m.name==='chats')?.id??'');
-  const admin=useIsAdmin(),page=useCanAccessPage('sw_whatsapp'),view=usePermission(modelId,'view');
-  if(!admin||!page||!view||!modelId||!authUid)return <p className="p-4 text-sm text-charcoal/60">{isAr?'تحتاج صلاحية المسؤول وعرض واتساب لعرض تقارير الرقم الموحد.':'Administrator and WhatsApp access are required to view unified-number reports.'}</p>;
+  const reports=useHas('sales','conversations.reports'),page=useCanAccessPage('sw_whatsapp'),view=usePermission(modelId,'view');
+  if(!reports||!page||!view||!modelId||!authUid)return <p className="p-4 text-sm text-charcoal/60">{isAr?'تحتاج صلاحية المسؤول وعرض واتساب لعرض تقارير الرقم الموحد.':'Administrator and WhatsApp access are required to view unified-number reports.'}</p>;
   return <ReportPanel key={`${authUid}:${userId}`} isAr={isAr} api={reportApi}/>;
 }
 

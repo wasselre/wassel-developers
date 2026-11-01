@@ -5,11 +5,11 @@ import { useAppStore } from '@/stores/appStore';
 import { useCanViewWorkflows } from '@/hooks/usePermission';
 
 /**
- * Gate for read-only workflow surfaces (the run-history pages). Allows admins
- * AND profiles with `can_view_workflows` (see permissions.canViewWorkflows).
- * Mirrors RequirePageAccess — redirect home + toast, no MFA step. The Workflow
- * Builder/list/agent routes keep `RequireAdmin`; this is only for viewing run
- * history. RLS is the real gate; this is navigation UX.
+ * Gate for read-only workflow surfaces (the run-history pages): the workflow_runs
+ * page, opened by workflows.view or workflows.manage (see
+ * permissions.canViewWorkflows). Mirrors RequirePageAccess — redirect home +
+ * toast, no MFA step. The Workflow Builder/list/agent routes keep
+ * `RequireConfigAccess`. RLS is the real gate; this is navigation UX.
  */
 export default function RequireWorkflowView({ children }: { children: ReactNode }) {
   const { t } = useTranslation();

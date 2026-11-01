@@ -14,6 +14,7 @@ import { registeredSessions } from '../_lib/whatsappConnection.js';
  */
 
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
+import { requirePermission } from '../_lib/workspaceAccess.js';
 import { listDevices, HaberchatError } from '../_lib/whatsappGateway.js';
 
 export const config = {
@@ -26,6 +27,7 @@ async function handler(req: Request): Promise<Response> {
     return jsonError(405, `Method ${req.method} not allowed`);
   }
   return withAuth(req, async () => {
+    await requirePermission(req, [['sales', 'conversations.view']]);
     const bindings = new Map<string, string | null>();
     const sessions = await registeredSessions();
     // A company that has not connected WhatsApp yet has no lines, which is not an error.

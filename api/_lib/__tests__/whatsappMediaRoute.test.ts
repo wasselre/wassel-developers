@@ -16,6 +16,7 @@ vi.mock('../auth', () => ({
   jsonError: (status: number, error: string) => Response.json({ error }, { status }),
 }));
 vi.mock('../whatsappChatAccess', () => ({ prepareWhatsAppMediaAccess: f.prepare }));
+vi.mock('../workspaceAccess', () => ({ requirePermission: vi.fn(async () => undefined) }));
 vi.mock('../whatsappGateway', () => ({
   prefetchFile: f.prefetch, discardPrefetch: f.discard, downloadFile: f.download,
   HaberchatError: class extends Error { constructor(public status: number, message: string) { super(message); } },

@@ -48,7 +48,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
-import { hasPermission, canAccessPage, isModelSidebarHidden, resolveEffectiveProfile } from '@/lib/permissions';
+import { hasPermission, canAccessPage, isModelSidebarHidden } from '@/lib/permissions';
 import { CUSTOM_PAGES } from '@/lib/customPages';
 import { isRetiredModel, isWorkspaceHiddenModel } from '@/lib/featureFlags';
 import type { ComponentType } from 'react';
@@ -124,8 +124,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const currentUser = users.find((u) => u.id === currentUserId);
   // Preview-aware: when "view app as" is active the sidebar reflects the
   // previewed profile (incl. its admin flag), not the user's own.
-  const currentProfile = resolveEffectiveProfile(currentUser, profiles, previewProfileId);
-  const isAdmin = !!currentProfile?.is_admin;
+  const hiddenModels = useAccessStore((s) => s.me?.model_grants);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -186,7 +185,9 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   // All non-destructive — the models, their data, routes, and triggers stay;
   // only the sidebar button is dropped.
   const navHidden = (m: typeof models[number]) =>
-    SETTINGS_ONLY_MODEL_NAMES.has(m.name) || isRetiredModel(m.name) || isWorkspaceHiddenModel(m.name);
+    SETTINGS_ONLY_MODEL_NAMES.has(m.name) || isRetiredModel(m.name) || isWorkspaceHiddenModel(m.name)
+    // app_model_grants: a record type with no use for a developer.
+    || !!hiddenModels?.some((g) => g.hidden && g.model === m.name);
 
   const ungroupedModels = models
     .filter((m) => !m.group_id && canView(m.id) && !navHidden(m) && !sidebarHidden(m.id))
@@ -433,9 +434,8 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             );
           })()}
 
-          {/* Activity log — admin-only. The /logs route itself is also gated
-              by RequireAdmin, but hiding the link too saves the click + 403. */}
-          {isAdmin && (() => {
+          {/* Activity log. The /logs route checks the same page. */}
+          {canPage('logs') && (() => {
             const logsLabel = isAr ? 'سجل النشاط' : 'Activity Log';
             return (
               <NavLink
@@ -454,9 +454,8 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
 
         {/* Bottom user area */}
         <div className={`shrink-0 border-t border-sand/20 ${railCollapsed ? 'p-2' : 'p-4'}`}>
-          {/* Builder shortcut — /builder is RequireAdmin-guarded, so showing
-              the button to non-admins (real or previewed) is a dead-end. */}
-          {isAdmin && (
+          {/* Builder shortcut: shown only to those who may open /builder. */}
+          {canPage('builder') && (
             <button
               onClick={() => navigate('/builder')}
               className={`w-full flex items-center justify-center gap-2 rounded-xl bg-copper text-white hover:bg-terracotta transition-colors text-sm font-bold ${

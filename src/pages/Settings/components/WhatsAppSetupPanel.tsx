@@ -21,7 +21,7 @@ const liveServices: SetupServices = { load: loadWhatsAppDrafts, save: saveWhatsA
 export default function WhatsAppSetupPanel({ services = liveServices }: { services?: SetupServices }) {
   const ar = useAppStore(s => s.language === 'ar');
   const canConnect = useHas('technical', 'connections.manage');
-  const canAssignOwner = useHas('sales', 'workspace.settings.manage');
+  const canAssignOwner = useHas('sales', 'lines.assign');
   const [drafts, setDrafts] = useState<WhatsAppDraft[]>([]);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);

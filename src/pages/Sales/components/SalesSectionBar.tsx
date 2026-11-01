@@ -10,7 +10,7 @@ import type { LucideIcon } from 'lucide-react';
 import SalesToolsMenu from './SalesToolsMenu';
 import '../salesNav.css';
 
-export interface SalesSection { key: string; icon: LucideIcon; ar: string; en: string }
+export interface SalesSection { key: string; page: string; icon: LucideIcon; ar: string; en: string }
 
 export default function SalesSectionBar({ sections, active, isAr, field = false, onPick, className = '' }: {
   sections: readonly SalesSection[];

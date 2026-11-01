@@ -16,7 +16,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Inbox, CheckCircle2, UserX, AlarmClock, Settings2, Radio, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useIsAdmin, usePermission } from '@/hooks/usePermission';
+import { usePermission } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import Button from '@/components/ui/Button';
 import type { AppRecord } from '@/types';
 import { fetchLineStatus, fetchOutreach, type LineStatus, type OutreachRow } from '@/lib/officeOutreach/client';
@@ -38,7 +39,7 @@ export default function UnansweredRequestsSection() {
   const currentUserId = useAppStore((s) => s.currentUserId);
   const isAr = useAppStore((s) => s.language) === 'ar';
   const t = L(isAr);
-  const isManager = useIsAdmin();
+  const isManager = useHas('sales', 'followups.assign');
   const requestsModelId = models.find((m) => m.name === 'unanswered_requests')?.id ?? '';
   const canLog = usePermission(requestsModelId, 'create');
 

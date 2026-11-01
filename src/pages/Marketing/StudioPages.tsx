@@ -809,9 +809,7 @@ export function ContentTasks() {
 export function MarketingStudioSettings() {
   const s = useStudio();
   const canConnect = useHas("technical", "connections.manage");
-  const canSettings = useHas("marketing", "workspace.settings.manage");
-  const canMembers = useHas("marketing", "workspace.members.manage");
-  const canConfigure = canSettings || canMembers;
+  const canConfigure = useHas("marketing", "workspace.settings.view");
   const [editing, setEditing] = useState<Preset | null | undefined>(undefined);
   return (
     <>

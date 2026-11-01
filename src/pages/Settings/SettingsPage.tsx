@@ -1,8 +1,9 @@
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import { useCanAccessPage, useIsAdmin } from '@/hooks/usePermission';
-import { useHas } from '@/lib/access/useAccess';
+import { useAccessStore } from '@/lib/access/useAccess';
+import { canAccessPage } from '@/lib/permissions';
 import {
   Hammer, Zap, Languages, Megaphone,
   Building2, Users, ChevronRight,
@@ -35,10 +36,9 @@ interface SettingsCard {
   color: string;
   bg: string;
   route: string;
-  adminOnly: boolean;
+  /** Its entry in PAGE_GRANTS: the card shows to whoever may open the page. */
+  page: string;
   section: SectionId;
-  /** Opened by this page's workspace permission instead of by being an administrator. */
-  pageId?: string;
 }
 
 const CARDS: SettingsCard[] = [
@@ -52,8 +52,7 @@ const CARDS: SettingsCard[] = [
     bg: '#6B422614',
     route: '/settings/company',
     section: 'system_admin',
-    adminOnly: false,
-    pageId: 'company_profile',
+    page: 'company_profile',
   },
   {
     titleAr: 'بناء النماذج',
@@ -64,8 +63,8 @@ const CARDS: SettingsCard[] = [
     color: '#B8734F',
     bg: '#B8734F14',
     route: '/builder',
+    page: 'builder',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'ترتيب القائمة',
@@ -76,8 +75,8 @@ const CARDS: SettingsCard[] = [
     color: '#B8734F',
     bg: '#B8734F14',
     route: '/settings/menu',
+    page: 'settings_menu',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'سير العمل',
@@ -88,8 +87,8 @@ const CARDS: SettingsCard[] = [
     color: '#059669',
     bg: '#05966914',
     route: '/workflow',
+    page: 'workflows',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'سجل تنفيذ سير العمل',
@@ -100,8 +99,8 @@ const CARDS: SettingsCard[] = [
     color: '#0369A1',
     bg: '#0369A114',
     route: '/workflow/logs',
+    page: 'workflow_runs',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'الترجمات',
@@ -112,8 +111,8 @@ const CARDS: SettingsCard[] = [
     color: '#7C3AED',
     bg: '#7C3AED14',
     route: '/settings/translations',
+    page: 'settings_translations',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'الفريق والصلاحيات',
@@ -124,8 +123,8 @@ const CARDS: SettingsCard[] = [
     color: '#4F46E5',
     bg: '#4F46E514',
     route: '/settings/team',
+    page: 'settings_team',
     section: 'team_access',
-    adminOnly: true,
   },
   {
     titleAr: 'واتساب',
@@ -136,8 +135,8 @@ const CARDS: SettingsCard[] = [
     color: '#25D366',
     bg: '#25D36614',
     route: '/settings/whatsapp',
+    page: 'settings_whatsapp',
     section: 'whatsapp',
-    adminOnly: true,
   },
   {
     titleAr: 'سجل المراجعة',
@@ -148,8 +147,8 @@ const CARDS: SettingsCard[] = [
     color: '#7C3AED',
     bg: '#7C3AED14',
     route: '/settings/audit-log',
+    page: 'settings_audit_log',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'استهلاك الذكاء الاصطناعي والرصيد',
@@ -160,8 +159,8 @@ const CARDS: SettingsCard[] = [
     color: '#0F766E',
     bg: '#0F766E14',
     route: '/settings/ai-usage',
+    page: 'settings_ai_usage',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'الموقع الإلكتروني',
@@ -172,20 +171,8 @@ const CARDS: SettingsCard[] = [
     color: '#B8734F',
     bg: '#B8734F14',
     route: '/settings/website',
+    page: 'settings_website',
     section: 'website',
-    adminOnly: true,
-  },
-  {
-    titleAr: 'بوابات تسجيل العملاء',
-    titleEn: 'Lead Portals',
-    descAr: 'بوابات المطورين/المسوّقين التي نسجّل فيها العملاء تلقائياً — الرابط، رقم الدخول، الحقول المطلوبة، وخطوات الأتمتة',
-    descEn: 'Developer/marketer portals we register leads into automatically — login URL, sign-in phone, required fields, and the automation recipe',
-    icon: Globe,
-    color: '#B8734F',
-    bg: '#B8734F14',
-    route: '/model/lead_portals',
-    section: 'documents',
-    adminOnly: true,
   },
   {
     titleAr: 'قوالب المستندات',
@@ -196,8 +183,8 @@ const CARDS: SettingsCard[] = [
     color: '#6B4226',
     bg: '#6B422614',
     route: '/settings/document-templates',
+    page: 'settings_document_templates',
     section: 'documents',
-    adminOnly: true,
   },
   {
     titleAr: 'عناصر الجغرافيا',
@@ -208,8 +195,8 @@ const CARDS: SettingsCard[] = [
     color: '#B8734F',
     bg: '#B8734F14',
     route: '/settings/geo-elements',
+    page: 'settings_geo_elements',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     titleAr: 'مناطق المدن (شمال/جنوب…)',
@@ -220,8 +207,8 @@ const CARDS: SettingsCard[] = [
     color: '#B8734F',
     bg: '#B8734F14',
     route: '/settings/geo-zones',
+    page: 'settings_geo_zones',
     section: 'system_admin',
-    adminOnly: true,
   },
   {
     // The Marketing workspace's own settings (team, content types, workflows,
@@ -234,8 +221,8 @@ const CARDS: SettingsCard[] = [
     color: '#B8734F',
     bg: '#B8734F14',
     route: '/m/settings',
+    page: 'settings_marketing',
     section: 'marketing',
-    adminOnly: true,
   },
   {
     titleAr: 'مراقبة التسويق',
@@ -246,8 +233,8 @@ const CARDS: SettingsCard[] = [
     color: '#6B4226',
     bg: '#6B422614',
     route: '/settings/marketing-ops',
+    page: 'settings_marketing_ops',
     section: 'marketing',
-    adminOnly: true,
   },
   {
     titleAr: 'ذكاء المحتوى',
@@ -258,22 +245,22 @@ const CARDS: SettingsCard[] = [
     color: '#302820',
     bg: '#30282014',
     route: '/settings/content-intelligence',
+    page: 'settings_content_intelligence',
     section: 'marketing',
-    adminOnly: true,
   },
 ];
 
 export default function SettingsPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { language } = useAppStore();
-  const isAdmin = useIsAdmin();
+  const { language, currentUserId, users, profiles, previewProfileId } = useAppStore();
   const isAr = language === 'ar';
 
-  const canConnect = useHas('technical', 'connections.manage');
-  const canManageCompany = useCanAccessPage('company_profile');
-  const opens = (c: SettingsCard) => (c.pageId ? canManageCompany : isAdmin || !c.adminOnly || (canConnect && c.route === '/settings/whatsapp'));
-  const visibleCards = CARDS.filter(opens);
+  // Re-render once workspace access arrives: it decides which cards show.
+  useAccessStore((s) => s.me);
+  const loadAccess = useAccessStore((s) => s.load);
+  useEffect(() => { void loadAccess(); }, [loadAccess]);
+  const visibleCards = CARDS.filter((c) => canAccessPage(currentUserId, users, profiles, c.page, previewProfileId));
 
   return (
     <div className="max-w-4xl">

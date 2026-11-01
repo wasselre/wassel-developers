@@ -16,6 +16,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
  */
 
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
+import { requirePermission } from '../_lib/workspaceAccess.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 
 export const config = {
@@ -31,6 +32,7 @@ const EXT_OK = /^[a-z0-9]{1,8}$/i;
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
   return withAuth(req, async () => {
+    await requirePermission(req, [['sales', 'conversations.send']]);
     const body = (await req.json().catch(() => ({}))) as { filename?: string; mime?: string };
     const filename = typeof body.filename === 'string' ? body.filename : '';
     const mime = typeof body.mime === 'string' ? body.mime : '';

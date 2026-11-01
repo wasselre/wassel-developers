@@ -19,17 +19,17 @@ const BrokersPage = lazy(() => import('./Brokers/BrokersPage'));
 const CommissionsPage = lazy(() => import('./Brokers/CommissionsPage'));
 const CollectionsPage = lazy(() => import('./Collections/CollectionsPage'));
 const sections: readonly SalesSection[] = [
-    { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
-    { key: 'clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
+    { key: 'work-queue', page: 'sw_work_queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
+    { key: 'clients', page: 'sw_clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
     // Reservations to keys handover (owner, 2026-10-25; docs/sales/deals.md).
-    { key: 'deals', icon: Handshake, ar: 'الصفقات', en: 'Deals' },
+    { key: 'deals', page: 'sw_deals', icon: Handshake, ar: 'الصفقات', en: 'Deals' },
     // Brokers, commissions and collections (owner, 2026-11-01; docs/sales/brokers-and-collections.md).
-    { key: 'brokers', icon: Users, ar: 'الوسطاء', en: 'Brokers' },
-    { key: 'commissions', icon: Percent, ar: 'العمولات', en: 'Commissions' },
-    { key: 'collections', icon: Wallet, ar: 'التحصيل', en: 'Collections' },
-    { key: 'whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
-    { key: 'overview', icon: BarChart3, ar: 'نظرة المبيعات', en: 'Sales Overview' },
-    { key: 'settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
+    { key: 'brokers', page: 'sw_brokers', icon: Users, ar: 'الوسطاء', en: 'Brokers' },
+    { key: 'commissions', page: 'sw_commissions', icon: Percent, ar: 'العمولات', en: 'Commissions' },
+    { key: 'collections', page: 'sw_collections', icon: Wallet, ar: 'التحصيل', en: 'Collections' },
+    { key: 'whatsapp', page: 'sw_whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
+    { key: 'overview', page: 'sw_overview', icon: BarChart3, ar: 'نظرة المبيعات', en: 'Sales Overview' },
+    { key: 'settings', page: 'sw_settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
 ];
 /** The simple view's only sections (owner, 2026-10-19; docs/sales/field-rep-view.md). */
 const FIELD_SECTIONS = ['work-queue', 'whatsapp'];
@@ -74,12 +74,12 @@ export default function SalesWorkspace() {
     const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
     const canViewChats = usePermission(chatsModelId, 'view');
     const canWhatsApp = !!chatsModelId && canWhatsAppPage && canViewChats;
-    // Settings = the Sales workspace's settings, for whoever may configure it (not only system administrators).
+    // Settings = the Sales workspace's settings, for roles holding workspace.settings.view.
+    const canSettings = useCanAccessPage('sw_settings');
     const me = useAccessStore(s => s.me);
     const accessStatus = useAccessStore(s => s.status);
     const loadAccess = useAccessStore(s => s.load);
     useEffect(() => { void loadAccess(); }, [loadAccess]);
-    const canSettings = !!me?.workspaces.some(w => w.kind === 'sales' && w.can_configure);
     // A direct link to Settings waits for the permissions instead of bouncing to another section.
     const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
     // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.

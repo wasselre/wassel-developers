@@ -6,7 +6,7 @@ import { listAgents, MaqsamError } from '../_lib/maqsam.js';
 
 export const maxDuration = 60;
 export async function settingsAction(req: Request) {
-  const { client, context } = await maqsamCaller(req);
+  const { client, context } = await maqsamCaller(req, [['sales', 'conversations.view'], ['sales', 'calls.settings']]);
   if (!context.is_manager) return { context };
   const agents = await listAgents();
   if (req.method === 'POST') {

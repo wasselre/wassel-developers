@@ -11,8 +11,8 @@ import {
   useCanAccessPage,
   useApplyViewScope,
   usePermission,
-  useIsAdmin,
 } from "@/hooks/usePermission";
+import { useHas } from "@/lib/access/useAccess";
 import {
   modelByName,
   resolveProjectView,
@@ -64,7 +64,7 @@ export default function InventoryHome() {
   const { section } = useParams();
   const [params, setParams] = useSearchParams();
   const backend = useInventoryState();
-  const admin = useIsAdmin();
+  const canSetDiscount = useHas("inventory", "prices.edit");
   const canOverview = useCanAccessPage("pi_command_center");
   const canProjects = useCanAccessPage("pi_portfolio");
   const pm = modelByName(store.models, "all_projects");
@@ -127,18 +127,21 @@ export default function InventoryHome() {
   const tabs = [
     {
       key: "overview",
+      page: "pi_command_center",
       label: txt("نظرة عامة", "Overview"),
       icon: LayoutDashboard,
       allowed: canOverview,
     },
     {
       key: "projects",
+      page: "pi_portfolio",
       label: txt("المشاريع", "Projects"),
       icon: Building2,
       allowed: canProjects,
     },
     {
       key: "units",
+      page: "pi_portfolio",
       label: txt("الوحدات", "Units"),
       icon: Layers,
       allowed: canProjects,
@@ -431,7 +434,7 @@ export default function InventoryHome() {
               </section>
             ))}
           </div>
-          {admin && (
+          {canSetDiscount && (
             <form
               className="card p-4 flex flex-wrap gap-3 items-center"
               onSubmit={(e) => {

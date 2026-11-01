@@ -103,7 +103,7 @@ describe('the deal timeline', () => {
 });
 
 describe('the migrations', () => {
-  const files = readdirSync('supabase/migrations').filter((f) => f.startsWith('202611022'));
+  const files = readdirSync('supabase/migrations').filter((f) => f.startsWith('20261102200'));
   const text = files.map((f) => readFileSync(join('supabase/migrations', f), 'utf8')).join('\n');
   it('are the three of this feature, and schedule nothing', () => {
     expect(files.length).toBeGreaterThanOrEqual(3);

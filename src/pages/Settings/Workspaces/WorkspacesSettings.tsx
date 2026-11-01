@@ -45,7 +45,7 @@ type SectionId = (typeof SECTIONS)[number]['id'];
 /** Workspaces whose work is staffed by shifts (Level Zero). */
 const COVERAGE_KINDS: WorkspaceKind[] = ['sales'];
 /** Sections opened by a feature's own permission rather than by workspace administration. */
-const SECTION_KEYS: Partial<Record<SectionId, string>> = { brokers: 'brokers.settings', collections: 'collections.settings' };
+const SECTION_KEYS: Partial<Record<SectionId, string>> = { brokers: 'brokers.settings', collections: 'collections.settings', manager_board: 'board.settings.manage' };
 
 /** `only` shows a single workspace without the picker (the Sales tab's settings). */
 export default function WorkspacesSettings({ initialKind, only }: { initialKind?: WorkspaceKind; only?: WorkspaceKind } = {}) {

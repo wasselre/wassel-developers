@@ -11,7 +11,8 @@ export async function requireChatSession(session: string) {
   }
 }
 
-function scopedClient(req: Request): SupabaseClient {
+/** A database client acting as the caller, under their own row security. */
+export function scopedClient(req: Request): SupabaseClient {
   const auth = req.headers.get('Authorization');
   if (!auth?.toLowerCase().startsWith('bearer ') || !auth.slice(7).trim()) throw new AuthError(401, 'missing bearer token');
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;

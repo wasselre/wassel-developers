@@ -141,6 +141,9 @@ import Login from '@/pages/Login';
 import ResetPassword from '@/pages/auth/ResetPassword';
 import MfaSetup from '@/pages/auth/MfaSetup';
 
+/** WhatsApp lines are managed from Settings by whoever holds this permission. */
+const WHATSAPP_CONNECTIONS = { kind: 'technical', key: 'connections.manage' } as const;
+
 /**
  * Auth gate. Renders children only when:
  *   - the initial auth check has finished (`authReady`), AND
@@ -546,7 +549,7 @@ export default function App() {
           <Route path="/settings/menu" element={<RequireAdmin><MenuArrangementPage /></RequireAdmin>} />
           {/* Webhooks are a tab of Workflows (D31); WhatsApp is one page (D30). */}
           <Route path="/settings/webhooks" element={<Navigate to="/workflow?tab=webhooks" replace />} />
-          <Route path="/settings/whatsapp" element={<RequireAdmin><WhatsAppSettingsPage /></RequireAdmin>} />
+          <Route path="/settings/whatsapp" element={<RequireAdmin orPermission={WHATSAPP_CONNECTIONS}><WhatsAppSettingsPage /></RequireAdmin>} />
           <Route path="/settings/whatsapp-numbers" element={<Navigate to="/settings/whatsapp?tab=numbers" replace />} />
           <Route path="/settings/whatsapp-ai" element={<Navigate to="/settings/whatsapp?tab=ai" replace />} />
           <Route path="/settings/document-templates" element={<RequireAdmin><DocumentTemplatesPage /></RequireAdmin>} />

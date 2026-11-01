@@ -6,9 +6,8 @@ Owner decisions, 11 October 2026. Migration `20261011140000_sales_lines_project_
 
 A salesperson's own number is a WAHA session on the existing gateway. It is linked by pairing code: WhatsApp → Linked devices → Link a device → Link with phone number instead. Each line has:
 
-- a name in `config/whatsapp.json` `approvedSessions` (server egress and the device list accept only listed lines);
-- an `app_whatsapp_connections` row: purpose `sales`, `expected_phone`, and `owner_user_id`, which a Sales manager sets in Settings → WhatsApp;
-- an active `whatsapp_numbers` row with `is_operations=false`.
+- an `app_whatsapp_connections` row: its name, purpose `sales`, `expected_phone`, and `owner_user_id`, which a Sales manager sets in Settings → WhatsApp. This row is what approves the line: server egress and the device list accept only lines their company's registry has opened, so no line is named in the repository and a new one needs no deployment;
+- an active `whatsapp_numbers` row with `is_operations=false`, written when the line is activated.
 
 The line is **ready** only when it is paired with its registered phone, approved for inbound, and active. Without an active row the gateway would send on the default line, so a line that is not ready never sends.
 
@@ -77,10 +76,12 @@ The company number is `waha:<session>`, so these deadlines are reported separate
 
 ## Adding a line (runbook)
 
-1. Add the session name, e.g. `app_rep_<name>`, to `approvedSessions`, then run `node scripts/generate-runtime-bindings.mjs` and deploy.
-2. Insert the registry row: purpose `sales`, `expected_phone`, `pairing_enabled=true`. Set the owner.
-3. Create the session in Settings → WhatsApp, then request the code. The owner enters it on the phone within about 2 minutes.
-4. When status is `WORKING` and the identity matches:
-   - set `paired_phone=expected_phone` and `inbound_enabled=true`;
-   - insert the `whatsapp_numbers` row (`is_active`, `is_operations=false`, `is_default=false`).
+All of this happens in Settings → WhatsApp, and needs the Technical workspace's `connections.manage` permission (system owners have it). Nothing is deployed and no SQL is written.
+
+1. Add a line: a session name such as `app_rep_<name>`, its phone, and its purpose. Save it. A Sales manager sets the owner.
+2. **Open line for pairing** (`app_whatsapp_pairing_set`). This approves the line for the gateway.
+3. Create the session, then request the code. The owner enters it on the phone within about 2 minutes.
+4. When the status is `WORKING`, **Confirm link and activate line**. The server checks that the gateway reports the registered phone, then `app_whatsapp_line_activate` sets `paired_phone` and `inbound_enabled` and writes the `whatsapp_numbers` row. The company's first sales line becomes its default.
 5. Test one incoming message and one project send to an approved test number.
+
+**Pause line** takes it out of messaging and lets it be edited; open and activate it again to bring it back.

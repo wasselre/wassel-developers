@@ -3,6 +3,8 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useIsAdmin } from '@/hooks/usePermission';
+import { scopeFor, useAccessStore } from '@/lib/access/useAccess';
+import type { WorkspaceKind } from '@/lib/access/types';
 import { getCurrentAal, isAuthAvailable } from '@/lib/auth';
 import { requiresMfaChallenge } from '@/lib/authAssurance';
 
@@ -24,15 +26,25 @@ import { requiresMfaChallenge } from '@/lib/authAssurance';
  * Admin routes are where config is edited, so they also wait (null) while a
  * reload is still showing the device's saved config copy: they render — or
  * deny — only on the server's profiles and models.
+ *
+ * `orPermission` also opens the route to holders of a workspace permission, who
+ * pass through the same checks.
  */
-export default function RequireAdmin({ children }: { children: ReactNode }) {
+export default function RequireAdmin({ children, orPermission }: { children: ReactNode; orPermission?: { kind: WorkspaceKind; key: string } }) {
   const { t } = useTranslation();
   const location = useLocation();
   const storeReady = useAppStore((s) => s.initialized);
   const configFromDevice = useAppStore((s) => s.configFromDevice);
   const initialized = storeReady && !configFromDevice;
   const addToast = useAppStore((s) => s.addToast);
-  const isAdmin = useIsAdmin();
+  const admin = useIsAdmin();
+  const access = useAccessStore((s) => s.me);
+  const accessStatus = useAccessStore((s) => s.status);
+  const loadAccess = useAccessStore((s) => s.load);
+  useEffect(() => { if (orPermission) void loadAccess(); }, [orPermission, loadAccess]);
+  // Not "denied" while the person's permissions are still on their way.
+  const accessPending = !!orPermission && !admin && (accessStatus === 'idle' || accessStatus === 'loading');
+  const isAdmin = admin || (!!orPermission && scopeFor(access, orPermission.kind, orPermission.key) !== 'none');
   const toastedRef = useRef(false);
 
   // null while the AAL is still resolving.
@@ -62,14 +74,14 @@ export default function RequireAdmin({ children }: { children: ReactNode }) {
   }, [initialized, isAdmin]);
 
   useEffect(() => {
-    if (!initialized) return;
+    if (!initialized || accessPending) return;
     if (isAdmin) return;
     if (toastedRef.current) return;
     toastedRef.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, isAdmin, addToast, t]);
+  }, [initialized, accessPending, isAdmin, addToast, t]);
 
-  if (!initialized) return null;
+  if (!initialized || accessPending) return null;
   if (!isAdmin) return <Navigate to="/" replace />;
   // Admin: wait for AAL probe to finish before deciding.
   if (aal === null) return null;

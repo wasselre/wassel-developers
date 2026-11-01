@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
 
 export class WahaClientError extends Error {
   constructor(public status: number, message: string) {
@@ -84,6 +85,17 @@ export async function requestWahaPairingCode(session: string): Promise<{ code: s
   });
   if (!res.ok) return readError(res, path);
   return await res.json() as { code: string };
+}
+
+/** Once the phone is linked: the server checks the gateway and approves the line for messaging. */
+export async function activateWahaLine(session: string): Promise<WhatsAppDraft> {
+  const path = '/api/whatsapp/session';
+  const res = await authenticatedFetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session, action: 'activate' }),
+  });
+  if (!res.ok) return readError(res, path);
+  return await res.json() as WhatsAppDraft;
 }
 
 async function manageWahaSession(session: string, action: 'create' | 'restart' | 'stop-pairing'): Promise<WahaSessionState> {

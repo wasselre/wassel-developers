@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useIsAdmin } from '@/hooks/usePermission';
+import { useHas } from '@/lib/access/useAccess';
 import {
   Hammer, Zap, Languages, Megaphone,
   Briefcase, Users, ChevronRight,
@@ -266,7 +267,8 @@ export default function SettingsPage() {
   const isAdmin = useIsAdmin();
   const isAr = language === 'ar';
 
-  const visibleCards = isAdmin ? CARDS : CARDS.filter((c) => !c.adminOnly);
+  const canConnect = useHas('technical', 'connections.manage');
+  const visibleCards = isAdmin ? CARDS : CARDS.filter((c) => !c.adminOnly || (canConnect && c.route === '/settings/whatsapp'));
 
   return (
     <div className="max-w-4xl">

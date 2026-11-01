@@ -8,8 +8,11 @@ import { MessageCircle, Phone, Bot } from 'lucide-react';
 import SettingsTabsShell from './components/SettingsTabsShell';
 import WhatsAppAiPage from './WhatsAppAiPage';
 import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
+import { useIsAdmin } from '@/hooks/usePermission';
 
 export default function WhatsAppSettingsPage() {
+  // Holders of the connections permission manage the lines; the assistant is the administrators'.
+  const isAdmin = useIsAdmin();
   return (
     <SettingsTabsShell
       titleAr="واتساب"
@@ -20,7 +23,7 @@ export default function WhatsAppSettingsPage() {
       color="#5b3d83"
       tabs={[
         { id: 'numbers', ar: 'الاتصال والأرقام', en: 'Connection & numbers', icon: Phone, render: () => <WhatsAppSetupPanel /> },
-        { id: 'ai', ar: 'مساعد المشاريع', en: 'Project assistant', icon: Bot, render: () => <WhatsAppAiPage /> },
+        ...(isAdmin ? [{ id: 'ai', ar: 'مساعد المشاريع', en: 'Project assistant', icon: Bot, render: () => <WhatsAppAiPage /> }] : []),
       ]}
     />
   );

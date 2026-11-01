@@ -1,19 +1,27 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { loadWorkspaceConfig } from '@/lib/access/client';
-import { useAccessStore } from '@/lib/access/useAccess';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import type { WorkspaceMember } from '@/lib/access/types';
 import { Phone, ShieldCheck, Save, Plus, MessageCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { loadWhatsAppDrafts, saveWhatsAppDraft } from '@/lib/whatsappSetup/client';
+import { loadWhatsAppDrafts, saveWhatsAppDraft, setWhatsAppPairing } from '@/lib/whatsappSetup/client';
+import { activateWahaLine } from '@/lib/waha/client';
 import { emptySalesDraft, normalizeWhatsAppPhone, validOwnSession, whatsappStructure, type WhatsAppDraft } from '@/lib/whatsappSetup/config';
 import WahaConnectionCard from './WahaConnectionCard';
 import WhatsAppReadiness from '@/pages/Chats/components/WhatsAppReadiness';
 
-export type SetupServices = { load: () => Promise<WhatsAppDraft[]>; save: (draft: WhatsAppDraft) => Promise<WhatsAppDraft> };
-const liveServices: SetupServices = { load: loadWhatsAppDrafts, save: saveWhatsAppDraft };
+export type SetupServices = {
+  load: () => Promise<WhatsAppDraft[]>;
+  save: (draft: WhatsAppDraft) => Promise<WhatsAppDraft>;
+  setPairing: (draft: WhatsAppDraft, enabled: boolean) => Promise<WhatsAppDraft>;
+  activate: (session: string) => Promise<WhatsAppDraft>;
+};
+const liveServices: SetupServices = { load: loadWhatsAppDrafts, save: saveWhatsAppDraft, setPairing: setWhatsAppPairing, activate: activateWahaLine };
 export default function WhatsAppSetupPanel({ services = liveServices }: { services?: SetupServices }) {
   const ar = useAppStore(s => s.language === 'ar');
+  const canConnect = useHas('technical', 'connections.manage');
+  const canAssignOwner = useHas('sales', 'workspace.settings.manage');
   const [drafts, setDrafts] = useState<WhatsAppDraft[]>([]);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
@@ -37,6 +45,19 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
     } catch (err) { setError(ar && err instanceof Error && err.message === 'Enter a valid phone number with its country code.' ? 'أدخل رقماً صحيحاً مع رمز الدولة، أو اتركه فارغاً لإضافته لاحقاً.' : err instanceof Error ? err.message : String(err)); }
     finally { setSaving(null); }
   };
+  /** One step of a saved line's life: open it for pairing, pause it, or confirm the linked phone. */
+  const lineStep = async (index: number, step: () => Promise<WhatsAppDraft>, done: string) => {
+    const draft = drafts[index]; if (!draft) return; setNotice(null); setError(null); setSaving(draft.session_name);
+    try {
+      const saved = await step();
+      setDrafts(rows => rows.map((row, i) => i === index ? { ...row, ...saved } : row));
+      setNotice(done);
+      // The line's number row changes with it. The live device list may be unavailable,
+      // which does not undo this step: the row itself has been read by then.
+      void useAppStore.getState().loadWhatsAppNumbers().catch((err: unknown) => console.error('[whatsapp] device list refresh failed:', err));
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setSaving(null); }
+  };
   return <section className="max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp connection setup">
     <div className="rounded-2xl p-5 md:p-7 border border-sand" style={{background:'#f2ecfa'}}>
       <div className="flex items-center gap-3"><MessageCircle className="text-purple-800" size={28}/><h2 className="text-xl font-bold">{ar ? 'اتصال واتساب للشركة' : 'Company WhatsApp connection'}</h2></div>
@@ -55,9 +76,11 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
         <label className="text-sm">{ar ? 'الاسم بالإنجليزية' : 'English label'}<input aria-label="English label" maxLength={120} className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" value={draft.label_en} onChange={e => change(index,{label_en:e.target.value})}/></label>
         <label className="text-sm">{ar ? 'استخدام الخط' : 'Line purpose'}<select aria-label="Line purpose" className="form-input mt-1 disabled:bg-stone-50 disabled:text-charcoal/60" value={draft.purpose} onChange={e => change(index,{purpose:e.target.value as WhatsAppDraft['purpose']})}><option value="sales">{ar ? 'المبيعات والعملاء' : 'Sales and customers'}</option><option value="operations">{ar ? 'التواصل التشغيلي الداخلي' : 'Internal operations'}</option></select></label>
       </div>
-      <div className="flex gap-3 flex-wrap items-center"><button className="rounded-xl px-4 py-3 bg-copper text-white hover:bg-copper-500 disabled:opacity-50 flex gap-2 items-center" disabled={!ready || !!saving || draft.pairing_enabled} onClick={() => void save(index)}><Save size={16}/>{ar ? 'حفظ مسودة الخط' : 'Save line draft'}</button><button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled>{ar ? 'ربط الهاتف — بعد تجهيز الاتصال' : 'Pair phone — after connection setup'}</button></div>
+      <div className="flex gap-3 flex-wrap items-center"><button className="rounded-xl px-4 py-3 bg-copper text-white hover:bg-copper-500 disabled:opacity-50 flex gap-2 items-center" disabled={!ready || !!saving || draft.pairing_enabled} onClick={() => void save(index)}><Save size={16}/>{ar ? 'حفظ مسودة الخط' : 'Save line draft'}</button>{canConnect && !draft.pairing_enabled && <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled={!ready || !!saving || !whatsappStructure.pairingEnabled || draft.version === 0 || !draft.expected_phone} onClick={() => void lineStep(index, () => services.setPairing(draft, true), ar ? 'فُتح الخط للربط. أنشئ الجلسة أدناه ثم اربط الهاتف.' : 'The line is open for pairing. Create the session below, then link the phone.')}>{ar ? 'فتح الخط للربط' : 'Open line for pairing'}</button>}
+        {canConnect && draft.pairing_enabled && !draft.inbound_enabled && <button className="rounded-xl px-4 py-3 bg-copper text-white hover:bg-copper-500 disabled:opacity-50" disabled={!!saving} onClick={() => void lineStep(index, () => services.activate(draft.session_name), ar ? 'تم تأكيد الرقم المرتبط، والخط مفعّل للرسائل.' : 'The linked number was confirmed and the line is active for messages.')}>{ar ? 'تأكيد الربط وتفعيل الخط' : 'Confirm link and activate line'}</button>}
+        {canConnect && draft.pairing_enabled && <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50" disabled={!!saving} onClick={() => void lineStep(index, () => services.setPairing(draft, false), ar ? 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.' : 'The line is paused and out of messaging. It can be edited now.')}>{ar ? 'إيقاف الخط' : 'Pause line'}</button>}</div>
       <p className="text-xs text-charcoal/60">{ar ? 'الرقم المسجل هنا يجب أن يطابق الرقم المرتبط فعلياً قبل السماح باستخدام الخط.' : 'The phone recorded here must match the linked phone before the line can be used.'}</p>
-      {draft.purpose === 'sales' && draft.version > 0 && <LineOwnerPicker draft={draft} ar={ar} onSaved={(owner) => change(index, { owner_user_id: owner })} />}
+      {canAssignOwner && draft.purpose === 'sales' && draft.version > 0 && <LineOwnerPicker draft={draft} ar={ar} onSaved={(owner) => change(index, { owner_user_id: owner })} />}
       {whatsappStructure.pairingEnabled && draft.pairing_enabled && draft.expected_phone && <WahaConnectionCard session={draft.session_name} phone={draft.expected_phone} label={ar ? draft.label_ar : draft.label_en} allowCreate />}
     </div>)}
     <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length+1}` : 'app_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>

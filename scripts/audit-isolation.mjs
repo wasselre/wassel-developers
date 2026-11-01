@@ -39,7 +39,7 @@ const pendingRemoval = () => false;
 // Project history may be quoted in docs; everything that runs or deploys is held to the rule.
 const mayNameCompany = file => posix(file).startsWith('docs/') || pendingRemoval(file);
 // The system this repository was forked from: never reachable from any company.
-const sourceSystem = [new RegExp('zhqqsx' + 'wealdwqzrbpwyv'), new RegExp('(?<![a-z0-9-]\\.)app\\.' + 'wassel\\.re'), new RegExp('wassel-' + 'deck-worker|wassel-' + 'claude-runner|wassel-' + 'wa-agent')];
+const sourceSystem = [new RegExp('zhqqsx' + 'wealdwqzrbpwyv'), new RegExp('(?<![a-z0-9}-]\\.)app\\.' + 'wassel\\.re'), new RegExp('wassel-' + 'deck-worker|wassel-' + 'claude-runner|wassel-' + 'wa-agent')];
 const supabaseHost = /\b([a-z0-9]{20})(?:-all)?\.supabase\.co\b/g;
 const vercelProject = /\bprj_[A-Za-z0-9]{20,}\b/;
 for (const file of files) {

@@ -2,27 +2,26 @@
 
 The product Wassel sells to real-estate developers. The audited source revision is recorded in `config/provenance.json`. This repository has fresh Git history, its own Supabase project and its own Vercel project.
 
-## Foundation installed
+## How companies run
 
-- Each company has its own Supabase project and its own Vercel project built from this repository; its deployment environment says which (`.env.example`).
-- GitHub: https://github.com/wasselre/wassel-developers (private).
-- Reviewed baseline installed: 450 application tables, 79 views, inherited functions, constraints, triggers and indexes; all application tables have RLS.
-- Configuration only: 43 models, five model groups, seven roles, four profiles, five workflow groups and four marketing content types. Marketing content workflow references were cleared because business workflows are excluded.
-- Eleven private, empty storage buckets. No source users, records, conversations, files, credentials or historical migrations were imported.
-- Each company's first administrator is provisioned deliberately and recorded as its first system owner in the database. The one-time setup endpoint is permanently closed. No first-user adoption is allowed.
-- The app carries the Wassel identity. What a company's customers see carries that company's identity, read from its company profile (Settings → Company profile).
+One codebase runs every company. Each company has its own Supabase project (Mumbai), its own Vercel project and its own address, `companyname.app.wassel.re`. The app carries the Wassel identity; what a company's customers see carries that company's identity from its company profile. `fleet/companies.json` lists the companies, and each company's secrets stay in the ignored `.fleet` folder.
 
-The successful migrations in `supabase/migrations` reproduce the reviewed architecture. PostGIS and pg_trgm live in `extensions`. Browser storage is scoped to the deployment's project. Runtime and deployment guards compare every Supabase URL with `APP_PROJECT_REF` and refuse a missing or different one.
+| Job | Command |
+| --- | --- |
+| Create a company from nothing | `node scripts/fleet/new-company.mjs --slug mena --name-en "Mena" --name-ar "..." --owner-email ... --owner-name ...` |
+| Apply migrations to one company | `node scripts/fleet/apply-chain.mjs --ref <project ref>` |
+| Release to every company | `node scripts/fleet/rollout.mjs` |
+| Bring a change from the source repository | `node scripts/product/neutralize.mjs --patch <in> <out>`, then check each migration by hand |
 
-## Initial access and capabilities
+Fleet commands need `SUPABASE_ACCESS_TOKEN` and a signed-in Vercel CLI. A new company still needs one DNS record at Hostinger: `CNAME <slug>.app -> cname.vercel-dns.com`.
 
-Only active users with the approved administrator profile can access application tables in this foundation phase. Inherited policies are retained for later review but assigned to `service_role`; they are not active for browser users. Every client-accessible table also has the restrictive independent-account boundary. Non-administrator onboarding must include a deliberate review and reactivation of the preserved permissions.
+**Releases.** The test company follows `main`. Every other company follows `release`, which only `rollout.mjs` moves: it checks the test company serves the commit, migrates each company in order, stops at the first failure, then moves `release`.
 
-The record save, delete, search, conflict-report and interest-timeline entrypoints require the approved administrator. Privileged save/delete implementations live in a private schema. Five reviewed manual file functions (library search, document-type creation, saved views, file roles and folder roles) also require that administrator and run with caller permissions. Other inherited application RPCs remain unavailable to browser roles. Storage is private and requires an approved administrator.
+**What a company connects itself.** WhatsApp lines (cloud phone and WAHA gateway), Meta assets, bundle.social and its AI keys are per-company values, listed in `.env.example`. Until they are set, each feature says so on screen and stays off.
 
-Manual uploads have three fresh generic document types and a generic primary classification; no source file configuration was imported. File metadata, signed downloads, original-image previews and record-link lookups use the caller's own table and storage permissions. URLs expire after five minutes. Public sharing, image transformation and AI/background file enrichment remain disabled. The legacy folder-creation freeze is preserved.
+## Product checks
 
-Capabilities have since been switched on one at a time, each by its own config allowlist, which overrides `config/isolation.json`. "Capabilities as configured in code" in [AGENTS.md](AGENTS.md) lists every switch, its gate and whether it is configured on. Handlers and routing middleware reject every other API route. Browser and server network guards permit this application's origin, its own Supabase project and the endpoints each enabled capability allows.
+`node scripts/product/check-neutral.mjs` fails on any company's facts in runtime files. `node scripts/product/check-access.mjs` fails on a route, tab or endpoint without a permission. `node scripts/audit-isolation.mjs` fails if a deployment could reach another company's project.
 
 ## Development and verification
 

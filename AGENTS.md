@@ -11,7 +11,8 @@ This is the product Wassel sells to real-estate developers. One codebase runs ev
 5. **Migrations are the company chain.** `scripts/fleet/apply-chain.mjs` applies `supabase/migrations` to each company and records every file. Add new files only, never edit one a company has applied, keep them backward compatible, keep company data out of them, and keep the chain replayable on a blank database.
 6. **New companies come from one command.** `scripts/fleet/new-company.mjs` builds a company from nothing. If a step needs a person, fix the command.
 7. **No ManyChat.** The product has no ManyChat connection. WhatsApp runs on the current cloud setup (cloud phone and WAHA gateway) behind one connection in the code, until our own messaging layer replaces it.
-8. **The source repository stays separate.** Alkhoyool OS is the source of this code. Changes taken from it pass through `scripts/product/neutralize.mjs` first, and each migration is checked by hand, because some carry that company's data.
+8. **Releases are staged.** The test company follows `main`; every other company follows `release`, which only `scripts/fleet/rollout.mjs` moves. A push to `main` never reaches a customer by itself.
+9. **The source repository stays separate.** Alkhoyool OS is the source of this code. Changes taken from it pass through `scripts/product/neutralize.mjs` first, and each migration is checked by hand, because some carry that company's data.
 
 External actions are switched per capability, not globally: see "Capabilities as configured in code" below. Do not enable further integrations, crons, workers, webhooks or arbitrary HTTP actions without a reviewed capability change.
 

@@ -10,8 +10,20 @@ function token() {
   return value;
 }
 
+/** A dropped connection never reached the API, so asking again is safe. */
+async function send(url, init) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      if (attempt === 4) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 3000));
+    }
+  }
+}
+
 export async function api(path, { method = 'GET', body } = {}) {
-  const response = await fetch(`${API}${path}`, {
+  const response = await send(`${API}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

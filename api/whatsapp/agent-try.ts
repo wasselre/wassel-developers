@@ -12,6 +12,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { waitUntil } from '@vercel/functions';
 import { withAuth, jsonError } from '../_lib/auth.js';
+import { requirePermission } from '../_lib/workspaceAccess.js';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
 import { runAssistantTry } from '../_lib/appAgent/runtime.js';
@@ -24,6 +25,7 @@ const MAX_BODY_BYTES = 32_000;
 async function start(req: Request): Promise<Response> {
   return withAuth(req, async () => {
     if (req.method !== 'POST') return jsonError(405, 'POST required');
+    await requirePermission(req, [['sales', 'assistant.try']]);
     let input: { messages?: unknown };
     try { input = (await req.json()) as typeof input; } catch { return jsonError(400, 'invalid JSON body'); }
     const { data, error } = await scopedClient(req).rpc('app_wa_agent_try_start', { p_messages: input.messages ?? null });

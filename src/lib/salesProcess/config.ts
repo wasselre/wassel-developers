@@ -907,7 +907,7 @@ const MILESTONES: Partial<Record<MilestoneKey, MilestoneConfig>> = {
 const UNANSWERED_END = 'غير متجاوب';
 const step = (day: number, template_key: string, message_ar: string, message_en: string) =>
   ({ day, channel: 'whatsapp' as const, mode: 'task' as const, template_key, message_ar, message_en });
-// The assistant's own rounds: held rows the assistant sends when its checks allow it (docs/whatsapp/assistant-settings.md).
+// The assistant's own rounds: held rows the assistant sends when its checks allow it (docs/whatsapp/project-agent-build.md).
 const autoStep = (day: number, template_key: string, message_ar: string, message_en: string) =>
   ({ day, channel: 'whatsapp' as const, mode: 'auto' as const, template_key, message_ar, message_en });
 const ASSISTANT_AR = 'السلام عليكم، ما زلنا في خدمتك في {{company}}. هل ما زلت تبحث عن عقار؟';

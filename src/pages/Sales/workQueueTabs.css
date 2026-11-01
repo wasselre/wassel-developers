@@ -1,4 +1,4 @@
-.app-work-tabs{display:flex;gap:8px;border-bottom:1px solid var(--app-sand);margin-bottom:24px;overflow-x:auto}
+.app-work-tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--app-sand);margin-bottom:24px}
 .app-work-tabs button{display:flex;align-items:center;gap:8px;white-space:nowrap;padding:12px 16px;border-bottom:3px solid transparent;color:#30282088;font-size:14px;font-weight:700}
 .app-work-tabs button.active{border-color:var(--app-earth);color:var(--app-earth)}
 .app-work-tabs button b{background:#f0e7d7;color:var(--app-earth);border-radius:7px;padding:2px 7px;font-size:12px}

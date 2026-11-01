@@ -110,7 +110,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
         })}
       </div>}
 
-      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-5">
+      <div role="tablist" className="tab-row gap-1 border-b border-sand/50 mb-5">
         {SECTIONS.filter((s) => !['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'brokers', 'collections', 'manager_board', 'assistant'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing'))
           .filter((s) => s.id !== 'line_alerts' || config?.workspace.kind === 'technical')
           .filter((s) => !SECTION_KEYS[s.id] || config?.is_owner || (config?.my_permissions[SECTION_KEYS[s.id]!] ?? 'none') !== 'none').map((s) => (

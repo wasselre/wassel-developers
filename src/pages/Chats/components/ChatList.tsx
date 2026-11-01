@@ -418,7 +418,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
           requests…). Only shown when more than one number is active. */}
       {lines.length > 1 && (
         <div
-          className="flex items-center gap-1.5 px-3 pt-2 pb-1 shrink-0 overflow-x-auto"
+          className="tab-row items-center gap-1.5 px-3 pt-2 pb-1 shrink-0"
           role="tablist"
           aria-label={isAr ? 'رقم الواتساب' : 'WhatsApp number'}
         >

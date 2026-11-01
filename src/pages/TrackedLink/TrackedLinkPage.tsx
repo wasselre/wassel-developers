@@ -102,7 +102,7 @@ export default function TrackedLinkPage() {
       </header>
 
       {page.kind === 'project' && page.sections.length > 1 && (
-        <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-sand/50 bg-cream/95 px-3 py-2 backdrop-blur-sm">
+        <nav className="tab-row sticky top-0 z-10 gap-2 border-b border-sand/50 bg-cream/95 px-3 py-2 backdrop-blur-sm">
           {page.sections.map((s) => (
             <Link
               key={s}

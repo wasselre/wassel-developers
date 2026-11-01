@@ -59,7 +59,7 @@ export default function SettingsTabsShell({
         </div>
       </div>
 
-      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-6">
+      <div role="tablist" className="tab-row gap-1 border-b border-sand/50 mb-6">
         {tabs.map((t) => {
           const TabIcon = t.icon;
           const on = t.id === active.id;

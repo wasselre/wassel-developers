@@ -573,7 +573,7 @@ export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api
     </header>
     {creating && <CreateDashboard api={api} options={options} available={availableBlock} onCreate={(n, items, st) => create(n, items, st)} onCancel={() => setCreating(false)}
       renderBlock={(item, st, actions) => <BlockView item={item} settings={blockSettings(item, st)} api={api} slots={slots} actions={actions} />} />}
-    <nav className="flex gap-1 overflow-x-auto border-b border-sand/50" role="tablist" aria-label={t('Dashboard groups', 'مجموعات اللوحات')}>
+    <nav className="tab-row gap-1 border-b border-sand/50" role="tablist" aria-label={t('Dashboard groups', 'مجموعات اللوحات')}>
       {TABS.map((x) => <button key={x.key} type="button" role="tab" aria-selected={tab === x.key} onClick={() => setTab(x.key)}
         className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px ${tab === x.key ? 'border-copper text-copper' : 'border-transparent text-charcoal/60 hover:text-chocolate'}`}>
         {isAr ? x.ar : x.en}{x.key === 'mine' && pins ? <span className="ms-1.5 text-[11px] rounded-full bg-sand/60 px-1.5">{num(mineItems.length, isAr)}</span> : null}</button>)}

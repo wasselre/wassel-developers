@@ -330,7 +330,7 @@ export default function ProjectDetailPage(
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-sand/50 overflow-x-auto">
+      <div className="tab-row gap-1 border-b border-sand/50">
         {TABS.map((tb) => (
           <button
             key={tb.key}

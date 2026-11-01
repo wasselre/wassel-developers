@@ -182,7 +182,7 @@ export default function MarketingWorkspace() {
           </Link>
         )}
       </div>
-      <nav aria-label={isAr ? 'التسويق' : 'Marketing'} className="flex gap-1 overflow-x-auto border-b border-sand/50">
+      <nav aria-label={isAr ? 'التسويق' : 'Marketing'} className="tab-row gap-1 border-b border-sand/50">
         {sections.map(({ key, to, ar, en, Icon }) => (
           <NavLink
             key={key}

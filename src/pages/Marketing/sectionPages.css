@@ -67,7 +67,7 @@
   .sec-two { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
-  .app-marketing .app-tabs { overflow-x: auto; }
+  .app-marketing .app-tabs { overflow-x: auto; scrollbar-width: none; }
   .app-marketing .app-tab { padding: 11px 12px; white-space: nowrap; }
   .pa-table-wrap { overflow: visible; border: 0; background: none; }
   .pa-table, .pa-table tbody, .pa-table tr, .pa-table td { display: block; width: 100%; }

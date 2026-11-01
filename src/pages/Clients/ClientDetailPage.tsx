@@ -175,7 +175,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       />
 
       {/* Tab nav */}
-      <nav aria-label={isAr ? 'أقسام ملف العميل' : 'Client profile sections'} className="flex gap-1 overflow-x-auto border-b border-sand/40">
+      <nav aria-label={isAr ? 'أقسام ملف العميل' : 'Client profile sections'} className="tab-row gap-1 border-b border-sand/40">
         {TABS.map((t) => {
           const Icon = t.icon;
           return (

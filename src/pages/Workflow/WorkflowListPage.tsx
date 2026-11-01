@@ -368,7 +368,7 @@ export default function WorkflowListPage() {
   return (
     <div>
       <BackToSettings />
-      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-6">
+      <div role="tablist" className="tab-row gap-1 border-b border-sand/50 mb-6">
         {TABS.map((t) => {
           const Icon = t.icon;
           const on = t.id === tab;

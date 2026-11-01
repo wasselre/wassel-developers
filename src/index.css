@@ -50,6 +50,12 @@
   --color-gold-light: #e8d9c0;
 }
 
+/* Tailwind has no such utility, and `::-webkit-scrollbar` rules do nothing here:
+   browsers ignore them once `scrollbar-width` is set, which the base layer does. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+}
+
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
@@ -432,6 +438,26 @@
     border-color: var(--copper);
     background: rgba(107, 66, 38, 0.08);
     color: var(--copper);
+  }
+
+  /* ======= TAB ROW =======
+     A row of tabs never shows a scrollbar. A wide screen wraps it, so a mouse
+     reaches every tab; a phone swipes it. `overflow-x` alone also lets the row
+     scroll up and down by the pixel a `-mb-px` tab hangs below it, which draws a
+     vertical bar, so that axis is off and the padding holds the tab's underline. */
+  .tab-row {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 767px) {
+    .tab-row {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding-bottom: 1px;
+      scrollbar-width: none;
+    }
   }
 }
 

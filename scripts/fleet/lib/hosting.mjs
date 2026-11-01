@@ -10,12 +10,14 @@ const REPOSITORY_OWNER = 'wasselre';
 
 function vercel(path, { method = 'GET', body } = {}) {
   const url = `${path}${path.includes('?') ? '&' : '?'}teamId=${TEAM}`;
-  const argv = ['vercel', 'api', url, '--method', method, '--raw'];
-  const run = spawnSync('npx', argv, {
+  const quoted = process.platform === 'win32' ? `"${url}"` : url; // cmd.exe treats & as a separator
+  const argv = ['api', quoted, '--method', method, '--raw'];
+  if (body !== undefined) argv.push('--input', '-');
+  const run = spawnSync('vercel', argv, {
     input: body === undefined ? undefined : JSON.stringify(body),
     encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 1 << 26,
   });
-  if (run.status !== 0) throw new Error(`vercel ${method} ${path} failed: ${(run.stderr || run.stdout).slice(0, 500)}`);
+  if (run.status !== 0) throw new Error(`vercel ${method} ${path} failed: ${(run.stderr || run.stdout).slice(-500)}`);
   return run.stdout ? JSON.parse(run.stdout) : null;
 }
 
@@ -38,19 +40,17 @@ export async function deployHosting({ slug, ref, origin, anonKey, serviceRoleKey
   const supabaseUrl = `https://${ref}.supabase.co`;
   const plain = (key, value) => ({ key, value, type: 'plain', target: ['production', 'preview'] });
   const secret = (key, value) => ({ key, value, type: 'encrypted', target: ['production', 'preview'] });
-  vercel(`/v10/projects/${project.id}/env?upsert=true`, {
-    method: 'POST',
-    body: [
-      plain('APP_PROJECT_REF', ref),
-      plain('VITE_APP_PROJECT_REF', ref),
-      plain('APP_ORIGIN', origin),
-      plain('SUPABASE_URL', supabaseUrl),
-      plain('VITE_SUPABASE_URL', supabaseUrl),
-      plain('SUPABASE_ANON_KEY', anonKey),
-      plain('VITE_SUPABASE_ANON_KEY', anonKey),
-      secret('SUPABASE_SERVICE_ROLE_KEY', serviceRoleKey),
-    ],
-  });
+  // The CLI's --input takes one JSON object, so each variable goes on its own.
+  for (const variable of [
+    plain('APP_PROJECT_REF', ref),
+    plain('VITE_APP_PROJECT_REF', ref),
+    plain('APP_ORIGIN', origin),
+    plain('SUPABASE_URL', supabaseUrl),
+    plain('VITE_SUPABASE_URL', supabaseUrl),
+    plain('SUPABASE_ANON_KEY', anonKey),
+    plain('VITE_SUPABASE_ANON_KEY', anonKey),
+    secret('SUPABASE_SERVICE_ROLE_KEY', serviceRoleKey),
+  ]) vercel(`/v10/projects/${project.id}/env?upsert=true`, { method: 'POST', body: variable });
   let dns = null;
   try {
     vercel(`/v10/projects/${project.id}/domains`, { method: 'POST', body: { name: host } });

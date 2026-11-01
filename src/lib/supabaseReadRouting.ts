@@ -50,7 +50,11 @@
  * 20261025100000 the home and WhatsApp functions above also call
  * dashboard_ignored_clients/_contacts/_phones and ksa_phone_canon, and since
  * 20261025120000 these call dashboard_test_clients/_contacts and phone_key; all
- * only read.
+ * only read. Brokers, commissions and collections (20261102200000-200100, STABLE,
+ * checked in pg_proc on 2026-11-01): their helpers (commerce_require, can,
+ * sales_client_scope, sales_scope_client_ids, broker_rules, collection_rules,
+ * instalment_lines, collection_totals, ws_tz) only read; the write RPCs and
+ * app_collection_reminders_run are not listed.
  *
  * app_company_profile_public and app_company_profile_get (2026-11-01) are STABLE,
  * read one row and call only app_user_id and has, which read.
@@ -62,15 +66,23 @@
 const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_access_me: [],
   app_access_workspace: [],
+  app_broker_client_search: [],
+  app_broker_directory: [],
+  app_broker_registration_list: ['p_broker', 'p_project', 'p_state'],
+  app_broker_rules: [],
   app_callback_lookup: [],
   app_company_profile_get: [],
   app_company_profile_public: [],
   app_client_timeline: ['p_from', 'p_to'],
+  app_collection_list: ['p_project', 'p_owner'],
+  app_collection_rules: [],
+  app_commission_list: ['p_status', 'p_project', 'p_broker'],
   app_coverage_windows: [],
   app_dashboard_ignored: [],
   app_dashboard_options: [],
   app_dashboard_pins_list: [],
   app_dashboards_list: [],
+  app_deal_schedule: [],
   app_deals: [],
   app_home_now: [],
   app_home_period: [],

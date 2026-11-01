@@ -7,7 +7,7 @@ it from the request to the keys.
 
 Owner decisions:
 - The deal ends at the **keys handover**.
-- Only the **payment method** is tracked (cash or bank financing), not an instalment schedule.
+- ~~Only the **payment method** is tracked (cash or bank financing), not an instalment schedule.~~ Superseded on 2026-11-01: a deal can carry a dated schedule, shown in the deal panel ([brokers-and-collections.md](brokers-and-collections.md)). The payment method stays as described here.
 - **Agents see their own clients' deals.** Whoever has «مستندات الحجز وضوابط الإدخال» (`reservations.manage`, the sales manager) sees all.
 
 ## Stages
@@ -62,7 +62,7 @@ The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `
   - The tab uses page id `sw_deals` (`clients.view`). It is hidden in the phone simple view, like Clients.
 - **The deal panel** (`DealPanel.tsx`):
   - The reservation's progress card (`ReservationGates`), with the hold and extension.
-  - Payment method, bank financing, الإفراغ and the handover, each showing its recorded steps and the form for the next one.
+  - Payment method, the instalment schedule (with `collections.view`), bank financing, الإفراغ and the handover, each showing its recorded steps and the form for the next one.
   - Notes and the timeline.
 - **Links:** «فتح الصفقة» on the client's reservation card (follow-up page) and in the unit drawer opens `/sales-workspace/deals?deal=<id>`.
 

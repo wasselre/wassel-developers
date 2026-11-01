@@ -18,6 +18,7 @@ import {
   CLIENT_EVENTS, DealsApiContext, dealFlags, dealStage, eventLabel, FINANCING_LABEL, FINANCING_STEPS, FLAG_LABEL, money, riyadhDay, STAGE_LABEL, TRANSFER_LABEL, TRANSFER_STEPS,
   type DealAction, type DealRow, type DealStage, type DealState, type FinancingStatus,
 } from '@/lib/deals/deals';
+import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 
 /** Uploading and opening files; local QA injects stand-ins. */
 export interface DealFiles { upload: (file: File, reservation: AppRecord) => Promise<string>; open: (fileId: string) => Promise<void> }
@@ -37,6 +38,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   // Cancelling is the database's inventory_action rule: reservations.manage, inventory editing or an administrator.
   const holdsManage = useHas('sales', 'reservations.manage');
   const editsInventory = useHas('inventory', 'projects.edit');
+  const seesSchedule = useHas('sales', 'collections.view');
   const admin = useAppStore((s) => !!s.currentUserId && isAdmin(s.currentUserId, s.users, s.profiles, s.previewProfileId));
   const [state, setState] = useState<DealState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +154,8 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
             </div>
             {!live.payment_method && <p className="text-charcoal/60">{t('اختر كيف سيدفع العميل لتظهر الخطوة التالية.', 'Choose how the client pays to see the next step.')}</p>}
           </Section>}
+
+          {state && seesSchedule && live.status !== 'draft' && <DealSchedule reservationId={row.id} isAr={isAr} onChanged={() => void reload()} />}
 
           {state && active && (live.payment_method === 'financing' || state.financing) && <Section icon={<Landmark size={15} />} title={t('التمويل البنكي', 'Bank financing')}>
             <Steps isAr={isAr} steps={state.financing?.steps} label={(s) => FINANCING_LABEL[s as FinancingStatus]?.[isAr ? 0 : 1] ?? s} day={day} />

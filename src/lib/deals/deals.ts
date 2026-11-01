@@ -275,6 +275,11 @@ export const EVENT_LABEL: Record<string, [string, string]> = {
   deal_handover: ['التسليم', 'Handover'],
   deal_extend_hold: ['تمديد الحجز', 'Hold extended'],
   deal_note: ['ملاحظة', 'Note'],
+  schedule_saved: ['حُفظ جدول الدفعات', 'Instalment schedule saved'],
+  payment_recorded: ['سُجّلت دفعة', 'Payment recorded'],
+  payment_voided: ['عُكست دفعة', 'Payment reversed'],
+  instalment_waived: ['أُعفي من دفعة', 'Instalment waived'],
+  instalment_unwaived: ['أُلغي الإعفاء من دفعة', 'Instalment waiver undone'],
 };
 /** Steps the customer takes on the link (recorded without a staff member). */
 export const CLIENT_EVENTS = new Set(['reservation_opened_by_client', 'reservation_signed_by_client', 'reservation_receipt_from_client']);

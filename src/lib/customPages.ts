@@ -36,6 +36,10 @@ export type CustomPageId =
   | 'sw_overview'
   | 'sw_clients'
   | 'sw_deals'
+  | 'sw_brokers'
+  | 'sw_broker_registrations'
+  | 'sw_commissions'
+  | 'sw_collections'
   | 'sw_work_queue'
   | 'sw_whatsapp'
   | 'sw_unanswered'
@@ -150,6 +154,42 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     label_en: 'Deals (Sales)',
     icon: Handshake,
     default_access: 'all',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'sw_brokers',
+    route: '/sales-workspace/brokers',
+    label_ar: 'الوسطاء — المبيعات',
+    label_en: 'Brokers (Sales)',
+    icon: Handshake,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'sw_broker_registrations',
+    route: '/sales-workspace/brokers',
+    label_ar: 'تسجيلات الوسطاء — المبيعات',
+    label_en: 'Broker registrations (Sales)',
+    icon: Handshake,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'sw_commissions',
+    route: '/sales-workspace/commissions',
+    label_ar: 'العمولات — المبيعات',
+    label_en: 'Commissions (Sales)',
+    icon: Handshake,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'sw_collections',
+    route: '/sales-workspace/collections',
+    label_ar: 'التحصيل — المبيعات',
+    label_en: 'Collections (Sales)',
+    icon: Handshake,
+    default_access: 'admin',
     hidden_from_sidebar: true,
   },
   {

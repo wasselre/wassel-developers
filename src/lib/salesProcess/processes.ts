@@ -96,7 +96,7 @@ export const PROCESSES: readonly ProcessDef[] = [
     // A cancelled or expired reservation stays here (owner decision,
     // 2026-10-10): status «حجز ملغي» / «حجز منتهي» and a follow-up call the
     // next day — never back to the after-visit call.
-    task_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up'],
+    task_types: ['reservation_document_follow_up', 'cancelled_reservation_follow_up', 'instalment_collection_follow_up'],
     milestones: ['reservation_created', 'reservation_sent', 'reservation_confirmed', 'reservation_closed'],
     sequences: [],
     exits: [

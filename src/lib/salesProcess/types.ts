@@ -34,6 +34,8 @@ export type FollowUpTypeKey =
   | 'appointment_reminder'
   // A cancelled or expired reservation (docs/level-zero.md, reservation cancellation).
   | 'cancelled_reservation_follow_up'
+  // A reminder of an instalment (docs/sales/brokers-and-collections.md).
+  | 'instalment_collection_follow_up'
   // The customer asked for a salesperson; a maintenance request.
   | 'sales_request'
   | 'maintenance_request'

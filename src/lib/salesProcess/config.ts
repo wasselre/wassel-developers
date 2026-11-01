@@ -693,6 +693,52 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { ...recontactLater('cancelled_reservation_follow_up'), secondary: true },
     ],
   },
+  {
+    // A reminder of an instalment (owner decision, 2026-11-01;
+    // docs/sales/brokers-and-collections.md). Created by the collection reminder
+    // step at the times set in the workspace. It is deliberately in no stage's
+    // list: instalments can outlive a closed stage. The client's status is left
+    // alone, and nothing is sent to the client automatically.
+    type: 'instalment_collection_follow_up',
+    label_ar: 'متابعة تحصيل دفعة',
+    label_en: 'Instalment collection follow-up',
+    objective_ar: 'تذكير العميل بالدفعة ومعرفة موعد السداد. لا يُرسل للعميل شيء تلقائياً.',
+    objective_en: 'Remind the client of the instalment and find out when it will be paid. Nothing is sent to the client automatically.',
+    primary_channel: 'call',
+    stage: 'حجز',
+    context_blocks: ['previous_attempts', 'latest_call_summary'],
+    preference_summary_fields: [],
+    allowed_outcomes: [
+      {
+        value: 'instalment_promised',
+        requires: { ...REQ_ACTUAL, reschedule_contact_date: true },
+        next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'instalment_collection_follow_up', use_field: 'reschedule_contact_date' },
+      },
+      {
+        value: 'instalment_paid_reported',
+        requires: { ...REQ_ACTUAL },
+        waiting: 'existing_work',
+        next_action_preview: { kind: 'none', note_en: 'Whoever records payments enters it in the deal\'s schedule', note_ar: 'يسجّلها المسؤول عن الدفعات في جدول الصفقة' },
+      },
+      {
+        value: 'no_answer',
+        requires: { ...REQ_ACTUAL },
+        next_action_preview: { kind: 'create_followup', create_followup_type: 'instalment_collection_follow_up', delay_days: 1 },
+        max_attempts: 3,
+        on_max_attempts: {
+          next_action: { kind: 'create_followup', create_followup_type: 'whatsapp_follow_up', delay: { value: 1, unit: 'days' } },
+          note_en: 'Three unanswered calls — continue on WhatsApp', note_ar: 'ثلاث مكالمات بلا رد — المتابعة عبر واتساب',
+        },
+        secondary: true,
+      },
+      {
+        value: 'recontact_later',
+        requires: { ...REQ_ACTUAL, reschedule_contact_date: true },
+        next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'instalment_collection_follow_up', use_field: 'reschedule_contact_date' },
+        secondary: true,
+      },
+    ],
+  },
 ];
 
 // The inherited catalog, with source-only property search removed

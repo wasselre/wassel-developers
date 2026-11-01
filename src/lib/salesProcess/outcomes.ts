@@ -88,6 +88,9 @@ export const OUTCOME_CATALOG: readonly OutcomeCatalogEntry[] = [
   // --- Cancelled or expired reservation follow-up (owner decision, 2026-10-10) ---
   { value: 'wants_another_unit', label_ar: 'يريد وحدة أخرى', label_en: 'Wants another unit', tone: 'positive' },
   { value: 'interested_later', label_ar: 'مهتم لاحقاً', label_en: 'Interested later', tone: 'neutral' },
+  // --- Instalment collection follow-up (owner, 2026-11-01) ---
+  { value: 'instalment_promised', label_ar: 'وعد بالسداد', label_en: 'Promised to pay', tone: 'positive' },
+  { value: 'instalment_paid_reported', label_ar: 'أفاد بأنه سدّد', label_en: 'Says it is paid', tone: 'positive' },
   // --- Register call result (owner, 2026-10-13): who called, recorded by the engine ---
   { value: 'maintenance_owner', label_ar: 'عميل مالك — صيانة', label_en: 'Owner — maintenance', tone: 'positive' },
   { value: 'caller_supplier', label_ar: 'مورد', label_en: 'Supplier', tone: 'neutral' },

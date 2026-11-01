@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
-import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Handshake } from 'lucide-react';
+import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Handshake, Users, Percent, Wallet } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
-import { useAccessStore } from '@/lib/access/useAccess';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import MyClientsPage from './MyClientsPage';
 import AppMyWork from './AppMyWork';
 import AppOverview from './AppOverview';
@@ -15,11 +15,18 @@ import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBaseP
 import './sales.css';
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
 const DealsPage = lazy(() => import('./Deals/DealsPage'));
+const BrokersPage = lazy(() => import('./Brokers/BrokersPage'));
+const CommissionsPage = lazy(() => import('./Brokers/CommissionsPage'));
+const CollectionsPage = lazy(() => import('./Collections/CollectionsPage'));
 const sections: readonly SalesSection[] = [
     { key: 'work-queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
     { key: 'clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
     // Reservations to keys handover (owner, 2026-10-25; docs/sales/deals.md).
     { key: 'deals', icon: Handshake, ar: 'الصفقات', en: 'Deals' },
+    // Brokers, commissions and collections (owner, 2026-11-01; docs/sales/brokers-and-collections.md).
+    { key: 'brokers', icon: Users, ar: 'الوسطاء', en: 'Brokers' },
+    { key: 'commissions', icon: Percent, ar: 'العمولات', en: 'Commissions' },
+    { key: 'collections', icon: Wallet, ar: 'التحصيل', en: 'Collections' },
     { key: 'whatsapp', icon: MessageCircle, ar: 'واتساب', en: 'WhatsApp' },
     { key: 'overview', icon: BarChart3, ar: 'نظرة المبيعات', en: 'Sales Overview' },
     { key: 'settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
@@ -54,6 +61,14 @@ export default function SalesWorkspace() {
     const canWork = useCanAccessPage('sw_work_queue');
     const canClients = useCanAccessPage('sw_clients');
     const canDeals = useCanAccessPage('sw_deals');
+    const canBrokerDirectory = useCanAccessPage('sw_brokers');
+    const canBrokerRegistrations = useCanAccessPage('sw_broker_registrations');
+    const canBrokerRules = useHas('sales', 'brokers.settings');
+    const canBrokers = canBrokerDirectory || canBrokerRegistrations || canBrokerRules;
+    const canCommissions = useCanAccessPage('sw_commissions');
+    const canCollectionList = useCanAccessPage('sw_collections');
+    const canCollectionRules = useHas('sales', 'collections.settings');
+    const canCollections = canCollectionList || canCollectionRules;
     const canOverview = useCanAccessPage('sw_overview');
     const canWhatsAppPage = useCanAccessPage('sw_whatsapp');
     const chatsModelId = useAppStore(s => s.models.find(model => model.name === 'chats')?.id ?? '');
@@ -69,10 +84,10 @@ export default function SalesWorkspace() {
     const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
     // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.
     const { simple: fieldRep } = useSalesView();
-    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, deals: canDeals, whatsapp: canWhatsApp, overview: canOverview, settings: canSettings || settingsPending };
+    const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, deals: canDeals, brokers: canBrokers, commissions: canCommissions, collections: canCollections, whatsapp: canWhatsApp, overview: canOverview, settings: canSettings || settingsPending };
     // The simple view shows My Work and WhatsApp only; access to the rest is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
-    const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canDeals, canWhatsApp, canOverview, canSettings, fieldRep]);
+    const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canDeals, canBrokers, canCommissions, canCollections, canWhatsApp, canOverview, canSettings, fieldRep]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.
     const requested = params.section ?? (params.recordId ? 'whatsapp' : undefined);
     // The dashboards moved to the home page (owner, 2026-10-20); old links open it.
@@ -84,7 +99,7 @@ export default function SalesWorkspace() {
     return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/brand/wassel-symbol-earth.svg" alt=""/><div><p className="app-eyebrow">{isAr ? 'وصل' : 'WASSEL'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
  <SalesSectionBar className="shrink-0" sections={visible} active={active} isAr={isAr} field={fieldRep} onPick={key => navigate(`/sales-workspace/${key}`)}/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
- {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'deals' && <Suspense fallback={null}><DealsPage /></Suspense>}{active === 'overview' && <AppOverview />}{active === 'settings' && <SalesSettingsPage />}
+ {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'deals' && <Suspense fallback={null}><DealsPage /></Suspense>}{active === 'brokers' && <Suspense fallback={null}><BrokersPage /></Suspense>}{active === 'commissions' && <Suspense fallback={null}><CommissionsPage /></Suspense>}{active === 'collections' && <Suspense fallback={null}><CollectionsPage /></Suspense>}{active === 'overview' && <AppOverview />}{active === 'settings' && <SalesSettingsPage />}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </div>;
 }

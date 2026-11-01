@@ -678,7 +678,7 @@ function buildService(x: Ctx) {
       ? service(x, 'assign', L(x.lang, 'Responsible (service rule)', 'المسؤول (قاعدة الخدمة)'), [
         { label: L(x.lang, 'Who', 'من'), value: responsibleWords(rule.responsible, role, x.lang) },
         { label: L(x.lang, 'Hours', 'الأوقات'), value: hoursWords(rule) },
-        { label: L(x.lang, 'Clock starts', 'تبدأ المهلة'), value: rule.clock_start === 'salesperson_requested' ? L(x.lang, 'when the customer asks for a salesperson', 'عند طلب العميل موظفاً') : L(x.lang, 'at the first message', 'عند أول رسالة') }], [])
+        { label: L(x.lang, 'Clock starts', 'تبدأ المهلة'), value: L(x.lang, 'at the first message', 'عند أول رسالة') }], [])
       : service(x, 'assign', L(x.lang, 'Assign to the on-shift responder', 'الإسناد لمن على رأس الدوام'), [
         { label: L(x.lang, 'Who', 'من'), value: L(x.lang, 'The owner if on shift, else the first primary', 'المالك إن كان في دوامه، وإلا أول أساسي') },
         { label: L(x.lang, 'Schedules', 'الجداول'), value: L(x.lang, 'Roles and Members tabs', 'تبويبا الأدوار والأعضاء') }], []);

@@ -8,7 +8,7 @@ const pick = (p: Pair | undefined, isAr: boolean, fallback: string) => (p ? (isA
 
 export const GROUPS: Record<GroupKind, Pair> = {
   all: ['All clients', 'كل العملاء'], new_arrivals: ['New arrivals', 'العملاء الجدد'],
-  broadcasts: ['Broadcasts', 'البث'], campaigns: ['ManyChat campaigns', 'حملات ManyChat'], ads: ['Ads', 'الإعلانات'],
+  ads: ['Ads', 'الإعلانات'],
 };
 export const MEASURES: Record<Measure, Pair> = {
   clients: ['Clients', 'العملاء'], events: ['What happened', 'ماذا حدث'], tasks: ['Tasks created', 'المهام المنشأة'],
@@ -38,7 +38,7 @@ export const VIEWS_FOR: Record<Measure, View[]> = {
 };
 const KINDS: Record<string, Pair> = {
   client_created: ['Client added', 'أضيف العميل'], client_imported: ['Client imported', 'استيراد العميل'], whatsapp_in: ['WhatsApp from client', 'واتساب من العميل'], whatsapp_out: ['WhatsApp from the bot', 'واتساب من البوت'],
-  whatsapp_staff: ['WhatsApp from the team', 'واتساب من الفريق'], bot_signal: ['Bot step', 'خطوة في البوت'], broadcast: ['Broadcast', 'بث'],
+  whatsapp_staff: ['WhatsApp from the team', 'واتساب من الفريق'], 
   call_in: ['Call in', 'اتصال وارد'], call_out: ['Call out', 'اتصال صادر'], task_created: ['Task created', 'أنشئت مهمة'], task_assigned: ['Task assigned', 'أسندت مهمة'],
   task_done: ['Task done', 'أنجزت مهمة'], task_cancelled: ['Task cancelled', 'ألغيت مهمة'], appointment: ['Appointment booked', 'حجز موعد'],
   visit: ['Visit', 'زيارة'], reservation: ['Reservation', 'حجز وحدة'], change: ['Changed', 'تغيير'],
@@ -57,7 +57,7 @@ const FIELDS: Record<string, Pair> = {
   appointment_date: ['Appointment date', 'تاريخ الموعد'], reservation_status: ['Reservation status', 'حالة الحجز'], payment_status: ['Payment', 'الدفع'],
 };
 
-/** Bot buttons, by what they mean (the exact ManyChat label is kept on each tap). */
+/** Buttons a client tapped, by what they mean. */
 const TAPS: Record<string, Pair> = {
   project_view: ['Project details', 'بيانات المشروع'], location: ['Project location', 'موقع المشروع'], sales_request: ['Talk to sales', 'تحدث مع المبيعات'],
   visit_request: ['Book a visit', 'حجز موعد زيارة'], register_interest: ['Registered interest', 'تسجيل اهتمام'], maintenance: ['Maintenance', 'الصيانة'],
@@ -73,8 +73,7 @@ export function sinceLabel(g: CardSpec['group'], isAr: boolean): string | null {
   switch (g.kind) {
     case 'all': return g.active ? (isAr ? 'أول نشاط' : 'First activity') : null;
     case 'new_arrivals': return isAr ? 'أول تواصل' : 'First contact';
-    case 'broadcasts': return isAr ? 'وصله البث' : 'Got the broadcast';
-    default: return isAr ? 'أول ضغطة' : 'First tap';
+    default: return isAr ? 'أول تواصل' : 'First contact';
   }
 }
 
@@ -84,9 +83,7 @@ export function groupMembersLabel(g: CardSpec['group'], isAr: boolean): string {
   switch (g.kind) {
     case 'all': return g.active ? (isAr ? 'العملاء النشطون في الفترة' : 'Clients active in the period') : (isAr ? 'كل العملاء' : 'All clients');
     case 'new_arrivals': return isAr ? 'العملاء الجدد' : 'New arrivals';
-    case 'broadcasts': return (isAr ? 'عملاء البث' : 'Broadcast clients') + inPeriod;
-    case 'ads': return (isAr ? 'عملاء الإعلانات' : 'Ad clients') + inPeriod;
-    default: return (isAr ? 'عملاء الحملات' : 'Campaign clients') + inPeriod;
+    default: return (isAr ? 'عملاء الإعلانات' : 'Ad clients') + inPeriod;
   }
 }
 
@@ -94,7 +91,7 @@ export function groupMembersLabel(g: CardSpec['group'], isAr: boolean): string {
 export function groupLabel(g: CardSpec['group'], isAr: boolean): string {
   const base = pick(GROUPS[g.kind], isAr, g.kind);
   if (g.kind === 'all' && g.active) return isAr ? 'العملاء النشطون في الفترة' : 'Clients active in the period';
-  if ((g.kind === 'broadcasts' || g.kind === 'campaigns' || g.kind === 'ads') && g.in_period) return isAr ? `${base} في الفترة` : `${base} in the period`;
+  if (g.kind === 'ads' && g.in_period) return isAr ? `${base} في الفترة` : `${base} in the period`;
   return base;
 }
 export const tapLabel = (k: string, isAr: boolean) => pick(TAPS[k], isAr, k.replace(/_/g, ' '));

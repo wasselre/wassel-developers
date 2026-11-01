@@ -26,7 +26,7 @@ export interface MetaObject {
   daily_budget: number | null; lifetime_budget: number | null; budget_remaining: number | null; learning_stage: string | null;
   issues: MetaIssue[]; listed_at: string | null;
   period: MetaSums | null; today: MetaSums | null; total: MetaTotal | null;
-  link: { id: string; label: string; tag_id: string; tag_name: string | null } | null;
+  link: { id: string; label: string } | null;
 }
 export interface MetaRun { id: string; trigger: 'schedule' | 'manual'; started_at: string; finished_at: string | null;
   status: 'running' | 'ok' | 'partial' | 'rate_limited' | 'error' | 'expired'; error: string | null; warnings: string[] }

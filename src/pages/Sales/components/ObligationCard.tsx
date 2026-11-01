@@ -9,8 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BellRing, Clock, MessageCircle, MessageSquareOff, Timer } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { openManyChatPopup } from '@/lib/manychatPopup';
-import { MANYCHAT_CONVERSATION_ACCOUNT, manychatConversationUrl } from '@/lib/manychatConversation';
+import { openChatPopup } from '@/lib/chatPopup';
 import { isoToZoned, zonedToIso } from '@/lib/access/zonedTime';
 import {
   NO_REPLY_REASONS, byUrgency, countdown, isLate, loadResponseBoard, markNoReplyNeeded, noReplyError, promiseAnswer, promiseError,
@@ -104,8 +103,8 @@ export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssigne
     return u ? (isAr ? u.name_ar : u.name_en) : (isAr ? 'غير معيّن' : 'Unassigned');
   };
   const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short' }) : '');
-  const conversation = o.manychat_contact_id && manychatConversationUrl(MANYCHAT_CONVERSATION_ACCOUNT, o.manychat_contact_id)
-    ? () => openManyChatPopup(o.manychat_contact_id!, o.client_name || o.customer_phone, o.client_id)
+  const conversation = o.chat_record_id
+    ? () => openChatPopup(o.chat_record_id!)
     : o.client_id ? () => onWhatsApp(o.client_id!, o.customer_phone) : null;
 
   const submit = async () => {

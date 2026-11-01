@@ -42,13 +42,11 @@ export default function LevelZeroReadiness({ isAr, onChanged }: { isAr: boolean;
         detail={isAr ? `${n(r.shifts.length)} دور له جدول عمل؛ ${n(r.shifts_without_primary)} بلا شخص أساسي يحمله.${r.on_duty_now !== undefined ? ` على رأس الدوام الآن: ${n(r.on_duty_now)}.` : ''}`
           : `${n(r.shifts.length)} roles with a working schedule; ${n(r.shifts_without_primary)} without a primary person holding them.${r.on_duty_now !== undefined ? ` On duty now: ${n(r.on_duty_now)}.` : ''}`} />
       {(r.service_rules ?? []).map((sr) => (
-        <Row key={sr.key} ok={sr.enabled && sr.responsible_staffed && (!sr.signal || sr.signal.clock_start !== 'salesperson_requested' || (sr.signal.configured && !!sr.signal.seen_at))}
+        <Row key={sr.key} ok={sr.enabled && sr.responsible_staffed}
           title={isAr ? sr.label_ar : sr.label_en}
           detail={[
             sr.enabled ? (isAr ? 'مفعّلة.' : 'On.') : (isAr ? 'متوقفة (تُطبَّق الأهداف السابقة).' : 'Off (earlier targets apply).'),
             sr.responsible_staffed ? '' : (isAr ? ' لا أحد يحمل الدور المسؤول.' : ' Nobody holds the responsible role.'),
-            sr.signal && sr.signal.clock_start === 'salesperson_requested' ? (!sr.signal.configured ? (isAr ? ' إشارة «طلب موظف» غير مضبوطة: المهلة من أول رسالة.' : ' The “asks for a salesperson” signal is not set: the clock starts at the first message.')
-              : !sr.signal.seen_at ? (isAr ? ' الإشارة مضبوطة ولم تصل من ManyChat بعد.' : ' The signal is set but has not arrived from ManyChat yet.') : '') : '',
           ].join('')} />
       ))}
       <Row ok title={isAr ? 'الإجازات والإغلاقات القادمة' : 'Upcoming holidays and closures'}

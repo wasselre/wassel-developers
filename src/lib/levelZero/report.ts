@@ -36,13 +36,12 @@ export interface ServiceRuleCard {
   total: number; on_time: number; late: number; pending: number; pct_on_time: number | null; meets: boolean | null; median_minutes?: number | null;
   inside: { total: number; on_time: number; pct?: number | null }; outside: { total: number; on_time?: number; pct?: number | null; excluded?: boolean; answered?: number };
   basis?: Record<string, number>; by_person: Array<{ user: UserRef | null; user_id: string | null; total: number; misses: number }>; items: ServiceRuleItem[];
-  answered?: number; missed?: number; missing_evidence?: number; apologies_held?: number; awaiting_signal?: number;
+  answered?: number; missed?: number; missing_evidence?: number; apologies_held?: number;
   /** The duty responsible (20261010200200); misses per person are the duty holder's at the deadline. */
   duty?: string;
-  /** Rule 4 (new leads): measured ad leads and broadcast replies, and the other new leads that are not measured. */
-  by_kind?: { ad: number; broadcast: number }; not_measured?: number;
+  /** Rule 4 (new leads): measured ad leads, and the other new leads that are not measured. */
+  by_kind?: { ad: number }; not_measured?: number;
   not_measured_items?: Array<{ task_id: string; client_id: string | null; client_name: string | null; at: string; source: string | null; assigned: UserRef | null }>;
-  signal?: { clock_start: string; configured: boolean; seen_at: string | null; kind?: string; value?: string; event_type?: string };
 }
 
 export interface LevelZeroReport {
@@ -98,7 +97,7 @@ export interface Readiness {
   shifts_without_primary: number;
   on_duty_now?: number;
   service_rules?: Array<{ key: string; label_en: string; label_ar: string; what: string; enabled: boolean; target_minutes: number | null; target_pct: number;
-    responsible: string; responsible_staffed: boolean; signal: { clock_start: string; configured: boolean; seen_at: string | null } | null }>;
+    responsible: string; responsible_staffed: boolean }>;
   closures: Array<{ label: string; starts_on: string; ends_on: string; coverage: string | null }>;
   held_outbox: Record<string, number>; held_outbox_total: number;
   escalations_logged: number;

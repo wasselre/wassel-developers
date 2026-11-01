@@ -18,7 +18,6 @@ import {
 } from '@/lib/levelZero/schedules';
 import { DUTY_KEYS, DUTY_TONE, INBOUND_DUTIES, dutiesLabel, dutyLabel, sortDuties } from '@/lib/levelZero/duties';
 import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr } from './ui';
-import { MemberManyChatEmail } from './ManyChatSection';
 
 /** The coverage configuration of a workspace, with a save that refreshes it. */
 export function useCoverage(workspaceId: string | null) {
@@ -279,7 +278,6 @@ export function MemberSchedulePanel({ workspaceId, userId, config, onClose }: { 
           {phoneBad && <p role="alert" className="text-xs text-red-700">{isAr ? 'أدخل رقم جوال سعودي (05XXXXXXXX).' : 'Enter a Saudi mobile number (05XXXXXXXX).'}</p>}
           {canMembers && <div><Button tone="secondary" disabled={busy || phoneBad || (phoneCanon ?? null) === savedPhone} onClick={() => void save('member_profile_save', { user_id: userId, work_whatsapp: phoneCanon })}><Phone size={15} />{isAr ? 'حفظ الرقم' : 'Save number'}</Button></div>}
         </div>
-        <MemberManyChatEmail workspaceId={workspaceId} userId={userId} canEdit={canMembers} />
       </>}
     </Panel>
   );

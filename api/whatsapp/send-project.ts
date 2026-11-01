@@ -8,7 +8,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
  *
  * The database decides everything (app_project_send_prepare): the caller's
  * own ready sales line (never another line, never the default), the client's
- * phone, the project's message (the ManyChat text, editable per send) and the
+ * phone, the project's message (editable per send) and the
  * files, which must be the project's own sendable files. Then the server sends,
  * in order and paced: the text, then each file. A page refresh cannot cut it
  * short. Every part is recorded in chat_messages and activity_log, and the
@@ -114,7 +114,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
       try {
         const result = await sendMessage({ deviceId, phone, body: args.body, mediaFileId: args.mediaFileId, mediaFileName: args.mediaFileName, reference: ref });
         await recordOutboundMessage({ chatWid: auth.chatWid, deviceId, body: args.body ?? null, mediaFileId: args.recordedMedia ?? null,
-          reference: ref, messageWid: result.wid, outcome: 'accepted', sendSource: 'project_send' });
+          reference: ref, messageWid: result.wid, outcome: 'accepted', sendSource: 'project_send', sentBy: user.userId });
         await logSendAttempt({ user, chatWid: auth.chatWid, clientId: auth.clientId, conversationId: auth.conversationId, deviceId,
           source: 'project_send', outcome: 'accepted', messageWid: result.wid, hasMedia: !!args.mediaFileId });
         results.push({ part, file_id: args.fileId, outcome: 'accepted', wid: result.wid });

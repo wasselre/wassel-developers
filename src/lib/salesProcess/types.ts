@@ -34,8 +34,7 @@ export type FollowUpTypeKey =
   | 'appointment_reminder'
   // A cancelled or expired reservation (docs/level-zero.md, reservation cancellation).
   | 'cancelled_reservation_follow_up'
-  // ManyChat signals (docs/manychat-signals.md): the customer asked for a
-  // salesperson; a maintenance request from the ManyChat flow.
+  // The customer asked for a salesperson; a maintenance request.
   | 'sales_request'
   | 'maintenance_request'
   // An incoming call to classify and record (docs/call-result.md).

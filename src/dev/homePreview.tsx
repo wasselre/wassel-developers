@@ -28,7 +28,7 @@ const period = (range: 'today' | 'week'): HomePeriod => ({
   range, from: hour(range === 'week' ? 168 : 9), to: hour(0),
   now: range === 'week' ? { new_clients: 106, reached: 128, booked: 12, visits: 8, reserved: 0 } : { new_clients: 9, reached: 14, booked: 2, visits: 1, reserved: 0 },
   before: range === 'week' ? { new_clients: 14, reached: 8, booked: 0, visits: 0, reserved: 3 } : { new_clients: 12, reached: 10, booked: 2, visits: 0, reserved: 0 },
-  sources: [{ source: 'broadcast', clients: 72, contacted: 11 }, { source: 'whatsapp', clients: 14, contacted: 9 }, { source: 'manual', clients: 14, contacted: 4 }, { source: 'call', clients: 6, contacted: 6 }],
+  sources: [{ source: 'campaign', clients: 72, contacted: 11 }, { source: 'whatsapp', clients: 14, contacted: 9 }, { source: 'manual', clients: 14, contacted: 4 }, { source: 'call', clients: 6, contacted: 6 }],
   team: [{ user_id: 'u1', name: 'أحمد النعماني', done: 46, due: 6, overdue: 84, calls: 14, connected: 9, booked: 12 },
     { user_id: 'u2', name: 'طارق بن عمير', done: 5, due: 3, overdue: 2, calls: 6, connected: 4, booked: 1 },
     { user_id: null, name: null, done: 0, due: 2, overdue: 0, calls: 0, connected: 0, booked: 0 }],

@@ -78,15 +78,15 @@ describe('a document sent from the composer', () => {
     expect(f.rows[0]).toMatchObject({ id: 'failed:composer-1', ack: 'failed', meta: { media_filename: 'قائمة الأسعار.pdf' } });
   });
 
-  it('without a name goes out as before and leaves meta alone', async () => {
+  it('without a name goes out as before: meta only says who sent it', async () => {
     await send({});
     expect(sentFile().filename).toBe('3f2a9c1e-5b7d-4e2a-9c1f-0d8e7a6b5c4d.pdf');
-    expect(f.rows[0]).not.toHaveProperty('meta');
+    expect(f.rows[0]!.meta).toEqual({ sent_by: 'synthetic-rep' });
   });
 
   it('never records WhatsApp\'s placeholder as a name', async () => {
     await send({ mediaFileName: 'Untitled' });
     expect(sentFile().filename).toBe('3f2a9c1e-5b7d-4e2a-9c1f-0d8e7a6b5c4d.pdf');
-    expect(f.rows[0]).not.toHaveProperty('meta');
+    expect(f.rows[0]!.meta).toEqual({ sent_by: 'synthetic-rep' });
   });
 });

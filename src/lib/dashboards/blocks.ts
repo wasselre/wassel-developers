@@ -1,7 +1,7 @@
 /**
  * Dashboards made by business type (owner request, 25 October 2026; see
  * docs/sales/dashboard-creation.md). A dashboard is sales, marketing,
- * broadcasts, customer service or mixed; its blocks come from this library and
+ * customer service or mixed; its blocks come from this library and
  * follow the dashboard's own filters (its settings); each card can be edited
  * (name, what it shows, its own filter). Block keys are stored in
  * dashboards, so never rename one.
@@ -10,12 +10,12 @@ import type { Breakdown, CardSpec, GroupKind, Measure, View } from './client';
 import { BREAKDOWNS_FOR, VIEWS_FOR } from './labels';
 import { cardPeriod, parsePeriod, type ComponentKey, type TabPeriod } from './catalog';
 
-export type Segment = 'sales' | 'marketing' | 'broadcasts' | 'service';
+export type Segment = 'sales' | 'marketing' | 'service';
 export type DashType = Segment | 'mixed';
 /** Sales: which clients the blocks count. */
-export type Audience = 'active' | 'all' | 'new' | 'ads' | 'broadcasts';
+export type Audience = 'active' | 'all' | 'new' | 'ads';
 /** A dashboard filter a block can follow. */
-export type Filter = 'period' | 'owners' | 'audience' | 'campaign' | 'broadcasts';
+export type Filter = 'period' | 'owners' | 'audience' | 'campaign';
 
 /** What a dashboard (or one block of a mixed dashboard) is filtered by. */
 export interface DashSettings {
@@ -28,14 +28,12 @@ export interface DashSettings {
   campaign?: string | null;
   campaign_name?: string | null;
   campaign_tags?: string[];
-  /** Chosen broadcasts; empty = every broadcast in the period. */
-  broadcast_ids?: string[];
 }
 
 export type BlockKey =
   | 'sales_key' | 'sales_funnel' | 'sales_stage' | 'sales_owner' | 'sales_tasks' | 'sales_results' | 'sales_person_tasks' | 'sales_person_results'
   | 'sales_days' | 'sales_report' | 'sales_journey' | 'sales_today' | 'sales_detailed'
-  | 'mk_key' | 'mk_ads_overview' | 'mk_ads_per_ad' | 'mk_ads_daily' | 'mk_ad_funnel' | 'mk_ad_report' | 'mk_ad_results' | 'mk_manychat' | 'mk_paid' | 'mk_organic'
+  | 'mk_key' | 'mk_ads_overview' | 'mk_ads_per_ad' | 'mk_ads_daily' | 'mk_ad_funnel' | 'mk_ad_report' | 'mk_ad_results' | 'mk_paid' | 'mk_organic'
   | 'bc_report' | 'bc_funnel' | 'bc_results' | 'bc_journey' | 'bc_recent'
   | 'cs_key' | 'cs_waiting' | 'cs_calls' | 'cs_whatsapp';
 
@@ -51,7 +49,7 @@ export const isBlock = (x: DashItem): x is BlockItem => (x as BlockItem).kind ==
 /** The small picture next to a block in the list. */
 export type Sketch = 'numbers' | 'bars' | 'funnel' | 'trend' | 'table' | 'report' | 'journey';
 /** Which clients a card block counts: from the dashboard's choice, or a fixed group. */
-type CardGroup = 'audience' | 'ads' | 'broadcasts' | 'campaigns' | 'all';
+type CardGroup = 'audience' | 'ads' | 'all';
 
 export interface BlockDef {
   key: BlockKey; segment: Segment; en: string; ar: string; aboutEn: string; aboutAr: string; sketch: Sketch;
@@ -67,7 +65,6 @@ const c = (group: CardGroup, measure: CardSpec['measure'], breakdown: CardSpec['
 const P: Filter[] = ['period'];
 const SALES: Filter[] = ['period', 'audience', 'owners'];
 const ADS_PEOPLE: Filter[] = ['period', 'campaign', 'owners'];
-const BC: Filter[] = ['period', 'broadcasts', 'owners'];
 
 export const BLOCKS: BlockDef[] = [
   // ---------------------------------------------------------------- sales
@@ -112,23 +109,10 @@ export const BLOCKS: BlockDef[] = [
     aboutEn: 'One row per person from the ads: bot taps, tasks and results.', aboutAr: 'سطر لكل من جاء من الإعلانات: ضغطات البوت، والمهام، ونتائجها.' },
   { key: 'mk_ad_results', segment: 'marketing', card: c('ads', 'task_results', 'result', 'bars'), uses: ADS_PEOPLE, sketch: 'bars', en: 'Ad clients: task results', ar: 'عملاء الإعلانات: نتائج المهام',
     aboutEn: 'How the tasks of the people from the ads ended.', aboutAr: 'كيف انتهت مهام من جاء من الإعلانات.' },
-  { key: 'mk_manychat', segment: 'marketing', card: c('campaigns', 'funnel', 'none', 'funnel'), uses: ['period', 'owners'], sketch: 'funnel', en: 'ManyChat campaigns funnel', ar: 'مسار حملات ManyChat',
-    aboutEn: 'Clients who tapped a ManyChat campaign in the period, and how far they got.', aboutAr: 'العملاء الذين ضغطوا في حملة ManyChat خلال الفترة، وإلى أين وصلوا.' },
   { key: 'mk_paid', segment: 'marketing', component: 'paid_ads', uses: P, sketch: 'numbers', en: 'Marketing workspace analytics', ar: 'تحليلات مساحة التسويق',
     aboutEn: 'Spend, leads and cost per lead from the marketing workspace.', aboutAr: 'الإنفاق والعملاء المحتملون وتكلفة العميل من مساحة التسويق.' },
   { key: 'mk_organic', segment: 'marketing', component: 'organic', uses: [], sketch: 'bars', en: 'Social accounts pulse', ar: 'نبض المنصات',
     aboutEn: 'Followers, reach and engagement per account.', aboutAr: 'المتابعون والوصول والتفاعل لكل حساب.' },
-  // ---------------------------------------------------------------- broadcasts
-  { key: 'bc_report', segment: 'broadcasts', card: c('broadcasts', 'report', 'none', 'report'), uses: BC, sketch: 'report', starter: true, en: 'Broadcast report', ar: 'تقرير البث',
-    aboutEn: 'Every recipient: what they tapped, the tasks created and how they ended.', aboutAr: 'كل مستلم: ماذا ضغط، والمهام التي أنشئت، ونتائجها.' },
-  { key: 'bc_funnel', segment: 'broadcasts', card: c('broadcasts', 'funnel', 'none', 'funnel'), uses: BC, sketch: 'funnel', starter: true, en: 'Broadcast funnel', ar: 'مسار تحويل البث',
-    aboutEn: 'From receiving the broadcast to contacted, reached, booked and visited.', aboutAr: 'من وصول البث إلى التواصل والوصول والموعد والزيارة.' },
-  { key: 'bc_results', segment: 'broadcasts', card: c('broadcasts', 'task_results', 'result', 'bars'), uses: BC, sketch: 'bars', starter: true, en: 'Broadcast task results', ar: 'نتائج مهام البث',
-    aboutEn: 'How the tasks of the recipients ended.', aboutAr: 'كيف انتهت مهام المستلمين.' },
-  { key: 'bc_journey', segment: 'broadcasts', card: c('broadcasts', 'journey', 'none', 'journey'), uses: BC, sketch: 'journey', en: 'Recipients’ journey', ar: 'رحلة المستلمين',
-    aboutEn: 'Recipients → the tasks created for them → what happened.', aboutAr: 'المستلمون ← المهام التي أنشئت لهم ← ماذا حدث.' },
-  { key: 'bc_recent', segment: 'broadcasts', component: 'recent_broadcasts', uses: [], sketch: 'table', en: 'Recent broadcasts', ar: 'آخر البثوث',
-    aboutEn: 'Each broadcast with ManyChat delivery, reads and responses.', aboutAr: 'كل بث مع أرقام التسليم والقراءة والاستجابة في ManyChat.' },
   // ---------------------------------------------------------------- customer service
   { key: 'cs_key', segment: 'service', component: 'key_service', uses: P, sketch: 'numbers', starter: true, en: 'Customer service key numbers', ar: 'أهم أرقام خدمة العملاء',
     aboutEn: 'Call answer rate, WhatsApp reply time and rate, random chats and calls.', aboutAr: 'نسبة الرد على المكالمات، وزمن ونسبة الرد على واتساب، ومحادثات ومكالمات عشوائية.' },
@@ -142,12 +126,11 @@ export const BLOCKS: BlockDef[] = [
 
 export const SEGMENTS: { key: Segment; en: string; ar: string }[] = [
   { key: 'sales', en: 'Sales', ar: 'المبيعات' }, { key: 'marketing', en: 'Marketing', ar: 'التسويق' },
-  { key: 'broadcasts', en: 'Broadcasts', ar: 'البث' }, { key: 'service', en: 'Customer service', ar: 'خدمة العملاء' },
+  { key: 'service', en: 'Customer service', ar: 'خدمة العملاء' },
 ];
 export const DASH_TYPES: { key: DashType; en: string; ar: string; aboutEn: string; aboutAr: string }[] = [
   { key: 'sales', en: 'Sales', ar: 'مبيعات', aboutEn: 'Clients, tasks and results, for chosen reps and clients.', aboutAr: 'العملاء والمهام والنتائج، لموظفين وعملاء تختارهم.' },
   { key: 'marketing', en: 'Marketing', ar: 'تسويق', aboutEn: 'Meta ads and the people they brought, for one campaign or all.', aboutAr: 'إعلانات Meta ومن جاء منها، لحملة واحدة أو للجميع.' },
-  { key: 'broadcasts', en: 'Broadcasts', ar: 'بث', aboutEn: 'What recipients did, for chosen broadcasts or every one in the period.', aboutAr: 'ماذا فعل المستلمون، لبثوث تختارها أو لكل بث في الفترة.' },
   { key: 'service', en: 'Customer service', ar: 'خدمة عملاء', aboutEn: 'Calls, WhatsApp replies and who is waiting.', aboutAr: 'المكالمات والرد على واتساب ومن ينتظر رداً.' },
   { key: 'mixed', en: 'Mixed', ar: 'مختلطة', aboutEn: 'Blocks from every department on one page.', aboutAr: 'بطاقات من كل الأقسام في صفحة واحدة.' },
 ];
@@ -168,24 +151,23 @@ export function blockLook(item: BlockItem, def: BlockDef): { measure: Measure; b
   return { measure, breakdown, view };
 }
 export const FILTER_LABELS: Record<Filter, [string, string]> = {
-  period: ['period', 'الفترة'], owners: ['reps', 'الموظفون'], audience: ['which clients', 'أي عملاء'], campaign: ['campaign', 'الحملة'], broadcasts: ['broadcasts', 'البثوث'],
+  period: ['period', 'الفترة'], owners: ['reps', 'الموظفون'], audience: ['which clients', 'أي عملاء'], campaign: ['campaign', 'الحملة'],
 };
 export const AUDIENCES: Record<Audience, [string, string]> = {
   active: ['Clients active in the period', 'النشطون في الفترة'], new: ['New clients', 'العملاء الجدد'], ads: ['From ads', 'من الإعلانات'],
-  broadcasts: ['From broadcasts', 'من البث'], all: ['Everyone', 'الجميع'],
+  all: ['Everyone', 'الجميع'],
 };
 
 /** The filters a new dashboard of this type starts with. */
 export function defaultSettings(type: DashType): DashSettings {
-  return { type, period: '30d', ...(type === 'sales' ? { audience: 'active' as const, owners: [] } : {}), ...(type === 'marketing' ? { campaign: null } : {}),
-    ...(type === 'broadcasts' ? { broadcast_ids: [] } : {}) };
+  return { type, period: '30d', ...(type === 'sales' ? { audience: 'active' as const, owners: [] } : {}), ...(type === 'marketing' ? { campaign: null } : {}) };
 }
 
 /** The filters every block on the dashboard follows. */
 export function filtersOf(items: DashItem[]): Filter[] {
   const used = new Set<Filter>();
   items.forEach((x) => { if (isBlock(x)) blockDef(x.block)?.uses.forEach((f) => used.add(f)); });
-  return (['period', 'audience', 'owners', 'campaign', 'broadcasts'] as Filter[]).filter((f) => used.has(f));
+  return (['period', 'audience', 'owners', 'campaign'] as Filter[]).filter((f) => used.has(f));
 }
 
 /** A block's settings: its own filter on a mixed dashboard, else the dashboard's. */
@@ -195,12 +177,10 @@ export const dashPeriod = (s: DashSettings, fallback: TabPeriod = '30d'): TabPer
 function groupOf(g: CardGroup, s: DashSettings): CardSpec['group'] {
   if (g === 'audience') {
     const a = s.audience ?? 'active';
-    const kind: GroupKind = a === 'new' ? 'new_arrivals' : a === 'ads' ? 'ads' : a === 'broadcasts' ? 'broadcasts' : 'all';
+    const kind: GroupKind = a === 'new' ? 'new_arrivals' : a === 'ads' ? 'ads' : 'all';
     return kind === 'new_arrivals' ? { kind, channel: 'any' } : kind === 'all' ? { kind, ...(a === 'active' ? { active: true } : {}) } : { kind, in_period: true };
   }
   if (g === 'ads') return s.campaign ? { kind: 'ads', ad_tag_ids: s.campaign_tags ?? [] } : { kind: 'ads', in_period: true };
-  if (g === 'broadcasts') return s.broadcast_ids?.length ? { kind: 'broadcasts', broadcast_ids: s.broadcast_ids } : { kind: 'broadcasts', in_period: true };
-  if (g === 'campaigns') return { kind: 'campaigns', in_period: true };
   return { kind: 'all' };
 }
 

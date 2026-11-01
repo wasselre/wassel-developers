@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { normalizePhone } from '@/lib/phone';
 import { resolveClientLink, phoneFieldSlugs } from '@/lib/haberchat/normalize';
@@ -6,7 +6,7 @@ import { resolveClientLink, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 // chat UI, maps and form fields they pull in — load when first opened.
 const StartChatModal = lazy(() => import('./StartChatModal'));
 const ChatThreadModal = lazy(() => import('./ChatThreadModal'));
-import GlobalManyChatPopup from './GlobalManyChatPopup';
+import { closeChatPopup, openChatPopup, useChatPopup } from '@/lib/chatPopup';
 import { recordToPickedClient, resolveClientSlugs, type PickedClient } from './ClientPicker';
 
 /**
@@ -24,7 +24,7 @@ export default function GlobalChatComposer() {
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const isAr = useAppStore((s) => s.language === 'ar');
-  const [threadId, setThreadId] = useState<string | null>(null);
+  const threadId = useChatPopup((s) => s.recordId);
 
   const initialClient = useMemo<PickedClient | null>(() => {
     if (!target) return null;
@@ -48,22 +48,19 @@ export default function GlobalChatComposer() {
   }, [target, models, records, isAr]);
 
   return (
-    <>
-      <GlobalManyChatPopup />
-      <Suspense fallback={null}>
+    <Suspense fallback={null}>
       {target && (
         <StartChatModal
           onClose={closeChatComposer}
           initialClient={initialClient}
           initialPhone={target.phone}
           note={target.note}
-          onSent={(id) => { closeChatComposer(); setThreadId(id); }}
+          onSent={(id) => { closeChatComposer(); openChatPopup(id); }}
         />
       )}
       {threadId && (
-        <ChatThreadModal recordId={threadId} onClose={() => setThreadId(null)} />
+        <ChatThreadModal recordId={threadId} onClose={closeChatPopup} />
       )}
-      </Suspense>
-    </>
+    </Suspense>
   );
 }

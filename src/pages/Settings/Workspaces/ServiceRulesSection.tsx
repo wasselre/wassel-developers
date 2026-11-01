@@ -1,20 +1,19 @@
 /**
  * Service rules (docs/level-zero.md, "Service rules" and "Duty roster"): the
  * official-channel standards — inbound calls answered by a person, missed
- * calls called back, the official WhatsApp answered by a person, new leads
- * (ads and broadcast replies) called. Each rule's duty (who is responsible),
- * hours, target, clock start, outside-hours handling, (missed calls) the held
- * apology and (new leads) the ad / broadcast markers are edited here and saved
- * one rule at a time through app_coverage_save('service_rule_save'):
+ * calls called back, WhatsApp answered by a person, new leads from ads called.
+ * Each rule's duty (who is responsible), hours, target, clock start,
+ * outside-hours handling, (missed calls) the held apology and (new leads)
+ * which leads count as ad leads are edited here and saved one rule at a time through app_coverage_save('service_rule_save'):
  * validated, versioned and audited. Deadlines, routing and the Level Zero
  * board read them; nothing is sent.
  */
 import { useEffect, useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
-import type { Apology, ClockSignal, CoverageAction, CoverageConfig, LeadMarker, LeadMarkers, OutsideHandling, RuleHours, ServiceRule, WorkspaceRole } from '@/lib/access/types';
+import type { Apology, CoverageAction, CoverageConfig, LeadMarkers, OutsideHandling, RuleHours, ServiceRule, WorkspaceRole } from '@/lib/access/types';
 import {
   AD_SOURCES, CLOCK_LABEL, CLOCK_OPTIONS, DONE_LABEL, OUTSIDE_LABEL, OUTSIDE_OPTIONS, RESPONSIBLE_DUTIES, WHAT_LABEL, describeRule, leadMarkers, markersLabel, previewLine,
-  ruleDuty, ruleLabel, ruleProblems, signalConfigured,
+  ruleDuty, ruleLabel, ruleProblems,
 } from '@/lib/levelZero/serviceRules';
 import { dutyLabel } from '@/lib/levelZero/duties';
 import { dayShort } from '@/lib/levelZero/schedules';
@@ -22,7 +21,6 @@ import { Button, Empty, Field, Panel, inputClass, nameOf, useIsAr } from './ui';
 import { DaysPicker, DutyChips } from './SchedulePanels';
 
 type Save = (action: CoverageAction, payload: Record<string, unknown>) => Promise<boolean>;
-const SIGNAL_DEFAULT: ClockSignal = { kind: 'tag', value: '', event_type: 'tag_added', field: '', human_session_hours: 24 };
 // The owner's examples, shown under each rule (arrival weekday 0 = Sunday, time).
 const EXAMPLES: Record<ServiceRule['what'], Array<[number, string]>> = {
   message_reply: [[0, '21:30'], [5, '10:00'], [6, '22:00']],
@@ -52,12 +50,6 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
                   <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{describeRule(r, roleName, isAr)}</p>
                   {r.what === 'new_lead_first_call' && <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{markersLabel(leadMarkers(r), isAr)}</p>}
                   <p className="text-xs text-charcoal/60 mt-1">{isAr ? 'يُعدّ منجزاً عندما: ' : 'Done when: '}{DONE_LABEL[r.done_by][isAr ? 1 : 0]}</p>
-                  {r.what === 'message_reply' && r.clock_start === 'salesperson_requested' && (
-                    <p className={`text-xs mt-1 ${signalConfigured(r) && r.signal_seen_at ? 'text-emerald-700' : 'text-amber-800'}`}>
-                      {!signalConfigured(r) ? (isAr ? 'إشارة «طلب موظف» غير مضبوطة بعد: تبدأ المهلة من أول رسالة وتُعلَّم في اللوحة.' : 'The “asks for a salesperson” signal is not set yet: the clock starts at the first message, flagged on the board.')
-                        : !r.signal_seen_at ? (isAr ? 'الإشارة مضبوطة ولم تصل بعد من ManyChat: تبدأ المهلة من أول رسالة حتى تصل.' : 'The signal is set but not seen from ManyChat yet: the first message starts the clock until it arrives.')
-                          : (isAr ? `الإشارة تصل منذ ${when(r.signal_seen_at)}.` : `The signal has been arriving since ${when(r.signal_seen_at)}.`)}
-                    </p>)}
                   {r.what === 'missed_call_callback' && 'enabled' in r.apology && r.apology.enabled && (
                     <p className="text-xs text-charcoal/60 mt-1">{isAr ? 'رسالة اعتذار واتساب لكل مكالمة فائتة: محجوزة ولا تُرسل حتى يُعتمد التفعيل.' : 'A WhatsApp apology for every missed call: held, never sent until activation is approved.'}</p>)}
                   {EXAMPLES[r.what].length > 0 && <p className="text-xs text-charcoal/50 mt-1" dir={isAr ? 'rtl' : 'ltr'}>{EXAMPLES[r.what].map(([d, t]) => previewLine(r, d, t, isAr, (x) => dayShort(x, isAr))).join(isAr ? '  ؛  ' : '  ·  ')}</p>}
@@ -65,7 +57,7 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
                 {can && <Button tone="secondary" onClick={() => setEdit(structuredClone(r))}>{isAr ? 'تعديل' : 'Edit'}</Button>}
               </div>
               {edit?.key === r.key && <RuleEditor rule={edit} busy={busy} onChange={setEdit} onCancel={() => setEdit(null)}
-                onSave={async () => { const { signal_seen_at: _s, signal_configured: _c, updated_at: _u, id: _i, duty: _d, ...payload } = edit; void _s; void _c; void _u; void _i; void _d;
+                onSave={async () => { const { updated_at: _u, id: _i, duty: _d, ...payload } = edit; void _u; void _i; void _d;
                   if (await save('service_rule_save', payload as unknown as Record<string, unknown>)) setEdit(null); }} />}
             </li>
           ))}
@@ -81,57 +73,21 @@ export default function ServiceRulesPanel({ cov, roles, can, busy, save }: { cov
   );
 }
 
-const MARKER_BLANK: LeadMarker = { kind: 'tag', value: '', event_type: 'tag_added', field: '' };
-
-/** Rule 4: what makes a new lead an ad lead or a broadcast reply (the rest are not measured). */
+/** Rule 4: what makes a new lead an ad lead (the rest are not measured). */
 function MarkersEditor({ value, onChange }: { value: LeadMarkers; onChange: (v: LeadMarkers) => void }) {
   const isAr = useIsAr();
-  const list = (which: 'ad' | 'broadcast') => (
-    <div className="grid gap-2">
-      {value[which].map((m, i) => {
-        const setM = (patch: Partial<LeadMarker>) => onChange({ ...value, [which]: value[which].map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-        return (
-          <div key={i} className="grid sm:grid-cols-[9rem_1fr_1fr_auto] gap-2 items-end border border-sand/40 rounded-lg p-2">
-            <Field label={isAr ? 'النوع' : 'Kind'}>
-              <select className={inputClass} value={m.kind} onChange={(e) => setM({ kind: e.target.value as LeadMarker['kind'], event_type: e.target.value === 'tag' ? 'tag_added' : '' })}>
-                <option value="tag">{isAr ? 'وسم ManyChat' : 'ManyChat tag'}</option>
-                <option value="field">{isAr ? 'حقل مخصص' : 'Custom field'}</option>
-                <option value="event">{isAr ? 'حدث ManyChat' : 'ManyChat event'}</option>
-              </select>
-            </Field>
-            {m.kind === 'event' && <Field label={isAr ? 'نوع الحدث' : 'Event type'}><input className={inputClass} dir="ltr" value={m.event_type} onChange={(e) => setM({ event_type: e.target.value })} /></Field>}
-            {m.kind !== 'tag' && <Field label={isAr ? 'الحقل' : 'Field'}><input className={inputClass} value={m.field} onChange={(e) => setM({ field: e.target.value })} /></Field>}
-            <Field label={m.kind === 'tag' ? (isAr ? 'اسم الوسم أو رقمه' : 'Tag name or ID') : (isAr ? 'القيمة (فارغ = أي قيمة)' : 'Value (empty = any)')}>
-              <input className={inputClass} value={m.value} onChange={(e) => setM({ value: e.target.value })} /></Field>
-            <Button tone="danger" label={isAr ? 'إزالة' : 'Remove'} onClick={() => onChange({ ...value, [which]: value[which].filter((_, j) => j !== i) })}><Trash2 size={15} /></Button>
-          </div>
-        );
-      })}
-      <div><Button tone="secondary" onClick={() => onChange({ ...value, [which]: [...value[which], { ...MARKER_BLANK }] })}><Plus size={15} />{isAr ? 'علامة' : 'Marker'}</Button></div>
-    </div>
-  );
   return (
     <fieldset className="border border-sand/40 rounded-xl p-3 grid gap-3 min-w-0">
-      <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'أي العملاء الجدد يُقاسون: الإعلانات وردود البث' : 'Which new leads are measured: ads and broadcast replies'}</legend>
-      <p className="text-xs text-charcoal/60">{isAr ? 'بقية العملاء الجدد يحصلون على مكالمتهم الأولى كالمعتاد لكنها لا تُحتسب في هذا المعيار (تظهر في اللوحة «غير مقيسة»). العلامات تُقرأ من ManyChat: وسم يُضاف (اسمه أو رقمه)، حقل مخصص على العميل، أو حدث آخر.'
-        : 'Other new leads still get their first call but are not counted in this standard (the board shows them as “not measured”). Markers are read from ManyChat: a tag added (name or ID), a custom field on the contact, or another event.'}</p>
+      <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'أي العملاء الجدد يُقاسون: عملاء الإعلانات' : 'Which new leads are measured: ad leads'}</legend>
+      <p className="text-xs text-charcoal/60">{isAr ? 'بقية العملاء الجدد يحصلون على مكالمتهم الأولى كالمعتاد لكنها لا تُحتسب في هذا المعيار (تظهر في اللوحة «غير مقيسة»).'
+        : 'Other new leads still get their first call but are not counted in this standard (the board shows them as “not measured”).'}</p>
       <div className="grid gap-1.5">
-        <span className="text-xs font-semibold text-charcoal/70">{isAr ? 'عملاء الإعلانات' : 'Ad leads'}</span>
         <div className="flex flex-wrap gap-3 text-sm">{AD_SOURCES.map(([k, en, ar]) => (
           <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={value.ad_sources.includes(k)}
             onChange={(e) => onChange({ ...value, ad_sources: e.target.checked ? [...value.ad_sources, k].sort() : value.ad_sources.filter((x) => x !== k) })} />{isAr ? ar : en}</label>))}</div>
         <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={value.ad_fields} onChange={(e) => onChange({ ...value, ad_fields: e.target.checked })} />
           {isAr ? 'العميل يحمل بيانات إعلان (رقم الإعلان أو النموذج أو الحملة)' : 'The client carries ad data (ad, form or campaign ID)'}</label>
-        {list('ad')}
       </div>
-      <div className="grid gap-1.5">
-        <span className="text-xs font-semibold text-charcoal/70">{isAr ? 'ردود البث' : 'Broadcast replies'}</span>
-        {!value.broadcast.length && <p className="text-xs text-amber-800">{isAr ? 'لم تُضبط بعد: أضف الوسم أو الحقل الذي يضعه ManyChat عند الرد على البث.' : 'Not set yet: add the tag or field ManyChat sets when a customer replies to a broadcast.'}</p>}
-        {list('broadcast')}
-      </div>
-      <Field label={isAr ? 'العلامة تُحتسب خلال (ساعة) من الرسالة' : 'A marker counts within (hours) of the message'}>
-        <input type="number" min={1} max={168} className={`${inputClass} max-w-[8rem]`} value={value.window_hours} onChange={(e) => onChange({ ...value, window_hours: Number(e.target.value) })} />
-      </Field>
     </fieldset>
   );
 }
@@ -144,8 +100,6 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
   const set = (patch: Partial<ServiceRule & { note?: string }>) => onChange({ ...rule, ...patch });
   const out = rule.outside;
   const setOut = (patch: Partial<OutsideHandling>) => set({ outside: { ...out, ...patch } });
-  const sig: ClockSignal = { ...SIGNAL_DEFAULT, ...(rule.clock_signal as Partial<ClockSignal>) };
-  const setSig = (patch: Partial<ClockSignal>) => set({ clock_signal: { ...sig, ...patch } });
   const ap: Apology = 'enabled' in rule.apology ? (rule.apology as Apology) : { enabled: false, template_key: 'missed_call_apology', message_ar: '', message_en: '' };
   const problems = ruleProblems(rule, isAr);
   const [numbers, setNumbers] = useState(rule.official_numbers.join(', '));
@@ -157,7 +111,7 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
         <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}><input className={inputClass} value={rule.label_en} onChange={(e) => set({ label_en: e.target.value })} /></Field>
         <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}><input className={inputClass} dir="rtl" value={rule.label_ar} onChange={(e) => set({ label_ar: e.target.value })} /></Field>
       </div>
-      <p className="text-xs text-charcoal/60">{WHAT_LABEL[rule.what][isAr ? 1 : 0]} · {rule.channel === 'whatsapp' ? (isAr ? 'واتساب الرسمي (ManyChat)' : 'Official WhatsApp (ManyChat)') : (isAr ? 'خط الاتصال الرسمي' : 'Official call line')}</p>
+      <p className="text-xs text-charcoal/60">{WHAT_LABEL[rule.what][isAr ? 1 : 0]} · {rule.channel === 'whatsapp' ? (isAr ? 'واتساب الرسمي' : 'Official WhatsApp') : (isAr ? 'خط الاتصال الرسمي' : 'Official call line')}</p>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={rule.enabled} onChange={(e) => set({ enabled: e.target.checked })} />{isAr ? 'القاعدة مفعّلة' : 'Rule on'}</label>
       <div className="grid gap-2">
         <p className="text-xs font-semibold text-charcoal/70">{isAr ? 'الأيام والساعات' : 'Days and hours'}</p>
@@ -191,30 +145,6 @@ function RuleEditor({ rule, busy, onChange, onCancel, onSave }: {
           {CLOCK_OPTIONS[rule.what].map((c) => <option key={c} value={c}>{CLOCK_LABEL[c][isAr ? 1 : 0]}</option>)}
         </select>
       </Field>}
-      {rule.what === 'message_reply' && rule.clock_start === 'salesperson_requested' && (
-        <fieldset className="border border-sand/40 rounded-xl p-3 grid gap-2">
-          <legend className="text-xs font-semibold text-charcoal/70 px-1">{isAr ? 'كيف نعرف أن العميل طلب موظفاً (ManyChat)' : 'How we know the customer asked for a salesperson (ManyChat)'}</legend>
-          <div className="grid sm:grid-cols-2 gap-2">
-            <Field label={isAr ? 'الإشارة' : 'Signal'}>
-              <select className={inputClass} value={sig.kind} onChange={(e) => setSig({ kind: e.target.value as ClockSignal['kind'], event_type: e.target.value === 'tag' ? 'tag_added' : e.target.value === 'mapped' ? '' : sig.event_type })}>
-                <option value="mapped">{isAr ? 'أي طلب مبيعات مربوط في «ManyChat»' : 'Any sales request mapped in “ManyChat”'}</option>
-                <option value="tag">{isAr ? 'وسم يضيفه المسار' : 'A tag the flow adds'}</option>
-                <option value="event">{isAr ? 'حدث آخر في ManyChat' : 'Another ManyChat event'}</option>
-                <option value="none">{isAr ? 'بدون (أول رسالة)' : 'None (first message)'}</option>
-              </select>
-            </Field>
-            {sig.kind === 'mapped' && <p className="text-xs text-charcoal/60 self-end">{isAr ? 'كل وسم أو حقل معناه «طلب موظف مبيعات» في تبويب ManyChat.' : 'Every tag or field whose meaning is “Asked for a salesperson” in the ManyChat tab.'}</p>}
-            {sig.kind === 'tag' && <Field label={isAr ? 'اسم الوسم أو رقمه' : 'Tag name or ID'}><input className={inputClass} value={sig.value} onChange={(e) => setSig({ value: e.target.value })} placeholder={isAr ? 'مثال: طلب موظف مبيعات' : 'e.g. Sales request'} /></Field>}
-            {sig.kind === 'event' && <>
-              <Field label={isAr ? 'نوع الحدث' : 'Event type'}><input className={inputClass} dir="ltr" value={sig.event_type} onChange={(e) => setSig({ event_type: e.target.value })} /></Field>
-              <Field label={isAr ? 'الحقل (اختياري)' : 'Field (optional)'}><input className={inputClass} dir="ltr" value={sig.field} onChange={(e) => setSig({ field: e.target.value })} /></Field>
-              <Field label={isAr ? 'القيمة (اختياري)' : 'Value (optional)'}><input className={inputClass} value={sig.value} onChange={(e) => setSig({ value: e.target.value })} /></Field>
-            </>}
-            <Field label={isAr ? 'محادثة مع شخص تستمر (ساعة)' : 'A conversation with a person lasts (hours)'}><input type="number" min={1} max={168} className={inputClass} value={sig.human_session_hours} onChange={(e) => setSig({ human_session_hours: Number(e.target.value) })} /></Field>
-          </div>
-          <p className="text-xs text-charcoal/50">{isAr ? 'رسائل البوت والمسارات لا تُحتسب رداً أبداً. حتى تصل الإشارة تبدأ المهلة من أول رسالة وتُعلَّم في اللوحة.' : 'Bot and flow messages never count as a reply. Until the signal arrives the first message starts the clock, flagged on the board.'}</p>
-        </fieldset>
-      )}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <Field label={isAr ? 'خارج الأوقات' : 'Outside the hours'}>
           <select className={inputClass} value={out.mode} onChange={(e) => setOut({ mode: e.target.value as OutsideHandling['mode'], ...(e.target.value === 'window' ? { not_before: out.not_before ?? '12:00', due_by: out.due_by ?? '13:00' } : {}) })}>

@@ -75,7 +75,7 @@ describe('Meta numbers next to the app people', () => {
     const a1 = v.ads.find((a) => a.key === 'A1')!;
     expect(a1.app).toEqual({ messaged: 6, leads: 5, newLeads: 4, booked: 1, visited: 0 });
     expect(a1.link?.active).toBe(true);
-    // An ad without a ManyChat link is not counted by the app (not shown as zero people).
+    // An ad no customer arrived from yet is not counted by the app (not shown as zero people).
     expect(v.ads.find((a) => a.key === 'A3')!.app).toBeNull();
   });
   it('keeps linked ads Meta has not reported', () => {
@@ -106,7 +106,7 @@ describe('Meta numbers next to the app people', () => {
 });
 
 describe('sorting and filtering the tables', () => {
-  // A1 spent 200.02 for 5 leads (40.004 a lead, shown 40.00), A2 100 for 2, A3 200 without a ManyChat link (no people),
+  // A1 spent 200.02 for 5 leads (40.004 a lead, shown 40.00), A2 100 for 2, A3 200 with no customer yet (no people),
   // A4 paused with 50 and no lead, A9 linked but not reported by Meta.
   const m = meta([obj('C', 'campaign', null, 550), obj('S1', 'adset', null, 550),
     obj('A1', 'ad', 'S1', 200.02, { name: 'Samma Ad1' }), obj('A2', 'ad', 'S1', 100, { name: 'Samma Ad2' }),

@@ -19,7 +19,6 @@ import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
 import type { DutyKey } from '@/lib/access/types';
 import QualityReviewForm from './components/QualityReviewForm';
 import LevelZeroReadiness from './components/LevelZeroReadiness';
-import SalesRequestsCard from './SalesRequestsCard';
 import './levelZero.css';
 
 type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox' | `rule:${string}`;
@@ -29,7 +28,7 @@ const REPLACED_BY: Record<ServiceRuleCard['what'], CardKey[]> = {
 };
 const BASIS_LABEL: Record<string, [string, string]> = {
   salesperson_requested: ['clock from the salesperson request', 'المهلة من طلب الموظف'], human_conversation: ['in a conversation with a person', 'في محادثة مع شخص'],
-  first_message: ['clock from the first message', 'المهلة من أول رسالة'], first_message_fallback: ['first message — signal not set or not seen', 'أول رسالة — الإشارة غير مضبوطة أو لم تصل'],
+  first_message: ['clock from the first message', 'المهلة من أول رسالة'], first_message_fallback: ['first message', 'أول رسالة — الإشارة غير مضبوطة أو لم تصل'],
   tap: ['Call-button tap', 'زر الاتصال'], result_time: ['result time (no tap)', 'وقت النتيجة (بلا ضغط)'], outbound_call: ['an outbound call', 'مكالمة صادرة'],
 };
 const RESULT_LABEL: Record<string, [string, string]> = {
@@ -81,11 +80,9 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
       ...(r.pending ? [{ label: t(`Pending ${n(r.pending)}`, `قيد الانتظار ${n(r.pending)}`) }] : []),
       r.outside.excluded ? { label: t(`Outside its hours ${n(r.outside.total)} (excluded)`, `خارج أوقاتها ${n(r.outside.total)} (مستبعدة)`) }
         : { label: t(`In hours ${n(r.inside.on_time)}/${n(r.inside.total)} · outside ${n(r.outside.on_time ?? 0)}/${n(r.outside.total)}`, `داخل الأوقات ${n(r.inside.on_time)}/${n(r.inside.total)} · خارجها ${n(r.outside.on_time ?? 0)}/${n(r.outside.total)}`) },
-      ...(r.basis?.first_message_fallback ? [{ label: t(`${n(r.basis.first_message_fallback)} timed from the first message (signal not set/seen)`, `${n(r.basis.first_message_fallback)} محسوبة من أول رسالة (الإشارة غير مضبوطة/لم تصل)`), bad: true }] : []),
       ...(r.basis?.result_time ? [{ label: t(`${n(r.basis.result_time)} measured by result time (no tap)`, `${n(r.basis.result_time)} بوقت النتيجة (بلا ضغط زر الاتصال)`), bad: true }] : []),
       ...(r.apologies_held ? [{ label: t(`Apologies held ${n(r.apologies_held)} (not sent)`, `اعتذارات محجوزة ${n(r.apologies_held)} (لم تُرسل)`) }] : []),
-      ...(r.awaiting_signal ? [{ label: t(`${n(r.awaiting_signal)} messages with the bot, no salesperson asked`, `${n(r.awaiting_signal)} رسالة مع البوت دون طلب موظف`) }] : []),
-      ...(r.by_kind ? [{ label: t(`Ads ${n(r.by_kind.ad)} · broadcast replies ${n(r.by_kind.broadcast)}`, `إعلانات ${n(r.by_kind.ad)} · ردود بث ${n(r.by_kind.broadcast)}`) }] : []),
+      ...(r.by_kind ? [{ label: t(`Ads ${n(r.by_kind.ad)}`, `إعلانات ${n(r.by_kind.ad)}`) }] : []),
       ...(r.not_measured !== undefined ? [{ label: t(`Other new leads not measured: ${n(r.not_measured)}`, `عملاء جدد آخرون غير مقيسين: ${n(r.not_measured)}`) }] : []),
       ...(r.by_person.some((p) => p.misses > 0) ? [{ label: t(`Misses: ${r.by_person.filter((p) => p.misses > 0).map((p) => `${person(p.user)} ${n(p.misses)}`).join(', ')}`,
         `التأخير: ${r.by_person.filter((p) => p.misses > 0).map((p) => `${person(p.user)} ${n(p.misses)}`).join('، ')}`), bad: true }] : []),
@@ -165,9 +162,6 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
       if (!r) return empty;
       return <>
         {r.basis && <p className="text-xs mb-2">{Object.entries(r.basis).filter(([, v]) => v > 0).map(([k, v]) => `${BASIS_LABEL[k]?.[isAr ? 1 : 0] ?? k}: ${n(v)}`).join(' · ') || ''}</p>}
-        {r.signal && r.signal.clock_start === 'salesperson_requested' && <p className="text-xs mb-2">{!r.signal.configured
-          ? t('The “asks for a salesperson” signal is not set: the clock starts at the first message (flagged).', 'إشارة «طلب موظف» غير مضبوطة: المهلة من أول رسالة (مُعلَّمة).')
-          : !r.signal.seen_at ? t('The signal is set but has not arrived from ManyChat yet.', 'الإشارة مضبوطة ولم تصل من ManyChat بعد.') : t(`Signal arriving since ${when(r.signal.seen_at)}.`, `الإشارة تصل منذ ${when(r.signal.seen_at)}.`)}</p>}
         {dutyWords(r.duty) && <p className="text-xs mb-2">{t(`Responsible: whoever holds “${dutyWords(r.duty)}” (the owner first, then the least busy). A miss counts against the holder when the deadline passed.`, `المسؤول: من يتولى «${dutyWords(r.duty)}» (المالك أولاً ثم الأقل انشغالاً). التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.`)}</p>}
         {!!r.by_person.length && <table className="lz-table mb-3"><thead><tr><th>{t('Duty holder', 'المناوب')}</th><th>{t('Total', 'الإجمالي')}</th><th>{t('Misses', 'المتأخرة')}</th></tr></thead>
           <tbody>{r.by_person.map((g) => <tr key={g.user_id ?? 'none'}><td>{person(g.user)}</td><td>{n(g.total)}</td><td>{n(g.misses)}</td></tr>)}</tbody></table>}
@@ -175,7 +169,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
           sub={`${RESULT_LABEL[i.result]?.[isAr ? 1 : 0] ?? i.result} · ${when(i.at)}${i.due_at ? ` · ${t('due', 'المستحق')} ${when(i.due_at)}` : ''}${i.done_at ? ` · ${t('done', 'تم')} ${when(i.done_at)}` : ''}${i.basis ? ` · ${BASIS_LABEL[i.basis]?.[isAr ? 1 : 0] ?? i.basis}` : ''} · ${i.inside ? t('in hours', 'داخل الأوقات') : t('outside hours', 'خارج الأوقات')}${i.assigned !== undefined ? ` · ${person(i.assigned)}` : ''}`}
           to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty}
         {!!r.not_measured_items?.length && <>
-          <p className="text-xs font-semibold mt-3 mb-1">{t('Other new leads (not measured: not from an ad or a broadcast reply)', 'عملاء جدد آخرون (غير مقيسين: ليسوا من إعلان أو رد على بث)')}</p>
+          <p className="text-xs font-semibold mt-3 mb-1">{t('Other new leads (not measured: not from an ad)', 'عملاء جدد آخرون (غير مقيسين: ليسوا من إعلان)')}</p>
           {r.not_measured_items.map((i) => <Row key={i.task_id} title={i.client_name ?? '—'} sub={`${when(i.at)}${i.source ? ` · ${i.source}` : ''} · ${person(i.assigned)}`} to={`/model/followups/${i.task_id}`} />)}
         </>}
       </>;
@@ -233,7 +227,6 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
             <span className="lz-facts">{c.facts.map((f, i) => <span key={i} className={`lz-fact ${f.bad ? 'lz-bad' : ''}`}>{f.label}</span>)}</span>
           </button>
         ))}
-        {range && <SalesRequestsCard from={range.from} to={range.to} isAr={isAr} timeZone={tz} />}
       </div>}
       {report?.is_manager && <section className="app-panel">
         <button type="button" className="app-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>

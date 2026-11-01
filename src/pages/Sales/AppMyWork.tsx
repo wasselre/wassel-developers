@@ -29,7 +29,7 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
     const isAr = language === 'ar';
     const navigate = useNavigate();
     const canOverview = useCanAccessPage('sw_overview');
-    const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
+    const { openWhatsApp } = useClientWhatsApp();
     const [taskPopup, setTaskPopup] = useState<string | null>(null);
     const [lane, setLaneState] = useState<Lane>('calls');
     // The kind tab inside the calls / WhatsApp lane (owner, 2026-10-18); a new lane starts on «All».
@@ -117,7 +117,6 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
       <FollowupTaskCard onOpenChat={openTaskChat} callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true} hotLeadMinutes={hotLeadMinutes} task={t} tier={priorityTier(t, now)} isAr={isAr} returnTo="/sales-workspace/work-queue" navigate={navigate} onWhatsApp={(id, phone) => id && openWhatsApp(id, phone)}/>
     </Fragment>) : <li><Empty isAr={isAr}/></li>}</ul>}
     </section>
-    {whatsAppModals}
     {taskPopup && <Suspense fallback={null}><TaskChatModal taskId={taskPopup} onClose={() => setTaskPopup(null)}/></Suspense>}
   </div>;
 }

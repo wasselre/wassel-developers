@@ -375,7 +375,9 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
     chatWid,
     deviceId: session,
     messageId: row.id,
-    attribution: adMeta ? { ad_id: adMeta.ad_id, ad_id_missing: adMeta.ad_id_missing, campaign_id: resolvedAd?.campaign_id, project_id: resolvedAd?.project_id, name: p._data?.Info?.PushName } : undefined,
+    attribution: adMeta
+      ? { ad_id: adMeta.ad_id, ad_id_missing: adMeta.ad_id_missing, campaign_id: resolvedAd?.campaign_id, project_id: resolvedAd?.project_id, name: p._data?.Info?.PushName }
+      : (flow === 'in' && p._data?.Info?.PushName ? { name: p._data.Info.PushName } : undefined),
     // The composer's identity gate needs the phone on the record. We already
     // resolved it above (may be null for a LID-only chat with no map entry yet).
     phone: groupWid ? null : counterpartyPhone,

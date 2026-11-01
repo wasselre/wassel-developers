@@ -195,7 +195,7 @@ export default function SalesProcessCanvas({ config, isAr }: { config: Workspace
       if (rulesDirty) {
         let c = cov;
         for (const r of ruleChanges) {
-          const { signal_seen_at: _s, signal_configured: _c, updated_at: _u, id: _id, ...rule } = r; void _s; void _c; void _u; void _id;
+          const { updated_at: _u, id: _id, ...rule } = r; void _u; void _id;
           c = await saveCoverage(ws, 'service_rule_save', { ...rule, note: note.trim() || null });
         }
         if (c) { setCov(c); setSettings((cur) => ({ ...cur, rules: structuredClone(c!.service_rules) })); }

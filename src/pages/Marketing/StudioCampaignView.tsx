@@ -274,8 +274,8 @@ function Results({ d, view, period, ar, f }: { d: Numbers; view: ReturnType<type
       <h4 className="app-camp-source">{t("من التطبيق — من راسل فعلاً عبر واتساب", "From the app — people who actually messaged on WhatsApp")}</h4>
       <div className="app-camp-cards app">{appCards.map(([label, value, sub]) => <Card key={label} label={label} value={value} sub={sub} />)}</div>
       <p className="app-sidebar-note">
-        {t("يُحسب من راسل والعملاء والجدد في التطبيق من أتمتة كل إعلان في ManyChat، لا من «محادثات» Meta: تعدّ Meta أشخاصاً لم يصلوا إلى واتساب.",
-          "Who messaged, leads and new leads come from each ad's ManyChat automation in the app, not Meta's «conversations»: Meta counts people who never reached WhatsApp.")}
+        {t("يُحسب من راسل والعملاء والجدد في التطبيق من رسائل واتساب التي تحمل رقم الإعلان، لا من «محادثات» Meta: تعدّ Meta أشخاصاً لم يصلوا إلى واتساب.",
+          "Who messaged, leads and new leads come from the WhatsApp messages that carry the ad's ID, not Meta's «conversations»: Meta counts people who never reached WhatsApp.")}
       </p>
       <h4>{t("يوماً بيوم", "Day by day")}</h4>
       {days.length ? (
@@ -397,7 +397,7 @@ const APP_HEAD = (ar: boolean, booked = false): [NumberColumn, string][] => [["m
 const appItems = (row: ViewRow, ar: boolean, f: Formats): [string, ReactNode][] => {
   const spend = row.obj?.period?.spend ?? null;
   const t = (a: string, e: string) => (ar ? a : e);
-  if (!row.app) return [[t("الأشخاص", "People"), t("لا يُحسبون: الإعلان بلا وسم ManyChat", "Not counted: the ad has no ManyChat tag")]];
+  if (!row.app) return [[t("الأشخاص", "People"), t("لم يصل عميل من هذا الإعلان بعد", "No customer has arrived from this ad yet")]];
   return [
     [t("راسلوا", "Messaged"), f.n(row.app.messaged)], [t("تكلفة من راسل", "Cost per person who messaged"), f.money(costPer(spend, row.app.messaged))],
     [t("العملاء", "Leads"), f.n(row.app.leads)], [t("تكلفة العميل", "Cost per lead"), f.money(costPer(spend, row.app.leads))],
@@ -662,7 +662,6 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
   const inSet = filter ? rows.filter((r) => r.setId === filter) : rows;
   const shown = tableRows(inSet, table, ar ? "ar" : "en");
   const cols = 1 + META_HEAD(ar).length + APP_HEAD(ar, true).length;
-  const unlinked = rows.filter((r) => r.obj && !r.link).length;
   return (
     <section className="app-stack" aria-label={t("الإعلانات", "Ads")}>
       <div className="app-camp-bar">
@@ -673,12 +672,9 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
           </div>
         )}
         {canManage && !form && (
-          <button className="app-btn" onClick={() => setForm({ tag_id: "", tag_name: "", meta_ad_id: "", label: "" })}>{t("ربط إعلان بوسم ManyChat", "Link an ad to a ManyChat tag")}</button>
+          <button className="app-btn" onClick={() => setForm({ meta_ad_id: "", label: "" })}>{t("تسمية إعلان", "Name an ad")}</button>
         )}
       </div>
-      {unlinked > 0 && (
-        <p className="app-notice">{t(`${f.n(unlinked)} إعلان بلا وسم ManyChat: لا يُحسب من راسل منه ولا عملاؤه.`, `${unlinked} ads have no ManyChat tag: who messaged from them and their leads are not counted.`)}</p>
-      )}
       {form && (
         <AdLinkForm key={form.id ?? "new"} initial={form} campaignId={campaignId} projectId={projectId} ar={ar} api={apis.attribution}
           onCancel={() => setForm(null)} onSaved={() => { setForm(null); onSaved(); }} />
@@ -719,7 +715,6 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                             <div className="app-simple-sub">
                               <RowStatus o={r.obj} ar={ar} />
                               {set && !filter && <span>{set.name}</span>}
-                              {!r.link && r.obj && <span className="app-camp-warn">{t("بلا وسم ManyChat", "No ManyChat tag")}</span>}
                               {r.link && !r.link.active && <span className="app-camp-warn">{t("الربط متوقف", "Link off")}</span>}
                             </div>
                           </div>
@@ -735,7 +730,7 @@ function AdsTab({ rows, sets, filter, onFilter, table, onTable, ar, f, creativeO
                             {creative && <button className="app-btn" onClick={() => setShownImage({ name: r.name, creative })}>{t("اعرض التصميم", "Show the design")}</button>}
                             {canManage && (r.link
                               ? <button className="app-btn" onClick={() => setForm(linkInput(r.link!))}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
-                              : <button className="app-btn" onClick={() => setForm({ tag_id: "", tag_name: "", meta_ad_id: r.key, label: r.name })}>{t("ربط بوسم ManyChat", "Link to a ManyChat tag")}</button>)}
+                              : <button className="app-btn" onClick={() => setForm({ meta_ad_id: r.key, label: r.name })}>{t("تسمية الإعلان", "Name the ad")}</button>)}
                           </DetailActions>
                           <AdDetails row={{ obj: r.obj, customers: r.app?.leads ?? null, funnel: undefined }} ar={ar} f={f} appItems={appItems(r, ar, f)} />
                         </td>

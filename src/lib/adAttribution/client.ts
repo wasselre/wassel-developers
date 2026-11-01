@@ -1,8 +1,8 @@
 /**
- * Customers who come from an ad (docs/ad-attribution.md, migration
- * 20261019180000): each ad's ManyChat tag linked to its Meta ad, the arrivals
- * the app recorded, and the sales results per ad. The database decides
- * everything; this module loads, saves and labels.
+ * Customers who come from an ad (docs/ad-attribution.md): each Meta ad a
+ * customer arrived from on WhatsApp, the arrivals the app recorded, and the
+ * sales results per ad. The database decides everything; this module loads,
+ * saves and labels.
  */
 import { supabase } from '@/lib/supabase';
 import { dashboardsApi, type CardResult, type CardSpec } from '@/lib/dashboards/client';
@@ -11,7 +11,7 @@ export type AdLeadOutcome = 'task_created' | 'task_updated' | 'recently_called' 
   | 'test_number' | 'ignored' | 'error';
 
 export interface AdLink {
-  id: string; tag_id: string; tag_name: string | null; meta_ad_id: string; label: string; active: boolean;
+  id: string; meta_ad_id: string; label: string; active: boolean;
   project_id: string | null; project_name: string | null; campaign_id: string | null; campaign_name: string | null;
   /** The ad as the app holds it (mos_execution_ads with this Meta ad ID), if it does. */
   ad_row_id: string | null; ad_name: string | null; ad_set_name: string | null; in_app: boolean;
@@ -19,12 +19,12 @@ export interface AdLink {
 }
 export interface AdLinks { can_manage: boolean; links: AdLink[] }
 export interface AdLeadRow {
-  id: string; event_at: string; received_at: string; source: 'manychat_request' | 'mirror'; outcome: AdLeadOutcome; detail: string | null;
+  id: string; event_at: string; received_at: string; source: 'whatsapp'; outcome: AdLeadOutcome; detail: string | null;
   label: string | null; meta_ad_id: string | null; new_client: boolean; client_id: string | null; client_name: string | null; phone: string | null;
   task_id: string | null; task_status: string | null; task_result: string | null; task_rep: string | null;
 }
 export interface AdLinkInput {
-  id?: string; tag_id: string; tag_name?: string | null; meta_ad_id: string; label: string;
+  id?: string; meta_ad_id: string; label: string;
   campaign_id?: string | null; project_id?: string | null; active?: boolean;
 }
 
@@ -73,20 +73,19 @@ const OUTCOME_LABEL: Record<AdLeadOutcome, [string, string]> = {
   task_updated: ['Open call task brought forward', 'قُدّمت مهمة الاتصال المفتوحة'],
   recently_called: ['Answered call in the last hours — no task', 'رُدّ على مكالمة معه مؤخراً — لا مهمة'],
   capture_off: ['Recorded; tasks are off (Level Zero capture)', 'سُجّل؛ المهام متوقفة (الالتقاط)'],
-  no_evidence: ['ManyChat does not show a linked ad tag', 'لا يظهر وسم إعلان مربوط في ManyChat'],
+  no_evidence: ['Not confirmed', 'لم يتأكد'],
   no_client: ['No WhatsApp number — no client', 'لا رقم واتساب — لا عميل'],
   test_number: ['Test number — no task', 'رقم تجربة — لا مهمة'],
-  ignored: ['Tagged «تجاهل» — no task', 'موسوم «تجاهل» — لا مهمة'],
+  ignored: ['Left out — no task', 'مستثنى — لا مهمة'],
   error: ['Error (logged)', 'خطأ (مسجّل)'],
 };
 export const outcomeLabel = (o: AdLeadOutcome, isAr: boolean) => OUTCOME_LABEL[o]?.[isAr ? 1 : 0] ?? o;
 export const outcomeTone = (o: AdLeadOutcome) =>
   o === 'task_created' || o === 'task_updated' ? 'success' : o === 'error' || o === 'no_client' ? 'danger' : o === 'no_evidence' ? 'attention' : 'neutral';
 
-/** A ManyChat tag ID and a Meta ad ID are numbers; a label is 1–120 characters. */
-export function linkProblems(l: Pick<AdLinkInput, 'tag_id' | 'meta_ad_id' | 'label'>, isAr: boolean): string[] {
+/** A Meta ad ID is a number; a label is 1–120 characters. */
+export function linkProblems(l: Pick<AdLinkInput, 'meta_ad_id' | 'label'>, isAr: boolean): string[] {
   const out: string[] = [];
-  if (!/^[0-9]{1,20}$/.test(l.tag_id.trim())) out.push(isAr ? 'رقم وسم ManyChat أرقام فقط.' : 'The ManyChat tag ID is digits only.');
   if (!/^[0-9]{5,25}$/.test(l.meta_ad_id.trim())) out.push(isAr ? 'رقم إعلان Meta أرقام فقط.' : 'The Meta ad ID is digits only.');
   const n = l.label.trim().length;
   if (n < 1 || n > 120) out.push(isAr ? 'اكتب اسماً للإعلان (حتى 120 حرفاً).' : 'Give the ad a name (up to 120 characters).');

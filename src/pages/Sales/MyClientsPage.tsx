@@ -109,7 +109,7 @@ export default function MyClientsPage() {
   const isManager = useCanAccessPage('sw_overview');
   const isAr = language === 'ar';
 
-  const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
+  const { openWhatsApp } = useClientWhatsApp();
 
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
   const ctx: ClientViewCtx = useMemo(() => ({ models, records, users, language }), [models, records, users, language]);
@@ -314,7 +314,6 @@ export default function MyClientsPage() {
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-4 sm:p-6">
-      {whatsAppModals}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-xl font-extrabold text-chocolate">
           <Users size={22} className="text-copper" />

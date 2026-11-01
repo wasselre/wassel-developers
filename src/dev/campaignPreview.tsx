@@ -85,18 +85,18 @@ function adsFor(from: string, to: string): MarketingAds {
     daily: DAYS.filter((d) => d >= day(from) && d <= day(to)).map((d, i) => ({ day: d, spend: 0, conversations: 0, leads: [8, 8, 6, 6, 8, 10, 2][DAYS.indexOf(d)] ?? i })) };
 }
 
-let links: AdLink[] = ADS.map((a, i) => ({ id: 'link-' + i, tag_id: String(99330000 + i), tag_name: `Samma-IG1-${a.set === 'g1' ? 'G1' : 'Option1'}(${a.n}P)`,
+let links: AdLink[] = ADS.map((a, i) => ({ id: 'link-' + i,
   meta_ad_id: a.meta, label: name(a), active: true, project_id: 'p', project_name: 'سما الخيول العربية', campaign_id: LIVE, campaign_name: 'Samma - IG1',
   ad_row_id: null, ad_name: null, ad_set_name: null, in_app: a.set === 'g1', updated_at: new Date().toISOString(), leads: a.leads, contacts: a.leads, new_clients: a.fresh,
   tasks: a.leads, last_at: null }));
-// One ad is not linked to a ManyChat tag, to show how the page says so.
+// No customer has arrived from one ad yet, to show how the page says so.
 links = links.filter((l) => l.meta_ad_id !== '120252401028120732');
 
 const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60000).toISOString();
 const recent: AdLeadRow[] = [
-  { id: 'r1', event_at: at(30), received_at: at(30), source: 'manychat_request', outcome: 'task_updated', detail: null, label: name(ADS[3]!), meta_ad_id: ADS[3]!.meta,
+  { id: 'r1', event_at: at(30), received_at: at(30), source: 'whatsapp', outcome: 'task_updated', detail: null, label: name(ADS[3]!), meta_ad_id: ADS[3]!.meta,
     new_client: true, client_id: 'c1', client_name: 'عميل تجريبي', phone: '966551200001', task_id: 't1', task_status: 'open', task_result: null, task_rep: 'أحمد' },
-  { id: 'r2', event_at: at(140), received_at: at(140), source: 'manychat_request', outcome: 'task_created', detail: null, label: name(ADS[5]!), meta_ad_id: ADS[5]!.meta,
+  { id: 'r2', event_at: at(140), received_at: at(140), source: 'whatsapp', outcome: 'task_created', detail: null, label: name(ADS[5]!), meta_ad_id: ADS[5]!.meta,
     new_client: false, client_id: 'c2', client_name: null, phone: '966551200002', task_id: 't2', task_status: 'completed', task_result: 'appointment_booked', task_rep: 'أحمد' },
 ];
 
@@ -107,7 +107,7 @@ const apis: CampaignApis = {
   attribution: {
     links: (from?: string | null) => wait({ can_manage: true, links: links.map((l) => ({ ...l, contacts: people(l.contacts, share(from ? day(from) : null, TODAY)) })) }),
     recent: () => wait(recent),
-    save: async (l) => { await wait(null, 300); const next = { ...links[0]!, id: 'link-new', label: l.label, meta_ad_id: l.meta_ad_id, tag_id: l.tag_id, contacts: 0 }; links = [...links, next]; return next; },
+    save: async (l) => { await wait(null, 300); const next = { ...links[0]!, id: 'link-new', label: l.label, meta_ad_id: l.meta_ad_id, contacts: 0 }; links = [...links, next]; return next; },
   },
 };
 

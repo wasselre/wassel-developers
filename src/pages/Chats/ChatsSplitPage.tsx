@@ -1,12 +1,8 @@
 import { useEffect } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import ChatList from './components/ChatList';
 import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
-import { useIsAdmin } from '@/hooks/usePermission';
-import ManyChatMirror from './components/ManyChatMirror';
-import WhatsAppSourceTabs from './components/WhatsAppSourceTabs';
-import { useChatsBasePath } from './chatsBasePath';
 
 /**
  * Two-pane chats layout. Replaces both the standalone ChatListPage and
@@ -30,21 +26,15 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
   // `?line=<number>`: which of the contact's per-number chats is open (a
   // contact who talked to two of our numbers is two chats).
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const chatsBase = useChatsBasePath();
   const line = searchParams.get('line');
   const isAr = useAppStore((s) => s.language === 'ar');
-  const canManage = useIsAdmin();
-  const manychat = canManage && ['unified', 'manychat'].includes(searchParams.get('source') || '');
-  const nativeRecordId = manychat ? undefined : recordId;
   const subscribeToAllChats = useAppStore((s) => s.subscribeToAllChats);
   const unsubscribeFromAllChats = useAppStore((s) => s.unsubscribeFromAllChats);
 
   useEffect(() => {
-    if (manychat) return;
     subscribeToAllChats();
     return () => unsubscribeFromAllChats();
-  }, [subscribeToAllChats, unsubscribeFromAllChats, manychat]);
+  }, [subscribeToAllChats, unsubscribeFromAllChats]);
 
   return (
     // Mobile: edge-to-edge, full-screen native inbox. The negative margins cancel
@@ -58,10 +48,8 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
     // With a conversation open the app bar is hidden on phones (AppLayout), so
     // the split takes the full visual viewport.
     <div className={`chats-split ${embedded
-      ? `${nativeRecordId ? 'fixed inset-0 z-40 h-(--app-height)' : 'h-[calc(var(--app-height)-8rem)] rounded-2xl border border-sand/20'} md:static md:z-auto md:h-[calc(100vh-8rem)] md:shrink-0 md:min-h-0 md:rounded-2xl md:border md:border-sand/20`
-      : `-mx-4 -mt-6 ${nativeRecordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] md:rounded-2xl md:border md:border-sand/20`} flex flex-col overflow-hidden bg-white`}>
-      {canManage && <WhatsAppSourceTabs unified={manychat} isAr={isAr} onChange={unified => navigate(unified ? `${chatsBase}?source=unified` : chatsBase)} />}
-      {manychat ? <ManyChatMirror isAr={isAr} /> : <>
+      ? `${recordId ? 'fixed inset-0 z-40 h-(--app-height)' : 'h-[calc(var(--app-height)-8rem)] rounded-2xl border border-sand/20'} md:static md:z-auto md:h-[calc(100vh-8rem)] md:shrink-0 md:min-h-0 md:rounded-2xl md:border md:border-sand/20`
+      : `-mx-4 -mt-6 ${recordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] md:rounded-2xl md:border md:border-sand/20`} flex flex-col overflow-hidden bg-white`}>
       <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Left: list. Hidden on mobile when a chat is selected. */}
       <div
@@ -81,7 +69,6 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
         )}
       </div>
       </div>
-      </>}
     </div>
   );
 }

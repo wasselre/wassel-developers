@@ -1,7 +1,7 @@
 // Compact client context for the Context step — an AI-written briefing (from the
 // client's full history: preferences, follow-ups, calls + transcripts, WhatsApp)
 // plus three buttons that open the heavy history in popups (previous follow-ups /
-// previous calls with recordings / the client's ManyChat conversation, read-only),
+// previous calls with recordings / the client's WhatsApp conversations),
 // instead of dumping the whole timeline inline.
 //
 // The briefing is the client's saved summary (app_client_summary): written in the
@@ -17,7 +17,7 @@ import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { loadSavedSummary, requestSummaryRewrite, type SavedClientSummary } from '@/lib/clientSummary/client';
 // The chat popup's code loads when it is first opened.
-const ClientManyChatModal = lazy(() => import('@/pages/Clients/components/ClientManyChatModal'));
+const WhatsAppHistoryPanel = lazy(() => import('@/pages/Records/components/WhatsAppHistoryPanel'));
 
 interface ClientContextCardProps {
   clientId: string | null;
@@ -156,9 +156,9 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       ) : null}
 
       {modal === 'whatsapp' && clientId ? (
-        <Suspense fallback={null}>
-          <ClientManyChatModal clientId={clientId} clientName={typeof client?.client_name === 'string' ? client.client_name : null} isAr={isAr} onClose={() => setModal(null)} />
-        </Suspense>
+        <Modal open onClose={() => setModal(null)} title={isAr ? 'محادثة الواتساب' : 'WhatsApp chat'} maxWidth="max-w-2xl">
+          <Suspense fallback={null}><WhatsAppHistoryPanel clientId={clientId} chrome="naked" /></Suspense>
+        </Modal>
       ) : null}
 
       {detail ? (

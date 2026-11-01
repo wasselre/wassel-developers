@@ -27,7 +27,7 @@ const ADS: { n: string; set: 'g1' | 'opt'; meta: string; contacts: number; fresh
 ];
 const label = (a: (typeof ADS)[number]) => `Samma ${a.set === 'g1' ? 'G1' : 'Option1'} Ad${a.n}`;
 const linkOf = (a: (typeof ADS)[number], i: number): AdLink => ({
-  id: 'link-' + i, tag_id: String(99330000 + i), tag_name: `Samma-IG1-${a.set === 'g1' ? 'G1' : 'Option1'}(${a.n}P)`, meta_ad_id: a.meta, label: label(a),
+  id: 'link-' + i, meta_ad_id: a.meta, label: label(a),
   active: true, project_id: 'p', project_name: 'سما الخيول العربية', campaign_id: CAMPAIGN, campaign_name: 'Samma - IG1',
   ad_row_id: a.set === 'g1' ? 'row-' + i : null, ad_name: a.set === 'g1' ? `Samma - IG1 - G1 - Ad${a.n}` : null, ad_set_name: a.set === 'g1' ? 'Samma - IG1 - G1' : null,
   in_app: a.set === 'g1', updated_at: at(600), leads: a.contacts + 1, contacts: a.contacts, new_clients: a.fresh, tasks: a.contacts,
@@ -35,11 +35,11 @@ const linkOf = (a: (typeof ADS)[number], i: number): AdLink => ({
 });
 let links: AdLink[] = ADS.map(linkOf);
 const recent: AdLeadRow[] = [
-  { id: 'r1', event_at: at(3), received_at: at(3), source: 'manychat_request', outcome: 'task_updated', detail: null, label: 'Samma G1 Ad3', meta_ad_id: ADS[1]!.meta,
+  { id: 'r1', event_at: at(3), received_at: at(3), source: 'whatsapp', outcome: 'task_updated', detail: null, label: 'Samma G1 Ad3', meta_ad_id: ADS[1]!.meta,
     new_client: true, client_id: 'c1', client_name: 'عميل تجريبي', phone: '966551200001', task_id: 't1', task_status: 'open', task_result: null, task_rep: 'Ahmed' },
-  { id: 'r2', event_at: at(40), received_at: at(25), source: 'mirror', outcome: 'task_created', detail: null, label: 'Samma Option1 Ad1', meta_ad_id: ADS[5]!.meta,
+  { id: 'r2', event_at: at(40), received_at: at(25), source: 'whatsapp', outcome: 'task_created', detail: null, label: 'Samma Option1 Ad1', meta_ad_id: ADS[5]!.meta,
     new_client: false, client_id: 'c2', client_name: null, phone: '966551200002', task_id: 't2', task_status: 'completed', task_result: 'appointment_booked', task_rep: 'Ahmed' },
-  { id: 'r3', event_at: at(90), received_at: at(90), source: 'manychat_request', outcome: 'test_number', detail: null, label: 'Samma G1 Ad1', meta_ad_id: ADS[0]!.meta,
+  { id: 'r3', event_at: at(90), received_at: at(90), source: 'whatsapp', outcome: 'test_number', detail: null, label: 'Samma G1 Ad1', meta_ad_id: ADS[0]!.meta,
     new_client: false, client_id: null, client_name: null, phone: '966554107812', task_id: null, task_status: null, task_result: null, task_rep: null },
 ];
 const funnel = (k: number): Record<FunnelStep, number> => ({ '1_in_group': k, '2_contacted': Math.round(k * 0.9), '3_reached': Math.round(k * 0.6),
@@ -51,9 +51,9 @@ const api: AdAttributionApi = {
     : links.filter((x) => g.ad_tag_ids?.includes(x.id)).reduce((a, x) => a + x.contacts, 0)),
   save: async (l: AdLinkInput) => {
     await new Promise((r) => setTimeout(r, 150));
-    if (links.some((x) => x.tag_id === l.tag_id && x.id !== l.id)) throw Error('This ManyChat tag is already linked to an ad');
-    const next: AdLink = { ...linkOf(ADS[0]!, links.length), id: l.id ?? 'link-new-' + links.length, label: l.label, tag_id: l.tag_id, meta_ad_id: l.meta_ad_id,
-      tag_name: l.tag_name ?? null, active: l.active ?? true, contacts: 0, new_clients: 0, last_at: null };
+    if (links.some((x) => x.meta_ad_id === l.meta_ad_id && x.id !== l.id)) throw Error('This ad is already linked');
+    const next: AdLink = { ...linkOf(ADS[0]!, links.length), id: l.id ?? 'link-new-' + links.length, label: l.label, meta_ad_id: l.meta_ad_id,
+      active: l.active ?? true, contacts: 0, new_clients: 0, last_at: null };
     links = l.id ? links.map((x) => (x.id === l.id ? { ...x, ...next, contacts: x.contacts } : x)) : [...links, next];
     return next;
   },

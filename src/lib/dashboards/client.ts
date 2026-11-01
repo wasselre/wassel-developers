@@ -7,7 +7,7 @@
 import { supabase } from '@/lib/supabase';
 import type { DashItem, DashSettings } from './blocks';
 
-export type GroupKind = 'all' | 'new_arrivals' | 'broadcasts' | 'campaigns' | 'ads';
+export type GroupKind = 'all' | 'new_arrivals' | 'ads';
 export type Measure = 'clients' | 'events' | 'tasks' | 'task_results' | 'funnel' | 'journey' | 'report';
 export type Breakdown = 'none' | 'stage' | 'status' | 'owner' | 'person' | 'type' | 'result' | 'kind' | 'day' | 'week';
 export type View = 'number' | 'bars' | 'trend' | 'funnel' | 'journey' | 'table' | 'report';
@@ -16,9 +16,9 @@ export type PeriodPreset = '7d' | '30d' | '90d' | 'custom';
 export interface CardSpec {
   id: string;
   title: string;
-  /** in_period: every broadcast or campaign in the card's period (instead of picked ones); active: only clients someone did something with. */
-  /** ads: clients who arrived from these linked ad tags (app_ad_tags ids) or these campaigns' ads (docs/ad-attribution.md). */
-  group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; broadcast_ids?: string[]; campaigns?: string[]; ad_tag_ids?: string[];
+  /** in_period: everyone from an ad in the card's period (instead of picked ads); active: only clients someone did something with. */
+  /** ads: clients who arrived from these linked ads (app_ad_tags ids) or these campaigns' ads (docs/ad-attribution.md). */
+  group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; ad_tag_ids?: string[];
     campaign_ids?: string[]; in_period?: boolean; active?: boolean };
   filters?: { stages?: string[]; owners?: string[] };
   period: { preset: PeriodPreset; from?: string; to?: string };
@@ -56,7 +56,7 @@ export type DrillKey = 'calls_in_hours' | 'calls_unanswered' | 'calls_outside' |
 export interface DrillRow {
   kind: 'call' | 'chat' | 'task' | 'client' | 'appointment' | 'visit' | 'reservation' | 'lead'; id: string; client_id: string | null; name: string | null; at: string | null;
   answered?: boolean; in_hours?: boolean; seconds?: number | null; agent?: string | null;
-  line?: 'main' | 'rep'; replied_at?: string | null; minutes?: number | null; status?: string | null; contact_id?: string | null; chat_record_id?: string | null;
+  line?: 'main' | 'rep'; replied_at?: string | null; minutes?: number | null; status?: string | null; chat_record_id?: string | null;
   type?: string | null; result?: string | null; done_at?: string | null; rep?: string | null; stage?: string | null; by?: string | null; when?: string | null; ad?: string | null; new_client?: boolean;
 }
 export interface InterestedClient {
@@ -76,8 +76,6 @@ export interface TimelineEvent { at: string; kind: string; source: string; sourc
 /** A Meta campaign a marketing dashboard can follow, with the linked ads (app_ad_tags ids) of its Meta ads. */
 export interface AdCampaign { meta_id: string; name: string | null; status: string | null; ad_tag_ids: string[] }
 export interface DashboardOptions {
-  broadcasts: { id: string; label: string; tag: string; at: string }[];
-  campaigns: { name: string; clients: number; last: string }[];
   owners: { id: string; name: string }[];
 }
 

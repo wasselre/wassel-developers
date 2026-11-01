@@ -1,38 +1,36 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback } from 'react';
 import { useAppStore } from '@/stores/appStore';
-import ClientManyChatModal from '../components/ClientManyChatModal';
-import { resolveClientSlugs, recordToPickedClient } from '@/pages/Chats/components/ClientPicker';
+import { openChatPopup } from '@/lib/chatPopup';
+import { whenModelsReady } from '@/lib/bootReadiness';
+import type { AppRecord } from '@/types';
 
-interface ClientWhatsApp {
-  /** Open the client's ManyChat conversation in a read-only popup. Replies are
-   *  sent from ManyChat (the popup links there), not from the app. */
-  openWhatsApp: (clientId: string, phone: string | null) => void;
-  /** Render this once in the consumer — the chat popup. */
-  whatsAppModals: ReactNode;
+const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
+
+/** The client's latest sales-line conversation (never a group), if there is one. */
+export function latestClientChat(chats: AppRecord[], clientId: string): AppRecord | null {
+  return chats
+    .filter((r) => idOf(r.data.client_link) === clientId && r.data.kind !== 'group')
+    .sort((a, b) => String(b.data.last_message_at ?? '').localeCompare(String(a.data.last_message_at ?? '')))[0] ?? null;
 }
 
-/**
- * Shared WhatsApp launcher for the client surfaces (Client 360 header, client
- * lists, My Work): the client's ManyChat history, read-only, with an
- * "Open in ManyChat" action for replying.
- */
+interface ClientWhatsApp {
+  /** Open the client's conversation in the chat pop-up, or the composer when
+   *  there is no conversation with them yet. */
+  openWhatsApp: (clientId: string, phone: string | null) => void;
+}
+
+/** Shared WhatsApp launcher for the client surfaces (Client 360 header, client lists, My Work). */
 export function useClientWhatsApp(): ClientWhatsApp {
-  const models = useAppStore((s) => s.models);
-  const records = useAppStore((s) => s.records);
-  const isAr = useAppStore((s) => s.language === 'ar');
-  const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
-  const [history, setHistory] = useState<{ clientId: string; name: string | null } | null>(null);
-
-  const clientName = (clientId: string): string | null => {
-    const clientRec = clientsModel ? (records[clientsModel.id] ?? []).find((r) => r.id === clientId) ?? null : null;
-    return clientRec ? recordToPickedClient(clientRec, resolveClientSlugs(clientsModel ?? undefined), isAr).name || null : null;
-  };
-
-  const openWhatsApp = (clientId: string) => setHistory({ clientId, name: clientName(clientId) });
-
-  const whatsAppModals = history
-    ? <ClientManyChatModal clientId={history.clientId} clientName={history.name} isAr={isAr} onClose={() => setHistory(null)} />
-    : null;
-
-  return { openWhatsApp, whatsAppModals };
+  const openChatComposer = useAppStore((s) => s.openChatComposer);
+  const openWhatsApp = useCallback((clientId: string, phone: string | null) => {
+    // The chats may still be loading: not loaded yet is not "no conversation".
+    void whenModelsReady(['chats']).then(() => {
+      const { models, records } = useAppStore.getState();
+      const chatsModel = models.find((m) => m.name === 'chats');
+      const chat = chatsModel ? latestClientChat(records[chatsModel.id] ?? [], clientId) : null;
+      if (chat) openChatPopup(chat.id);
+      else openChatComposer({ phone: phone ?? undefined, clientRecordId: clientId });
+    });
+  }, [openChatComposer]);
+  return { openWhatsApp };
 }

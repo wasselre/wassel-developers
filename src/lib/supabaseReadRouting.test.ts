@@ -97,22 +97,21 @@ describe('readRpcQuery', () => {
     expect(query('app_access_me', '{}')).toBe('');
     expect(query('app_access_me', undefined)).toBe('');
     expect(query('app_response_board', '{"p_all":false}')).toBe('p_all=false');
-    expect(query('app_manychat_inbox_list', '{"p_offset":20,"p_search":"أحمد +966","p_state":"all","p_kind":"all"}'))
-      .toBe(new URLSearchParams({ p_offset: '20', p_search: 'أحمد +966', p_state: 'all', p_kind: 'all' }).toString());
+    expect(query('app_interested_clients', '{"p_offset":20,"p_limit":10,"p_activity":"7d"}'))
+      .toBe(new URLSearchParams({ p_offset: '20', p_limit: '10', p_activity: '7d' }).toString());
     expect(query('app_coverage_windows', JSON.stringify({ p_kind: 'sales', p_coverages: ['whatsapp_replies', 'calls'], p_from: '2026-10-18T00:00:00.000Z', p_to: '2026-10-19T00:00:00.000Z' })))
       .toBe('p_kind=sales&p_coverages=%7Bwhatsapp_replies%2Ccalls%7D&p_from=2026-10-18T00%3A00%3A00.000Z&p_to=2026-10-19T00%3A00%3A00.000Z');
   });
 
   it('leaves out null only where the database default is null', () => {
     expect(query('app_my_duty', '{"p_at":null}')).toBe('');
-    expect(query('app_manychat_notifications', '{"p_cursor":null,"p_offset":0}')).toBe('p_offset=0');
-    expect(query('app_manychat_inbox_list', '{"p_offset":0,"p_search":null}')).toBeNull();
+    expect(query('app_interested_clients', '{"p_project":null,"p_offset":0}')).toBe('p_offset=0');
+    expect(query('app_interested_clients', '{"p_offset":0,"p_activity":null}')).toBeNull();
     expect(query('app_project_send_context', '{"p_client":null}')).toBeNull();
   });
 
   it('keeps writing, unknown and awkward calls as POST', () => {
     expect(query('app_sales_record_save', '{}')).toBeNull();
-    expect(query('app_broadcasts_list', '{}')).toBeNull();
     // Temporary tables: answered by the primary (PRIMARY_READ_RPCS), never a GET.
     expect(query('app_dashboard_card', '{"p_spec":{"measure":"clients"},"p_key":null}')).toBeNull();
     expect(query('constructor', '{}')).toBeNull();
@@ -130,13 +129,13 @@ describe('read-only RPCs over the load balancer', () => {
   it('re-sends a read-only RPC POST as a GET with its arguments', async () => {
     const { detail, base } = recorder();
     const routed = makeReadRoutingFetch(PRIMARY, BALANCER, base);
-    await routed(`${PRIMARY}/rest/v1/rpc/app_manychat_notifications`, {
-      method: 'POST', body: '{"p_cursor":"c-1","p_offset":0}',
+    await routed(`${PRIMARY}/rest/v1/rpc/app_interested_clients`, {
+      method: 'POST', body: '{"p_project":"c-1","p_offset":0}',
       headers: { 'Content-Type': 'application/json', 'Content-Profile': 'public', Authorization: 'Bearer t' },
     });
     await routed(`${PRIMARY}/rest/v1/rpc/app_my_duty?select=on_duty`, { method: 'POST', body: '{}' });
     expect(detail.map(({ url, method, body }) => ({ url, method, body }))).toEqual([
-      { url: `${BALANCER}/rest/v1/rpc/app_manychat_notifications?p_cursor=c-1&p_offset=0`, method: 'GET', body: undefined },
+      { url: `${BALANCER}/rest/v1/rpc/app_interested_clients?p_project=c-1&p_offset=0`, method: 'GET', body: undefined },
       { url: `${BALANCER}/rest/v1/rpc/app_my_duty?select=on_duty`, method: 'GET', body: undefined },
     ]);
     expect(detail[0].headers.get('Content-Type')).toBeNull();

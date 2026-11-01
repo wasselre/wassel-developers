@@ -1,6 +1,6 @@
 /**
  * Small report blocks for the dashboard tabs (docs/sales/dashboard-builder.md):
- * recent broadcasts, paid ads and the social accounts' pulse (summaries of the
+ * paid ads and the social accounts' pulse (summaries of the
  * marketing workspace's pages, with a link to the full page), and who is
  * waiting for us. Each loads its own data and links to where the work is done.
  */
@@ -8,7 +8,6 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { broadcastsApi, type Broadcast } from '@/lib/broadcasts/client';
 import { fetchOrganicPulse, fetchPaidAnalytics, type MosAccountPulse, type PaidAnalytics } from '@/lib/marketingOS/client';
 import { homeApi, type HomeNow } from '@/lib/home/client';
 import { change } from '@/lib/home/client';
@@ -25,30 +24,6 @@ const Fail = ({ e }: { e: string }) => <p role="alert" className="text-sm text-r
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: React.ReactNode }) {
   return <div className="rounded-xl bg-white border border-sand/50 p-3"><div className="text-xs text-charcoal/60">{label}</div><div className="text-2xl font-bold text-chocolate tabular-nums">{value}</div>{sub}</div>;
-}
-
-/** The last broadcasts with ManyChat's delivery numbers and the responses. */
-export function RecentBroadcasts() {
-  const isAr = useAr(); const t = (en: string, ar: string) => (isAr ? ar : en);
-  const navigate = useNavigate();
-  const [rows, setRows] = useState<Broadcast[] | null>(null);
-  const [e, setE] = useState('');
-  useEffect(() => { broadcastsApi.list().then((l) => setRows(l.filter((b) => b.status === 'tagged').slice(0, 12)), (x) => setE(err(x))); }, []);
-  if (e) return <Fail e={e} />;
-  if (!rows) return <Loading />;
-  if (!rows.length) return <p className="text-sm text-charcoal/55">{t('No broadcasts sent yet.', 'لا بث مرسل بعد.')}</p>;
-  const mc = (b: Broadcast) => b.totals?.manychat_totals ?? null;
-  return <div className="overflow-x-auto"><table className="w-full text-sm">
-    <thead><tr className="text-xs text-charcoal/55">{[t('Broadcast', 'البث'), t('Sent', 'أُرسل في'), t('Recipients', 'المستلمون'), t('Delivered', 'سُلّم'), t('Read', 'قُرئ'), t('Responded', 'تفاعل')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
-    <tbody>{rows.map((b) => <tr key={b.id} className="border-t border-sand/40 hover:bg-cream cursor-pointer" onClick={() => navigate('/sales-workspace/broadcasts')}>
-      <td className="py-1.5 px-1"><span className="font-semibold text-chocolate">{b.label}</span>{b.project_name ? <span className="block text-[11px] text-charcoal/50">{b.project_name}</span> : null}</td>
-      <td className="px-1 text-xs">{when(b.tagged_at ?? b.created_at, isAr)}</td>
-      <td className="px-1 tabular-nums">{num(b.recipient_count, isAr)}</td>
-      <td className="px-1 tabular-nums">{num(mc(b)?.delivered ?? b.totals?.delivered, isAr)}</td>
-      <td className="px-1 tabular-nums">{num(mc(b)?.read ?? b.totals?.read, isAr)}</td>
-      <td className="px-1 tabular-nums">{num(b.totals?.responded, isAr)}</td>
-    </tr>)}</tbody></table>
-    <p className="text-[11px] text-charcoal/50 pt-2">{t('Open «Broadcasts» for each broadcast’s full report.', 'افتح «البث» لتقرير كل بث كاملاً.')}</p></div>;
 }
 
 /** Paid ads in the period, against the period before (marketing workspace's analytics). */

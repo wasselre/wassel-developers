@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerLine, followupReason } from './followupReason';
+import { followupReason } from './followupReason';
 import type { SequenceConfig } from './types';
 
 const step = (day: number, message_ar = 'رسالة ' + day) => ({ day, channel: 'whatsapp' as const, mode: 'task' as const, template_key: 't', message_ar, message_en: 'msg ' + day });
@@ -57,21 +57,5 @@ describe('followupReason', () => {
   it('unknown rule: no reason', () => {
     expect(followupReason({})).toBeNull();
     expect(followupReason({ next_action_rule: 'initial:abc' })).toBeNull();
-  });
-});
-
-describe('answerLine', () => {
-  const at = (iso: string) => ({ last_message_flow: 'in', last_message_at: iso });
-  it('a follow-up we start goes from the sales line', () => {
-    expect(answerLine({ next_action_rule: 'catalog:appointment_booking_call.interested' }, null)).toBe('sales');
-  });
-  it('a client reply with nothing on the sales line is answered on the unified number', () => {
-    expect(answerLine({ whatsapp_state: 'replied', client_messaged_at: '2026-10-13T17:01:00Z' }, null)).toBe('official');
-  });
-  it('a client reply that came on the sales line is answered there', () => {
-    expect(answerLine({ whatsapp_state: 'replied', client_messaged_at: '2026-10-13T17:01:00Z' }, at('2026-10-13T17:01:30Z'))).toBe('sales');
-  });
-  it('an older sales-line message does not pull a newer unified-number reply over', () => {
-    expect(answerLine({ whatsapp_state: 'replied', client_messaged_at: '2026-10-13T17:01:00Z' }, at('2026-10-10T09:00:00Z'))).toBe('official');
   });
 });

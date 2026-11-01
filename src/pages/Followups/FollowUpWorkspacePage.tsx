@@ -34,7 +34,7 @@ import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import QualityReviewForm from '@/pages/Sales/components/QualityReviewForm';
 import SuggestedMessageCard from './components/SuggestedMessageCard';
 import SendProjectPanel from './components/SendProjectPanel';
-import { useManyChatConversation } from './hooks/useManyChatConversation';
+import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import CallResultPanel from './components/CallResultPanel';
 import TaskCallsCard, { taskCallIds } from './components/TaskCallsCard';
 import { CALL_RESULT_TYPE, needsClassification } from '@/lib/callResult';
@@ -51,7 +51,7 @@ export default function FollowUpWorkspacePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const backTarget = useReturnTarget('followups');
-  const { models, records, language, saveRecord, addToast, currentUserId } = useAppStore();
+  const { models, records, language, saveRecord, addToast, currentUserId, openChatComposer } = useAppStore();
   const isAr = language === 'ar';
 
   const model = models.find((m) => m.name === 'followups');
@@ -120,16 +120,12 @@ export default function FollowUpWorkspacePage() {
     ? (records[clientsModel.id] ?? []).find((r) => r.id === ctx.clientId) ?? null
     : null;
 
-  // The client's conversation in ManyChat: the outreach WhatsApp button opens
-  // it there, since the team replies from ManyChat, not from the app.
-  const manychat = useManyChatConversation(ctx.clientId);
-  // "Send WhatsApp" in the outcome step opens the same conversation; after
-  // sending there the rep marks the task as waiting for the reply.
-  const openInManyChat = () => {
-    if (manychat.status === 'ready') window.open(manychat.url, '_blank', 'noopener,noreferrer');
-    else addToast(manychat.status === 'loading'
-      ? (isAr ? 'جارٍ تحميل رابط المحادثة…' : 'Loading the conversation link…')
-      : (isAr ? 'لا توجد محادثة لهذا العميل في ManyChat.' : 'This client has no ManyChat conversation.'), 'error');
+  // The outreach WhatsApp button and "Send WhatsApp" in the outcome step open
+  // the client's conversation; after sending the rep marks the task as waiting.
+  const { openWhatsApp } = useClientWhatsApp();
+  const openConversation = () => {
+    if (ctx.clientId) openWhatsApp(ctx.clientId, ctx.phones[0] ?? null);
+    else openChatComposer({ phone: ctx.phones[0] });
   };
 
   // Best-effort our_projects id to prefill the visit's Project lookup. The
@@ -337,7 +333,7 @@ export default function FollowUpWorkspacePage() {
           phones={ctx.phones}
           clientId={ctx.clientId}
           appointmentId={(draft.appointment_id as string) ?? null}
-          manychat={manychat}
+          onWhatsApp={openConversation}
           onViewClient={() => setShowClient360(true)}
           taskId={record.id}
         />
@@ -404,7 +400,7 @@ export default function FollowUpWorkspacePage() {
           clientId={ctx.clientId}
           phones={ctx.phones}
           onBookAppointment={() => setShowApptModal(true)}
-          onSendWhatsApp={openInManyChat}
+          onSendWhatsApp={openConversation}
           onMarkWaiting={handleMarkWaiting}
           onComplete={handleComplete}
           saving={saving}

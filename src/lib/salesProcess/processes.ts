@@ -137,7 +137,7 @@ export const PROCESSES: readonly ProcessDef[] = [
     name_en: 'Incoming message response', name_ar: 'الرد على الرسائل الواردة',
     purpose_en: 'Every customer message gets a responsible person and a reply deadline.',
     purpose_ar: 'كل رسالة من عميل لها مسؤول ومهلة للرد.',
-    trigger_en: 'A customer writes on any connected number, or asks for a salesperson or maintenance in ManyChat', trigger_ar: 'رسالة من عميل على أي رقم مرتبط، أو طلب موظف مبيعات أو صيانة في ManyChat',
+    trigger_en: 'A customer writes on any connected number', trigger_ar: 'رسالة من عميل على أي رقم مرتبط',
     task_types: ['promised_answer', 'sales_request', 'maintenance_request'],
     milestones: [],
     sequences: [],

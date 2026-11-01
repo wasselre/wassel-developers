@@ -139,7 +139,7 @@ async function handler(req: Request): Promise<Response> {
         // The message now exists for the CRM whether or not the echo returns.
         await recordOutboundMessage({
           chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaFileName, mediaCaption, quotedWid,
-          reference, messageWid: result.wid, outcome: 'accepted', sendSource: source,
+          reference, messageWid: result.wid, outcome: 'accepted', sendSource: source, sentBy: user.userId,
         });
         await logSendAttempt({
           user, chatWid: auth.chatWid, clientId: auth.clientId, conversationId: auth.conversationId,

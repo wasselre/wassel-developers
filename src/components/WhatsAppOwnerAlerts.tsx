@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { isDeviceSubscribed } from '@/lib/push/client';
 import { chatData, chatDisplayName, chatUrl, type ChatData } from './whatsappOwner';
-import ManyChatNotifications from './ManyChatNotifications';
 
 /**
  * App-level watcher that pops an in-app alert the moment a client YOU own sends
@@ -125,5 +124,5 @@ export default function WhatsAppOwnerAlerts() {
     }
   }, [chats, clients, currentUserId, isAr, addToast, navigate]);
 
-  return <ManyChatNotifications />;
+  return null;
 }

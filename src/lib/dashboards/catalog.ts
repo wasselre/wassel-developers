@@ -7,8 +7,8 @@
  */
 import type { CardSpec } from './client';
 
-export type TabKey = 'overview' | 'mine' | 'sales' | 'broadcasts' | 'marketing' | 'service';
-export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'recent_broadcasts' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily' | 'today' | 'key_service' | 'key_sales' | 'key_marketing';
+export type TabKey = 'overview' | 'mine' | 'sales' | 'marketing' | 'service';
+export type ComponentKey = 'sales_results' | 'calls' | 'whatsapp' | 'paid_ads' | 'organic' | 'waiting' | 'ads_overview' | 'ads_per_ad' | 'ads_daily' | 'today' | 'key_service' | 'key_sales' | 'key_marketing';
 export type PresetPeriod = 'today' | '7d' | '30d' | '90d';
 /** A preset, or exact days (Riyadh, both included): 'range:2026-10-01:2026-10-15'. */
 export type TabPeriod = PresetPeriod | `range:${string}:${string}`;
@@ -24,15 +24,12 @@ export const TABS: { key: TabKey; en: string; ar: string }[] = [
   { key: 'overview', en: 'Key numbers', ar: 'الأهم' },
   { key: 'mine', en: 'My dashboards', ar: 'لوحاتي' },
   { key: 'sales', en: 'Sales', ar: 'المبيعات' },
-  { key: 'broadcasts', en: 'Broadcasts', ar: 'البث' },
   { key: 'marketing', en: 'Marketing', ar: 'التسويق' },
   { key: 'service', en: 'Customer service', ar: 'خدمة العملاء' },
 ];
 
 const card = (id: string, title: string, c: Omit<CardSpec, 'id' | 'title' | 'period'>): CardSpec => ({ id, title, period: { preset: '30d' }, ...c });
 const arrivals = { kind: 'new_arrivals' as const, channel: 'any' as const };
-const broadcasts = { kind: 'broadcasts' as const, in_period: true };
-const campaigns = { kind: 'campaigns' as const, in_period: true };
 const active = { kind: 'all' as const, active: true };
 const all = { kind: 'all' as const };
 const ads = { kind: 'ads' as const, in_period: true };
@@ -93,24 +90,6 @@ export const CATALOG: CatalogDashboard[] = [
     id: 'sales-results', tab: 'sales', en: 'Sales results and client progress', ar: 'نتائج المبيعات وتقدم العملاء', component: 'sales_results',
     aboutEn: 'Stages, appointments, visit results, reservations, staff performance and lost reasons.', aboutAr: 'المراحل والمواعيد ونتائج الزيارات والحجوزات وأداء الموظفين وأسباب الخسارة.',
   },
-  // ---------------------------------------------------------------- broadcasts
-  {
-    id: 'bc-report', tab: 'broadcasts', en: 'Broadcast report', ar: 'تقرير البث',
-    aboutEn: 'Every broadcast sent in the period: what clients tapped, the tasks created, and how they ended.', aboutAr: 'كل بث أُرسل في الفترة: ماذا ضغط العملاء، والمهام التي أنشئت، ونتائجها.',
-    cards: [card('br-report', 'عملاء البث: ماذا ضغطوا وماذا حدث لهم', { group: broadcasts, measure: 'report', breakdown: 'none', view: 'report' })],
-  },
-  {
-    id: 'bc-funnel', tab: 'broadcasts', en: 'Broadcast funnel', ar: 'مسار تحويل البث',
-    aboutEn: 'From receiving a broadcast to being contacted, reached, booked and visiting.', aboutAr: 'من وصول البث إلى التواصل والوصول والحجز والزيارة.',
-    cards: [
-      card('bf-funnel', 'مسار التحويل', { group: broadcasts, measure: 'funnel', breakdown: 'none', view: 'funnel' }),
-      card('bf-results', 'نتائج المهام', { group: broadcasts, measure: 'task_results', breakdown: 'result', view: 'bars' }),
-    ],
-  },
-  {
-    id: 'bc-recent', tab: 'broadcasts', en: 'Recent broadcasts', ar: 'آخر البثوث', component: 'recent_broadcasts',
-    aboutEn: 'Each broadcast with ManyChat delivery, reads and responses.', aboutAr: 'كل بث مع أرقام التسليم والقراءة في ManyChat والاستجابة.',
-  },
   // ---------------------------------------------------------------- marketing
   {
     id: 'mk-ads-overview', tab: 'marketing', en: 'Paid ads campaigns', ar: 'الحملات الإعلانية', component: 'ads_overview',
@@ -134,15 +113,6 @@ export const CATALOG: CatalogDashboard[] = [
   {
     id: 'mk-ads-daily', tab: 'marketing', en: 'Ads day by day', ar: 'الإعلانات يوماً بيوم', component: 'ads_daily',
     aboutEn: 'Spend, WhatsApp conversations and leads each day.', aboutAr: 'الصرف ومحادثات واتساب والعملاء كل يوم.',
-  },
-  {
-    id: 'mk-campaigns', tab: 'marketing', en: 'ManyChat campaign results', ar: 'نتائج حملات ManyChat',
-    aboutEn: 'Clients who tapped a ManyChat campaign in the period, and what happened to them.', aboutAr: 'العملاء الذين ضغطوا في حملة ManyChat خلال الفترة، وماذا حدث لهم.',
-    cards: [
-      card('mc-funnel', 'مسار التحويل', { group: campaigns, measure: 'funnel', breakdown: 'none', view: 'funnel' }),
-      card('mc-report', 'ماذا ضغطوا وماذا حدث لهم', { group: campaigns, measure: 'report', breakdown: 'none', view: 'report' }),
-      card('mc-results', 'نتائج المهام', { group: campaigns, measure: 'task_results', breakdown: 'result', view: 'bars' }),
-    ],
   },
   {
     id: 'mk-paid', tab: 'marketing', en: 'Marketing workspace analytics', ar: 'تحليلات مساحة التسويق', component: 'paid_ads',

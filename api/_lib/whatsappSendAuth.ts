@@ -302,6 +302,8 @@ export async function recordOutboundMessage(args: {
   reference: string;
   /** Which surface produced this — decides whether it retires call tasks (WA-24). */
   sendSource?: string | null;
+  /** The person who sent it from the app: Level Zero credits the reply to them. */
+  sentBy?: string | null;
   /** The gateway's message id when it accepted; absent when it did not. */
   messageWid?: string | null;
   outcome: 'accepted' | 'failed';
@@ -340,7 +342,9 @@ export async function recordOutboundMessage(args: {
     reference: args.reference,
     send_source: args.sendSource ?? null,
     quoted: args.quotedWid ? { wid: args.quotedWid, body: null, kind: 'text' } : null,
-    ...(fileName ? { meta: { media_filename: fileName } } : {}),
+    ...(fileName || args.sentBy
+      ? { meta: { ...(fileName ? { media_filename: fileName } : {}), ...(args.sentBy ? { sent_by: args.sentBy } : {}) } }
+      : {}),
   }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
 
   if (error) {
@@ -356,7 +360,11 @@ export async function recordOutboundMessage(args: {
   const { data: held } = await supa.from('chat_messages').select('ack, meta').eq('id', id).maybeSingle();
   const prev = held as { ack: string | null; meta: Record<string, unknown> | null } | null;
   const fill: Record<string, unknown> = { reference: args.reference, send_source: args.sendSource ?? null };
-  if (prev && fileName && !prev.meta?.media_filename) fill.meta = { ...prev.meta, media_filename: fileName };
+  const gaps = {
+    ...(fileName && !prev?.meta?.media_filename ? { media_filename: fileName } : {}),
+    ...(args.sentBy && !prev?.meta?.sent_by ? { sent_by: args.sentBy } : {}),
+  };
+  if (prev && Object.keys(gaps).length) fill.meta = { ...prev.meta, ...gaps };
   if (prev && ack === 'sent' && (!prev.ack || prev.ack === 'pending')) fill.ack = ack;
   const { error: fillError } = await supa.from('chat_messages').update(fill).eq('id', id);
   if (fillError) console.error('[whatsappSendAuth] could not add the send to its echo:', fillError.message, id);

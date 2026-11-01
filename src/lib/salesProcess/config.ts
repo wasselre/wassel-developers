@@ -548,15 +548,14 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
       { value: 'recontact_later', requires: { ...REQ_ACTUAL, reschedule_contact_date: true }, next_action_preview: { kind: 'schedule_recontact', create_followup_type: 'promised_answer', use_field: 'reschedule_contact_date' } },
     ],
   },
-  // ManyChat signals (docs/manychat-signals.md, migration 20261011093000).
-  // Replies are written in ManyChat; the task records the result. Neither
+  // The task records the result. Neither
   // type moves the client's stage or status.
   {
     type: 'sales_request',
     label_ar: 'طلب موظف مبيعات',
     label_en: 'Sales request',
-    objective_ar: 'الرد على العميل الذي طلب موظف مبيعات في ManyChat خلال المهلة، ثم تسجيل النتيجة',
-    objective_en: 'Reply on ManyChat to the customer who asked for a salesperson, within the deadline, then record the result',
+    objective_ar: 'الرد على العميل الذي طلب موظف مبيعات خلال المهلة، ثم تسجيل النتيجة',
+    objective_en: 'Reply to the customer who asked for a salesperson, within the deadline, then record the result',
     primary_channel: 'whatsapp',
     context_blocks: ['latest_whatsapp', 'preference_summary'],
     preference_summary_fields: [],
@@ -570,8 +569,8 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
     type: 'maintenance_request',
     label_ar: 'طلب صيانة',
     label_en: 'Maintenance request',
-    objective_ar: 'متابعة طلب الصيانة أو الاستفسار الذي أرسله العميل في ManyChat',
-    objective_en: 'Follow up the maintenance request or inquiry the customer sent on ManyChat',
+    objective_ar: 'متابعة طلب الصيانة أو الاستفسار الذي أرسله العميل',
+    objective_en: 'Follow up the maintenance request or inquiry the customer sent',
     primary_channel: 'whatsapp',
     context_blocks: ['latest_whatsapp'],
     preference_summary_fields: [],

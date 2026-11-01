@@ -1,11 +1,9 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { HashRouter, Routes, Route, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { SEED_MODELS } from '@/data/seedModels';
-import SalesWorkspace, { SalesWhatsAppFrame } from '@/pages/Sales/SalesWorkspace';
-import WhatsAppSourceTabs from '@/pages/Chats/components/WhatsAppSourceTabs';
-import { Preview as SyntheticUnifiedInbox } from './manychatInboxPreview';
+import SalesWorkspace from '@/pages/Sales/SalesWorkspace';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { AppRecord, ChatMessage, User, Profile } from '@/types';
 import '@/index.css';
@@ -45,15 +43,9 @@ useAppStore.setState({
   saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Preview: writes disabled.' }),
 });
 useAccessStore.setState({ me: { user_id: user.id, is_owner: true, workspaces: [] }, status: 'ready', load: async () => {} });
-function WorkspacePreview() {
-  const [params] = useSearchParams(), navigate = useNavigate();
-  const ar = useAppStore(s => s.language === 'ar');
-  if (params.get('source') !== 'unified') return <SalesWorkspace/>;
-  return <SalesWhatsAppFrame isAr={ar}><div className="chats-split h-[calc(var(--app-height)-8rem)] md:h-[calc(100vh-8rem)] shrink-0 min-h-0 flex flex-col overflow-hidden rounded-2xl border border-sand/20 bg-white"><WhatsAppSourceTabs unified isAr={ar} onChange={unified => navigate(unified ? '/sales-workspace/whatsapp?source=unified' : `/sales-workspace/whatsapp/${id(301)}`)}/><SyntheticUnifiedInbox bare/></div></SalesWhatsAppFrame>;
-}
 function Preview() {
   const ar = useAppStore(s => s.language === 'ar');
   React.useEffect(() => { document.documentElement.dir = ar ? 'rtl' : 'ltr'; }, [ar]);
-  return <div><header className="h-[68px] flex gap-3 items-center p-3 bg-white border-b border-sand text-xs"><img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-10 object-contain"/><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button className="ms-auto text-copper underline" onClick={() => { const language = ar ? 'en' : 'ar'; useAppStore.setState({ language }); void i18n.changeLanguage(language); }}>العربية / English</button></header><main className="px-4 md:px-8 py-6"><HashRouter><Routes><Route path="/sales-workspace/:section" element={<WorkspacePreview/>}/><Route path="/sales-workspace/whatsapp/:recordId" element={<WorkspacePreview/>}/><Route path="*" element={<Navigate to="/sales-workspace/whatsapp?source=unified" replace/>}/></Routes></HashRouter></main></div>;
+  return <div><header className="h-[68px] flex gap-3 items-center p-3 bg-white border-b border-sand text-xs"><img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-10 object-contain"/><span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span><button className="ms-auto text-copper underline" onClick={() => { const language = ar ? 'en' : 'ar'; useAppStore.setState({ language }); void i18n.changeLanguage(language); }}>العربية / English</button></header><main className="px-4 md:px-8 py-6"><HashRouter><Routes><Route path="/sales-workspace/:section" element={<SalesWorkspace/>}/><Route path="/sales-workspace/whatsapp/:recordId" element={<SalesWorkspace/>}/><Route path="*" element={<Navigate to="/sales-workspace/whatsapp?source=unified" replace/>}/></Routes></HashRouter></main></div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview/></React.StrictMode>);

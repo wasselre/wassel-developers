@@ -12,13 +12,13 @@ if (!import.meta.env.DEV) throw new Error('Local preview only');
 
 // Local preview with synthetic data only (no backend, nothing is sent).
 let messages: ProjectMessage[] = [
-  { project_id: 'p-sama', name: 'سما الخيول العربية', source: 'manychat', updated_at: null, file_ids: ['f1', 'f2'],
+  { project_id: 'p-sama', name: 'سما الخيول العربية', source: 'imported', updated_at: null, file_ids: ['f1', 'f2'],
     body_ar: 'مشروع سما الخيول العربية - أدوار\n- حي العليا\n- عدد الوحدات 31\n- تبدأ المساحات من 151 الى 343 متر مربع\n- غرف النوم :2-3 بالإضافة الى غرفة خادمة',
     body_en: "Samma Alkhoyool Project - Floors:\n- Al Olaya\n- 31 Units.\n- Average unit area: 172 - 258 sqm.\n- Bedrooms: 2 to 3 + Maid's room.",
     files: [{ id: 'f1', name: 'Samma brochure.pdf', mime: 'application/pdf', category: 'brochure', size_bytes: 2700000 },
       { id: 'f2', name: 'Samma hero.png', mime: 'image/png', category: 'hero_image', size_bytes: 8300000 },
       { id: 'f3', name: 'Samma render.png', mime: 'image/png', category: 'design', size_bytes: 6700000 }] },
-  { project_id: 'p-58', name: 'الخيول 58', source: 'manychat', updated_at: null, file_ids: [],
+  { project_id: 'p-58', name: 'الخيول 58', source: 'imported', updated_at: null, file_ids: [],
     body_ar: 'مشروع الخيول 58 - فلل\nالمساحات: 250 - 400 متر مربع\nالموقع: https://mc.ht/s/UWEgouS\nالأسعار: تبدأ من 3,189,000',
     body_en: 'Al Khoyool 58 - Villas:\n- Land areas: 250 - 400 sqm.\n- Prices start from: 3,189,000 SAR', files: [] },
   { project_id: 'p-70', name: 'الخيول 70', source: null, updated_at: null, file_ids: [], body_ar: '', body_en: '', files: [] },

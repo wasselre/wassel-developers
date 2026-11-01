@@ -1,7 +1,6 @@
 import { guardedFetch } from '../../src/lib/isolation/network.js';
 import { maqsam } from '../../config/runtimeBindings.js';
 import { gatewaySession, permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
-import { permitsManyChatTags } from '../../src/lib/isolation/manychatTags.js';
 import { permitsClientSummaryAi } from '../../src/lib/isolation/clientSummary.js';
 import { permitsReservationSms, permitsReservationWhatsApp } from '../../src/lib/isolation/reservationLink.js';
 import { permitsMetaRead, permitsMetaPausedCreation } from '../../src/lib/metaConnection/policy.js';
@@ -26,7 +25,7 @@ const marker = Symbol.for('app.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
   globalThis.fetch = guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined,
-    (url, method) => permitsMaqsam(url, method) || permitsMetaRead(url, method) || permitsManyChatTags(url, method) || permitsClientSummaryAi(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
+    (url, method) => permitsMaqsam(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
       || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
       || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url,method))
       || permitsWhatsAppLine(url, method)));

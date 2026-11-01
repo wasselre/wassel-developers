@@ -26,13 +26,13 @@ import { Field } from "./StudioForms";
 import { Status, dateText, useStudio } from "./StudioWorkspace";
 import { DaysTable, PlacementsTable, RESULT_STEPS, SimpleTree, buildTree, formats, linksBySet, type Funnel } from "./StudioMetaNumbers";
 
-const EMPTY: AdLinkInput = { tag_id: "", tag_name: "", meta_ad_id: "", label: "" };
+const EMPTY: AdLinkInput = { meta_ad_id: "", label: "" };
 /** The tab re-reads the stored Meta numbers this often while open (the import itself runs every 15 minutes). */
 const META_RELOAD_MS = 5 * 60_000;
 
 /**
  * Customers who come from this campaign's ads (docs/ad-attribution.md): each
- * ad's ManyChat tag linked to its Meta ad, Meta's own numbers for every ad of
+ * ad a customer arrived from on WhatsApp, Meta's own numbers for every ad of
  * the campaign next to what came of the customers it brought (and what each
  * result cost), and the latest arrivals with their call task.
  */
@@ -226,12 +226,12 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
 
 /** A link as the form edits it. */
 export const linkInput = (x: AdLink): AdLinkInput => ({
-  id: x.id, tag_id: x.tag_id, tag_name: x.tag_name, meta_ad_id: x.meta_ad_id, label: x.label, project_id: x.project_id, active: x.active,
+  id: x.id, meta_ad_id: x.meta_ad_id, label: x.label, project_id: x.project_id, active: x.active,
 });
 
 /**
- * Link an ad's ManyChat tag to its Meta ad, or edit a link: every customer
- * who arrives with the tag is recorded as coming from that ad.
+ * Name a Meta ad, or edit its link: every customer who arrives on WhatsApp
+ * from that ad is recorded as coming from it.
  */
 export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttributionApi, onSaved, onCancel }: {
   initial: AdLinkInput; campaignId: string; projectId: string | null; ar: boolean; api?: Pick<AdAttributionApi, "save">;
@@ -247,8 +247,7 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
     if (problems.length) { setFormError(problems.join(" ")); return; }
     setSaving(true); setFormError("");
     try {
-      await api.save({ ...form, tag_id: form.tag_id.trim(), meta_ad_id: form.meta_ad_id.trim(), label: form.label.trim(),
-        tag_name: form.tag_name?.trim() || null, campaign_id: campaignId, project_id: form.project_id ?? projectId });
+      await api.save({ ...form, meta_ad_id: form.meta_ad_id.trim(), label: form.label.trim(), campaign_id: campaignId, project_id: form.project_id ?? projectId });
       await onSaved();
     } catch (e) {
       setFormError(e instanceof Error ? e.message : s.text("تعذر الحفظ.", "Could not save."));
@@ -259,8 +258,8 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
     <div className="app-card">
       <p className="app-sidebar-note" style={{ marginTop: 0 }}>
         {s.text(
-          "كل إعلان له أتمتة في ManyChat تضيف وسمه. اربط الوسم برقم الإعلان في Meta: كل عميل يصل بهذا الوسم يُسجّل من هذا الإعلان، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان.",
-          "Each ad has a ManyChat automation that adds its tag. Link the tag to the ad's Meta ID: every customer who arrives with it is recorded as coming from this ad and gets an appointment booking call at once, labelled with the ad.",
+          "يصل مع رسالة العميل الأولى على واتساب رقم الإعلان في Meta: كل عميل يصل من هذا الإعلان يُسجّل منه، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان. يُضاف الإعلان هنا تلقائياً مع أول عميل، ويمكنك تسميته مسبقاً.",
+          "A customer's first WhatsApp message carries the Meta ad ID: everyone who arrives from this ad is recorded as coming from it and gets an appointment booking call at once, labelled with the ad. The ad appears here by itself with its first customer; you can name it in advance.",
         )}
       </p>
       <div className="app-fields">
@@ -269,12 +268,6 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
         </Field>
         <Field label={s.text("رقم إعلان Meta", "Meta ad ID")}>
           <input dir="ltr" inputMode="numeric" value={form.meta_ad_id} onChange={(e) => setForm({ ...form, meta_ad_id: e.target.value })} placeholder="120252392129360732" />
-        </Field>
-        <Field label={s.text("رقم وسم ManyChat", "ManyChat tag ID")} hint={s.text("من ManyChat ← الإعدادات ← الوسوم.", "From ManyChat → Settings → Tags.")}>
-          <input dir="ltr" inputMode="numeric" value={form.tag_id} onChange={(e) => setForm({ ...form, tag_id: e.target.value })} />
-        </Field>
-        <Field label={s.text("اسم الوسم (اختياري)", "Tag name (optional)")}>
-          <input dir="ltr" maxLength={120} value={form.tag_name ?? ""} onChange={(e) => setForm({ ...form, tag_name: e.target.value })} placeholder="Samma-IG1-G1(3P)" />
         </Field>
         {form.id && (
           <Field label={s.text("الحالة", "Status")}>

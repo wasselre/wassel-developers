@@ -93,7 +93,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   }, [activeTab, section, client?.id]);
   const [showFollowupModal, setShowFollowupModal] = useState(false);
   const [showApptModal, setShowApptModal] = useState(false);
-  const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
+  const { openWhatsApp } = useClientWhatsApp();
 
   // Advanced view (`?generic=1`) — the raw record form, incl. the permission-gated
   // delete button. A slim bar on top routes back to the workspace view.
@@ -145,7 +145,6 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-4 sm:p-6">
-      {whatsAppModals}
 
       <DetailHeader
         compact

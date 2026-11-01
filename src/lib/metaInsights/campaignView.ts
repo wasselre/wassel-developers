@@ -114,7 +114,7 @@ export interface ViewRow {
   /** Meta's object; null for a linked ad Meta has not reported. */
   obj: MetaObject | null;
   name: string; setId: string | null;
-  /** The ad's ManyChat link: who messaged from the ad is counted through it. */
+  /** The ad's link: who messaged from the ad is counted through it. */
   link: AdLink | null;
   /** The app's people for the period; null when the app cannot count this ad (no link). */
   app: AppNumbers | null;
@@ -130,7 +130,7 @@ const bySpend = (a: ViewRow, b: ViewRow) => spendOf(b) - spendOf(a) || a.name.lo
 
 /**
  * Meta's campaign → ad sets → ads for this app campaign, each with the app's
- * people for the same period: who messaged (the ad's ManyChat link), leads,
+ * people for the same period: who messaged (the ad's link), leads,
  * new leads, bookings and visits (app_marketing_ads, as the dashboards count
  * them). An ad set adds up its ads; the campaign total counts each person once.
  */

@@ -42,7 +42,7 @@ export type Formats = ReturnType<typeof formats>;
 
 /**
  * One row of the tree: a Meta campaign, ad set or ad (obj, when Meta reports
- * it), the ManyChat link of an ad, and the app's results for its customers.
+ * it), the link of an ad, and the app's results for its customers.
  * An ad set's and a campaign's customers and funnel count distinct clients.
  */
 export interface TreeNode {
@@ -157,7 +157,7 @@ export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
       ? [t(`حملة · ${f.n(n.children.length)} مجموعات`, `Campaign · ${n.children.length} ad sets`), budget].filter(Boolean).join(" · ")
       : n.level === "adset"
         ? [t(`مجموعة · ${f.n(n.children.length)} إعلانات`, `Ad set · ${n.children.length} ads`), budget].filter(Boolean).join(" · ")
-        : n.link ? null : t("بلا وسم ManyChat — لا يُحسب عملاؤه", "No ManyChat tag — customers not counted");
+        : n.link ? null : t("لم يصل عميل من هذا الإعلان بعد", "No customer from this ad yet");
     rows.push(
       <tr key={n.key} className={`app-simple-row app-tree-${n.level}`}>
         <td>

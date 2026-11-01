@@ -30,7 +30,7 @@ function result(card: CardSpec): CardResult {
   if (card.breakdown === 'day') return { ...base, rows: [1, 2, 3, 4, 5, 6, 7].map((d) => R(`2026-10-${String(8 + d).padStart(2, '0')}`, [1, 49, 20, 10, 9, 5, 12][d - 1] ?? 0)) };
   if (card.breakdown === 'person') return { ...base, rows: [R('u1', 466, 253, 'أحمد النعماني'), R('—', 2, 2), R('u2', 1, 1, 'ليلى العريفي')] };
   if (card.breakdown === 'type') return { ...base, rows: [R('appointment_booking_call', 80, 60), R('whatsapp_follow_up', 26, 22), R('sales_request', 18, 15)] };
-  if (card.breakdown === 'kind') return { ...base, rows: [R('broadcast', 3645), R('whatsapp_out', 2620, 504), R('bot_signal', 1396, 379), R('whatsapp_in', 770, 402), R('task_created', 469, 255), R('task_done', 192, 124), R('call_out', 23), R('appointment', 9)] };
+  if (card.breakdown === 'kind') return { ...base, rows: [R('whatsapp_out', 2620, 504), R('bot_signal', 1396, 379), R('whatsapp_in', 770, 402), R('task_created', 469, 255), R('task_done', 192, 124), R('call_out', 23), R('appointment', 9)] };
   if (card.breakdown === 'stage') return { ...base, rows: [R('جديد', 60), R('مهتم', 25), R('موعد زيارة', 9)] };
   return { ...base, rows: [R('cancelled', 62, 58), R('completed', 29, 24), R('overdue', 9), R('open', 3)] };
 }
@@ -41,10 +41,9 @@ const timeline: TimelineEvent[] = [
   { at: hour(2.1), kind: 'call_out', source: 'records', source_id: 'c', detail: { connected: true, seconds: 95 }, by: 'أحمد النعماني' },
   { at: hour(20), kind: 'task_assigned', source: 'app_sales_allocations', source_id: 't', detail: { type: 'appointment_booking_call', reason: 'owner' }, by: 'أحمد النعماني' },
   { at: hour(20), kind: 'task_created', source: 'records', source_id: 't', detail: { type: 'appointment_booking_call', automatic: true }, by: null },
-  { at: hour(20.2), kind: 'bot_signal', source: 'app_manychat_signal_events', source_id: 's', detail: { label: 'ضغط بيانات المشروع', campaign: 'Samma-General.2' }, by: null },
-  { at: hour(20.3), kind: 'whatsapp_in', source: 'app_manychat_items', source_id: 'm2', detail: { text: 'بيانات المشروع' }, by: null },
-  { at: hour(20.5), kind: 'whatsapp_out', source: 'app_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
-  { at: hour(23), kind: 'broadcast', source: 'app_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
+  { at: hour(20.2), kind: 'whatsapp_in', source: 'chat_messages', source_id: 's', detail: { label: 'ضغط بيانات المشروع', campaign: 'Samma-General.2' }, by: null },
+  { at: hour(20.3), kind: 'whatsapp_in', source: 'chat_messages', source_id: 'm2', detail: { text: 'بيانات المشروع' }, by: null },
+  { at: hour(20.5), kind: 'whatsapp_out', source: 'chat_messages', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
 ];
 let store: Dashboard[] = [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'لوحتي', shared: false, mine: true, cards: copyCards(catalogItem('sales-new-arrivals')!.cards!).slice(0, 2) },
   { id: '00000000-0000-4000-8000-0000000000d3', name: 'لوحة التسويق', shared: false, mine: true, settings: { type: 'marketing', period: '7d', campaign: null }, cards: newBlocks(['mk_ads_overview', 'mk_ad_funnel', 'mk_ads_per_ad']) },
@@ -64,9 +63,7 @@ const api: DashboardsApi = {
         ...(i % 2 ? [{ id: `u${i}`, type: 'appointment_booking_call', outcome: i % 3 ? 'done:no_answer' : 'overdue', at: hour(30), rep: 'أحمد النعماني' }] : [])] }));
     return { total: rows.length, offset: (page - 1) * 10, clients: rows.slice((page - 1) * 10, page * 10) };
   },
-  options: async () => ({ broadcasts: [{ id: 'b1', label: 'Samma-d4-g-1', tag: 'BC-2026-10-14-Samma-d4-g-1', at: hour(30) }],
-    campaigns: [{ name: 'Samma-General.2', clients: 224, last: hour(5) }, { name: 'Samma-OldCst-2', clients: 122, last: hour(80) }],
-    owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),
+  options: async () => ({ owners: [{ id: 'u1', name: 'أحمد النعماني' }, { id: 'u2', name: 'ليلى العريفي' }] }),
   timeline: async () => { await wait(); return timeline; },
   adCampaigns: async () => { await wait(); return [{ meta_id: 'c1', name: 'Samma - IG1', status: 'ACTIVE', ad_tag_ids: ['t1', 't2'] }, { meta_id: 'c2', name: 'Samma - Old', status: 'PAUSED', ad_tag_ids: [] }]; },
   pins: async () => { await wait(); return pins; },
@@ -99,7 +96,7 @@ const keyNumbers = (seed: number): KeyNumbers => ({ from: hour(168), to: hour(0)
   chats: [1, 2, 3, 4, 5].map((i) => ({ id: `ch${seed}-${i}`, client_id: `c${i}`, name: `عميل ${seed * 5 + i}`, line: i % 2 ? 'main' as const : 'rep' as const, at: hour(i * 7), replied_at: i === 4 ? null : hour(i * 7 - 0.3), minutes: i === 4 ? null : i * 6, status: 'responded' })),
   calls_sample: [1, 2, 3, 4, 5].map((i) => ({ id: `cl${seed}-${i}`, client_id: `c${i}`, name: i === 3 ? null : `متصل ${seed * 5 + i}`, direction: i % 2 ? 'inbound' : 'outbound', at: hour(i * 9), seconds: 40 + i * 31, agent: 'أحمد النعماني', recorded: i !== 5 })) });
 const fake = (label: string) => () => <div className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-charcoal/50">{label} · synthetic placeholder</div>;
-const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), recent_broadcasts: fake('آخر البثوث'), key_service: (p) => <KeyService period={p} api={api} />, key_sales: (p) => <KeySales period={p} api={api} />, key_marketing: (p) => <KeyMarketing period={p} api={api} />, ads_overview: (p, o) => <AdsOverview period={p} api={api} campaign={o?.campaign ?? null} />, ads_per_ad: (p, o) => <AdsPerAd period={p} api={api} campaign={o?.campaign ?? null} />, ads_daily: (p, o) => <AdsDaily period={p} api={api} campaign={o?.campaign ?? null} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
+const slots: Slots = { sales_results: fake('نتائج المبيعات'), calls: fake('تقرير المكالمات'), whatsapp: fake('تقرير واتساب'), waiting: fake('ينتظر رداً'), key_service: (p) => <KeyService period={p} api={api} />, key_sales: (p) => <KeySales period={p} api={api} />, key_marketing: (p) => <KeyMarketing period={p} api={api} />, ads_overview: (p, o) => <AdsOverview period={p} api={api} campaign={o?.campaign ?? null} />, ads_per_ad: (p, o) => <AdsPerAd period={p} api={api} campaign={o?.campaign ?? null} />, ads_daily: (p, o) => <AdsDaily period={p} api={api} campaign={o?.campaign ?? null} />, paid_ads: fake('الإعلانات المدفوعة'), organic: fake('نبض المنصات') };
 
 function Preview() {
   const [ar, setAr] = useState(true);

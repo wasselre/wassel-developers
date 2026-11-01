@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageCircle,X } from 'lucide-react';
-import { openManyChatPopup } from '@/lib/manychatPopup';
+import { openChatPopup } from '@/lib/chatPopup';
 import type { EvidencePage,MessageFilter,ReportApi,ReportQuery } from '@/lib/whatsappReports/types';
 import { countText,durationText,kindText } from './WhatsAppReports';
 
@@ -41,7 +41,7 @@ export default function EvidenceDialog({selection,isAr,api,onClose}:{selection:{
             <div className="text-xs text-charcoal/55 flex gap-3 flex-wrap"><span dir="ltr">{r.phone}</span><span>{kindText(r.kind,isAr)}</span>{r.source_error&&<span>{t('رمز مصدري','Source code')}: {r.source_error}</span>}</div>
             <div className="text-sm text-charcoal/80"><p className="text-xs font-bold text-charcoal/50 mb-1">{selection.filter.cohort?t('طلب التواصل مع المبيعات','Salesperson request'):t('رسالة داعمة من العميل','Supporting client message')}</p><p className="whitespace-pre-wrap break-words">{r.text||t('محتوى غير نصي؛ لا توجد معاينة نصية.','Non-text content; no text preview.')}</p></div>
             {selection.filter.cohort&&<div className="p-3 bg-cream rounded-lg text-sm"><p className="font-bold text-chocolate mb-2">{r.reply_at?`${t('رد الموظف','Human reply')} · ${durationText(r.delay_seconds??null,isAr)}`:t('لا يوجد رد موظف معروف حتى نهاية الرصد','No identified human reply by observation end')}</p>{r.reply_at&&<><p className="text-xs text-charcoal/55 mb-2">{time(r.reply_at)} · {r.reply_author}</p><p className="whitespace-pre-wrap break-words">{r.reply_text||t('رد غير نصي؛ لا توجد معاينة نصية.','Non-text reply; no text preview.')}</p></>}</div>}
-            <button type="button" className="text-xs text-copper inline-flex gap-1 items-center" onClick={()=>{onClose();openManyChatPopup(r.contact_id,r.display_name||r.phone);}}>{t('فتح المحادثة','Open conversation')}<MessageCircle size={12}/></button>
+            {r.chat_record_id&&<button type="button" className="text-xs text-copper inline-flex gap-1 items-center" onClick={()=>{onClose();openChatPopup(r.chat_record_id!);}}>{t('فتح المحادثة','Open conversation')}<MessageCircle size={12}/></button>}
           </article>)}
           {!data.rows.length&&<p className="p-5 text-sm text-charcoal/50">{t('لا توجد سجلات.','No records.')}</p>}
         </>}

@@ -224,28 +224,23 @@ export interface MyDuty { now: string; timezone: string; duties: DutyKey[]; on_d
 // ---------------------------------------------------------------- service rules (20261010200100)
 export type ServiceWhat = 'message_reply' | 'new_lead_first_call' | 'missed_call_callback' | 'inbound_call_answer';
 export interface RuleHours { days: number[]; start: string; end: string }
-/** 'mapped': any ManyChat signal mapped as a sales request (Settings → ManyChat). */
-export interface ClockSignal { kind: 'none' | 'tag' | 'event' | 'mapped'; value: string; event_type: string; field: string; human_session_hours: number }
 export interface OutsideHandling { mode: 'next_open' | 'window' | 'not_measured'; after_open_minutes: number; not_before?: string; due_by?: string }
 export interface Apology { enabled: boolean; template_key: string; message_ar: string; message_en: string }
-/** A ManyChat marker: a tag added (name or ID), another system event (optionally a field/value of it), or a custom field on the profile. */
-export interface LeadMarker { kind: 'tag' | 'event' | 'field'; value: string; event_type: string; field: string }
-/** Rule 4: which new leads are ad leads or broadcast replies (the others are not measured). */
-export interface LeadMarkers { ad_sources: string[]; ad_fields: boolean; ad: LeadMarker[]; broadcast: LeadMarker[]; window_hours: number }
+/** Rule 4: which new leads are ad leads (the others are not measured). */
+export interface LeadMarkers { ad_sources: string[]; ad_fields: boolean }
 export interface ServiceRule {
   id?: string; key: string; label_en: string; label_ar: string; what: ServiceWhat; channel: 'whatsapp' | 'call'; lines: 'official';
   official_numbers: string[]; hours: RuleHours[]; target_minutes: number | null; target_pct: number;
   /** 'duty:<key>' (legacy: 'on_duty' or 'role:<key>'). */
   responsible: string;
-  clock_start: 'first_message' | 'salesperson_requested' | 'lead_arrival' | 'missed_call' | 'call_arrival';
-  clock_signal: ClockSignal | Record<string, never>;
+  clock_start: 'first_message' | 'lead_arrival' | 'missed_call' | 'call_arrival';
   done_by: 'human_reply' | 'call_tap' | 'human_answer';
   outside: OutsideHandling; apology: Apology | Record<string, never>; enabled: boolean; sort: number;
   /** Rule 4 only ({} elsewhere). */
   lead_markers?: LeadMarkers | Record<string, never>;
   /** The duty responsible (read-only, from responsible). */
   duty?: DutyKey;
-  signal_seen_at?: string | null; signal_configured?: boolean; updated_at?: string;
+  updated_at?: string;
 }
 export interface ServiceRuleVersion { id: number; saved_at: string; saved_by: string | null; note: string | null }
 

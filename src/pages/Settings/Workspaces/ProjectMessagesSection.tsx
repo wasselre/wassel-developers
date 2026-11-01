@@ -1,8 +1,7 @@
 /**
  * Settings → Workspaces → Sales → Project messages (docs/whatsapp/sales-lines.md).
- * One message per project in Arabic and English — seeded with the exact
- * ManyChat flow texts, no AI — and the files sent after it (in the order
- * chosen). Salespeople send these from a follow-up task on their own line.
+ * One message per project in Arabic and English, no AI, and the files sent
+ * after it (in the order chosen). Salespeople send these from a follow-up task on their own line.
  */
 import { useEffect, useState } from 'react';
 import { FileText, Image as ImageIcon, RefreshCw, Save } from 'lucide-react';
@@ -21,8 +20,8 @@ export default function ProjectMessagesSection({ config, api = projectSendApi }:
     <Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{isAr ? 'إعادة المحاولة' : 'Retry'}</Button></> : (isAr ? 'جارٍ التحميل…' : 'Loading…')}</div>;
   return <div>
     <Panel title={isAr ? 'رسائل المشاريع' : 'Project messages'}
-      hint={isAr ? 'رسالة كل مشروع بالعربية والإنجليزية، كما في ManyChat دون ذكاء اصطناعي، والملفات التي تُرسل بعدها بالترتيب. يرسلها موظف المبيعات من المهمة عبر رقمه.'
-        : 'Each project’s message in Arabic and English — as in ManyChat, no AI — and the files sent after it, in order. Salespeople send it from a task on their own line.'}>
+      hint={isAr ? 'رسالة كل مشروع بالعربية والإنجليزية، دون ذكاء اصطناعي، والملفات التي تُرسل بعدها بالترتيب. يرسلها موظف المبيعات من المهمة عبر رقمه.'
+        : 'Each project’s message in Arabic and English — no AI — and the files sent after it, in order. Salespeople send it from a task on their own line.'}>
       {!rows.length ? <Empty>{isAr ? 'لا توجد مشاريع.' : 'No projects.'}</Empty> : rows.map((p) => <ProjectEditor key={p.project_id} row={p} isAr={isAr} canEdit={canEdit} api={api} onSaved={setRows} />)}
     </Panel>
   </div>;
@@ -46,8 +45,8 @@ function ProjectEditor({ row, isAr, canEdit, api, onSaved }: { row: ProjectMessa
   return <details className="border border-sand/60 rounded-xl mb-3 bg-white">
     <summary className="cursor-pointer px-4 py-3 flex flex-wrap items-center gap-2">
       <b className="text-charcoal/85">{row.name}</b>
-      <span className={`text-[11px] rounded-full px-2 py-0.5 ${row.source === 'manychat' ? 'bg-sky-100 text-sky-800' : row.source ? 'bg-sand/40 text-charcoal/70' : 'bg-amber-100 text-amber-800'}`}>
-        {row.source === 'manychat' ? (isAr ? 'من ManyChat' : 'From ManyChat') : row.source ? (isAr ? 'معدّلة' : 'Edited') : (isAr ? 'بلا رسالة' : 'No message')}</span>
+      <span className={`text-[11px] rounded-full px-2 py-0.5 ${row.source === 'imported' ? 'bg-sky-100 text-sky-800' : row.source ? 'bg-sand/40 text-charcoal/70' : 'bg-amber-100 text-amber-800'}`}>
+        {row.source === 'imported' ? (isAr ? 'مستوردة' : 'Imported') : row.source ? (isAr ? 'معدّلة' : 'Edited') : (isAr ? 'بلا رسالة' : 'No message')}</span>
       <span className="text-xs text-charcoal/50">{row.file_ids.length} {isAr ? 'ملف' : 'files'}</span>
     </summary>
     <div className="px-4 pb-4 grid gap-3">

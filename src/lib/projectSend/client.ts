@@ -1,6 +1,6 @@
 /**
  * Send a project from a follow-up task on the salesperson's own WhatsApp line
- * (docs/whatsapp/sales-lines.md). The project messages are the ManyChat texts,
+ * (docs/whatsapp/sales-lines.md). The project messages are
  * edited in Settings → Sales → Project messages; the files are the project's
  * own sendable files. The server (/api/whatsapp/send-project) sends the text
  * then each file, paced, and records everything.
@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase';
 
 export interface ProjectFile { id: string; name: string | null; mime: string | null; category: string | null; size_bytes: number | null }
 export interface ProjectMessage {
-  project_id: string; name: string | null; body_ar: string; body_en: string; file_ids: string[]; source: 'manychat' | 'manual' | null;
+  project_id: string; name: string | null; body_ar: string; body_en: string; file_ids: string[]; source: 'imported' | 'manual' | null;
   updated_at: string | null; files: ProjectFile[];
 }
 export interface SendLine { session: string; phone: string | null; label_ar: string; label_en: string; ready: boolean }
@@ -61,7 +61,7 @@ export function newSendReference(): string {
   return `ps_${crypto.randomUUID().replace(/-/g, '')}`;
 }
 
-/** The project to suggest first: the task's project, else the client's main project, else their strongest ManyChat interest. */
+/** The project to suggest first: the task's project, else the client's main project. */
 export function suggestedProject(ctx: SendContext, taskProjectId?: string | null): string | null {
   const withMessage = new Set(ctx.projects.filter((p) => p.body_ar || p.body_en).map((p) => p.project_id));
   for (const id of [taskProjectId, ctx.client.main_project_id, ctx.client.interest_project_id]) if (id && withMessage.has(id)) return id;

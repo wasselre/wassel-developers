@@ -7,7 +7,7 @@
  * before saving and previews due times with the same arithmetic as sr_due
  * (closures are not known here, so the preview is "without holidays").
  */
-import type { DutyKey, LeadMarker, LeadMarkers, OutsideHandling, RuleHours, ServiceRule, ServiceWhat } from '@/lib/access/types';
+import type { DutyKey, LeadMarkers, OutsideHandling, RuleHours, ServiceRule, ServiceWhat } from '@/lib/access/types';
 import { daysLabel } from './schedules';
 import { DUTY_KEYS, INBOUND_DUTIES, dutyLabel } from './duties';
 
@@ -19,18 +19,17 @@ export const WHAT_LABEL: Record<ServiceWhat, [string, string]> = {
 };
 export const CLOCK_LABEL: Record<ServiceRule['clock_start'], [string, string]> = {
   first_message: ['the customer’s first message', 'أول رسالة من العميل'],
-  salesperson_requested: ['the customer asks for a salesperson', 'طلب العميل موظف مبيعات'],
   lead_arrival: ['the lead arrives', 'وصول العميل الجديد'],
   missed_call: ['the call is missed', 'فوات المكالمة'],
   call_arrival: ['the call comes in', 'ورود المكالمة'],
 };
 export const DONE_LABEL: Record<ServiceRule['done_by'], [string, string]> = {
-  human_reply: ['a person replies (bot and flow messages never count)', 'يرد شخص (رسائل البوت والمسارات لا تُحتسب)'],
+  human_reply: ['a person replies (automated messages never count)', 'يرد شخص (الرسائل الآلية لا تُحتسب)'],
   call_tap: ['the Call button is tapped on the task (else the result time)', 'الضغط على زر الاتصال في المهمة (وإلا وقت تسجيل النتيجة)'],
   human_answer: ['a person answers the call', 'يرد شخص على المكالمة'],
 };
 export const CLOCK_OPTIONS: Record<ServiceWhat, Array<ServiceRule['clock_start']>> = {
-  message_reply: ['salesperson_requested', 'first_message'],
+  message_reply: ['first_message'],
   new_lead_first_call: ['lead_arrival'], missed_call_callback: ['missed_call'], inbound_call_answer: ['call_arrival'],
 };
 export const OUTSIDE_OPTIONS: Record<ServiceWhat, Array<OutsideHandling['mode']>> = {
@@ -66,39 +65,19 @@ export function responsibleLabel(responsible: string, roleName: (key: string) =>
   return isAr ? 'من على رأس الدوام (حسب أدوار نوع المهمة)' : 'whoever is on duty (with the task type’s roles)';
 }
 
-// ---------------------------------------------------------------- rule 4: ad leads and broadcast replies
+// ---------------------------------------------------------------- rule 4: ad leads
 export const AD_SOURCES: Array<[string, string, string]> = [
   ['whatsapp_ad', 'WhatsApp ad (click-to-WhatsApp)', 'إعلان واتساب'], ['lead_form', 'Lead form (Meta)', 'نموذج عملاء (ميتا)'], ['campaign', 'Campaign lead', 'عميل حملة'],
   ['whatsapp', 'Any WhatsApp message', 'أي رسالة واتساب'], ['inbound_call', 'Inbound call', 'مكالمة واردة'], ['missed_call', 'Missed call', 'مكالمة فائتة'],
 ];
-export const MARKERS_DEFAULT: LeadMarkers = { ad_sources: ['campaign', 'lead_form', 'whatsapp_ad'], ad_fields: true, ad: [], broadcast: [], window_hours: 24 };
+export const MARKERS_DEFAULT: LeadMarkers = { ad_sources: ['campaign', 'lead_form', 'whatsapp_ad'], ad_fields: true };
 export const leadMarkers = (r: Pick<ServiceRule, 'lead_markers'>): LeadMarkers => ({ ...MARKERS_DEFAULT, ...((r.lead_markers ?? {}) as Partial<LeadMarkers>) });
-
-/** A marker in words: "tag “Ad lead”", "event custom_field_set (field = x)", "field “Source” = broadcast". */
-export function markerLabel(m: LeadMarker, isAr: boolean): string {
-  if (m.kind === 'tag') return isAr ? `وسم «${m.value}»` : `tag “${m.value}”`;
-  if (m.kind === 'event') return `${isAr ? 'حدث' : 'event'} ${m.event_type}${m.field ? ` (${m.field}${m.value ? ` = ${m.value}` : ''})` : ''}`;
-  return isAr ? `حقل «${m.field}»${m.value ? ` = ${m.value}` : ' (أي قيمة)'}` : `field “${m.field}”${m.value ? ` = ${m.value}` : ' (any value)'}`;
-}
 
 /** Rule 4's markers in one sentence. */
 export function markersLabel(lm: LeadMarkers, isAr: boolean): string {
   const src = lm.ad_sources.map((k) => AD_SOURCES.find((x) => x[0] === k)?.[isAr ? 2 : 1] ?? k).join(isAr ? '، ' : ', ');
-  const ad = [src, lm.ad_fields ? (isAr ? 'بيانات إعلان على العميل' : 'ad data on the client') : '', ...lm.ad.map((m) => markerLabel(m, isAr))].filter(Boolean).join(isAr ? '، ' : ', ');
-  const bc = lm.broadcast.length ? lm.broadcast.map((m) => markerLabel(m, isAr)).join(isAr ? '، ' : ', ') : (isAr ? 'لم يُضبط بعد' : 'not set yet');
-  return isAr ? `إعلانات: ${ad}. ردود البث: ${bc}. خلال ${lm.window_hours} ساعة من الرسالة. البقية لا تُقاس.`
-    : `Ads: ${ad}. Broadcast replies: ${bc}. Within ${lm.window_hours} h of the message. Other new leads are not measured.`;
-}
-
-export function markerProblems(lm: LeadMarkers, isAr: boolean): string[] {
-  const out: string[] = [];
-  for (const m of [...lm.ad, ...lm.broadcast]) {
-    if (m.kind === 'tag' && !m.value.trim()) out.push(isAr ? 'اكتب اسم الوسم أو رقمه.' : 'Name the ManyChat tag (name or ID).');
-    if (m.kind === 'event' && !/^[a-z0-9_]{1,60}$/.test(m.event_type)) out.push(isAr ? 'اكتب نوع حدث ManyChat.' : 'Name the ManyChat event type.');
-    if (m.kind === 'field' && !m.field.trim()) out.push(isAr ? 'اكتب اسم الحقل في ManyChat.' : 'Name the ManyChat custom field.');
-  }
-  if (!Number.isInteger(lm.window_hours) || lm.window_hours < 1 || lm.window_hours > 168) out.push(isAr ? 'المدة من 1 إلى 168 ساعة.' : 'The window is 1–168 hours.');
-  return [...new Set(out)];
+  const ad = [src, lm.ad_fields ? (isAr ? 'بيانات إعلان على العميل' : 'ad data on the client') : ''].filter(Boolean).join(isAr ? '، ' : ', ');
+  return isAr ? `إعلانات: ${ad}. البقية لا تُقاس.` : `Ads: ${ad}. Other new leads are not measured.`;
 }
 
 /** The rule in one or two sentences, as the editor and the board show it. */
@@ -134,16 +113,7 @@ export function ruleProblems(r: ServiceRule, isAr: boolean): string[] {
     t('The outside-hours window needs "not before" and a later "due by".', 'نافذة خارج الأوقات تحتاج «ليس قبل» و«تُستحق قبل» بعده.');
   if (!Number.isInteger(r.outside.after_open_minutes) || r.outside.after_open_minutes < 0 || r.outside.after_open_minutes > 240)
     t('Minutes after opening are 0–240.', 'الدقائق بعد الافتتاح من 0 إلى 240.');
-  const sig = r.clock_signal as Partial<import('@/lib/access/types').ClockSignal>;
-  if (r.clock_start === 'salesperson_requested' && sig.kind === 'event' && !sig.event_type) t('Name the ManyChat event type.', 'اكتب نوع حدث ManyChat.');
-  if (r.what === 'new_lead_first_call') out.push(...markerProblems(leadMarkers(r), isAr));
   return out;
-}
-
-/** Is the "asks for a salesperson" signal configured (any mapped sales request, a tag name/ID or an event type)? */
-export function signalConfigured(r: ServiceRule): boolean {
-  const s = r.clock_signal as Partial<import('@/lib/access/types').ClockSignal>;
-  return r.clock_start === 'salesperson_requested' && (s.kind === 'mapped' || (s.kind === 'tag' && !!s.value?.trim()) || (s.kind === 'event' && !!s.event_type?.trim()));
 }
 
 // ---------------------------------------------------------------- due-time preview (the arithmetic of sr_due, without holidays)

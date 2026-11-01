@@ -102,8 +102,8 @@ export function AdsOverview({ period, api = dashboardsApi, campaign = null }: { 
         </tr>)}</tbody></table>
         {!d.campaigns.length && <p className="text-sm text-charcoal/55">{t('No campaign spent in this period.', 'لا حملة صرفت في هذه الفترة.')}</p>}</div>
       <p className="text-[11px] text-charcoal/50">{t(
-        `Meta's numbers updated ${d.updated_at ? new Date(d.updated_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }) : '—'}; days ${d.from} to ${d.to}, compared with ${d.before_from} to ${d.before_to}. Conversations are Meta's count; leads are the people the app recorded from an ad's ManyChat tag, so an ad whose tag is not linked shows no leads.`,
-        `آخر تحديث لأرقام Meta ${d.updated_at ? new Date(d.updated_at).toLocaleString('ar-SA', { timeZone: 'Asia/Riyadh' }) : '—'}؛ الأيام ${d.from} إلى ${d.to} مقارنة بـ ${d.before_from} إلى ${d.before_to}. المحادثات من عدّ Meta؛ والعملاء هم من سجلهم التطبيق من وسم الإعلان في ManyChat، فالإعلان غير المربوط لا يظهر له عملاء.`)}</p>
+        `Meta's numbers updated ${d.updated_at ? new Date(d.updated_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }) : '—'}; days ${d.from} to ${d.to}, compared with ${d.before_from} to ${d.before_to}. Conversations are Meta's count; leads are the people the app recorded from the ad on WhatsApp.`,
+        `آخر تحديث لأرقام Meta ${d.updated_at ? new Date(d.updated_at).toLocaleString('ar-SA', { timeZone: 'Asia/Riyadh' }) : '—'}؛ الأيام ${d.from} إلى ${d.to} مقارنة بـ ${d.before_from} إلى ${d.before_to}. المحادثات من عدّ Meta؛ والعملاء هم من سجلهم التطبيق من الإعلان على واتساب.`)}</p>
     </div>;
   }}</Shell>;
 }

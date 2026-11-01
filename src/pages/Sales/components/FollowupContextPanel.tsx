@@ -25,10 +25,9 @@ function fmt(iso: string | null, isAr: boolean) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
 }
 
-export default function FollowupContextPanel({ task, clientId, clientName, isAr, lineHint }: {
+export default function FollowupContextPanel({ task, clientId, clientName, isAr }: {
   task: AppRecord; clientId: string; clientName: string | null; isAr: boolean;
   /** Which number to answer on, and why (from the popup's routing). */
-  lineHint?: string | null;
 }) {
   const salesProcess = useLiveSalesProcess();
   const me = useAppStore((s) => s.users.find((u) => u.id === s.currentUserId)?.name_ar ?? null);
@@ -59,7 +58,6 @@ export default function FollowupContextPanel({ task, clientId, clientName, isAr,
       <section className="rounded-xl border border-[#C09B5F]/40 bg-[#C09B5F]/10 p-3" aria-label={isAr ? 'سبب المتابعة' : 'Why this follow-up'}>
         <p className="flex items-center gap-1.5 text-xs font-bold text-[#8E4E3A]"><Info size={13} />{isAr ? 'سبب المتابعة' : 'Why this follow-up'}</p>
         <p className="mt-1 font-semibold text-chocolate">{reason ? (isAr ? reason.ar : reason.en) : (isAr ? 'متابعة واتساب' : 'WhatsApp follow-up')}</p>
-        {lineHint && <p className="mt-1 text-xs font-semibold text-copper">{lineHint}</p>}
         {suggestion && <p className="mt-1.5 text-xs text-charcoal/65">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}<span className="italic">{suggestion}</span></p>}
         <p className="mt-1.5 text-[11px] text-charcoal/50">{isAr ? 'مستحقة: ' : 'Due: '}{fmt(str(d.scheduled_datetime), isAr)}</p>
       </section>

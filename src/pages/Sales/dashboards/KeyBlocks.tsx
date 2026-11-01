@@ -2,20 +2,18 @@
  * «الأهم», the main dashboard (owner, 20 October 2026): each department's
  * headline numbers for the period against the same days before it, and one
  * list to act on. Every number opens the records behind it (10 per page);
- * chats open in the app's chat pop-up. Clients tagged «تجاهل» in ManyChat and
- * test numbers are never counted (docs/sales/ignored-clients.md).
+ * chats open in the app's chat pop-up. Test numbers are never counted (docs/sales/ignored-clients.md).
  */
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, RefreshCw, X } from 'lucide-react';
 import { dashboardsApi, type DashboardsApi, type DrillKey, type DrillRow, type InterestedActivity, type InterestedPage, type KeyNumbers, type KeyWindow } from '@/lib/dashboards/client';
 import { periodTimes, type TabPeriod } from '@/lib/dashboards/catalog';
 import { resultLabel, taskTypeLabel } from '@/lib/dashboards/labels';
-import { openManyChatPopup } from '@/lib/manychatPopup';
+import { openChatPopup } from '@/lib/chatPopup';
 import ClientPagination from '@/pages/Clients/components/ClientPagination';
 import { AdsPerAd, useAds, useFmt } from './AdsBlocks';
 
-const ChatThreadModal = lazy(() => import('@/pages/Chats/components/ChatThreadModal'));
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : null);
 const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
@@ -46,16 +44,8 @@ function useKey(api: DashboardsApi, period: TabPeriod, seed: number) {
   return { data, error };
 }
 
-/** Opens a chat in the pop-up: ManyChat's for the main number, the chat thread for a rep's line. */
-function useChatPopup() {
-  const [thread, setThread] = useState<string | null>(null);
-  const open = (row: { line?: 'main' | 'rep'; contact_id?: string | null; chat_record_id?: string | null; name: string | null; client_id: string | null }) => {
-    if (row.line === 'rep' && row.chat_record_id) setThread(row.chat_record_id);
-    else if (row.contact_id) openManyChatPopup(row.contact_id, row.name ?? '', row.client_id ?? undefined);
-  };
-  const modal = thread ? <Suspense fallback={null}><ChatThreadModal recordId={thread} onClose={() => setThread(null)} /></Suspense> : null;
-  return { open, modal };
-}
+/** Opens a conversation in the app-wide chat pop-up. */
+const openRowChat = (row: { chat_record_id?: string | null }) => { if (row.chat_record_id) openChatPopup(row.chat_record_id); };
 
 /** Change against the period before: percentage points for rates, percent for counts, minutes for times. */
 function Change({ now, before, kind, lowerIsBetter = false }: { now: number | null; before: number | null; kind: 'points' | 'percent' | 'minutes'; lowerIsBetter?: boolean }) {
@@ -96,7 +86,6 @@ const DRILL_LABEL: Record<DrillKey, [string, string]> = {
 function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; period: TabPeriod; keys: DrillKey[]; initial: DrillKey; onClose: () => void }) {
   const { num, t, isAr } = useFmt();
   const navigate = useNavigate();
-  const chat = useChatPopup();
   const [key, setKey] = useState<DrillKey>(initial);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; rows: DrillRow[] } | null>(null);
@@ -109,7 +98,7 @@ function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; pe
     return () => { live = false; };
   }, [api, period, key, page]);
   const open = (r: DrillRow) => {
-    if (r.kind === 'chat') chat.open(r);
+    if (r.kind === 'chat') openRowChat(r);
     else if (r.kind === 'call') navigate(`/model/phone_calls/${r.id}`);
     else if (r.kind === 'task') navigate(`/model/followups/${r.id}`);
     else if (r.kind === 'appointment') navigate(`/model/appointments/${r.id}`);
@@ -144,7 +133,6 @@ function Drill({ api, period, keys, initial, onClose }: { api: DashboardsApi; pe
       {data.total > 10 && <ClientPagination page={page} pageSize={10} pageCount={pages} total={data.total} start={(page - 1) * 10 + 1} end={Math.min(page * 10, data.total)} isAr={isAr} hidePageSize
         label={t('Pages', 'الصفحات')} onPageSizeChange={() => undefined} onPageChange={(p) => { if (Number.isFinite(p)) setPage(Math.min(Math.max(Math.trunc(p), 1), pages)); }} />}
     </>}
-    {chat.modal}
   </div>;
 }
 
@@ -155,7 +143,6 @@ type Open = { initial: DrillKey; keys: DrillKey[] } | null;
 export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod; api?: DashboardsApi }) {
   const { num, t, isAr } = useFmt();
   const navigate = useNavigate();
-  const chat = useChatPopup();
   const [seed, setSeed] = useState(0);
   const [open, setOpen] = useState<Open>(null);
   const { data, error } = useKey(api, period, seed);
@@ -183,7 +170,7 @@ export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod;
       <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-1">
         <div className="flex items-center justify-between"><b className="text-sm text-chocolate">{t('Five random chats to review', 'محادثات عشوائية للمراجعة')}</b>{more}</div>
         {!data.chats.length && <p className="text-xs text-charcoal/50">{t('No conversations in this period.', 'لا محادثات في هذه الفترة.')}</p>}
-        <ul className="divide-y divide-sand/40">{data.chats.map((c) => <li key={c.id}><button type="button" className="w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => chat.open(c)}>
+        <ul className="divide-y divide-sand/40">{data.chats.map((c) => <li key={c.id}><button type="button" className="w-full text-start py-1.5 px-1 hover:bg-cream/60 rounded" onClick={() => openRowChat(c)}>
           <span className="text-sm font-semibold text-chocolate">{c.name || t('No name', 'بدون اسم')}</span>
           <span className="block text-xs text-charcoal/60">{c.line === 'rep' ? t('rep’s line', 'خط المندوب') : t('main number', 'الرقم الموحد')} · {when(c.at, isAr)} · {c.minutes != null ? t(`replied after ${c.minutes} min`, `رُدّ بعد ${num(c.minutes)} د`) : <span className="text-red-700">{t('no reply', 'بلا رد')}</span>}</span>
         </button></li>)}</ul>
@@ -197,7 +184,6 @@ export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod;
         </button></li>)}</ul>
       </div>
     </div>
-    {chat.modal}
   </div>;
 }
 

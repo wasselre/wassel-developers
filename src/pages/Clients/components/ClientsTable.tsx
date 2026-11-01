@@ -43,7 +43,7 @@ function PreferenceSummary({ v, isAr }: { v: ClientView; isAr: boolean }) {
 
 export default function ClientsTable({ views, isAr, returnTo, now = Date.now() }: ClientsTableProps) {
   const navigate = useNavigate();
-  const { openWhatsApp, whatsAppModals } = useClientWhatsApp();
+  const { openWhatsApp } = useClientWhatsApp();
 
   if (views.length === 0) {
     return (
@@ -55,7 +55,6 @@ export default function ClientsTable({ views, isAr, returnTo, now = Date.now() }
 
   return (
     <div className="space-y-2">
-      {whatsAppModals}
       {views.map((v) => {
         const accent = accentColor(v, now);
         const overdue = isOverdue(v, now);

@@ -1,9 +1,0 @@
-{
-  "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
-  "accountId": "1569714",
-  "senderEnabled": true,
-  "authentication": "manychat-cookie-context",
-  "mode": "single-contact-text-reply",
-  "providerRetries": 0
-}

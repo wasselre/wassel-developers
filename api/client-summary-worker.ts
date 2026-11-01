@@ -21,12 +21,12 @@ import { fitFacts } from '../src/lib/clientSummary/timelineFacts.js';
 export const config = { runtime: 'nodejs', maxDuration: 300 };
 
 interface Job { client_id: string; claimed_at: string; mode: 'full' | 'update' | 'none'; latest: string | null; summary: string | null; covered_until: string | null }
-type Facts = Record<string, unknown> & { calls: { transcript: string }[]; whatsapp: unknown[]; manychat: unknown[]; followups: unknown[]; botTaps: unknown[] };
+type Facts = Record<string, unknown> & { calls: { transcript: string }[]; whatsapp: unknown[]; followups: unknown[] };
 
 const BATCH = 6;
 const BUDGET_MS = 240_000;
 
-const LISTS = ['followups', 'appointments', 'visits', 'calls', 'whatsapp', 'manychat', 'botTaps', 'broadcasts', 'changes', 'reservations'] as const;
+const LISTS = ['followups', 'appointments', 'visits', 'calls', 'whatsapp', 'changes', 'reservations'] as const;
 const counts = (f: Facts) => Object.fromEntries(LISTS.map((k) => [k, Array.isArray(f[k]) ? (f[k] as unknown[]).length : 0]));
 const hasHistory = (f: Facts) => LISTS.some((k) => Array.isArray(f[k]) && (f[k] as unknown[]).length > 0);
 

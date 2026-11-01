@@ -3,12 +3,12 @@ import { byUrgency, countdown, incompleteSince, inboxUrl, isLate, noReplyError, 
 
 const at = (s: string) => Date.parse(s);
 const ob = (over: Partial<Obligation>): Obligation => ({
-  id: 'x', channel: 'whatsapp', company_number: 'manychat:1', customer_phone: '966500000000', client_id: null, client_name: null, client_stage: null,
+  id: 'x', channel: 'whatsapp', company_number: 'waha:app_sales', customer_phone: '966500000000', client_id: null, client_name: null, client_stage: null,
   owner_user_id: null, first_arrival_at: '2027-01-03T07:00:00Z', last_arrival_at: '2027-01-03T07:00:00Z', due_at: '2027-01-03T07:05:00Z', status: 'open',
-  coverage: 'customer_service', outside_hours: false, assigned_user_id: null, backup_user_id: null, messages: 1, preview: null, manychat_contact_id: null,
+  coverage: 'customer_service', outside_hours: false, assigned_user_id: null, backup_user_id: null, messages: 1, preview: null, chat_record_id: null,
   exception: null, mine: true, ...over,
 });
-const health = (over: Partial<ChannelHealth>): ChannelHealth => ({ channel_key: 'manychat_collector', label_en: 'Collector', label_ar: 'الجامع', enabled: true,
+const health = (over: Partial<ChannelHealth>): ChannelHealth => ({ channel_key: 'whatsapp:app_sales', label_en: 'Collector', label_ar: 'الجامع', enabled: true,
   last_ok_at: '2027-01-03T07:20:00Z', error: null, status: 'ok', detail: {}, ...over });
 
 describe('Level Zero response helpers', () => {

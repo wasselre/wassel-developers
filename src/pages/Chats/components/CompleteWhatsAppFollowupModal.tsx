@@ -39,7 +39,7 @@ export default function CompleteWhatsAppFollowupModal({
 }: {
   followup: AppRecord;
   followupModel: AppModel;
-  /** The sales-line conversation, or null when the result is recorded for a unified-number (ManyChat) conversation. */
+  /** The sales-line conversation, or null when there is none with this client. */
   chatRecordId: string | null;
   clientId: string | null;
   clientStage: string | null;

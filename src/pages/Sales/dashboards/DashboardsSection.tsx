@@ -37,8 +37,6 @@ function describe(e: TimelineEvent, isAr: boolean): string {
   const d = e.detail as Record<string, string | number | boolean | null>;
   switch (e.kind) {
     case 'whatsapp_in': case 'whatsapp_out': case 'whatsapp_staff': return String(d.text ?? d.template ?? '');
-    case 'bot_signal': return [d.label, d.campaign].filter(Boolean).join(' · ');
-    case 'broadcast': return String(d.label ?? '');
     case 'call_in': case 'call_out': return `${d.connected ? (isAr ? 'متصل' : 'Connected') : (isAr ? 'لم يتصل' : 'Not connected')}${d.seconds ? ` · ${Math.round(Number(d.seconds))}s` : ''}`;
     case 'task_created': case 'task_cancelled': case 'task_assigned': return `${taskTypeLabel(String(d.type ?? ''), isAr)}${d.reason ? ` · ${d.reason}` : ''}`;
     case 'task_done': return `${taskTypeLabel(String(d.type ?? ''), isAr)} · ${resultLabel(String(d.result ?? '—'), isAr)}`;
@@ -142,7 +140,7 @@ function ReportSummary({ rows, total, active, labelOf, onPick }: { rows: CardRes
   </div>;
 }
 
-/** A client's taps as chips, repeats folded into ×n; hover shows the exact ManyChat label and when. */
+/** A client's taps as chips, repeats folded into ×n; hover shows the label and when. */
 function TapChips({ taps }: { taps: ReportTap[] }) {
   const { isAr } = useT();
   const folded: { tap: ReportTap; n: number }[] = [];
@@ -243,9 +241,8 @@ export function CardView({ card, api, editable, onEdit, onRemove, onDuplicate, a
           <td className="py-1 px-1">{label(r.key, r.label)}</td><td className="py-1 px-1 tabular-nums text-end">{num(r.value, isAr)}</td><td className="py-1 px-1 tabular-nums text-end text-charcoal/55">{num(r.clients, isAr)} {t('clients', 'عميل')}</td></tr>)}</tbody></table>
       : <Bars rows={res.rows} labelOf={label} onPick={pickKey} />)}
     {res && card.group.kind === 'ads' && card.measure === 'funnel' && <AdCosts card={card} res={res} />}
-    {res && !res.rows.length && <p className="text-sm text-charcoal/50">{(card.group.kind === 'broadcasts' && !card.group.in_period && !card.group.broadcast_ids?.length) || (card.group.kind === 'campaigns' && !card.group.in_period && !card.group.campaigns?.length)
-      || (card.group.kind === 'ads' && !card.group.in_period && !card.group.ad_tag_ids?.length && !card.group.campaign_ids?.length)
-      ? t('Edit the card to choose which broadcasts or campaigns.', 'عدّل البطاقة لاختيار البث أو الحملات.') : t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
+    {res && !res.rows.length && <p className="text-sm text-charcoal/50">{(card.group.kind === 'ads' && !card.group.in_period && !card.group.ad_tag_ids?.length && !card.group.campaign_ids?.length)
+      ? t('Edit the card to choose which ads.', 'عدّل البطاقة لاختيار الإعلانات.') : t('Nothing in this period.', 'لا شيء في هذه الفترة.')}</p>}
     {drill && <div className="rounded-xl border border-sand p-3 space-y-2">
       <div className="flex items-center justify-between text-xs"><b>{label(drill.key, res?.rows.find((r) => r.key === drill.key)?.label ?? null)}</b>
         {isReport ? (drill.key !== '0_all' && <button type="button" className="text-copper hover:underline" onClick={() => pickKey('0_all')}>{t('Show everyone', 'عرض الجميع')}</button>)
@@ -290,8 +287,7 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
   const toggle = (list: string[] | undefined, v: string) => (list?.includes(v) ? list.filter((x) => x !== v) : [...(list ?? []), v]);
   const chip = (on: boolean) => `rounded-full px-3 py-1 text-xs border ${on ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`;
   const pair = (p: [string, string]) => (isAr ? p[1] : p[0]);
-  const valid = c.title.trim() && (c.group.kind !== 'broadcasts' || c.group.in_period || c.group.broadcast_ids?.length) && (c.group.kind !== 'campaigns' || c.group.in_period || c.group.campaigns?.length)
-    && (c.group.kind !== 'ads' || c.group.in_period || c.group.ad_tag_ids?.length || c.group.campaign_ids?.length);
+  const valid = c.title.trim() && (c.group.kind !== 'ads' || c.group.in_period || c.group.ad_tag_ids?.length || c.group.campaign_ids?.length);
   const followPeriod = (on: boolean) => set({ group: { ...c.group, in_period: on || undefined } });
   // The linked ads (docs/ad-attribution.md), loaded when the card is about ads.
   const [ads, setAds] = useState<AdLink[] | null>(null);
@@ -306,13 +302,9 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
       {c.group.kind === 'all' && <div className="flex flex-wrap gap-1.5 text-xs">
         <button type="button" className={chip(!c.group.active)} onClick={() => set({ group: { ...c.group, active: undefined } })}>{t('Everyone', 'الجميع')}</button>
         <button type="button" className={chip(!!c.group.active)} onClick={() => set({ group: { ...c.group, active: true } })}>{t('Only clients active in the period', 'النشطون في الفترة فقط')}</button></div>}
-      {(c.group.kind === 'broadcasts' || c.group.kind === 'campaigns' || c.group.kind === 'ads') && <div className="flex flex-wrap gap-1.5 text-xs">
-        <button type="button" className={chip(!!c.group.in_period)} onClick={() => followPeriod(true)}>{c.group.kind === 'broadcasts' ? t('Every broadcast in the period', 'كل بث في الفترة') : c.group.kind === 'ads' ? t('Everyone who came from an ad in the period', 'كل من جاء من إعلان في الفترة') : t('Every campaign in the period', 'كل حملة في الفترة')}</button>
+      {c.group.kind === 'ads' && <div className="flex flex-wrap gap-1.5 text-xs">
+        <button type="button" className={chip(!!c.group.in_period)} onClick={() => followPeriod(true)}>{t('Everyone who came from an ad in the period', 'كل من جاء من إعلان في الفترة')}</button>
         <button type="button" className={chip(!c.group.in_period)} onClick={() => followPeriod(false)}>{t('Choose…', 'اختيار…')}</button></div>}
-      {c.group.kind === 'broadcasts' && !c.group.in_period && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(options?.broadcasts ?? []).map((b) => <button key={b.id} type="button" className={chip(!!c.group.broadcast_ids?.includes(b.id))}
-        onClick={() => set({ group: { ...c.group, broadcast_ids: toggle(c.group.broadcast_ids, b.id) } })}><span dir="ltr">{b.tag}</span></button>)}</div>}
-      {c.group.kind === 'campaigns' && !c.group.in_period && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(options?.campaigns ?? []).map((x) => <button key={x.name} type="button" className={chip(!!c.group.campaigns?.includes(x.name))}
-        onClick={() => set({ group: { ...c.group, campaigns: toggle(c.group.campaigns, x.name) } })}>{x.name} <span className="opacity-60">({num(x.clients, isAr)})</span></button>)}</div>}
       {c.group.kind === 'ads' && !c.group.in_period && <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
         {ads === null && <span className="text-xs text-charcoal/50">{t('Loading ads…', 'جارٍ تحميل الإعلانات…')}</span>}
         {ads?.length === 0 && <span className="text-xs text-charcoal/50">{t('No ads are linked yet (Marketing → campaign → Ad leads).', 'لا إعلانات مربوطة بعد (التسويق ← الحملة ← عملاء الإعلانات).')}</span>}
@@ -344,7 +336,7 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
     <div className="flex gap-2">
       <button type="button" disabled={!valid} className="rounded-xl px-4 py-2 bg-copper text-white font-semibold text-sm disabled:opacity-50" onClick={() => onSave({ ...c, title: c.title.trim() })}>{t('Save card', 'حفظ البطاقة')}</button>
       <button type="button" className="rounded-xl px-3 py-2 border border-sand text-sm" onClick={onCancel}>{t('Cancel', 'إلغاء')}</button>
-      {!valid && <span className="text-xs text-charcoal/55 self-center">{t('Add a title, and pick at least one broadcast or campaign.', 'أضف عنواناً واختر بثاً أو حملة واحدة على الأقل.')}</span>}
+      {!valid && <span className="text-xs text-charcoal/55 self-center">{t('Add a title, and pick at least one ad or campaign.', 'أضف عنواناً واختر إعلاناً أو حملة واحدة على الأقل.')}</span>}
     </div>
   </section>;
 }
@@ -379,8 +371,8 @@ export function BlockView({ item, settings, api, slots, actions }: { item: Block
       <div><h4 className="font-bold text-chocolate">{blockTitle(item, isAr)}</h4>{note}</div>
       <span className="flex items-center gap-2 text-charcoal/55">{actions}</span>
     </div>
-    {noLinkedAds ? <p className="text-sm text-charcoal/55">{t(`No ad of ${settings.campaign_name ?? 'this campaign'} is linked to a ManyChat tag yet, so its people cannot be counted. Link them in Marketing → the campaign → Ad leads.`,
-      `لا إعلان من ${settings.campaign_name ?? 'هذه الحملة'} مربوط بوسم ManyChat بعد، فلا يمكن عدّ عملائها. اربطها من التسويق ← الحملة ← عملاء الإعلانات.`)}</p>
+    {noLinkedAds ? <p className="text-sm text-charcoal/55">{t(`No customer has arrived from the ads of ${settings.campaign_name ?? 'this campaign'} yet.`,
+      `لم يصل عميل من إعلانات ${settings.campaign_name ?? 'هذه الحملة'} بعد.`)}</p>
       : slot ? slot(dashPeriod(settings), { campaign: settings.campaign ?? null })
       : <p className="text-sm text-charcoal/55">{t('Not available for your account.', 'غير متاحة لحسابك.')}</p>}
   </section>;

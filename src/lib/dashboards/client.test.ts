@@ -44,8 +44,8 @@ describe('dashboard cards', () => {
   });
   it('names the funnel’s first step after the group, not “in the group”', () => {
     expect(groupMembersLabel({ kind: 'all', active: true }, true)).toBe('العملاء النشطون في الفترة');
-    expect(groupMembersLabel({ kind: 'broadcasts', in_period: true }, true)).toBe('عملاء البث في الفترة');
-    expect(groupMembersLabel({ kind: 'campaigns', campaigns: ['x'] }, false)).toBe('Campaign clients');
+    expect(groupMembersLabel({ kind: 'ads', in_period: true }, true)).toBe('عملاء الإعلانات في الفترة');
+    expect(groupMembersLabel({ kind: 'ads', ad_tag_ids: ['x'] }, false)).toBe('Ad clients');
   });
   it('names a report’s lines: buttons, tasks and how they ended', () => {
     const report = { measure: 'report', breakdown: 'none' } as const;
@@ -57,17 +57,16 @@ describe('dashboard cards', () => {
   it('every ready-made dashboard sits in a tab, uses allowed breakdowns and views, and has ids that never change', () => {
     const ids = CATALOG.flatMap((d) => [d.id, ...(d.cards ?? []).map((c) => c.id)]);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(TABS.map((x) => x.ar)).toEqual(['الأهم', 'لوحاتي', 'المبيعات', 'البث', 'التسويق', 'خدمة العملاء']);
+    expect(TABS.map((x) => x.ar)).toEqual(['الأهم', 'لوحاتي', 'المبيعات', 'التسويق', 'خدمة العملاء']);
     expect(CATALOG.filter((d) => d.overview).map((d) => d.id)).toEqual(['key-service', 'key-sales', 'key-marketing']); // «الأهم», in the owner's order
     expect(CATALOG.filter((d) => d.tab === 'sales').map((d) => d.ar)).toEqual(['أهم أرقام المبيعات', 'ملخص اليوم', 'مسار المبيعات', 'متابعة العملاء الجدد', 'أداء الفريق', 'نتائج المبيعات وتقدم العملاء']);
     expect(CATALOG.filter((d) => d.tab === 'service').map((d) => d.component)).toEqual(['key_service', 'waiting', 'calls', 'whatsapp']);
-    expect(CATALOG.filter((d) => d.tab === 'marketing').map((d) => d.id)).toEqual(['key-marketing', 'mk-ads-overview', 'mk-ads-per-ad', 'mk-ads-funnel', 'mk-ads-daily', 'mk-campaigns', 'mk-paid', 'mk-organic']);
+    expect(CATALOG.filter((d) => d.tab === 'marketing').map((d) => d.id)).toEqual(['key-marketing', 'mk-ads-overview', 'mk-ads-per-ad', 'mk-ads-funnel', 'mk-ads-daily', 'mk-paid', 'mk-organic']);
     for (const d of CATALOG) {
       expect(!!d.cards !== !!d.component).toBe(true); // either cards or an existing report
       for (const c of d.cards ?? []) {
         expect(BREAKDOWNS_FOR[c.measure]).toContain(c.breakdown);
         expect(VIEWS_FOR[c.measure]).toContain(c.view);
-        if (c.group.kind === 'broadcasts' || c.group.kind === 'campaigns') expect(c.group.in_period).toBe(true); // stays current without edits
       }
     }
   });
@@ -96,7 +95,7 @@ describe('dashboard cards', () => {
     expect(periodDays('today', at)).toEqual({ from: '2026-10-20', to: '2026-10-20' });
   });
   it('a copy gets its own card ids, leaving the ready-made dashboard untouched', () => {
-    const source = CATALOG.find((d) => d.id === 'bc-report')!.cards!;
+    const source = CATALOG.find((d) => d.id === 'mk-ads-funnel')!.cards!;
     const copy = copyCards(source);
     expect(copy.map((c) => c.id)).not.toContain(source[0]!.id);
     copy[0]!.group.in_period = false;

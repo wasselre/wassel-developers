@@ -5,7 +5,7 @@
  * dashboard opens in «لوحاتي».
  */
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, BadgeDollarSign, Headphones, LayoutGrid, Megaphone, Pencil, Trash2, TrendingUp, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BadgeDollarSign, Headphones, LayoutGrid, Pencil, Trash2, TrendingUp, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { DashboardOptions, DashboardsApi } from '@/lib/dashboards/client';
 import {
@@ -13,13 +13,13 @@ import {
 } from '@/lib/dashboards/blocks';
 import { BlockEditor, BlockPicker, SettingsForm, useAdCampaigns } from './BlockLibrary';
 
-const ICONS = { sales: TrendingUp, marketing: BadgeDollarSign, broadcasts: Megaphone, service: Headphones, mixed: LayoutGrid } as const;
+const ICONS = { sales: TrendingUp, marketing: BadgeDollarSign, service: Headphones, mixed: LayoutGrid } as const;
 /** What each type asks before its blocks; a mixed dashboard asks nothing up front. */
 export const TYPE_FILTERS: Record<DashType, Filter[]> = {
-  sales: ['period', 'audience', 'owners'], marketing: ['period', 'campaign'], broadcasts: ['period', 'broadcasts'], service: ['period'], mixed: [],
+  sales: ['period', 'audience', 'owners'], marketing: ['period', 'campaign'], service: ['period'], mixed: [],
 };
 const NAMES: Record<DashType, [string, string]> = {
-  sales: ['Sales dashboard', 'لوحة المبيعات'], marketing: ['Marketing dashboard', 'لوحة التسويق'], broadcasts: ['Broadcasts dashboard', 'لوحة البث'],
+  sales: ['Sales dashboard', 'لوحة المبيعات'], marketing: ['Marketing dashboard', 'لوحة التسويق'],
   service: ['Customer service dashboard', 'لوحة خدمة العملاء'], mixed: ['My dashboard', 'لوحتي'],
 };
 const MAX_ITEMS = 24;

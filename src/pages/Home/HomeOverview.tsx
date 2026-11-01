@@ -28,8 +28,8 @@ const STATUS: Record<string, [string, string]> = {
   scheduled: ['Booked', 'مجدول'], confirmed: ['Confirmed', 'مؤكد'], rescheduled: ['Rescheduled', 'معاد جدولته'],
 };
 const SOURCES: Record<string, [string, string]> = {
-  broadcast: ['Broadcasts', 'البث'], campaign: ['ManyChat campaigns', 'حملات ManyChat'], call: ['Calls', 'اتصالات'],
-  manual: ['Added in the app', 'أضيف يدوياً'], whatsapp: ['WhatsApp bot', 'بوت واتساب'],
+  campaign: ['Ads', 'الإعلانات'], call: ['Calls', 'اتصالات'],
+  manual: ['Added in the app', 'أضيف يدوياً'], whatsapp: ['WhatsApp', 'واتساب'],
 };
 
 function Section({ title, hint, children, action }: { title: string; hint?: string; children: ReactNode; action?: ReactNode }) {

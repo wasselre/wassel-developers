@@ -27,15 +27,14 @@ function PageRenderedMarker() {
 
 const CLIENT_OPTIONS = ['client_property_options'];
 /**
- * Pages that filter clients or build broadcast audiences from client options
- * in files other sessions own (src/pages/Sales/lib/salesClientFilters.ts,
- * MyClientsPage, src/pages/Broadcasts): with the device record cache on, the
- * options land a moment after the first paint, so these pages wait here
- * instead of filtering an empty list (a project filter would show no clients,
- * a broadcast audience would miss people). Remove a route once its page
- * waits by itself (useModelsPending).
+ * Pages that filter clients from client options in files other sessions own
+ * (src/pages/Sales/lib/salesClientFilters.ts, MyClientsPage): with the device
+ * record cache on, the options land a moment after the first paint, so these
+ * pages wait here instead of filtering an empty list (a project filter would
+ * show no clients). Remove a route once its page waits by itself
+ * (useModelsPending).
  */
-const ROUTES_WAITING_FOR_CLIENT_OPTIONS = [/^\/sales-workspace\/(clients|broadcasts)(\/|$)/, /^\/sales\/my-clients(\/|$)/];
+const ROUTES_WAITING_FOR_CLIENT_OPTIONS = [/^\/sales-workspace\/clients(\/|$)/, /^\/sales\/my-clients(\/|$)/];
 
 export default function AppLayout() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);

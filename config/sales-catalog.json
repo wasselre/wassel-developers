@@ -1505,8 +1505,8 @@
       "type": "sales_request",
       "label_ar": "طلب موظف مبيعات",
       "label_en": "Sales request",
-      "objective_ar": "الرد على العميل الذي طلب موظف مبيعات في ManyChat خلال المهلة، ثم تسجيل النتيجة",
-      "objective_en": "Reply on ManyChat to the customer who asked for a salesperson, within the deadline, then record the result",
+      "objective_ar": "الرد على العميل الذي طلب موظف مبيعات خلال المهلة، ثم تسجيل النتيجة",
+      "objective_en": "Reply to the customer who asked for a salesperson, within the deadline, then record the result",
       "primary_channel": "whatsapp",
       "context_blocks": [
         "latest_whatsapp",
@@ -1557,8 +1557,8 @@
       "type": "maintenance_request",
       "label_ar": "طلب صيانة",
       "label_en": "Maintenance request",
-      "objective_ar": "متابعة طلب الصيانة أو الاستفسار الذي أرسله العميل في ManyChat",
-      "objective_en": "Follow up the maintenance request or inquiry the customer sent on ManyChat",
+      "objective_ar": "متابعة طلب الصيانة أو الاستفسار الذي أرسله العميل",
+      "objective_en": "Follow up the maintenance request or inquiry the customer sent",
       "primary_channel": "whatsapp",
       "context_blocks": [
         "latest_whatsapp"

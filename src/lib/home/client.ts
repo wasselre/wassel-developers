@@ -15,7 +15,7 @@ export interface HomeTeamRow { user_id: string | null; name: string | null; done
 export interface HomeProject { id: string; name: string | null; interest: number; booked: number; visits: number; reserved: number; units: number }
 export interface HomePeriod {
   range: HomeRange; from: string; to: string; now: HomeMetrics; before: HomeMetrics;
-  sources: { source: 'broadcast' | 'campaign' | 'call' | 'manual' | 'whatsapp'; clients: number; contacted: number }[];
+  sources: { source: 'campaign' | 'call' | 'manual' | 'whatsapp'; clients: number; contacted: number }[];
   team: HomeTeamRow[]; projects: HomeProject[];
 }
 

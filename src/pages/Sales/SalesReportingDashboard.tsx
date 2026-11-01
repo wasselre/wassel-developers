@@ -6,7 +6,7 @@ import SalesDashboard from './dashboard/SalesDashboard';
 import WhatsAppReports from './whatsappReports/WhatsAppReports';
 import SalesReports from './salesReports/SalesReports';
 import DashboardTabs, { type Slots } from './dashboards/DashboardsSection';
-import { OrganicSummary, PaidAdsSummary, RecentBroadcasts, WaitingSummary } from './dashboards/ReportBlocks';
+import { OrganicSummary, PaidAdsSummary, WaitingSummary } from './dashboards/ReportBlocks';
 import { AdsDaily, AdsOverview, AdsPerAd } from './dashboards/AdsBlocks';
 import { KeyMarketing, KeySales, KeyService } from './dashboards/KeyBlocks';
 import { HomeView } from '@/pages/Home/HomeOverview';
@@ -20,10 +20,8 @@ import './whatsappReports/reporting.css';
  */
 export default function SalesReportingDashboard() {
   const canMarketing = useCanAccessPage('marketing_management');
-  const me = useAccessStore(s => s.me);
   const loadAccess = useAccessStore(s => s.load);
   useEffect(() => { void loadAccess(); }, [loadAccess]);
-  const canBroadcasts = !!me?.workspaces.some(w => w.kind === 'sales' && w.can_configure);
   const slots = useMemo<Slots>(() => ({
     sales_results: () => <SalesReports/>,
     calls: () => <div className="sales-report-embedded-calls"><SalesDashboard/></div>,
@@ -36,9 +34,8 @@ export default function SalesReportingDashboard() {
     ads_overview: (period, o) => <AdsOverview period={period} campaign={o?.campaign ?? null}/>,
     ads_per_ad: (period, o) => <AdsPerAd period={period} campaign={o?.campaign ?? null}/>,
     ads_daily: (period, o) => <AdsDaily period={period} campaign={o?.campaign ?? null}/>,
-    ...(canBroadcasts ? { recent_broadcasts: () => <RecentBroadcasts/> } : {}),
     ...(canMarketing ? { paid_ads: (period) => <PaidAdsSummary period={period}/>, organic: () => <OrganicSummary/> } : {}),
-  }), [canBroadcasts, canMarketing]);
+  }), [canMarketing]);
   return <DashboardTabs slots={slots}/>;
 }
 

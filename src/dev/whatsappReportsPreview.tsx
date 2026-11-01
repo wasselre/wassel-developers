@@ -11,7 +11,7 @@ import '@/index.css';
 if(!import.meta.env.DEV)throw Error('Synthetic preview is development-only');
 const sample:Report={from:'2026-10-01',to:'2026-10-07',generated_at:'2026-10-07T12:00:00Z',
   history:{first_at:'2024-07-21T08:28:34Z',last_at:'2026-10-07T10:19:21Z',last_import_at:'2026-10-07T15:00:00Z',cutoff:'2026-10-07T15:00:00Z',complete:true},
-  clients:{total:65,new:18,returning:47,broadcast:41,organic:24,organic_new:9,organic_returning:15},
+  clients:{total:65,new:18,returning:47},
   topics:[{topic:'projects',clients:40},{topic:'availability',clients:28},{topic:'sales',clients:25},{topic:'price',clients:21},{topic:'visit',clients:14},{topic:'finance',clients:9},{topic:'maintenance',clients:3},{topic:'other',clients:8}],
   projects:[{project:'الخيول 58',clients:24},{project:'الخيول 70',clients:16},{project:'سكينة',clients:10},{project:'أبتاون لايت',clients:7}],
   requests:{clients:25,answered:12,waiting:13,average_seconds:600,median_seconds:480}};

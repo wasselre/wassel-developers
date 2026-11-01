@@ -112,17 +112,17 @@ installSalesPreviewRpc((name, args) => {
 const board: ResponseBoard = {
   now: stamp(0), timezone: 'Asia/Riyadh', is_manager: true, capture_enabled: true, targets: { message_response_minutes: 5, missed_call_callback_minutes: 5 },
   obligations: [
-    { id: id(601), channel: 'whatsapp', company_number: 'manychat:sample', customer_phone: '966500000001', client_id: id(202), client_name: names[1]!, client_stage: 'مهتم', owner_user_id: id(1),
+    { id: id(601), channel: 'whatsapp', company_number: 'waha:app_sample', customer_phone: '966500000001', client_id: id(202), client_name: names[1]!, client_stage: 'مهتم', owner_user_id: id(1),
       first_arrival_at: stamp(-0.15), last_arrival_at: stamp(-0.1), due_at: stamp(-0.07), status: 'late_open', coverage: 'customer_service', outside_hours: false,
-      assigned_user_id: id(1), backup_user_id: id(2), messages: 3, preview: 'هل ما زالت الشقة متاحة؟ · نموذج', manychat_contact_id: '9001', exception: null, mine: true },
-    { id: id(602), channel: 'whatsapp', company_number: 'manychat:sample', customer_phone: '966500000009', client_id: null, client_name: null, client_stage: null, owner_user_id: null,
+      assigned_user_id: id(1), backup_user_id: id(2), messages: 3, preview: 'هل ما زالت الشقة متاحة؟ · نموذج', chat_record_id: null, exception: null, mine: true },
+    { id: id(602), channel: 'whatsapp', company_number: 'waha:app_sample', customer_phone: '966500000009', client_id: null, client_name: null, client_stage: null, owner_user_id: null,
       first_arrival_at: stamp(-0.01), last_arrival_at: stamp(-0.01), due_at: stamp(0.06), status: 'open', coverage: 'sales', outside_hours: false,
-      assigned_user_id: id(1), backup_user_id: id(2), messages: 1, preview: 'Hello, I saw your ad · sample', manychat_contact_id: '9002', exception: 'assignment_exception: Multiple clients match this phone', mine: true },
+      assigned_user_id: id(1), backup_user_id: id(2), messages: 1, preview: 'Hello, I saw your ad · sample', chat_record_id: null, exception: 'assignment_exception: Multiple clients match this phone', mine: true },
   ],
   late_today: [{ id: id(601), client_id: id(202), customer_phone: '966500000001', client_name: names[1]!, due_at: stamp(-0.07), responded_at: null, status: 'late_open', assigned_user_id: id(1) }],
   missed_callbacks: [{ contact_id: id(701), task_id: id(303), client_id: id(203), customer_phone: '966500000002', client_name: names[2]!, arrived_at: stamp(-1.1), due_at: stamp(-1), sales_rep: id(1) }],
   health: [
-    { channel_key: 'manychat_collector', label_en: 'WhatsApp (ManyChat) collector', label_ar: 'جامع رسائل واتساب (ManyChat)', enabled: true, last_ok_at: stamp(-0.5), error: null, status: 'stale', detail: {} },
+    { channel_key: 'whatsapp:app_sample', label_en: 'WhatsApp sales line', label_ar: 'خط مبيعات واتساب', enabled: true, last_ok_at: stamp(-0.5), error: null, status: 'stale', detail: {} },
     { channel_key: 'maqsam_sync', label_en: 'Calls (Maqsam) sync', label_ar: 'مزامنة المكالمات (مقسم)', enabled: false, last_ok_at: null, error: null, status: 'off', detail: {} },
   ],
 };

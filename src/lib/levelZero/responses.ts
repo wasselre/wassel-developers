@@ -31,7 +31,7 @@ export interface Obligation {
   backup_user_id: string | null;
   messages: number;
   preview: string | null;
-  manychat_contact_id: string | null;
+  chat_record_id: string | null;
   exception: string | null;
   mine: boolean;
 }

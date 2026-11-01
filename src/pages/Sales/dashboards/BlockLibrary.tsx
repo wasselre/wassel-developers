@@ -123,7 +123,6 @@ export function SettingsForm({ settings, onChange, filters, options, campaigns, 
   const row = (f: Filter, question: [string, string], short: [string, string], body: JSX.Element) => <div key={f} className={layout === 'form' ? 'space-y-1.5' : 'flex flex-wrap items-center gap-1.5'}>
     <span className={layout === 'form' ? 'block text-sm font-semibold text-chocolate' : 'text-xs text-charcoal/60 min-w-[4.5rem]'}>{isAr ? (layout === 'form' ? question[1] : short[1]) : (layout === 'form' ? question[0] : short[0])}</span>{body}</div>;
   const owners = options?.owners ?? [];
-  const broadcasts = options?.broadcasts ?? [];
   const pickCampaign = (id: string) => {
     const c = campaigns?.find((x) => x.meta_id === id);
     set(c ? { campaign: c.meta_id, campaign_name: c.name, campaign_tags: c.ad_tag_ids } : { campaign: null, campaign_name: null, campaign_tags: [] });
@@ -146,11 +145,7 @@ export function SettingsForm({ settings, onChange, filters, options, campaigns, 
       {campaigns === null && <span className="text-charcoal/50">{t('Loading campaigns…', 'جارٍ تحميل الحملات…')}</span>}
       {settings.campaign && <span className="text-[11px] text-charcoal/55">{(settings.campaign_tags?.length ?? 0)
         ? t(`${settings.campaign_tags!.length} linked ads count its people`, `${settings.campaign_tags!.length} إعلانات مربوطة تحسب عملاءها`)
-        : t('No ad of it is linked to a ManyChat tag yet, so its people are not counted.', 'لا إعلان منها مربوط بوسم ManyChat بعد، فلا يُحسب عملاؤها.')}</span>}</span>)}
-    {filters.includes('broadcasts') && row('broadcasts', ['Which broadcasts?', 'أي بث؟'], ['Broadcasts', 'البث'], <span className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-      <button type="button" className={chip(!settings.broadcast_ids?.length)} onClick={() => set({ broadcast_ids: [] })}>{t('Every broadcast in the period', 'كل بث في الفترة')}</button>
-      {broadcasts.map((b) => <button key={b.id} type="button" className={chip(!!settings.broadcast_ids?.includes(b.id))} title={b.label} onClick={() => set({ broadcast_ids: toggle(settings.broadcast_ids, b.id) })}><span dir="ltr">{b.tag}</span></button>)}
-      {!options && <span className="text-charcoal/50">{t('Loading…', 'جارٍ التحميل…')}</span>}</span>)}
+        : t('No customer has arrived from its ads yet.', 'لم يصل عميل من إعلاناتها بعد.')}</span>}</span>)}
   </div>;
 }
 

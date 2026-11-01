@@ -15,7 +15,7 @@ import { patchChat, resolveDefaultDeviceId, HaberchatError } from '../../_lib/wh
 
 export const config = {
   runtime: 'edge',
-  regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
+  regions: ['bom1'], // next to the Mumbai database; see docs/database-region.md
 };
 
 async function handler(req: Request): Promise<Response> {

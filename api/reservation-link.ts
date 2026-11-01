@@ -30,7 +30,7 @@ import { sendWhatsAppTemplate, whatsappConfig, WhatsAppTemplateError } from './_
 
 export const config = {
   runtime: 'edge',
-  regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
+  regions: ['bom1'], // next to the Mumbai database; see docs/database-region.md
 };
 
 const COOKIE = 'app_rl';

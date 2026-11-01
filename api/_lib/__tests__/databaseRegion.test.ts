@@ -5,6 +5,7 @@ import { apiPathEnabled } from '../../../src/lib/isolation/policy';
 import voice from '../../../config/maqsam-voice.json';
 
 /**
+ * Every company runs in Mumbai: its Supabase project in ap-south-1, its Vercel project in bom1.
  * Server code that queries the database several times per request must run next to it, so a user
  * pays one long hop instead of one per query. Vercel's Node functions follow vercel.json `regions`;
  * edge functions ignore it and run near the caller unless they pin `regions` themselves; the browser
@@ -14,17 +15,12 @@ import voice from '../../../config/maqsam-voice.json';
 const root = process.cwd();
 const vercelRegions: string[] = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')).regions;
 /** Vercel region -> the Supabase (AWS) region beside it. Add the pair when the database moves elsewhere. */
-const supabaseRegionBeside: Record<string, string> = { syd1: 'ap-southeast-2', fra1: 'eu-central-1', bom1: 'ap-south-1', sin1: 'ap-southeast-1' };
+const supabaseRegionBeside: Record<string, string> = { bom1: 'ap-south-1' };
 /**
  * Enabled edge routes that run beside something other than the database, and why. Such a route
  * must make its database reads in one parallel round (its own tests check that).
  */
-const awayFromDatabase: Record<string, { regions: string[]; why: string }> = {
-  'api/haberchat/files/[id].ts': {
-    regions: ['bom1'],
-    why: 'media bytes come from the WAHA gateway in Doha and go to users in Saudi Arabia; carrying them through Sydney cost more than the access check saves there',
-  },
-};
+const awayFromDatabase: Record<string, { regions: string[]; why: string }> = {};
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -42,8 +38,15 @@ function edgeRegions(file: string): string[] | null {
 }
 
 describe('database region pins', () => {
-  it('runs Vercel functions in one region', () => {
-    expect(vercelRegions).toHaveLength(1);
+  it('runs every company in Mumbai', () => {
+    expect(vercelRegions).toEqual(['bom1']);
+    expect(voice.functionRegion).toBe('ap-south-1');
+  });
+
+  it('pins no edge route anywhere else, enabled or not', () => {
+    for (const file of routeFiles(join(root, 'api'))) {
+      for (const region of edgeRegions(file) ?? []) expect({ route: name(file), region }).toEqual({ route: name(file), region: 'bom1' });
+    }
   });
 
   it('pins every enabled edge route to the Vercel functions region, or to its listed exception', () => {

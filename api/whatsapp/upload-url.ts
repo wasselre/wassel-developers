@@ -20,7 +20,7 @@ import { makeServiceClient } from '../_lib/serviceClient.js';
 
 export const config = {
   runtime: 'edge',
-  regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
+  regions: ['bom1'], // next to the Mumbai database; see docs/database-region.md
 };
 
 const BUCKET = 'wassel-files';

@@ -24,7 +24,7 @@ import { isolatedHandler } from '../../_lib/isolation.js';
 import { withAuth, jsonError } from '../../_lib/auth.js';
 import { discardPrefetch, downloadFile, prefetchFile, HaberchatError } from '../../_lib/whatsappGateway.js';
 
-// Beside the caller and the WAHA gateway (Doha), not the Sydney database: the
+// Beside the database, the callers and the WAHA gateway (Doha), all near Mumbai: the
 // bytes are most of the wait, and the access check is one parallel round trip
 // to the database. See docs/database-region.md.
 export const config = {

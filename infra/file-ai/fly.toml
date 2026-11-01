@@ -1,6 +1,6 @@
 app = 'app-file-ai'
-# Next to the Sydney database: from Singapore every database call took ~300 ms.
-primary_region = 'syd'
+# Next to the Mumbai database: from another region every database call takes hundreds of ms.
+primary_region = 'bom'
 kill_signal = 'SIGTERM'
 kill_timeout = 300
 

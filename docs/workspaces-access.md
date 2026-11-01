@@ -57,6 +57,8 @@ node scripts/test-sales-database.mjs
 node scripts/test-inventory-workspace-access.mjs (Resolve-Path node_modules/@electric-sql/pglite/dist/index.js)
 ```
 
+`supabase/tests/access_smoke.sql` proves on a test company, in transactions that roll back, that a person with a limited role can save what the role allows, cannot save what it does not, and sees only their scope.
+
 The marketing checks load real table definitions from the reviewed baseline in PGlite. The sales suite runs every existing scenario on the new model. `workspaces-preview.html` (dev only) runs the access migration in an in-browser PGlite database with synthetic people.
 
 ## Release order

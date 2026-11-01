@@ -208,7 +208,7 @@ const GRANTS: Record<Role, Record<string, GrantScope>> = {
   approver: { 'commissions.view': 'all', 'commissions.approve': 'all', 'collections.view': 'all' },
   payer: { 'commissions.view': 'all', 'commissions.pay': 'all' },
 };
-const access = (r: Role): MyAccess => ({ user_id: ME, is_owner: false, workspaces: [{ id: 's', kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions: GRANTS[r] }] });
+const access = (r: Role): MyAccess => ({ user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 's', kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions: GRANTS[r] }] });
 useAccessStore.setState({ me: access('manager'), status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: 'ar', users: [{ id: ME, name_ar: 'يوسف (تجربة)', name_en: 'Yousef (QA)', profile_id: 'qa', is_active: true }],
   profiles: [{ id: 'qa', name: 'QA', is_admin: true, permissions: {} }] } as never);

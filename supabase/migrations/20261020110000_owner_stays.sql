@@ -151,39 +151,5 @@ BEGIN
 END;
 $function$;
 
--- Restore as a sales manager (the client guard allows only a manager to
--- change an owner): the system administrator account.
-SELECT set_config('request.jwt.claims', json_build_object('sub', u.auth_uid, 'role', 'authenticated')::text, true)
-  FROM public.users u WHERE u.id = 'a211f201-2e42-4827-a2f0-f6009094040c';
-
-DO $restore$
-DECLARE r record; n int := 0; ws uuid := app_private.workspace_of_kind('sales');
-  yousef text := 'c7d0ce83-f1f2-5635-8047-78a290cb5883'; ahmed text := 'e712aea5-3665-552a-874e-cd2a6ab47368';
-BEGIN
-  IF NOT app_private.sales_manager() THEN RAISE EXCEPTION 'The restore must run as a sales manager'; END IF;
-  FOR r IN
-    WITH flips AS (
-      SELECT h.record_id AS cid, h.at, h.before->>'client_owner' AS b FROM public.app_record_history h
-       WHERE h.model_name = 'clients' AND 'client_owner' = ANY (h.changed) AND h.op = 'update'
-         AND coalesce(h.before->>'client_owner', '') <> '' AND coalesce(h.after->>'client_owner', '') <> ''
-         AND h.before->>'client_owner' <> h.after->>'client_owner'),
-    earliest AS (SELECT DISTINCT ON (cid) cid, b FROM flips ORDER BY cid, at),
-    moved AS (SELECT DISTINCT app_private.lz_uuid(app_private.sales_id(t.data->'client_id')) AS cid
-                FROM public.records t WHERE t.data->>'reassigned_for_day' = '2026-10-19' AND t.data->>'rep_before' = yousef)
-    SELECT e.cid, app_private.sales_id(c.data->'client_owner') AS cur,
-      CASE WHEN e.cid IN (SELECT cid FROM moved) AND app_private.sales_id(c.data->'client_owner') = ahmed THEN yousef
-           WHEN EXISTS (SELECT 1 FROM public.app_workspace_members m JOIN public.users u ON u.id = m.user_id
-                         WHERE m.workspace_id = ws AND m.user_id::text = e.b AND m.status = 'active' AND u.is_active) THEN e.b END AS target,
-      CASE WHEN e.cid IN (SELECT cid FROM moved) AND app_private.sales_id(c.data->'client_owner') = ahmed THEN 'exception_2026-10-19' ELSE 'earliest_owner' END AS reason
-      FROM earliest e JOIN public.records c ON c.id = e.cid
-  LOOP
-    CONTINUE WHEN r.target IS NULL OR r.target = r.cur;
-    UPDATE public.records SET data = data || jsonb_build_object('client_owner', r.target,
-        'owner_restored', jsonb_build_object('from', r.cur, 'to', r.target, 'at', now(), 'reason', r.reason))
-     WHERE id = r.cid;
-    n := n + 1;
-  END LOOP;
-  RAISE NOTICE 'Client owners restored: %', n;
-END $restore$;
 
 COMMIT;

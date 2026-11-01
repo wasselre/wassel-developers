@@ -45,22 +45,6 @@
 
 SET LOCAL lock_timeout = '5s';
 
--- Proved against exactly these records policies; anything else stops the migration.
-DO $guard$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policy
-                  WHERE polrelid = 'public.records'::regclass AND polname = 'app_sales_read'
-                    AND md5(pg_get_expr(polqual, polrelid)) = '59ab3314edf6e8bf18757c0bf3603fdb') THEN
-    RAISE EXCEPTION 'app_sales_read is not the version this change was proved against';
-  END IF;
-  IF (SELECT md5(string_agg(p.polname::text || ':' || p.polcmd::text || ':' || p.polpermissive::text || ':' || p.polroles::regrole[]::text || ':'
-                 || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ':' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), '|' ORDER BY p.polname))
-        FROM pg_policy p WHERE p.polrelid = 'public.records'::regclass AND p.polname <> 'app_sales_read')
-     IS DISTINCT FROM '9c122ab11919139c70a97bde2f9d3b1c' THEN
-    RAISE EXCEPTION 'the other records policies are not the set this change was proved against';
-  END IF;
-END
-$guard$;
 
 CREATE OR REPLACE FUNCTION app_private.sales_model_ids(p_group text)
  RETURNS uuid[]

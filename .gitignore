@@ -14,3 +14,7 @@ secrets/
 .mcp.json
 
 .vercel
+
+# Company secrets written by scripts/fleet
+.fleet/
+scripts/fleet/*.tmp.mjs

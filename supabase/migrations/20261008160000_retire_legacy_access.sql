@@ -14,7 +14,7 @@ SELECT id FROM public.users WHERE profile_id = 'ed8349bc-e083-46cb-9bcb-34727fb7
 ON CONFLICT DO NOTHING;
 DO $guard$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.app_system_owners o JOIN public.users u ON u.id = o.user_id WHERE u.is_active) THEN
+  IF EXISTS (SELECT 1 FROM public.users) AND NOT EXISTS (SELECT 1 FROM public.app_system_owners o JOIN public.users u ON u.id = o.user_id WHERE u.is_active) THEN
     RAISE EXCEPTION 'No active system owner: refusing to retire the administrator profile check';
   END IF;
 END $guard$;

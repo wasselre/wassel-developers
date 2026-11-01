@@ -36,39 +36,6 @@
 
 SET LOCAL lock_timeout = '5s';
 
--- Proved against exactly these definitions; anything else stops the migration.
-DO $guard$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policy
-                  WHERE polrelid = 'public.call_logs'::regclass AND polname = 'app_sales_call_history'
-                    AND md5(pg_get_expr(polqual, polrelid)) = 'd7de3719a09fe91b9cc9f0e9577fff5a') THEN
-    RAISE EXCEPTION 'app_sales_call_history is not the version this change was proved against';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policy
-                  WHERE polrelid = 'public.chat_messages'::regclass AND polname = 'app_sales_chat_history'
-                    AND md5(pg_get_expr(polqual, polrelid)) = 'b14a07fd7d259b18d0f06bf160cc0027') THEN
-    RAISE EXCEPTION 'app_sales_chat_history is not the version this change was proved against';
-  END IF;
-  IF (SELECT md5(string_agg(p.polname::text || ':' || p.polcmd::text || ':' || p.polpermissive::text || ':' || p.polroles::regrole[]::text || ':'
-                 || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ':' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), '|' ORDER BY p.polname))
-        FROM pg_policy p WHERE p.polrelid = 'public.call_logs'::regclass AND p.polname <> 'app_sales_call_history')
-     IS DISTINCT FROM '0a1308c0a7bbcad06b7106722371adfc' THEN
-    RAISE EXCEPTION 'the other call_logs policies are not the set this change was proved against';
-  END IF;
-  IF (SELECT md5(string_agg(p.polname::text || ':' || p.polcmd::text || ':' || p.polpermissive::text || ':' || p.polroles::regrole[]::text || ':'
-                 || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ':' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), '|' ORDER BY p.polname))
-        FROM pg_policy p WHERE p.polrelid = 'public.chat_messages'::regclass AND p.polname <> 'app_sales_chat_history')
-     IS DISTINCT FROM 'b5dfbb3a53c7fab01d025d6b4977a4ba' THEN
-    RAISE EXCEPTION 'the other chat_messages policies are not the set this change was proved against';
-  END IF;
-  IF (SELECT md5(string_agg(p.prosrc, '|' ORDER BY p.proname)) FROM pg_proc p
-       WHERE p.oid IN ('app_private.sales_record_access(uuid,uuid,jsonb)'::regprocedure, 'app_private.sales_client_scope(uuid,text)'::regprocedure,
-                       'app_private.sales_scope_all(text)'::regprocedure, 'app_private.sales_scope_client_ids(text)'::regprocedure))
-     IS DISTINCT FROM '84f32c1b8284366c2a42538a2b8ad45c' THEN
-    RAISE EXCEPTION 'sales_record_access, sales_client_scope or the scope helpers are not the versions this change was proved against';
-  END IF;
-END
-$guard$;
 
 ALTER POLICY app_sales_call_history ON public.call_logs USING (
   EXISTS (

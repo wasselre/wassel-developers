@@ -38,13 +38,14 @@ async function ensureKeys(ref, slug) {
   return { anonKey: key('anon'), serviceRoleKey: key('service_role') };
 }
 
-async function configureAuth(ref, origin) {
+async function configureAuth(ref, origin, reachableOrigin) {
   await api(`/projects/${ref}/config/auth`, {
     method: 'PATCH',
     body: {
       disable_signup: true,
       site_url: origin,
-      uri_allow_list: `${origin}/auth/reset-password`,
+      // The Vercel address works until the company's DNS record exists.
+      uri_allow_list: `${origin}/auth/reset-password,${reachableOrigin}/auth/reset-password,${reachableOrigin}/**`,
       password_min_length: 12,
       password_hibp_enabled: true,
     },
@@ -134,7 +135,8 @@ async function main() {
 
   step('Keys and sign-in');
   const { anonKey, serviceRoleKey } = await ensureKeys(ref, slug);
-  await configureAuth(ref, origin);
+  const reachableOrigin = `https://wd-${slug}-wassel1.vercel.app`;
+  await configureAuth(ref, origin, reachableOrigin);
   const secrets = readCompanySecrets(slug);
   const workerSecret = secrets.clientSummaryWorkerSecret ?? randomBytes(32).toString('base64url');
   writeCompanySecrets(slug, { clientSummaryWorkerSecret: workerSecret });
@@ -144,7 +146,7 @@ async function main() {
 
   step('Company profile and first owner');
   console.log(await writeCompanyProfile(ref, nameEn, nameAr, origin) ? 'profile written' : 'no profile table yet');
-  const created = await ensureOwner({ ref, slug, url, serviceRoleKey, email, name: ownerName, origin });
+  const created = await ensureOwner({ ref, slug, url, serviceRoleKey, email, name: ownerName, origin: reachableOrigin });
   console.log(created ? 'owner created; password link saved in .fleet' : 'owner already exists');
 
   // Contact capture feeds the sales board, so it starts on from a company's first message.
@@ -161,7 +163,7 @@ async function main() {
     hosting = await deployHosting({ slug, ref, origin, anonKey, serviceRoleKey });
   }
 
-  recordCompany({ slug, ref, region: REGION, origin, nameEn, createdAt: new Date().toISOString(), hosting: hosting?.projectName ?? null });
+  recordCompany({ slug, ref, region: REGION, origin, versionOrigin: reachableOrigin, nameEn, createdAt: new Date().toISOString(), hosting: hosting?.projectName ?? null });
   step('Done');
   console.log(`${nameEn}: ${origin}`);
   if (hosting?.dns) console.log(`Add this DNS record at Hostinger: ${hosting.dns}`);

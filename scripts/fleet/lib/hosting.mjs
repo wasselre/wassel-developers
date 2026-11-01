@@ -55,6 +55,8 @@ export async function deployHosting({ slug, ref, origin, anonKey, serviceRoleKey
     secret('SUPABASE_SERVICE_ROLE_KEY', serviceRoleKey),
   ]) vercel(`/v10/projects/${project.id}/env?upsert=true`, { method: 'POST', body: variable });
   if (releaseBranch !== 'main') vercel(`/v9/projects/${project.id}/branch`, { method: 'PATCH', body: { branch: releaseBranch } });
+  // The app has its own sign-in, and the company's address needs a DNS record first.
+  vercel(`/v9/projects/${project.id}`, { method: 'PATCH', body: { ssoProtection: null } });
   let dns = null;
   try {
     vercel(`/v10/projects/${project.id}/domains`, { method: 'POST', body: { name: host } });
@@ -62,5 +64,5 @@ export async function deployHosting({ slug, ref, origin, anonKey, serviceRoleKey
     if (!String(error.message).includes('already')) throw error;
   }
   dns = `CNAME ${host.replace(/\.wassel\.re$/, '')} -> cname.vercel-dns.com`;
-  return { projectName, projectId: project.id, dns };
+  return { projectName, projectId: project.id, dns, reachableOrigin: `https://${projectName}-wassel1.vercel.app` };
 }

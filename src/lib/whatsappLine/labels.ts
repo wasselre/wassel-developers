@@ -1,0 +1,64 @@
+/**
+ * The words for a dead WhatsApp line, in both languages (docs/whatsapp/line-alerts.md).
+ *
+ * Nothing in this product restarts a line by itself, so no sentence here may promise that.
+ * A logged-out line (SCAN_QR_CODE) cannot come back by restarting: only the phone can do it.
+ */
+
+/** What the server says about a line that is down. */
+export interface LineInfo {
+  session_name: string;
+  label_ar: string;
+  label_en: string;
+  status: string;
+  down_since: string | null;
+  needs_relink: boolean;
+  time_zone?: string;
+}
+
+export const lineName = (line: LineInfo, isAr: boolean): string => (isAr ? line.label_ar : line.label_en) || line.session_name;
+
+/** When the line dropped, in the company's own time zone, whatever the device's. */
+export function formatSince(value: string | null, isAr: boolean, timeZone?: string): string {
+  if (!value) return '';
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return '';
+  return new Intl.DateTimeFormat(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}),
+  }).format(at);
+}
+
+export function lineDownTitle(line: LineInfo, isAr: boolean): string {
+  const name = lineName(line, isAr);
+  const since = formatSince(line.down_since, isAr, line.time_zone);
+  if (isAr) return since ? `خط واتساب «${name}» مقطوع منذ ${since}` : `خط واتساب «${name}» مقطوع`;
+  return since ? `WhatsApp line “${name}” has been down since ${since}` : `WhatsApp line “${name}” is down`;
+}
+
+export const lineDownEffect = (isAr: boolean): string => (isAr
+  ? 'لا تُرسل منه رسائل ولا تصل، ورسائل المساعد على هذا الخط تنتظر عودته.'
+  : 'Nothing goes out or comes in on this line, and the assistant’s messages on it wait until it is back.');
+
+/** What to do, for someone who can fix the line and for someone who has to tell the person who can. */
+export function lineDownAction(line: LineInfo, isAr: boolean, canFix: boolean): string {
+  if (line.needs_relink) {
+    if (canFix) return isAr ? 'لا يرجع بإعادة التشغيل: أعد ربطه من جوال الشركة.' : 'A restart cannot bring it back: re-link it from the company phone.';
+    return isAr ? 'يحتاج إعادة ربط من جوال الشركة، بلّغ المسؤول عن واتساب.' : 'It needs re-linking from the company phone. Tell whoever manages WhatsApp.';
+  }
+  if (canFix) return isAr ? 'أعد تشغيله من إعدادات واتساب، وإن طلب رمزاً فأعد ربطه من جوال الشركة.' : 'Restart it from the WhatsApp settings. If it asks for a code, re-link it from the company phone.';
+  return isAr ? 'بلّغ المسؤول عن واتساب.' : 'Tell whoever manages WhatsApp.';
+}
+
+/** The send endpoints answer a dead line with this code and the line. */
+export interface LineDownFailure { code: 'LINE_DOWN'; line: LineInfo }
+
+export const isLineDownFailure = (err: unknown): err is LineDownFailure =>
+  typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'LINE_DOWN' && typeof (err as { line?: unknown }).line === 'object' && (err as { line?: unknown }).line !== null;
+
+/** The sentence a person sees when their own send met a dead line, or null for any other error. */
+export function lineDownSendError(err: unknown, isAr: boolean): string | null {
+  if (!isLineDownFailure(err)) return null;
+  return isAr
+    ? `لم تُرسل الرسالة: ${lineDownTitle(err.line, true)}. أعد الإرسال بعد عودة الخط.`
+    : `Not sent: ${lineDownTitle(err.line, false)}. Send it again once the line is back.`;
+}

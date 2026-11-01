@@ -36,6 +36,7 @@ import { isSendLaneBusy, waitForSendLane } from '@/lib/chat/sendLane';
 import { mergeChatIntoRecord, resolveClientLink, phoneFieldSlugs, isLiveClient, deviceIdString, resolveSendDeviceId } from '@/lib/haberchat/normalize';
 import { mergeMessageSources, identityKey } from '@/lib/chat/messageIdentity';
 import { normalizePhone } from '@/lib/phone';
+import { lineDownSendError } from '@/lib/whatsappLine/labels';
 import { markRecentlyWritten } from '@/lib/realtime/dedup';
 import { startRealtimeOrchestrator } from '@/lib/realtime/RealtimeOrchestrator';
 import { markLoaded, startStaleWhileRevalidate } from '@/lib/realtime/staleWhileRevalidate';
@@ -6373,7 +6374,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // (and its Retry button).
       markFailed();
       // Surface the error as a toast so the user knows something went wrong.
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = lineDownSendError(err, get().language === 'ar') ?? (err instanceof Error ? err.message : String(err));
       get().addToast(msg, 'error');
       throw err;
     } finally {
@@ -6608,7 +6609,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           );
           return { chatMessages: { ...s.chatMessages, [chatWid]: next } };
         });
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = lineDownSendError(err, get().language === 'ar') ?? (err instanceof Error ? err.message : String(err));
         get().addToast(msg, 'error');
         return { ok: false };
       });

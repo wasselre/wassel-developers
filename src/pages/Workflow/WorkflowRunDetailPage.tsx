@@ -755,6 +755,7 @@ function translateSkipReason(reason: string, isAr: boolean): string {
     duplicate_exists:    { ar: 'توجد نسخة مطابقة — تم التخطّي', en: 'Duplicate exists — skipped' },
     no_eligible_users:   { ar: 'لا يوجد مستخدمون مؤهّلون للدور', en: 'No eligible users for the role' },
     no_specific_user:    { ar: 'لم يتم تحديد مستخدم', en: 'No specific user selected' },
+    line_down:           { ar: 'خط واتساب مقطوع، فلم تُرسل الرسالة ولن تُعاد تلقائياً', en: 'The WhatsApp line was down, so the message was not sent and will not be retried' },
   };
   const hit = map[reason];
   return hit ? (isAr ? hit.ar : hit.en) : reason;

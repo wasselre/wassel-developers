@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { isAuthAvailable } from '@/lib/auth';
 import WhatsAppOwnerBell from '@/components/WhatsAppOwnerBell';
+import WhatsAppLineNotices from '@/components/WhatsAppLineNotices';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
 
 interface HeaderProps {
@@ -198,6 +199,9 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
               {signingOut ? <Loader2 size={15} className="animate-spin" /> : <LogOut size={15} />}
             </button>
           )}
+
+          {/* ── A dead WhatsApp line, for the people chosen in Settings ── */}
+          <WhatsAppLineNotices />
 
           {/* ── Clients-waiting bell (owner WhatsApp inbox) ───────── */}
           <WhatsAppOwnerBell />

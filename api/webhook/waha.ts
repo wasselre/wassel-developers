@@ -40,6 +40,7 @@ import {
 } from '../_lib/chatIngest.js';
 import { wakeWorker } from '../_lib/leadPortals.js';
 import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/whatsappGateway.js';
+import { observeLine } from '../_lib/whatsappLine.js';
 
 export const config = {
   runtime: 'edge',
@@ -131,9 +132,10 @@ async function handler(req: Request): Promise<Response> {
       await handleRevoked(event);
     } else if (type === 'message.edited') {
       await handleEdited(event);
-    } else if (type === 'message' || type === 'session.status') {
-      // `message` is a duplicate of `message.any`; session.status has no
-      // chat_messages effect (device state is polled by the watchdog). No-op.
+    } else if (type === 'session.status') {
+      await handleSessionStatus(event, session);
+    } else if (type === 'message') {
+      // A duplicate of `message.any`. No-op.
     } else {
       console.warn('[webhook.waha] ignoring event type:', type);
     }
@@ -153,7 +155,43 @@ async function handler(req: Request): Promise<Response> {
 
   if (handlerError) return json({ error: 'WhatsApp event was not fully processed; retry delivery.', code: 'INGEST_RETRY' }, 503);
   if (eventKey) seenEvent(eventKey); // Mark only successful work; failed events remain retryable.
+  if (type === 'message.any') await lineHeartbeat(event, session);
   return json({ ok: true });
+}
+
+// ─── session.status → the line's state ───────────────────────────────
+
+/**
+ * This is the first anyone hears of a logout, and WORKING is what ends an outage after a
+ * re-link. app_whatsapp_line_observe does the rest and orders a late retry by the event's
+ * own time. A failed report never fails the webhook: it goes to the dead-letter queue and
+ * WAHA gets its 200, because a retry storm on a dead line helps nobody.
+ *
+ * Payload: `{ timestamp, payload: { name, status, statuses: [...] } }`.
+ */
+async function handleSessionStatus(event: WahaEvent, session: string): Promise<void> {
+  const status = String((event.payload as { status?: unknown } | undefined)?.status ?? '');
+  if (!status) {
+    console.warn('[webhook.waha] session.status without a status:', event.id);
+    return;
+  }
+  const at = typeof event.timestamp === 'number' ? new Date(event.timestamp).toISOString() : null;
+  if (await observeLine(getServiceSupabase(), session, status, 'webhook', at)) return;
+  await writeDlq('session.status', session, event, new Error('app_whatsapp_line_observe failed')).catch((e) => console.error('[webhook.waha] DLQ failed:', e));
+}
+
+/**
+ * A message proves its line is up: the gateway only reports them from a live session. Nothing
+ * probes a line on a timer, so this is what heals the state when the WORKING event was lost,
+ * and what keeps the last good time true on a busy line. Once a minute per line is plenty.
+ * An event with no time of its own cannot be ordered against a status, so it says nothing.
+ */
+const LINE_HEARTBEAT_MS = 60_000;
+const lastHeartbeat = new Map<string, number>();
+async function lineHeartbeat(event: WahaEvent, session: string): Promise<void> {
+  if (typeof event.timestamp !== 'number' || Date.now() - (lastHeartbeat.get(session) ?? 0) < LINE_HEARTBEAT_MS) return;
+  lastHeartbeat.set(session, Date.now());
+  await observeLine(getServiceSupabase(), session, 'WORKING', 'message', new Date(event.timestamp).toISOString());
 }
 
 // ─── message.any → chat_messages ─────────────────────────────────────

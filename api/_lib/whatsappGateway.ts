@@ -27,6 +27,7 @@ import * as waha from './waha.js';
 import { HaberchatError } from './whatsappTypes.js';
 import { WahaError } from './waha.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
+import { observeLine, readDownLine, refusedLineStatus, WhatsAppLineDownError, type DownLine } from './whatsappLine.js';
 
 // The rest of the connection: line lifecycle and what the inbound webhook reads.
 export {
@@ -34,6 +35,7 @@ export {
   resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject,
 } from './waha.js';
 export type { WahaMessageRaw } from './waha.js';
+export { WhatsAppLineDownError } from './whatsappLine.js';
 
 export type Provider = 'haberchat' | 'waha';
 
@@ -278,24 +280,122 @@ async function sendDeviceId(deviceId: string | null | undefined): Promise<string
   }
 }
 
+// ─── is the line up? ─────────────────────────────────────────────────────────
+
+/** A quick answer: a send may already have spent the function's time on a gateway that hangs. */
+const LINE_CHECK_MS = 5_000;
+
+/** Report a status the gateway gave us. Never throws. */
+export async function reportLine(session: string, status: string, source: string): Promise<void> {
+  const svc = svcClient();
+  if (svc) await observeLine(svc, session, status, source);
+}
+
+/** What the gateway just listed goes to the line state. Each read costs nothing extra. */
+export async function reportDevices(devices: HaberchatDevice[]): Promise<void> {
+  await Promise.all(devices.filter((d) => d.status).map((d) => reportLine(d.id, d.status as string, 'devices')));
+}
+
+/**
+ * Ask the gateway about a line and report the answer. A gateway that cannot answer is a line
+ * nobody can use, so this never throws: it says UNREACHABLE. That takes two failures in a row,
+ * or a passing network fault would stay an outage until the next message: `attempts` is 1 only
+ * where a failed send was already the first. A 404 is an answer, so it is not asked twice.
+ */
+export async function readLine(session: string, source: string, attempts = 1): Promise<waha.WahaSessionStatus> {
+  let missing = false;
+  for (let left = attempts; left > 0 && !missing; left -= 1) {
+    try {
+      const state = await waha.getSessionStatus(session, LINE_CHECK_MS);
+      await reportLine(session, state.status, source);
+      return state;
+    } catch (err) {
+      console.error(`[wa-gateway] could not read line ${session}:`, err instanceof Error ? err.message : String(err));
+      missing = err instanceof WahaError && err.status === 404;
+    }
+  }
+  const status = missing ? 'NOT_FOUND' : 'UNREACHABLE';
+  await reportLine(session, status, source);
+  return { name: session, status, me: null, activityTs: null };
+}
+
+async function lineDownError(session: string, status: string): Promise<WhatsAppLineDownError> {
+  let line: DownLine | null = null;
+  const svc = svcClient();
+  try {
+    if (svc) line = await readDownLine(svc, session);
+  } catch (err) {
+    // The refusal stands: only the line's name is missing from the message.
+    console.error('[wa-gateway] line state read failed:', err instanceof Error ? err.message : String(err));
+  }
+  return new WhatsAppLineDownError({
+    session_name: session, label_ar: session, label_en: session, down_since: null, needs_relink: status === 'SCAN_QR_CODE', ...line, status,
+  });
+}
+
+/**
+ * The gateway, not the stored state, has the last word before a person is refused: a lost
+ * webhook must not stop someone answering a customer, and the answer heals the state.
+ */
+async function assertLineUp(session: string): Promise<void> {
+  const svc = svcClient();
+  if (!svc || !session) return;
+  let down: DownLine | null;
+  try {
+    down = await withTimeout(readDownLine(svc, session), 2500, null);
+  } catch (err) {
+    // Never let the state read break a send: the gateway still refuses a dead line.
+    console.error('[wa-gateway] line state read failed, sending anyway:', err instanceof Error ? err.message : String(err));
+    return;
+  }
+  if (!down) return;
+  const now = await readLine(session, 'send');
+  if (now.status !== 'WORKING') throw new WhatsAppLineDownError({ ...down, status: now.status, needs_relink: now.status === 'SCAN_QR_CODE' });
+}
+
+/** A refusal that names a dead line becomes that, and is reported. Anything else is unchanged. */
+async function sendThrough(input: Parameters<typeof waha.sendMessage>[0]): ReturnType<typeof waha.sendMessage> {
+  try {
+    return await dispatch(() => waha.sendMessage(input));
+  } catch (err) {
+    const status = err instanceof HaberchatError ? refusedLineStatus(err.status, err.body, err.message) : null;
+    if (!status) throw err;
+    await reportLine(input.deviceId, status, 'send');
+    throw await lineDownError(input.deviceId, status);
+  }
+}
+
+/** The gateway did not answer the send at all. A 5xx is an answer, and is often about the message. */
+const gatewayUnanswered = (err: unknown): boolean =>
+  err instanceof TypeError || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'));
+
 export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0]): ReturnType<typeof waha.sendMessage> {
   // Enforce the direct-client Sales scope at the server boundary as well as UI.
   if (!input.phone || input.group || input.channel) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   assertSendingEnabled();
   const deviceId = await sendDeviceId(input.deviceId);
-  const next = deviceId === input.deviceId ? input : { ...input, deviceId };
-  return dispatch(() => waha.sendMessage(next as Parameters<typeof waha.sendMessage>[0]));
+  const next = (deviceId === input.deviceId ? input : { ...input, deviceId }) as Parameters<typeof waha.sendMessage>[0];
+  await assertLineUp(next.deviceId);
+  try {
+    return await sendThrough(next);
+  } catch (err) {
+    if (!gatewayUnanswered(err)) throw err;
+    const now = await readLine(next.deviceId, 'send');
+    if (now.status === 'WORKING') throw err;
+    throw await lineDownError(next.deviceId, now.status);
+  }
 }
 
 /**
  * An automated send: exactly the line its checks cleared. A person's send may move to the
  * active default when a line was retired (sendDeviceId); the assistant's never moves,
- * because the line is part of what was checked.
+ * because the line is part of what was checked. A send that got no answer stays what it was:
+ * it may have gone, so it is never treated as a line-down here.
  */
 export async function sendOnLine(input: { deviceId: string; phone: string; body?: string; mediaFileId?: string; reference: string }): ReturnType<typeof waha.sendMessage> {
   if (!input.phone || input.phone.endsWith('@g.us')) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   assertSendingEnabled();
-  return dispatch(() => waha.sendMessage(input));
+  return sendThrough(input);
 }
 
 /**

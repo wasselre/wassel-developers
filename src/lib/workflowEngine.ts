@@ -118,6 +118,15 @@ export function getIvrDestination(action: WorkflowActionOutboundIvr): OutboundIv
  * editor writes a full `to` destination. Read both so already-saved
  * workflows keep firing.
  */
+/** The send endpoint's answer for a dead line (api/_lib/whatsappLine.ts). */
+function isLineDownBody(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { code?: unknown }).code === 'LINE_DOWN';
+  } catch {
+    return false; // Not JSON: some other failure, which the caller reports as one.
+  }
+}
+
 export function getWhatsAppMessageDestination(action: WorkflowActionSendWhatsAppMessage): OutboundIvrDestination {
   if (action.to) return action.to;
   return { kind: 'trigger_field', field_name: action.to_field_id ?? '' };
@@ -1258,11 +1267,29 @@ async function executeAction(
               // row so our Realtime merge path can match a future UI
               // placeholder without creating duplicates.
               reference: traceBase.id,
+              // An automated message: a dead line records nothing on the customer's thread.
+              source: 'workflow',
             }),
           });
           responseStatus = res.status;
           const text = await res.text().catch(() => '');
           responseSnippet = text.slice(0, 500);
+          if (res.status === 409 && isLineDownBody(text)) {
+            return {
+              ...traceBase,
+              type: 'send_whatsapp_message',
+              status: 'skipped',
+              skip_reason: 'line_down',
+              duration_ms: Date.now() - startedAt,
+              destination_kind: destination.kind,
+              destination_description: destDescription,
+              resolved_to_number: normalized,
+              device_id: action.device_id,
+              resolved_body: resolvedBody.slice(0, 500),
+              response_status: responseStatus,
+              response_snippet: responseSnippet,
+            };
+          }
           if (res.ok) {
             try {
               const parsed = JSON.parse(text) as { wid?: string | null };

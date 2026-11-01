@@ -107,6 +107,8 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_task_calls: [],
   app_inventory_snapshot_lean: [],
   app_whatsapp_insights: [],
+  app_whatsapp_line_notices: [],
+  app_whatsapp_lines_down: [],
   file_enrichment_peek: [],
   tracked_interest_timeline: [],
   wassell_effective_file_roles: [],

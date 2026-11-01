@@ -49,8 +49,8 @@ export const projectSendApi = {
       method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(input),
     });
-    const json = (await res.json().catch(() => ({}))) as SendResult & { error?: string };
-    if (!res.ok) throw Object.assign(new Error(json.error ?? `Send failed (${res.status})`), { result: json });
+    const json = (await res.json().catch(() => ({}))) as SendResult & { error?: string; code?: string; line?: unknown };
+    if (!res.ok) throw Object.assign(new Error(json.error ?? `Send failed (${res.status})`), { result: json, code: json.code, line: json.line });
     return json;
   },
 };

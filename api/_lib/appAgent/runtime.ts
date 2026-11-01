@@ -8,7 +8,8 @@ import { readAssistantSettings } from '../../../src/lib/whatsappAgent/settings.j
 import config from '../../../config/whatsapp-agent.json';
 import whatsapp from '../../../config/whatsapp.json';
 import { requireRegisteredSession, verifyPairedIdentity } from '../whatsappConnection.js';
-import { getSessionStatus, sendOnLine, uploadFile } from '../whatsappGateway.js';
+import { readLine, sendOnLine, uploadFile, WhatsAppLineDownError } from '../whatsappGateway.js';
+import { readDownLine } from '../whatsappLine.js';
 import { upsertChatMessage, bumpConversationRecord, uuidV5FromWidSync } from '../chatIngest.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 export async function rpc<T>(svc: SupabaseClient, name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -82,11 +83,16 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
     let dispatched = false;
     let providerId: string | null = null;
     let receiptSaved = false;
+    // A dead line is not a failed message: the row goes back to waiting, recorded as nothing.
+    const waitForLine = async () => {
+        await rpc(svc, 'app_wa_agent_delivery_release', { p_id: o.id, p_token: o.token });
+        return { sent: false, reason: 'line_down' };
+    };
     try {
         const registered = await requireRegisteredSession(o.session, true, true);
-        const actual = await getSessionStatus(o.session);
+        const actual = await readLine(o.session, 'delivery', 2);
         if (actual.status !== 'WORKING')
-            throw new Error('WhatsApp session is not ready');
+            return await waitForLine();
         verifyPairedIdentity(registered.expected_phone, actual);
         let body = o.payload.text;
         let mediaFileId: string | undefined;
@@ -114,8 +120,11 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         }
         // Gate was checked at claim. Recheck the conversation version immediately before dispatch.
         const approved = await rpc<boolean>(svc, 'app_wa_agent_delivery_ready', { p_id: o.id, p_token: o.token });
-        if (!approved)
+        if (!approved) {
+            if (await readDownLine(svc, o.session))
+                return await waitForLine();
             throw new Error('Delivery paused before dispatch');
+        }
         dispatched = true;
         const receipt = await sendOnLine({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:${o.id}` });
         if (!receipt.wid)
@@ -132,7 +141,10 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         await bumpConversationRecord({ chatWid: o.chat_wid, deviceId: o.session, messageId: receipt.wid, lastBody: body ?? '', lastAt: at, lastFlow: 'out', incrementUnread: false });
         return { sent: true };
     }
-    catch {
+    catch (error) {
+        // The gateway refused it before sending, so it never left.
+        if (error instanceof WhatsAppLineDownError && !providerId)
+            return await waitForLine();
         // Receipt may already be durable; finish refuses a second transition in that case.
         await rpc(svc, 'app_wa_agent_delivery_finish', { p_id: o.id, p_token: o.token, p_provider: providerId, p_uncertain: dispatched }).catch(() => { });
         if (receiptSaved)

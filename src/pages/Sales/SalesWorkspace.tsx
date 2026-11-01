@@ -10,6 +10,7 @@ import SalesSettingsPage from './SalesSettingsPage';
 import SalesSectionBar, { type SalesSection } from './components/SalesSectionBar';
 import { useSalesView } from '@/lib/access/fieldRep';
 import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
+import WhatsAppLineBanner from '@/components/chat/WhatsAppLineBanner';
 import { ChatsBasePathContext, SALES_CHATS_BASE } from '@/pages/Chats/chatsBasePath';
 import './sales.css';
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
@@ -109,6 +110,7 @@ export default function SalesWorkspace() {
     if (active === 'whatsapp') return <SalesWhatsAppFrame isAr={isAr} visible={visible} field={fieldRep}><ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><Suspense fallback={null}><ChatsSplitPage embedded /></Suspense></ChatsBasePathContext.Provider></SalesWhatsAppFrame>;
     return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/brand/wassel-symbol-earth.svg" alt=""/><div><p className="app-eyebrow">{isAr ? 'وصل' : 'WASSEL'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
  <SalesSectionBar className="shrink-0" sections={visible} active={active} isAr={isAr} field={fieldRep} onPick={key => navigate(`/sales-workspace/${key}`)}/>
+ <WhatsAppLineBanner className="rounded-xl my-3"/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
  {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'brokers' && <Suspense fallback={null}><BrokersPage /></Suspense>}{active === 'commissions' && <Suspense fallback={null}><CommissionsPage /></Suspense>}{active === 'collections' && <Suspense fallback={null}><CollectionsPage /></Suspense>}{active === 'overview' && <Suspense fallback={null}><ManagerBoard /></Suspense>}{active === 'settings' && <SalesSettingsPage />}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}

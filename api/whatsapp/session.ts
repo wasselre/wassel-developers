@@ -20,7 +20,7 @@ import { assertPairingEnabled, approvedWebhookUrl, requireRegisteredSession, ver
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
-import { createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage, WahaError } from '../_lib/whatsappGateway.js';
+import { createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage, reportLine, WahaError } from '../_lib/whatsappGateway.js';
 
 export const config = {
   runtime: 'edge',
@@ -63,6 +63,7 @@ async function handler(req: Request): Promise<Response> {
         }
         const st = await getSessionStatus(session);
         verifyPairedIdentity(registered.expected_phone, st);
+        await reportLine(session, st.status, 'settings');
         return jsonOk(st);
       }
 
@@ -101,6 +102,7 @@ async function handler(req: Request): Promise<Response> {
         }
         const st = await getSessionStatus(session);
         verifyPairedIdentity(registered.expected_phone, st);
+        await reportLine(session, st.status, 'settings');
         return jsonOk(st);
       }
 

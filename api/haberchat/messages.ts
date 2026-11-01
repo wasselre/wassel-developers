@@ -22,8 +22,9 @@ import { isolatedHandler } from '../_lib/isolation.js';
  */
 
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
-import { sendMessage, resolveDefaultDeviceId, maybeScheduleWaha, HaberchatError } from '../_lib/whatsappGateway.js';
+import { sendMessage, resolveDefaultDeviceId, maybeScheduleWaha, HaberchatError, WhatsAppLineDownError } from '../_lib/whatsappGateway.js';
 import { authorizeWhatsappSend, logSendAttempt, recordOutboundMessage, findPriorSendByReference } from '../_lib/whatsappSendAuth.js';
+import { lineDownResponse } from '../_lib/whatsappLine.js';
 
 export const config = {
   runtime: 'edge',
@@ -148,18 +149,25 @@ async function handler(req: Request): Promise<Response> {
         return jsonOk(result);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        const lineDown = err instanceof WhatsAppLineDownError ? err : null;
         // A failed send survives a refresh now — it used to be marked failed in
         // the browser's memory only and disappear entirely on reload.
-        await recordOutboundMessage({
-          chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaFileName, mediaCaption, quotedWid,
-          reference, outcome: 'failed', sendSource: source,
-        });
+        // A workflow's message that met a dead line was not a failed message, and no
+        // person is there to retry it: nothing goes on the customer's thread. The
+        // run says it was skipped and why.
+        if (!(lineDown && source === 'workflow')) {
+          await recordOutboundMessage({
+            chatWid: auth.chatWid, deviceId, body, mediaFileId, mediaFileName, mediaCaption, quotedWid,
+            reference, outcome: 'failed', sendSource: source,
+          });
+        }
         // Recorded BEFORE returning: a send that failed at the gateway is
         // exactly the event that previously left no trace anywhere.
         await logSendAttempt({
           user, chatWid: auth.chatWid, clientId: auth.clientId, conversationId: auth.conversationId,
-          deviceId, source, outcome: 'failed', hasMedia: !!mediaFileId, error: msg,
+          deviceId, source, outcome: 'failed', reason: lineDown ? 'line_down' : null, hasMedia: !!mediaFileId, error: msg,
         });
+        if (lineDown) return lineDownResponse(lineDown);
         if (err instanceof HaberchatError) return jsonError(err.status === 401 ? 502 : err.status, err.message);
         return jsonError(500, msg);
       }

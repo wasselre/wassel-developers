@@ -15,7 +15,7 @@ import { registeredSessions } from '../_lib/whatsappConnection.js';
 
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { requirePermission } from '../_lib/workspaceAccess.js';
-import { listDevices, HaberchatError } from '../_lib/whatsappGateway.js';
+import { listDevices, reportDevices, HaberchatError } from '../_lib/whatsappGateway.js';
 
 export const config = {
   runtime: 'edge',
@@ -38,8 +38,9 @@ async function handler(req: Request): Promise<Response> {
     }
     if (!bindings.size) await requireChatSession(sessions[0] ?? whatsappStructure.salesSession); // the original error for the caller
     try {
-      const devices = await listDevices();
-      return jsonOk({ devices: devices.filter(d => bindings.has(d.id) && pairedPhoneMatches(bindings.get(d.id) ?? null, d.phone)) });
+      const devices = (await listDevices()).filter(d => bindings.has(d.id) && pairedPhoneMatches(bindings.get(d.id) ?? null, d.phone));
+      await reportDevices(devices);
+      return jsonOk({ devices });
     } catch (err) {
       if (err instanceof HaberchatError) {
         return jsonError(err.status === 401 ? 502 : err.status, err.message);

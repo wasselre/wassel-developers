@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import ChatList from './components/ChatList';
 import ChatDetail, { ChatDetailEmptyPane } from './components/ChatDetail';
+import WhatsAppLineBanner from '@/components/chat/WhatsAppLineBanner';
 
 /**
  * Two-pane chats layout. Replaces both the standalone ChatListPage and
@@ -50,6 +51,8 @@ export default function ChatsSplitPage({ embedded = false }: { embedded?: boolea
     <div className={`chats-split ${embedded
       ? `${recordId ? 'fixed inset-0 z-40 h-(--app-height)' : 'h-[calc(var(--app-height)-8rem)] rounded-2xl border border-sand/20'} md:static md:z-auto md:h-[calc(100vh-8rem)] md:shrink-0 md:min-h-0 md:rounded-2xl md:border md:border-sand/20`
       : `-mx-4 -mt-6 ${recordId ? 'h-(--app-height)' : 'h-[calc(var(--app-height)-4.25rem)]'} md:mx-0 md:mt-0 md:h-[calc(100vh-8rem)] md:rounded-2xl md:border md:border-sand/20`} flex flex-col overflow-hidden bg-white`}>
+      {/* Inside the split, so the two panes shrink for it on every layout. */}
+      <WhatsAppLineBanner className="border-x-0 border-t-0" />
       <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Left: list. Hidden on mobile when a chat is selected. */}
       <div

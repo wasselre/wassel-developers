@@ -406,9 +406,10 @@ export interface WahaSessionStatus {
 }
 
 /** Full status for one session — feeds the pairing UI + the zombie watchdog. */
-export async function getSessionStatus(session: string): Promise<WahaSessionStatus> {
+export async function getSessionStatus(session: string, timeoutMs?: number): Promise<WahaSessionStatus> {
   const raw = await request<WahaSessionRaw & { timestamps?: { activity?: number | null } | null }>(
     `/api/sessions/${encodeURIComponent(session)}`,
+    timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {},
   );
   return {
     name: raw.name ?? session,

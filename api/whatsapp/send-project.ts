@@ -18,8 +18,9 @@ import { isolatedHandler } from '../_lib/isolation.js';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
-import { sendMessage, HaberchatError } from '../_lib/whatsappGateway.js';
+import { sendMessage, HaberchatError, WhatsAppLineDownError } from '../_lib/whatsappGateway.js';
 import { authorizeWhatsappSend, logSendAttempt, recordOutboundMessage } from '../_lib/whatsappSendAuth.js';
+import { lineDownResponse } from '../_lib/whatsappLine.js';
 import { outgoingFileName } from '../_lib/whatsappMediaFacts.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge, MAX_REQUEST_BODY_BYTES } from '../_lib/httpBody.js';
 
@@ -110,6 +111,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     }
 
     const results: PartResult[] = [];
+    const refused: { line?: WhatsAppLineDownError } = {};
     const sendPart = async (part: PartResult['part'], ref: string, args: { body?: string; mediaFileId?: string; mediaFileName?: string; recordedMedia?: string; fileId?: string }) => {
       try {
         const result = await sendMessage({ deviceId, phone, body: args.body, mediaFileId: args.mediaFileId, mediaFileName: args.mediaFileName, reference: ref });
@@ -121,6 +123,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
         return true;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (err instanceof WhatsAppLineDownError) refused.line = err;
         await recordOutboundMessage({ chatWid: auth.chatWid, deviceId, body: args.body ?? null, mediaFileId: args.recordedMedia ?? null,
           reference: ref, outcome: 'failed', sendSource: 'project_send' });
         await logSendAttempt({ user, chatWid: auth.chatWid, clientId: auth.clientId, conversationId: auth.conversationId, deviceId,
@@ -133,6 +136,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     // 1. The text. Without it nothing else is sent.
     if (!(await sendPart('text', `${reference}-t`, { body: plan.body }))) {
       const send = await finish(results, results[0]?.error ?? 'text not sent');
+      if (refused.line) return lineDownResponse(refused.line, { send });
       return Response.json({ error: 'The message was not sent', send }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
     }
     // 2. Each file, in order, paced. A failed file does not stop the next one.

@@ -6,6 +6,7 @@
  * server never sends twice (app_project_send_prepare replays it).
  */
 import { useAppStore } from '@/stores/appStore';
+import { lineDownSendError } from '@/lib/whatsappLine/labels';
 import { projectSendApi, type ProjectSendApi, type SendResult } from './client';
 
 type SendInput = Parameters<ProjectSendApi['send']>[0];
@@ -64,7 +65,7 @@ export function startProjectSend(input: SendInput, labels: SendLabels, api: Proj
           ? { ...base, state: 'sent', message: t(`Sent: the message${files ? ` and ${files} file(s)` : ''}.`, `تم الإرسال: الرسالة${files ? ` و${files} ملف` : ''}.`) }
           : { ...base, state: 'partial', message: t(`Sent with ${failed} part(s) not delivered — check the chat before resending.`, `أُرسل وتعذّر إرسال ${failed} جزء — راجع المحادثة قبل إعادة الإرسال.`) };
     } catch (e) {
-      entry = { ...base, state: 'failed', message: e instanceof Error ? e.message : String(e) };
+      entry = { ...base, state: 'failed', message: lineDownSendError(e, labels.isAr) ?? (e instanceof Error ? e.message : String(e)) };
     }
     publish(entry);
     const head = entry.state === 'failed'

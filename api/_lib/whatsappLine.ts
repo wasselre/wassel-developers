@@ -1,0 +1,74 @@
+/**
+ * Is a WhatsApp line up? (docs/whatsapp/line-alerts.md)
+ *
+ * app_whatsapp_line_observe in Postgres is the one writer of a line's state; everything
+ * here only reports to it or reads it. This file knows nothing of the gateway, so the
+ * webhook and the gateway module can both use it.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { HaberchatError } from './whatsappTypes.js';
+
+export const LINE_DOWN_CODE = 'LINE_DOWN';
+
+/** Enough to tell a person which line, since when and what to do. */
+export interface DownLine {
+  session_name: string;
+  label_ar: string;
+  label_en: string;
+  status: string;
+  down_since: string | null;
+  needs_relink: boolean;
+  time_zone?: string;
+}
+
+/** A send that met a dead line. It is not a bad message, so callers treat it apart. */
+export class WhatsAppLineDownError extends HaberchatError {
+  code = LINE_DOWN_CODE;
+  constructor(public line: DownLine) {
+    super(409, `WhatsApp line ${line.session_name} is down (${line.status})`);
+  }
+}
+
+/**
+ * Report what was seen. Bookkeeping: it logs a failure and never throws, because it runs inside
+ * the webhook and the send paths. Returns whether the report reached the database.
+ */
+export async function observeLine(svc: SupabaseClient, session: string, status: string, source: string, at?: string | null): Promise<boolean> {
+  try {
+    const { error } = await svc.rpc('app_whatsapp_line_observe', { p_session: session, p_status: status, p_source: source, p_at: at ?? null });
+    if (error) { console.error(`[whatsapp-line] observe failed for ${session}: ${error.message}`); return false; }
+    return true;
+  } catch (err) {
+    console.error(`[whatsapp-line] observe failed for ${session}:`, err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
+/** The line when it is down, null when it is up. Throws when the state cannot be read. */
+export async function readDownLine(svc: SupabaseClient, session: string): Promise<DownLine | null> {
+  const { data, error } = await svc.rpc('app_whatsapp_line_down_state', { p_session: session });
+  if (error) throw new Error(`app_whatsapp_line_down_state failed: ${error.message}`);
+  return (data ?? null) as DownLine | null;
+}
+
+/**
+ * Does this refusal from the gateway mean the line is down, rather than the message being bad?
+ * WAHA answers a send on a dead line with a 422 naming the session's status:
+ *
+ *   {"error":"Session status is not as expected…","session":"sales","status":"STOPPED","expected":["WORKING"]}
+ *
+ * The gateway refused before sending, so such a message never left. Returns the status it named.
+ */
+export function refusedLineStatus(status: number, body: unknown, message: string): string | null {
+  if (status !== 422) return null;
+  const named = body && typeof body === 'object' ? (body as { status?: unknown }).status : null;
+  if (typeof named === 'string' && named) return named.toUpperCase() === 'WORKING' ? null : named.toUpperCase();
+  if (/status is not as expected/i.test(message)) return 'UNKNOWN';
+  if (/does not exist/i.test(message)) return 'NOT_FOUND';
+  return null;
+}
+
+/** What a send endpoint answers. The browser words it in the person's language from `line`. */
+export function lineDownResponse(err: WhatsAppLineDownError, extra: Record<string, unknown> = {}): Response {
+  return Response.json({ error: err.message, code: LINE_DOWN_CODE, line: err.line, ...extra }, { status: err.status, headers: { 'Cache-Control': 'no-store' } });
+}

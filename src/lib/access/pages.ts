@@ -83,7 +83,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_geo_zones: { kind: 'inventory', key: 'geo.manage' },
   settings_marketing_ops: { kind: 'marketing', key: 'operations.view' },
   settings_content_intelligence: { kind: 'marketing', key: 'content_intelligence.view' },
-  settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['sales', 'lines.assign'], ['sales', 'assistant.view']] },
+  settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['technical', 'connections.alerts.manage'], ['sales', 'lines.assign'], ['sales', 'assistant.view']] },
   settings_document_templates: { kind: 'technical', key: 'document_templates.manage' },
   settings_website: { kind: 'technical', key: 'website.manage' },
 };

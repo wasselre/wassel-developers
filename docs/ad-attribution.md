@@ -105,6 +105,6 @@ access). `npx vitest run api/_lib/meta/insights src/lib/isolation/metaInsights.t
 the tab's arithmetic).
 Live, read only, credential-safe: `node scripts/meta-insights/check-live.mjs`
 where the Meta server settings are (prints counts, field coverage and action
-types; writes nothing). Release: `node scripts/meta-insights/release.mjs
---dry-run | --apply | --verify` under the release lock.
+types; writes nothing). Release: the migration chain
+(`node scripts/fleet/apply-chain.mjs --ref <company>`).
 Preview: `/ad-leads-preview.html` (development only, no requests).

@@ -130,7 +130,7 @@ assert.equal(await scalar("SELECT has_function_privilege('anon','public.file_enr
 assert.equal(await scalar("SELECT has_function_privilege('authenticated','public.file_enrichment_claim_next(text)','execute')"),false);
 assert.equal(await scalar("SELECT has_function_privilege('authenticated','public.file_enrichment_peek(uuid[])','execute')"),true);
 assert.equal(Number(await scalar('SELECT file_ai_review_count()')),0,'unapproved users cannot inspect review count');
-await assert.rejects(db.query('SELECT file_suggestions_approve($1)',[f]),/administrator required/);
+await assert.rejects(db.query('SELECT file_suggestions_approve($1)',[f]),/Administrator required/);
 await db.query("SELECT set_config('test.admin','true',false)");
 assert.ok(Number(await scalar('SELECT file_ai_review_count()'))>0);
 console.log('PASS PostgreSQL: upload/claim kill switches, unique auto-link, ambiguous staging, developer-only, existing links, late completion, human edits and review permissions.');

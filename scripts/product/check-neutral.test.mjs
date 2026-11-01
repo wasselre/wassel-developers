@@ -10,6 +10,10 @@ describe('company facts in runtime files', () => {
   it('ignores any case of the name, phone or colour', () => {
     expect(findFacts('ALKHOYOOL alkhoyool #4c3c70 SAMMA')).toHaveLength(4);
   });
+  it('finds another country\'s IBAN by its check digits, spaced or not', () => {
+    expect(findFacts('AE070331234567890123456 GB82 WEST 1234 5698 7654 32')).toHaveLength(2);
+    expect(findFacts('AE070331234567890123457 AB12CD34EF56GH78 TX42HOUSE1234567')).toEqual([]);
+  });
   it('leaves neutral text alone', () => {
     expect(findFacts('من {{company}} summary 966500000001 #6B4226 SA[0-9]{22}')).toEqual([]);
   });

@@ -20,11 +20,21 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+/** The IBAN check: the first four characters go last, letters become numbers, and the remainder modulo 97 is 1. */
+export function isIban(text) {
+  const compact = text.replace(/ /g, '');
+  const digits = `${compact.slice(4)}${compact.slice(0, 4)}`.replace(/[A-Z]/g, (letter) => String(letter.charCodeAt(0) - 55));
+  return [...digits].reduce((rest, digit) => (rest * 10 + Number(digit)) % 97, 0) === 1;
+}
+
+// A pattern's third item, when present, must also accept the match.
 export const PATTERNS = [
   ['source company name', /alkhoyool/gi],
   ['source company name', /الخيول/g],
   ['source company phone', /966539488231|920006015|920018322/g],
   ['IBAN', /\bSA\d{2}(?: ?\d{4}){5}\b/g],
+  // Other countries' lengths and letters look like ordinary codes, so these must pass the check.
+  ['IBAN', /\b(?!SA)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g, isIban],
   ['source project name', /samma/gi],
   ['source brand colour', /#4c3c70/gi],
 ];
@@ -37,8 +47,9 @@ export const isScanned = (file) => !IGNORED.some((rule) => rule.test(file)) && !
 /** Every finding in a text, with its line, in file order. */
 export function findFacts(text) {
   const findings = [];
-  for (const [label, pattern] of PATTERNS) {
+  for (const [label, pattern, accepts] of PATTERNS) {
     for (const match of text.matchAll(pattern)) {
+      if (accepts && !accepts(match[0])) continue;
       findings.push({ label, line: text.slice(0, match.index).split('\n').length, found: match[0] });
     }
   }

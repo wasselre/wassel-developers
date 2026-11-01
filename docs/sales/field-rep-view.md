@@ -1,7 +1,7 @@
 # Field sales rep view
 
 Owner request, 2026-10-19. Field sales reps work at the project site with only a
-phone. One of them now covers everything from 16:00 to 22:00: calls, ManyChat and
+phone. One of them now covers everything from 16:00 to 22:00: calls and
 WhatsApp.
 
 ## Who gets it

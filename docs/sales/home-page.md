@@ -13,7 +13,7 @@ The new page answers three questions in order: what is going wrong now, how toda
 
 Data: `public.app_home_now()` and `public.app_home_period('today' | 'week')`, migration `20261018233000`. Code: `src/pages/Home/HomePage.tsx`, `src/lib/home/client.ts`.
 
-Clients tagged «تجاهل» in ManyChat and test numbers are left out of every list and count (since 25 October; [ignored-clients.md](ignored-clients.md)).
+Test numbers are left out of every list and count (since 25 October; [ignored-clients.md](ignored-clients.md)).
 
 ## 1. Needs attention now
 
@@ -37,10 +37,9 @@ Today is measured since midnight, Riyadh time, against yesterday up to the same 
 ## 3. Where new clients came from
 
 Each of the period's new clients gets one source, checked in this order:
-1. **Broadcast:** a broadcast reached them in the 14 days before.
-2. **ManyChat campaign:** they tapped one within a day.
-3. **Call:** their first contact was an inbound call.
-4. **Added in the app:** someone created the client in the app.
+1. **Ad:** they arrived from an ad within a day.
+2. **Call:** their first contact was an inbound call.
+3. **Added in the app:** someone created the client in the app.
 5. **WhatsApp bot:** everything else.
 
 "Contacted" means one of these happened after they arrived:

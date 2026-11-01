@@ -29,11 +29,6 @@ Read-only metadata/count checks on the bound Alkhoyool project observed 24,692 g
 
 Performance advisors retain inherited warnings: 118 RLS initplan findings, eight multiple-policy findings and eleven duplicate-index findings, alongside informational unused-index/foreign-key items. These require policy-specific review; unused indexes in a newly populated fork are not evidence that they should be removed. Do not alter permissions or drop indexes as a blanket performance cleanup. See [Supabase RLS performance guidance](https://supabase.com/docs/guides/database/postgres/row-level-security#call-functions-with-select).
 
-## ManyChat owner dependency
-
-The separate `codex/fork-context-57c9e6b6` worktree owns the ManyChat mirror and pending migration `20261007120512`. Its read path uses dedicated tables, 60-contact requests, 61-item history lookahead, a compound history cursor/index and a 300ms search debounce. The planned archive has 11,629 contacts, 198,715 messages and 184,419 system events according to that session's board; those counts are not a verified live import.
-
-The inspected mirror UI accumulates contacts/history on manual Load more and on 15-second refreshes. Sustained-session bounds/windowing and overlap prevention in that UI remain an owner dependency, recorded on the shared board. Its existing reservations prevent this session from editing or shipping that area. The full native CRM model store still loads ordinary model records in full; this candidate does not claim constant memory at arbitrary client/call-record scale. Moving core models to server-only paging requires auditing cross-model lookups, search, counts and workflows, as Wassel did before deferring models.
 
 ## Verification and review
 

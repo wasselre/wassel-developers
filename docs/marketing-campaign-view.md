@@ -35,12 +35,12 @@ Riyadh) and five tabs:
   state and numbers. Tap an ad (anywhere on its row) for everything Meta reports
   about it; tap it again, or «إغلاق», to close. Tap its picture to see the final
   design full size in a popup, with its vertical version when there is one.
-  Managers link an ad to its ManyChat tag here.
+  Managers can name an ad or switch it off here.
   An ad's design is the final files of the content the app's row for that ad
   (`mos_execution_ads`) was made from, else of the content whose ad creation
   request Meta answered with that ad. One content can serve several ads: on
   26 October 2026 the five Option1 ads of Samma - IG1 were linked to the G1
-  designs they reuse (their ManyChat tags name the same 2P/3P/7P/8P/9P).
+  designs they reuse.
 - **Sorting and filters (both tables, 26 October 2026):** a column's name sorts
   the table by it, the biggest number (or the name from A) first; a second click
   reverses it. Rows without the number («—») always go last. The tables open by
@@ -62,18 +62,17 @@ content only.
 - **Meta** (`app_meta_insights_campaign`, imported every 15 minutes): state,
   budgets, spend, impressions, reach, clicks, CTR, CPM and the rest.
 - **The app**, never Meta:
-  - **راسلوا**: people who arrived through the ad's ManyChat automation (`app_ad_tags_list`, distinct contacts);
+  - **راسلوا**: people who arrived on WhatsApp from the ad (`app_ad_tags_list`, distinct phones);
   - **العملاء / جدد / مواعيد / زيارات**: as the dashboards count them (`app_marketing_ads`).
 - **Cost per lead:** Meta's spend ÷ the app's leads.
 
 Meta's «conversations started» also count people who never reached WhatsApp.
-On 25 October 2026 Meta reported 130 for Samma - IG1 while its ManyChat
-automations ran 48 times. So the pages never show that count as people; it
+So the pages never show that count as people; it
 appears only in an ad's all-numbers panel, under «المحادثات كما تعدّها Meta».
 
 ## Limits
 
-- An ad without a ManyChat tag is not counted by the app: the page says so and
+- An ad no customer has arrived from yet has no app numbers: the page says so and
   shows «—», never 0.
 - An ad set's app numbers add up its ads, so a person who came from two of its
   ads counts twice. The campaign total counts each person once.

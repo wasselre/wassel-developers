@@ -25,8 +25,7 @@ From this migration on, every create, change and delete of those records is kept
 | Event | Source | Who |
 |---|---|---|
 | `client_created` | the client record (imported or not, creation source) | creator |
-| `whatsapp_in` / `whatsapp_out` / `whatsapp_staff` | ManyChat copy (`app_manychat_items`) through the client links | staff name on Live Chat messages |
-| `bot_signal` | `app_manychat_signal_events` (button taps, tags, fields with a meaning) | — |
+| `whatsapp_in` / `whatsapp_out` / `whatsapp_staff` | `chat_messages` of the client's phones | — |
 | `broadcast` | `app_broadcast_recipients` (when the tag was added) | who created the broadcast |
 | `call_in` / `call_out` | Maqsam calls (`phone_calls`); connected = `status = 'completed'` | agent |
 | `task_created` / `task_done` / `task_cancelled` | follow-ups (type, result, reason, automatic or by a person) | creator / who completed |
@@ -51,7 +50,6 @@ A dashboard is a named list of cards (`app_dashboards`). It is private by defaul
    - **All clients:** activity in the period.
    - **New arrivals:** first contact in the period: first WhatsApp message ever, first inbound call, or a client added in the app (not imported). Imported clients are never "new" because of their import date.
    - **Broadcasts:** recipients of the chosen broadcasts, from when their tag was added.
-   - **ManyChat campaigns:** clients who tapped, from their first tap.
    - Optional: only clients of certain owners.
 2. **When:** last 7, 30 or 90 days, or dates. A client's activity counts from the moment they joined the group.
 3. **What:**
@@ -75,10 +73,9 @@ The journey is the client group, then the task types created for them, then what
 
 Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. **Who sees which clients:** for now everyone in the Sales team, and administrators, sees every client on dashboards and can open any client's timeline (owner decision 18 October 2026; migration `20261018100000`, switch `app_private.dashboards_show_all()`). Client pages, lists, tasks and change history keep their own access rules. With the switch off, people count only clients they may see: managers who read all clients see everyone, and others see their own.
 
-**Never in a card:** clients tagged «تجاهل» in ManyChat, and test numbers (Settings → Sales → «مهام الاتصال من البوت»). See [ignored-clients.md](ignored-clients.md).
+**Never in a card:** test numbers (Settings → Sales → «أرقام الاختبار»). See [ignored-clients.md](ignored-clients.md).
 
 **The report** (migration `20261016140000`, owner request 15 October): for a group, usually a broadcast's recipients, every client with:
-- **what they tapped** in the bot after joining the group. Taps are grouped by what the button means (project details, location, talk to sales, book a visit, registered interest, maintenance); the exact ManyChat label and time show on each tap. Campaign labels (`meaning = campaign`) are not taps.
 - **the tasks created for them** in the app since then;
 - **how each task ended:** open, overdue, cancelled, or done with its result.
 
@@ -91,8 +88,7 @@ Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1
 | Tab | Dashboards, most important first |
 |---|---|
 | المبيعات | ملخص اليوم; مسار المبيعات; متابعة العملاء الجدد; أداء الفريق; نتائج المبيعات وتقدم العملاء (the existing sales report) |
-| البث | تقرير البث; مسار تحويل البث; آخر البثوث (ManyChat delivered, read, responded) |
-| التسويق | الحملات الإعلانية; كل إعلان; مسار عملاء الإعلانات; الإعلانات يوماً بيوم; نتائج حملات ManyChat; تحليلات مساحة التسويق; نبض المنصات |
+| التسويق | الحملات الإعلانية; كل إعلان; مسار عملاء الإعلانات; الإعلانات يوماً بيوم; تحليلات مساحة التسويق; نبض المنصات |
 | خدمة العملاء | ينتظر رداً (WhatsApp unanswered over an hour, missed calls not returned); المكالمات; واتساب (the existing reports) |
 
 **Paid ads in the التسويق tab** (owner request, 20 October 2026; migration `20261020120000`). `app_marketing_ads(from, to)` joins two sources:
@@ -105,7 +101,7 @@ What the blocks show:
 - **مسار عملاء الإعلانات:** builder cards on the «ads» group for the period: the funnel with Meta's cost per step, then taps, tasks and results.
 - **الإعلانات يوماً بيوم:** spend, conversations and leads for each day.
 
-Days are the ad account's days. A lead is someone the app recorded from an ad's ManyChat tag, so an ad whose tag isn't linked shows Meta's numbers but no leads. Anyone in Sales or Marketing, and administrators, can read these.
+Days are the ad account's days. A lead is someone the app recorded from the ad on WhatsApp. Anyone in Sales or Marketing, and administrators, can read these.
 
 On 20 October, «Samma - IG1» over the last 7 days showed 414 SAR spent, 5,609 impressions, 47 link clicks, 15 WhatsApp conversations, 10 leads in the app (8 of them new clients) and 1 booking.
 

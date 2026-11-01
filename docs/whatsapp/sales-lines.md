@@ -15,7 +15,7 @@ The line is **ready** only when it is paired with its registered phone, approved
 
 Every follow-up task has **Send a project on WhatsApp**:
 
-1. The project is pre-selected: the task's, else the client's main project, else their strongest ManyChat interest.
+1. The project is pre-selected: the task's, else the client's main project.
 2. If the project has a price list, the panel asks **«إرسال قائمة الأسعار معه؟» نعم / لا** (see [Price lists](#price-lists)). The send buttons stay off until the salesperson answers.
 3. The salesperson presses **Send in Arabic** or **Send in English**. One press sends; apart from the price-list question there is no confirmation step.
 4. The send runs in the background (`src/lib/projectSend/background.ts`). The salesperson can complete the task or leave the page straight away. A toast reports the result, and a dropped connection is retried with the same reference, which the server never sends twice.
@@ -49,11 +49,11 @@ What the server does:
 
 Settings → Sales → **Project messages**:
 
-- One message per project, in Arabic and English, seeded with the exact ManyChat flow texts (no AI). ManyChat location buttons become their links.
+- One message per project, in Arabic and English (no AI).
 - Up to 6 files, sent after the text in the chosen order. The defaults are the brochure, then the hero image.
 - **Sendable files** are the project's own PDFs and images, up to 16 MB, not archived, not internal or restricted, never floor plans.
 - Editing needs `workspace.settings.manage`.
-- Projects with no ManyChat text (الخيول 70, الخيول 25, ابتاون لايت, and English Diyar) start empty.
+- Projects with no seeded text start empty.
 - Only SAMA has files today. Its price list is not in the saved files; it is offered per send (see [Price lists](#price-lists)).
 
 ## Measuring the line (option A)
@@ -61,7 +61,7 @@ Settings → Sales → **Project messages**:
 A message on an owned sales line is captured by Level Zero, like the official line:
 
 - The client is found or created by phone. A new client belongs to the line's owner.
-- The reply deadline starts at the first message (the ManyChat signal does not apply here).
+- The reply deadline starts at the first message.
 - The obligation stays with the line's owner. The escalation tick never moves it, because only the owner can answer from that number.
 - Any outgoing message on the line (from the phone or the app) is the owner's reply.
 

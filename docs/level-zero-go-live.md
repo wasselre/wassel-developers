@@ -14,14 +14,14 @@ Phases 0–5 are built and tested locally (see `docs/level-zero.md`). This docum
 | Question | Options | Recommendation |
 |---|---|---|
 | Who owns the numbers? | Company SIMs issued to salespeople / salespeople's personal numbers | **Company SIMs.** Personal numbers leave with the employee, with every customer conversation on them. |
-| How are they connected? | Official: WhatsApp Business Platform in coexistence mode (phone app keeps working) through a provider / Unofficial: WhatsApp Web gateway (WAHA, as Wassel uses) | **Official.** The unofficial route works but the number can be banned, and automated sends make that more likely. Confirm the provider (ManyChat or another) supports coexistence per number. |
+| How are they connected? | Official: WhatsApp Business Platform in coexistence mode (phone app keeps working) through a provider / Unofficial: WhatsApp Web gateway (WAHA, as Wassel uses) | **Official.** The unofficial route works but the number can be banned, and automated sends make that more likely. Confirm the provider supports coexistence per number. |
 | Who covers a salesperson's inbox when they are off? | The other on-shift salesperson / customer service / the shift backup | Default built in: the **on-shift responder for that coverage**, then the shift backup (Coverage settings). |
 | Monitoring notice (PDPL) | — | Customers: a recording notice in the call greeting. Staff: monitoring of company numbers in employment terms. Required before capture is enabled. |
 
 ### Work once decided (est. one session)
 
 1. Register each number in the connections registry with its owner (add `owner_user_id` to `app_whatsapp_connections` or the chosen provider's settings) — Technical workspace → Connections.
-2. Ingest its inbound/outbound messages into `app_contacts` exactly like the official line (the ManyChat trigger is the template); the company number becomes the line identity.
+2. Its inbound and outbound messages reach `app_contacts` through the capture on `chat_messages`; the company number (`waha:<session>`) is the line identity.
 3. Route obligations on a salesperson's number to that salesperson when on shift, otherwise to the configured inbox cover.
 4. Allow sequence steps and the introduction to send from the owner's number (still `task` mode until automatic sending is approved).
 5. Extend the board's message card with a per-number breakdown.
@@ -53,7 +53,7 @@ After each: verify history, functions and grants; smoke-test the Sales pages. Co
 
 ### 3. Turn on capture and the tick
 
-1. Maqsam live (apply `20261006060144`, enable its sync and webhook — its own reviewed change) for call capture; ManyChat collector already runs.
+1. Maqsam live (apply `20261006060144`, enable its sync and webhook — its own reviewed change) for call capture.
 2. Recording notice live in the call greeting (PDPL).
 3. Enable capture: `update public.app_workspaces set settings = jsonb_set(settings,'{capture}',jsonb_build_object('enabled',true,'since',now())) where kind='sales';`
 4. After the isolation review, schedule the tick: `select cron.schedule('app-ops-tick','* * * * *',$$select public.app_ops_tick()$$);` (pg_cron enabled by the owner). Readiness should then show the job.
@@ -77,7 +77,7 @@ Run with a test phone against the official line; each line maps to the plan's ac
 9. Appointment booked → reminders; no visit within grace → recovery task.
 10. Reservation: confirm blocked until sent + signed form + payment evidence, and only for a permitted person.
 11. Change a delay in Settings → next created task uses it (no deploy).
-12. Stop the ManyChat collector briefly → health alert within the stale threshold; board shows incomplete data.
+12. Stop the WhatsApp line briefly → health alert within the stale threshold; board shows incomplete data.
 
 ### 6. Train the team (one short session per role)
 

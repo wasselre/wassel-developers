@@ -14,7 +14,6 @@ No response changes. Disabled paths returned 503 from the middleware before; the
 | Instagram (bundle.social) | `/api/instagram`, `/api/cron/instagram` | routes always allowed; runtime needs `APP_INSTAGRAM_ENABLED` | forwarded |
 | WhatsApp (WAHA) | `/api/whatsapp/session`, `/api/webhook/waha`, `/api/haberchat/chats/<wid>`, `/api/haberchat/files/<id>`, `/api/haberchat/messages`, `/api/whatsapp/upload-url`, `/api/haberchat/files`, `/api/whatsapp/send-project` | `config/whatsapp.json` `pairingEnabled`, `inboundEnabled`, `sendingEnabled`, `mediaSendingEnabled` | all forwarded |
 | Meta | `/api/meta` | `config/meta-ads.json` `connectionChecksEnabled` | forwarded |
-| ManyChat tags | `/api/broadcast-tags`, `/api/manychat-call-request` | `config/manychat-tags.json` `tagWritesEnabled` | forwarded |
 | Maqsam | `/api/maqsam/session`, `/api/maqsam/settings`, `/api/maqsam/sync-calls`, `/api/maqsam/recording` | `config/maqsam.json` `enabled` | 503 (`enabled: false`), kept because the switch can turn them on |
 
 The other WhatsApp flags (`scheduledSendingEnabled`, `aiRepliesEnabled`, `portalRelayEnabled`, `mediaWorkerEnabled`) gate behaviour inside kept routes and modules; `whatsappPathEnabled` never reads them. `src/lib/isolation/whatsapp.test.ts` and `isolation.test.ts` assert that `/api/haberchat/scheduled`, `/api/whatsapp/ai-send`, `/api/whatsapp/send-media-batch` and `/api/haberchat/chats` stay blocked with the path flags on.

@@ -57,14 +57,12 @@ Owner decision. In My Work a WhatsApp follow-up says why it exists and opens the
 
 Preview: `sales-preview.html` → WhatsApp messages: Noura's task opens a synthetic conversation, Munira's opens the new-conversation popup.
 
-## One popup per WhatsApp follow-up: context first, the right number (2026-10-18)
+## One popup per WhatsApp follow-up: context first (2026-10-18)
 
-Owner decision: a client who replied on the unified number (ManyChat) is answered there; a message we start (after a call, an introduction, a sequence step, a second attempt, a missed call) goes from the rep's sales number. Before writing, the rep sees why.
+Before writing, the rep sees why. `TaskChatModal` (My Work → a WhatsApp task) has:
 
-`TaskChatModal` (My Work → a WhatsApp task) has:
+- **Context** (`FollowupContextPanel`): the reason and suggested message, the due time; the step that led to the task (`previous_followup_id`: type, result, notes) with its recorded call (recording, summary, transcript, `TaskCallsCard`) when there is one; and the client's timeline (`app_client_timeline`).
+- **The conversation**: the client's latest sales-line conversation with its message box, or «اكتب أول رسالة» for a new one.
+- **«سجّل النتيجة»**: the result form. The popup closes when the task is done.
 
-- **Context** (`FollowupContextPanel`): the reason and suggested message, which number to answer on, the due time; the step that led to the task (`previous_followup_id`: type, result, notes) with its recorded call (recording, summary, transcript, `TaskCallsCard`) when there is one; and the client's timeline (`app_client_timeline`: unified-number messages, bot taps, broadcasts, calls, tasks and results, appointments, visits).
-- **Two tabs**: «رقمك (المبيعات)» (the latest sales-line conversation with its message box, or «اكتب أول رسالة من رقمك» for a new one) and «الرقم الموحد (ManyChat)» (`ClientManyChatThread`, the unified-number conversation with «فتح في ManyChat»). `answerLine` picks the tab and marks it «ردّ هنا»: the unified number for a «العميل ردّ» task with no client message on the sales line at or after the reply; the sales line otherwise.
-- **«سجّل النتيجة»**: the result form on either number (no sales-line chat is needed for a unified-number reply). The popup closes when the task is done.
-
-Checks: `src/lib/salesProcess/followupReason.test.ts` (reason and `answerLine`). In `sales-preview.html` the timeline and the unified-number tab show their "could not load" state (no backend).
+Checks: `src/lib/salesProcess/followupReason.test.ts`.

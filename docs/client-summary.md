@@ -33,7 +33,6 @@ The first summaries averaged ~850 characters (task logs with clock times, projec
 - appointments, visits, reservations, and client/appointment/reservation changes;
 - calls from `call_logs` (Maqsam): direction, status, length, agent, sentiment, Maqsam's summary and transcript;
 - WhatsApp on the sales number (`chat_messages` of the client's chats);
-- the unified number (ManyChat) from the client timeline: messages (client, bot, staff), the bot buttons the client tapped, the broadcasts they received.
 
 `fitFacts` keeps the facts under 55,000 characters: old call transcripts go first (summaries stay), then the oldest messages of the longer WhatsApp history, then old bot taps and tasks.
 

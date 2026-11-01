@@ -13,7 +13,6 @@ import FieldValueInput from '@/pages/Workflow/components/FieldValueInput';
 import ScopeConditionEditor from '@/pages/Settings/components/ScopeConditionEditor';
 import ReservationTool from '@/components/ReservationTool';
 import AppMyWork from '@/pages/Sales/AppMyWork';
-import AppOverview from '@/pages/Sales/AppOverview';
 import { clientPaginationFixture } from './clientPaginationFixture';
 import type { ScopeFilterCondition } from '@/types';
 import type { AdhocFieldFilter } from '@/lib/adhocFilterUtils';
@@ -48,7 +47,7 @@ function Preview() {
   const [filter, setFilter] = useState<AdhocFieldFilter>();
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; }, [language]);
   return <HashRouter><div className="bg-chocolate px-4 py-3 text-white">LOCAL PREVIEW · 11,257 SYNTHETIC CLIENTS · NO LIVE ACTIONS
-    <div className="flex flex-wrap gap-4 mt-3">{['Fields', 'Related records', 'Work queue', 'Overview', 'Reservation', 'Chats', 'Chat client picker'].map(t => <button key={t} onClick={() => setTab(t)}>{t}</button>)}<button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div></div>
+    <div className="flex flex-wrap gap-4 mt-3">{['Fields', 'Related records', 'Work queue', 'Reservation', 'Chats', 'Chat client picker'].map(t => <button key={t} onClick={() => setTab(t)}>{t}</button>)}<button onClick={() => useAppStore.setState(s => ({ language: s.language === 'ar' ? 'en' : 'ar' }))}>العربية / English</button></div></div>
     <main className="p-6 max-w-6xl mx-auto">
       {tab === 'Fields' && <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <section aria-label="Single client"><h2>Single client</h2><LookupCombobox lookupModelId={fixture.model('clients').id} lookupDisplayField="client_name" value={single} onChange={setSingle} disableCreate placeholder="Single client search" /></section>
@@ -62,7 +61,6 @@ function Preview() {
       {tab === 'Chat client picker' && <ClientPicker onPick={() => {}} />}
       {tab === 'Related records' && <RelatedModelTable model={fixture.model('clients')} matches={fixture.records[fixture.model('clients').id]!} isAr={language === 'ar'} />}
       {tab === 'Work queue' && <AppMyWork />}
-      {tab === 'Overview' && <AppOverview />}
       {tab === 'Reservation' && <ReservationTool clientId={fixture.records[fixture.model('clients').id]!.slice(-1)[0]!.id} onClose={() => setTab('Fields')} actions={disabledActions} />}
     </main></HashRouter>;
 }

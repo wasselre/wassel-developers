@@ -37,6 +37,10 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   sw_dashboard: { kind: 'sales', key: 'workspace.reports.view' },
   sw_overview: { kind: 'sales', key: 'workspace.reports.view' },
   sw_settings: { kind: 'sales', key: 'workspace.settings.view' },
+  // The manager board: each zone has its own key (the Deals zone is sw_deals).
+  sw_board_attention: { kind: 'sales', key: 'board.attention.view' },
+  sw_board_performance: { kind: 'sales', key: 'board.performance.view' },
+  sw_board_alarms: { kind: 'sales', key: 'board.alarms.view' },
   my_clients: { kind: 'sales', key: 'clients.view' },
   my_tasks: { kind: 'sales', key: 'followups.view' },
   sales_manager: { kind: 'sales', key: 'workspace.reports.view' },

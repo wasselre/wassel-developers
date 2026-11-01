@@ -22,6 +22,7 @@ import TestNumbersSection from './TestNumbersSection';
 import ProjectMessagesSection from './ProjectMessagesSection';
 import ReservationFormSection from './ReservationFormSection';
 import { BrokerRulesPanel, CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
+import ManagerBoardSection from './ManagerBoardSection';
 
 /** Icons a kind may name in app_workspace_kinds; anything else shows the plain grid. */
 const KIND_ICONS: Record<string, LucideIcon> = { megaphone: Megaphone, handshake: Handshake, 'building-2': Building2, cpu: Cpu, 'layout-grid': LayoutGrid };
@@ -37,6 +38,7 @@ const SECTIONS = [
   { id: 'reservation_form', en: 'Reservation form', ar: 'نموذج الحجز' },
   { id: 'brokers', en: 'Brokers & commission', ar: 'الوسطاء والعمولات' },
   { id: 'collections', en: 'Collections', ar: 'التحصيل' },
+  { id: 'manager_board', en: 'Manager board', ar: 'لوحة المدير' },
   { id: 'general', en: 'General', ar: 'عام' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -104,7 +106,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
       </div>}
 
       <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-sand/50 mb-5">
-        {SECTIONS.filter((s) => !['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'brokers', 'collections'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing'))
+        {SECTIONS.filter((s) => !['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'brokers', 'collections', 'manager_board'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing'))
           .filter((s) => !SECTION_KEYS[s.id] || config?.is_owner || (config?.my_permissions[SECTION_KEYS[s.id]!] ?? 'none') !== 'none').map((s) => (
           <button key={s.id} role="tab" type="button" aria-selected={section === s.id} onClick={() => setSection(s.id)}
             className={`px-3.5 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${section === s.id ? 'border-copper text-copper font-bold' : 'border-transparent text-charcoal/60'}`}>
@@ -129,6 +131,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
         : section === 'reservation_form' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ReservationFormSection {...props} />
         : section === 'brokers' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <BrokerRulesPanel />
         : section === 'collections' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <CollectionRulesPanel />
+        : section === 'manager_board' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <ManagerBoardSection isAr={isAr} />
         : <GeneralSection {...props} />}
     </div>
   );

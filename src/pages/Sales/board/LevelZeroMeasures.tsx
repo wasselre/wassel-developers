@@ -1,25 +1,25 @@
 /**
- * Level Zero board (phase 5): standard vs actual for the operation, computed
- * by app_level_zero_report for the chosen range with sales visibility
- * (managers see everyone, others their own work). Every card opens the
- * records behind it; unresolved and late cases sit next to the averages.
- * Time when contact capture was off is "No data — capture off", never 100%.
+ * The service measures of the manager board: Level Zero's standard vs actual,
+ * from the report inside app_sales_board_performance, for the board's period
+ * and scope. Every card opens the records behind it; unresolved and late cases
+ * sit next to the averages. Time when contact capture was off is
+ * "No data — capture off", never 100%.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import { HEALTH_LABELS } from '@/lib/levelZero/responses';
 import {
-  RANGES, captureBanner, customRange, loadLevelZeroReport, meets, minutesLabel, pctLabel, rangeFor, zonedDate,
-  type LevelZeroReport, type RangeKey, type ServiceRuleCard, type UserRef,
+  captureBanner, meets, minutesLabel, pctLabel,
+  type LevelZeroReport, type ServiceRuleCard, type UserRef,
 } from '@/lib/levelZero/report';
 import { hoursLabel } from '@/lib/levelZero/serviceRules';
 import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
 import type { DutyKey } from '@/lib/access/types';
-import QualityReviewForm from './components/QualityReviewForm';
-import LevelZeroReadiness from './components/LevelZeroReadiness';
-import './levelZero.css';
+import QualityReviewForm from '../components/QualityReviewForm';
+import LevelZeroReadiness from '../components/LevelZeroReadiness';
+import '../levelZero.css';
 
 type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox' | `rule:${string}`;
 // The Phase 5 cards an enabled service rule replaces on the board (the rule card measures the same work by the rule).
@@ -36,34 +36,18 @@ const RESULT_LABEL: Record<string, [string, string]> = {
 };
 interface Card { key: CardKey; en: string; ar: string; actual: string; measured: boolean; standard: string; ok: boolean | null; facts: Array<{ label: string; bad?: boolean }> }
 
-export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isAr: boolean; timeZone?: string }) {
+export default function LevelZeroMeasures({ isAr, report, onReload }: { isAr: boolean; report: LevelZeroReport; onReload: () => void }) {
   const navigate = useNavigate();
-  const [rangeKey, setRangeKey] = useState<RangeKey>('today');
-  const today = zonedDate(new Date(), timeZone);
-  const [custom, setCustom] = useState<{ from: string; to: string }>({ from: today, to: today });
-  const [report, setReport] = useState<LevelZeroReport | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
   const [drill, setDrill] = useState<CardKey | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const [readiness, setReadiness] = useState(false);
-  const range = useMemo(() => (rangeKey === 'custom' ? customRange(custom.from, custom.to, timeZone) : rangeFor(rangeKey, new Date(), timeZone)), [rangeKey, custom, timeZone]);
-  const load = useCallback(async () => {
-    if (!range) return;
-    setLoading(true); setError('');
-    try { setReport(await loadLevelZeroReport(range.from, range.to)); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
-  }, [range]);
-  useEffect(() => { void load(); }, [load]);
-
-  const tz = report?.timezone ?? timeZone;
+  const tz = report.timezone;
   const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }) : '—');
   const person = (u: UserRef | null | undefined) => (u ? (isAr ? u.ar : u.en) : (isAr ? 'بلا مسؤول' : 'Unassigned'));
   const n = (v: number | null | undefined) => (v ?? 0).toLocaleString(isAr ? 'ar-SA' : 'en-GB');
   const t = (en: string, ar: string) => (isAr ? ar : en);
 
-  const rules = (report?.service_rules ?? []).filter((r) => r.enabled);
+  const rules = (report.service_rules ?? []).filter((r) => r.enabled);
   const dutyWords = (d: string | undefined) => (d && DUTY_KEYS.includes(d as DutyKey) ? dutyLabel(d as DutyKey, isAr) : null);
   const replaced = new Set(rules.flatMap((r) => REPLACED_BY[r.what]));
   const ruleCards: Card[] = rules.map((r) => ({
@@ -88,7 +72,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
         `التأخير: ${r.by_person.filter((p) => p.misses > 0).map((p) => `${person(p.user)} ${n(p.misses)}`).join('، ')}`), bad: true }] : []),
     ],
   }));
-  const cards: Card[] = report ? [...ruleCards, ...([
+  const cards: Card[] = [...ruleCards, ...([
     { key: 'calls', en: 'Inbound answer rate (covered hours)', ar: 'نسبة الرد على المكالمات الواردة (أوقات التغطية)',
       actual: pctLabel(report.calls.rate_pct, report.calls.measured, isAr), measured: report.calls.measured,
       standard: t(`Standard ≥ ${report.calls.target_pct}% human-answered; callbacks do not count`, `المعيار ≥ ${report.calls.target_pct}٪ رد بشري؛ معاودة الاتصال لا تُحتسب`),
@@ -144,9 +128,9 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
     ...(report.outbox ? [{ key: 'outbox' as const, en: 'Customer messages held (not sent)', ar: 'رسائل للعملاء محجوزة (لم تُرسل)',
       actual: n(report.outbox.held), measured: true, standard: t('What would have been sent; sending is off', 'ما كان سيُرسل؛ الإرسال متوقف'), ok: null,
       facts: Object.entries(report.outbox.by_kind).map(([k, v]) => ({ label: `${k} ${n(v)}` })) }] : []),
-  ] as Card[]).filter((c) => !replaced.has(c.key))] : [];
+  ] as Card[]).filter((c) => !replaced.has(c.key))];
 
-  const banner = report ? captureBanner(report.capture, isAr) : null;
+  const banner = captureBanner(report.capture, isAr);
   const pill = (c: Card) => (!c.measured ? <span className="lz-pill lz-none">{t('No data', 'لا بيانات')}</span>
     : c.ok === null ? null : c.ok ? <span className="lz-pill lz-ok">{t('Meets', 'ضمن المعيار')}</span> : <span className="lz-pill lz-below">{t('Below', 'دون المعيار')}</span>);
   const Row = ({ title, sub, to, action }: { title: string; sub: string; to?: string | null; action?: ReactNode }) => (
@@ -155,7 +139,6 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
   );
   const clientUrl = (id: string | null | undefined) => (id ? `/model/clients/${id}` : null);
   const drillBody = (key: CardKey): ReactNode => {
-    if (!report) return null;
     const empty = <p>{t('Nothing behind this figure.', 'لا توجد عناصر لهذا الرقم.')}</p>;
     if (key.startsWith('rule:')) {
       const r = report.service_rules?.find((x) => `rule:${x.key}` === key);
@@ -202,23 +185,11 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
   };
 
   return (
-    <section className="lz-board" aria-label={t('Level Zero board', 'لوحة المستوى صفر')}>
-      <div className="lz-head">
-        <div><p className="app-eyebrow">{t('LEVEL ZERO', 'المستوى صفر')}</p><h2>{t('Standard vs actual', 'المعيار مقابل الفعلي')}</h2>
-          {report && <p className="lz-mode">{report.escalation_mode === 'log_only' ? t('Escalations: log only (baseline week) — recorded, nobody notified.', 'التصعيد: تسجيل فقط (أسبوع القياس) — يُسجَّل ولا يُنبَّه أحد.') : t('Escalations: live.', 'التصعيد: مفعّل.')}</p>}</div>
-        <div className="lz-ranges" role="group" aria-label={t('Date range', 'الفترة')}>
-          {RANGES.map(([k, en, ar]) => <button key={k} type="button" aria-pressed={rangeKey === k} onClick={() => setRangeKey(k)}>{isAr ? ar : en}</button>)}
-          {rangeKey === 'custom' && <>
-            <input type="date" aria-label={t('From', 'من')} value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
-            <input type="date" aria-label={t('To', 'إلى')} value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-          </>}
-        </div>
-      </div>
-      {rangeKey === 'custom' && !range && <p role="alert" className="lz-banner">{t('Choose a valid date range.', 'اختر فترة صحيحة.')}</p>}
+    <section className="lz-board" aria-label={t('Service measures', 'مؤشرات الخدمة')}>
+      <h3 className="text-sm font-bold text-[#6b4226]">{t('Service: standard vs actual', 'الخدمة: المعيار مقابل الفعلي')}</h3>
+      <p className="lz-mode">{report.escalation_mode === 'log_only' ? t('Escalations: log only (baseline week) — recorded, nobody notified.', 'التصعيد: تسجيل فقط (أسبوع القياس) — يُسجَّل ولا يُنبَّه أحد.') : t('Escalations: live.', 'التصعيد: مفعّل.')}</p>
       {banner && <p role="alert" className="lz-banner">{banner}</p>}
-      {error && <p role="alert" className="lz-banner">{error}</p>}
-      {loading && !report && <p role="status">{t('Loading…', 'جارٍ التحميل…')}</p>}
-      {report && <div className="lz-cards" aria-busy={loading}>
+      <div className="lz-cards">
         {cards.map((c) => (
           <button key={c.key} type="button" className="lz-card" onClick={() => setDrill(c.key)}>
             <h3><span>{isAr ? c.ar : c.en}</span>{pill(c)}</h3>
@@ -227,15 +198,15 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
             <span className="lz-facts">{c.facts.map((f, i) => <span key={i} className={`lz-fact ${f.bad ? 'lz-bad' : ''}`}>{f.label}</span>)}</span>
           </button>
         ))}
-      </div>}
-      {report?.is_manager && <section className="app-panel">
+      </div>
+      {report.is_manager && <section className="app-panel">
         <button type="button" className="app-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>
-        {readiness && <div className="mt-4"><LevelZeroReadiness isAr={isAr} onChanged={() => void load()} /></div>}
+        {readiness && <div className="mt-4"><LevelZeroReadiness isAr={isAr} onChanged={onReload} /></div>}
       </section>}
-      {drill && report && <Modal open onClose={() => setDrill(null)} title={(() => { const c = cards.find((x) => x.key === drill); return c ? (isAr ? c.ar : c.en) : ''; })()} maxWidth="max-w-3xl">
+      {drill && <Modal open onClose={() => setDrill(null)} title={(() => { const c = cards.find((x) => x.key === drill); return c ? (isAr ? c.ar : c.en) : ''; })()} maxWidth="max-w-3xl">
         <div className="lz-scope lz-list" dir={isAr ? 'rtl' : 'ltr'}>{drillBody(drill)}</div>
       </Modal>}
-      {review && <QualityReviewForm assignmentId={review} isAr={isAr} timeZone={tz} onClose={() => setReview(null)} onSaved={() => void load()} />}
+      {review && <QualityReviewForm assignmentId={review} isAr={isAr} timeZone={tz} onClose={() => setReview(null)} onSaved={onReload} />}
     </section>
   );
 }

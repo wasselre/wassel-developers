@@ -138,10 +138,10 @@ export function reviewError(scores: Partial<Scores>, corrections: string, isAr: 
 }
 
 // ---------------------------------------------------------------- ranges
-export type RangeKey = 'today' | 'this_week' | 'last_7_days' | 'this_month' | 'custom';
+export type RangeKey = 'today' | 'yesterday' | 'this_week' | 'last_7_days' | 'last_30_days' | 'this_month' | 'custom';
 export const RANGES: Array<[RangeKey, string, string]> = [
-  ['today', 'Today', 'اليوم'], ['this_week', 'This week', 'هذا الأسبوع'], ['last_7_days', 'Last 7 days', 'آخر ٧ أيام'],
-  ['this_month', 'This month', 'هذا الشهر'], ['custom', 'Custom', 'مخصص'],
+  ['today', 'Today', 'اليوم'], ['yesterday', 'Yesterday', 'أمس'], ['this_week', 'This week', 'هذا الأسبوع'], ['last_7_days', 'Last 7 days', 'آخر ٧ أيام'],
+  ['last_30_days', 'Last 30 days', 'آخر ٣٠ يوماً'], ['this_month', 'This month', 'هذا الشهر'], ['custom', 'Custom', 'مخصص'],
 ];
 
 /** The timezone's offset (ms) from UTC at an instant. */
@@ -168,6 +168,8 @@ export function rangeFor(key: Exclude<RangeKey, 'custom'>, now: Date, timeZone: 
   const dow = new Date(today + 'T00:00:00Z').getUTCDay();
   const [start, endExclusive] =
     key === 'today' ? [today, addDays(today, 1)]
+    : key === 'yesterday' ? [addDays(today, -1), today]
+    : key === 'last_30_days' ? [addDays(today, -29), addDays(today, 1)]
     : key === 'this_week' ? [addDays(today, -dow), addDays(today, 1)]
     : key === 'last_7_days' ? [addDays(today, -6), addDays(today, 1)]
     : [today.slice(0, 8) + '01', addDays(today, 1)];

@@ -308,6 +308,9 @@ await test('scope: all, team and own read different rows; nobody reads past thei
   await denied(asUser(U.lead, () => scalar('select public.app_sales_alarm_board($1,$2,$3)', [at('2026-03-01T00:00'), at('2026-03-20T00:00'), U.nora])), 'WS403');
   // The owner of the database objects is the only reader of the tables: no direct read for a person.
   await assert.rejects(asUser(U.manager, () => q('select * from app_sales_alarms')), /permission denied/);
+  const picker = await asUser(U.yusuf, () => scalar('select public.app_sales_board_people()'));
+  assert.equal(picker.timezone, 'Asia/Riyadh'); assert.deepEqual(picker.people.map((u) => u.id), [U.yusuf], 'the person filter follows the scope');
+  await denied(asUser(U.outsider, () => scalar('select public.app_sales_board_people()')));
   const own = await asUser(U.yusuf, () => scalar('select public.app_sales_board_attention()'));
   assert.equal(own.scope, 'own'); assert.equal(own.faults.channels.length, 0);
   await close(ty); await close(tn); await sweep();

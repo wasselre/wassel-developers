@@ -1,9 +1,10 @@
 # Deals: from reservation to keys handover
 
 Owner request, 2026-10-25: after a reservation there was no place to see all
-reservations, follow a deal, or record what happens next. Sales → «الصفقات»
-(`/sales-workspace/deals`) lists every reservation by stage. A deal panel takes
-it from the request to the keys.
+reservations, follow a deal, or record what happens next. The deals view of the
+manager board (`/sales-workspace/overview?view=deals`, `docs/sales/manager-board.md`)
+lists every reservation by stage; `/sales-workspace/deals` still opens it. A deal
+panel takes it from the request to the keys.
 
 Owner decisions:
 - The deal ends at the **keys handover**.
@@ -60,11 +61,12 @@ The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `
   - Filters: search by client, phone, project or unit; project; agent (managers); payment method; needs action.
   - One card per deal: client, project and unit, stage, days in the stage, price, method and bank, flags.
   - The tab uses page id `sw_deals` (`deals.view`). It is hidden in the phone simple view, like Clients.
+  - The view uses page id `sw_deals`. It is hidden in the phone simple view, like Clients.
 - **The deal panel** (`DealPanel.tsx`):
   - The reservation's progress card (`ReservationGates`), with the hold and extension.
   - Payment method, the instalment schedule (with `collections.view`), bank financing, الإفراغ and the handover, each showing its recorded steps and the form for the next one.
   - Notes and the timeline.
-- **Links:** «فتح الصفقة» on the client's reservation card (follow-up page) and in the unit drawer opens `/sales-workspace/deals?deal=<id>`.
+- **Links:** «فتح الصفقة» on the client's reservation card (follow-up page) and in the unit drawer opens `/sales-workspace/deals?deal=<id>`, which lands on the board's deals view.
 
 ## Checks
 

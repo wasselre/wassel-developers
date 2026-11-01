@@ -1,7 +1,7 @@
 /**
  * The manager's tools that lived on the old overview: today's allocations per person, retrying
- * unassigned work, and the WhatsApp project assistant's settings. They open for whoever the
- * sales settings call a manager (app_sales_settings), as they did.
+ * unassigned work, and the WhatsApp project assistant's settings. They open as they did: the
+ * old overview's page key, then what app_sales_settings says the person may manage.
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

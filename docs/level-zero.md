@@ -334,7 +334,9 @@ Nothing new is scheduled or sent. `app_ops_tick` (now also running `sales_sequen
 
 Migration `20261010033907_level_zero_monitoring.sql` (not applied). Every figure is computed in the database from the Phase 0–4 data, the workspace settings and the sales timings; nothing is scheduled, sent or activated by it.
 
-### The Level Zero board (Sales → Sales Overview → **Level Zero board**, `?view=level-zero`)
+### The Level Zero board
+
+Since 2026-11-02 these measures are the service section of the manager board (`docs/sales/manager-board.md`). Who sees what follows `board.performance.view` (own, team or all), not the rule in the next paragraph.
 
 `app_level_zero_report(p_from, p_to)` (SECURITY DEFINER; range at most 93 days) returns everything the board shows. Managers and holders of `followups.assign` see everyone's work; everyone else sees their own (calls they answered or of clients they own, obligations assigned to or answered by them, leads and stranded clients they own, their overdue tasks, quality reviews about or by them). Ranges: today, this week (from Sunday), last 7 days, this month, custom — computed in the workspace timezone. Each card shows the actual figure, the standard, a Meets / Below / No data pill and the unresolved and late counts; every card opens the records behind it.
 

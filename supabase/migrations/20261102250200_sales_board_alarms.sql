@@ -32,10 +32,8 @@ RETURNS TABLE (rule text, dedup_key text, client_id uuid, subject_type text, sub
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp
 AS $$
 DECLARE
-  tz text := app_private.ws_tz(p_ws);
   today text := (p_now AT TIME ZONE app_private.ws_tz(p_ws))::date::text;
   fm uuid := (SELECT id FROM public.models WHERE name = 'followups');
-  cm uuid := (SELECT id FROM public.models WHERE name = 'clients');
   am uuid := (SELECT id FROM public.models WHERE name = 'appointments');
   rm uuid := (SELECT id FROM public.models WHERE name = 'reservations');
 BEGIN

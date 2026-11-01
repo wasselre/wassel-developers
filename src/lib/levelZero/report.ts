@@ -119,7 +119,6 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
   return data as T;
 }
 
-export const loadLevelZeroReport = (fromIso: string, toIso: string) => rpc<LevelZeroReport>('app_level_zero_report', { p_from: fromIso, p_to: toIso });
 export const loadReadiness = () => rpc<Readiness>('app_level_zero_readiness');
 export const saveSwitches = (s: Switches) => rpc<Readiness>('app_level_zero_switches_save', { p_switches: s });
 export const loadQualityQueue = (taskId?: string | null) => rpc<{ is_manager: boolean; items: QualityQueueItem[] }>('app_quality_queue', { p_task: taskId ?? null });

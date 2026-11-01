@@ -31,6 +31,8 @@ export default function ManagerBoard() {
   const canAlarms = useCanAccessPage('sw_board_alarms');
   const canDeals = useCanAccessPage('sw_deals');
   const canSettings = useHas('sales', 'board.settings.manage');
+  // The old overview's tools keep the page key that opened them.
+  const canTools = useCanAccessPage('sw_overview');
   const [params, setParams] = useSearchParams();
   const views = useMemo(() => ([
     canPerformance && (['performance', t('How sales is going', 'كيف تسير المبيعات')] as const),
@@ -100,7 +102,7 @@ export default function ManagerBoard() {
       {view === 'performance' && range && <PerformanceZone isAr={isAr} from={range.from} to={range.to} person={person} version={version} onPickPerson={setPerson} onLoading={setLoading} onReload={reload} />}
       {view === 'deals' && <Suspense fallback={<p role="status">{t('Loading…', 'جارٍ التحميل…')}</p>}><DealsPage /></Suspense>}
       {view === 'alarms' && range && <AlarmsZone isAr={isAr} timeZone={timezone} from={range.from} to={range.to} person={person} version={version} onChanged={reload} />}
-      {view === 'performance' && <BoardTools isAr={isAr} />}
+      {view === 'performance' && canTools && <BoardTools isAr={isAr} />}
 
       {settingsOpen && <Modal open onClose={() => { setSettingsOpen(false); reload(); }} title={t('Alarm rules and targets', 'قواعد التنبيهات والأهداف')} maxWidth="max-w-4xl">
         <Suspense fallback={<p role="status">{t('Loading…', 'جارٍ التحميل…')}</p>}><ManagerBoardSettings isAr={isAr} /></Suspense>

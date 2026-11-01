@@ -20,7 +20,6 @@
     {"file":"src/dev/dealsPreview.tsx","max":3,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/documentBubblePreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/homePreview.tsx","max":5,"reason":"Local preview on synthetic data; never built into the app."},
-    {"file":"src/dev/levelZeroPreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/maqsamPreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/metaWorkflowPreview.tsx","max":1,"reason":"Local preview on synthetic data; never built into the app."},
     {"file":"src/dev/projectSendPreview.tsx","max":11,"reason":"Local preview on synthetic data; never built into the app."},

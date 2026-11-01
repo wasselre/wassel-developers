@@ -1,6 +1,6 @@
 {
   "verifiedAt": "2026-10-06T06:33:36Z",
-  "application": "alkhoyool-os",
+  "application": "wassel-developers",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "credentialPolicy": "owner-authorized-provider-reuse",
   "providerKeysConfiguredLocally": ["ANTHROPIC_API_KEY", "FAL_KEY"],

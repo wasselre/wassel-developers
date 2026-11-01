@@ -1,4 +1,4 @@
-"""Builds supabase/migrations/20261020090000_alkhoyool_reservation_signing.sql.
+"""Builds supabase/migrations/20261020090000_reservation_signing.sql.
 
 Historical construction helper (like scripts/reservation-qa/generate-migration.mjs):
 the replaced functions start from their live bodies (pg_get_functiondef, checked
@@ -22,14 +22,14 @@ def edit(text, old, new, count=1):
     return text.replace(old, new)
 
 
-inv = body('alkhoyool_private.inventory_action_text_uuid_uuid_jsonb_.sql')
+inv = body('app_private.inventory_action_text_uuid_uuid_jsonb_.sql')
 # Live since 20261019120000 (never raise 40001).
 inv = edit(inv, "before editing' USING ERRCODE='40001'", "before editing' USING ERRCODE='WS409'")
 inv = edit(inv,
-  "can_confirm:=alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.confirm');",
-  "can_confirm:=alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.confirm')\n"
+  "can_confirm:=app_private.is_foundation_administrator() OR app_private.has('sales','reservations.confirm');",
+  "can_confirm:=app_private.is_foundation_administrator() OR app_private.has('sales','reservations.confirm')\n"
   "   -- The agent who requested the reservation for their own client confirms the payment (owner, 2026-10-19).\n"
-  "   OR (p_action='confirm_reservation' AND alkhoyool_private.inventory_own_draft(p_action,p_unit,p_transaction,p_payload));")
+  "   OR (p_action='confirm_reservation' AND app_private.inventory_own_draft(p_action,p_unit,p_transaction,p_payload));")
 inv = edit(inv,
   "OR (model_id=rm AND data->>'reservation_status' IN ('draft','confirmed') AND (data->>'expires_at')::timestamptz<=now())) ORDER BY id FOR UPDATE",
   "OR (model_id=rm AND data->>'reservation_status' IN ('draft','confirmed') AND (data->>'expires_at')::timestamptz<=now()\n"
@@ -45,23 +45,23 @@ inv = edit(inv,
 inv = edit(inv,
   "d:=tx.data||jsonb_build_object('reservation_status','confirmed','confirmed_at',now(),'confirmed_by',actor); kind:='reservation';",
   "-- Confirming the payment applies the company signature from the settings.\n"
-  "     PERFORM alkhoyool_private.reservation_company_sign(tx.id,actor);\n"
+  "     PERFORM app_private.reservation_company_sign(tx.id,actor);\n"
   "     d:=tx.data||jsonb_build_object('reservation_status','confirmed','confirmed_at',now(),'confirmed_by',actor,'payment_confirmed_at',now(),'payment_confirmed_by',actor,\n"
-  "       'company_signed_at',now(),'expires_at',alkhoyool_private.reservation_held_expiry(tx.id,(tx.data->>'expires_at')::timestamptz)); kind:='reservation';")
+  "       'company_signed_at',now(),'expires_at',app_private.reservation_held_expiry(tx.id,(tx.data->>'expires_at')::timestamptz)); kind:='reservation';")
 inv = edit(inv,
   "IF coalesce(p_payload->>'channel','whatsapp') NOT IN ('whatsapp','email','in_person','other') THEN",
   "IF coalesce(p_payload->>'channel','whatsapp') NOT IN ('whatsapp','email','in_person','other','link','sms') THEN")
 
-own = body('alkhoyool_private.inventory_own_draft_text_uuid_uuid_jsonb_.sql')
+own = body('app_private.inventory_own_draft_text_uuid_uuid_jsonb_.sql')
 own = edit(own, "NOT IN ('draft_reservation','mark_reservation_sent','attach_reservation_file','set_payment_method')",
            "NOT IN ('draft_reservation','mark_reservation_sent','attach_reservation_file','set_payment_method','confirm_reservation')")
 
-rec = body('alkhoyool_private.inventory_reconcile_uuid_.sql')
+rec = body('app_private.inventory_reconcile_uuid_.sql')
 rec = edit(rec,
   "data->>'reservation_status'='draft' AND (data->>'expires_at')::timestamptz>now()) THEN 'requested_reservation'",
   "data->>'reservation_status'='draft' AND ((data->>'expires_at')::timestamptz>now() OR nullif(data->>'payment_evidence_file_id','') IS NOT NULL)) THEN 'requested_reservation'")
 
-eff = body('alkhoyool_private.sales_effects__.sql')
+eff = body('app_private.sales_effects__.sql')
 eff = edit(eff,
   "OR (nullif(NEW.data->>'signed_document_file_id','') IS NOT NULL AND nullif(OLD.data->>'signed_document_file_id','') IS NULL)) THEN",
   "OR (nullif(NEW.data->>'signed_document_file_id','') IS NOT NULL AND nullif(OLD.data->>'signed_document_file_id','') IS NULL)\n"
@@ -80,6 +80,6 @@ marker = '-- ---------------------------------------------------------------- ta
 assert parts[0].count(marker) == 1
 parts[0] = parts[0].replace(marker, 'BEGIN;\n\n' + marker)
 parts.append('COMMIT;\n')
-out = root / 'supabase' / 'migrations' / '20261020090000_alkhoyool_reservation_signing.sql'
+out = root / 'supabase' / 'migrations' / '20261020090000_reservation_signing.sql'
 out.write_text('\n'.join(parts), encoding='utf8', newline='\n')
 print('wrote', out, out.stat().st_size)

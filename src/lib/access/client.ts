@@ -16,11 +16,11 @@ export async function accessRpc<T>(name: string, args: Record<string, unknown> =
   return data as T;
 }
 
-export const loadMyAccess = () => accessRpc<MyAccess>('alk_access_me');
+export const loadMyAccess = () => accessRpc<MyAccess>('app_access_me');
 export const loadWorkspaceConfig = (workspaceId: string) =>
-  accessRpc<WorkspaceConfig>('alk_access_workspace', { p_workspace: workspaceId });
+  accessRpc<WorkspaceConfig>('app_access_workspace', { p_workspace: workspaceId });
 export const saveWorkspace = (workspaceId: string, action: SaveAction, payload: Record<string, unknown>) =>
-  accessRpc<WorkspaceConfig>('alk_access_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
+  accessRpc<WorkspaceConfig>('app_access_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
 
 export interface WorkflowStepSummary {
   key: string;
@@ -34,12 +34,12 @@ export interface WorkflowStepSummary {
 /** Enabled steps of a workspace's default workflow, for forms that show who does what. */
 export async function loadDefaultWorkflowSteps(kind: 'marketing'): Promise<WorkflowStepSummary[]> {
   if (!supabase) return [];
-  const ws = await supabase.from('alk_workspaces').select('id').eq('kind', kind).maybeSingle();
+  const ws = await supabase.from('app_workspaces').select('id').eq('kind', kind).maybeSingle();
   if (ws.error || !ws.data) return [];
-  const wf = await supabase.from('alk_workflows').select('id').eq('workspace_id', ws.data.id).eq('is_default', true).maybeSingle();
+  const wf = await supabase.from('app_workflows').select('id').eq('workspace_id', ws.data.id).eq('is_default', true).maybeSingle();
   if (wf.error || !wf.data) return [];
-  const steps = await supabase.from('alk_workflow_steps')
-    .select('position, enabled, assignment, task_type:alk_task_types(key, name_en, name_ar, kind), role:alk_workspace_roles(name_en, name_ar)')
+  const steps = await supabase.from('app_workflow_steps')
+    .select('position, enabled, assignment, task_type:app_task_types(key, name_en, name_ar, kind), role:app_workspace_roles(name_en, name_ar)')
     .eq('workflow_id', wf.data.id).eq('enabled', true).order('position');
   if (steps.error) return [];
   type Row = { assignment: WorkflowStepSummary['assignment']; task_type: { key: string; name_en: string; name_ar: string; kind: 'work' | 'approval' } | null; role: { name_en: string; name_ar: string } | null };
@@ -50,10 +50,10 @@ export async function loadDefaultWorkflowSteps(kind: 'marketing'): Promise<Workf
 }
 
 export const loadCoverage = (workspaceId: string) =>
-  accessRpc<import('./types').CoverageConfig>('alk_coverage_workspace', { p_workspace: workspaceId });
+  accessRpc<import('./types').CoverageConfig>('app_coverage_workspace', { p_workspace: workspaceId });
 export const saveCoverage = (workspaceId: string, action: import('./types').CoverageAction, payload: Record<string, unknown>) =>
-  accessRpc<import('./types').CoverageConfig>('alk_coverage_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
+  accessRpc<import('./types').CoverageConfig>('app_coverage_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
 export const loadSalesRouting = (workspaceId: string) =>
-  accessRpc<import('./types').SalesRouting>('alk_sales_routing_workspace', { p_workspace: workspaceId });
+  accessRpc<import('./types').SalesRouting>('app_sales_routing_workspace', { p_workspace: workspaceId });
 export const saveSalesRouting = (workspaceId: string, action: import('./types').SalesRoutingAction, payload: Record<string, unknown>) =>
-  accessRpc<import('./types').SalesRouting>('alk_sales_routing_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });
+  accessRpc<import('./types').SalesRouting>('app_sales_routing_save', { p_workspace: workspaceId, p_action: action, p_payload: payload });

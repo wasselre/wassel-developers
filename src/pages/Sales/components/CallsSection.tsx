@@ -26,11 +26,11 @@ export default function CallsSection({ tasks, rawTasks, now, isAr, hotLeadMinute
     <section aria-label={isAr ? 'المكالمات' : 'Calls'} className="mb-6">
       <h3 className="mb-3 flex flex-wrap items-center gap-2 font-bold text-chocolate">
         <PhoneIncoming size={18} /> {isAr ? 'المكالمات' : 'Calls'}
-        <span className="alk-chip">{tasks.length}</span>
+        <span className="app-chip">{tasks.length}</span>
         {late > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white"><AlertTriangle size={11} />{isAr ? `${late} متأخرة` : `${late} late`}</span>}
       </h3>
       {!tasks.length ? <p className="text-sm text-charcoal/60">{isAr ? 'لا توجد مكالمات تنتظر نتيجة أو معاودة اتصال.' : 'No calls are waiting for a result or a callback.'}</p> : (
-        <ul className="alk-task-list">
+        <ul className="app-task-list">
           {tasks.map((t) => (
             <FollowupTaskCard key={t.followupId} task={t} tier={priorityTier(t, now)} isAr={isAr} hotLeadMinutes={hotLeadMinutes}
               callback={!!rawTasks.get(t.followupId)?.data.missed_call_id} contactSatisfied={rawTasks.get(t.followupId)?.data.initial_contact_satisfied === true}

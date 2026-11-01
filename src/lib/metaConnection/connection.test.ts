@@ -71,10 +71,10 @@ describe('reviewed Alkhoyool Meta connection', () => {
   it('requires sign-in and marketing authorization before any Meta call; refuses writes and payload queries', async () => {
     const check = vi.fn(checkMetaConnection);
     const unauthorized = vi.fn(async () => { throw new AuthError(403, 'Marketing administrator required.'); });
-    expect((await metaHttp(new Request('https://alkhoyool.invalid/api/meta'), { authorize: unauthorized, check })).status).toBe(403);
-    expect((await metaHttp(new Request('https://alkhoyool.invalid/api/meta'))).status).toBe(401);
-    expect((await metaHttp(new Request('https://alkhoyool.invalid/api/meta', { method: 'POST' }), { authorize: unauthorized, check })).status).toBe(403);
-    expect((await metaHttp(new Request('https://alkhoyool.invalid/api/meta?action=activate'), { authorize: unauthorized, check })).status).toBe(400);
+    expect((await metaHttp(new Request('https://app.invalid/api/meta'), { authorize: unauthorized, check })).status).toBe(403);
+    expect((await metaHttp(new Request('https://app.invalid/api/meta'))).status).toBe(401);
+    expect((await metaHttp(new Request('https://app.invalid/api/meta', { method: 'POST' }), { authorize: unauthorized, check })).status).toBe(403);
+    expect((await metaHttp(new Request('https://app.invalid/api/meta?action=activate'), { authorize: unauthorized, check })).status).toBe(400);
     expect(check).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@ import { rasterizeSectionsToPdf } from '@/lib/projects/unitsPdf';
 import { linkedId } from '@/lib/inventory/commercial';
 import { buildPhotoReservationTemplate,fillReservationTemplate,isPhotoReservationTemplate,isReservationFormV2,isSettingsReservationForm,RESERVATION_UNIT_TYPES,type ReservationFormText } from './template';
 
-/** Signatures placed in the approval boxes (alk_reservation_signatures). */
+/** Signatures placed in the approval boxes (app_reservation_signatures). */
 export interface ReservationSignature { signer_name: string; signer_title?: string | null; image: string; stamp_image?: string | null; signed_at: string }
 export interface ReservationSignatures { client?: ReservationSignature | null; company?: ReservationSignature | null; paperSigned?: boolean }
 const IMAGE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
@@ -59,8 +59,8 @@ export function photoReservationHtml(template: JSONContent, snapshot: Record<str
       .reservation-paper footer{font-size:9px;color:#8a7b8c;text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid #dfd0c0}
       .reservation-paper .draft{color:#88662f;background:#fbf4e9;text-align:center;font-size:10px;padding:6px;margin-bottom:12px;border-radius:5px}
     </style>
-    <header><img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" /></header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}${content}
-    <footer>الخيول العربية · hello@alkhoyool.com</footer></article>`;
+    <header><img src="/assets/app-logo.png" alt="الخيول العربية" /></header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}${content}
+    <footer>الخيول العربية · hello@app.com</footer></article>`;
 }
 /** The owner's Word form: logos header, client and unit side by side, numbered terms table. */
 export function reservationFormV2Html(template: JSONContent, snapshot: Record<string,unknown>, draft = false, signatures: ReservationSignatures = {}): string {
@@ -115,14 +115,14 @@ export function reservationFormV2Html(template: JSONContent, snapshot: Record<st
       .reservation-form footer{margin-top:auto;font-size:9.5px;color:#8a7b8c;text-align:left;padding-top:8px;border-top:1px solid #dfd0c0}
       .reservation-form .draft{color:#88662f;background:#fbf4e9;text-align:center;font-size:10px;padding:5px;margin-bottom:8px;border-radius:5px}
     </style>
-    <header><img class="company-logo" src="/assets/alkhoyool-logo.png" alt="الخيول العربية" />${projectMark}</header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}<div class="content">${content}</div>
-    <footer dir="ltr">alkhoyool.com</footer></article>`;
+    <header><img class="company-logo" src="/assets/app-logo.png" alt="الخيول العربية" />${projectMark}</header>${draft ? '<div class="draft">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</div>' : ''}<div class="content">${content}</div>
+    <footer dir="ltr">app.com</footer></article>`;
 }
 export async function buildPhotoReservationPdf(template: JSONContent,snapshot: Record<string,unknown>,draft = false): Promise<Blob> {
   return rasterizeSectionsToPdf([reservationDocumentHtml(template,snapshot,draft)],'portrait');
 }
 
-/** What alk_reservation_staff('state') returns, for the audit page. */
+/** What app_reservation_staff('state') returns, for the audit page. */
 export interface ReservationSigningState {
   signatures: Array<ReservationSignature & { party: 'client' | 'company'; method: string; phone_masked?: string | null; ip?: string | null; user_agent?: string | null; signed_by?: string | null; document_hash: string }>;
   events: Array<{ event: string; at: string; ip?: string | null; user_agent?: string | null; details?: Record<string,unknown> }>;
@@ -147,7 +147,7 @@ export function reservationAuditHtml(snapshot: Record<string,unknown>, state: Re
       .reservation-audit table{width:100%;border-collapse:collapse;margin:10px 0 16px;table-layout:fixed}.reservation-audit td,.reservation-audit th{border:1px solid #ddd5e3;padding:5px 6px;font-size:10px;text-align:start;overflow-wrap:anywhere;vertical-align:top}
       .reservation-audit th{background:#faf7f3;color:#62506e}.reservation-audit .hash{font-family:monospace;font-size:10px;direction:ltr;unicode-bidi:embed;word-break:break-all}.reservation-audit .ua{font-size:8.5px;color:#786b80}
       .reservation-audit h2{font-size:13px;color:#4c3c70;margin:14px 0 4px}</style>
-    <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" style="width:170px;margin-bottom:12px" />
+    <img src="/assets/app-logo.png" alt="الخيول العربية" style="width:170px;margin-bottom:12px" />
     <h1>سجل التوقيع الإلكتروني</h1>
     <p>نموذج الحجز رقم <b dir="ltr">${esc(String(snapshot.reservation_number ?? ''))}</b> للعميل ${esc(String(snapshot.client_name ?? ''))}، الوحدة ${esc(String(snapshot.unit_number ?? ''))} — ${esc(String(snapshot.project_name ?? ''))}.</p>
     <p>بصمة المستند (SHA-256): <span class="hash">${esc(state.document_hash ?? '')}</span></p>
@@ -175,5 +175,5 @@ export function reservationDocumentHtml(template:JSONContent,snapshot:Record<str
   if(isPhotoReservationTemplate(template))return photoReservationHtml(template,snapshot,draft);
   const content=renderDocumentHtml(fillReservationTemplate(template,reservationDisplayValues(snapshot)))
     .split('[[غير واضح]]').join('<span style="color:#dc2626;font-weight:700">[غير واضح]</span>');
-  return `<article dir="rtl" style="width:794px;padding:36px;box-sizing:border-box;font-family:'Alkhoyool Arabic',Arial,sans-serif;background:white;color:#3a2d57"><style>table{width:100%;border-collapse:collapse}td,th{border:1px solid #e3ccb8;padding:6px;text-align:inherit;font-size:13px;overflow-wrap:anywhere}td p,th p{margin:0;line-height:1.4}h1{font-size:24px;margin:14px 0 6px}h2{font-size:18px;margin:14px 0 6px}h1,h2{color:#4c3c70}p{font-size:13px;margin:5px 0;line-height:1.5}ul{font-size:12px;line-height:1.5;margin:8px 0}</style><header style="border-bottom:3px solid #c2a285;padding-bottom:16px"><img src="/assets/alkhoyool-logo.png" style="height:48px;max-width:340px;object-fit:contain"/></header>${draft?'<p style="color:#a16207">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</p>':''}${content}</article>`;
+  return `<article dir="rtl" style="width:794px;padding:36px;box-sizing:border-box;font-family:'Alkhoyool Arabic',Arial,sans-serif;background:white;color:#3a2d57"><style>table{width:100%;border-collapse:collapse}td,th{border:1px solid #e3ccb8;padding:6px;text-align:inherit;font-size:13px;overflow-wrap:anywhere}td p,th p{margin:0;line-height:1.4}h1{font-size:24px;margin:14px 0 6px}h2{font-size:18px;margin:14px 0 6px}h1,h2{color:#4c3c70}p{font-size:13px;margin:5px 0;line-height:1.5}ul{font-size:12px;line-height:1.5;margin:8px 0}</style><header style="border-bottom:3px solid #c2a285;padding-bottom:16px"><img src="/assets/app-logo.png" style="height:48px;max-width:340px;object-fit:contain"/></header>${draft?'<p style="color:#a16207">مسودة معاينة · لم يتم إنشاء أو تأكيد حجز</p>':''}${content}</article>`;
 }

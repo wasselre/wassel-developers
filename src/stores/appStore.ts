@@ -1,6 +1,6 @@
 import { bulkReadBudget, createSingleFlight, readKeysetRows, readShardedKeysetRows, type KeysetPage } from '@/lib/volumeReadiness/loading';
 import { createThreadMemory, createChatEventWindow } from '@/lib/volumeReadiness/chatMemory';
-import { SALES_MODEL_NAMES } from '@/lib/alkhoyoolSales/routing';
+import { SALES_MODEL_NAMES } from '@/lib/appSales/routing';
 import { mergeSalesRefresh, salesClientId, salesRefreshFilter } from './salesRefresh';
 import { appLocalStorage } from '../lib/isolation/storage';
 import { create } from 'zustand';
@@ -157,7 +157,7 @@ const localStorageWarned = new Set<string>();
 // mirror is best-effort — every persisted slice is re-fetched from Supabase on
 // load and also lives in the in-memory store — so no one slice is worth letting
 // it starve the browser's ~10MB appLocalStorage quota. Measured live 2026-06-29 on
-// alkhoyool.invalid: `wassell_whiteboards` held ~4.82MB (one image-heavy board at
+// app.invalid: `wassell_whiteboards` held ~4.82MB (one image-heavy board at
 // ~4.5MB), leaving only ~3.3MB headroom and tripping QuotaExceededError on the
 // next routine write — the "تجاوز الذاكرة المؤقتة" toast users saw on heavy
 // pages like /model/market_listings. When a value exceeds this cap we SKIP
@@ -524,7 +524,7 @@ function currentWorkspaceAccess(): unknown {
 }
 
 /**
- * alk_access_me for this boot, read afresh (it also refreshes the shared
+ * app_access_me for this boot, read afresh (it also refreshes the shared
  * access store the screens use). The device caches tie their copies to it:
  * it is part of what row security reads. null when it cannot be read within
  * 10 s — the boot then loads its records from the network as before.
@@ -762,7 +762,7 @@ async function replayPendingWrites(): Promise<{
         const id = (w.row as { id?: string }).id;
         const data = (w.row as { data?: unknown }).data;
         const createdBy = (w.row as { created_by_user_id?: string | null }).created_by_user_id ?? null;
-        if (modelId && id && (isModelHardcoded(modelId) || salesRecordRpc(modelId) === 'alk_sales_record_save')) {
+        if (modelId && id && (isModelHardcoded(modelId) || salesRecordRpc(modelId) === 'app_sales_record_save')) {
           const { error } = await supabase.rpc(salesRecordRpc(modelId), {
             p_model_id: modelId,
             p_id: id,
@@ -1115,7 +1115,7 @@ function serializeRecord(record: AppRecord): SupabaseRecordsRow {
 // reloads the row anyway).
 function salesRecordRpc(modelId: string): string {
   const name = useAppStore.getState().models.find(m => m.id === modelId)?.name;
-  return name && SALES_MODEL_NAMES.has(name) ? 'alk_sales_record_save' : 'record_save';
+  return name && SALES_MODEL_NAMES.has(name) ? 'app_sales_record_save' : 'record_save';
 }
 
 async function supabaseRecordUpsert(
@@ -1238,7 +1238,7 @@ async function supabaseRecordUpsert(
         });
         if (error) {
           const errMsg = error.message ?? '';
-          if (salesRecordRpc(record.model_id) === 'alk_sales_record_save' && !['WS409', '40001'].includes(error.code ?? '') && !['PGRST000', 'PGRST001', 'PGRST002'].includes(error.code ?? '')) {
+          if (salesRecordRpc(record.model_id) === 'app_sales_record_save' && !['WS409', '40001'].includes(error.code ?? '') && !['PGRST000', 'PGRST001', 'PGRST002'].includes(error.code ?? '')) {
             outcome = { status: 'conflict', kind: 'hard_stop', message: errMsg };
             return;
           }
@@ -2267,7 +2267,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const lateNames: ReadonlySet<string> = recordCache && recordCache.mode !== 'probe'
       ? recordCachePaintDeferredNames()
       : new Set<string>();
-    // The person's workspace access (alk_access_me): row security reads it,
+    // The person's workspace access (app_access_me): row security reads it,
     // so the device copies are tied to it. Read afresh at every boot.
     const accessP: Promise<unknown> = recordCache || configBoot ? bootWorkspaceAccess() : Promise.resolve(null);
 
@@ -4517,7 +4517,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     // immediately visible. Never re-read and replace whole models: responses
     // are capped at 1,000 rows, and replacing a slice with a capped read made
     // most clients and follow-ups vanish from memory (2026-10-11).
-    if (result.status === 'saved' && supabase && salesRecordRpc(record.model_id) === 'alk_sales_record_save') {
+    if (result.status === 'saved' && supabase && salesRecordRpc(record.model_id) === 'app_sales_record_save') {
       const allModels = get().models;
       const salesModels = allModels.filter(m => SALES_MODEL_NAMES.has(m.name));
       const clientId = salesClientId(finalRecord, allModels.find(m => m.name === 'clients')?.id);

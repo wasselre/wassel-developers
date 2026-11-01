@@ -4,7 +4,7 @@
  * result and date. Pure functions; the list component only renders.
  */
 import type { AppRecord } from '@/types';
-import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import { riyadhDay } from '@/lib/appSales/routing';
 import { isPhoneQuery, matchesNameOrPhone, normalizeName } from './salesClientFilters';
 
 export type When = 'past' | 'current' | 'upcoming';

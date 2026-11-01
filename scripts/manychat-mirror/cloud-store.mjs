@@ -13,43 +13,43 @@ export class CollectorStore {
     return response;
   }
   async lease(token, action) {
-    return (await this.result(this.client.rpc('alkhoyool_manychat_browser_lease', { p_token: token, p_action: action }))).data;
+    return (await this.result(this.client.rpc('app_manychat_browser_lease', { p_token: token, p_action: action }))).data;
   }
   async state() {
-    return (await this.result(this.client.from('alkhoyool_manychat_collector').select('*').eq('account_id', ACCOUNT_ID).single())).data;
+    return (await this.result(this.client.from('app_manychat_collector').select('*').eq('account_id', ACCOUNT_ID).single())).data;
   }
   async guard(token) {
     if (!await this.lease(token, 'renew')) throw new Error('lease_lost');
-    const { data } = await this.result(this.client.from('alkhoyool_manychat_collector')
+    const { data } = await this.result(this.client.from('app_manychat_collector')
       .select('enabled').eq('account_id', ACCOUNT_ID).single());
     if (!data.enabled) throw new Error('collector_disabled');
   }
   async repliesPending() {
-    const { count } = await this.result(this.client.from('alkhoyool_manychat_reply_outbox')
+    const { count } = await this.result(this.client.from('app_manychat_reply_outbox')
       .select('request_id', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID).eq('state', 'queued'));
     return count > 0;
   }
   async save(token, checkpoint, extra = {}) {
     await this.guard(token);
-    const { data } = await this.result(this.client.from('alkhoyool_manychat_collector').update({ checkpoint,
+    const { data } = await this.result(this.client.from('app_manychat_collector').update({ checkpoint,
       heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...extra })
       .eq('account_id', ACCOUNT_ID).eq('enabled', true).select('account_id'));
     if (data.length !== 1) throw new Error('collector_disabled');
   }
   async contacts(ids) {
     if (!ids.length) return new Map();
-    const { data } = await this.result(this.client.from('alkhoyool_manychat_contacts')
+    const { data } = await this.result(this.client.from('app_manychat_contacts')
       .select('contact_id,last_activity_at,last_source_event_id,history_complete').eq('account_id', ACCOUNT_ID).in('contact_id', ids));
     return new Map(data.map(contact => [contact.contact_id, contact]));
   }
   async known(id, channel) {
-    const { data } = await this.result(this.client.from('alkhoyool_manychat_items').select('source_event_id')
+    const { data } = await this.result(this.client.from('app_manychat_items').select('source_event_id')
       .eq('account_id', ACCOUNT_ID).eq('contact_id', id).eq('channel', channel).order('sort_id', { ascending: false }).limit(100));
     return [...new Set(data.map(item => item.source_event_id))];
   }
   async profile(token, thread, profile, previous) {
     await this.guard(token);
-    await this.result(this.client.from('alkhoyool_manychat_contacts').upsert({ account_id: ACCOUNT_ID,
+    await this.result(this.client.from('app_manychat_contacts').upsert({ account_id: ACCOUNT_ID,
       contact_id: String(thread.user_id), display_name: profile.name || profile.title || '', phone: profile.phone || null,
       whatsapp_id: profile.wa_id || null, profile, last_activity_at: previous?.last_activity_at || null,
       last_source_event_id: previous?.last_source_event_id || null, history_complete: previous?.history_complete || false,
@@ -65,14 +65,14 @@ export class CollectorStore {
     const unique = [...new Map(rows.map(row => [row.source_key, row])).values()];
     for (let i = 0; i < unique.length; i += 100) {
       await this.guard(token);
-      await this.result(this.client.from('alkhoyool_manychat_items').upsert(unique.slice(i, i + 100),
+      await this.result(this.client.from('app_manychat_items').upsert(unique.slice(i, i + 100),
         { onConflict: 'account_id,contact_id,channel,source_key' }));
     }
     return unique.length;
   }
   async acknowledge(token, thread) {
     await this.guard(token);
-    await this.result(this.client.from('alkhoyool_manychat_contacts').update({
+    await this.result(this.client.from('app_manychat_contacts').update({
       last_activity_at: thread.timestamp ? new Date(thread.timestamp * 1000).toISOString() : null,
       last_source_event_id: thread.last_lc_event?.message_id ? String(thread.last_lc_event.message_id) : null,
       history_complete: true, updated_at: new Date().toISOString() }).eq('account_id', ACCOUNT_ID).eq('contact_id', String(thread.user_id)));
@@ -80,13 +80,13 @@ export class CollectorStore {
   async finish(token, checkpoint) {
     await this.guard(token);
     const [contacts, completed, messages] = await Promise.all([
-      this.result(this.client.from('alkhoyool_manychat_contacts').select('contact_id', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID)),
-      this.result(this.client.from('alkhoyool_manychat_contacts').select('contact_id', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID).eq('history_complete', true)),
-      this.result(this.client.from('alkhoyool_manychat_items').select('source_key', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID).eq('item_kind', 'message')),
+      this.result(this.client.from('app_manychat_contacts').select('contact_id', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID)),
+      this.result(this.client.from('app_manychat_contacts').select('contact_id', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID).eq('history_complete', true)),
+      this.result(this.client.from('app_manychat_items').select('source_key', { count: 'exact', head: true }).eq('account_id', ACCOUNT_ID).eq('item_kind', 'message')),
     ]);
     await this.guard(token);
     const caughtUp = checkpoint.pending.length === 0 && !checkpoint.scanActive;
-    await this.result(this.client.from('alkhoyool_manychat_sync').update({ state: caughtUp ? 'ready' : 'syncing',
+    await this.result(this.client.from('app_manychat_sync').update({ state: caughtUp ? 'ready' : 'syncing',
       last_successful_at: new Date().toISOString(), conversations_discovered: contacts.count,
       conversations_completed: completed.count, unique_messages: messages.count,
       retained_history_complete: completed.count === contacts.count, updated_at: new Date().toISOString() }).eq('account_id', ACCOUNT_ID));
@@ -94,8 +94,8 @@ export class CollectorStore {
     return { contacts: contacts.count, completed: completed.count, messages: messages.count, caughtUp };
   }
   async failed(code) {
-    await this.result(this.client.from('alkhoyool_manychat_collector').update({ heartbeat_at: null, error_code: code,
+    await this.result(this.client.from('app_manychat_collector').update({ heartbeat_at: null, error_code: code,
       updated_at: new Date().toISOString() }).eq('account_id', ACCOUNT_ID));
-    await this.result(this.client.from('alkhoyool_manychat_sync').update({ state: 'error', updated_at: new Date().toISOString() }).eq('account_id', ACCOUNT_ID));
+    await this.result(this.client.from('app_manychat_sync').update({ state: 'error', updated_at: new Date().toISOString() }).eq('account_id', ACCOUNT_ID));
   }
 }

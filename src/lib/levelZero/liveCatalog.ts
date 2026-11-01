@@ -1,6 +1,6 @@
 /**
  * The live sales catalog for completion screens (Level Zero phase 5 gap fix):
- * outcome buttons, required fields and validation follow alk_sales_policy.catalog
+ * outcome buttons, required fields and validation follow app_sales_policy.catalog
  * as edited in Settings, falling back to the shipped seed (DEFAULT_SALES_PROCESS)
  * when the catalog is unavailable or a type is missing from it. The database
  * still validates every completion; this only keeps the screen in step.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildWhatsAppSessionConfig } from '../whatsappSessionConfig';
-const app = 'https://alkhoyool-os-wassel1.vercel.app';
+const app = 'https://wassel-developers.vercel.app';
 describe('Protected Alkhoyool webhook configuration', () => {
   it('signs events and delivers through the existing protection header, without putting keys in URLs', () => {
     const config = buildWhatsAppSessionConfig(app, 'h'.repeat(64), 'b'.repeat(32));

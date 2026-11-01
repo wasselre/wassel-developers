@@ -38,7 +38,7 @@ logs for `POST /api/webhook/waha` and the Node route `send-project` both said
 `region=bom1`, while both answer as `x-vercel-id: bom1::syd1::…`. The media route stays beside the users and the WAHA gateway; move
 it only if they move, and re-measure it as below.
 
-Not pinned here: the WAHA gateway (`alkhoyool-34-18-30-200.sslip.io`, GCP
+Not pinned here: the WAHA gateway (`app-34-18-30-200.sslip.io`, GCP
 `me-central1-a` in Doha, about 50 ms from Saudi Arabia), the Fly workers (`sin`), and Maqsam's own webhook calls to
 `maqsam-incoming-alerts`, which run in the region nearest Maqsam.
 
@@ -108,7 +108,7 @@ and status 200, grouped by `response.headers.x_sb_edge_region`.
 Measured 16 Oct around 12:15 UTC in the owner's signed-in Chrome in Saudi Arabia:
 `fetch` with `cache: 'no-store'`, timed until `blob()` finished; the same two `wf_`
 JPEGs as above, alternating, 6 loads each, then two PDFs; all on line
-`alkhoyool_rep_554435451`. Every `wf_` message (72 of 72) also has a copy in the
+`app_rep_554435451`. Every `wf_` message (72 of 72) also has a copy in the
 Storage mirror. Document bubbles download as soon as a conversation opens, like images.
 
 Before, route in `syd1` (`x-vercel-id: bom1::syd1::…`):

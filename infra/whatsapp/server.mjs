@@ -16,7 +16,7 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.end(JSON.stringify({ gatewayReachable: !!gateway?.ok })); return;
     }
     const headers = new Headers();
-    for (const name of ['content-type', 'content-length', 'x-alkhoyool-proxy-secret']) {
+    for (const name of ['content-type', 'content-length', 'x-app-proxy-secret']) {
       const value = incoming.headers[name]; if (typeof value === 'string') headers.set(name, value);
     }
     if (!incoming.url?.startsWith('/waha/api/') || !['GET', 'POST', 'PUT', 'DELETE'].includes(incoming.method ?? '')) {

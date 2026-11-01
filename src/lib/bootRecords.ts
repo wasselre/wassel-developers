@@ -105,7 +105,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 
 /**
  * What the database keeps when `written` is saved over `stored` for an
- * append-only list (clients' notes; alkhoyool_private.notes_union, migration
+ * append-only list (clients' notes; app_private.notes_union, migration
  * 20261020170000): every stored entry in its order — the written copy of an
  * entry with the same id winning — then the written entries the stored list
  * does not have. A written value that is not a list leaves the stored list as

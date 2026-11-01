@@ -57,7 +57,7 @@ export default defineConfig(({ mode }) => {
   // `vite dev` serves the SPA only — the `/api/*` Vercel functions do not run
   // here, so every API-driven surface (the Marketing workspace, chats, decks…)
   // 404s locally. Opt-in escape hatch for live verification: set
-  // `WASSEL_DEV_API_PROXY=https://alkhoyool.invalid` in `.env.local` and the dev
+  // `WASSEL_DEV_API_PROXY=https://app.invalid` in `.env.local` and the dev
   // server forwards `/api` to that origin (same-origin from the browser's
   // point of view, so the user's Supabase JWT rides along and CORS never
   // enters). Unset = unchanged behaviour. Never a default: it points a dev

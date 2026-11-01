@@ -1,6 +1,6 @@
 /**
  * The Call-button tap (docs/level-zero.md, "Call-button tap"). Tapping Call on
- * a follow-up records the tap on the task through alk_followup_call_tap
+ * a follow-up records the tap on the task through app_followup_call_tap
  * (assignee or managers only; the first tap is kept, every tap is listed,
  * server time) before the phone app opens: the new-lead and missed-call rules
  * measure from it. The tap is logged first and the dialler opens after the
@@ -21,9 +21,9 @@ export function installCallTapPreviewRpc(fn: Rpc | null) {
 
 /** Records one tap; throws when the backend refuses (not the assignee, unknown task). */
 export async function logCallTap(taskId: string): Promise<CallTapResult> {
-  if (previewRpc) return await previewRpc('alk_followup_call_tap', { p_task: taskId }) as CallTapResult;
+  if (previewRpc) return await previewRpc('app_followup_call_tap', { p_task: taskId }) as CallTapResult;
   if (!supabase) throw new Error('Sales backend is not configured.');
-  const { data, error } = await supabase.rpc('alk_followup_call_tap', { p_task: taskId });
+  const { data, error } = await supabase.rpc('app_followup_call_tap', { p_task: taskId });
   if (error) throw new Error(error.message);
   return data as CallTapResult;
 }

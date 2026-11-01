@@ -1,6 +1,6 @@
 /**
  * Deals (docs/sales/deals.md): every reservation from the request to the keys
- * handover. The database keeps the facts (alk_deals / alk_deal_action,
+ * handover. The database keeps the facts (app_deals / app_deal_action,
  * migration 20261025200000); this module works out each deal's stage, what it
  * waits for and its labels, so the list, the filters and the deal panel agree.
  */
@@ -64,19 +64,19 @@ export interface DealsApi {
 export const supabaseDealsApi: DealsApi = {
   list: async () => {
     if (!supabase) throw new Error('Supabase is not configured');
-    const { data, error } = await supabase.rpc('alk_deals');
+    const { data, error } = await supabase.rpc('app_deals');
     if (error) throw new Error(error.message);
     return data as DealsList;
   },
   state: async (id) => {
     if (!supabase) throw new Error('Supabase is not configured');
-    const { data, error } = await supabase.rpc('alk_deal_action', { p_action: 'state', p_tx: id, p_payload: {} });
+    const { data, error } = await supabase.rpc('app_deal_action', { p_action: 'state', p_tx: id, p_payload: {} });
     if (error) throw new Error(error.message);
     return data as DealState;
   },
   action: async (action, id, payload = {}) => {
     if (!supabase) throw new Error('Supabase is not configured');
-    const { error } = await supabase.rpc('alk_deal_action', { p_action: action, p_tx: id, p_payload: payload });
+    const { error } = await supabase.rpc('app_deal_action', { p_action: action, p_tx: id, p_payload: payload });
     if (error) throw new Error(error.message);
   },
 };

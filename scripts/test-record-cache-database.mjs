@@ -17,8 +17,8 @@ const ZERO = '00000000-0000-0000-0000-000000000000';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
-GRANT USAGE ON SCHEMA public, auth, alkhoyool_private TO anon, authenticated, service_role;
+CREATE SCHEMA auth; CREATE SCHEMA app_private;
+GRANT USAGE ON SCHEMA public, auth, app_private TO anon, authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE NOT NULL, is_hardcoded boolean NOT NULL DEFAULT false);
 GRANT SELECT ON public.models TO anon, authenticated, service_role;
@@ -51,7 +51,7 @@ CREATE POLICY administrator ON public.feature_flags FOR ALL TO authenticated USI
 INSERT INTO public.feature_flags(key, enabled) VALUES ('sales_assistant_enabled', true);
 `);
 
-const boot = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_slim.sql'));
+const boot = readdirSync('supabase/migrations').find((n) => n.endsWith('_boot_records_slim.sql'));
 await db.exec(readFileSync('supabase/migrations/' + boot, 'utf8'));
 const q = async (text, args = []) => (await db.query(text, args)).rows;
 const one = async (text, args = []) => (await q(text, args))[0];
@@ -66,7 +66,7 @@ CREATE VIEW public.unified_records WITH (security_invoker = true) AS
   SELECT v.id, v.model_id, v.data, v.created_by_user_id, v.created_at, v.updated_at, v.version FROM public.cities_v v;
 GRANT SELECT ON public.unified_records, public.cities_v TO authenticated, service_role;
 `);
-const migration = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_record_cache.sql'));
+const migration = readdirSync('supabase/migrations').find((n) => n.endsWith('_record_cache.sql'));
 const sql = readFileSync('supabase/migrations/' + migration, 'utf8');
 await db.exec(sql);
 

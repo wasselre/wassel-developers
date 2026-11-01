@@ -33,9 +33,9 @@ Stages are worked out from recorded facts only (`dealStage` in `src/lib/deals/de
 - A transfer or handover date that has passed, or no handover date set
 - A refund not paid yet
 
-## The steps (database, `alk_deal_action`)
+## The steps (database, `app_deal_action`)
 
-Migration `20261025200000_alkhoyool_deals.sql` is additive: `alk_deals()`, `alk_deal_action(action, tx, payload)` and the helper `deal_record`. Nothing existing is replaced. Writing needs the client's agent (the reservation's `sales_rep`) or `reservations.manage`. Reading needs the client in the caller's scope.
+Migration `20261025200000_deals.sql` is additive: `app_deals()`, `app_deal_action(action, tx, payload)` and the helper `deal_record`. Nothing existing is replaced. Writing needs the client's agent (the reservation's `sales_rep`) or `reservations.manage`. Reading needs the client in the caller's scope.
 
 | Action | Rules |
 | --- | --- |
@@ -47,7 +47,7 @@ Migration `20261025200000_alkhoyool_deals.sql` is additive: `alk_deals()`, `alk_
 | `note` | Any deal; a line on the timeline |
 | `state` | One deal with its financing, transfer, handover and timeline |
 
-A confirmed reservation still ends on its reservation date (from settings) unless it is sold. While the hold has ended, no step can be recorded until a manager extends it. Every step is a row in `alkhoyool_inventory_events` (`deal_<action>`), shown on the deal's timeline with who and when.
+A confirmed reservation still ends on its reservation date (from settings) unless it is sold. While the hold has ended, no step can be recorded until a manager extends it. Every step is a row in `app_inventory_events` (`deal_<action>`), shown on the deal's timeline with who and when.
 
 The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `sales_rep` and `reservation_id`, so the existing sales automation runs unchanged:
 - Client stages move تمويل → الإفراغ → مغلق ناجح, with their follow-up tasks (`docs/sales/process.md`).

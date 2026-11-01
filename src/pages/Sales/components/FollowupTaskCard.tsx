@@ -184,7 +184,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
                 <CalendarClock size={11} /> {isAr ? 'العميل طلب التواصل لاحقاً' : 'Client asked to be called later'}
               </span>
             )}
-            {callback && <span className="alk-chip">{isAr ? 'معاودة اتصال فائت' : 'Missed-call callback'}</span>}
+            {callback && <span className="app-chip">{isAr ? 'معاودة اتصال فائت' : 'Missed-call callback'}</span>}
             {task.callSlot === 'register' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white">
                 <PhoneIncoming size={11} /> {isAr ? 'مكالمة واردة — سجّل النتيجة' : 'Incoming call — record the result'}
@@ -195,7 +195,7 @@ export default function FollowupTaskCard({ task, isAr, returnTo, navigate, onWha
                 <PhoneIncoming size={11} /> {isAr ? 'اتصل العميل — سجّل النتيجة هنا' : 'The client called — record the result here'}
               </span>
             )}
-            {knownCaller && task.callerKind !== 'client' && <span className="alk-chip">{isAr ? knownCaller.ar : knownCaller.en}</span>}
+            {knownCaller && task.callerKind !== 'client' && <span className="app-chip">{isAr ? knownCaller.ar : knownCaller.en}</span>}
             {task.campaignDay && !oldLeadReplied && (
               <span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold text-charcoal">
                 {isAr ? 'عميل قديم — دفعة الاتصال' : 'Old lead — call batch'}

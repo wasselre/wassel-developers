@@ -8,7 +8,7 @@
  * sibling project of the same source already carries (marketer, city/region,
  * classification). Nothing is invented: no district if the source names none,
  * no developer if no CRM developer has that name. The project is NOT added to
- * our_projects — publishing to alkhoyool.com stays a human decision.
+ * our_projects — publishing to app.com stays a human decision.
  *
  * Every record created is logged in project_update_changes (action 'create'),
  * so project_update_revert(run) removes a wrong creation in one call.

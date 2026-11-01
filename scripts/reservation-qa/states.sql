@@ -13,8 +13,8 @@ AS $function$
  SELECT EXISTS(SELECT 1 FROM s,n WHERE s.x<>'' AND (s.x=n.ndl OR position(n.ndl IN s.x)>0));
 $function$;
 
-CREATE OR REPLACE FUNCTION alkhoyool_private.inventory_reconcile(p_unit uuid) RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,alkhoyool_private AS $f$
+CREATE OR REPLACE FUNCTION app_private.inventory_reconcile(p_unit uuid) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,app_private AS $f$
 DECLARE d jsonb; s text; stage text; offers uuid; reservations uuid;
 BEGIN
  SELECT data INTO d FROM public.records WHERE id=p_unit FOR UPDATE;
@@ -23,10 +23,10 @@ BEGIN
  s:=CASE
   WHEN d->>'unit_status'='sold' THEN 'sold'
   WHEN d->>'management_hold'='true' OR d->>'unit_status'='blocked' THEN 'blocked'
-  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data->>'reservation_status'='confirmed' AND (data->>'expires_at')::timestamptz>now()) THEN 'reserved'
-  WHEN d->>'unit_status'='reserved' AND NOT EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data ? 'reservation_status') THEN 'reserved'
-  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data->>'reservation_status'='draft' AND (data->>'expires_at')::timestamptz>now()) THEN 'requested_reservation'
-  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=offers AND alkhoyool_private.inventory_id(data->'unit_id')=p_unit AND data->>'offer_status' IN ('sent','accepted','signed') AND (data->>'valid_until')::timestamptz>now()) THEN 'under_offer'
+  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND app_private.inventory_id(data->'unit_id')=p_unit AND data->>'reservation_status'='confirmed' AND (data->>'expires_at')::timestamptz>now()) THEN 'reserved'
+  WHEN d->>'unit_status'='reserved' AND NOT EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND app_private.inventory_id(data->'unit_id')=p_unit AND data ? 'reservation_status') THEN 'reserved'
+  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=reservations AND app_private.inventory_id(data->'unit_id')=p_unit AND data->>'reservation_status'='draft' AND (data->>'expires_at')::timestamptz>now()) THEN 'requested_reservation'
+  WHEN EXISTS(SELECT 1 FROM public.records WHERE model_id=offers AND app_private.inventory_id(data->'unit_id')=p_unit AND data->>'offer_status' IN ('sent','accepted','signed') AND (data->>'valid_until')::timestamptz>now()) THEN 'under_offer'
   ELSE 'available' END;
  -- Cancellation/expiry changes current status while retaining the reached stage.
  stage:=CASE WHEN s='reserved' THEN 'حجز' WHEN s='requested_reservation' THEN 'طلب حجز' ELSE d->>'unit_stage' END;
@@ -74,9 +74,9 @@ END $schema$;
 DO $backfill$
 DECLARE u record;
 BEGIN
- PERFORM set_config('alkhoyool.inventory_action','on',true);
+ PERFORM set_config('app.inventory_action','on',true);
  FOR u IN SELECT r.id FROM public.records r JOIN public.models m ON m.id=r.model_id WHERE m.name='units' ORDER BY r.id FOR UPDATE OF r LOOP
-  PERFORM alkhoyool_private.inventory_reconcile(u.id);
+  PERFORM app_private.inventory_reconcile(u.id);
  END LOOP;
- PERFORM set_config('alkhoyool.inventory_action','off',true);
+ PERFORM set_config('app.inventory_action','off',true);
 END $backfill$;

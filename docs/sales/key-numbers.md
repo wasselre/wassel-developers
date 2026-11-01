@@ -4,11 +4,11 @@ Owner request, 20 October 2026: the most important numbers of every department o
 - Each row is also the first dashboard of its own tab, so it can be added to «لوحاتي».
 - Every number is for the tab's period (اليوم, ٧, ٣٠, ٩٠ يوماً or exact dates) and is compared with the same number of days just before.
 
-Data comes from `alk_key_numbers(from, to, seed)` and `alk_interested_clients(offset, limit)` (migration `20261020150000`), plus `alk_marketing_ads` for marketing. Code: `src/pages/Sales/dashboards/KeyBlocks.tsx`.
+Data comes from `app_key_numbers(from, to, seed)` and `app_interested_clients(offset, limit)` (migration `20261020150000`), plus `app_marketing_ads` for marketing. Code: `src/pages/Sales/dashboards/KeyBlocks.tsx`.
 
 ## Never counted: clients tagged «تجاهل», and test numbers
 
-Clients whose ManyChat contact carries «تجاهل» (not qualified, `alk_manychat_ignored`) are left out of every number. One test, `alkhoyool_private.dashboard_ignored(client)`, is applied to:
+Clients whose ManyChat contact carries «تجاهل» (not qualified, `app_manychat_ignored`) are left out of every number. One test, `app_private.dashboard_ignored(client)`, is applied to:
 - the client group behind every dashboard card (`dashboard_group`);
 - the paid-ads numbers;
 - these key numbers.
@@ -26,7 +26,7 @@ See [ignored-clients.md](ignored-clients.md).
 | Number | How it is counted |
 |---|---|
 | نسبة الرد على المكالمات | Inbound calls (`phone_calls`) starting in working hours, answered (handled seconds > 0) ÷ all of them. Working hours are the Sales coverage windows chosen for call answering (`call_answer_coverages`; customer service 08:00–16:00, sales 16:00–22:00). Calls outside hours are shown under it. |
-| متوسط زمن الرد على واتساب | Average minutes from when the working-hours clock started to the first reply by a person. Covers conversations that needed a reply (`alk_response_obligations`, on both the ManyChat number and the reps' lines; "no reply needed" left out). |
+| متوسط زمن الرد على واتساب | Average minutes from when the working-hours clock started to the first reply by a person. Covers conversations that needed a reply (`app_response_obligations`, on both the ManyChat number and the reps' lines; "no reply needed" left out). |
 | نسبة الرد على واتساب | The same conversations, replied within one working hour ÷ all of them. |
 | محادثات / مكالمات عشوائية | Five random conversations, and five random answered calls (recorded first). «خمس غيرها» draws another five. A conversation opens its client; a call opens its record with the recording. |
 

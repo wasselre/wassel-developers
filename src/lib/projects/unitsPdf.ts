@@ -84,7 +84,7 @@ function headerHtml(project: ProjectView, isAr: boolean, subtitle: string): stri
   const loc = place(project, isAr);
   return `
     <div style="background:#fff;color:${BRAND.chocolate};border-bottom:3px solid ${BRAND.sand};padding:20px 32px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/alkhoyool-logo.png" alt="" style="height:52px;width:auto;display:block" />
+      <img src="/assets/app-logo.png" alt="" style="height:52px;width:auto;display:block" />
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:16px;font-weight:700">${esc(project.name) || (isAr ? 'مشروع' : 'Project')}</div>
         <div style="font-size:11px;opacity:.85">${esc(loc)}</div>
@@ -124,7 +124,7 @@ function pdfContainer() {
   frame.style.cssText = 'position:absolute;left:-9999px;top:0;width:1200px;height:1600px;border:0';
   document.body.appendChild(frame);
   const doc = frame.contentDocument!;
-  doc.head.innerHTML = `<style>@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/alkhoyool-arabic-bold.otf');font-weight:700}html,body{margin:0;background:#fff;color:#4a4e54}*{border-color:#e3ccb8}table{border-collapse:collapse}</style>`;
+  doc.head.innerHTML = `<style>@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('${location.origin}/fonts/app-arabic-bold.otf');font-weight:700}html,body{margin:0;background:#fff;color:#4a4e54}*{border-color:#e3ccb8}table{border-collapse:collapse}</style>`;
   const container = doc.createElement('div');
   doc.body.appendChild(container);
   return { container, doc, frame };
@@ -700,14 +700,14 @@ function slug(s: string | null | undefined, fallback: string): string {
 }
 
 export function unitsPdfFilename(project: ProjectView): string {
-  return `alkhoyool-units-${slug(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
+  return `app-units-${slug(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
 }
 
 export function unitSheetsPdfFilename(count: number): string {
-  return `alkhoyool-units-${count}-${new Date().toISOString().slice(0, 10)}.pdf`;
+  return `app-units-${count}-${new Date().toISOString().slice(0, 10)}.pdf`;
 }
 
 export function unitPdfFilename(project: ProjectView, unit: UnitView): string {
   const proj = slug(project.projectId ?? project.name, project.id.slice(0, 8));
-  return `alkhoyool-unit-${proj}-${slug(unit.unitNumber ?? unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
+  return `app-unit-${proj}-${slug(unit.unitNumber ?? unit.code ?? unit.id.slice(0, 8), unit.id.slice(0, 8))}.pdf`;
 }

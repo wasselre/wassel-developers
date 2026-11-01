@@ -44,16 +44,16 @@ const chatWid = '966500000001@c.us';
 const wid = `true_${chatWid}_3EB0C1`;
 // WhatsApp's echo of a brochure from the composer, as the webhook stores it.
 const echo = (overrides: Partial<ChatMessageRow> = {}): ChatMessageRow => ({
-  id: wid, chat_wid: chatWid, conversation_record_id: uuidV5FromWidSync(chatWid), device_id: 'alkhoyool_sales',
+  id: wid, chat_wid: chatWid, conversation_record_id: uuidV5FromWidSync(chatWid), device_id: 'app_sales',
   flow: 'out', kind: 'document', subtype: null, body: null, from_phone: null, to_phone: '+966500000001',
-  ack: 'sent', date: '2026-10-18T09:00:00.000Z', media_file_id: 'wf_alkhoyool_sales/3EB0C1.pdf',
+  ack: 'sent', date: '2026-10-18T09:00:00.000Z', media_file_id: 'wf_app_sales/3EB0C1.pdf',
   media_mime: 'application/pdf', media_size: 5_205_732, media_caption: null, reference: null, quoted: null,
   meta: { media_filename: 'الملف التعريفي.pdf' },
   ...overrides,
 });
 // The send path's record of the same message: the upload ref and the rep's file name.
 const record = (overrides: Partial<Parameters<typeof recordOutboundMessage>[0]> = {}) => recordOutboundMessage({
-  chatWid, deviceId: 'alkhoyool_sales', mediaFileId: 'wt_waha-outbound/3f2a9c1e.pdf', mediaFileName: 'الملف التعريفي.pdf',
+  chatWid, deviceId: 'app_sales', mediaFileId: 'wt_waha-outbound/3f2a9c1e.pdf', mediaFileName: 'الملف التعريفي.pdf',
   reference: 'composer-1', messageWid: wid, outcome: 'accepted', sendSource: 'composer',
   ...overrides,
 });
@@ -66,7 +66,7 @@ describe("the send record and WhatsApp's echo of a document", () => {
     await upsertChatMessage(echo());
     await record();
     expect(stored()).toMatchObject({
-      kind: 'document', media_file_id: 'wf_alkhoyool_sales/3EB0C1.pdf', media_mime: 'application/pdf',
+      kind: 'document', media_file_id: 'wf_app_sales/3EB0C1.pdf', media_mime: 'application/pdf',
       media_size: 5_205_732, date: '2026-10-18T09:00:00.000Z', ack: 'sent',
       reference: 'composer-1', send_source: 'composer', meta: { media_filename: 'الملف التعريفي.pdf' },
     });
@@ -84,12 +84,12 @@ describe("the send record and WhatsApp's echo of a document", () => {
 
   it('leaves a photo a photo, and a delivered tick delivered', async () => {
     await upsertChatMessage(echo({
-      kind: 'image', media_mime: 'image/jpeg', media_file_id: 'wf_alkhoyool_sales/3EB0C1.jpeg', media_size: 182_204, meta: undefined,
+      kind: 'image', media_mime: 'image/jpeg', media_file_id: 'wf_app_sales/3EB0C1.jpeg', media_size: 182_204, meta: undefined,
     }));
     await applyAck(wid, 'delivered');
     await record({ mediaFileId: 'wt_waha-outbound/5c4d.jpg', mediaFileName: 'IMG_2041.jpg' });
     expect(stored()).toMatchObject({
-      kind: 'image', media_file_id: 'wf_alkhoyool_sales/3EB0C1.jpeg', media_size: 182_204, ack: 'delivered',
+      kind: 'image', media_file_id: 'wf_app_sales/3EB0C1.jpeg', media_size: 182_204, ack: 'delivered',
       reference: 'composer-1', meta: { media_filename: 'IMG_2041.jpg' },
     });
   });

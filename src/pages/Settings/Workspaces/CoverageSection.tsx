@@ -3,7 +3,7 @@
  * now and the week come from the schedules (role blocks with duties in Roles,
  * people's overrides in Members); then the service rules (each points to a
  * duty), holidays and closures, absences with a cover, escalation and
- * quality. Writes go through alk_coverage_save; see docs/level-zero.md.
+ * quality. Writes go through app_coverage_save; see docs/level-zero.md.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarOff, Save, Trash2, UserX } from 'lucide-react';

@@ -6,13 +6,13 @@ import { isolatedHandler } from '../_lib/isolation.js';
  * Body: { clientId?, taskId?, projectId, lang: 'ar'|'en', body?, fileIds?: uuid[], reference } — clientId, or for a
  *       missed call from a number that is not a client yet, its taskId alone.
  *
- * The database decides everything (alk_project_send_prepare): the caller's
+ * The database decides everything (app_project_send_prepare): the caller's
  * own ready sales line (never another line, never the default), the client's
  * phone, the project's message (the ManyChat text, editable per send) and the
  * files, which must be the project's own sendable files. Then the server sends,
  * in order and paced: the text, then each file. A page refresh cannot cut it
  * short. Every part is recorded in chat_messages and activity_log, and the
- * send and its results in alk_project_sends; the task keeps the evidence. The
+ * send and its results in app_project_sends; the task keeps the evidence. The
  * same reference never sends twice.
  */
 import type { IncomingMessage, ServerResponse } from 'http';
@@ -86,7 +86,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     const { data: appUser, error: userErr } = await svc.from('users').select('id').eq('auth_uid', user.userId).eq('is_active', true).maybeSingle();
     if (userErr || !appUser) return jsonError(403, 'Active account required');
 
-    const { data: planData, error: prepErr } = await svc.rpc('alk_project_send_prepare', {
+    const { data: planData, error: prepErr } = await svc.rpc('app_project_send_prepare', {
       p_user: appUser.id, p_client: clientId || null, p_task: taskId, p_project: projectId, p_lang: lang, p_body: body,
       p_file_ids: fileIds, p_reference: reference,
     });
@@ -96,7 +96,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     const sendId = plan.send_id!, deviceId = plan.session!, phone = plan.phone!;
 
     const finish = async (results: PartResult[], error: string | null) => {
-      const { data, error: finErr } = await svc.rpc('alk_project_send_finish', { p_send: sendId, p_results: results, p_error: error });
+      const { data, error: finErr } = await svc.rpc('app_project_send_finish', { p_send: sendId, p_results: results, p_error: error });
       if (finErr) console.error('[send-project] finish failed', sendId, finErr.message);
       return data;
     };

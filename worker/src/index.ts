@@ -3301,7 +3301,7 @@ async function cvAnalyzePollLoop(): Promise<void> {
  *
  * WAHA refuses Vercel's egress with 403 while accepting Fly, so every gateway
  * call from the app is forwarded through a worker that attaches the real key.
- * That proxy lived on `alkhoyool-wa-agent` — which runs exactly ONE machine by
+ * That proxy lived on `app-wa-agent` — which runs exactly ONE machine by
  * design, because a second would spawn a second Claude session for the same
  * customer. So a singleton constraint that exists for the AI was silently also
  * the availability ceiling for ALL sending, chat-list loads and history loads:
@@ -3531,7 +3531,7 @@ const WAHA_RESTART_DEBOUNCE_MS = 10 * 60_000;
  * the other machines have in flight on that session — and it must happen at
  * most once across the fleet.
  *
- * The old guard was a process-local Map. alkhoyool-worker runs FIVE machines,
+ * The old guard was a process-local Map. app-worker runs FIVE machines,
  * each with its own copy, so a session that briefly stopped being WORKING could
  * receive up to five concurrent restarts, and a burst of 5xx sends five more.
  * Repeatedly restarting an active session risks losing the pairing — the exact

@@ -30,7 +30,7 @@ export const TEXT_RULES = [
   [/\bALKHOYOOL_/g, 'APP_'],
   [/\bALKHOYOOL\b/g, 'APP'],
   [/\balkhoyool_/g, 'app_'],
-  [/\b_alkhoyool_/g, '_'],
+  [/_alkhoyool_/g, '_app_'],
   // Custom settings such as alkhoyool.inventory_action; never file names or domains.
   [/\balkhoyool\.(?!com\b|ts\b|test\b|tsx\b|md\b|sa\b)([a-z_]+)/g, 'app.$1'],
   [/\balkhoyool-/g, 'app-'],

@@ -7,13 +7,13 @@ registered company number. It has not yet been deployed or activated in the data
 ## Reviewed boundaries
 
 `config/whatsapp.json` approves pairing through the exact independent HTTPS relay
-`https://alkhoyool-34-18-30-200.sslip.io`. Direct gateway access is unconfigured.
+`https://app-34-18-30-200.sslip.io`. Direct gateway access is unconfigured.
 The only newly permitted application route is `/api/whatsapp/session`; its
 handler requires an active administrator and an approved registry row. Phone-code
 requests use that row's `expected_phone`, never a caller-provided phone.
 
 Server egress permits only session listing/creation, the exact
-`alkhoyool_sales` session's status/config/start/restart/stop, and its QR or
+`app_sales` session's status/config/start/restart/stop, and its QR or
 phone-code endpoints. The relay validates the session in create bodies as well.
 Other hosts/sessions, sending, deletion/logout and arbitrary query parameters
 remain denied. Requests cannot follow redirects. Configuration stays server-side;
@@ -33,7 +33,7 @@ need a subsequent reviewed change after the exact phone identity is verified.
    `ALK_WHATSAPP_WEBHOOK_BYPASS` from independent settings. The bypass is the
    existing Alkhoyool automation key; keep deployment protection enabled. Do not
    copy the WAHA API key into Vercel or put credentials in URLs/logs.
-3. Inspect actual migration history and the `alkhoyool_sales` registry row.
+3. Inspect actual migration history and the `app_sales` registry row.
    No new schema migration is required. Approve only that row for pairing after
    verifying `expected_phone=+966539488231`, purpose sales, unpaired/inbound off.
    Use a transaction/version check, increment version and update its timestamp;

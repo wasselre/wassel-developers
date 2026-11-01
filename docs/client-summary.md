@@ -6,13 +6,13 @@ Owner decision, 2026-10-18. Before a follow-up, the rep reads one AI briefing of
 
 Migration `20261018230000`, worker route `api/client-summary-worker.ts`, Kimi helper `api/_lib/clientSummaryAi.ts`.
 
-- **One summary per client** (`alk_client_summaries`) with its **watermark** `covered_until`: the newest activity it includes — calls, WhatsApp on both numbers, bot taps, broadcasts, task results, appointments, visits, reservations, client stage/status changes (`client_summary_latest`; task creation, assignment and cancellation do not count).
-- **A new task queues its client** (`zz_alk_client_summary_task` → `alk_client_summary_queue`). Every minute, while the queue has due work, pg_cron (`alk-client-summary-worker`) calls the worker with the vault secret `client_summary_worker_secret` (the same value as Vercel's `CLIENT_SUMMARY_WORKER_SECRET`). The worker claims up to 6 clients at a time:
-  - **full** (no summary, «تحديث», or 10 updates since the last full one): the whole history (`alk_client_summary_facts(client, null)`) → Kimi K3 without thinking;
-  - **update** (activity after the watermark): the saved summary plus only the new items (`alk_client_summary_facts(client, covered_until)`) → Kimi K3 **without thinking**, told to keep what is still true, revise what changed and refresh the next step;
+- **One summary per client** (`app_client_summaries`) with its **watermark** `covered_until`: the newest activity it includes — calls, WhatsApp on both numbers, bot taps, broadcasts, task results, appointments, visits, reservations, client stage/status changes (`client_summary_latest`; task creation, assignment and cancellation do not count).
+- **A new task queues its client** (`zz_alk_client_summary_task` → `app_client_summary_queue`). Every minute, while the queue has due work, pg_cron (`app-client-summary-worker`) calls the worker with the vault secret `client_summary_worker_secret` (the same value as Vercel's `CLIENT_SUMMARY_WORKER_SECRET`). The worker claims up to 6 clients at a time:
+  - **full** (no summary, «تحديث», or 10 updates since the last full one): the whole history (`app_client_summary_facts(client, null)`) → Kimi K3 without thinking;
+  - **update** (activity after the watermark): the saved summary plus only the new items (`app_client_summary_facts(client, covered_until)`) → Kimi K3 **without thinking**, told to keep what is still true, revise what changed and refresh the next step;
   - **none**: the request is dropped.
   Failures retry after 1, 5, 15, 60 minutes, then every 6 hours (`last_error`).
-- **Opening a task**: the card reads the saved summary at once (`alk_client_summary(client, false)`), then checks for newer activity (`alk_client_summary(client, true)`, about 1 s), which queues an update; the card follows the queue every 8 s and shows «يُحدَّث الملخص بآخر ما حدث…» until the new version lands, then «محدّث حتى …». «تحديث» asks for a full rewrite.
+- **Opening a task**: the card reads the saved summary at once (`app_client_summary(client, false)`), then checks for newer activity (`app_client_summary(client, true)`, about 1 s), which queues an update; the card follows the queue every 8 s and shows «يُحدَّث الملخص بآخر ما حدث…» until the new version lands, then «محدّث حتى …». «تحديث» asks for a full rewrite.
 - **Backfill**: the migration queued every client with an open task (96 on 2026-10-18).
 
 ## The short format (2026-10-18)
@@ -26,7 +26,7 @@ The first summaries averaged ~850 characters (task logs with clock times, projec
 
 ## What it reads
 
-`alk_client_summary_facts` (service role, in the worker):
+`app_client_summary_facts` (service role, in the worker):
 
 - client name, stage, status, preferences, lost reason;
 - tasks (type, status, result, notes, cancel reason, rep) — in a full summary also the open ones;
@@ -42,7 +42,7 @@ The on-demand route `/api/client-summary` (facts sent by the caller, Kimi K3 wit
 ## Provider and switches
 
 - **Moonshot Kimi K3** (`kimi-k3`, `https://api.moonshot.ai/v1/chat/completions`), key `KIMI_API_KEY`. Usage is recorded as provider `moonshot` (call sites `api/client-summary`, `api/client-summary-worker`, operations `full` / `update`).
-- Capability: `src/lib/isolation/clientSummary.ts`. Both routes are allowed by `apiPathEnabled`; the server may make only that one POST, and only while `ALKHOYOOL_CLIENT_SUMMARY_ENABLED=true`.
+- Capability: `src/lib/isolation/clientSummary.ts`. Both routes are allowed by `apiPathEnabled`; the server may make only that one POST, and only while `APP_CLIENT_SUMMARY_ENABLED=true`.
 - The model gets only the facts, must not invent anything, and quotes short or unclear notes as written.
 - Timing (2026-10-18): about 5–10 s per summary (full or update), without thinking.
 

@@ -96,8 +96,8 @@ These source URLs may expire; the local archive is the separate retained copy.
 
 ## Prepared application path
 
-The migration creates only `alkhoyool_manychat_contacts`,
-`alkhoyool_manychat_items`, and `alkhoyool_manychat_sync`. It hard-binds account
+The migration creates only `app_manychat_contacts`,
+`app_manychat_items`, and `app_manychat_sync`. It hard-binds account
 1569714, permits approved-foundation-administrator reads, and gives only the server
 role insert/update rights. There are no operational triggers, cron jobs or writes
 to `chat_messages`, `records`, sales queues, notifications or client ownership.

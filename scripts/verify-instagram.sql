@@ -11,13 +11,13 @@ BEGIN
     WHERE a.email='r.abanumay@wassel.re' AND u.is_active;
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',caller,'role','authenticated','aal','aal1')::text,true);
   PERFORM set_config('request.jwt.claim.sub',caller::text,true);
-  IF NOT public.alkhoyool_instagram_authorize() THEN RAISE EXCEPTION 'Administrator denied'; END IF;
+  IF NOT public.app_instagram_authorize() THEN RAISE EXCEPTION 'Administrator denied'; END IF;
   EXECUTE 'SET LOCAL ROLE authenticated';
-  PERFORM public.alkhoyool_marketing('content_create',jsonb_build_object('id',content,'title','Instagram rollback QA',
+  PERFORM public.app_marketing('content_create',jsonb_build_object('id',content,'title','Instagram rollback QA',
     'content_type_id',(SELECT id FROM public.mos_content_types WHERE key='post'),'brief','Synthetic approved creative',
     'purpose','organic','channels',jsonb_build_array('instagram'),
     'assignees',jsonb_build_object('marketing_manager',actor,'writer',actor,'montage',actor)));
-  PERFORM public.alkhoyool_marketing('content_save',jsonb_build_object('id',content,
+  PERFORM public.app_marketing('content_save',jsonb_build_object('id',content,
     'expected_updated_at',(SELECT updated_at FROM public.mos_content WHERE id=content),
     'data',jsonb_build_object('headlines','Synthetic headline','caption','Synthetic approved caption','design_brief','Synthetic design'),
     'confirm_caption',true));
@@ -25,14 +25,14 @@ BEGIN
     VALUES(file,actor,'instagram-rollback.png','image/png',100,'wassel-files',caller::text||'/'||file::text||'.png','image','Human title');
   FOR i IN 1..5 LOOP
     IF i=4 THEN
-      result:=public.alkhoyool_marketing('asset_attach',jsonb_build_object('id',content,'file_id',file,'role','final'));
+      result:=public.app_marketing('asset_attach',jsonb_build_object('id',content,'file_id',file,'role','final'));
       asset:=(result->>'asset_id')::uuid;
     END IF;
     SELECT id INTO STRICT task FROM public.workflow_role_tasks WHERE subject_table='mos_content' AND subject_id=content AND status='open';
-    PERFORM public.alkhoyool_marketing('task_complete',jsonb_build_object('task_id',task,'event_id',gen_random_uuid(),
+    PERFORM public.app_marketing('task_complete',jsonb_build_object('task_id',task,'event_id',gen_random_uuid(),
       'result',CASE WHEN i IN (3,5) THEN 'approved' ELSE 'submitted' END));
   END LOOP;
-  snapshot:=(SELECT data->'alk_approval' FROM public.mos_content WHERE id=content);
+  snapshot:=(SELECT data->'app_approval' FROM public.mos_content WHERE id=content);
   IF snapshot->>'caption'<>'Synthetic approved caption' THEN RAISE EXCEPTION 'Saved approval mismatch'; END IF;
   EXECUTE 'RESET ROLE';
   INSERT INTO storage.objects(bucket_id,name,metadata)
@@ -41,26 +41,26 @@ BEGIN
   PERFORM set_config('request.jwt.claims','{}',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
   EXECUTE 'SET LOCAL ROLE service_role';
-  result:=public.alkhoyool_instagram_service('account','{"connected":true}');
+  result:=public.app_instagram_service('account','{"connected":true}');
   account:=(result->>'account_id')::uuid;
   EXECUTE 'RESET ROLE';
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',caller,'role','authenticated','aal','aal1')::text,true);
   PERFORM set_config('request.jwt.claim.sub',caller::text,true);
   EXECUTE 'SET LOCAL ROLE authenticated';
-  result:=public.alkhoyool_marketing('publication_schedule',jsonb_build_object('content_id',content,'platform','instagram','account_id',account,'scheduled_at',now()+interval '1 day'));
+  result:=public.app_marketing('publication_schedule',jsonb_build_object('content_id',content,'platform','instagram','account_id',account,'scheduled_at',now()+interval '1 day'));
   publication:=(result->>'id')::uuid;
   BEGIN
-    PERFORM public.alkhoyool_instagram_service('claim','{}');
+    PERFORM public.app_instagram_service('claim','{}');
     RAISE EXCEPTION 'Browser reached service queue';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   EXECUTE 'RESET ROLE';
   PERFORM set_config('request.jwt.claims','{}',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
   EXECUTE 'SET LOCAL ROLE service_role';
-  job:=public.alkhoyool_instagram_service('enqueue',jsonb_build_object('publication_id',publication));
-  IF public.alkhoyool_instagram_service('enqueue',jsonb_build_object('publication_id',publication))->>'id'<>job->>'id' THEN RAISE EXCEPTION 'Duplicate handoff'; END IF;
-  job:=public.alkhoyool_instagram_service('claim',jsonb_build_object('id',job->>'id'));
-  IF job->>'lease_token' IS NULL OR public.alkhoyool_instagram_service('claim',jsonb_build_object('id',job->>'id'))<>'null'::jsonb THEN RAISE EXCEPTION 'Lease is not exclusive'; END IF;
+  job:=public.app_instagram_service('enqueue',jsonb_build_object('publication_id',publication));
+  IF public.app_instagram_service('enqueue',jsonb_build_object('publication_id',publication))->>'id'<>job->>'id' THEN RAISE EXCEPTION 'Duplicate handoff'; END IF;
+  job:=public.app_instagram_service('claim',jsonb_build_object('id',job->>'id'));
+  IF job->>'lease_token' IS NULL OR public.app_instagram_service('claim',jsonb_build_object('id',job->>'id'))<>'null'::jsonb THEN RAISE EXCEPTION 'Lease is not exclusive'; END IF;
   BEGIN
     UPDATE public.files SET storage_path='replacement.png' WHERE id=file;
     RAISE EXCEPTION 'Approved media changed';
@@ -94,14 +94,14 @@ BEGIN
     THEN RAISE EXCEPTION 'Enrichment compatibility or human decision preservation failed'; END IF;
   BEGIN DELETE FROM public.files WHERE id=file; RAISE EXCEPTION 'Approved file deleted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   EXECUTE 'SET LOCAL ROLE service_role';
-  PERFORM public.alkhoyool_instagram_service('finish',jsonb_build_object('id',job->>'id','lease_token',job->>'lease_token','status','scheduled','provider_status','SCHEDULED','provider_id','synthetic-no-remote-post'));
+  PERFORM public.app_instagram_service('finish',jsonb_build_object('id',job->>'id','lease_token',job->>'lease_token','status','scheduled','provider_status','SCHEDULED','provider_id','synthetic-no-remote-post'));
   IF EXISTS(SELECT 1 FROM public.mos_publications WHERE id=publication AND status='published') THEN RAISE EXCEPTION 'Scheduled falsely published'; END IF;
-  job:=public.alkhoyool_instagram_service('cancel_claim',jsonb_build_object('id',job->>'id'));
-  PERFORM public.alkhoyool_instagram_service('finish',jsonb_build_object('id',job->>'id','lease_token',job->>'lease_token','status','cancelled','provider_status','DELETED'));
+  job:=public.app_instagram_service('cancel_claim',jsonb_build_object('id',job->>'id'));
+  PERFORM public.app_instagram_service('finish',jsonb_build_object('id',job->>'id','lease_token',job->>'lease_token','status','cancelled','provider_status','DELETED'));
   EXECUTE 'RESET ROLE';
-  IF has_table_privilege('authenticated','public.alkhoyool_instagram_jobs','INSERT')
-     OR has_function_privilege('anon','public.alkhoyool_instagram_authorize()','EXECUTE')
-     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.alkhoyool_instagram_jobs'::regclass)
+  IF has_table_privilege('authenticated','public.app_instagram_jobs','INSERT')
+     OR has_function_privilege('anon','public.app_instagram_authorize()','EXECUTE')
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.app_instagram_jobs'::regclass)
      THEN RAISE EXCEPTION 'Instagram permission boundary failed'; END IF;
 END $verify$;
 ROLLBACK;

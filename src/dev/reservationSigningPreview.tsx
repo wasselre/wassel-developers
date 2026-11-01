@@ -33,7 +33,7 @@ const snapshot = {
   sales_rep_ar: 'موظف مبيعات تجريبي', bank_name: DEFAULT_RESERVATION_FORM.bank.name, bank_account_name: DEFAULT_RESERVATION_FORM.bank.account_name, bank_iban: DEFAULT_RESERVATION_FORM.bank.iban,
   form: { version: 1, title: DEFAULT_RESERVATION_FORM.title, terms: DEFAULT_RESERVATION_FORM.terms },
 };
-const doc = { id: 'doc1', template_json: { type: 'doc', attrs: { reservationForm: 'alkhoyool-photo-v1', reservationLayout: 'v3', formVersion: 1 }, content: [] }, snapshot, file_id: null };
+const doc = { id: 'doc1', template_json: { type: 'doc', attrs: { reservationForm: 'app-photo-v1', reservationLayout: 'v3', formVersion: 1 }, content: [] }, snapshot, file_id: null };
 const HASH = 'a'.repeat(64);
 type Sig = { party: 'client' | 'company'; signer_name: string; signer_title?: string | null; image: string; stamp_image?: string | null; signed_at: string; method: string; phone_masked?: string; ip?: string; user_agent?: string; document_hash: string; signed_by?: string };
 const db = {

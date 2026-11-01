@@ -17,7 +17,7 @@ export async function maqsamHttp(req: IncomingMessage, res: ServerResponse, meth
       else for await (const chunk of req) { body += chunk.toString(); if (Buffer.byteLength(body) > 8192) throw new MaqsamError(413, 'Request is too large.'); }
       if (Buffer.byteLength(body) > 8192) throw new MaqsamError(413, 'Request is too large.');
     }
-    const request = new Request(new URL(req.url ?? '/', 'https://alkhoyool.invalid'), { method: req.method, headers, ...(body ? { body } : {}) });
+    const request = new Request(new URL(req.url ?? '/', 'https://app.invalid'), { method: req.method, headers, ...(body ? { body } : {}) });
     const output = await handler(request);
     res.statusCode = 200; res.end(JSON.stringify(output));
   } catch (error) {

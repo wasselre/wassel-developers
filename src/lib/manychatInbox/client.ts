@@ -20,21 +20,21 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 export const inboxApi: InboxApi = {
-  list: (offset, search, state, kind) => rpc('alkhoyool_manychat_inbox_list', { p_offset: offset, p_search: search, p_state: state, p_kind: kind }),
-  context: contact => rpc('alkhoyool_manychat_inbox_context', { p_contact: contact }),
-  setState: (contact, state, revision) => rpc('alkhoyool_manychat_inbox_state', { p_contact: contact, p_state: state, p_revision: revision }),
+  list: (offset, search, state, kind) => rpc('app_manychat_inbox_list', { p_offset: offset, p_search: search, p_state: state, p_kind: kind }),
+  context: contact => rpc('app_manychat_inbox_context', { p_contact: contact }),
+  setState: (contact, state, revision) => rpc('app_manychat_inbox_state', { p_contact: contact, p_state: state, p_revision: revision }),
   contact: async contact => {
     if (!supabase || !/^\d+$/.test(contact)) throw new Error('inbox_unavailable');
     const [{ data, error }, context] = await Promise.all([
-      supabase.from('alkhoyool_manychat_contacts').select('*').eq('account_id','1569714').eq('contact_id',contact).single(),
-      rpc<InboxContext>('alkhoyool_manychat_inbox_context', { p_contact: contact }),
+      supabase.from('app_manychat_contacts').select('*').eq('account_id','1569714').eq('contact_id',contact).single(),
+      rpc<InboxContext>('app_manychat_inbox_context', { p_contact: contact }),
     ]);
     if (error) throw new Error('inbox_unavailable');
     return { ...data, inbox_state: context.state, client_id: context.client?.id ?? null,
       client_name: context.client?.data.client_name as string ?? null };
   },
   markRead: async (contact, keys) => {
-    const result = await rpc<{ contactId: string; unread_count: number }>('alkhoyool_manychat_mark_read', { p_contact: contact, p_keys: keys });
+    const result = await rpc<{ contactId: string; unread_count: number }>('app_manychat_mark_read', { p_contact: contact, p_keys: keys });
     return result;
   },
 };

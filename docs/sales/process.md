@@ -52,7 +52,7 @@ Historical clients without a dated closing event have no time-to-close estimate.
 
 ## Next actions are configured, not coded (Level Zero, Phase 3)
 
-Since `20261010014300_alkhoyool_level_zero_next_action.sql` the stages and statuses
+Since `20261010014300_level_zero_next_action.sql` the stages and statuses
 above are unchanged, but what each outcome and record event creates next, when,
 for whom, how often it may repeat and what it cancels is read from the live
 catalog and timings, edited in Settings → Team → Workspaces → Sales → Task types
@@ -67,7 +67,7 @@ every intentional change: [docs/level-zero.md](../level-zero.md#phase-3--the-con
 
 ## The sales journey (Level Zero, Phase 4)
 
-`20261010023419_alkhoyool_level_zero_journey.sql` (not applied) configures the
+`20261010023419_level_zero_journey.sql` (not applied) configures the
 owner's journey in the same catalog. Stages are unchanged; one client **status**
 is added: **Unresponsive / غير متجاوب**.
 
@@ -94,7 +94,7 @@ held rows (never sent) until messaging is activated in a reviewed change. Detail
 
 ## Price offers removed and the payment follow-up retired (2026-10-10)
 
-`20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql` (not
+`20261010200000_sales_remove_offers_and_payment_followup.sql` (not
 applied) edits the live catalog in place, keeping every other live edit:
 
 - **No price offers in the journey.** The `offer_follow_up` task type, every
@@ -122,11 +122,11 @@ as "List view". Details: [docs/level-zero.md](../level-zero.md#sales-process-can
 
 ## Monitoring and quality (Level Zero, Phase 5)
 
-`20261010033907_alkhoyool_level_zero_monitoring.sql` (not applied) adds the **Level Zero board** (Sales Overview → Level Zero board: answer rate in covered hours, message response, speed to lead, outside-hours handling, clients without a next action, overdue work, connection health, quality reviews and held customer messages; "No data — capture off" when nothing was measured), weekly **quality reviews** for supervisors (rubric + corrections, acknowledged by the employee in My Work), a daily in-app digest, and the go-live switches (escalations `log_only` by default). It also lets agents request reservations for their own clients, lets non-owner Sales managers draft reservations, makes "switch to cash" change the reservation's payment method and makes completion buttons follow the live catalog. Details: [docs/level-zero.md](../level-zero.md#phase-5--monitoring-quality-and-proof).
+`20261010033907_level_zero_monitoring.sql` (not applied) adds the **Level Zero board** (Sales Overview → Level Zero board: answer rate in covered hours, message response, speed to lead, outside-hours handling, clients without a next action, overdue work, connection health, quality reviews and held customer messages; "No data — capture off" when nothing was measured), weekly **quality reviews** for supervisors (rubric + corrections, acknowledged by the employee in My Work), a daily in-app digest, and the go-live switches (escalations `log_only` by default). It also lets agents request reservations for their own clients, lets non-owner Sales managers draft reservations, makes "switch to cash" change the reservation's payment method and makes completion buttons follow the live catalog. Details: [docs/level-zero.md](../level-zero.md#phase-5--monitoring-quality-and-proof).
 
 ## Existing clients and database rollout
 
-`20261007101311_alkhoyool_sales_process_stages.sql` is a forward migration, not
+`20261007101311_sales_process_stages.sql` is a forward migration, not
 an edit to installed migration history. It replaces the active catalog and engine
 functions, changes only the client-stage options, appends new statuses and the
 Sale completed outcome, and preserves field IDs and other model fields.
@@ -189,7 +189,7 @@ branches onto the released catalog and forward migration.
 
 ## Reservation cancelled or expired (2026-10-10)
 
-`20261010200100_alkhoyool_sales_schedules_service_rules.sql` (not applied):
+`20261010200100_sales_schedules_service_rules.sql` (not applied):
 
 - The client **stays in the reservation stage** (the stage never moves back; a
   client already in Financing keeps that stage) with the status **«حجز ملغي»
@@ -222,7 +222,7 @@ ship in the same migration.
 
 ## Duty roster: who answers what, when (2026-10-10)
 
-`20261010200200_alkhoyool_sales_duty_roster.sql` (not applied; details in
+`20261010200200_sales_duty_roster.sql` (not applied; details in
 docs/level-zero.md, "Duty roster"). Sales and customer service work as one team
 on one roster:
 

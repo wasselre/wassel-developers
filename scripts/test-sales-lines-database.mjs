@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private; CREATE SCHEMA storage;
+CREATE SCHEMA auth; CREATE SCHEMA app_private; CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA public, auth TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
@@ -21,8 +21,8 @@ CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model
   created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE models ENABLE ROW LEVEL SECURITY; ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON records, models, users, profiles TO authenticated;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
 CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
@@ -55,14 +55,14 @@ CREATE TABLE public.wassel_documents(file_id uuid, content_json jsonb);
 CREATE TABLE public.document_templates(id uuid, file_id uuid, model_id uuid, is_active boolean, template_key text);
 CREATE TABLE public.record_save_blocks(record_id uuid PRIMARY KEY, model_id uuid, blocked_until timestamptz, reason text, created_by uuid, mode text);
 CREATE TABLE public.session_save_blocks(session_id text PRIMARY KEY, mode text, blocked_until timestamptz);
-CREATE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
+CREATE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN RAISE EXCEPTION 'Approved administrator access required' USING ERRCODE='42501'; END $$;
 CREATE FUNCTION public.record_save(p_model_id uuid,p_id uuid,p_data jsonb,p_created_by uuid DEFAULT NULL,p_expected_version integer DEFAULT NULL)
-RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,alkhoyool_private,pg_temp
-AS $fn$ SELECT alkhoyool_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
-GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
-GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), alkhoyool_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
+RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,app_private,pg_temp
+AS $fn$ SELECT app_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
+GRANT USAGE ON SCHEMA app_private TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), app_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
 `);
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -78,37 +78,37 @@ const load = async (suffix) => {
   try { await db.exec(sql); }
   catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
 };
-await load('_alkhoyool_sales_operating_model.sql');
+await load('_sales_operating_model.sql');
 await db.exec(`INSERT INTO models(name) VALUES('appointments'),('visits'),('offer_prices'),('reservations'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects')`);
 await db.exec(`INSERT INTO models(name, schema) VALUES
   ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
   ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[{"id":"o1","value":"no_answer"}]},{"id":"type","name":"followup_type","options":[]}]}]}'),
   ('financing','{"sections":[{"id":"s","fields":[{"id":"fs","name":"financing_status","options":[{"id":"f1","value":"documents_required"},{"id":"f2","value":"completed"}]}]}]}'),
   ('units','{"sections":[{"id":"main","fields":[{"id":"status","name":"unit_status","type":"dropdown","options":[]}]}]}')`);
-await load('_alkhoyool_inventory_commercial.sql');
-for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyool_sales_process_stages.sql', '_alkhoyool_reservation_documents.sql',
-  '_alkhoyool_reservation_entry_controls.sql', '_alkhoyool_manychat_read_mirror.sql', '_alkhoyool_manychat_client_links.sql', '_alkhoyool_manychat_replies.sql',
-  '_alkhoyool_manychat_inbox.sql', '_alkhoyool_manychat_automatic_links.sql', '_alkhoyool_manychat_inbox_previews.sql', '_alkhoyool_manychat_cloud_collector.sql',
-  '_alkhoyool_workspaces_access.sql']) await load(suffix);
-await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
-for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
-  '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql']) await load(suffix);
-// Main's Maqsam importer runs its staging with alkhoyool.maqsam_import =
+await load('_inventory_commercial.sql');
+for (const suffix of ['_whatsapp_connection_structure.sql', '_sales_process_stages.sql', '_reservation_documents.sql',
+  '_reservation_entry_controls.sql', '_manychat_read_mirror.sql', '_manychat_client_links.sql', '_manychat_replies.sql',
+  '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql',
+  '_workspaces_access.sql']) await load(suffix);
+await db.exec(`INSERT INTO app_system_owners(user_id) VALUES('${U.owner}')`);
+for (const suffix of ['_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql',
+  '_level_zero_coverage.sql', '_level_zero_response.sql', '_level_zero_next_action.sql',
+  '_level_zero_journey.sql', '_level_zero_monitoring.sql']) await load(suffix);
+// Main's Maqsam importer runs its staging with app.maqsam_import =
 // client_link_only so the Level Zero call trigger skips imported calls
 // (20261010145241 recreates the trigger with this condition; the rest of that
 // migration needs the production file and storage tables, not loaded here).
 await db.exec(`CREATE OR REPLACE TRIGGER zz_alk_capture_call AFTER INSERT OR UPDATE OF status ON public.call_logs FOR EACH ROW
-  WHEN (pg_catalog.current_setting('alkhoyool.maqsam_import', true) IS DISTINCT FROM 'client_link_only') EXECUTE FUNCTION alkhoyool_private.capture_call_log()`);
-for (const suffix of ['_alkhoyool_maqsam_incoming_alerts.sql', '_alkhoyool_maqsam_voice_receiving.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql',
-  '_alkhoyool_sales_schedules_service_rules.sql', '_alkhoyool_sales_duty_roster.sql']) await load(suffix);
+  WHEN (pg_catalog.current_setting('app.maqsam_import', true) IS DISTINCT FROM 'client_link_only') EXECUTE FUNCTION app_private.capture_call_log()`);
+for (const suffix of ['_maqsam_incoming_alerts.sql', '_maqsam_voice_receiving.sql', '_sales_remove_offers_and_payment_followup.sql',
+  '_sales_schedules_service_rules.sql', '_sales_duty_roster.sql']) await load(suffix);
 
 // The projects the seeded mapping names (all_projects.project_name).
 await db.exec(`INSERT INTO records(model_id, data) SELECT m.id, jsonb_build_object('project_name', n) FROM models m,
   unnest(ARRAY['سما الخيول العربية','الخيول 58','سكينة','ديار الخيول','الخيول 70','الخيول 25','ابتاون لايت']) n WHERE m.name = 'all_projects'`);
-await db.exec(`INSERT INTO alkhoyool_manychat_reply_settings(account_id, requests_enabled, worker_enabled) VALUES ('1569714', true, true)
+await db.exec(`INSERT INTO app_manychat_reply_settings(account_id, requests_enabled, worker_enabled) VALUES ('1569714', true, true)
   ON CONFLICT (account_id) DO UPDATE SET requests_enabled = true, worker_enabled = true`);
-for (const suffix of ['_alkhoyool_sales_settings_into_workspace.sql', '_alkhoyool_manychat_signals.sql', '_alkhoyool_go_live_task_scope.sql']) await load(suffix);
+for (const suffix of ['_sales_settings_into_workspace.sql', '_manychat_signals.sql', '_go_live_task_scope.sql']) await load(suffix);
 // Tables the line capture and project files read (shapes as in production).
 await db.exec(`CREATE TABLE IF NOT EXISTS public.chat_messages(id text PRIMARY KEY, chat_wid text, conversation_record_id uuid, device_id text, flow text, kind text, body text,
   from_phone text, to_phone text, ack text, date timestamptz, media_file_id text, created_at timestamptz DEFAULT now(), send_source text);
@@ -130,17 +130,17 @@ const FILES = { brochure: uuid(801), hero: uuid(802), render: uuid(803), plan: u
   }
   await db.query(`insert into file_links(file_id, record_id, role) values($1,$2,'gallery')`, [FILES.render, sama]);
 }
-await load('_alkhoyool_sales_lines_project_send.sql');
-await load('_alkhoyool_project_sendable_files_fix.sql');
+await load('_sales_lines_project_send.sql');
+await load('_project_sendable_files_fix.sql');
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
 const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
-const SALES = await scalar(`select id from alk_workspaces where kind='sales'`);
-const role = async (key) => scalar('select id from alk_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
-const access = async (action, payload) => scalar('select public.alk_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const cover = async (action, payload) => scalar('select public.alk_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const cover = async (action, payload) => scalar('select public.app_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
 const riyadh = (local) => new Date(local + '+03:00').toISOString();
 const iso = (v) => (v === null || v === undefined ? null : new Date(v).toISOString());
 const model = async (name) => scalar('select id from models where name=$1', [name]);
@@ -156,42 +156,42 @@ const openOf = async (cid) => (await tasksOf(cid)).filter((t) => ['open', 'in_pr
 const typeOf = (t) => t.data.followup_type[0];
 const openOfType = async (cid, type) => (await openOf(cid)).find((t) => typeOf(t) === type);
 const rep = (t) => who(Array.isArray(t.data.sales_rep) ? t.data.sales_rep[0] : t.data.sales_rep);
-const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
-const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select alkhoyool_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
-const holders = async (duty, local) => (await q('select * from alkhoyool_private.duty_holders($1,$2,$3)', [SALES, duty, riyadh(local)]))
+const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.app_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
+const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select app_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
+const holders = async (duty, local) => (await q('select * from app_private.duty_holders($1,$2,$3)', [SALES, duty, riyadh(local)]))
   .map((r) => (r.covering_for ? `${who(r.user_id)}(for ${who(r.covering_for)})` : who(r.user_id)));
 const route = async (duty, cid, local) => {
-  const r = (await q('select * from alkhoyool_private.duty_route_at($1,$2,$3,$4,null)', [SALES, duty, cid, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.duty_route_at($1,$2,$3,$4,null)', [SALES, duty, cid, riyadh(local)]))[0];
   return { user: r.user_id ? who(r.user_id) : null, rule: r.rule, at: iso(r.routed_at) };
 };
 const due = async (what, local) => {
-  const r = (await q('select * from alkhoyool_private.sr_due($1, alkhoyool_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.sr_due($1, app_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
   return { scheduled: iso(r.scheduled_at), due: iso(r.due_at), inside: r.inside };
 };
-const rule = async (what) => scalar('select alkhoyool_private.sr_rule($1,$2)', [SALES, what]);
+const rule = async (what) => scalar('select app_private.sr_rule($1,$2)', [SALES, what]);
 const saveRule = async (user, patch) => {
-  const current = (await scalar('select to_jsonb(r) from alk_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
+  const current = (await scalar('select to_jsonb(r) from app_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
   return asUser(user, () => cover('service_rule_save', { ...current, ...patch }));
 };
 const rejects = async (promise, pattern) => { await assert.rejects(promise, pattern); await reset(); };
 const notes = async (user, kind) => q(`select * from notifications where user_id=$1 and kind=$2 order by created_at, id`, [user, kind]);
-const logged = async (user, kind) => q(`select * from alk_escalation_log where user_id=$1 and kind=$2 order by at, id`, [user, kind]);
+const logged = async (user, kind) => q(`select * from app_escalation_log where user_id=$1 and kind=$2 order by at, id`, [user, kind]);
 
 // ManyChat mirror and call fixtures.
 let seq = 0;
 const HUMAN = { kind: 'text', bot: false, senderSource: { user_id: '77' }, authorLabel: 'Synthetic agent' };
 const wa = (phone) => phone.replace(/^0/, '966');
-const mcContact = async (contact, phone, profile = {}) => q(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile)
+const mcContact = async (contact, phone, profile = {}) => q(`insert into app_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile)
   values('1569714',$1,'Synthetic',$2,$3,$4) on conflict do nothing`, [contact, phone, wa(phone), JSON.stringify(profile)]);
 const message = async (contact, local, direction = 'in', payload = null) => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'message',$3,0,$4,$5,$6,'Synthetic message',$7)`,
     [contact, 'key' + seq, 'event' + seq, direction, seq, riyadh(local), JSON.stringify(payload ?? (direction === 'out' ? HUMAN : { kind: 'text' }))]);
 };
 const tagAdded = async (contact, local, tag) => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'system',$3,0,null,$4,$5,'',$6)`,
     [contact, 'key' + seq, 'event' + seq, seq, riyadh(local), JSON.stringify({ sourceEventType: 'tag_added', model: { tag_name: tag } })]);
 };
@@ -203,8 +203,8 @@ const call = async (fields) => {
     fields.pickup ? riyadh(fields.pickup) : null, riyadh(fields.at)]);
   return id;
 };
-const contactOf = async (callId) => (await q(`select * from alk_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
-const obligationOf = async (phone) => (await q(`select * from alk_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
+const contactOf = async (callId) => (await q(`select * from app_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
+const obligationOf = async (phone) => (await q(`select * from app_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
 
 let passed = 0;
 async function test(label, body) {
@@ -226,11 +226,11 @@ await access('member_save', { user_id: U.manager, role_ids: [await role('manager
 await access('member_save', { user_id: U.ahmed, role_ids: [await role('customer_service'), await role('agent')] });
 await access('member_save', { user_id: U.yusuf, role_ids: [await role('agent')] });
 await reset();
-await q(`update alk_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-12-01T00:00:00Z'::text)) where id=$1`, [SALES]);
-const line = async () => (await q(`select * from alk_whatsapp_connections where session_name='alkhoyool_rep_ahmed'`))[0];
+await q(`update app_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-12-01T00:00:00Z'::text)) where id=$1`, [SALES]);
+const line = async () => (await q(`select * from app_whatsapp_connections where session_name='app_rep_ahmed'`))[0];
 const asMgr = (fn) => asUser(U.owner, fn);
-const sendCtx = async (user, cid) => asUser(user, () => scalar('select public.alk_project_send_context($1)', [cid]));
-const prepare = async (user, cid, task, project, lang, body, files, ref) => scalar('select public.alk_project_send_prepare($1,$2,$3,$4,$5,$6,$7,$8)',
+const sendCtx = async (user, cid) => asUser(user, () => scalar('select public.app_project_send_context($1)', [cid]));
+const prepare = async (user, cid, task, project, lang, body, files, ref) => scalar('select public.app_project_send_prepare($1,$2,$3,$4,$5,$6,$7,$8)',
   [user, cid, task, project, lang, body, files, ref]);
 let msgSeq = 0;
 const chat = async (device, phone, flow, local, extra = {}) => {
@@ -240,7 +240,7 @@ const chat = async (device, phone, flow, local, extra = {}) => {
 };
 
 await test('seed: the ManyChat project messages (exact texts, no AI) with the brochure and hero image as default files; settings list sendable files only', async () => {
-  const rows = await asUser(U.ahmed, () => scalar('select public.alk_project_messages_settings()'));
+  const rows = await asUser(U.ahmed, () => scalar('select public.app_project_messages_settings()'));
   const sama = rows.find((r) => r.project_id === SAMA);
   assert.ok(sama.body_ar.startsWith('مشروع سما الخيول العربية - أدوار\n- حي العليا\n- عدد الوحدات 31'));
   assert.ok(sama.body_en.startsWith('Samma Alkhoyool Project - Floors:'));
@@ -255,27 +255,27 @@ await test('seed: the ManyChat project messages (exact texts, no AI) with the br
 });
 
 await test('project message editing: settings managers only; files must be the project’s sendable files', async () => {
-  await rejects(asUser(U.yusuf, () => scalar('select public.alk_project_message_save($1,$2)', [SAMA, JSON.stringify({ body_ar: 'x', body_en: '', file_ids: [] })])), /workspace.settings.manage/);
-  await rejects(asMgr(() => scalar('select public.alk_project_message_save($1,$2)', [SAMA, JSON.stringify({ body_ar: 'x', body_en: '', file_ids: [FILES.plan] })])), /cannot be sent/);
-  const rows = await asMgr(() => scalar('select public.alk_project_message_save($1,$2)', [P58, JSON.stringify({ body_ar: 'مشروع الخيول 58 (معدل)', body_en: 'Edited', file_ids: [] })]));
+  await rejects(asUser(U.yusuf, () => scalar('select public.app_project_message_save($1,$2)', [SAMA, JSON.stringify({ body_ar: 'x', body_en: '', file_ids: [] })])), /workspace.settings.manage/);
+  await rejects(asMgr(() => scalar('select public.app_project_message_save($1,$2)', [SAMA, JSON.stringify({ body_ar: 'x', body_en: '', file_ids: [FILES.plan] })])), /cannot be sent/);
+  const rows = await asMgr(() => scalar('select public.app_project_message_save($1,$2)', [P58, JSON.stringify({ body_ar: 'مشروع الخيول 58 (معدل)', body_en: 'Edited', file_ids: [] })]));
   assert.equal(rows.find((r) => r.project_id === P58).source, 'manual');
 });
 
 await test('line owners: a Sales manager links a sales line to one member; operations lines and second lines are refused; the line is ready only when paired, approved and active', async () => {
-  await q(`insert into alk_whatsapp_connections(session_name, expected_phone, purpose, label_ar, label_en) values
-    ('alkhoyool_rep_ahmed','+966511112222','sales','أحمد','Ahmed'), ('alkhoyool_rep_two','+966511113333','sales','ثاني','Two'), ('alkhoyool_ops','+966511114444','operations','عمليات','Ops')`);
-  await rejects(asUser(U.yusuf, () => scalar(`select public.alk_whatsapp_line_owner_save('alkhoyool_rep_ahmed', $1)`, [U.ahmed])), /Sales manager required/);
-  await asMgr(() => scalar(`select public.alk_whatsapp_line_owner_save('alkhoyool_rep_ahmed', $1)`, [U.ahmed]));
-  await rejects(asMgr(() => scalar(`select public.alk_whatsapp_line_owner_save('alkhoyool_rep_two', $1)`, [U.ahmed])), /already has a WhatsApp line/);
-  await rejects(asMgr(() => scalar(`select public.alk_whatsapp_line_owner_save('alkhoyool_ops', $1)`, [U.ahmed])), /Only a sales line/);
+  await q(`insert into app_whatsapp_connections(session_name, expected_phone, purpose, label_ar, label_en) values
+    ('app_rep_ahmed','+966511112222','sales','أحمد','Ahmed'), ('app_rep_two','+966511113333','sales','ثاني','Two'), ('app_ops','+966511114444','operations','عمليات','Ops')`);
+  await rejects(asUser(U.yusuf, () => scalar(`select public.app_whatsapp_line_owner_save('app_rep_ahmed', $1)`, [U.ahmed])), /Sales manager required/);
+  await asMgr(() => scalar(`select public.app_whatsapp_line_owner_save('app_rep_ahmed', $1)`, [U.ahmed]));
+  await rejects(asMgr(() => scalar(`select public.app_whatsapp_line_owner_save('app_rep_two', $1)`, [U.ahmed])), /already has a WhatsApp line/);
+  await rejects(asMgr(() => scalar(`select public.app_whatsapp_line_owner_save('app_ops', $1)`, [U.ahmed])), /Only a sales line/);
   assert.equal(who((await line()).owner_user_id), 'ahmed');
   const cid = await client('0501200001', { client_owner: U.ahmed });
   let c = await sendCtx(U.ahmed, cid);
   assert.equal(c.line.ready, false, 'not paired yet');
-  await q(`update alk_whatsapp_connections set pairing_enabled = true, paired_phone = expected_phone, inbound_enabled = true where session_name='alkhoyool_rep_ahmed'`);
+  await q(`update app_whatsapp_connections set pairing_enabled = true, paired_phone = expected_phone, inbound_enabled = true where session_name='app_rep_ahmed'`);
   c = await sendCtx(U.ahmed, cid);
   assert.equal(c.line.ready, false, 'its whatsapp_numbers row is missing: the gateway would use the default line');
-  await q(`insert into whatsapp_numbers(device_id, phone, is_active, is_default, is_operations, provider, session_name) values ('alkhoyool_rep_ahmed','+966511112222',true,false,false,'waha','alkhoyool_rep_ahmed')`);
+  await q(`insert into whatsapp_numbers(device_id, phone, is_active, is_default, is_operations, provider, session_name) values ('app_rep_ahmed','+966511112222',true,false,false,'waha','app_rep_ahmed')`);
   c = await sendCtx(U.ahmed, cid);
   assert.equal(c.line.ready, true);
   const yc = await client('0501200004', { client_owner: U.yusuf });
@@ -291,14 +291,14 @@ await test('send prepare/finish: own ready line only, the project message and it
   await rejects(prepare(U.ahmed, other, task, SAMA, 'ar', null, [], 'ref-ahmed-00'), /does not belong to this client/);
   await rejects(prepare(U.ahmed, cid, task, SAMA, 'ar', null, [FILES.plan], 'ref-ahmed-0x'), /cannot be sent/);
   const plan = await prepare(U.ahmed, cid, task, SAMA, 'ar', null, [FILES.brochure, FILES.hero], 'ref-ahmed-01');
-  assert.equal(plan.session, 'alkhoyool_rep_ahmed');
+  assert.equal(plan.session, 'app_rep_ahmed');
   assert.equal(plan.phone, '+966501200002');
   assert.ok(plan.body.includes('عدد الوحدات 31'));
   assert.deepEqual(plan.files.map((f) => f.id), [FILES.brochure, FILES.hero]);
   const again = await prepare(U.ahmed, cid, task, SAMA, 'ar', null, [], 'ref-ahmed-01');
   assert.equal(again.replay, true, 'the same reference never sends twice');
   await rejects(prepare(U.yusuf, cid, task, SAMA, 'ar', null, [], 'ref-ahmed-01'), /reference_in_use/);
-  const done = await scalar('select public.alk_project_send_finish($1,$2,$3)', [plan.send_id, JSON.stringify([
+  const done = await scalar('select public.app_project_send_finish($1,$2,$3)', [plan.send_id, JSON.stringify([
     { part: 'text', outcome: 'accepted', wid: 'w1' }, { part: 'file', outcome: 'accepted', wid: 'w2' }, { part: 'file', outcome: 'failed', error: 'x' }]), 'some']);
   assert.equal(done.status, 'partial');
   const td = await data(task);
@@ -310,31 +310,31 @@ await test('send prepare/finish: own ready line only, the project message and it
   // An edited body for this send is used as written.
   const edited = await prepare(U.ahmed, cid, null, P58, 'en', 'Hello — edited for this client', [], 'ref-ahmed-02');
   assert.equal(edited.body, 'Hello — edited for this client');
-  await q(`insert into alk_project_sends(reference, workspace_id, sent_by, session_name, client_id, project_id, lang, customer_phone, body)
-    select 'ref-bulk-' || g, $1, $2, 'alkhoyool_rep_ahmed', $3, $4, 'ar', '966501200002', 'x' from generate_series(1, 30) g`, [SALES, U.ahmed, cid, SAMA]);
+  await q(`insert into app_project_sends(reference, workspace_id, sent_by, session_name, client_id, project_id, lang, customer_phone, body)
+    select 'ref-bulk-' || g, $1, $2, 'app_rep_ahmed', $3, $4, 'ar', '966501200002', 'x' from generate_series(1, 30) g`, [SALES, U.ahmed, cid, SAMA]);
   await rejects(prepare(U.ahmed, cid, null, SAMA, 'ar', null, [], 'ref-ahmed-03'), /30 projects in the last hour/);
-  await q(`delete from alk_project_sends where reference like 'ref-bulk-%'`);
+  await q(`delete from app_project_sends where reference like 'ref-bulk-%'`);
 });
 
 await test('option A: messages on an owned line are captured — a new number becomes Ahmed’s client, the reply clock starts at the first message and stays with Ahmed; his reply answers it; the ops line is not captured', async () => {
-  await chat('alkhoyool_rep_ahmed', '0501200009', 'in', '2027-01-03T10:00');
+  await chat('app_rep_ahmed', '0501200009', 'in', '2027-01-03T10:00');
   const cid = await clientOf('0501200009');
   assert.ok(cid, 'client created from the line');
   assert.equal(who((await data(cid)).client_owner), 'ahmed', 'a new client belongs to the line’s owner');
-  let ob = (await q(`select * from alk_response_obligations where company_number='waha:alkhoyool_rep_ahmed' and customer_phone=$1`, [wa('0501200009')]))[0];
+  let ob = (await q(`select * from app_response_obligations where company_number='waha:app_rep_ahmed' and customer_phone=$1`, [wa('0501200009')]))[0];
   assert.equal(ob.clock_basis, 'first_message');
   assert.equal(who(ob.assigned_user_id), 'ahmed');
   assert.equal(iso(ob.due_at), riyadh('2027-01-03T10:05'));
-  await chat('alkhoyool_rep_ahmed', '0501200009', 'in', '2027-01-03T10:01');
-  assert.equal((await q(`select source_ids from alk_response_obligations where id=$1`, [ob.id]))[0].source_ids.length, 2);
+  await chat('app_rep_ahmed', '0501200009', 'in', '2027-01-03T10:01');
+  assert.equal((await q(`select source_ids from app_response_obligations where id=$1`, [ob.id]))[0].source_ids.length, 2);
   // The tick keeps it with Ahmed even when someone else holds the duty.
-  await db.exec('SET ROLE service_role'); await scalar('select public.alk_ops_tick($1)', [riyadh('2027-01-03T10:04')]); await reset();
-  assert.equal(who((await q(`select assigned_user_id from alk_response_obligations where id=$1`, [ob.id]))[0].assigned_user_id), 'ahmed');
-  await chat('alkhoyool_rep_ahmed', '0501200009', 'out', '2027-01-03T10:03', { source: 'project_send' });
-  ob = (await q(`select * from alk_response_obligations where id=$1`, [ob.id]))[0];
+  await db.exec('SET ROLE service_role'); await scalar('select public.app_ops_tick($1)', [riyadh('2027-01-03T10:04')]); await reset();
+  assert.equal(who((await q(`select assigned_user_id from app_response_obligations where id=$1`, [ob.id]))[0].assigned_user_id), 'ahmed');
+  await chat('app_rep_ahmed', '0501200009', 'out', '2027-01-03T10:03', { source: 'project_send' });
+  ob = (await q(`select * from app_response_obligations where id=$1`, [ob.id]))[0];
   assert.equal(ob.status, 'responded');
   assert.equal(who(ob.responded_by), 'ahmed');
-  await chat('alkhoyool_ops', '0501200010', 'in', '2027-01-03T10:00');
+  await chat('app_ops', '0501200010', 'in', '2027-01-03T10:00');
   assert.equal(await clientOf('0501200010'), null, 'operations line: not captured');
 });
 

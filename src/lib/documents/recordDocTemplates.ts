@@ -204,7 +204,7 @@ const offer: RecordDocStarter = {
 
 export const RECORD_DOC_STARTERS: RecordDocStarter[] = [
   reservation, offer,
-  {id:'alkhoyool_reservation_photo',modelName:'reservations',labelAr:'حجز وحدة سكنية — نموذج الخيول',labelEn:'Alkhoyool residential reservation form',templateKey:'alkhoyool_reservation_photo',build:()=>buildPhotoReservationTemplate()},
+  {id:'app_reservation_photo',modelName:'reservations',labelAr:'حجز وحدة سكنية — نموذج الخيول',labelEn:'Alkhoyool residential reservation form',templateKey:'app_reservation_photo',build:()=>buildPhotoReservationTemplate()},
 ];
 
 /** Starters designed for a given model (by name), for the New-template picker. */

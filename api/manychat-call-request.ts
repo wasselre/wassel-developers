@@ -32,7 +32,7 @@ async function handle(body: string): Promise<Response> {
   if (!svc) return jsonError(500, 'Server database settings are missing.');
 
   const ad = req.event === 'ad';
-  const gate = ad ? await svc.rpc('alk_ad_lead_gate') : await svc.rpc('alk_bot_call_gate', { p_event: req.event });
+  const gate = ad ? await svc.rpc('app_ad_lead_gate') : await svc.rpc('app_bot_call_gate', { p_event: req.event });
   if (gate.error) return jsonError(500, 'Unable to check the settings now.');
   if (gate.data !== 'ok') return jsonOk({ ok: true, outcome: gate.data });
 
@@ -46,8 +46,8 @@ async function handle(body: string): Promise<Response> {
     return Response.json({ error: e instanceof ManyChatTagError ? e.message : 'ManyChat did not respond.' }, { status });
   }
   const { data, error } = ad
-    ? await svc.rpc('alk_ad_lead_request', { p: { contact_id: req.contactId, tag_id: req.tagId, contact } })
-    : await svc.rpc('alk_bot_call_request', { p: { event: req.event, contact_id: req.contactId, project_id: req.projectId, contact } });
+    ? await svc.rpc('app_ad_lead_request', { p: { contact_id: req.contactId, tag_id: req.tagId, contact } })
+    : await svc.rpc('app_bot_call_request', { p: { event: req.event, contact_id: req.contactId, project_id: req.projectId, contact } });
   if (error) return jsonError(500, 'Unable to record the request now.');
   return jsonOk({ ok: true, outcome: (data as { outcome?: string } | null)?.outcome ?? null });
 }

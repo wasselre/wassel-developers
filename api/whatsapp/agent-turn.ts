@@ -1,8 +1,8 @@
 import { isolatedHandler } from '../_lib/isolation.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
-import { assertAgentActivated, runClaimedAgent, deliverAgentOnce, rpc } from '../_lib/alkhoyoolAgent/runtime.js';
-import { authorized, bodyOf, respond, uuid } from '../_lib/alkhoyoolAgent/http.js';
+import { assertAgentActivated, runClaimedAgent, deliverAgentOnce, rpc } from '../_lib/appAgent/runtime.js';
+import { authorized, bodyOf, respond, uuid } from '../_lib/appAgent/http.js';
 export const config = { runtime: 'nodejs', maxDuration: 120 };
 async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'POST')
@@ -32,7 +32,7 @@ async function handler(req: IncomingMessage, res: ServerResponse): Promise<void>
     }
     catch {
         if (body.action === 'turn')
-            await rpc(svc, 'alk_wa_agent_fail', { p_job: body.job_id, p_token: body.token }).catch(() => { });
+            await rpc(svc, 'app_wa_agent_fail', { p_job: body.job_id, p_token: body.token }).catch(() => { });
         return respond(res, 500, { error: 'Agent operation failed; inspect the review queue' });
     }
 }

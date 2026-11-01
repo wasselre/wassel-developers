@@ -8,14 +8,14 @@ import { sweepPrivateAudio } from './fileAi/privateAudio.js';
 
 const env = loadFileAiEnvironment();
 globalThis.fetch = fileAiFetch(globalThis.fetch);
-const sb = makeServiceClient(env, 'alkhoyool-file-ai', { requestTimeoutMs: 120_000 });
+const sb = makeServiceClient(env, 'app-file-ai', { requestTimeoutMs: 120_000 });
 let stopping = false;
 let busy = false;
 let lastClaimOk = Date.now();
 const server = createServer((req, res) => {
   if (req.method !== 'GET' || req.url !== '/healthz') { res.writeHead(404).end(); return; }
   res.writeHead(busy || Date.now() - lastClaimOk < 180_000 ? 200 : 503, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ application: 'alkhoyool-os', capability: 'file-enrichment-only',
+  res.end(JSON.stringify({ application: 'wassel-developers', capability: 'file-enrichment-only',
     project: 'bcarvwvdwybriatohjoz', sha: process.env.RELEASE_SHA ?? 'local', busy }));
 });
 server.listen(Number(process.env.PORT ?? 8080), '0.0.0.0');

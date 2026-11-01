@@ -6,33 +6,33 @@ Owner request, 15 October 2026: different managers want to follow different thin
 
 Until now, clients, tasks, appointments, visits, reservations and calls were edited in place: only the latest state was kept. A client was changed up to 41 times and a task 17, with no trace. `audit_log` held 4 rows (user accounts), and `activity_log` held mostly sign-ins.
 
-From this migration on, every create, change and delete of those records is kept in `alk_record_history`. Each entry has:
+From this migration on, every create, change and delete of those records is kept in `app_record_history`. Each entry has:
 - the record and its client;
 - which fields changed, with only those fields' values before and after;
 - who did it (`actor_user_id`, empty = the system);
 - when, to the millisecond.
 
-- **Which records:** set in `alk_history_models`. Clients, follow-ups, appointments, visits, reservations and phone calls are tracked.
+- **Which records:** set in `app_history_models`. Clients, follow-ups, appointments, visits, reservations and phone calls are tracked.
 - **Skipped fields:** fields that triggers recompute on every touch are not kept. For example `last_activity_at` and the next-action fields on clients, and the AI summaries and payloads on calls.
 - **Safety:** the trigger (`zz_alk_record_history`, AFTER each row) never blocks a save; any error in it is swallowed. A tested fault left the save intact.
-- **Who sees it:** `alk_record_history_for(record)` returns a record's history only to someone who may see that client (`alkhoyool_private.can_see_client`, the sales list rule).
+- **Who sees it:** `app_record_history_for(record)` returns a record's history only to someone who may see that client (`app_private.can_see_client`, the sales list rule).
 - **Not recoverable:** changes before this migration. The app never stored them.
 
 ## 2. Client timeline (migration `20261016100000`)
 
-`alk_client_timeline(client)` lists everything that happened to a client, newest first, with who did it and the record it came from. `alkhoyool_private.timeline_events(clients[], from, to)` is the same for a group. The timeline reads the sources directly; nothing is copied.
+`app_client_timeline(client)` lists everything that happened to a client, newest first, with who did it and the record it came from. `app_private.timeline_events(clients[], from, to)` is the same for a group. The timeline reads the sources directly; nothing is copied.
 
 | Event | Source | Who |
 |---|---|---|
 | `client_created` | the client record (imported or not, creation source) | creator |
-| `whatsapp_in` / `whatsapp_out` / `whatsapp_staff` | ManyChat copy (`alkhoyool_manychat_items`) through the client links | staff name on Live Chat messages |
-| `bot_signal` | `alk_manychat_signal_events` (button taps, tags, fields with a meaning) | — |
-| `broadcast` | `alk_broadcast_recipients` (when the tag was added) | who created the broadcast |
+| `whatsapp_in` / `whatsapp_out` / `whatsapp_staff` | ManyChat copy (`app_manychat_items`) through the client links | staff name on Live Chat messages |
+| `bot_signal` | `app_manychat_signal_events` (button taps, tags, fields with a meaning) | — |
+| `broadcast` | `app_broadcast_recipients` (when the tag was added) | who created the broadcast |
 | `call_in` / `call_out` | Maqsam calls (`phone_calls`); connected = `status = 'completed'` | agent |
 | `task_created` / `task_done` / `task_cancelled` | follow-ups (type, result, reason, automatic or by a person) | creator / who completed |
-| `task_assigned` | `alk_sales_allocations` | the person given the task |
+| `task_assigned` | `app_sales_allocations` | the person given the task |
 | `appointment` / `visit` / `reservation` | their records | creator |
-| `change` | the change history, fields listed in `alk_timeline_fields`: stage, status, owner, project, lost reason, task reschedules and reassignments, appointment and reservation status | who changed it |
+| `change` | the change history, fields listed in `app_timeline_fields`: stage, status, owner, project, lost reason, task reschedules and reassignments, appointment and reservation status | who changed it |
 
 For more than 500 clients, WhatsApp is read by time instead of contact by contact. A check confirms both paths give the same events.
 
@@ -45,9 +45,9 @@ For more than 500 clients, WhatsApp is read by time instead of contact by contac
 
 ## 3. Dashboards (migration `20261016110000`, Sales → Dashboard → **My dashboards**)
 
-A dashboard is a named list of cards (`alk_dashboards`). It is private by default; its owner can share it with the team. Only the owner edits it; others can duplicate cards. Each card makes four choices:
+A dashboard is a named list of cards (`app_dashboards`). It is private by default; its owner can share it with the team. Only the owner edits it; others can duplicate cards. Each card makes four choices:
 
-1. **Which clients** (`alkhoyool_private.dashboard_group`):
+1. **Which clients** (`app_private.dashboard_group`):
    - **All clients:** activity in the period.
    - **New arrivals:** first contact in the period: first WhatsApp message ever, first inbound call, or a client added in the app (not imported). Imported clients are never "new" because of their import date.
    - **Broadcasts:** recipients of the chosen broadcasts, from when their tag was added.
@@ -73,7 +73,7 @@ The journey is the client group, then the task types created for them, then what
 
 **The client list's columns:** stage and owner are the client's now. The time column says what it means for the group: «أول تواصل» (new arrivals), «وصله البث» (broadcasts), «أول ضغطة» (campaigns), «أول نشاط» (clients active in the period). It is hidden for every client, where it would only be the period start. «كم مرة» shows how many of the row's items (tasks, events) a client has, and is hidden when that is always one.
 
-Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. **Who sees which clients:** for now everyone in the Sales team, and administrators, sees every client on dashboards and can open any client's timeline (owner decision 18 October 2026; migration `20261018100000`, switch `alkhoyool_private.dashboards_show_all()`). Client pages, lists, tasks and change history keep their own access rules. With the switch off, people count only clients they may see: managers who read all clients see everyone, and others see their own.
+Every number opens the clients behind it, 10 per page with pages for the rest (most active first, then by name; migration `20261016130000`), showing stage, owner and since when, and each client opens their timeline. Every page is counted for the same period as the card. **Who sees which clients:** for now everyone in the Sales team, and administrators, sees every client on dashboards and can open any client's timeline (owner decision 18 October 2026; migration `20261018100000`, switch `app_private.dashboards_show_all()`). Client pages, lists, tasks and change history keep their own access rules. With the switch off, people count only clients they may see: managers who read all clients see everyone, and others see their own.
 
 **Never in a card:** clients tagged «تجاهل» in ManyChat, and test numbers (Settings → Sales → «مهام الاتصال من البوت»). See [ignored-clients.md](ignored-clients.md).
 
@@ -95,9 +95,9 @@ Measured live on all 18 broadcasts (3,645 clients), as a manager, rolled back: 1
 | التسويق | الحملات الإعلانية; كل إعلان; مسار عملاء الإعلانات; الإعلانات يوماً بيوم; نتائج حملات ManyChat; تحليلات مساحة التسويق; نبض المنصات |
 | خدمة العملاء | ينتظر رداً (WhatsApp unanswered over an hour, missed calls not returned); المكالمات; واتساب (the existing reports) |
 
-**Paid ads in the التسويق tab** (owner request, 20 October 2026; migration `20261020120000`). `alk_marketing_ads(from, to)` joins two sources:
-- Meta's numbers, imported every 15 minutes by Meta ID (`alk_meta_insights_daily`, `alk_meta_objects`);
-- the people each ad brought into the app (`alk_ad_leads`).
+**Paid ads in the التسويق tab** (owner request, 20 October 2026; migration `20261020120000`). `app_marketing_ads(from, to)` joins two sources:
+- Meta's numbers, imported every 15 minutes by Meta ID (`app_meta_insights_daily`, `app_meta_objects`);
+- the people each ad brought into the app (`app_ad_leads`).
 
 What the blocks show:
 - **الحملات الإعلانية:** spend, impressions and link clicks; WhatsApp conversations (Meta's count) and their cost; leads in the app and their cost; bookings and visits. Each figure is compared with the same number of days just before, and each campaign gets a row.
@@ -109,7 +109,7 @@ Days are the ad account's days. A lead is someone the app recorded from an ad's 
 
 On 20 October, «Samma - IG1» over the last 7 days showed 414 SAR spent, 5,609 impressions, 47 link clicks, 15 WhatsApp conversations, 10 leads in the app (8 of them new clients) and 1 booking.
 
-**«لوحاتي»** is each person's own list (`alk_dashboard_pins`), and it starts empty:
+**«لوحاتي»** is each person's own list (`app_dashboard_pins`), and it starts empty:
 - **Adding:** «أضف إلى لوحاتي» on any dashboard adds it; a dashboard someone builds is added to theirs. Dashboards people had already built were added to their owners' lists by the migration.
 - **On the page:** items show open, in the person's order, with move up, move down and remove.
 - **Adding back:** the dashboards you built or that the team shares, but that aren't in your list, are listed underneath to add back.

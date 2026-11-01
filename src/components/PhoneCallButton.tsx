@@ -7,7 +7,7 @@ import { tapThenCall } from '@/lib/levelZero/callTap';
  * task first (docs/level-zero.md, "Call-button tap") and the phone app opens
  * right after (at most a moment later, even when the network is slow).
  */
-export default function PhoneCallButton({ phone, isAr, className = 'alk-button', compact = false, taskId, onTapped }: {
+export default function PhoneCallButton({ phone, isAr, className = 'app-button', compact = false, taskId, onTapped }: {
   phone: string | null | undefined;
   isAr: boolean;
   className?: string;

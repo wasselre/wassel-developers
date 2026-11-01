@@ -1,4 +1,4 @@
-import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import { riyadhDay } from '@/lib/appSales/routing';
 // Shared follow-up "work" logic for the Sales Rep workspace (My Clients +
 // My Tasks). Pure + in-memory over the store, so it's fast and unit-testable.
 //

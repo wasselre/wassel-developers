@@ -5,8 +5,8 @@ import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import MyClientsPage from './MyClientsPage';
-import AlkhoyoolMyWork from './AlkhoyoolMyWork';
-import AlkhoyoolOverview from './AlkhoyoolOverview';
+import AppMyWork from './AppMyWork';
+import AppOverview from './AppOverview';
 import SalesSettingsPage from './SalesSettingsPage';
 import SalesSectionBar, { type SalesSection } from './components/SalesSectionBar';
 import { useSalesView } from '@/lib/access/fieldRep';
@@ -38,13 +38,13 @@ export function SalesWhatsAppFrame({ children, isAr, visible = sections, field =
     useLayoutEffect(() => {
         const el = frameRef.current;
         if (!el) return;
-        const place = () => el.style.setProperty('--alk-wa-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`);
+        const place = () => el.style.setProperty('--app-wa-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`);
         place();
         window.addEventListener('resize', place);
         window.visualViewport?.addEventListener('resize', place);
         return () => { window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
     }, [pathname]); // an open conversation hides the header on a phone; back at the list it returns
-    return <div ref={frameRef} className="alk-sales-whatsapp flex flex-col min-h-0" dir={isAr ? 'rtl' : 'ltr'}>
+    return <div ref={frameRef} className="app-sales-whatsapp flex flex-col min-h-0" dir={isAr ? 'rtl' : 'ltr'}>
         <SalesSectionBar sections={visible} active="whatsapp" isAr={isAr} field={field} onPick={key => navigate(`/sales-workspace/${key}`)}/>
         {children}
     </div>;
@@ -83,10 +83,10 @@ export default function SalesWorkspace() {
     if (active && requested !== active)
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
     if (active === 'whatsapp') return <SalesWhatsAppFrame isAr={isAr} visible={visible} field={fieldRep}><ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><Suspense fallback={null}><ChatsSplitPage embedded /></Suspense></ChatsBasePathContext.Provider></SalesWhatsAppFrame>;
-    return <div className="alk-sales alk-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="alk-sales-head shrink-0"><div className="alk-sales-brand"><img src="/assets/alkhoyool-mark.png" alt="Alkhoyool Alarabia"/><div><p className="alk-eyebrow">{isAr ? 'الخيول العربية' : 'ALKHOYOOL ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
+    return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/assets/app-mark.png" alt="Alkhoyool Alarabia"/><div><p className="app-eyebrow">{isAr ? 'الخيول العربية' : 'APP ALARABIA'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
  <SalesSectionBar className="shrink-0" sections={visible} active={active} isAr={isAr} field={fieldRep} onPick={key => navigate(`/sales-workspace/${key}`)}/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
- {active === 'work-queue' && <AlkhoyoolMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'deals' && <Suspense fallback={null}><DealsPage /></Suspense>}{active === 'overview' && <AlkhoyoolOverview />}{active === 'settings' && <SalesSettingsPage />}{active === 'broadcasts' && <Suspense fallback={null}><BroadcastsPage /></Suspense>}
+ {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'deals' && <Suspense fallback={null}><DealsPage /></Suspense>}{active === 'overview' && <AppOverview />}{active === 'settings' && <SalesSettingsPage />}{active === 'broadcasts' && <Suspense fallback={null}><BroadcastsPage /></Suspense>}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
  </div>;
 }

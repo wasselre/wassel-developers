@@ -124,27 +124,27 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
 let cached: Promise<SalesCatalogState> | null = null;
 /** The live catalog (cached for the session; saving refreshes it). */
 export function loadSalesCatalog(force = false): Promise<SalesCatalogState> {
-  if (force || !cached) cached = rpc<SalesCatalogState>('alk_sales_catalog').catch((e) => { cached = null; throw e; });
+  if (force || !cached) cached = rpc<SalesCatalogState>('app_sales_catalog').catch((e) => { cached = null; throw e; });
   return cached;
 }
 export async function saveSalesCatalog(catalog: SalesProcessConfig, note: string): Promise<SalesCatalogState> {
-  const out = await rpc<SalesCatalogState>('alk_sales_catalog_save', { p_catalog: catalog, p_note: note || null });
+  const out = await rpc<SalesCatalogState>('app_sales_catalog_save', { p_catalog: catalog, p_note: note || null });
   cached = Promise.resolve(out);
   return out;
 }
-export const listCatalogVersions = (limit = 30) => rpc<CatalogVersion[]>('alk_sales_catalog_versions', { p_limit: limit });
+export const listCatalogVersions = (limit = 30) => rpc<CatalogVersion[]>('app_sales_catalog_versions', { p_limit: limit });
 export async function restoreCatalogVersion(id: number, note: string): Promise<SalesCatalogState> {
-  const out = await rpc<SalesCatalogState>('alk_sales_catalog_restore', { p_version: id, p_note: note || null });
+  const out = await rpc<SalesCatalogState>('app_sales_catalog_restore', { p_version: id, p_note: note || null });
   cached = Promise.resolve(out);
   return out;
 }
 export async function saveSalesTiming(policy: Partial<SalesPolicyConfig>): Promise<SalesCatalogState> {
-  const out = await rpc<SalesCatalogState>('alk_sales_timing_save', { p_policy: policy });
+  const out = await rpc<SalesCatalogState>('app_sales_timing_save', { p_policy: policy });
   cached = Promise.resolve(out);
   return out;
 }
 export const previewNextAction = (taskId: string, outcome: string, fields: Record<string, unknown> = {}) =>
-  rpc<NextActionResult>('alk_sales_next_action_preview', { p_task: taskId, p_outcome: outcome, p_fields: fields });
+  rpc<NextActionResult>('app_sales_next_action_preview', { p_task: taskId, p_outcome: outcome, p_fields: fields });
 
 /** A customer message the engine would send in "auto" mode: held, never sent
  *  until messaging is activated (docs/level-zero.md, Phase 4). */
@@ -160,7 +160,7 @@ export interface HeldMessage {
   payload: Record<string, unknown>;
   cancel_reason: string | null;
 }
-export const listHeldMessages = (limit = 50) => rpc<{ held: number; items: HeldMessage[] }>('alk_sales_held_messages', { p_limit: limit });
+export const listHeldMessages = (limit = 50) => rpc<{ held: number; items: HeldMessage[] }>('app_sales_held_messages', { p_limit: limit });
 
 // ---------------------------------------------------------------- pure helpers
 

@@ -1,10 +1,10 @@
 import { isolatedHandler } from './_lib/isolation.js';
 /**
  * POST /api/meta-insights — import Meta's numbers now (docs/ad-attribution.md,
- * supabase/migrations/20261019230000_alkhoyool_meta_insights.sql).
+ * supabase/migrations/20261019230000_meta_insights.sql).
  *
  * Two callers:
- *  - pg_cron (job alk-meta-insights, every 5 minutes while a run is due) with
+ *  - pg_cron (job app-meta-insights, every 5 minutes while a run is due) with
  *    Authorization: Bearer META_INSIGHTS_SYNC_SECRET (the vault secret
  *    meta_insights_sync_secret);
  *  - «تحديث الآن» in Marketing → campaign → Ad leads, with the user's session:
@@ -47,10 +47,10 @@ function database(svc: NonNullable<ReturnType<typeof makeServiceClient>>): Insig
     return data as T;
   };
   return {
-    claim: (trigger, user) => call('alk_meta_insights_claim', { p_trigger: trigger, p_user: user }),
-    store: async (lease, payload) => { await call('alk_meta_insights_store', { p_lease: lease, p: payload }); },
+    claim: (trigger, user) => call('app_meta_insights_claim', { p_trigger: trigger, p_user: user }),
+    store: async (lease, payload) => { await call('app_meta_insights_store', { p_lease: lease, p: payload }); },
     finish: async (lease, r) => {
-      await call('alk_meta_insights_finish', { p_lease: lease, p_status: r.status, p_since: r.since, p_until: r.until, p_counts: r.counts,
+      await call('app_meta_insights_finish', { p_lease: lease, p_status: r.status, p_since: r.since, p_until: r.until, p_counts: r.counts,
         p_warnings: r.warnings, p_error: r.error, p_retry_seconds: r.retrySeconds, p_backfilled_from: r.backfilledFrom });
     },
   };
@@ -67,7 +67,7 @@ export async function handle(req: Request): Promise<Response> {
   if (!schedulerCall(authorization, process.env[metaInsightsCapability.schedulerSecretVariable])) {
     try {
       await verifySupabaseJWT(req);
-      const { data, error } = await userDatabase(authorization!).rpc('alk_meta_insights_can_refresh');
+      const { data, error } = await userDatabase(authorization!).rpc('app_meta_insights_can_refresh');
       if (error) return reply({ error: error.code === '42501' ? 'Ad leads access is required.' : 'Unable to check access now.' }, error.code === '42501' ? 403 : 503);
       const allowed = data as { enabled?: boolean; user_id?: string } | null;
       if (!allowed?.enabled) return reply({ outcome: 'disabled' });
@@ -102,7 +102,7 @@ async function handler(nodeReq: IncomingMessage, nodeRes: ServerResponse): Promi
     const headers = new Headers();
     for (const [k, v] of Object.entries(nodeReq.headers)) if (v) headers.set(k, Array.isArray(v) ? v.join(',') : v);
     if (nodeReq.method === 'POST') await readNodeBodyLimited(nodeReq, 1_024);
-    resp = await handle(new Request(new URL(nodeReq.url ?? '/api/meta-insights', 'https://alkhoyool.invalid'), { method: nodeReq.method, headers }));
+    resp = await handle(new Request(new URL(nodeReq.url ?? '/api/meta-insights', 'https://app.invalid'), { method: nodeReq.method, headers }));
   } catch (err) {
     if (err instanceof PayloadTooLargeError) return sendPayloadTooLarge(nodeRes, err.limitBytes);
     resp = reply({ error: 'Import failed.' }, 500);

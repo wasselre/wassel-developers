@@ -396,7 +396,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // The database kill switch blocks generation without discarding human observations.
   // When this integration is disabled, enqueue also checks prior human history at restart.
   if (agentConfig.enabled && inFunnel && !groupWid) {
-    const { error } = await getServiceSupabase().rpc(flow === 'in' ? 'alk_wa_agent_enqueue' : 'alk_wa_agent_human', {p_session:session,p_message:row.id});
+    const { error } = await getServiceSupabase().rpc(flow === 'in' ? 'app_wa_agent_enqueue' : 'app_wa_agent_human', {p_session:session,p_message:row.id});
     if(error) throw new Error('Agent event persistence failed');
   }
 
@@ -464,7 +464,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // slow responses) and a missed auto-reply is far better than a duplicated
   // one. The actual reply is written by a real Claude Code session on the
   // wa-agent worker, not here.
-  // Automated replies use only alk_wa_agent_enqueue above; no generic source bot is invoked.
+  // Automated replies use only app_wa_agent_enqueue above; no generic source bot is invoked.
 
 }
 

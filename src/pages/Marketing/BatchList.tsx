@@ -37,10 +37,10 @@ export function BatchList({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal wide title={s.text("دفعات المحتوى", "Content batches")} onClose={onClose}
-      footer={<button className="alk-btn" onClick={onClose}>{s.text("إغلاق", "Close")}</button>}>
+      footer={<button className="app-btn" onClick={onClose}>{s.text("إغلاق", "Close")}</button>}>
       <ErrorNotice error={error} />
       {result && (
-        <div className="alk-notice" role="status" style={{ marginBottom: 12 }}>
+        <div className="app-notice" role="status" style={{ marginBottom: 12 }}>
           <p style={{ margin: 0, fontWeight: 700 }}>
             {s.text(`«${result.name}»: أُزيل ${result.out.removed} عنصر.`, `“${result.name}”: removed ${result.out.removed} item(s).`)}
           </p>
@@ -57,12 +57,12 @@ export function BatchList({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {batches === null ? (
-        <p className="alk-muted">{s.text("جارٍ التحميل…", "Loading…")}</p>
+        <p className="app-muted">{s.text("جارٍ التحميل…", "Loading…")}</p>
       ) : !batches.length ? (
-        !error && <p className="alk-muted">{s.text("لم تُنشأ دفعات بعد.", "No batches yet.")}</p>
+        !error && <p className="app-muted">{s.text("لم تُنشأ دفعات بعد.", "No batches yet.")}</p>
       ) : (
-        <div className="alk-table-wrap">
-          <table className="alk-table">
+        <div className="app-table-wrap">
+          <table className="app-table">
             <thead>
               <tr>
                 <th>{s.text("الدفعة", "Batch")}</th>
@@ -77,24 +77,24 @@ export function BatchList({ onClose }: { onClose: () => void }) {
                 <tr key={b.id}>
                   <td>
                     <strong>{b.name}</strong>
-                    {b.project_id && <span className="block alk-muted">{s.projectName(b.project_id)}</span>}
+                    {b.project_id && <span className="block app-muted">{s.projectName(b.project_id)}</span>}
                   </td>
                   <td dir="ltr">{b.starts_on} → {b.ends_on}</td>
                   <td>
                     {s.text(`${b.live} من ${b.items} في الاستوديو`, `${b.live} of ${b.items} in the studio`)}
-                    {b.undone_at && <span className="block alk-muted">{s.text("تراجعت عنها", "Undone")} · {dateText(b.undone_at, s.ar)}</span>}
+                    {b.undone_at && <span className="block app-muted">{s.text("تراجعت عنها", "Undone")} · {dateText(b.undone_at, s.ar)}</span>}
                   </td>
-                  <td>{s.personName(b.created_by_user_id)}<span className="block alk-muted">{dateText(b.created_at, s.ar)}</span></td>
+                  <td>{s.personName(b.created_by_user_id)}<span className="block app-muted">{dateText(b.created_at, s.ar)}</span></td>
                   <td>
                     {b.live > 0 && (confirming === b.id ? (
                       <span className="flex flex-wrap gap-1 justify-end">
-                        <button className="alk-btn danger" disabled={working !== null} onClick={() => void undo(b)}>
+                        <button className="app-btn danger" disabled={working !== null} onClick={() => void undo(b)}>
                           {working === b.id ? s.text("جارٍ…", "Working…") : s.text("نعم، تراجع", "Yes, undo")}
                         </button>
-                        <button className="alk-btn" disabled={working !== null} onClick={() => setConfirming(null)}>{s.text("لا", "No")}</button>
+                        <button className="app-btn" disabled={working !== null} onClick={() => setConfirming(null)}>{s.text("لا", "No")}</button>
                       </span>
                     ) : (
-                      <button className="alk-btn" title={s.text("يؤرشف العناصر التي لم يبدأ عليها أحد", "Archives the items nobody has started")} onClick={() => setConfirming(b.id)}>
+                      <button className="app-btn" title={s.text("يؤرشف العناصر التي لم يبدأ عليها أحد", "Archives the items nobody has started")} onClick={() => setConfirming(b.id)}>
                         <Undo2 size={13} />{s.text("تراجع عن الدفعة", "Undo batch")}
                       </button>
                     ))}

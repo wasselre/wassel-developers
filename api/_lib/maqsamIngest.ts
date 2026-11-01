@@ -35,7 +35,7 @@ export async function ingestMaqsamCall(input: MaqsamCall, _rawEvent?: unknown): 
   const emails = (call.agents ?? []).map(a => a.email?.trim().toLowerCase()).filter((e): e is string => !!e);
   let agentUserId: string | null = null;
   if (emails.length) {
-    const { data, error } = await supa.from('alk_maqsam_agents').select('user_id,email').eq('enabled', true).in('email', emails);
+    const { data, error } = await supa.from('app_maqsam_agents').select('user_id,email').eq('enabled', true).in('email', emails);
     if (error) throw new Error('Agent attribution lookup failed.');
     agentUserId = data?.find(a => a.email === emails[0])?.user_id ?? null;
   }
@@ -55,7 +55,7 @@ export async function ingestMaqsamCall(input: MaqsamCall, _rawEvent?: unknown): 
     ...(summary ? { ai_summary: summary } : {}), ...(text ? { transcription_text: text } : {}),
     sentiment: log.sentiment, recording_url: null,
   };
-  const { error } = await supa.rpc('alk_maqsam_ingest', { p_id: id, p_log: log, p_data: mirror });
+  const { error } = await supa.rpc('app_maqsam_ingest', { p_id: id, p_log: log, p_data: mirror });
   if (error) throw new Error('Call and Sales evidence could not be saved.');
   const recording = status !== 'active' && status !== 'ringing' ? await archiveMaqsamRecording(id, maqsamId) : 'pending';
   return { id, maqsamId, recording };

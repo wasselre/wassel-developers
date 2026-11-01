@@ -123,7 +123,7 @@ export default function CallHistoryPanel({ phones, chrome = 'card', api = callHi
   const body = (
     <>
       <div className="flex flex-wrap gap-2 mb-3">
-        {uniquePhones.map(phone => <MaqsamCallButton key={phone} phone={phone} isAr={isAr} className="alk-secondary"/>)}
+        {uniquePhones.map(phone => <MaqsamCallButton key={phone} phone={phone} isAr={isAr} className="app-secondary"/>)}
         <button type="button" className="maqsam-secondary" disabled={syncing} onClick={() => {
           setSyncing(true); setError('');
           void (async () => { try { if (maqsamEnabled()) for (const phone of uniquePhones) { const r = await syncCalls(phone); if (r.errors.length) throw new Error(); } setRefresh(v => v+1); } catch { setError(isAr ? 'تعذرت مزامنة المكالمات. أعد المحاولة.' : 'Calls could not sync. Retry.'); } finally { setSyncing(false); } })();

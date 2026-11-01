@@ -58,7 +58,7 @@ function ReviewItem({ item, isAr, fmt, onSaved }: { item: QualityQueueItem; isAr
     finally { setBusy(false); }
   };
   return (
-    <section className="alk-panel" aria-label={isAr ? 'عنصر المراجعة' : 'Review item'}>
+    <section className="app-panel" aria-label={isAr ? 'عنصر المراجعة' : 'Review item'}>
       <h3 className="flex flex-wrap items-center justify-between gap-2">
         <span>{item.subject_kind === 'call' ? (isAr ? 'مكالمة' : 'Call') : (isAr ? 'محادثة واتساب' : 'WhatsApp conversation')} · {isAr ? item.employee.ar : item.employee.en}</span>
         {done && <span className="lz-pill lz-ok">{isAr ? 'تمت المراجعة' : 'Reviewed'}</span>}
@@ -92,7 +92,7 @@ function ReviewItem({ item, isAr, fmt, onSaved }: { item: QualityQueueItem; isAr
         <textarea rows={3} maxLength={2000} disabled={done || busy} value={corrections} onChange={(e) => setCorrections(e.target.value)} className="form-input" />
       </label>
       {error && <p role="alert" className="text-sm text-red-700 mt-2">{error}</p>}
-      {!done && <div className="flex justify-end mt-3"><button type="button" className="alk-button" disabled={busy} onClick={() => void submit()}>{busy ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ المراجعة' : 'Save review')}</button></div>}
+      {!done && <div className="flex justify-end mt-3"><button type="button" className="app-button" disabled={busy} onClick={() => void submit()}>{busy ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ المراجعة' : 'Save review')}</button></div>}
     </section>
   );
 }

@@ -5,7 +5,7 @@
  * (ads and broadcast replies) called. Each rule's duty (who is responsible),
  * hours, target, clock start, outside-hours handling, (missed calls) the held
  * apology and (new leads) the ad / broadcast markers are edited here and saved
- * one rule at a time through alk_coverage_save('service_rule_save'):
+ * one rule at a time through app_coverage_save('service_rule_save'):
  * validated, versioned and audited. Deadlines, routing and the Level Zero
  * board read them; nothing is sent.
  */

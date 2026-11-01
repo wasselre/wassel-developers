@@ -43,9 +43,9 @@ export function ContentFilesPanel({ placements, finalFileIds, format = null, sli
 
   if (placements.length && catalogError) {
     return (
-      <section className="alk-card">
-        <div className="alk-section-head"><h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3></div>
-        <p className="alk-notice danger" role="alert">{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</p>
+      <section className="app-card">
+        <div className="app-section-head"><h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3></div>
+        <p className="app-notice danger" role="alert">{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</p>
       </section>
     );
   }
@@ -79,13 +79,13 @@ export function ContentFilesView({ placements, catalog, uploaded, ar, filesError
     : m.length === 1 && m[0] === "image" ? s.text("صورة", "image") : s.text("صورة أو فيديو", "image or video");
 
   return (
-    <section className="alk-card">
-      <div className="alk-section-head">
+    <section className="app-card">
+      <div className="app-section-head">
         <h3>{s.text("المنصات والملفات المطلوبة", "Platforms & files required")}</h3>
         <Status tone={have === needed ? "success" : "attention"}>{have} / {needed} {s.text("ملفات", "files")}</Status>
       </div>
       {filesError && (
-        <p className="alk-notice danger" role="alert" style={{ marginBottom: 10 }}>
+        <p className="app-notice danger" role="alert" style={{ marginBottom: 10 }}>
           {s.text("تعذّرت قراءة الملفات النهائية — العدد قد يكون ناقصاً: ", "Could not read the final files — the count may be short: ")}{filesError}
         </p>
       )}
@@ -113,17 +113,17 @@ export function ContentFilesView({ placements, catalog, uploaded, ar, filesError
         })}
       </div>
       {wrongKind.length > 0 && (
-        <p className="alk-notice danger" style={{ marginTop: 10 }}>
+        <p className="app-notice danger" style={{ marginTop: 10 }}>
           {s.text(`ملفات من نوع لا يناسب صيغة «${FORMAT_LABEL[format!][1]}»: `, `Files of a type that does not suit the ${FORMAT_LABEL[format!][0].toLowerCase()} format: `)}
           <span dir="ltr">{wrongKind.map((u) => `${u.width}×${u.height} ${u.kind}`).join(", ")}</span>
         </p>
       )}
       {extra.length > 0 && (
-        <p className="alk-notice" style={{ marginTop: 10 }}>
+        <p className="app-notice" style={{ marginTop: 10 }}>
           {s.text("ملفات لا تناسب أي شكل مطلوب: ", "Files that fit no required shape: ")}<span dir="ltr">{extra.map((u) => `${u.width}×${u.height}`).join(", ")}</span>
         </p>
       )}
-      <p className="alk-sidebar-note" style={{ marginTop: 10 }}>
+      <p className="app-sidebar-note" style={{ marginTop: 10 }}>
         {format === "carousel"
           ? s.text("ارفع شرائح الكاروسيل بالعدد المطلوب لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل.", "Upload the carousel slides, the number asked for each shape. Any size with that shape and the minimum width is accepted.")
           : s.text("ارفع ملفاً نهائياً واحداً لكل شكل. أي مقاس بنفس الشكل وبالعرض الأدنى يُقبل؛ المقاس المقترح للأفضل جودة.", "Upload one final file per shape. Any size with that shape and the minimum width is accepted; the recommended size gives the best quality.")}{" "}

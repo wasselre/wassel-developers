@@ -260,18 +260,18 @@ export function loadPlacements(): Promise<Placement[]> {
   if (!supabase) return Promise.resolve([]);
   const client = supabase;
   placementsLoad ??= (async () => {
-    const { data, error } = await client.from('alk_placements').select('*').order('sort');
+    const { data, error } = await client.from('app_placements').select('*').order('sort');
     if (error) throw new Error(error.message);
     return (data ?? []) as Placement[];
   })().catch((e) => { placementsLoad = null; throw e; });
   return placementsLoad;
 }
-export const previewBatch = (plan: BatchPlan) => rpc<BatchPreview>('alk_marketing_batch', { p_action: 'preview', p_plan: cleanPlan(plan) });
-export const createBatch = (plan: BatchPlan) => rpc<{ batch_id: string; content_ids: string[] }>('alk_marketing_batch', { p_action: 'create', p_plan: cleanPlan(plan) });
+export const previewBatch = (plan: BatchPlan) => rpc<BatchPreview>('app_marketing_batch', { p_action: 'preview', p_plan: cleanPlan(plan) });
+export const createBatch = (plan: BatchPlan) => rpc<{ batch_id: string; content_ids: string[] }>('app_marketing_batch', { p_action: 'create', p_plan: cleanPlan(plan) });
 export const createPlacedContent = (payload: Record<string, unknown>) =>
-  rpc<{ id: string; required_sizes: RequiredSize[] }>('alk_marketing_content_create', { p_payload: payload });
+  rpc<{ id: string; required_sizes: RequiredSize[] }>('app_marketing_content_create', { p_payload: payload });
 /** Archives the batch's untouched items; items with work on them are kept and listed. */
-export const undoBatch = (batchId: string) => rpc<UndoResult>('alk_marketing_batch_undo', { p_batch: batchId });
+export const undoBatch = (batchId: string) => rpc<UndoResult>('app_marketing_batch_undo', { p_batch: batchId });
 
 /** Every page of a query ordered by a total order (PostgREST answers at most 1,000 rows). */
 async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
@@ -289,7 +289,7 @@ export async function loadBatches(): Promise<BatchSummary[]> {
   const client = supabase;
   if (!client) throw new Error('Supabase is not configured');
   const [batches, items] = await Promise.all([
-    allPages<Omit<BatchSummary, 'items' | 'live'>>((from, to) => client.from('alk_content_batches')
+    allPages<Omit<BatchSummary, 'items' | 'live'>>((from, to) => client.from('app_content_batches')
       .select('id,name,starts_on,ends_on,project_id,campaign_id,created_by_user_id,created_at,undone_at')
       .order('created_at', { ascending: false }).order('id').range(from, to)),
     allPages<{ id: string; batch_id: string; archived_at: string | null }>((from, to) => client.from('mos_content')

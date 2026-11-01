@@ -1,5 +1,5 @@
-// Local PGlite checks for 20261012160000_alkhoyool_overdue_tick_pending_only.sql.
-// The previous sales_overdue_tick (from 20261010033907_alkhoyool_level_zero_monitoring.sql)
+// Local PGlite checks for 20261012160000_overdue_tick_pending_only.sql.
+// The previous sales_overdue_tick (from 20261010033907_level_zero_monitoring.sql)
 // and the new one run side by side on identical synthetic data and must remind
 // exactly the same people, with the same keys, events and results. The new one
 // must not call lz_notify or ws_supervisor for tasks already reminded.
@@ -11,57 +11,57 @@ import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const migration = suffix => readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find(n => n.endsWith(suffix)), 'utf8');
-const monitoring = migration('_alkhoyool_level_zero_monitoring.sql');
-const start = monitoring.indexOf('CREATE OR REPLACE FUNCTION alkhoyool_private.sales_overdue_tick');
+const monitoring = migration('_level_zero_monitoring.sql');
+const start = monitoring.indexOf('CREATE OR REPLACE FUNCTION app_private.sales_overdue_tick');
 // Ties on the due time were in no particular order; give the old one the same
 // tie-break as the new one so results at the cap boundary compare exactly.
 const ORDER = "ORDER BY (r.data->>'scheduled_datetime')::timestamptz LOOP";
 const OLD = monitoring.slice(start, monitoring.indexOf('END $$;', start) + 'END $$;'.length).replace(ORDER, ORDER.replace(' LOOP', ', r.id LOOP'));
-const NEW = migration('_alkhoyool_overdue_tick_pending_only.sql');
+const NEW = migration('_overdue_tick_pending_only.sql');
 assert.ok(start > 0 && OLD.includes('ws_supervisor') && OLD.includes(', r.id LOOP'), 'previous function found');
 
 const SUP = '00000000-0000-4000-8000-0000000000aa', FOLLOWUPS = '00000000-0000-4000-8000-0000000000f0';
 const REPS = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003'];
 const SCHEMA = `
-CREATE SCHEMA alkhoyool_private;
+CREATE SCHEMA app_private;
 CREATE TABLE public.models(id uuid PRIMARY KEY, name text);
 INSERT INTO public.models VALUES ('${FOLLOWUPS}', 'followups');
 CREATE TABLE public.records(id uuid PRIMARY KEY, model_id uuid, data jsonb NOT NULL);
-CREATE TABLE public.alk_escalation_log(id bigserial PRIMARY KEY, workspace_id uuid, at timestamptz, kind text, user_id uuid, mode text, notified boolean,
+CREATE TABLE public.app_escalation_log(id bigserial PRIMARY KEY, workspace_id uuid, at timestamptz, kind text, user_id uuid, mode text, notified boolean,
   title_en text, title_ar text, body_en text, body_ar text, url text, dedupe_key text UNIQUE);
 CREATE TABLE public.notifications(id bigserial PRIMARY KEY, user_id uuid, workspace text, kind text, title_ar text, title_en text, body_ar text, body_en text,
   url text, dedupe_key text, created_at timestamptz);
 CREATE UNIQUE INDEX notifications_dedupe_idx ON public.notifications(dedupe_key) WHERE dedupe_key IS NOT NULL;
-CREATE TABLE public.alk_next_action_events(id bigserial PRIMARY KEY, at timestamptz, client_id uuid, task_id uuid, kind text, rule text, detail jsonb);
+CREATE TABLE public.app_next_action_events(id bigserial PRIMARY KEY, at timestamptz, client_id uuid, task_id uuid, kind text, rule text, detail jsonb);
 CREATE TABLE public.test_settings(mode text, has_supervisor boolean, cap int);
 INSERT INTO public.test_settings VALUES ('log_only', true, 100);
 CREATE TABLE public.test_calls(fn text);
-CREATE FUNCTION alkhoyool_private.sales_config() RETURNS jsonb LANGUAGE sql AS $$
+CREATE FUNCTION app_private.sales_config() RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object('overdue_notify_enabled', true, 'overdue_notify_assignee_minutes', 30, 'overdue_escalate_minutes', 240, 'overdue_max_per_tick', cap) FROM public.test_settings $$;
-CREATE FUNCTION alkhoyool_private.workspace_of_kind(text) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-4000-8000-0000000000ee'::uuid $$;
-CREATE FUNCTION alkhoyool_private.ws_tz(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'Asia/Riyadh' $$;
-CREATE FUNCTION alkhoyool_private.ws_ops(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('escalation', jsonb_build_object('mode', mode)) FROM public.test_settings $$;
-CREATE FUNCTION alkhoyool_private.ws_supervisor(p_ws uuid, p_user uuid) RETURNS uuid LANGUAGE plpgsql AS $$
+CREATE FUNCTION app_private.workspace_of_kind(text) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-4000-8000-0000000000ee'::uuid $$;
+CREATE FUNCTION app_private.ws_tz(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'Asia/Riyadh' $$;
+CREATE FUNCTION app_private.ws_ops(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('escalation', jsonb_build_object('mode', mode)) FROM public.test_settings $$;
+CREATE FUNCTION app_private.ws_supervisor(p_ws uuid, p_user uuid) RETURNS uuid LANGUAGE plpgsql AS $$
 BEGIN INSERT INTO public.test_calls VALUES ('ws_supervisor');
   RETURN (SELECT CASE WHEN has_supervisor THEN '${SUP}'::uuid END FROM public.test_settings); END $$;
-CREATE FUNCTION alkhoyool_private.lz_escalation_kinds() RETURNS text[] LANGUAGE sql IMMUTABLE AS
+CREATE FUNCTION app_private.lz_escalation_kinds() RETURNS text[] LANGUAGE sql IMMUTABLE AS
   $$ SELECT ARRAY['level_zero_backup_warning','level_zero_due_soon','level_zero_late','level_zero_digest','level_zero_overdue','level_zero_overdue_escalation'] $$;
-CREATE FUNCTION alkhoyool_private.lz_uuid(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+CREATE FUNCTION app_private.lz_uuid(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
   $$ SELECT CASE WHEN p ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN p::uuid END $$;
-CREATE FUNCTION alkhoyool_private.sales_id(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS
+CREATE FUNCTION app_private.sales_id(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS
   $$ SELECT CASE jsonb_typeof(p) WHEN 'array' THEN p->>0 WHEN 'object' THEN coalesce(p->>'user_id',p->>'id') ELSE p#>>'{}' END $$;
 -- The live lz_notify (20261012150200), counting its calls.
-CREATE FUNCTION alkhoyool_private.lz_notify(p_user uuid, p_kind text, p_title_en text, p_title_ar text, p_body_en text, p_body_ar text, p_url text, p_dedupe text, p_at timestamptz)
+CREATE FUNCTION app_private.lz_notify(p_user uuid, p_kind text, p_title_en text, p_title_ar text, p_body_en text, p_body_ar text, p_url text, p_dedupe text, p_at timestamptz)
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE ws uuid; mode text;
 BEGIN
   INSERT INTO public.test_calls VALUES ('lz_notify');
   IF p_user IS NULL THEN RETURN false; END IF;
-  IF p_kind = ANY (alkhoyool_private.lz_escalation_kinds()) THEN
-    IF p_dedupe IS NOT NULL AND EXISTS (SELECT 1 FROM public.alk_escalation_log l WHERE l.dedupe_key = p_dedupe) THEN RETURN false; END IF;
-    ws := alkhoyool_private.workspace_of_kind('sales');
-    mode := coalesce(alkhoyool_private.ws_ops(ws)->'escalation'->>'mode', 'log_only');
-    INSERT INTO public.alk_escalation_log(workspace_id, at, kind, user_id, mode, notified, title_en, title_ar, body_en, body_ar, url, dedupe_key)
+  IF p_kind = ANY (app_private.lz_escalation_kinds()) THEN
+    IF p_dedupe IS NOT NULL AND EXISTS (SELECT 1 FROM public.app_escalation_log l WHERE l.dedupe_key = p_dedupe) THEN RETURN false; END IF;
+    ws := app_private.workspace_of_kind('sales');
+    mode := coalesce(app_private.ws_ops(ws)->'escalation'->>'mode', 'log_only');
+    INSERT INTO public.app_escalation_log(workspace_id, at, kind, user_id, mode, notified, title_en, title_ar, body_en, body_ar, url, dedupe_key)
     VALUES (ws, coalesce(p_at, now()), p_kind, p_user, mode, mode = 'live', p_title_en, p_title_ar, p_body_en, p_body_ar, p_url, p_dedupe)
     ON CONFLICT (dedupe_key) DO NOTHING;
     IF NOT FOUND THEN RETURN false; END IF;
@@ -78,14 +78,14 @@ const oldDb = await database(OLD), newDb = await database(NEW), both = [oldDb, n
 const q = async (db, sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (db, sql, args = []) => Object.values((await q(db, sql, args))[0] ?? { v: null })[0];
 const exec = async (sql, args = []) => { for (const db of both) await db.query(sql, args); };
-const tick = async (db, at) => scalar(db, 'select alkhoyool_private.sales_overdue_tick($1)', [at]);
+const tick = async (db, at) => scalar(db, 'select app_private.sales_overdue_tick($1)', [at]);
 const calls = async (db, fn) => scalar(db, `select count(*)::int from test_calls where fn = $1`, [fn]);
 const resetCalls = async () => exec('delete from test_calls');
 // Everything a reminder leaves behind, without generated ids.
 const state = async db => JSON.stringify({
-  log: await q(db, 'select kind, user_id, mode, notified, title_en, title_ar, body_en, body_ar, url, dedupe_key, at from alk_escalation_log order by dedupe_key'),
+  log: await q(db, 'select kind, user_id, mode, notified, title_en, title_ar, body_en, body_ar, url, dedupe_key, at from app_escalation_log order by dedupe_key'),
   notifications: await q(db, 'select user_id, kind, title_en, title_ar, body_en, body_ar, url, dedupe_key, created_at from notifications order by dedupe_key'),
-  events: await q(db, 'select at, client_id, task_id, kind, rule, detail from alk_next_action_events order by task_id, kind, at'),
+  events: await q(db, 'select at, client_id, task_id, kind, rule, detail from app_next_action_events order by task_id, kind, at'),
 });
 const minutes = n => n * 60000;
 const T0 = Date.parse('2026-10-12T06:00:00Z');
@@ -124,7 +124,7 @@ await test('identical reminders, keys, events and results over a day with a grow
     assert.deepEqual(b, a, `result at minute ${m}`);
   }
   assert.equal(await state(newDb), await state(oldDb));
-  const sent = await scalar(newDb, 'select count(*)::int from alk_escalation_log');
+  const sent = await scalar(newDb, 'select count(*)::int from app_escalation_log');
   assert.ok(sent > 500, `exercised many reminders (${sent})`);
   assert.ok(await scalar(newDb, `select count(*)::int from notifications`) > 0, 'live mode notified');
 });
@@ -177,7 +177,7 @@ await test('a key already in notifications only (not the escalation log) counts 
 });
 
 await test('many escalations for one assignee look the supervisor up once per tick', async () => {
-  await exec(`delete from records`); await exec(`delete from alk_escalation_log`); await exec(`delete from notifications`); await exec(`update test_settings set cap = 1000`);
+  await exec(`delete from records`); await exec(`delete from app_escalation_log`); await exec(`delete from notifications`); await exec(`update test_settings set cap = 1000`);
   await addTasks(30000, 300, { dueFrom: 48 * 60, dueSpan: 1 });
   await exec(`update records set data = data || $1::jsonb`, [JSON.stringify({ sales_rep: REPS[1], followup_status: 'open', whatsapp_state: '', scheduled_datetime: at(48 * 60) })]);
   await resetCalls();

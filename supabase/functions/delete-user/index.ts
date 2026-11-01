@@ -21,7 +21,7 @@ Deno.serve(createDeleteUserHandler({
       .select('id,profile_id').eq('auth_uid', authId).eq('is_active', true).maybeSingle();
     if (actorError) throw actorError;
     if (!actor) return { authId, role: 'member' };
-    const { data: owner, error: ownerError } = await client.from('alk_system_owners')
+    const { data: owner, error: ownerError } = await client.from('app_system_owners')
       .select('user_id').eq('user_id', actor.id).maybeSingle();
     if (ownerError && ownerError.code !== '42P01') throw ownerError;
     return { authId, role: owner || actor.profile_id === config.administratorProfileId ? 'administrator' : 'member' };

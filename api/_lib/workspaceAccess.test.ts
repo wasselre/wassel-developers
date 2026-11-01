@@ -3,8 +3,8 @@ import { hasAnyPermission } from './workspaceAccess';
 
 const db = (grants: Record<string, boolean>, missing = false, legacy = false) => ({
   rpc: async (name: string, args?: Record<string, unknown>) => {
-    if (name === 'alkhoyool_instagram_authorize') return { data: legacy, error: null };
-    if (missing) return { data: null, error: { message: 'function public.alk_authorize does not exist' } };
+    if (name === 'app_instagram_authorize') return { data: legacy, error: null };
+    if (missing) return { data: null, error: { message: 'function public.app_authorize does not exist' } };
     return { data: grants[`${args?.p_kind}:${args?.p_key}`] === true, error: null };
   },
 }) as never;

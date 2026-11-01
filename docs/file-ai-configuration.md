@@ -59,7 +59,7 @@ node scripts/file-ai/verify-live-upload.mjs
 
 Marketing released its broad files reservation and retained only its approved-media BEFORE UPDATE/DELETE guard. This session owns the inherited AFTER INSERT enrichment trigger and preserves social_intake exclusion. Coordinate all shared migrations/releases through `docs/session-process.md`; never edit another session's worktree or apply its pending migration.
 
-The independent Fly app is `alkhoyool-file-ai`, using `infra/file-ai/fly.toml`. The Docker context is allowlisted and excludes all environment files. Its image contains source/configuration only; runtime keys are imported through stdin. Deploy commands require this branch's release lock, a clean reviewed commit and the bound independent project:
+The independent Fly app is `app-file-ai`, using `infra/file-ai/fly.toml`. The Docker context is allowlisted and excludes all environment files. Its image contains source/configuration only; runtime keys are imported through stdin. Deploy commands require this branch's release lock, a clean reviewed commit and the bound independent project:
 
 ```powershell
 node scripts/file-ai/deploy-worker.mjs --create

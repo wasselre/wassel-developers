@@ -195,7 +195,7 @@ export async function authorizeWhatsappSend(args: {
   // the caller's own JWT.
   let maySend = false;
   if (mayCreate !== true) {
-    const { data: scope } = await scoped.rpc('alk_can', { p_kind: 'sales', p_key: 'conversations.send' });
+    const { data: scope } = await scoped.rpc('app_can', { p_kind: 'sales', p_key: 'conversations.send' });
     maySend = typeof scope === 'string' && scope !== 'none';
   }
   if (mayCreate !== true && !maySend) {

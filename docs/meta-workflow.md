@@ -21,7 +21,7 @@ Automated checks cannot establish truthful property claims, music/image rights, 
 
 ## Persistence, access and recovery
 
-Migration `20261007105121_alkhoyool_meta_full_workflow.sql` adds the plan and step ledger. A service-only RPC locks campaign → plan → step, claims before HTTP, preserves provider IDs and refuses stale/conflicting replies. Administrator browser roles may read; they cannot invoke transitions or write receipts. API authorization uses the existing authenticated marketing administrator gate. Private attempt tokens are omitted from API responses.
+Migration `20261007105121_meta_full_workflow.sql` adds the plan and step ledger. A service-only RPC locks campaign → plan → step, claims before HTTP, preserves provider IDs and refuses stale/conflicting replies. Administrator browser roles may read; they cannot invoke transitions or write receipts. API authorization uses the existing authenticated marketing administrator gate. Private attempt tokens are omitted from API responses.
 
 Created campaign/ad-set/ad mirrors populate `mos_campaign_executions`, `mos_ad_sets` and `mos_execution_ads` as paused, preserving their parent links. Approved ad execution succeeds only when both placements are verified. Publication and activation timestamps remain null, and no metrics are invented.
 
@@ -43,7 +43,7 @@ Local verification: focused Meta tests, actual-byte parser tests, service RPC/RL
 
 ## Release state and commands
 
-This migration is **not applied live**, and the workflow runtime flag is **not installed in production** in this build-only task. On an explicitly requested release, hold the Alkhoyool release lock, fetch/rebase, reconcile the bound project's migration history, apply only this pending migration, set `ALKHOYOOL_META_WORKFLOW_ENABLED=true` in the bound Vercel project and verify its deployed SHA/API/browser flow. Existing campaign creation stays compatible while the migration is pending. Activation/global workers remain disabled.
+This migration is **not applied live**, and the workflow runtime flag is **not installed in production** in this build-only task. On an explicitly requested release, hold the Alkhoyool release lock, fetch/rebase, reconcile the bound project's migration history, apply only this pending migration, set `APP_META_WORKFLOW_ENABLED=true` in the bound Vercel project and verify its deployed SHA/API/browser flow. Existing campaign creation stays compatible while the migration is pending. Activation/global workers remain disabled.
 
 ```powershell
 powershell -NoProfile -File scripts/verify-session.ps1

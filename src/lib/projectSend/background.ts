@@ -3,7 +3,7 @@
  * starts the send here, outside the task page, so completing the task, opening
  * another page or the panel unmounting never cancels it; the result arrives as
  * a toast. A dropped connection is retried with the same reference, which the
- * server never sends twice (alk_project_send_prepare replays it).
+ * server never sends twice (app_project_send_prepare replays it).
  */
 import { useAppStore } from '@/stores/appStore';
 import { projectSendApi, type ProjectSendApi, type SendResult } from './client';

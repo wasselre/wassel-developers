@@ -16,7 +16,7 @@ import { getFollowUpTypeConfig, getOutcome } from '@/lib/salesProcess';
 import {
   CALLBACK_EXCLUDED_RESULTS, callbackApi, callbackErrorText, newCorrectionReference,
   type CallbackApi, type CallbackLookup, type ClosedFollowup, type CorrectionFields, type CorrectionResult, type CreatedWork,
-} from '@/lib/alkhoyoolSales/callbackCorrection';
+} from '@/lib/appSales/callbackCorrection';
 
 /** Requirements this form can fill; other outcomes have their own tools. */
 const FILLABLE = new Set(['actual_datetime', 'reschedule_contact_date', 'lost_reason', 'outcome_notes']);
@@ -121,7 +121,7 @@ export default function CallbackCorrectionTool({ onClose, onOpenClient, api = ca
         <div className="rounded-xl border border-sand/60 bg-cream/40 px-3 py-2 text-sm">
           <strong className="text-chocolate">{found.client.name || t('عميل', 'Client')}</strong>
           <span dir="ltr" className="ms-2 text-terracotta">{found.client.phone}</span>
-          {found.client.status && <span className="ms-2 alk-chip">{found.client.status}</span>}
+          {found.client.status && <span className="ms-2 app-chip">{found.client.status}</span>}
         </div>
         {!followups.length ? <p className="text-sm text-charcoal/60">{t('لا توجد متابعة مغلقة لهذا العميل.', 'This client has no closed follow-up.')}</p> : <fieldset className="space-y-2">
           <legend className="mb-1 text-xs font-semibold text-charcoal/70">{t('المتابعة المغلقة', 'Closed follow-up')}</legend>

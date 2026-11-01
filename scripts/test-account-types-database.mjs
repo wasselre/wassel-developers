@@ -11,17 +11,17 @@ const U = { owner: uuid(1), seller: uuid(2), marketer: uuid(3), loose: uuid(4) }
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
-GRANT USAGE ON SCHEMA public, auth, alkhoyool_private TO authenticated, service_role;
+CREATE SCHEMA auth; CREATE SCHEMA app_private;
+GRANT USAGE ON SCHEMA public, auth, app_private TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, label_ar text NOT NULL, label_en text NOT NULL, model_permissions jsonb NOT NULL DEFAULT '[]',
   is_system boolean NOT NULL DEFAULT false, is_admin boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
   hidden_view_ids jsonb NOT NULL DEFAULT '[]', hidden_button_ids jsonb NOT NULL DEFAULT '[]', page_access jsonb NOT NULL DEFAULT '{}', can_view_workflows boolean NOT NULL DEFAULT false);
 CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text NOT NULL, name_en text NOT NULL, email text NOT NULL UNIQUE,
   auth_uid uuid, is_active boolean DEFAULT true, profile_id uuid REFERENCES profiles ON DELETE SET NULL);
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 INSERT INTO profiles(id,label_ar,label_en,is_admin,is_system) VALUES ('${ADMIN}','مدير النظام','Administrator',true,true),('${SALES}','مبيعات','Sales',false,false),('${MKT}','عضو تسويق','Marketing member',false,false);
 `);
 for (const [name, id] of Object.entries(U)) {
@@ -29,14 +29,14 @@ for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users values($1,$2,$2,$3,$1,true,$4)', [id, name, `${name}@example.test`, profile]);
 }
 const migration = (suffix) => readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith(suffix)), 'utf8');
-await db.exec(migration('_alkhoyool_workspaces_access.sql'));
-await db.exec(migration('_alkhoyool_account_types.sql'));
+await db.exec(migration('_workspaces_access.sql'));
+await db.exec(migration('_account_types.sql'));
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? {})[0];
 const profileOf = (id) => scalar('select profile_id from users where id=$1', [id]);
-const owners = async () => (await q('select user_id from alk_system_owners order by user_id')).map((r) => r.user_id);
-const save = async (action, payload) => scalar(`select public.alk_access_save((select id from alk_workspaces where kind='marketing'),$1,$2)`, [action, JSON.stringify(payload)]);
+const owners = async () => (await q('select user_id from app_system_owners order by user_id')).map((r) => r.user_id);
+const save = async (action, payload) => scalar(`select public.app_access_save((select id from app_workspaces where kind='marketing'),$1,$2)`, [action, JSON.stringify(payload)]);
 let passed = 0;
 async function test(label, fn) {
   try { await fn(); await db.exec('RESET ROLE'); console.log('PASS ' + label); passed++; }
@@ -48,8 +48,8 @@ await test('two account types remain; retired levels are archived and their peop
   assert.equal(await profileOf(U.seller), TEAM);
   assert.equal(await profileOf(U.marketer), TEAM);
   assert.equal(await profileOf(U.loose), TEAM);
-  assert.equal(await scalar('select count(*)::int from alkhoyool_archive.retired_profiles'), 2);
-  assert.equal(await scalar('select count(*)::int from alkhoyool_archive.retired_profile_assignments'), 3);
+  assert.equal(await scalar('select count(*)::int from app_archive.retired_profiles'), 2);
+  assert.equal(await scalar('select count(*)::int from app_archive.retired_profile_assignments'), 3);
   assert.deepEqual(await owners(), [U.owner]);
 });
 

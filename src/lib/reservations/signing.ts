@@ -31,13 +31,13 @@ export const DEFAULT_RESERVATION_FORM: ReservationFormSettings = {
 
 export async function getReservationForm(): Promise<ReservationFormVersion> {
   if (!supabase) throw new Error('Supabase is not configured');
-  const { data, error } = await supabase.rpc('alk_reservation_form_get');
+  const { data, error } = await supabase.rpc('app_reservation_form_get');
   if (error) throw new Error(error.message);
   return data as ReservationFormVersion;
 }
 export async function saveReservationForm(form: ReservationFormSettings, baseVersion: number): Promise<ReservationFormVersion> {
   if (!supabase) throw new Error('Supabase is not configured');
-  const { data, error } = await supabase.rpc('alk_reservation_form_save', { p_form: form, p_base_version: baseVersion });
+  const { data, error } = await supabase.rpc('app_reservation_form_save', { p_form: form, p_base_version: baseVersion });
   if (error) throw new Error(error.message);
   return data as ReservationFormVersion;
 }
@@ -70,7 +70,7 @@ export type StaffSigningState = ReservationSigningState & {
 
 export async function reservationStaff<T = Record<string, unknown>>(action: string, transactionId: string, payload: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('Supabase is not configured');
-  const { data, error } = await supabase.rpc('alk_reservation_staff', { p_action: action, p_tx: transactionId, p_payload: payload });
+  const { data, error } = await supabase.rpc('app_reservation_staff', { p_action: action, p_tx: transactionId, p_payload: payload });
   if (error) throw new Error(error.message);
   return data as T;
 }

@@ -13,7 +13,7 @@ import {
   approved,
   publicationState,
   type Publication,
-} from "@/lib/marketingOS/alkhoyool";
+} from "@/lib/marketingOS/app";
 import { preflightPublishSet } from "@/lib/marketingOS/platformRules";
 import {
   useStudio,
@@ -172,11 +172,11 @@ export function SchedulePublication({
       onClose={onClose}
       footer={
         <>
-          <button className="alk-btn" onClick={onClose}>
+          <button className="app-btn" onClick={onClose}>
             {s.text("إلغاء", "Cancel")}
           </button>
           <button
-            className="alk-btn primary"
+            className="app-btn primary"
             disabled={s.busy || !eligible.length || !rules.ok || !s.instagram.ready || !connected || (placed && !placement)}
             onClick={() => void schedule()}
           >
@@ -188,7 +188,7 @@ export function SchedulePublication({
       <ErrorNotice error={error} />
       {eligible.length ? (
         <>
-          <div className="alk-fields">
+          <div className="app-fields">
             <Field full label={s.text("المحتوى المعتمد", "Approved creative")}>
               <select
                 value={id}
@@ -255,8 +255,8 @@ export function SchedulePublication({
               />
             </Field>
           </div>
-          <div className="alk-divider" />
-          <h3 className="alk-panel-title">
+          <div className="app-divider" />
+          <h3 className="app-panel-title">
             {s.text("فحص الجاهزية", "Readiness check")}
           </h3>
           {[
@@ -292,7 +292,7 @@ export function SchedulePublication({
               ),
             ],
           ].map(([ok, label], i) => (
-            <div className="alk-card-footer" key={i}>
+            <div className="app-card-footer" key={i}>
               <span>{label}</span>
               <Status tone={ok ? "success" : "attention"}>
                 {ok
@@ -303,13 +303,13 @@ export function SchedulePublication({
           ))}
           {rules.issues.map((issue, i) => (
             <div
-              className={`alk-notice ${issue.level === "block" ? "danger" : ""}`}
+              className={`app-notice ${issue.level === "block" ? "danger" : ""}`}
               key={i}
             >
               {s.ar ? issue.ar : issue.en}
             </div>
           ))}
-          <div className="alk-notice">
+          <div className="app-notice">
             <AlertCircle size={17} />
             {s.text(
               "بعد الجدولة، تُرسل النسخة المعتمدة إلى إنستغرام للنشر التلقائي في الموعد المحدد بتوقيت الرياض، حتى لو أغلقت التطبيق. اختر موعداً بعد دقيقتين على الأقل.",
@@ -330,7 +330,7 @@ export function SchedulePublication({
           )}
           action={
             <Link
-              className="alk-btn"
+              className="app-btn"
               to={s.href("/m/content")}
               onClick={onClose}
             >
@@ -426,7 +426,7 @@ export function OrganicPublishing() {
   }
   return (
     <>
-      <div className="alk-section-head">
+      <div className="app-section-head">
         <div>
           <h2>{s.text("النشر العضوي", "Organic Publishing")}</h2>
           <p>
@@ -436,16 +436,16 @@ export function OrganicPublishing() {
             )}
           </p>
         </div>
-        <button className="alk-btn primary" onClick={() => setCreating(true)}>
+        <button className="app-btn primary" onClick={() => setCreating(true)}>
           <Plus size={17} />
           {s.text("جدولة منشور", "Schedule publication")}
         </button>
       </div>
       <InstagramConnection />
-      <div className="alk-kpis">
+      <div className="app-kpis">
         {["scheduled", "publishing", "published", "attention"].map((key) => (
           <button
-            className="alk-kpi"
+            className="app-kpi"
             style={{ textAlign: "start" }}
             onClick={() => setFilter(filter === key ? "all" : key)}
             key={key}
@@ -455,8 +455,8 @@ export function OrganicPublishing() {
           </button>
         ))}
       </div>
-      <div className="alk-section-head">
-        <div className="alk-switch">
+      <div className="app-section-head">
+        <div className="app-switch">
           <button
             className={view === "calendar" ? "active" : ""}
             onClick={() => setView("calendar")}
@@ -496,20 +496,20 @@ export function OrganicPublishing() {
       </div>
       <ErrorNotice error={error} />
       {view === "calendar" ? (
-        <div className="alk-calendar">
-          <div className="alk-calendar-head">
+        <div className="app-calendar">
+          <div className="app-calendar-head">
             <strong>
               {month.toLocaleDateString(s.ar ? "ar-SA-u-ca-gregory" : "en-GB", {
                 month: "long",
                 year: "numeric",
               })}
             </strong>
-            <span className="alk-muted">
+            <span className="app-muted">
               {s.text("توقيت الرياض", "Riyadh time")}
             </span>
-            <div className="alk-meta-row">
+            <div className="app-meta-row">
               <button
-                className="alk-btn icon"
+                className="app-btn icon"
                 aria-label={s.text("الشهر السابق", "Previous month")}
                 onClick={() =>
                   setMonth(
@@ -519,11 +519,11 @@ export function OrganicPublishing() {
               >
                 <ChevronLeft size={16} />
               </button>
-              <button className="alk-btn" onClick={() => setMonth(new Date())}>
+              <button className="app-btn" onClick={() => setMonth(new Date())}>
                 {s.text("اليوم", "Today")}
               </button>
               <button
-                className="alk-btn icon"
+                className="app-btn icon"
                 aria-label={s.text("الشهر التالي", "Next month")}
                 onClick={() =>
                   setMonth(
@@ -535,12 +535,12 @@ export function OrganicPublishing() {
               </button>
             </div>
           </div>
-          <div className="alk-calendar-days weekdays">
+          <div className="app-calendar-days weekdays">
             {weekdays.map((w) => (
               <div key={w}>{w}</div>
             ))}
           </div>
-          <div className="alk-calendar-days">
+          <div className="app-calendar-days">
             {days.map((d) => (
               <div
                 key={keyDate(d)}
@@ -555,7 +555,7 @@ export function OrganicPublishing() {
                   )
                   .map((p) => (
                     <button
-                      className={`alk-cal-event ${state(p) === "attention" ? "attention" : state(p) === "published" ? "success" : ""}`}
+                      className={`app-cal-event ${state(p) === "attention" ? "attention" : state(p) === "published" ? "success" : ""}`}
                       key={p.id}
                       onClick={() => setSelected(p)}
                     >
@@ -571,8 +571,8 @@ export function OrganicPublishing() {
           </div>
         </div>
       ) : publications.length ? (
-        <div className="alk-table-wrap">
-          <table className="alk-table">
+        <div className="app-table-wrap">
+          <table className="app-table">
             <thead>
               <tr>
                 {[
@@ -592,13 +592,13 @@ export function OrganicPublishing() {
                 const c = s.data.content.find((x) => x.id === p.content_id);
                 return (
                   <tr key={p.id}>
-                    <td className="alk-title-cell">
+                    <td className="app-title-cell">
                       <Link to={s.href(`/m/content/${p.content_id}`)}>
                         {c?.title ??
                           s.text("محتوى غير متاح", "Unavailable content")}
                       </Link>
                       {reason(p) && (
-                        <span className="alk-muted">{reason(p)}</span>
+                        <span className="app-muted">{reason(p)}</span>
                       )}
                     </td>
                     <td>
@@ -607,7 +607,7 @@ export function OrganicPublishing() {
                     <td>
                       {placementLabel(p, catalog, s.ar)}
                       <br />
-                      <span className="alk-muted">
+                      <span className="app-muted">
                         {s.data.accounts.find((a) => a.id === p.account_id)
                           ?.handle ??
                           s.text("الحساب غير مربوط", "Account not connected")}
@@ -628,7 +628,7 @@ export function OrganicPublishing() {
                       </Status>
                       {p.external_url && (
                         <a
-                          className="alk-project"
+                          className="app-project"
                           href={p.external_url}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -640,7 +640,7 @@ export function OrganicPublishing() {
                     </td>
                     <td>
                       <button
-                        className="alk-btn"
+                        className="app-btn"
                         onClick={() => setSelected(p)}
                       >
                         {s.text("عرض وإدارة", "View & manage")}
@@ -665,7 +665,7 @@ export function OrganicPublishing() {
           )}
           action={
             <button
-              className="alk-btn primary"
+              className="app-btn primary"
               onClick={() => setCreating(true)}
             >
               {s.text("جدولة منشور", "Schedule publication")}
@@ -684,14 +684,14 @@ export function OrganicPublishing() {
               ) && (
                 <>
                   <button
-                    className="alk-btn danger"
+                    className="app-btn danger"
                     disabled={s.busy}
                     onClick={() => void cancel(selected)}
                   >
                     {s.text("إلغاء النشر", "Cancel publication")}
                   </button>
                   <button
-                    className="alk-btn"
+                    className="app-btn"
                     onClick={() => {
                       setSchedule(selected);
                       setSelected(null);
@@ -700,7 +700,7 @@ export function OrganicPublishing() {
                     {s.text("إعادة الجدولة", "Reschedule")}
                   </button>
                   <button
-                    className="alk-btn primary"
+                    className="app-btn primary"
                     disabled={s.busy}
                     onClick={async () => {
                       const ex = job(selected);
@@ -721,7 +721,7 @@ export function OrganicPublishing() {
             </>
           }
         >
-          <div className="alk-stack">
+          <div className="app-stack">
             <h3>
               {s.data.content.find((c) => c.id === selected.content_id)?.title}
             </h3>
@@ -735,14 +735,14 @@ export function OrganicPublishing() {
               {dateText(selected.scheduled_at, s.ar, true)}
             </p>
             {reason(selected) && (
-              <div className="alk-notice">
+              <div className="app-notice">
                 <AlertCircle size={16} />
                 {reason(selected)}
               </div>
             )}
             {selected.external_url && (
               <a
-                className="alk-project"
+                className="app-project"
                 href={selected.external_url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -751,14 +751,14 @@ export function OrganicPublishing() {
               </a>
             )}
             <Link
-              className="alk-project"
+              className="app-project"
               to={s.href(`/m/content/${selected.content_id}`)}
               onClick={() => setSelected(null)}
             >
               {s.text("فتح المحتوى المعتمد", "Open approved creative")}
             </Link>
             <Link
-              className="alk-project"
+              className="app-project"
               to={s.href("/m/settings")}
               onClick={() => setSelected(null)}
             >

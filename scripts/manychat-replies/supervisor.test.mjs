@@ -5,7 +5,7 @@ import { probeReplySource } from './preflight.mjs';
 import { backoffMs, superviseReplies } from './supervisor.mjs';
 
 // An in-memory outbox and browser lease with the same transitions as the SQL
-// functions (20261007160012_alkhoyool_manychat_replies.sql). `down()` makes a
+// functions (20261007160012_manychat_replies.sql). `down()` makes a
 // call fail before it runs; `lose()` runs it and then loses the reply.
 function fakeDb({ rows = 1, down = () => false, lose = () => false } = {}) {
   const db = { owner: null, enabled: true, sends: 0, rows: new Map(), down, lose };

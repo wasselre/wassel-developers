@@ -1,6 +1,6 @@
 /**
- * Meta's Insights rows → the rows alk_meta_insights_* store
- * (supabase/migrations/20261019230000_alkhoyool_meta_insights.sql). Pure.
+ * Meta's Insights rows → the rows app_meta_insights_* store
+ * (supabase/migrations/20261019230000_meta_insights.sql). Pure.
  *
  * Every action Meta reports is kept ({action_type: value}); the ones the tab
  * names get their own columns. Rates (CTR, CPC, CPM, cost per conversation) are

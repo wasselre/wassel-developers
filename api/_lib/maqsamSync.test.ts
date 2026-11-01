@@ -10,7 +10,7 @@ const finish=vi.fn(); let active:unknown[]=[];let assets:unknown[]=[];
 beforeEach(()=>{
   vi.resetAllMocks();active=[];assets=[];
   const chain=(data:unknown[])=>({select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),neq:vi.fn().mockReturnThis(),lte:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),limit:vi.fn().mockResolvedValue({data,error:null})});
-  vi.mocked(getServiceSupabase).mockReturnValue({rpc:async(name:string,params:unknown)=>name==='alk_maqsam_sync_claim'?{data:{lease:'lease',page:7,window_start:'2026-10-01T00:00:00Z',window_end:'2026-10-02T00:00:00Z'},error:null}:finish(params),from:(name:string)=>chain(name==='call_logs'?active:assets)} as never);
+  vi.mocked(getServiceSupabase).mockReturnValue({rpc:async(name:string,params:unknown)=>name==='app_maqsam_sync_claim'?{data:{lease:'lease',page:7,window_start:'2026-10-01T00:00:00Z',window_end:'2026-10-02T00:00:00Z'},error:null}:finish(params),from:(name:string)=>chain(name==='call_logs'?active:assets)} as never);
   finish.mockResolvedValue({error:null});vi.mocked(listCalls).mockResolvedValue([]);vi.mocked(ingestMaqsamCall).mockResolvedValue({id:'id',maqsamId:'42',recording:'ready'});
 });
 describe('resumable call sync',()=>{

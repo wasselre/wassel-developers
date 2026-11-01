@@ -19,7 +19,7 @@ export interface Dependencies {
   now?:()=>number;
 }
 const validId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
-const allowedOrigins=new Set(['https://alkhoyool.wassel.re','https://alkhoyool-os.vercel.app','https://alkhoyool-os-wassel1.vercel.app']);
+const allowedOrigins=new Set(['https://demo.app.wassel.re','https://wassel-developers.vercel.app','https://wassel-developers.vercel.app']);
 /** Server-configured mapping, chosen only after observing the real account callback. */
 export function mappedCallId(body:Record<string,unknown>,path:string[]|undefined):string|null {
  if(!Array.isArray(path)||!path.length||path.length>5||path.some(key=>typeof key!=='string'||!/^[A-Za-z0-9_]{1,40}$/.test(key)||['__proto__','prototype','constructor'].includes(key)))return null;

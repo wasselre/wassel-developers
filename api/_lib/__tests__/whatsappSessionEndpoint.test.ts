@@ -20,14 +20,14 @@ vi.mock('../waha', () => ({
 }));
 import handler from '../../whatsapp/session';
 import { WhatsAppSetupError } from '../whatsappConnection';
-const req=(action:string, extra:object={})=>new Request('https://fixture.invalid/api/whatsapp/session',{method:'POST',body:JSON.stringify({session:'alkhoyool_sales',action,...extra})});
+const req=(action:string, extra:object={})=>new Request('https://fixture.invalid/api/whatsapp/session',{method:'POST',body:JSON.stringify({session:'app_sales',action,...extra})});
 describe('Administrator cloud phone linking', () => {
   beforeEach(()=>{
     vi.clearAllMocks(); f.actor={is_active:true,profiles:{is_admin:true}};f.enabled=true;
     process.env.WAHA_WEBHOOK_SECRET='h'.repeat(64);
     f.registered.mockResolvedValue({expected_phone:'+966539488231'});
     f.code.mockResolvedValue({code:'ABCD-EFGH'});
-    f.state.mockResolvedValue({name:'alkhoyool_sales',status:'SCAN_QR_CODE',me:null});
+    f.state.mockResolvedValue({name:'app_sales',status:'SCAN_QR_CODE',me:null});
   });
   it('agent and inactive administrator cannot access companion linking credentials', async()=>{
     f.actor.profiles.is_admin=false;expect((await handler(req('request-code'))).status).toBe(403);
@@ -41,7 +41,7 @@ describe('Administrator cloud phone linking', () => {
   it('ignores caller-supplied phone and never caches the linking code', async()=>{
     const response=await handler(req('request-code',{phoneNumber:'966500000000'}));
     expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(f.code).toHaveBeenCalledWith('alkhoyool_sales','+966539488231');
+    expect(f.code).toHaveBeenCalledWith('app_sales','+966539488231');
     expect(await response.json()).toEqual({code:'ABCD-EFGH'});
   });
   it('blocks an unregistered session before contacting the gateway', async()=>{
@@ -54,11 +54,11 @@ describe('Administrator cloud phone linking', () => {
     expect(f.restart).not.toHaveBeenCalled();expect(f.create).not.toHaveBeenCalled();
   });
   it('does not stop a successfully linked expected number', async()=>{
-    f.state.mockResolvedValue({name:'alkhoyool_sales',status:'WORKING',me:{id:'966539488231@c.us'}});
+    f.state.mockResolvedValue({name:'app_sales',status:'WORKING',me:{id:'966539488231@c.us'}});
     expect((await handler(req('stop-pairing'))).status).toBe(200);expect(f.stop).not.toHaveBeenCalled();
   });
   it('refuses an already linked foreign phone', async()=>{
-    f.state.mockResolvedValue({name:'alkhoyool_sales',status:'WORKING',me:{id:'966500000000@c.us'}});
+    f.state.mockResolvedValue({name:'app_sales',status:'WORKING',me:{id:'966500000000@c.us'}});
     expect((await handler(req('stop-pairing'))).status).toBe(409);
   });
 });

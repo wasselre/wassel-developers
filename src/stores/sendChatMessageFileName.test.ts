@@ -22,8 +22,8 @@ beforeEach(() => {
   useAppStore.setState({
     language: 'ar',
     models: [{ id: 'chats', name: 'chats' }] as never,
-    records: { chats: [{ id: 'conversation', model_id: 'chats', data: { wid, kind: 'user', phone: '+966500000001', device_id: 'alkhoyool_sales' } }] as never },
-    waDevices: [{ device_id: 'alkhoyool_sales', is_active: true, is_default: true, phone: '+966500000099' }] as never,
+    records: { chats: [{ id: 'conversation', model_id: 'chats', data: { wid, kind: 'user', phone: '+966500000001', device_id: 'app_sales' } }] as never },
+    waDevices: [{ device_id: 'app_sales', is_active: true, is_default: true, phone: '+966500000099' }] as never,
     waDevicesLive: [],
     chatMessages: {},
   });
@@ -51,7 +51,7 @@ describe('a document sent from the composer', () => {
     const reference = lastBubble().reference;
     // The route records the row (meta.media_filename) before it answers.
     f.handlers.get(`chat_messages:${wid}`)!({ eventType: 'INSERT', new: {
-      id: sentWid, chat_wid: wid, device_id: 'alkhoyool_sales', flow: 'out', kind: 'document', subtype: null, body: null,
+      id: sentWid, chat_wid: wid, device_id: 'app_sales', flow: 'out', kind: 'document', subtype: null, body: null,
       from_phone: null, to_phone: '+966500000001', ack: 'sent', date: new Date().toISOString(), media_file_id: upload,
       media_mime: null, media_size: null, media_caption: null, reference, quoted: null, meta: { media_filename: 'عرض سعر · مساكن لافندر.pdf' },
     } });

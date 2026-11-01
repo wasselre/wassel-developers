@@ -18,7 +18,7 @@ const config = JSON.parse(
   readFileSync(resolve(root, "config/isolation.json"), "utf8"),
 );
 if (
-  config.application !== "alkhoyool-os" ||
+  config.application !== "wassel-developers" ||
   config.supabaseProjectRef !== "bcarvwvdwybriatohjoz"
 )
   throw Error("Wrong project binding");
@@ -27,7 +27,7 @@ const branch = execFileSync("git", ["branch", "--show-current"], {
 }).trim();
 const owner = JSON.parse(
   readFileSync(
-    resolve(root, "../../alkhoyool-sessions/.release.lock/owner.json"),
+    resolve(root, "../../app-sessions/.release.lock/owner.json"),
     "utf8",
   ),
 );
@@ -51,7 +51,7 @@ const connect = async () => {
   const db = new Client({
     host: `db.${config.supabaseProjectRef}.supabase.co`,
     user: "postgres",
-    password: env.ALKHOYOOL_DB_PASSWORD,
+    password: env.APP_DB_PASSWORD,
     database: "postgres",
     port: 5432,
     ssl: { rejectUnauthorized: true, ca: readFileSync(args["--ca"], "utf8") },
@@ -96,8 +96,8 @@ async function liveCheck() {
   });
   const login = checked(
     await client.auth.signInWithPassword({
-      email: env.ALKHOYOOL_ADMIN_EMAIL,
-      password: env.ALKHOYOOL_ADMIN_PASSWORD,
+      email: env.APP_ADMIN_EMAIL,
+      password: env.APP_ADMIN_PASSWORD,
     }),
     "Administrator sign-in",
   );
@@ -134,7 +134,7 @@ async function liveCheck() {
   let fileId, storagePath, first, second;
   const action = async (name, tx = null, payload = {}) =>
     checked(
-      await client.rpc("alkhoyool_inventory_action", {
+      await client.rpc("app_inventory_action", {
         p_action: name,
         p_unit: fixture.unit,
         p_transaction: tx,
@@ -205,14 +205,14 @@ async function liveCheck() {
       );
       await connection.query("SET LOCAL ROLE authenticated");
     }
-    await first.query("SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)", [
+    await first.query("SELECT public.app_inventory_action($1,$2,$3,$4)", [
       "confirm_reservation",
       fixture.unit,
       transactions[0],
       { language: "en", template_json: template },
     ]);
     const competing = second
-      .query("SELECT public.alkhoyool_inventory_action($1,$2,$3,$4)", [
+      .query("SELECT public.app_inventory_action($1,$2,$3,$4)", [
         "confirm_reservation",
         fixture.unit,
         transactions[1],
@@ -251,7 +251,7 @@ async function liveCheck() {
       "Two-connection reservation race passed: real lock contention, exactly one confirmation.",
     );
     const snapshot = checked(
-      await client.rpc("alkhoyool_inventory_snapshot"),
+      await client.rpc("app_inventory_snapshot"),
       "Authenticated snapshot",
     );
     const doc = snapshot.documents.find(
@@ -259,7 +259,7 @@ async function liveCheck() {
     );
     if (!doc || doc.snapshot.unit_number !== "101")
       throw Error("Reservation snapshot missing or wrong");
-    const denied = await anon.rpc("alkhoyool_inventory_snapshot");
+    const denied = await anon.rpc("app_inventory_snapshot");
     if (!denied.error) throw Error("Anonymous snapshot access allowed");
     const bytes = readFileSync(args["--pdf"]);
     if (bytes.subarray(0, 5).toString() !== "%PDF-")
@@ -298,7 +298,7 @@ async function liveCheck() {
       "File metadata",
     );
     checked(
-      await client.rpc("alkhoyool_inventory_attach_document", {
+      await client.rpc("app_inventory_attach_document", {
         p_document: doc.id,
         p_file: fileId,
       }),
@@ -363,10 +363,10 @@ async function liveCheck() {
     await db.query("ROLLBACK");
     await db.query("BEGIN");
     await db.query(
-      "DELETE FROM alkhoyool_inventory_documents WHERE unit_id=$1",
+      "DELETE FROM app_inventory_documents WHERE unit_id=$1",
       [fixture.unit],
     );
-    await db.query("DELETE FROM alkhoyool_inventory_events WHERE unit_id=$1", [
+    await db.query("DELETE FROM app_inventory_events WHERE unit_id=$1", [
       fixture.unit,
     ]);
     await db.query("COMMIT");
@@ -381,7 +381,7 @@ async function liveCheck() {
         "Fixture metadata cleanup",
       );
     await db.query("BEGIN");
-    await db.query("SELECT set_config('alkhoyool.inventory_action','on',true)");
+    await db.query("SELECT set_config('app.inventory_action','on',true)");
     await db.query(
       "DELETE FROM records WHERE id=ANY($1::uuid[]) OR (model_id=(SELECT id FROM models WHERE name='followups') AND data->>'client_id'=$2)",
       [transactions, fixture.client],
@@ -406,7 +406,7 @@ async function liveCheck() {
 try {
   if (mode === "--dry-run") {
     const migration = readdirSync(resolve(root, "supabase/migrations")).find(
-      (x) => x.endsWith("_alkhoyool_inventory_commercial.sql"),
+      (x) => x.endsWith("_inventory_commercial.sql"),
     );
     if (!migration) throw Error("Missing migration");
     await db.query("BEGIN; SET LOCAL lock_timeout='5s'");

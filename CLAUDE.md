@@ -1,4 +1,4 @@
-# Alkhoyool OS — Claude entry point
+# Wassel for Developers — Claude entry point
 
 @AGENTS.md
 

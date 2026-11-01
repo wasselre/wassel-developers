@@ -221,7 +221,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
           <div className={`flex min-w-0 flex-col gap-3 ${railCollapsed ? 'items-center' : 'items-start'}`}>
             <div className="flex items-center gap-3">
               <img
-                src="/assets/alkhoyool-mark.png"
+                src="/assets/app-mark.png"
                 alt="Alkhoyool"
                 className={`${railCollapsed ? 'w-10 h-10' : 'w-12 h-12'} shrink-0 object-contain`}
               />

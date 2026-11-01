@@ -22,7 +22,7 @@ Read-only schema/migration inspection was restricted to project `bcarvwvdwybriat
 
 ## Implementation and acceptance
 
-Implemented in `codex/workspace-c759174e`, under `C:/Users/rayan/Claude/alkhoyool-worktrees/workspace-c759174e`. QA port: 5185. No shared-main or other-session files were edited.
+Implemented in `codex/workspace-c759174e`, under `C:/Users/rayan/Claude/app-worktrees/workspace-c759174e`. QA port: 5185. No shared-main or other-session files were edited.
 
 ### Reused
 
@@ -46,7 +46,7 @@ Existing model records, clients/representatives, permission scopes and field res
 ### Release verification and operating boundaries
 
 - On 2026-10-06 the owner explicitly requested deployment. The Alkhoyool release lock was acquired, fresh main reconciled, and all release checks passed. The migration passed a transactional dry run against PostgreSQL 17 and all installed foundation triggers before application.
-- Supabase assigned migration version **20261006043230** (`alkhoyool_inventory_commercial`). The previously unapplied candidate `20261005212132` was renamed locally to match the actual transport history, with SQL unchanged. Existing Marketing migrations were verified live and left untouched. No real inventory business records were present during migration.
+- Supabase assigned migration version **20261006043230** (`app_inventory_commercial`). The previously unapplied candidate `20261005212132` was renamed locally to match the actual transport history, with SQL unchanged. Existing Marketing migrations were verified live and left untouched. No real inventory business records were present during migration.
 - Real PostgreSQL verification now covers the complete offer/reservation/expiry/cancellation/sale/rollup/snapshot chain with every fixture rolled back. An actual two-connection test observed database lock contention: exactly one reservation committed, and the competing confirmation was refused after it waited. Actual Data API cancellation, administrator access, anonymous denial, Storage upload/attachment/private signed retrieval and immutable PDF object/metadata guards passed. All committed disposable fixtures and their storage object were removed afterward.
 - `scripts/verify-inventory.sql` and the owner-lock-checked `scripts/inventory-qa/release-check.mjs` reproduce these release checks using independently issued Alkhoyool credentials and a verified Supabase CA. Credentials and tokens are never printed. Deployment SHA, READY state, alias and production smoke evidence are recorded on the shared session board by the release owner.
 - Existing database access is approved-administrator-only. The UI honors model/record/field restrictions and preview profiles; broader nonadministrator database authorization has not been enabled.

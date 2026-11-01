@@ -55,15 +55,15 @@ describe('complete paused Instagram workflow',()=>{
     expect(validWorkflowPayload('adcreatives',creativePayload(p,step,media))).toBe(true);
   });
   it.each(['ACTIVE','ARCHIVED','DELETED'])('transport rejects %s and arbitrary node updates',async status=>{
-    vi.stubEnv('ALKHOYOOL_META_WORKFLOW_ENABLED','true');const fetcher=vi.fn(),guard=guardMetaMutations(fetcher);
+    vi.stubEnv('APP_META_WORKFLOW_ENABLED','true');const fetcher=vi.fn(),guard=guardMetaMutations(fetcher);
     const payload=new URLSearchParams(Object.entries({...adPayload({key:'a',kind:'ad',variant:'feed',depends:[],name:'AKW-test'},'1','2'),status}).map(([k,v])=>[k,typeof v==='string'?v:JSON.stringify(v)]));
     await expect(guard(`https://graph.facebook.com/${metaAds.graphVersion}/act_${metaAds.adAccountId}/ads`,{method:'POST',body:payload})).rejects.toThrow();
     await expect(guard(`https://graph.facebook.com/${metaAds.graphVersion}/123`,{method:'POST',body:new URLSearchParams({status:'ACTIVE'})})).rejects.toThrow();expect(fetcher).not.toHaveBeenCalled();
   });
   it('permits only the bound-account reviewed workflow and requires its own runtime flag',async()=>{
     const p=syntheticPlan(),payload=adSetPayload(p,workflowSteps(p)[0]!),body=new URLSearchParams(Object.entries(payload).map(([k,v])=>[k,typeof v==='string'?v:JSON.stringify(v)])),url=`https://graph.facebook.com/${metaAds.graphVersion}/act_${metaAds.adAccountId}/adsets`;
-    const fetcher=vi.fn(async()=>Response.json({id:'1'}));vi.stubEnv('ALKHOYOOL_META_WORKFLOW_ENABLED','false');await expect(guardMetaMutations(fetcher)(url,{method:'POST',body})).rejects.toThrow();
-    vi.stubEnv('ALKHOYOOL_META_WORKFLOW_ENABLED','true');await guardMetaMutations(fetcher)(url,{method:'POST',body});await expect(guardMetaMutations(fetcher)(url.replace(metaAds.adAccountId,'999'),{method:'POST',body})).rejects.toThrow();expect(fetcher).toHaveBeenCalledOnce();
+    const fetcher=vi.fn(async()=>Response.json({id:'1'}));vi.stubEnv('APP_META_WORKFLOW_ENABLED','false');await expect(guardMetaMutations(fetcher)(url,{method:'POST',body})).rejects.toThrow();
+    vi.stubEnv('APP_META_WORKFLOW_ENABLED','true');await guardMetaMutations(fetcher)(url,{method:'POST',body});await expect(guardMetaMutations(fetcher)(url.replace(metaAds.adAccountId,'999'),{method:'POST',body})).rejects.toThrow();expect(fetcher).toHaveBeenCalledOnce();
   });
   it('measures PNG bytes and blocks incompatible slots, low resolution and oversized exports',()=>{
     const b=new Uint8Array(33),v=new DataView(b.buffer);b.set([137,80,78,71,13,10,26,10],0);v.setUint32(8,13);b.set([73,72,68,82],12);v.setUint32(16,1080);v.setUint32(20,1920);
@@ -91,14 +91,14 @@ describe('complete paused Instagram workflow',()=>{
   });
   it('HTTP authorizes every workflow operation and rejects caller overrides/activation',async()=>{
     const p=syntheticPlan(),workflow=vi.fn(async()=>({advertisingEnabled:false})),authorize=vi.fn(async()=>{});
-    const request=(body:unknown)=>new Request('https://alkhoyool.invalid/api/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const request=(body:unknown)=>new Request('https://app.invalid/api/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const base={action:'workflow_prepare',campaign_id:p.campaignId,settings:p.settings,content_ids:[p.content[0]!.id]};
     expect((await metaHttp(request(base),{authorize,workflow})).status).toBe(200);
     expect((await metaHttp(request({...base,status:'ACTIVE'}),{authorize,workflow})).status).toBe(400);
     expect((await metaHttp(request({...base,token:'caller-token'}),{authorize,workflow})).status).toBe(400);
     expect((await metaHttp(request({...base,campaign_id:'foreign'}),{authorize,workflow})).status).toBe(400);
     expect((await metaHttp(request(base),{authorize:async()=>{throw new AuthError(403,'Forbidden');},workflow})).status).toBe(403);
-    expect((await metaHttp(new Request(`https://alkhoyool.invalid/api/meta?campaign_id=${p.campaignId}&view=workflow&view=options`),{authorize,workflow})).status).toBe(400);
+    expect((await metaHttp(new Request(`https://app.invalid/api/meta?campaign_id=${p.campaignId}&view=workflow&view=options`),{authorize,workflow})).status).toBe(400);
     expect(workflow).toHaveBeenCalledOnce();
   });
   it('reconciles a timed-out create and does not create a duplicate',async()=>{

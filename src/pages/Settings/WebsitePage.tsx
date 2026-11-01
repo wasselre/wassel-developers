@@ -1,7 +1,7 @@
 /**
  * «الموقع الإلكتروني» — Website (2026-09-30).
  *
- * ONE page for the projects on the public site (alkhoyool.com): every project
+ * ONE page for the projects on the public site (app.com): every project
  * that is on the website, with its page photos and WhatsApp number edited in a
  * dialog, in place. It replaced the "Project Details Pages" picker (which led
  * to a third, per-project form) and the "Website Settings" card. The
@@ -130,7 +130,7 @@ function ProjectCard({
             {isAr ? 'الصور ورقم الواتساب' : 'Photos and WhatsApp'}
           </button>
           <a
-            href={`https://alkhoyool.com/project?id=${encodeURIComponent(view.id)}`}
+            href={`https://app.com/project?id=${encodeURIComponent(view.id)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-charcoal/45 hover:text-copper transition"
@@ -284,7 +284,7 @@ export default function WebsitePage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-chocolate">{isAr ? 'الموقع الإلكتروني' : 'Website'}</h1>
           <p className="text-sm text-charcoal/45">
-            {isAr ? 'المشاريع المعروضة على alkhoyool.com، وصور صفحاتها ورقم الواتساب.' : 'The projects shown on alkhoyool.com, with their page photos and WhatsApp number.'}
+            {isAr ? 'المشاريع المعروضة على app.com، وصور صفحاتها ورقم الواتساب.' : 'The projects shown on app.com, with their page photos and WhatsApp number.'}
           </p>
         </div>
       </div>

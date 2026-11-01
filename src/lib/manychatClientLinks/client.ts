@@ -13,8 +13,8 @@ export function clientHistoryApi(id: string) {
   const clientId = clientRecordId(id);
   return {
     listMirrorContacts: async (offset = 0, search = ''): Promise<MirrorContact[]> => {
-      let query = database().from('alkhoyool_manychat_client_links')
-        .select('contact:alkhoyool_manychat_contacts!inner(*)').eq('account_id', MANYCHAT_ACCOUNT).eq('client_id', clientId)
+      let query = database().from('app_manychat_client_links')
+        .select('contact:app_manychat_contacts!inner(*)').eq('account_id', MANYCHAT_ACCOUNT).eq('client_id', clientId)
         .order('contact_id').range(offset, offset + 59);
       const filter = contactSearchFilter(search);
       if (filter) query = query.or(filter, { referencedTable: 'contact' });
@@ -24,7 +24,7 @@ export function clientHistoryApi(id: string) {
     },
     readMirrorSync: async () => {
       const [state, links] = await Promise.all([
-        readMirrorSync(), database().from('alkhoyool_manychat_client_links').select('contact_id', { count: 'exact', head: true })
+        readMirrorSync(), database().from('app_manychat_client_links').select('contact_id', { count: 'exact', head: true })
           .eq('account_id', MANYCHAT_ACCOUNT).eq('client_id', clientId),
       ]);
       if (links.error) throw new Error('Client history unavailable');
@@ -32,7 +32,7 @@ export function clientHistoryApi(id: string) {
       return state ? { ...state, conversations_discovered: links.count ?? 0, conversations_completed: links.count ?? 0 } : null;
     },
     readMirrorItems: async (contactId: string, cursor?: MirrorCursor) => {
-      const { data, error } = await database().from('alkhoyool_manychat_client_links').select('contact_id')
+      const { data, error } = await database().from('app_manychat_client_links').select('contact_id')
         .eq('account_id', MANYCHAT_ACCOUNT).eq('client_id', clientId).eq('contact_id', contactId).maybeSingle();
       if (error || !data) throw new Error('Conversation is not linked to this client');
       return readMirrorItems(contactId, cursor);

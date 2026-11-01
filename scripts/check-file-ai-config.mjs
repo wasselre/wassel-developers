@@ -9,12 +9,12 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 // inspect secret files, authorize deployment, or establish runtime readiness.
 export function validateProfile(profile, isolation, enrichmentSource, mediaSource) {
   assert.equal(profile.schemaVersion, 1);
-  assert.equal(isolation.application, 'alkhoyool-os');
+  assert.equal(isolation.application, 'wassel-developers');
   assert.equal(profile.application, isolation.application);
   assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
   assert.equal(profile.credentials.policy, 'owner-authorized-provider-reuse');
   assert.deepEqual(profile.credentials.sharedProviderKeys, ['ANTHROPIC_API_KEY', 'FAL_KEY']);
-  assert.equal(profile.credentials.databaseAndStorage, 'independent-alkhoyool');
+  assert.equal(profile.credentials.databaseAndStorage, 'independent-app');
   assert.equal(profile.activation.enabled, true, 'File-only capability must be explicitly reviewed');
   assert.equal(profile.activation.automaticBackfill, false);
   assert.equal(profile.activation.scope, 'file-enrichment-only');

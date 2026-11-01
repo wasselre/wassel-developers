@@ -4,8 +4,8 @@
  * an overview map. Boxes are steps, lines say "if this result → that next
  * step" in plain words. People who manage workspace settings edit on the
  * canvas (side panel, drag from an outcome handle); Save sends the catalog
- * to alk_sales_catalog_save (validated, versioned, audited), Sales timings to
- * alk_sales_timing_save and operating settings to alk_coverage_save — the
+ * to app_sales_catalog_save (validated, versioned, audited), Sales timings to
+ * app_sales_timing_save and operating settings to app_coverage_save — the
  * stores that own them. The table editors stay available as "List view".
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';

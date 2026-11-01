@@ -1,4 +1,4 @@
-// Watched contacts (alk_manychat_watch): contacts the Inbox thread list never
+// Watched contacts (app_manychat_watch): contacts the Inbox thread list never
 // shows are read by ID at the start of each run (a small fixed share, so an
 // Inbox backlog never starves them), and marked checked. Also ManyChat's
 // broadcast status lists (sent / delivered / read / clicked), read in a bounded

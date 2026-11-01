@@ -26,9 +26,9 @@ function fixture(overrides: Partial<DeleteUserDependencies> = {}) {
 describe('administrator login deletion', () => {
   it('lets the custom domain preflight with the SPA caller headers', async () => {
     const { handle } = fixture();
-    const res = await handle(new Request(projectUrl, { method: 'OPTIONS', headers: { origin: 'https://alkhoyool.wassel.re' } }));
+    const res = await handle(new Request(projectUrl, { method: 'OPTIONS', headers: { origin: 'https://demo.app.wassel.re' } }));
     expect(res.status).toBe(204);
-    expect(res.headers.get('access-control-allow-origin')).toBe('https://alkhoyool.wassel.re');
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://demo.app.wassel.re');
     const allowed = (res.headers.get('access-control-allow-headers') ?? '').split(',').map((h) => h.trim());
     for (const header of ['authorization', 'apikey', 'content-type', 'x-client-info', 'x-wassel-service', 'x-wassel-tab', 'x-wassel-build']) expect(allowed).toContain(header);
   });

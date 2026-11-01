@@ -25,7 +25,7 @@ let messages: ProjectMessage[] = [
 ];
 const wait = () => new Promise((r) => setTimeout(r, 400));
 const ctx = (ready: boolean | null): SendContext => ({
-  line: ready === null ? null : { session: 'alkhoyool_rep_ahmed', phone: '+966511112222', label_ar: 'أحمد النعماني', label_en: 'Ahmed', ready },
+  line: ready === null ? null : { session: 'app_rep_ahmed', phone: '+966511112222', label_ar: 'أحمد النعماني', label_en: 'Ahmed', ready },
   client: { id: 'c1', name: 'محمد العتيبي', phone: '0551112233', main_project_id: null, interest_project_id: 'p-sama' },
   projects: messages,
   sends: [{ id: 's1', project_id: 'p-58', project_name: 'الخيول 58', lang: 'ar', status: 'sent', files: 0, created_at: '2026-10-10T10:00:00Z', sent_by: 'u', error: null }],

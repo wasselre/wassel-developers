@@ -5,7 +5,7 @@
  * gets a call task at once. Here a Sales manager switches it on per event,
  * sets how recent an answered call must be to skip a task, enters the ManyChat
  * tag ID used by salespeople, and sees every request and what it did.
- * Saves go through alk_bot_calls_save, which re-checks the permission.
+ * Saves go through app_bot_calls_save, which re-checks the permission.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';

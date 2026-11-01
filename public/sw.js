@@ -50,8 +50,8 @@ self.addEventListener('push', (event) => {
   const targetUrl = typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//') && !payload.url.includes('\\') ? payload.url : '/';
   const options = {
     body: expiredCall ? 'افتح التطبيق لمعرفة حالة المكالمة' : payload.body || '',
-    icon: '/assets/alkhoyool-mark.png',
-    badge: '/assets/alkhoyool-mark.png',
+    icon: '/assets/app-mark.png',
+    badge: '/assets/app-mark.png',
     // Same tag replaces an earlier notification for the same follow-up rather
     // than stacking three copies of "customer replied" for one conversation.
     tag: payload.tag || undefined,

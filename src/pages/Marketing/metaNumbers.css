@@ -1,128 +1,128 @@
 /* Meta's numbers in the campaign's «Ad leads» tab (StudioMetaNumbers.tsx). */
-.alk-meta-bar {
+.app-meta-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
   padding: 12px 16px;
   background: #fff;
-  border: 1px solid var(--alk-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
 }
-.alk-meta-bar h3 {
+.app-meta-bar h3 {
   margin: 0;
   font-size: 15px;
 }
-.alk-meta-bar .alk-meta-muted {
+.app-meta-bar .app-meta-muted {
   flex: 1;
   min-width: 180px;
 }
-.alk-meta-muted {
+.app-meta-muted {
   color: #908797;
   font-size: 12px;
 }
-.alk-meta-kpis {
+.app-meta-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
   margin: 12px 0 16px;
 }
-.alk-meta-kpis .alk-kpi {
+.app-meta-kpis .app-kpi {
   padding: 13px 14px;
 }
-.alk-meta-kpis .alk-kpi strong {
+.app-meta-kpis .app-kpi strong {
   font-size: 19px;
   margin-top: 6px;
 }
-.alk-meta-kpis-title {
+.app-meta-kpis-title {
   margin: 14px 0 0;
   font-size: 12px;
   font-weight: 700;
   color: #94889f;
 }
-.alk-meta-wrap {
+.app-meta-wrap {
   container-type: inline-size;
 }
-.alk-meta-table th,
-.alk-meta-table td {
+.app-meta-table th,
+.app-meta-table td {
   padding: 10px 12px;
 }
-.alk-meta-band th {
+.app-meta-band th {
   background: #f3eff8;
-  color: var(--alk-purple);
+  color: var(--app-purple);
   text-align: center;
-  border-inline-start: 1px solid var(--alk-line);
+  border-inline-start: 1px solid var(--app-line);
 }
-.alk-meta-group td {
+.app-meta-group td {
   background: #faf8fc;
   white-space: normal;
 }
-.alk-meta-name {
+.app-meta-name {
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
-  color: var(--alk-ink);
+  color: var(--app-ink);
   cursor: pointer;
   text-align: start;
 }
 /* The six numbers: spent, then each step and what one of it cost. */
-.alk-simple-cards {
+.app-simple-cards {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
   margin: 14px 0;
 }
-.alk-simple-card {
+.app-simple-card {
   background: #fff;
-  border: 1px solid var(--alk-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
   padding: 14px 16px;
 }
-.alk-simple-card:first-child {
-  background: var(--alk-purple);
-  border-color: var(--alk-purple);
+.app-simple-card:first-child {
+  background: var(--app-purple);
+  border-color: var(--app-purple);
   color: #fff;
 }
-.alk-simple-card label {
+.app-simple-card label {
   display: block;
   font-size: 12px;
   color: #908797;
 }
-.alk-simple-card:first-child label,
-.alk-simple-card:first-child small {
+.app-simple-card:first-child label,
+.app-simple-card:first-child small {
   color: #ddd3ee;
 }
-.alk-simple-card strong {
+.app-simple-card strong {
   display: block;
   font-size: 24px;
   margin: 6px 0 4px;
 }
-.alk-simple-card small {
+.app-simple-card small {
   display: block;
   font-size: 12px;
   color: #6f6580;
   white-space: nowrap;
 }
 @media (max-width: 900px) {
-  .alk-simple-cards {
+  .app-simple-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 560px) {
-  .alk-simple-cards {
+  .app-simple-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.alk-simple-table th,
-.alk-simple-table td {
+.app-simple-table th,
+.app-simple-table td {
   padding: 11px 14px;
 }
-.alk-simple-table td:first-child {
+.app-simple-table td:first-child {
   white-space: normal;
   min-width: 240px;
 }
-.alk-simple-sub {
+.app-simple-sub {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
@@ -130,95 +130,95 @@
   color: #908797;
   margin-top: 2px;
 }
-.alk-dot-label {
+.app-dot-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
-.alk-dot {
+.app-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #b9b0c4;
 }
-.alk-dot.success {
+.app-dot.success {
   background: #2f9e6b;
 }
-.alk-dot.attention {
+.app-dot.attention {
   background: #d29a2c;
 }
-.alk-dot.danger {
+.app-dot.danger {
   background: #c94a56;
 }
 /* Campaign → ad set → ad: each level its own weight and tint. */
-.alk-tree-campaign td {
+.app-tree-campaign td {
   background: #efe9f6;
-  border-top: 2px solid var(--alk-lavender);
+  border-top: 2px solid var(--app-lavender);
 }
-.alk-tree-campaign .alk-meta-name strong {
+.app-tree-campaign .app-meta-name strong {
   font-size: 14px;
-  color: var(--alk-purple);
+  color: var(--app-purple);
 }
-.alk-tree-adset td {
+.app-tree-adset td {
   background: #f8f5fb;
 }
-.alk-tree-adset .alk-meta-name strong {
+.app-tree-adset .app-meta-name strong {
   font-size: 13px;
 }
-.alk-tree-ad .alk-meta-name strong {
+.app-tree-ad .app-meta-name strong {
   font-weight: 600;
 }
-.alk-meta-table .alk-tree-row .alk-title-cell {
+.app-meta-table .app-tree-row .app-title-cell {
   min-width: 330px;
   max-width: 420px;
 }
-.alk-tree-row .alk-sidebar-note {
+.app-tree-row .app-sidebar-note {
   margin-top: 2px;
   line-height: 1.5;
 }
-.alk-tree-ad .alk-sidebar-note {
+.app-tree-ad .app-sidebar-note {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 340px;
 }
-.alk-tree-name {
+.app-tree-name {
   display: flex;
   align-items: flex-start;
   gap: 6px;
 }
-.alk-tree-fold {
+.app-tree-fold {
   flex: none;
   width: 22px;
   height: 22px;
-  border: 1px solid var(--alk-line);
+  border: 1px solid var(--app-line);
   border-radius: 6px;
   background: #fff;
-  color: var(--alk-purple);
+  color: var(--app-purple);
   cursor: pointer;
   font-size: 11px;
   line-height: 1;
 }
-.alk-tree-fold-space {
+.app-tree-fold-space {
   flex: none;
   width: 22px;
 }
-.alk-tree-level {
+.app-tree-level {
   display: block;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
   color: #9a8fae;
 }
-.alk-tree-campaign .alk-tree-level {
-  color: var(--alk-purple);
+.app-tree-campaign .app-tree-level {
+  color: var(--app-purple);
 }
-.alk-meta-details-row td {
+.app-meta-details-row td {
   background: #fdfbff;
   white-space: normal;
 }
 /* The table scrolls sideways; the details stay in view at its start. */
-.alk-meta-details {
+.app-meta-details {
   position: sticky;
   inset-inline-start: 12px;
   max-width: calc(100cqi - 24px);
@@ -226,40 +226,40 @@
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
 }
-.alk-meta-group-box {
+.app-meta-group-box {
   background: #fff;
-  border: 1px solid var(--alk-line);
+  border: 1px solid var(--app-line);
   border-radius: 10px;
   padding: 10px 12px;
 }
-.alk-meta-group-box h4 {
+.app-meta-group-box h4 {
   margin: 0 0 8px;
   font-size: 12px;
-  color: var(--alk-purple);
+  color: var(--app-purple);
 }
-.alk-meta-group-box dl {
+.app-meta-group-box dl {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 4px 10px;
   margin: 0;
   font-size: 12px;
 }
-.alk-meta-group-box dt {
+.app-meta-group-box dt {
   color: #82788b;
   overflow-wrap: anywhere;
 }
-.alk-meta-group-box dd {
+.app-meta-group-box dd {
   margin: 0;
   font-weight: 600;
   text-align: end;
 }
-.alk-meta-section > summary {
+.app-meta-section > summary {
   cursor: pointer;
   font-weight: 700;
   margin: 18px 0 10px;
 }
 @media (max-width: 640px) {
-  .alk-meta-kpis {
+  .app-meta-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

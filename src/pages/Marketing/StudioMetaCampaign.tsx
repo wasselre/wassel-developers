@@ -20,23 +20,23 @@ export function StudioMetaCampaign({ campaignId }: { campaignId: string }) {
   }
   const created = draft?.state === 'created';
   const unknown = ['attempted', 'uncertain'].includes(draft?.state ?? '');
-  return <section className="alk-card" aria-label="Meta campaign draft">
-    <div className="alk-card-top"><strong>{s.text('الحملة في Meta', 'Campaign in Meta')}</strong>
+  return <section className="app-card" aria-label="Meta campaign draft">
+    <div className="app-card-top"><strong>{s.text('الحملة في Meta', 'Campaign in Meta')}</strong>
       <Status tone={created ? 'success' : 'attention'}>{busy ? s.text('جارٍ الفحص', 'Checking') : created ? s.text('أُنشئت · متوقفة', 'Created · paused') : unknown ? s.text('تحتاج تأكيد النتيجة', 'Confirmation needed') : s.text('لم تُنشأ بعد', 'Not created')}</Status>
     </div>
-    <p className="alk-sidebar-note">{s.text('أنشئ الحملة العقارية متوقفة، ثم جهّز مجموعاتها وتصاميمها وإعلاناتها في القسم التالي. يبقى الإنفاق غير مفعّل.', 'Create the paused housing campaign, then prepare its ad sets, creatives and ads below. Spending remains disabled.')}</p>
-    {created && <><p>Meta ID: <bdi>{draft.metaId}</bdi></p><a className="alk-btn" href={draft.metaUrl} target="_blank" rel="noreferrer">{s.text('فتح في مدير الإعلانات', 'Open in Ads Manager')}</a></>}
+    <p className="app-sidebar-note">{s.text('أنشئ الحملة العقارية متوقفة، ثم جهّز مجموعاتها وتصاميمها وإعلاناتها في القسم التالي. يبقى الإنفاق غير مفعّل.', 'Create the paused housing campaign, then prepare its ad sets, creatives and ads below. Spending remains disabled.')}</p>
+    {created && <><p>Meta ID: <bdi>{draft.metaId}</bdi></p><a className="app-btn" href={draft.metaUrl} target="_blank" rel="noreferrer">{s.text('فتح في مدير الإعلانات', 'Open in Ads Manager')}</a></>}
     {unknown && <p role="status">{s.text('قد يكون الطلب وصل إلى Meta. أعد التحقق من النتيجة؛ لن يُرسل طلب إنشاء آخر.', 'Meta may have received the request. Recheck its result; another create request will not be sent.')}</p>}
     {draft?.state === 'rejected' && <p role="alert">{s.text('رفضت Meta الإنشاء. راجع صلاحيات الحساب وإعداداته قبل إعادة المحاولة.', 'Meta rejected creation. Review account permissions and settings before retrying.')} {draft.reason}</p>}
     {error && <p role="alert">{error}</p>}
-    {draft?.checkedAt && <p className="alk-sidebar-note">{s.text('آخر تأكيد للتوقف', 'Last confirmed paused')}: {new Date(draft.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
-    {review ? <div className="alk-notice">
+    {draft?.checkedAt && <p className="app-sidebar-note">{s.text('آخر تأكيد للتوقف', 'Last confirmed paused')}: {new Date(draft.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
+    {review ? <div className="app-notice">
       <p>{s.text('سيُرسل اسم الحملة وهدفها إلى حساب Alkhoyool - 2 بالحالة PAUSED، دون ميزانية أو إعلانات. لن يبدأ أي إنفاق.', 'The campaign name and objective will be sent to Alkhoyool - 2 with PAUSED status, without a budget or ads. Spending will not begin.')}</p>
-      <button className="alk-btn primary" disabled={busy} onClick={() => void act(draft?.state === 'rejected' ? 'retry_paused' : 'create_paused')}>{s.text('تأكيد إنشاء حملة متوقفة', 'Confirm paused campaign creation')}</button>
-      <button className="alk-btn" disabled={busy} onClick={() => setReview(false)}>{s.text('إلغاء', 'Cancel')}</button>
-    </div> : <div className="alk-actions" style={{ marginTop: 12 }}>
-      {draft && !created && !unknown && <button className="alk-btn primary" disabled={busy} onClick={() => setReview(true)}>{draft.state === 'rejected' ? s.text('إعادة محاولة الإنشاء', 'Retry creation') : s.text('إنشاء حملة متوقفة في Meta', 'Create paused campaign in Meta')}</button>}
-      <button className="alk-btn" disabled={busy} onClick={() => void act(draft && draft.state !== 'not_created' ? 'recheck' : undefined)}>{s.text('إعادة فحص Meta', 'Recheck Meta')}</button>
+      <button className="app-btn primary" disabled={busy} onClick={() => void act(draft?.state === 'rejected' ? 'retry_paused' : 'create_paused')}>{s.text('تأكيد إنشاء حملة متوقفة', 'Confirm paused campaign creation')}</button>
+      <button className="app-btn" disabled={busy} onClick={() => setReview(false)}>{s.text('إلغاء', 'Cancel')}</button>
+    </div> : <div className="app-actions" style={{ marginTop: 12 }}>
+      {draft && !created && !unknown && <button className="app-btn primary" disabled={busy} onClick={() => setReview(true)}>{draft.state === 'rejected' ? s.text('إعادة محاولة الإنشاء', 'Retry creation') : s.text('إنشاء حملة متوقفة في Meta', 'Create paused campaign in Meta')}</button>}
+      <button className="app-btn" disabled={busy} onClick={() => void act(draft && draft.state !== 'not_created' ? 'recheck' : undefined)}>{s.text('إعادة فحص Meta', 'Recheck Meta')}</button>
     </div>}
   </section>;
 }

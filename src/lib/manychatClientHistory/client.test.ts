@@ -15,7 +15,7 @@ describe('Client ManyChat history', () => {
   it('lists the conversations linked to the client', async () => {
     rpc.mockResolvedValue({ data: [{ contact_id: '123' }], error: null });
     expect(await clientHistory.contacts(clientId)).toEqual([{ contact_id: '123' }]);
-    expect(rpc).toHaveBeenCalledWith('alkhoyool_manychat_client_contacts', { p_client: clientId });
+    expect(rpc).toHaveBeenCalledWith('app_manychat_client_contacts', { p_client: clientId });
   });
   it('reports a denied or failed read as unavailable', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'not_authorized' } });
@@ -26,10 +26,10 @@ describe('Client ManyChat history', () => {
     const page = await clientHistory.items(clientId, '123');
     expect(page.items).toHaveLength(60);
     expect(page.next).toEqual({ sortId: 141, partIndex: 0, sourceKey: item(141).source_key });
-    expect(rpc).toHaveBeenCalledWith('alkhoyool_manychat_client_items', { p_client: clientId, p_contact: '123' });
+    expect(rpc).toHaveBeenCalledWith('app_manychat_client_items', { p_client: clientId, p_contact: '123' });
     rpc.mockResolvedValue({ data: [item(5)], error: null });
     const older = await clientHistory.items(clientId, '123', page.next);
     expect(older.next).toBeUndefined();
-    expect(rpc).toHaveBeenLastCalledWith('alkhoyool_manychat_client_items', { p_client: clientId, p_contact: '123', p_sort: 141, p_part: 0, p_key: item(141).source_key });
+    expect(rpc).toHaveBeenLastCalledWith('app_manychat_client_items', { p_client: clientId, p_contact: '123', p_sort: 141, p_part: 0, p_key: item(141).source_key });
   });
 });

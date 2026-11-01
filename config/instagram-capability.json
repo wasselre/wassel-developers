@@ -3,5 +3,5 @@
   "wrappedEntryPoints": ["api/instagram.ts", "api/cron/instagram.ts"],
   "crons": [],
   "activationCron": {"path": "/api/cron/instagram", "schedule": "*/5 * * * *"},
-  "enableEnvironmentVariable": "ALKHOYOOL_INSTAGRAM_ENABLED"
+  "enableEnvironmentVariable": "APP_INSTAGRAM_ENABLED"
 }

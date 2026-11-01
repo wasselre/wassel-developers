@@ -9,14 +9,14 @@ type PairingBinding = {
 };
 
 function approved(binding: PairingBinding): boolean {
-  return binding.application === 'alkhoyool-os'
+  return binding.application === 'wassel-developers'
     && binding.supabaseProjectRef === isolation.supabaseProjectRef
-    && binding.salesSession === 'alkhoyool_sales'
+    && binding.salesSession === 'app_sales'
     && binding.pairingEnabled === true;
 }
 
 const SEGMENT = '[^/?#]+';
-const OWN_SESSION = /^alkhoyool_[a-z0-9_]{1,48}$/;
+const OWN_SESSION = /^app_[a-z0-9_]{1,48}$/;
 
 /** The operations line plus every reviewed line in config/whatsapp.json. */
 export function approvedSessions(binding: PairingBinding = whatsapp): string[] {

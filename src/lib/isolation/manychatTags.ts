@@ -24,7 +24,7 @@ export function manychatTagsPathEnabled(path: string, config: Binding = binding)
 }
 
 /** Server-only exception for the bound ManyChat tag operations. */
-export function permitsManyChatTags(url: URL, method: string, enabled = process.env.ALKHOYOOL_MANYCHAT_TAGS_ENABLED === 'true', config: Binding = binding): boolean {
+export function permitsManyChatTags(url: URL, method: string, enabled = process.env.APP_MANYCHAT_TAGS_ENABLED === 'true', config: Binding = binding): boolean {
   if (!enabled || !config.tagWritesEnabled || url.origin !== config.apiOrigin || url.username || url.password || url.hash) return false;
   const op = OPERATIONS[url.pathname];
   if (!op || op.method !== method) return false;

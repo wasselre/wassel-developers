@@ -9,7 +9,7 @@ import { followupReason } from '@/lib/salesProcess/followupReason';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
 import OutcomePanel from '@/pages/Followups/components/OutcomePanel';
 import { resolveChatSuggestion, type ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
-import { salesRpc } from '@/lib/alkhoyoolSales/client';
+import { salesRpc } from '@/lib/appSales/client';
 
 /**
  * "Complete WhatsApp Follow-Up" — shown when the rep clicks Done/Resolve on a
@@ -98,13 +98,13 @@ export default function CompleteWhatsAppFollowupModal({
   // state (arms the 24h escalation) and DO NOT resolve the chat — the rep is
   // still waiting, so the conversation stays open. Mirrors the Workspace's
   // handleWhatsAppSent(null).
-  // Level Zero: the waiting state is server-owned (alk_sales_record_save
+  // Level Zero: the waiting state is server-owned (app_sales_record_save
   // refuses whatsapp_state changes), so this uses the same checked engine
   // action as the Follow-up Workspace; the engine sets the 24h / day-5 timers.
   const doMarkWaiting = async () => {
     setSaving(true);
     try {
-      await salesRpc('alk_sales_mark_waiting', { p_task: followup.id, p_chat: chatRecordId });
+      await salesRpc('app_sales_mark_waiting', { p_task: followup.id, p_chat: chatRecordId });
       addToast(isAr ? 'بانتظار رد العميل' : 'Marked as waiting for reply', 'success');
       onClose(); // deliberately NOT resolving the chat
     } catch (error) { addToast(error instanceof Error ? error.message : String(error), 'error'); }

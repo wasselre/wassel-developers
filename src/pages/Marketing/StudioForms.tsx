@@ -18,7 +18,7 @@ import { FORMAT_TYPE, formatProblem, normalizeSpec, type PostSpec } from "@/lib/
 import {
   type CampaignSettings,
   type Preset,
-} from "@/lib/marketingOS/alkhoyool";
+} from "@/lib/marketingOS/app";
 import { useStudio, ErrorNotice, Money } from "./StudioWorkspace";
 
 export function Modal({
@@ -76,26 +76,26 @@ export function Modal({
     };
   }, []);
   return (
-    <div className="alk-modal-backdrop">
+    <div className="app-modal-backdrop">
       <div
         ref={ref}
-        className={`alk-modal ${wide ? "wide" : ""}`}
+        className={`app-modal ${wide ? "wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <div className="alk-modal-header">
+        <div className="app-modal-header">
           <h3>{title}</h3>
           <button
-            className="alk-btn icon"
+            className="app-btn icon"
             onClick={onClose}
             aria-label={text("إغلاق", "Close")}
           >
             <X size={18} />
           </button>
         </div>
-        <div className="alk-modal-body">{children}</div>
-        {footer && <div className="alk-modal-footer">{footer}</div>}
+        <div className="app-modal-body">{children}</div>
+        {footer && <div className="app-modal-footer">{footer}</div>}
       </div>
     </div>
   );
@@ -117,7 +117,7 @@ export function Field({
     typeof children.type === "string" &&
     ["input", "select", "textarea"].includes(children.type);
   return (
-    <div className={`alk-field ${full ? "full" : ""}`}>
+    <div className={`app-field ${full ? "full" : ""}`}>
       <label htmlFor={control ? id : undefined}>{label}</label>
       {control
         ? cloneElement(children as ReactElement<{ id?: string }>, { id })
@@ -137,7 +137,7 @@ export function SettingsFields({
   const set = (key: keyof CampaignSettings, value: unknown) =>
     setSettings({ ...settings, [key]: value });
   return (
-    <div className="alk-fields">
+    <div className="app-fields">
       <Field label={text("الهدف", "Objective")}>
         <select
           value={settings.objective}
@@ -199,14 +199,14 @@ export function SettingsFields({
         />
       </Field>
       <Field label={text("المواضع", "Placements")} full>
-        <div className="alk-meta-row">
+        <div className="app-meta-row">
           {[
             "facebook_feed",
             "instagram_feed",
             "instagram_reels",
             "instagram_stories",
           ].map((p) => (
-            <label className="alk-check" key={p}>
+            <label className="app-check" key={p}>
               <input
                 type="checkbox"
                 checked={settings.placements.includes(p)}
@@ -302,20 +302,20 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <button
-            className="alk-btn"
+            className="app-btn"
             disabled={s.busy}
             onClick={() => (stage ? setStage(stage - 1) : onClose())}
           >
             {stage ? s.text("السابق", "Back") : s.text("إلغاء", "Cancel")}
           </button>
           {stage < 2 ? (
-            <button className="alk-btn primary" onClick={next}>
+            <button className="app-btn primary" onClick={next}>
               {s.text("التالي", "Continue")}
               {s.ar ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
             </button>
           ) : (
             <button
-              className="alk-btn primary"
+              className="app-btn primary"
               disabled={s.busy}
               onClick={() => void submit()}
             >
@@ -328,7 +328,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="alk-stage-track">
+      <div className="app-stage-track">
         {[
           s.text("المشروع والقالب", "Project & preset"),
           s.text("الإعدادات", "Settings"),
@@ -344,7 +344,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
       </div>
       <ErrorNotice error={error} />
       {stage === 0 ? (
-        <div className="alk-fields">
+        <div className="app-fields">
           <Field label={s.text("المشروع", "Project")} full>
             <select
               value={project}
@@ -361,7 +361,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
             </select>
           </Field>
           {!s.data.projects.length && (
-            <div className="alk-notice">
+            <div className="app-notice">
               {s.text(
                 "أضف مشروع الشركة في قسم المشاريع أولاً، ثم يمكنك ربط الحملة به.",
                 "Add your company project in Projects first, then link its campaign here.",
@@ -384,7 +384,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
               ))}
             </select>
           </Field>
-          <p className="alk-sidebar-note">
+          <p className="app-sidebar-note">
             {s.text(
               "القالب نقطة بداية؛ يمكنك تعديل إعدادات هذه الحملة قبل التأكيد.",
               "A preset is your starting point. Adjust this campaign before confirming.",
@@ -393,7 +393,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
         </div>
       ) : stage === 1 ? (
         <>
-          <div className="alk-fields">
+          <div className="app-fields">
             <Field label={s.text("اسم الحملة", "Campaign name")} full>
               <input
                 required
@@ -417,13 +417,13 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
               />
             </Field>
           </div>
-          <div className="alk-divider" />
+          <div className="app-divider" />
           <SettingsFields settings={settings} setSettings={setSettings} />
         </>
       ) : (
-        <div className="alk-stack">
+        <div className="app-stack">
           <h3>{name}</h3>
-          <dl className="alk-details">
+          <dl className="app-details">
             <div>
               <dt>{s.text("المشروع", "Project")}</dt>
               <dd>{s.projectName(project)}</dd>
@@ -445,7 +445,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
               </dd>
             </div>
           </dl>
-          <div className="alk-notice">
+          <div className="app-notice">
             {s.text(
                 "ستُحفظ الحملة محلياً. بعد الحفظ يمكنك فتحها وإنشاء حملة متوقفة في Meta بشكل مستقل. لن تُرسل الميزانية أو تُنشأ مجموعات إعلانات أو إعلانات، ولن يبدأ إنفاق.",
                 "This saves the campaign locally. Open it afterward to explicitly create a paused campaign in Meta. Budgets, ad sets and ads are not sent or created, and spending does not begin.",
@@ -482,7 +482,7 @@ export function PresetEditor({
       onClose={onClose}
       footer={
         <button
-          className="alk-btn primary"
+          className="app-btn primary"
           disabled={s.busy || !ar.trim() || !en.trim()}
           onClick={async () => {
             try {
@@ -503,7 +503,7 @@ export function PresetEditor({
       }
     >
       <ErrorNotice error={error} />
-      <div className="alk-fields">
+      <div className="app-fields">
         <Field label={s.text("الاسم بالعربية", "Arabic name")}>
           <input value={ar} onChange={(e) => setAr(e.target.value)} />
         </Field>
@@ -511,7 +511,7 @@ export function PresetEditor({
           <input value={en} onChange={(e) => setEn(e.target.value)} />
         </Field>
       </div>
-      <div className="alk-divider" />
+      <div className="app-divider" />
       <SettingsFields settings={settings} setSettings={setSettings} />
     </Modal>
   );
@@ -627,11 +627,11 @@ export function NewContent({
       onClose={onClose}
       footer={
         <>
-          <button className="alk-btn" onClick={onClose}>
+          <button className="app-btn" onClick={onClose}>
             {s.text("إلغاء", "Cancel")}
           </button>
           <button
-            className="alk-btn primary"
+            className="app-btn primary"
             disabled={s.busy}
             onClick={() => void submit()}
           >
@@ -641,7 +641,7 @@ export function NewContent({
       }
     >
       <ErrorNotice error={error} />
-      <div className="alk-fields">
+      <div className="app-fields">
         <Field label={s.text("عنوان المحتوى", "Content title")} full>
           <input value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
@@ -746,7 +746,7 @@ export function NewContent({
             </Field>
             {!catalog.length && !catalogError && (
             <Field label={s.text("القنوات المقصودة", "Intended channels")} full>
-              <div className="alk-meta-row">
+              <div className="app-meta-row">
                 {[
                   "instagram",
                   "facebook",
@@ -756,7 +756,7 @@ export function NewContent({
                   "linkedin",
                   "x",
                 ].map((p) => (
-                  <label className="alk-check" key={p}>
+                  <label className="app-check" key={p}>
                     <input
                       type="checkbox"
                       checked={channels.includes(p)}
@@ -778,9 +778,9 @@ export function NewContent({
         )}
         {catalogError && (
           <Field full label={s.text("المنصات والمواضع", "Platforms & placements")}>
-            <div className="alk-notice danger" role="alert">
+            <div className="app-notice danger" role="alert">
               <span>{s.text("تعذّر تحميل المنصات: ", "Platforms could not be loaded: ")}{catalogError}</span>{" "}
-              <button type="button" className="alk-btn" onClick={loadCatalog}>{s.text("أعد المحاولة", "Retry")}</button>
+              <button type="button" className="app-btn" onClick={loadCatalog}>{s.text("أعد المحاولة", "Retry")}</button>
             </div>
           </Field>
         )}
@@ -790,17 +790,17 @@ export function NewContent({
           </Field>
         )}
       </div>
-      <div className="alk-divider" />
-      <h3 className="alk-panel-title">
+      <div className="app-divider" />
+      <h3 className="app-panel-title">
         {s.text("مسؤوليات الإنتاج", "Production owners")}
       </h3>
-      <p className="alk-muted">
+      <p className="app-muted">
         {s.text(
           "المواعيد تُحسب رجوعاً من تاريخ النشر. اترك الاختيار تلقائياً ليُسند لصاحب أكبر طاقة متاحة.",
           "Deadlines are counted back from the posting date. Leave it on automatic to assign whoever has the most free capacity.",
         )}
       </p>
-      <div className="alk-fields">
+      <div className="app-fields">
         {workflowSteps.map((step) => (
           <Field label={`${s.ar ? step.name_ar : step.name_en}${step.role_name_en ? ` · ${s.ar ? step.role_name_ar : step.role_name_en}` : ""}`} key={step.key}>
             <select

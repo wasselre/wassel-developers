@@ -1,8 +1,8 @@
 /**
  * When an open sales task becomes late (owner, 2026-10-20): at the end of the
  * assignee's shift that covers its due time, not at the due time itself. The
- * database works it out (`alk_task_late_after`, migration
- * 20261020200000_alkhoyool_shift_late_tasks.sql), so the app and the home
+ * database works it out (`app_task_late_after`, migration
+ * 20261020200000_shift_late_tasks.sql), so the app and the home
  * page count the same tasks.
  *
  * The moments are kept in memory and refreshed in the background at most once
@@ -23,7 +23,7 @@ function refresh(): void {
   fetchedAt = Date.now();
   inFlight = (async () => {
     try {
-      const { data, error } = await supabase.rpc('alk_task_late_after', {});
+      const { data, error } = await supabase.rpc('app_task_late_after', {});
       if (error || !data || typeof data !== 'object') return;
       const next = new Map<string, number>();
       for (const [id, at] of Object.entries(data as Record<string, unknown>)) {

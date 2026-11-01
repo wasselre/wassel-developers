@@ -29,7 +29,7 @@ function Preview(){
   },[scenario]);
   return <div className="h-dvh flex flex-col bg-cream" dir={ar?'rtl':'ltr'}>
     <header className="p-3 flex flex-wrap gap-4 items-center text-xs bg-white border-b border-sand/30">
-      <img src="/assets/alkhoyool-logo-full.png" className="h-9" alt="Alkhoyool"/><span>LOCAL PREVIEW · SYNTHETIC ONLY</span>
+      <img src="/assets/app-logo-full.png" className="h-9" alt="Alkhoyool"/><span>LOCAL PREVIEW · SYNTHETIC ONLY</span>
       <span role="status" aria-label="Sample send requests">{ar?'طلبات إرسال تجريبية':'Sample send requests'}: {requests}</span>
       <button type="button" onClick={()=>setAr(v=>!v)} className="ms-auto underline">العربية / English</button>
       <select aria-label="Test scenario" value={scenario} onChange={event=>{setScenario(event.target.value);setRecorded([]);setRequests(0);}} className="rounded border p-1">

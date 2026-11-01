@@ -62,11 +62,11 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const manychatSignalsApi = {
-  settings: (workspaceId: string) => rpc<ManyChatSettings>('alk_manychat_settings', { p_workspace: workspaceId }),
+  settings: (workspaceId: string) => rpc<ManyChatSettings>('app_manychat_settings', { p_workspace: workspaceId }),
   save: (workspaceId: string, action: SettingsAction, payload: Record<string, unknown>) =>
-    rpc<ManyChatSettings>('alk_manychat_settings_save', { p_workspace: workspaceId, p_action: action, p_payload: payload }),
-  client: (clientId: string) => rpc<ClientManyChat>('alk_client_manychat', { p_client: clientId }),
-  report: (from: string, to: string) => rpc<SalesRequestsReport>('alk_sales_requests_report', { p_from: from, p_to: to }),
+    rpc<ManyChatSettings>('app_manychat_settings_save', { p_workspace: workspaceId, p_action: action, p_payload: payload }),
+  client: (clientId: string) => rpc<ClientManyChat>('app_client_manychat', { p_client: clientId }),
+  report: (from: string, to: string) => rpc<SalesRequestsReport>('app_sales_requests_report', { p_from: from, p_to: to }),
 };
 export type ManyChatSignalsApi = typeof manychatSignalsApi;
 

@@ -25,7 +25,7 @@ export function contactSearchFilter(value: string): string | undefined {
   return term ? `display_name.ilike.%${term}%,phone.ilike.%${term}%,whatsapp_id.ilike.%${term}%` : undefined;
 }
 export async function listMirrorContacts(offset = 0, search = ''): Promise<MirrorContact[]> {
-  let query = database().from('alkhoyool_manychat_contacts').select('*')
+  let query = database().from('app_manychat_contacts').select('*')
     .eq('account_id', MANYCHAT_ACCOUNT).order('last_activity_at', { ascending: false, nullsFirst: false }).order('contact_id').range(offset, offset + 59);
   const filter = contactSearchFilter(search);
   if (filter) query = query.or(filter);
@@ -33,7 +33,7 @@ export async function listMirrorContacts(offset = 0, search = ''): Promise<Mirro
   if (error) throw new Error('ManyChat feed unavailable'); return data as MirrorContact[];
 }
 export async function readMirrorSync(): Promise<MirrorSync | null> {
-  const { data, error } = await database().from('alkhoyool_manychat_sync').select('*').eq('account_id', MANYCHAT_ACCOUNT).maybeSingle();
+  const { data, error } = await database().from('app_manychat_sync').select('*').eq('account_id', MANYCHAT_ACCOUNT).maybeSingle();
   if (error) throw new Error('ManyChat feed unavailable'); return data as MirrorSync | null;
 }
 export function cursorFilter(cursor: MirrorCursor): string {
@@ -41,7 +41,7 @@ export function cursorFilter(cursor: MirrorCursor): string {
   return `sort_id.lt.${cursor.sortId},and(sort_id.eq.${cursor.sortId},part_index.lt.${cursor.partIndex}),and(sort_id.eq.${cursor.sortId},part_index.eq.${cursor.partIndex},source_key.lt.${cursor.sourceKey})`;
 }
 export async function readMirrorItems(id: string, cursor?: MirrorCursor): Promise<{ items: MirrorItem[]; next?: MirrorCursor }> {
-  let query = database().from('alkhoyool_manychat_items').select('*').eq('account_id', MANYCHAT_ACCOUNT).eq('contact_id', contactId(id))
+  let query = database().from('app_manychat_items').select('*').eq('account_id', MANYCHAT_ACCOUNT).eq('contact_id', contactId(id))
     .order('sort_id', { ascending: false }).order('part_index', { ascending: false }).order('source_key', { ascending: false }).limit(61);
   if (cursor) query = query.or(cursorFilter(cursor));
   const { data, error } = await query;

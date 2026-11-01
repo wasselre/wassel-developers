@@ -11,7 +11,7 @@ export const maqsamPhoneUrl=binding.portalUrl;
 export function liveCalls(rows:IncomingCall[],now=Date.now()) {return rows.filter(c=>c.state==='ringing'&&Number.isFinite(Date.parse(c.expires_at))&&Date.parse(c.expires_at)>now);}
 export async function loadSettings():Promise<IncomingSettings|null>{
  if(incomingPreview())return preview!.settings();if(!incomingEnabled()||!supabase)return null;
- const {data,error}=await supabase.from('alk_maqsam_incoming_settings').select('enabled,recipient_id').eq('singleton',true).maybeSingle();if(error)throw new Error('Call alert settings unavailable');return data;
+ const {data,error}=await supabase.from('app_maqsam_incoming_settings').select('enabled,recipient_id').eq('singleton',true).maybeSingle();if(error)throw new Error('Call alert settings unavailable');return data;
 }
 /** Window event after routing is saved here, so this tab's alerts reread it at once. */
 export const SETTINGS_SAVED_EVENT='maqsam-incoming-settings-saved';
@@ -19,13 +19,13 @@ export async function saveSettings(value:IncomingSettings){
  if(incomingPreview())await preview!.save(value);
  else{
   if(!incomingEnabled()||!supabase)throw new Error('Call alerts not activated');
-  const {data,error}=await supabase.from('alk_maqsam_incoming_settings').update(value).eq('singleton',true).select('singleton');if(error||data?.length!==1)throw new Error('Could not save call alert routing');
+  const {data,error}=await supabase.from('app_maqsam_incoming_settings').update(value).eq('singleton',true).select('singleton');if(error||data?.length!==1)throw new Error('Could not save call alert routing');
  }
  window.dispatchEvent(new Event(SETTINGS_SAVED_EVENT));
 }
 export async function loadCalls(user:string):Promise<IncomingCall[]>{
  if(incomingPreview())return preview!.calls(user);if(!incomingEnabled()||!supabase)return [];
- const {data,error}=await supabase.from('alk_maqsam_incoming_calls').select('provider_id,recipient_id,caller_phone,state,started_at,expires_at').eq('recipient_id',user).eq('state','ringing').gt('expires_at',new Date().toISOString()).order('started_at',{ascending:false}).limit(10);if(error)throw new Error('Incoming call connection unavailable');return data??[];
+ const {data,error}=await supabase.from('app_maqsam_incoming_calls').select('provider_id,recipient_id,caller_phone,state,started_at,expires_at').eq('recipient_id',user).eq('state','ringing').gt('expires_at',new Date().toISOString()).order('started_at',{ascending:false}).limit(10);if(error)throw new Error('Incoming call connection unavailable');return data??[];
 }
 export async function deviceRequest(action:'device-status'|'test',endpoint?:string):Promise<Record<string,unknown>>{
  if(incomingPreview())return preview!.device(action,endpoint);

@@ -1,9 +1,9 @@
 {
-  "application": "alkhoyool-os",
+  "application": "wassel-developers",
   "accountId": "1569714",
   "apiOrigin": "https://api.manychat.com",
   "credentialEnvironmentVariable": "MANYCHAT_API_KEY",
-  "enableEnvironmentVariable": "ALKHOYOOL_MANYCHAT_TAGS_ENABLED",
+  "enableEnvironmentVariable": "APP_MANYCHAT_TAGS_ENABLED",
   "tagWritesEnabled": true,
   "tagsPerSecond": 5,
   "runBudgetSeconds": 45,

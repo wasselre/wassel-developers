@@ -138,7 +138,7 @@ export default function SalesConsultantApplicationPage() {
 
       <div className="mx-auto w-full max-w-xl px-4 py-6 sm:py-10">
         <header className="flex justify-center mb-6">
-          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-20 sm:h-24" />
+          <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-20 sm:h-24" />
         </header>
 
         {phase === 'intro' && <IntroScreen onStart={startApplication} hasDraft={!!(answers.full_name || answers.phone)} />}

@@ -3,10 +3,10 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 
-export async function marketingDatabase({ through = '_alkhoyool_marketing_access.sql' } = {}) {
+export async function marketingDatabase({ through = '_marketing_access.sql' } = {}) {
   const migrations = readdirSync('supabase/migrations');
   const read = (suffix) => readFileSync('supabase/migrations/' + migrations.find((n) => n.endsWith(suffix)), 'utf8');
-  const baseline = read('_alkhoyool_foundation_02.sql').replace(/\r/g, '');
+  const baseline = read('_foundation_02.sql').replace(/\r/g, '');
   const table = (name) => {
     const i = baseline.indexOf(`CREATE TABLE IF NOT EXISTS public."${name}" (`);
     if (i < 0) throw new Error('missing table ' + name);
@@ -20,8 +20,8 @@ export async function marketingDatabase({ through = '_alkhoyool_marketing_access
   const ADMIN_PROFILE = 'ed8349bc-e083-46cb-9bcb-34727fb7fb78';
   await db.exec(`
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-  CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private; CREATE SCHEMA extensions;
-  GRANT USAGE ON SCHEMA public, auth, alkhoyool_private TO authenticated, service_role;
+  CREATE SCHEMA auth; CREATE SCHEMA app_private; CREATE SCHEMA extensions;
+  GRANT USAGE ON SCHEMA public, auth, app_private TO authenticated, service_role;
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
   CREATE FUNCTION public.uuid_generate_v4() RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
   CREATE FUNCTION public.wassell_search_norm(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(t) $$;
@@ -31,9 +31,9 @@ export async function marketingDatabase({ through = '_alkhoyool_marketing_access
     auth_uid uuid, is_active boolean DEFAULT true, profile_id uuid REFERENCES profiles);
   CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE);
   CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid NOT NULL REFERENCES models, data jsonb NOT NULL DEFAULT '{}');
-  CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+  CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
     $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
-  CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
+  CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
   ${TABLES.map(table).join('\n')}
   CREATE UNIQUE INDEX ON public.mos_content_versions(content_id, round);
   CREATE UNIQUE INDEX ON public.mos_completion_events(event_id);
@@ -61,9 +61,9 @@ export async function marketingDatabase({ through = '_alkhoyool_marketing_access
   const PROJECT = uuid(500);
   await db.query(`insert into records(id,model_id,data) select $1, id, '{"project_name":"Synthetic project"}' from models where name='all_projects'`, [PROJECT]);
 
-  for (const m of ['_alkhoyool_workspaces_access.sql', '_alkhoyool_marketing_workspace.sql', '_alkhoyool_marketing_integrity.sql', '_alkhoyool_marketing_access.sql', '_alkhoyool_content_planning.sql',
-    '_alkhoyool_placement_shapes.sql', '_alkhoyool_never_raise_40001.sql', '_alkhoyool_batch_planner_checks.sql',
-    '_alkhoyool_platform_first_formats.sql']) {
+  for (const m of ['_workspaces_access.sql', '_marketing_workspace.sql', '_marketing_integrity.sql', '_marketing_access.sql', '_content_planning.sql',
+    '_placement_shapes.sql', '_never_raise_40001.sql', '_batch_planner_checks.sql',
+    '_platform_first_formats.sql']) {
     await db.exec(read(m));
     if (m === through) break;
   }
@@ -72,9 +72,9 @@ export async function marketingDatabase({ through = '_alkhoyool_marketing_access
   const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? {})[0];
   const as = (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
   const reset = () => db.exec('RESET ROLE');
-  const mk = (action, payload) => scalar('select public.alkhoyool_marketing($1,$2)', [action, JSON.stringify(payload)]);
-  const access = async (action, payload) => scalar(`select public.alk_access_save((select id from alk_workspaces where kind='marketing'),$1,$2)`, [action, JSON.stringify(payload)]);
-  const role = (key) => scalar(`select r.id from alk_workspace_roles r join alk_workspaces w on w.id=r.workspace_id and w.kind='marketing' where r.key=$1`, [key]);
+  const mk = (action, payload) => scalar('select public.app_marketing($1,$2)', [action, JSON.stringify(payload)]);
+  const access = async (action, payload) => scalar(`select public.app_access_save((select id from app_workspaces where kind='marketing'),$1,$2)`, [action, JSON.stringify(payload)]);
+  const role = (key) => scalar(`select r.id from app_workspace_roles r join app_workspaces w on w.id=r.workspace_id and w.kind='marketing' where r.key=$1`, [key]);
   const typeId = (key) => scalar('select id from mos_content_types where key=$1', [key]);
   const tasksOf = (content) => q(`select * from workflow_role_tasks where subject_id=$1 order by created_at, id`, [content]);
   const riyadh = (ts) => new Date(ts).toLocaleString('en-CA', { timeZone: 'Asia/Riyadh', hour12: false }).slice(0, 10);

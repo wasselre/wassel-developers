@@ -334,7 +334,7 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
     setDownloading(true);
     try {
       const blob = await buildInventoryTablePdf(filtered, projectViews, isAr);
-      downloadPdf(blob, 'alkhoyool-inventory.pdf');
+      downloadPdf(blob, 'app-inventory.pdf');
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {

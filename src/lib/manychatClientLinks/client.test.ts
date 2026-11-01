@@ -20,7 +20,7 @@ describe('Client-linked unified history', () => {
   it('pages only contacts linked to the requested client in the bound account', async () => {
     const contact = { contact_id:'123' }; const q=query({data:[{contact}],error:null});
     expect(await clientHistoryApi(clientId).listMirrorContacts(60,'نورة')).toEqual([contact]);
-    expect(from).toHaveBeenCalledWith('alkhoyool_manychat_client_links');
+    expect(from).toHaveBeenCalledWith('app_manychat_client_links');
     expect(q.eq).toHaveBeenCalledWith('client_id',clientId);
     expect(q.eq).toHaveBeenCalledWith('account_id','1569714');
     expect(q.range).toHaveBeenCalledWith(60,119);

@@ -1,6 +1,6 @@
 // Deployment-compatible configuration. audit-isolation checks exact JSON parity.
 export const instagramBinding = {
-  "application": "alkhoyool-os",
+  "application": "wassel-developers",
   "provider": "bundle.social",
   "organizationId": "d9b58d2d-22c9-46bd-8899-67b3e32a3f64",
   "teamId": "e8773247-17ee-425b-a131-50fb4e6cbfe2",
@@ -15,7 +15,7 @@ export const instagramBinding = {
     "instagram": {
       "bundleAccountId": "a464979c-70b6-4948-9bb2-99a855a1d73c",
       "externalId": "17841404329715151",
-      "handle": "alkhoyool_ar"
+      "handle": "app_ar"
     }
   },
   "deferredPlatforms": [
@@ -44,5 +44,5 @@ export const instagramCapability = {
     "path": "/api/cron/instagram",
     "schedule": "*/5 * * * *"
   },
-  "enableEnvironmentVariable": "ALKHOYOOL_INSTAGRAM_ENABLED"
+  "enableEnvironmentVariable": "APP_INSTAGRAM_ENABLED"
 };

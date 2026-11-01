@@ -1,6 +1,6 @@
 // Release of digital reservation signing (docs/reservation-signing.md): 20261020090000, then
 // 20261025140000 (the link opens without a phone code; additive, one new function), then
-// 20261025200000 (Deals: alk_deals and alk_deal_action; additive, docs/sales/deals.md).
+// 20261025200000 (Deals: app_deals and app_deal_action; additive, docs/sales/deals.md).
 // The migration replaces inventory_action, reservation_document, inventory_own_draft,
 // inventory_reconcile and sales_effects from their live bodies (md5-checked on
 // 2026-10-19), so every mode first checks the live bodies are still exactly those.
@@ -8,7 +8,7 @@
 // schema_migrations row, then verify. Nothing is sent and nothing is switched on
 // by the migration. Requires the release lock owned by this worktree. Never `supabase db push`.
 // Usage: node scripts/reservation-signing/release.mjs --history | --dry-run | --apply | --verify
-// Env: ALKHOYOOL_PG_MODULE (absolute path to a pg package), ALKHOYOOL_PG_CA (CA bundle).
+// Env: APP_PG_MODULE (absolute path to a pg package), APP_PG_CA (CA bundle).
 // The database password is read from the foundation env file and never printed.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -23,15 +23,15 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 if (mode !== '--history') {
-  const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+  const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
   assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILES = ['20261020090000_alkhoyool_reservation_signing.sql', '20261025140000_alkhoyool_reservation_open_without_code.sql',
-  '20261025200000_alkhoyool_deals.sql'];
+const FILES = ['20261020090000_reservation_signing.sql', '20261025140000_reservation_open_without_code.sql',
+  '20261025200000_deals.sql'];
 const migrations = FILES.map((file) => {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
   const lines = sql.split(/\r?\n/);
@@ -43,18 +43,18 @@ const migrations = FILES.map((file) => {
 });
 // The live bodies the migration was built from (scripts/reservation-signing/generate-migration.py).
 const BASE = {
-  'alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)': '99394b2cfefba4ef8adf24285c532f14',
-  'alkhoyool_private.reservation_document(uuid,uuid,jsonb,jsonb)': '71298d58e22ec02066ddf88f23b06543',
-  'alkhoyool_private.inventory_own_draft(text,uuid,uuid,jsonb)': 'd323d4a871679eae29610ca58b00f06b',
-  'alkhoyool_private.inventory_reconcile(uuid)': 'ba731754ad72d6a9224e8d3597ce5929',
-  'alkhoyool_private.sales_effects()': 'b8cefb938c43a4ea6f8e3a879a7c6d62',
+  'app_private.inventory_action(text,uuid,uuid,jsonb)': '99394b2cfefba4ef8adf24285c532f14',
+  'app_private.reservation_document(uuid,uuid,jsonb,jsonb)': '71298d58e22ec02066ddf88f23b06543',
+  'app_private.inventory_own_draft(text,uuid,uuid,jsonb)': 'd323d4a871679eae29610ca58b00f06b',
+  'app_private.inventory_reconcile(uuid)': 'ba731754ad72d6a9224e8d3597ce5929',
+  'app_private.sales_effects()': 'b8cefb938c43a4ea6f8e3a879a7c6d62',
 };
 
-const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
-const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
+const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
 assert.ok(password, 'Database password missing');
-const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
-const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
+const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
   host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
@@ -83,25 +83,25 @@ async function checkBase(m) {
 async function checkState() {
   const [s] = await q(`SELECT
     (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'
-      AND c.relname IN ('alk_reservation_form_versions','alk_reservation_links','alk_reservation_codes','alk_reservation_sessions',
-        'alk_reservation_signatures','alk_reservation_signed_copies','alk_reservation_link_events')) AS tables,
-    (SELECT count(*)::int FROM public.alk_reservation_form_versions) AS versions,
-    has_function_privilege('service_role', 'public.alk_reservation_public(text, jsonb)', 'EXECUTE') AS public_service,
-    has_function_privilege('authenticated', 'public.alk_reservation_public(text, jsonb)', 'EXECUTE') AS public_auth,
-    has_function_privilege('anon', 'public.alk_reservation_public(text, jsonb)', 'EXECUTE') AS public_anon,
-    has_function_privilege('authenticated', 'public.alk_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_auth,
-    has_function_privilege('service_role', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_service,
-    has_function_privilege('authenticated', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_auth,
-    has_function_privilege('anon', 'public.alk_reservation_open_session(jsonb)', 'EXECUTE') AS open_anon,
-    has_function_privilege('authenticated', 'public.alk_deals()', 'EXECUTE') AS deals_auth,
-    has_function_privilege('anon', 'public.alk_deals()', 'EXECUTE') AS deals_anon,
-    has_function_privilege('authenticated', 'public.alk_deal_action(text, uuid, jsonb)', 'EXECUTE') AS deal_auth,
-    has_function_privilege('anon', 'public.alk_deal_action(text, uuid, jsonb)', 'EXECUTE') AS deal_anon,
-    has_function_privilege('authenticated', 'alkhoyool_private.deal_record(text, uuid)', 'EXECUTE') AS deal_record_auth,
-    has_function_privilege('anon', 'public.alk_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_anon,
-    has_table_privilege('authenticated', 'public.alk_reservation_signatures', 'SELECT') AS sig_auth,
-    pg_get_functiondef('alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure) LIKE '%reservation_company_sign%' AS action_signs,
-    pg_get_functiondef('alkhoyool_private.sales_effects()'::regprocedure) LIKE '%client_signed_at%' AS effects_signed`);
+      AND c.relname IN ('app_reservation_form_versions','app_reservation_links','app_reservation_codes','app_reservation_sessions',
+        'app_reservation_signatures','app_reservation_signed_copies','app_reservation_link_events')) AS tables,
+    (SELECT count(*)::int FROM public.app_reservation_form_versions) AS versions,
+    has_function_privilege('service_role', 'public.app_reservation_public(text, jsonb)', 'EXECUTE') AS public_service,
+    has_function_privilege('authenticated', 'public.app_reservation_public(text, jsonb)', 'EXECUTE') AS public_auth,
+    has_function_privilege('anon', 'public.app_reservation_public(text, jsonb)', 'EXECUTE') AS public_anon,
+    has_function_privilege('authenticated', 'public.app_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_auth,
+    has_function_privilege('service_role', 'public.app_reservation_open_session(jsonb)', 'EXECUTE') AS open_service,
+    has_function_privilege('authenticated', 'public.app_reservation_open_session(jsonb)', 'EXECUTE') AS open_auth,
+    has_function_privilege('anon', 'public.app_reservation_open_session(jsonb)', 'EXECUTE') AS open_anon,
+    has_function_privilege('authenticated', 'public.app_deals()', 'EXECUTE') AS deals_auth,
+    has_function_privilege('anon', 'public.app_deals()', 'EXECUTE') AS deals_anon,
+    has_function_privilege('authenticated', 'public.app_deal_action(text, uuid, jsonb)', 'EXECUTE') AS deal_auth,
+    has_function_privilege('anon', 'public.app_deal_action(text, uuid, jsonb)', 'EXECUTE') AS deal_anon,
+    has_function_privilege('authenticated', 'app_private.deal_record(text, uuid)', 'EXECUTE') AS deal_record_auth,
+    has_function_privilege('anon', 'public.app_reservation_staff(text, uuid, jsonb)', 'EXECUTE') AS staff_anon,
+    has_table_privilege('authenticated', 'public.app_reservation_signatures', 'SELECT') AS sig_auth,
+    pg_get_functiondef('app_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure) LIKE '%reservation_company_sign%' AS action_signs,
+    pg_get_functiondef('app_private.sales_effects()'::regprocedure) LIKE '%client_signed_at%' AS effects_signed`);
   assert.deepEqual([s.tables, s.public_service, s.public_auth, s.public_anon, s.staff_auth, s.staff_anon, s.sig_auth, s.action_signs, s.effects_signed,
     s.open_service, s.open_auth, s.open_anon, s.deals_auth, s.deals_anon, s.deal_auth, s.deal_anon, s.deal_record_auth],
     [7, true, false, false, true, false, false, true, true, true, false, false, true, false, true, false, false], JSON.stringify(s));
@@ -110,17 +110,17 @@ async function checkState() {
 }
 
 async function rehearse() {
-  const [who] = await q(`SELECT u.auth_uid FROM public.alk_system_owners o JOIN public.users u ON u.id = o.user_id
+  const [who] = await q(`SELECT u.auth_uid FROM public.app_system_owners o JOIN public.users u ON u.id = o.user_id
     WHERE u.is_active AND u.auth_uid IS NOT NULL ORDER BY u.created_at LIMIT 1`);
   assert.ok(who?.auth_uid, 'no active system owner to rehearse as');
   await client.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`,
     [JSON.stringify({ sub: who.auth_uid, role: 'authenticated' }), who.auth_uid]);
   await client.query('SET LOCAL ROLE authenticated');
-  const [{ f }] = await q('SELECT public.alk_reservation_form_get() AS f');
-  const saved = (await q('SELECT public.alk_reservation_form_save($1, $2) AS s', [JSON.stringify(f.form), f.version]))[0].s;
-  const [{ deals }] = await q('SELECT public.alk_deals() AS deals');
+  const [{ f }] = await q('SELECT public.app_reservation_form_get() AS f');
+  const saved = (await q('SELECT public.app_reservation_form_save($1, $2) AS s', [JSON.stringify(f.form), f.version]))[0].s;
+  const [{ deals }] = await q('SELECT public.app_deals() AS deals');
   await client.query('SAVEPOINT deal_missing');
-  const missing = await client.query(`SELECT public.alk_deal_action('state', gen_random_uuid(), '{}')`).then(() => 'found', (e) => e.message);
+  const missing = await client.query(`SELECT public.app_deal_action('state', gen_random_uuid(), '{}')`).then(() => 'found', (e) => e.message);
   await client.query('ROLLBACK TO SAVEPOINT deal_missing');
   await client.query('RESET ROLE');
   assert.equal(f.can_edit, true);
@@ -129,8 +129,8 @@ async function rehearse() {
   assert.ok(Array.isArray(deals.deals) && deals.can_manage === true, 'the owner sees every deal');
   assert.match(missing, /Deal not found/);
   await client.query('SET LOCAL ROLE service_role');
-  const [{ o }] = await q(`SELECT public.alk_reservation_public('open', $1) AS o`, [JSON.stringify({ token_hash: '0'.repeat(64) })]);
-  const [{ s }] = await q(`SELECT public.alk_reservation_open_session($1) AS s`, [JSON.stringify({ token_hash: '0'.repeat(64), session_hash: '1'.repeat(64) })]);
+  const [{ o }] = await q(`SELECT public.app_reservation_public('open', $1) AS o`, [JSON.stringify({ token_hash: '0'.repeat(64) })]);
+  const [{ s }] = await q(`SELECT public.app_reservation_open_session($1) AS s`, [JSON.stringify({ token_hash: '0'.repeat(64), session_hash: '1'.repeat(64) })]);
   await client.query('RESET ROLE');
   assert.deepEqual(o, { state: 'gone' });
   assert.deepEqual(s, { error: 'gone' });

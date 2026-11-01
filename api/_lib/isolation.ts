@@ -5,7 +5,7 @@ import { apiPathEnabled } from '../../src/lib/isolation/policy.js';
 export function isolatedHandler<T extends (...args: any[]) => any>(handler: T): T {
   return (async (...args: Parameters<T>) => {
     const req = args[0] as { url?: string };
-    const pathname = new URL(req.url ?? '/', 'https://alkhoyool.invalid').pathname;
+    const pathname = new URL(req.url ?? '/', 'https://app.invalid').pathname;
     if (!apiPathEnabled(pathname)) {
       const payload = { error: 'This capability is disabled during Alkhoyool setup.', code: 'CAPABILITY_DISABLED' };
       const res = args[1] as { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void } | undefined;

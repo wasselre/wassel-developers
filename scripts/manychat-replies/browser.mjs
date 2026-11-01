@@ -19,11 +19,11 @@ export class ReplyBrowser {
     const context=await this.api('contexts/'+encodeURIComponent(this.context));
     if(context.projectId!==this.project)throw new Error('browser_project_mismatch');
     // Same machine-wide cookie Context exclusion as the history collector.
-    this.lockPath=join(tmpdir(),'alkhoyool-manychat-context-'+createHash('sha256').update(this.project+':'+this.context).digest('hex')+'.lock');
+    this.lockPath=join(tmpdir(),'app-manychat-context-'+createHash('sha256').update(this.project+':'+this.context).digest('hex')+'.lock');
     try { this.fd=openSync(this.lockPath,'wx',0o600); } catch { throw new Error('browser_context_busy'); }
     writeFileSync(this.fd,JSON.stringify({pid:process.pid,purpose:'normal-reply',startedAt:new Date().toISOString()}));
     this.creationAttempted=true;
-    this.session=await this.api('sessions','POST',{projectId:this.project,timeout:600,keepAlive:false,browserSettings:{context:{id:this.context,persist:true},solveCaptchas:false,recordSession:false,logSession:false,viewport:{width:1440,height:1000}},userMetadata:{application:'alkhoyool-os',accountId:'1569714',purpose:'manychat-normal-reply'}});
+    this.session=await this.api('sessions','POST',{projectId:this.project,timeout:600,keepAlive:false,browserSettings:{context:{id:this.context,persist:true},solveCaptchas:false,recordSession:false,logSession:false,viewport:{width:1440,height:1000}},userMetadata:{application:'wassel-developers',accountId:'1569714',purpose:'manychat-normal-reply'}});
     if(this.session.projectId!==this.project){this.session=undefined;throw new Error('browser_project_mismatch');}
     writeFileSync(this.lockPath,JSON.stringify({pid:process.pid,sessionId:this.session.id,purpose:'normal-reply'}));
     const connection=new URL(this.session.connectUrl);

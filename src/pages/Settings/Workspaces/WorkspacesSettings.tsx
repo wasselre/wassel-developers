@@ -1,7 +1,7 @@
 /**
  * Workspaces settings — members, roles (with Own / Team / All visibility),
  * teams, task types and workflows, capacity, and general settings for each
- * workspace. Every write goes through alk_access_save, which re-checks the
+ * workspace. Every write goes through app_access_save, which re-checks the
  * caller's permissions and refuses grants beyond what the caller holds.
  */
 import { useCallback, useEffect, useState } from 'react';

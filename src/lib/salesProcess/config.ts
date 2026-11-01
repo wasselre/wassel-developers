@@ -503,7 +503,7 @@ const FOLLOWUP_TYPES: FollowUpTypeConfig[] = [
   },
   // Register call result (owner, 2026-10-13; docs/call-result.md): an incoming
   // Maqsam call with no open task to land on. The person first says who called
-  // (Calls section, alk_call_result_save): a supplier, contractor or other
+  // (Calls section, app_call_result_save): a supplier, contractor or other
   // caller, a client asking for maintenance (closed as an owner), or a client
   // interested in buying. Only the last stays open, and its result is recorded
   // here like a first booking call. The classifications are system outcomes:
@@ -857,7 +857,7 @@ const MILESTONES: Partial<Record<MilestoneKey, MilestoneConfig>> = {
 
 // Level Zero Phase 4 — timed outreach. Each step is a WhatsApp task for the
 // owner with a suggested message ("task" mode, the only active mode), or a
-// held automatic message ("auto" mode: written to alk_customer_outbox with
+// held automatic message ("auto" mode: written to app_customer_outbox with
 // status held_capability_off and never sent until messaging is activated).
 const UNANSWERED_END = 'غير متجاوب';
 const step = (day: number, template_key: string, message_ar: string, message_en: string) =>

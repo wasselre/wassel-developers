@@ -25,7 +25,7 @@ const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
  *  data-URI images). Best-effort — returns null on any failure. */
 async function fetchLogoDataUri(maxWidth = 600): Promise<string | null> {
   try {
-    const res = await fetch('/assets/alkhoyool-logo-full.png');
+    const res = await fetch('/assets/app-logo-full.png');
     if (!res.ok) return null;
     const blob = await res.blob();
     const bmp = await createImageBitmap(blob);

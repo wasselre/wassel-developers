@@ -4,7 +4,7 @@
  * workspace shows them two tabs, My Work and WhatsApp (docs/sales/field-rep-view.md).
  *
  * Decided by the person's Sales roles: every role they hold covers «sales»
- * (alk_role_coverage). Customer service, the manager (coverage «none»), an
+ * (app_role_coverage). Customer service, the manager (coverage «none»), an
  * owner or an administrator keep the full view. Nothing here grants or removes
  * access; it only chooses which screens open first and which tabs show.
  */
@@ -36,18 +36,18 @@ export interface MyWorkspaceRole { workspace_id: string; role_id: string; name_e
 /** The signed-in person's active workspace roles (Sales, Marketing, …), with Sales coverage. */
 export async function loadMyWorkspaceRoles(userId: string): Promise<MyWorkspaceRole[]> {
   if (!supabase) return [];
-  const members = await supabase.from('alk_workspace_members').select('id, workspace_id')
+  const members = await supabase.from('app_workspace_members').select('id, workspace_id')
     .eq('user_id', userId).eq('status', 'active');
   if (members.error) throw new Error(members.error.message);
   const workspaceOf = new Map((members.data ?? []).map((m) => [m.id as string, m.workspace_id as string]));
   if (!workspaceOf.size) return [];
-  const links = await supabase.from('alk_workspace_member_roles').select('member_id, role_id').in('member_id', [...workspaceOf.keys()]);
+  const links = await supabase.from('app_workspace_member_roles').select('member_id, role_id').in('member_id', [...workspaceOf.keys()]);
   if (links.error) throw new Error(links.error.message);
   const roleIds = [...new Set((links.data ?? []).map((r) => r.role_id as string))];
   if (!roleIds.length) return [];
   const [roles, coverage] = await Promise.all([
-    supabase.from('alk_workspace_roles').select('id, name_en, name_ar').in('id', roleIds),
-    supabase.from('alk_role_coverage').select('role_id, coverage').in('role_id', roleIds),
+    supabase.from('app_workspace_roles').select('id, name_en, name_ar').in('id', roleIds),
+    supabase.from('app_role_coverage').select('role_id, coverage').in('role_id', roleIds),
   ]);
   if (roles.error) throw new Error(roles.error.message);
   if (coverage.error) throw new Error(coverage.error.message);

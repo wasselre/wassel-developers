@@ -184,7 +184,7 @@ export const metaSchema: PlatformSchema = {
           ar: 'رابط الهبوط',
           en: 'Landing URL',
           ltr: true,
-          placeholder: 'https://alkhoyool.com/…',
+          placeholder: 'https://app.com/…',
           hint_ar: 'يُهمل في مجموعات واتساب',
           hint_en: 'ignored for WhatsApp ad sets',
         },

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { marketingDatabase } from './lib/marketing-pglite.mjs';
 
-const { db, q, scalar, as, reset, mk, access, role, typeId, tasksOf, riyadh, U, uuid, PROJECT, create, complete } = await marketingDatabase({ through: '_alkhoyool_marketing_access.sql' });
+const { db, q, scalar, as, reset, mk, access, role, typeId, tasksOf, riyadh, U, uuid, PROJECT, create, complete } = await marketingDatabase({ through: '_marketing_access.sql' });
 
 let passed = 0;
 async function test(label, fn) {
@@ -31,7 +31,7 @@ await test('only content.plan can create content; outsiders are denied everythin
 });
 
 await test('deadlines run backward from the posting date on the Riyadh work week', async () => {
-  const steps = (await q('select data->\'alk_steps\' s from mos_content where id=$1', [first]))[0].s;
+  const steps = (await q('select data->\'app_steps\' s from mos_content where id=$1', [first]))[0].s;
   assert.deepEqual(steps.map((s) => s.key), ['writing', 'design', 'design_approval', 'final_approval']);
   assert.deepEqual(steps.map((s) => riyadh(s.due_at)), ['2026-10-18', '2026-10-20', '2026-10-21', '2026-10-22']);
   assert.equal(riyadh(steps[0].start_at), '2026-10-15', 'writing starts Thursday, skipping Friday and Saturday');
@@ -49,12 +49,12 @@ await test('automatic assignment balances writers by free capacity', async () =>
   const third = await create('Third post');
   assert.equal((await tasksOf(third))[0].assignee_user_id, U.w1);
   await as(U.owner);
-  const writing = await scalar(`select id from alk_task_types where key='writing'`);
+  const writing = await scalar(`select id from app_task_types where key='writing'`);
   await access('capacity_save', { rows: [{ user_id: U.w1, task_type_id: writing, per_day: 1 }, { role_id: await role('content_writer'), task_type_id: writing, per_day: 4 }] });
   await as(U.manager);
   const fourth = await create('Fourth post');
   assert.equal((await tasksOf(fourth))[0].assignee_user_id, U.w2, 'writer 1 is at their personal limit');
-  const load = await scalar(`select public.alk_marketing_capacity('2026-10-18','2026-10-18')`);
+  const load = await scalar(`select public.app_marketing_capacity('2026-10-18','2026-10-18')`);
   const w1 = load.find((r) => r.user_id === U.w1 && r.step_key === 'writing');
   assert.equal(w1.load, 2); assert.equal(w1.limit, 1);
 });
@@ -65,9 +65,9 @@ await test('the assignee writes and submits; the next step lands on the designer
   await assert.rejects(complete(t.id, 'submitted'), /NOT_YOUR_TASK/);
   await as(U.w1);
   const c = (await q('select updated_at from mos_content where id=$1', [first]))[0];
-  await mk('content_save', { id: first, expected_updated_at: c.updated_at, confirm_caption: true, data: { headlines: 'H', caption: 'Caption', design_brief: 'Brief', alk_steps: [] } });
+  await mk('content_save', { id: first, expected_updated_at: c.updated_at, confirm_caption: true, data: { headlines: 'H', caption: 'Caption', design_brief: 'Brief', app_steps: [] } });
   const saved = (await q(`select data from mos_content where id=$1`, [first]))[0].data;
-  assert.equal(saved.alk_steps.length, 4, 'browser cannot overwrite the step snapshot');
+  assert.equal(saved.app_steps.length, 4, 'browser cannot overwrite the step snapshot');
   const out = await complete(t.id, 'submitted');
   const next = (await q('select * from workflow_role_tasks where id=$1', [out.opened_task_id]))[0];
   assert.equal(next.step_key, 'design');
@@ -109,9 +109,9 @@ await test('final approval snapshots files and caption', async () => {
   const o3 = await complete(o2.opened_task_id, 'approved');
   assert.equal(o3.done, true);
   const data = (await q('select data from mos_content where id=$1', [first]))[0].data;
-  assert.equal(data.alk_approval.caption, 'Caption');
-  assert.equal(data.alk_approval.files.length, 1);
-  assert.equal(data.alk_approval.data.alk_steps, undefined);
+  assert.equal(data.app_approval.caption, 'Caption');
+  assert.equal(data.app_approval.files.length, 1);
+  assert.equal(data.app_approval.data.app_steps, undefined);
 });
 
 await test('visibility follows content.view: own shows only work you are part of', async () => {
@@ -131,7 +131,7 @@ await test('visibility follows content.view: own shows only work you are part of
 
 await test('pool steps stay unassigned until someone with the role claims them', async () => {
   await as(U.owner);
-  const cfg = await scalar(`select public.alk_access_workspace((select id from alk_workspaces where kind='marketing'))`);
+  const cfg = await scalar(`select public.app_access_workspace((select id from app_workspaces where kind='marketing'))`);
   const wf = cfg.workflows.find((w) => w.is_default);
   await access('workflow_save', { ...wf, steps: wf.steps.map((s) => ({ ...s, assignment: s.position === 3 ? 'pool' : s.assignment })) });
   await as(U.manager);
@@ -157,9 +157,9 @@ await test('publishing, reassignment and revisions need their permissions', asyn
   await as(U.manager);
   const pub = await mk('publication_schedule', { content_id: first, platform: 'instagram', scheduled_at: '2026-10-22T07:00:00Z' });
   assert.ok(pub.id);
-  assert.equal(await scalar(`select public.alk_authorize('marketing','campaigns.push')`), true);
+  assert.equal(await scalar(`select public.app_authorize('marketing','campaigns.push')`), true);
   await as(U.w1);
-  assert.equal(await scalar('select public.alkhoyool_instagram_authorize()'), false);
+  assert.equal(await scalar('select public.app_instagram_authorize()'), false);
 });
 
 await test('legacy content pinned to an old workflow version still completes', async () => {

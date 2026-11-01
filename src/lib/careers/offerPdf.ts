@@ -114,7 +114,7 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
        canvas→mm rounding otherwise spills a blank second page. -->
   <div dir="${isAr ? 'rtl' : 'ltr'}" style="width:794px;min-height:1110px;box-sizing:border-box;background:#fff;font-family:Amiri,serif;color:${BRAND.charcoal};display:flex;flex-direction:column">
     <div style="background:${BRAND.chocolate};color:#fff;padding:22px 36px;display:flex;justify-content:space-between;align-items:center">
-      <img src="/assets/alkhoyool-logo.png" alt="" style="height:54px;width:auto;display:block" />
+      <img src="/assets/app-logo.png" alt="" style="height:54px;width:auto;display:block" />
       <div style="text-align:${isAr ? 'left' : 'right'}">
         <div style="font-size:22px;font-weight:700">${t.title}</div>
         <div style="font-size:12px;opacity:.85;margin-top:2px">${t.subtitle}</div>
@@ -156,7 +156,7 @@ export async function buildOfferLetterPdf(input: OfferLetterInput): Promise<Blob
 
     <div style="background:${BRAND.cream};color:${BRAND.charcoal}99;font-size:10.5px;padding:10px 40px;display:flex;justify-content:space-between">
       <span>${t.company}</span>
-      <span>alkhoyool.com</span>
+      <span>app.com</span>
     </div>
   </div>`;
 

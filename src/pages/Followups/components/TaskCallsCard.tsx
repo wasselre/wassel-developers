@@ -1,13 +1,13 @@
 /**
  * The task's calls, at the top of the task page (owner, 2026-10-13): when the
  * call was, how long, who answered, a button to play the recording, the
- * summary and the transcript. Read through alk_task_calls under the task's own
+ * summary and the transcript. Read through app_task_calls under the task's own
  * access; the recording is signed under the viewer's access like any private
  * file (docs/call-result.md).
  */
 import { useEffect, useState } from 'react';
 import { FileText, Pause, Play, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Sparkles } from 'lucide-react';
-import { salesRpc } from '@/lib/alkhoyoolSales/client';
+import { salesRpc } from '@/lib/appSales/client';
 import { signViewUrl } from '@/lib/files/client';
 
 export interface TaskCall {
@@ -23,7 +23,7 @@ export interface TaskCall {
   recording_file_id: string | null;
 }
 
-/** The call ids a task points at (as alkhoyool_private.task_call_ids). */
+/** The call ids a task points at (as app_private.task_call_ids). */
 export function taskCallIds(d: Record<string, unknown>): string[] {
   const ids = Array.isArray(d.call_log_ids) ? d.call_log_ids : [];
   return [...new Set([...ids, d.call_log_id, d.answered_call_id, d.missed_call_id, d.client_called_call_id]
@@ -57,13 +57,13 @@ export default function TaskCallsCard({ taskId, callIds, isAr }: { taskId: strin
   useEffect(() => {
     let live = true;
     setError(false);
-    void salesRpc<TaskCall[]>('alk_task_calls', { p_task: taskId })
+    void salesRpc<TaskCall[]>('app_task_calls', { p_task: taskId })
       .then((rows) => { if (live) setCalls(rows ?? []); })
       .catch(() => { if (live) setError(true); });
     return () => { live = false; };
   }, [taskId, key]);
 
-  if (error) return <p className="alk-notice">{isAr ? 'تعذّر تحميل تفاصيل المكالمة.' : 'The call details could not be loaded.'}</p>;
+  if (error) return <p className="app-notice">{isAr ? 'تعذّر تحميل تفاصيل المكالمة.' : 'The call details could not be loaded.'}</p>;
   if (!calls) return <p className="text-sm text-charcoal/50" role="status">{isAr ? 'جارٍ تحميل المكالمة…' : 'Loading the call…'}</p>;
   if (!calls.length) return null;
   return (

@@ -32,7 +32,7 @@ async function main() {
   if (state && (state.accountId !== ACCOUNT_ID || state.projectId !== config.projectId)) throw new Error('Existing state account/project mismatch.');
   if (!state) {
     const context = await connection.api('contexts', 'POST', {
-      projectId: config.projectId, name: `alkhoyool-manychat-${ACCOUNT_ID}`,
+      projectId: config.projectId, name: `app-manychat-${ACCOUNT_ID}`,
     });
     // Create response returns encryption fields and ID, not projectId. The
     // connection retrieves the Context separately to verify project ownership.

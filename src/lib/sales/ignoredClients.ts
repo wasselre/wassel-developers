@@ -17,7 +17,7 @@ const KEEP_MS = 5 * 60_000;
 let cached: { at: number; value: Promise<IgnoredClients> } | null = null;
 
 async function fetchIgnored(client: SupabaseClient): Promise<IgnoredClients> {
-  const { data, error } = await client.rpc('alk_dashboard_ignored');
+  const { data, error } = await client.rpc('app_dashboard_ignored');
   if (error) throw new Error(error.message);
   const body = data as { clients?: unknown; phones?: unknown } | null;
   if (!body || !Array.isArray(body.clients) || !Array.isArray(body.phones)) throw new Error('The «تجاهل» clients could not be read.');

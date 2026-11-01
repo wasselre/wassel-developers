@@ -6,7 +6,7 @@ import { newCode, sha256, codeChannel, codeRequired, linkChannel } from '../rese
 import { whatsappConfig, whatsappRequest, sendWhatsAppTemplate, WhatsAppTemplateError } from './whatsappTemplates';
 import { guardMetaMutations } from './meta/transport';
 
-const env = { ALKHOYOOL_SMS_ENABLED: 'true', ALKHOYOOL_SMS_PROVIDER: 'taqnyat', ALKHOYOOL_SMS_API_KEY: 'k', ALKHOYOOL_SMS_SENDER: 'Alkhoyool' };
+const env = { APP_SMS_ENABLED: 'true', APP_SMS_PROVIDER: 'taqnyat', APP_SMS_API_KEY: 'k', APP_SMS_SENDER: 'Alkhoyool' };
 
 describe('reservation link capability', () => {
   it('opens only its own route', () => {
@@ -29,9 +29,9 @@ describe('reservation link capability', () => {
 describe('SMS', () => {
   it('needs every setting before it sends', () => {
     expect(smsConfig(env)).toEqual({ provider: 'taqnyat', apiKey: 'k', sender: 'Alkhoyool', username: undefined });
-    expect(smsConfig({ ...env, ALKHOYOOL_SMS_ENABLED: 'false' })).toBeNull();
-    expect(smsConfig({ ...env, ALKHOYOOL_SMS_PROVIDER: 'other' })).toBeNull();
-    expect(smsConfig({ ...env, ALKHOYOOL_SMS_PROVIDER: 'msegat' })).toBeNull();
+    expect(smsConfig({ ...env, APP_SMS_ENABLED: 'false' })).toBeNull();
+    expect(smsConfig({ ...env, APP_SMS_PROVIDER: 'other' })).toBeNull();
+    expect(smsConfig({ ...env, APP_SMS_PROVIDER: 'msegat' })).toBeNull();
   });
   it('keeps credentials out of the URL and refuses non-Saudi numbers', () => {
     for (const provider of ['taqnyat', 'unifonic', 'msegat'] as const) {
@@ -62,7 +62,7 @@ describe('codes and hashes', () => {
 });
 
 describe('official WhatsApp templates', () => {
-  const wa = { ALKHOYOOL_WA_TEMPLATES_ENABLED: 'true', ALKHOYOOL_WA_TOKEN: 't', ALKHOYOOL_WA_PHONE_NUMBER_ID: '123456789012345', ALKHOYOOL_WA_CODE_TEMPLATE: 'reservation_code' };
+  const wa = { APP_WA_TEMPLATES_ENABLED: 'true', APP_WA_TOKEN: 't', APP_WA_PHONE_NUMBER_ID: '123456789012345', APP_WA_CODE_TEMPLATE: 'reservation_code' };
   it('allows only the configured number\'s messages edge', () => {
     const edge = new URL('https://graph.facebook.com/v26.0/123456789012345/messages');
     expect(permitsReservationWhatsApp(edge, 'POST', true, '123456789012345')).toBe(true);
@@ -84,20 +84,20 @@ describe('official WhatsApp templates', () => {
     expect(() => whatsappRequest(whatsappConfig(wa)!, '966551234567', 'link', 'tok')).toThrow(WhatsAppTemplateError);
   });
   it('prefers WhatsApp, falls back to SMS, and needs every WhatsApp setting', () => {
-    expect(whatsappConfig({ ...wa, ALKHOYOOL_WA_CODE_TEMPLATE: 'Bad Name' })).toBeNull();
+    expect(whatsappConfig({ ...wa, APP_WA_CODE_TEMPLATE: 'Bad Name' })).toBeNull();
     expect(codeChannel(wa)).toBe('whatsapp');
     expect(codeChannel({ ...wa, ...env })).toBe('whatsapp');
     expect(codeChannel(env)).toBe('sms');
     expect(codeChannel({})).toBeNull();
     expect(linkChannel('link', wa)).toBeNull();
     expect(linkChannel('link', { ...wa, ...env })).toBe('sms');
-    expect(linkChannel('link', { ...wa, ALKHOYOOL_WA_LINK_TEMPLATE: 'reservation_link' })).toBe('whatsapp_api');
+    expect(linkChannel('link', { ...wa, APP_WA_LINK_TEMPLATE: 'reservation_link' })).toBe('whatsapp_api');
   });
   it('asks for a phone code only when the owner switches it on', () => {
     expect(codeRequired({})).toBe(false);
     expect(codeRequired(wa)).toBe(false);
-    expect(codeRequired({ ALKHOYOOL_RESERVATION_CODE: 'required' })).toBe(true);
-    expect(codeRequired({ ALKHOYOOL_RESERVATION_CODE: 'off' })).toBe(false);
+    expect(codeRequired({ APP_RESERVATION_CODE: 'required' })).toBe(true);
+    expect(codeRequired({ APP_RESERVATION_CODE: 'off' })).toBe(false);
   });
   it('reports a refused message', async () => {
     const refuse = (async () => new Response(JSON.stringify({ error: { message: 'Template not approved' } }), { status: 400 })) as typeof fetch;
@@ -110,12 +110,12 @@ describe('official WhatsApp templates', () => {
 describe('the Meta advertising guard', () => {
   it('lets the reservation template through and still blocks every other Meta change', async () => {
     const before = { ...process.env };
-    Object.assign(process.env, { ALKHOYOOL_WA_TEMPLATES_ENABLED: 'true', ALKHOYOOL_WA_PHONE_NUMBER_ID: '123456789012345', APP_URL: 'https://app.example' });
+    Object.assign(process.env, { APP_WA_TEMPLATES_ENABLED: 'true', APP_WA_PHONE_NUMBER_ID: '123456789012345', APP_URL: 'https://app.example' });
     try {
       const guarded = guardMetaMutations((async () => new Response('{}')) as typeof fetch);
       await expect(guarded('https://graph.facebook.com/v26.0/123456789012345/messages', { method: 'POST', body: '{}' })).resolves.toBeInstanceOf(Response);
       await expect(guarded('https://graph.facebook.com/v26.0/act_1/campaigns', { method: 'POST', body: '{}' })).rejects.toThrow('not activated');
-      process.env.ALKHOYOOL_WA_TEMPLATES_ENABLED = 'false';
+      process.env.APP_WA_TEMPLATES_ENABLED = 'false';
       await expect(guarded('https://graph.facebook.com/v26.0/123456789012345/messages', { method: 'POST', body: '{}' })).rejects.toThrow('not activated');
     } finally { process.env = before; }
   });
@@ -123,6 +123,6 @@ describe('the Meta advertising guard', () => {
 
 describe('the customer address', () => {
   it('always links to the address the WhatsApp templates point to', () => {
-    expect(reservationLinkFor('abc')).toBe('https://alkhoyool.wassel.re/r/abc');
+    expect(reservationLinkFor('abc')).toBe('https://demo.app.wassel.re/r/abc');
   });
 });

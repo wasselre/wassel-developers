@@ -15,8 +15,8 @@ const GROUP = '120363000000000001@g.us';
 const TARGET = `false_${GROUP}_3AC000000000000000_100000000000001@lid`;
 
 function reaction(id: string, payload: Record<string, unknown>) {
-  const body = JSON.stringify({ event: 'message.reaction', id, session: 'alkhoyool_sales', payload: { from: GROUP, timestamp: 1792256893, ...payload } });
-  return new Request('https://alkhoyool-os-wassel1.vercel.app/api/webhook/waha', { method: 'POST', body, headers: { 'x-webhook-hmac': createHmac('sha512', 'fixture-secret').update(body).digest('hex') } });
+  const body = JSON.stringify({ event: 'message.reaction', id, session: 'app_sales', payload: { from: GROUP, timestamp: 1792256893, ...payload } });
+  return new Request('https://wassel-developers.vercel.app/api/webhook/waha', { method: 'POST', body, headers: { 'x-webhook-hmac': createHmac('sha512', 'fixture-secret').update(body).digest('hex') } });
 }
 
 describe('WAHA group reactions', () => {
@@ -40,7 +40,7 @@ describe('WAHA group reactions', () => {
   it('resolves a LID-only reactor through the LID map', async () => {
     fixture.resolveLid.mockResolvedValue('+966500000003');
     await handleWahaWebhook(reaction('r2', { fromMe: false, participant: '300000000000003@lid', reaction: { text: '❤️', messageId: TARGET } }));
-    expect(fixture.resolveLid).toHaveBeenCalledWith('alkhoyool_sales', '300000000000003@lid');
+    expect(fixture.resolveLid).toHaveBeenCalledWith('app_sales', '300000000000003@lid');
     expect(fixture.upsert).toHaveBeenCalledWith(expect.objectContaining({ id: `reaction_${TARGET}_966500000003`, chat_wid: GROUP, from_phone: '+966500000003' }));
   });
 

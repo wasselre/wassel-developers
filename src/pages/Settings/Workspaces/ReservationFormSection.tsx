@@ -83,7 +83,7 @@ export default function ReservationFormSection({ api = realApi }: SectionProps &
     form: { title: form.title, terms: form.terms },
   };
   const company = form.signature_image ? { signer_name: form.signatory.name, signer_title: form.signatory.title, image: form.signature_image, stamp_image: form.stamp_image, signed_at: new Date().toISOString() } : null;
-  const preview = `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3;zoom:.62}</style></head><body>${reservationDocumentHtml(buildPhotoReservationTemplate({ title: form.title, terms: form.terms }), sample, false, { company })}</body></html>`;
+  const preview = `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3;zoom:.62}</style></head><body>${reservationDocumentHtml(buildPhotoReservationTemplate({ title: form.title, terms: form.terms }), sample, false, { company })}</body></html>`;
   const ready = !!form.signature_image && !!form.signatory.name.trim();
 
   return <div>

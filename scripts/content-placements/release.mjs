@@ -3,7 +3,7 @@
 // schema_migrations row, then verify. Requires the release lock owned by this
 // worktree. Never `supabase db push`: live history deliberately differs.
 // Usage: node scripts/content-placements/release.mjs --dry-run | --apply | --verify
-// Env: ALKHOYOOL_PG_MODULE (absolute path to a pg package), ALKHOYOOL_PG_CA (CA bundle).
+// Env: APP_PG_MODULE (absolute path to a pg package), APP_PG_CA (CA bundle).
 // The database password is read from the foundation env file and never printed.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -18,13 +18,13 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 assert.equal(binding.externalActionsEnabled, false); assert.equal(binding.workersEnabled, false);
-const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
 assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
 assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 
-const FILE = '20261011130000_alkhoyool_placement_shapes.sql';
+const FILE = '20261011130000_placement_shapes.sql';
 const LIVE_ONLY = new Set(['20261006095900']);
 const DEFERRED = new Set(['20261006060144']);
 const sql = readFileSync(join(root, 'supabase/migrations', FILE), 'utf8');
@@ -34,11 +34,11 @@ const commit = lines.findLastIndex((l) => /^COMMIT;\s*$/.test(l));
 assert.ok(begin >= 0 && commit > begin, 'expected one top-level BEGIN/COMMIT');
 const m = { version: FILE.slice(0, 14), name: FILE.slice(15, -4), body: lines.filter((_, i) => i !== begin && i !== commit).join('\n') };
 
-const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
-const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
+const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
 assert.ok(password, 'Database password missing');
-const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
-const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
+const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
   host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
@@ -58,15 +58,15 @@ const EXPECTED = {
   linkedin_post: '4:5 1080x1350 min720', x_post: '16:9 1920x1080 min1200',
 };
 async function checkState() {
-  const rows = await q(`SELECT key, aspect || ' ' || width || 'x' || height || ' min' || min_width AS spec, source_url FROM public.alk_placements`);
+  const rows = await q(`SELECT key, aspect || ' ' || width || 'x' || height || ' min' || min_width AS spec, source_url FROM public.app_placements`);
   assert.equal(rows.length, Object.keys(EXPECTED).length, 'placement count changed');
   for (const r of rows) { assert.equal(r.spec, EXPECTED[r.key], r.key); assert.match(r.source_url, /^https:\/\//, r.key); }
   const [f] = await q(`SELECT
-    alkhoyool_private.mk_fits(1080,1350,0.8,0.01,1080) AS feed_1080, alkhoyool_private.mk_fits(1440,1800,0.8,0.01,1080) AS feed_1440,
-    alkhoyool_private.mk_fits(1080,1080,0.8,0.01,1080) AS square_as_feed, alkhoyool_private.mk_fits(800,1000,0.8,0.01,1080) AS small_feed,
-    alkhoyool_private.mk_fits(1600,900,16/9.0,0.01,1200) AS x_1600, alkhoyool_private.mk_fits(1920,1080,16/9.0,0.01,1200) AS x_1920,
-    alkhoyool_private.mk_required_sizes(ARRAY['instagram_feed','facebook_feed','linkedin_post','instagram_story','instagram_reels','x_post']) AS req,
-    has_function_privilege('anon','alkhoyool_private.mk_fits(int,int,numeric,numeric,int)','EXECUTE') AS anon_fits`);
+    app_private.mk_fits(1080,1350,0.8,0.01,1080) AS feed_1080, app_private.mk_fits(1440,1800,0.8,0.01,1080) AS feed_1440,
+    app_private.mk_fits(1080,1080,0.8,0.01,1080) AS square_as_feed, app_private.mk_fits(800,1000,0.8,0.01,1080) AS small_feed,
+    app_private.mk_fits(1600,900,16/9.0,0.01,1200) AS x_1600, app_private.mk_fits(1920,1080,16/9.0,0.01,1200) AS x_1920,
+    app_private.mk_required_sizes(ARRAY['instagram_feed','facebook_feed','linkedin_post','instagram_story','instagram_reels','x_post']) AS req,
+    has_function_privilege('anon','app_private.mk_fits(int,int,numeric,numeric,int)','EXECUTE') AS anon_fits`);
   assert.deepEqual([f.feed_1080, f.feed_1440, f.square_as_feed, f.small_feed, f.x_1600, f.x_1920, f.anon_fits], [true, true, false, false, true, true, false]);
   assert.deepEqual(f.req.map((r) => `${r.aspect} ${r.width}x${r.height} ≥${r.min_width} ${r.tolerance} ${r.media.join('+')} ${r.placements.length}`),
     ['9:16 1440x2560 ≥1080 0.01 video 2', '4:5 1440x1800 ≥1080 0.01 image+video 3', '16:9 1920x1080 ≥1200 0.01 image+video 1']);
@@ -86,7 +86,7 @@ async function rehearseGuard() {
     try {
       await client.query(`UPDATE public.mos_content SET placements = $2 WHERE id = $1`, [fx.content_id, placements]);
       await client.query(`INSERT INTO public.mos_asset_links(asset_id, content_id, role) VALUES ($1, $2, 'final')`, [fx.asset_id, fx.content_id]);
-      await client.query(`SELECT alkhoyool_private.mk_check_sizes($1)`, [fx.content_id]);
+      await client.query(`SELECT app_private.mk_check_sizes($1)`, [fx.content_id]);
       return 'ok';
     } catch (e) { return e.message; } finally { await client.query('ROLLBACK TO SAVEPOINT g'); }
   };

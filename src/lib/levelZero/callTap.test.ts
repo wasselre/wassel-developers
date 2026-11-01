@@ -8,7 +8,7 @@ describe('Call-button tap', () => {
     const order: string[] = [];
     installCallTapPreviewRpc(async (name, args) => { order.push(`${name}:${args.p_task}`); return { logged: true, call_started_at: '2027-01-03T07:00:00Z', taps: 1 }; });
     const r = await tapThenCall('task-1', 'tel:+966500000001', { open: (h) => order.push(`open:${h}`) });
-    expect(order).toEqual(['alk_followup_call_tap:task-1', 'open:tel:+966500000001']);
+    expect(order).toEqual(['app_followup_call_tap:task-1', 'open:tel:+966500000001']);
     expect(r?.logged).toBe(true);
   });
   it('a slow network never blocks the call; a refusal is reported and the call still opens', async () => {

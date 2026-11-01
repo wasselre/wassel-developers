@@ -5,7 +5,7 @@ import { maqsamCaller } from './maqsamAccess';
 import { getServiceSupabase } from './supabaseServer';
 import { recordingAction } from '../maqsam/recording';
 const id='00000000-0000-4000-8000-000000000042';
-const req=()=>new Request(`https://alkhoyool.invalid/api/maqsam/recording?id=${id}`);
+const req=()=>new Request(`https://app.invalid/api/maqsam/recording?id=${id}`);
 beforeEach(()=>vi.resetAllMocks());
 describe('private recording playback',()=>{
   it('checks caller-visible call evidence before touching service storage',async()=>{

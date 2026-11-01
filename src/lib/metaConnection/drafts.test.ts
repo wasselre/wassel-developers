@@ -31,24 +31,24 @@ function fixture() {
 }
 describe('paused Meta campaign capability', () => {
   it('allows exactly a budget-free PAUSED housing campaign with the explicit server flag', async () => {
-    vi.stubEnv('ALKHOYOOL_META_DRAFTS_ENABLED', 'true');
+    vi.stubEnv('APP_META_DRAFTS_ENABLED', 'true');
     const fetcher = vi.fn(async () => Response.json({ id: '123' }));
     await guardMetaMutations(fetcher)(url, { method: 'POST', body: body() });
     expect(fetcher).toHaveBeenCalledOnce();
     expect(pausedCampaignPayload(snapshot)).not.toHaveProperty('daily_budget');
   });
   it.each(['status', 'daily_budget', 'targeting', 'access_token'])('blocks an unsafe mutation field %s before transport', async key => {
-    vi.stubEnv('ALKHOYOOL_META_DRAFTS_ENABLED', 'true');
+    vi.stubEnv('APP_META_DRAFTS_ENABLED', 'true');
     const payload = body(); payload.set(key, key === 'status' ? 'ACTIVE' : '100');
     const fetcher = vi.fn();
     await expect(guardMetaMutations(fetcher)(url, { method: 'POST', body: payload })).rejects.toThrow('paused housing');
     expect(fetcher).not.toHaveBeenCalled();
   });
   it('rejects activation, other accounts, duplicate fields, and a missing runtime flag', async () => {
-    vi.stubEnv('ALKHOYOOL_META_DRAFTS_ENABLED', 'false');
+    vi.stubEnv('APP_META_DRAFTS_ENABLED', 'false');
     const fetcher = vi.fn();
     await expect(guardMetaMutations(fetcher)(url, { method: 'POST', body: body() })).rejects.toThrow('not activated');
-    vi.stubEnv('ALKHOYOOL_META_DRAFTS_ENABLED', 'true');
+    vi.stubEnv('APP_META_DRAFTS_ENABLED', 'true');
     await expect(guardMetaMutations(fetcher)(url.replace(metaAds.adAccountId, 'other'), { method: 'POST', body: body() })).rejects.toThrow('not activated');
     await expect(guardMetaMutations(fetcher)(url + '/123', { method: 'POST', body: body() })).rejects.toThrow('not activated');
     const duplicate = body(); duplicate.append('status', 'ACTIVE');
@@ -56,7 +56,7 @@ describe('paused Meta campaign capability', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
   it('canonical client still refuses generic campaign/ad/activation writes when drafts are enabled', async () => {
-    vi.stubEnv('ALKHOYOOL_META_DRAFTS_ENABLED', 'true');
+    vi.stubEnv('APP_META_DRAFTS_ENABLED', 'true');
     const cfg = loadMetaConfig({ META_APP_ID: metaAds.appId, META_APP_SECRET: 'fixture', META_SYSTEM_USER_TOKEN: 'fixture', META_AD_ACCOUNT_ID: metaAds.adAccountId, META_PAGE_ID: metaAds.pageId, META_INSTAGRAM_ID: metaAds.instagramId })!;
     const fetcher = vi.fn(async () => Response.json({ id: '123' })); vi.stubGlobal('fetch', guardMetaMutations(fetcher));
     const client = new MetaMarketingClient(cfg);
@@ -95,7 +95,7 @@ describe('paused Meta campaign capability', () => {
   it('HTTP accepts only a local campaign ID and explicit paused action after authorization', async () => {
     const campaign = vi.fn(async () => ({ campaignId, state: 'created' as const, advertisingEnabled: false as const }));
     const authorize = vi.fn(async () => {});
-    const request = (payload: unknown) => new Request('https://alkhoyool.invalid/api/meta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const request = (payload: unknown) => new Request('https://app.invalid/api/meta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     expect((await metaHttp(request({ action: 'create_paused', campaign_id: campaignId }), { authorize, campaign })).status).toBe(200);
     expect((await metaHttp(request({ action: 'create_paused', campaign_id: campaignId, status: 'ACTIVE' }), { authorize, campaign })).status).toBe(400);
     expect((await metaHttp(request({ action: 'activate', campaign_id: campaignId }), { authorize, campaign })).status).toBe(400);

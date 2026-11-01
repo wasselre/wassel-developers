@@ -22,7 +22,7 @@ begin
      <> 'a0_alk_keep_server_keys' then
     raise exception 'a0_alk_keep_server_keys must fire before every other BEFORE UPDATE trigger';
   end if;
-  if not (select p.prosecdef from pg_proc p where p.oid = 'alkhoyool_private.keep_server_keys()'::regprocedure) then
+  if not (select p.prosecdef from pg_proc p where p.oid = 'app_private.keep_server_keys()'::regprocedure) then
     raise exception 'keep_server_keys must be SECURITY DEFINER (it must see the model through row security)';
   end if;
   if has_table_privilege('anon', 'public.records_boot', 'select') then raise exception 'anon must not read records_boot'; end if;
@@ -32,8 +32,8 @@ begin
      or has_table_privilege('authenticated', 'public.records_boot', 'delete') then
     raise exception 'records_boot must be read-only for the app';
   end if;
-  if has_function_privilege('authenticated', 'alkhoyool_private.keep_server_keys()', 'execute')
-     or has_function_privilege('authenticated', 'alkhoyool_private.notes_union(jsonb, jsonb)', 'execute') then
+  if has_function_privilege('authenticated', 'app_private.keep_server_keys()', 'execute')
+     or has_function_privilege('authenticated', 'app_private.notes_union(jsonb, jsonb)', 'execute') then
     raise exception 'the trigger functions must not be callable by the app';
   end if;
 end $$;
@@ -52,11 +52,11 @@ select set_config('boot_check.nobody_uid', '00000000-0000-4000-8000-999999999999
        set_config('boot_check.sales_uid', coalesce((
          select u.auth_uid::text from public.users u
           where u.is_active and u.auth_uid is not null
-            and not exists (select 1 from public.alk_system_owners o where o.user_id = u.id)
-            and exists (select 1 from alkhoyool_private.user_role_ids(alkhoyool_private.workspace_of_kind('sales'), u.id))
+            and not exists (select 1 from public.app_system_owners o where o.user_id = u.id)
+            and exists (select 1 from app_private.user_role_ids(app_private.workspace_of_kind('sales'), u.id))
           order by u.id limit 1), ''), true),
        set_config('boot_check.owner_uid', coalesce((
-         select u.auth_uid::text from public.alk_system_owners o join public.users u on u.id = o.user_id
+         select u.auth_uid::text from public.app_system_owners o join public.users u on u.id = o.user_id
           where u.is_active order by u.id limit 1), ''), true);
 
 create function pg_temp.boot_check_count(who text) returns void language plpgsql as $$
@@ -102,12 +102,12 @@ declare
   c record; saved jsonb; key text; model_name text; rpc text; checked int := 0; done boolean; last_error text;
 begin
   for model_name, key, rpc in
-    select * from (values ('clients', 'source_import', 'alk_sales_record_save'),
-                          ('clients', 'notes', 'alk_sales_record_save'),
-                          ('followups', 'source_import', 'alk_sales_record_save'),
-                          ('phone_calls', 'maqsam_payload', 'alk_sales_record_save'),
-                          ('phone_calls', 'transcription_text', 'alk_sales_record_save'),
-                          ('phone_calls', 'maqsam_segments', 'alk_sales_record_save'),
+    select * from (values ('clients', 'source_import', 'app_sales_record_save'),
+                          ('clients', 'notes', 'app_sales_record_save'),
+                          ('followups', 'source_import', 'app_sales_record_save'),
+                          ('phone_calls', 'maqsam_payload', 'app_sales_record_save'),
+                          ('phone_calls', 'transcription_text', 'app_sales_record_save'),
+                          ('phone_calls', 'maqsam_segments', 'app_sales_record_save'),
                           ('client_property_options', 'source_import_hash', 'record_save')) v(m, k, f)
   loop
     done := false; last_error := 'no row with the key';
@@ -145,7 +145,7 @@ begin
             order by r.updated_at, r.id limit 5
   loop
     begin
-      perform public.alk_sales_record_save(c.model_id, c.id,
+      perform public.app_sales_record_save(c.model_id, c.id,
         (select b.data from public.records_boot b where b.id = c.id) || jsonb_build_object('notes', jsonb_build_array(added)), null, c.version);
     exception when others then continue;
     end;
@@ -153,7 +153,7 @@ begin
     if saved -> 'notes' is distinct from (c.data -> 'notes') || jsonb_build_array(added) then
       raise exception 'a save with only a new note did not keep every stored note';
     end if;
-    perform public.alk_sales_record_save(c.model_id, c.id, saved || '{"notes": []}'::jsonb, null, c.version + 1);
+    perform public.app_sales_record_save(c.model_id, c.id, saved || '{"notes": []}'::jsonb, null, c.version + 1);
     if (select r.data -> 'notes' from public.records r where r.id = c.id) is distinct from saved -> 'notes' then
       raise exception 'a save with an empty notes list dropped notes';
     end if;

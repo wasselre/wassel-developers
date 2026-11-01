@@ -25,12 +25,12 @@ export default function SalesSectionBar({ sections, active, isAr, field = false,
   useEffect(() => {
     navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
-  return <div className={`alk-section-bar${field ? ' field' : ''} ${className}`} dir={isAr ? 'rtl' : 'ltr'}>
+  return <div className={`app-section-bar${field ? ' field' : ''} ${className}`} dir={isAr ? 'rtl' : 'ltr'}>
     <nav ref={navRef} aria-label={isAr ? 'أقسام المبيعات' : 'Sales navigation'}>
       {sections.map((s) => <button type="button" key={s.key} aria-current={active === s.key ? 'page' : undefined} className={active === s.key ? 'active' : ''} onClick={() => onPick(s.key)}>
         <s.icon size={17} aria-hidden="true"/><span>{isAr ? s.ar : s.en}</span>
       </button>)}
     </nav>
-    <div className="alk-section-tools"><SalesToolsMenu/></div>
+    <div className="app-section-tools"><SalesToolsMenu/></div>
   </div>;
 }

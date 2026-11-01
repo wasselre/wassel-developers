@@ -1,7 +1,7 @@
 /**
  * Level Zero phase 5 — the manager board, quality reviews and go-live
  * readiness (docs/level-zero.md). The database computes every figure
- * (alk_level_zero_report) with sales visibility; this module loads it, offers
+ * (app_level_zero_report) with sales visibility; this module loads it, offers
  * the range presets in the workspace timezone and small display helpers. A
  * figure that was not measured (contact capture off) is shown as "No data",
  * never as a percentage.
@@ -120,14 +120,14 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
   return data as T;
 }
 
-export const loadLevelZeroReport = (fromIso: string, toIso: string) => rpc<LevelZeroReport>('alk_level_zero_report', { p_from: fromIso, p_to: toIso });
-export const loadReadiness = () => rpc<Readiness>('alk_level_zero_readiness');
-export const saveSwitches = (s: Switches) => rpc<Readiness>('alk_level_zero_switches_save', { p_switches: s });
-export const loadQualityQueue = (taskId?: string | null) => rpc<{ is_manager: boolean; items: QualityQueueItem[] }>('alk_quality_queue', { p_task: taskId ?? null });
+export const loadLevelZeroReport = (fromIso: string, toIso: string) => rpc<LevelZeroReport>('app_level_zero_report', { p_from: fromIso, p_to: toIso });
+export const loadReadiness = () => rpc<Readiness>('app_level_zero_readiness');
+export const saveSwitches = (s: Switches) => rpc<Readiness>('app_level_zero_switches_save', { p_switches: s });
+export const loadQualityQueue = (taskId?: string | null) => rpc<{ is_manager: boolean; items: QualityQueueItem[] }>('app_quality_queue', { p_task: taskId ?? null });
 export const saveQualityReview = (assignmentId: string, scores: Scores, corrections: string) =>
-  rpc<QualityReview>('alk_quality_review_save', { p_assignment: assignmentId, p_scores: scores, p_corrections: corrections || null, p_ai_flags: null });
-export const loadMyReviews = () => rpc<MyReview[]>('alk_quality_my_reviews');
-export const acknowledgeReview = (id: string) => rpc<QualityReview>('alk_quality_review_acknowledge', { p_review: id });
+  rpc<QualityReview>('app_quality_review_save', { p_assignment: assignmentId, p_scores: scores, p_corrections: corrections || null, p_ai_flags: null });
+export const loadMyReviews = () => rpc<MyReview[]>('app_quality_my_reviews');
+export const acknowledgeReview = (id: string) => rpc<QualityReview>('app_quality_review_acknowledge', { p_review: id });
 
 /** Mirrors the database check so the form can explain before saving. */
 export function reviewError(scores: Partial<Scores>, corrections: string, isAr: boolean): string | null {

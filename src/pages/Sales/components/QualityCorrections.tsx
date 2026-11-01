@@ -22,7 +22,7 @@ export default function QualityCorrections({ isAr }: { isAr: boolean }) {
     finally { setBusy(null); }
   };
   return (
-    <section className="lz-scope alk-panel" aria-label={isAr ? 'تصحيحات الجودة' : 'Quality corrections'}>
+    <section className="lz-scope app-panel" aria-label={isAr ? 'تصحيحات الجودة' : 'Quality corrections'}>
       <h3 className="flex items-center gap-2"><ClipboardCheck size={18} />{isAr ? 'تصحيحات من مراجعة الجودة' : 'Corrections from your quality reviews'}</h3>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="lz-list">
@@ -34,7 +34,7 @@ export default function QualityCorrections({ isAr }: { isAr: boolean }) {
               {r.corrections && <small>{r.corrections}</small>}
               <small>{isAr ? 'المراجِع: ' : 'Reviewer: '}{r.reviewer ? (isAr ? r.reviewer.ar : r.reviewer.en) : '—'}</small>
             </span>
-            <button type="button" className="alk-secondary" disabled={busy === r.id} onClick={() => void ack(r.id)}>{isAr ? 'اطلعت عليها' : 'I have read this'}</button>
+            <button type="button" className="app-secondary" disabled={busy === r.id} onClick={() => void ack(r.id)}>{isAr ? 'اطلعت عليها' : 'I have read this'}</button>
           </div>
         ))}
       </div>

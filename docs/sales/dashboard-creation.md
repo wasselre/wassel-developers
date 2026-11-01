@@ -39,7 +39,7 @@ Blocks are defined in `src/lib/dashboards/blocks.ts`. Their keys are stored in d
 
 There are two kinds of block:
 
-- **Card blocks** are counted by `alk_dashboard_card`, like the builder's cards. They follow the period and the reps. The group of clients comes from the dashboard's choice:
+- **Card blocks** are counted by `app_dashboard_card`, like the builder's cards. They follow the period and the reps. The group of clients comes from the dashboard's choice:
   - sales: the clients question;
   - marketing: the campaign's linked ads, or everyone from an ad in the period;
   - broadcasts: the chosen broadcasts, or every broadcast in the period.
@@ -49,18 +49,18 @@ There are two kinds of block:
   - «ملخص اليوم», the detailed sales report, waiting, calls, WhatsApp and recent broadcasts keep their own filters.
   - A report the person may not see is not offered.
 
-A Meta campaign reaches the people blocks through its linked ads. `alk_dashboard_ad_campaigns()` lists the campaigns, each with the `alk_ad_tags` whose Meta ad belongs to it. The ids are saved with the dashboard. A campaign with no linked ad says so instead of counting nobody.
+A Meta campaign reaches the people blocks through its linked ads. `app_dashboard_ad_campaigns()` lists the campaigns, each with the `app_ad_tags` whose Meta ad belongs to it. The ids are saved with the dashboard. A campaign with no linked ad says so instead of counting nobody.
 
 ## Storage
 
-- `alk_dashboards.settings` (jsonb object, at most 4,000 characters): `{type, period, owners, audience, campaign, campaign_name, campaign_tags, broadcast_ids}`.
+- `app_dashboards.settings` (jsonb object, at most 4,000 characters): `{type, period, owners, audience, campaign, campaign_name, campaign_tags, broadcast_ids}`.
 - `cards` holds blocks (`{kind: "block", id, block, title?, measure?, breakdown?, view?, settings?}`) next to builder cards. These are the edits made on that card; `settings` is its own filter.
-- `alk_dashboard_save` takes `p_settings` (NULL keeps what is saved), so the app before this change still saves without losing them. `alk_dashboards_list` returns `settings`.
+- `app_dashboard_save` takes `p_settings` (NULL keeps what is saved), so the app before this change still saves without losing them. `app_dashboards_list` returns `settings`.
 - Dashboards made before keep working: they have no type, so they add blocks from every type, and their cards are unchanged.
 
 ## Not yet done
 
 Two things from the agreed design are missing:
 
-- **Project filter.** Dashboards cannot be filtered by project yet. The card counts have no project filter; it belongs in `alkhoyool_private.dashboard_group`, which another session holds now.
+- **Project filter.** Dashboards cannot be filtered by project yet. The card counts have no project filter; it belongs in `app_private.dashboard_group`, which another session holds now.
 - **Customer service line and people.** The customer service key numbers follow only the period. The calls and WhatsApp reports keep their own filters.

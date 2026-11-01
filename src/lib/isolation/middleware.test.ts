@@ -50,12 +50,12 @@ describe('deployed foundation routing boundary', () => {
         import assert from 'node:assert/strict';
         import middleware from './middleware.js';
         globalThis.fetch = () => { throw new Error('Unexpected external request'); };
-        const version = middleware(new Request('https://alkhoyool.invalid/api/version'));
+        const version = middleware(new Request('https://app.invalid/api/version'));
         assert.equal(version.status, 200);
         assert.equal((await version.json()).sha, 'aaaaaaaaaaaa');
         for (const route of ['session', 'settings', 'sync-calls', 'recording']) {
           for (const method of ['GET', 'POST']) {
-            const result = middleware(new Request('https://alkhoyool.invalid/api/maqsam/' + route, { method }));
+            const result = middleware(new Request('https://app.invalid/api/maqsam/' + route, { method }));
             assert.equal(result.status, 503);
             assert.equal((await result.json()).code, 'CAPABILITY_DISABLED');
           }
@@ -78,7 +78,7 @@ describe('deployed foundation routing boundary', () => {
 
   it('serves deployment metadata and denies integration and unknown routes', async () => {
     for (const path of ['/api/version', '/api/marketing', '/api/haberchat/devices', '/api/unknown', '/api/version/']) {
-      const response = middleware(new Request(`https://alkhoyool.invalid${path}`));
+      const response = middleware(new Request(`https://app.invalid${path}`));
       expect(response.status).toBe(apiPathEnabled(path) ? 200 : 503);
       const body = await response.json();
       if (apiPathEnabled(path)) {

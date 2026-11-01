@@ -1,7 +1,7 @@
 # Call tasks from the WhatsApp bot
 
 Owner decision, 13 October 2026 (plan: `reviews/broadcast-call-flow/flow-ar.pdf` in the coordination folder).
-Migration `20261013140000_alkhoyool_bot_call_tasks.sql`, route `/api/manychat-call-request`,
+Migration `20261013140000_bot_call_tasks.sql`, route `/api/manychat-call-request`,
 Settings → Workspaces → Sales → **Bot call tasks** (مهام الاتصال من البوت), broadcast page → **Follow-up** (المتابعة).
 
 ## What it does
@@ -37,7 +37,7 @@ Staff test the bot and the phones from their own numbers. Settings → Sales →
 
 ## How events arrive
 
-1. **ManyChat's External Request** (seconds) posts to `https://alkhoyool-os.vercel.app/api/manychat-call-request`:
+1. **ManyChat's External Request** (seconds) posts to `https://wassel-developers.vercel.app/api/manychat-call-request`:
    ```json
    { "event": "location", "contact_id": "{{user_id}}", "project_id": "<project uuid, optional>" }
    ```

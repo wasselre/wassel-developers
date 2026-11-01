@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 export function validateFileAiEnvironment(env: NodeJS.ProcessEnv, profile: Record<string, any>, isolation: Record<string, any>) {
-  if (isolation.application !== 'alkhoyool-os' || isolation.supabaseProjectRef !== 'bcarvwvdwybriatohjoz'
+  if (isolation.application !== 'wassel-developers' || isolation.supabaseProjectRef !== 'bcarvwvdwybriatohjoz'
       || profile.application !== isolation.application || profile.supabaseProjectRef !== isolation.supabaseProjectRef
       || profile.activation.enabled !== true || profile.activation.scope !== 'file-enrichment-only') {
     throw new Error('File AI capability is not approved for this application');

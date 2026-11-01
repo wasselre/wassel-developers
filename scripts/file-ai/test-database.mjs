@@ -6,10 +6,10 @@ const db = new PGlite();
 try {
 await db.exec(`
  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
- CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
+ CREATE SCHEMA auth; CREATE SCHEMA app_private;
  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
- CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.admin',true),'false')='true' $$;
- CREATE FUNCTION public.wassell_can_access_file(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT alkhoyool_private.is_foundation_administrator() $$;
+ CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.admin',true),'false')='true' $$;
+ CREATE FUNCTION public.wassell_can_access_file(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT app_private.is_foundation_administrator() $$;
  CREATE TABLE models(id uuid PRIMARY KEY,name text);
  CREATE TABLE records(id uuid PRIMARY KEY,model_id uuid REFERENCES models,data jsonb);
  CREATE TABLE files(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uploaded_by_user_id uuid,title text,original_name text,kind text,mime_type text,document_type text,size_bytes bigint,
@@ -89,7 +89,7 @@ END $function$;
  CREATE TRIGGER files_enqueue_enrichment AFTER INSERT ON files FOR EACH ROW EXECUTE FUNCTION tg_files_enqueue_enrichment();
  ALTER TABLE files DISABLE TRIGGER files_enqueue_enrichment;
 `);
-await db.exec(readFileSync(new URL('../../supabase/migrations/20261006071240_alkhoyool_file_ai_autolink.sql', import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('../../supabase/migrations/20261006071240_file_ai_autolink.sql', import.meta.url),'utf8'));
 const user=crypto.randomUUID(),model=crypto.randomUUID(),devModel=crypto.randomUUID(),project=crypto.randomUUID(),other=crypto.randomUUID(),developer=crypto.randomUUID();
 await db.query("INSERT INTO models VALUES($1,'all_projects'),($2,'developers')",[model,devModel]);
 await db.query("INSERT INTO records VALUES($1,$2,$3),($4,$2,$5),($6,$7,$8)",[project,model,{project_name:'Synthetic project'},other,{project_name:'Other synthetic project'},developer,devModel,{name:'Synthetic developer'}]);

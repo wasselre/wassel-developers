@@ -1,6 +1,6 @@
 # Deploy through scripts/manychat-replies/deploy.mjs, which stages an explicit
 # code-only context with this configuration at its root.
-app = 'alkhoyool-manychat-replies'
+app = 'app-manychat-replies'
 primary_region = 'sin'
 kill_signal = 'SIGTERM'
 kill_timeout = 300

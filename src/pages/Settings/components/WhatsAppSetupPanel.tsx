@@ -27,7 +27,7 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
   const change = (index: number, patch: Partial<WhatsAppDraft>) => { setNotice(null); setDrafts(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row)); };
   const save = async (index: number) => {
     const draft = drafts[index]; if (!draft) return; setNotice(null); setError(null);
-    if (!validOwnSession(draft.session_name)) { setError(ar ? 'استخدم اسم جلسة يبدأ بـ alkhoyool_ وحروف إنجليزية صغيرة أو أرقام.' : 'Use an alkhoyool_ session name with lowercase letters, digits or underscores.'); return; }
+    if (!validOwnSession(draft.session_name)) { setError(ar ? 'استخدم اسم جلسة يبدأ بـ app_ وحروف إنجليزية صغيرة أو أرقام.' : 'Use an app_ session name with lowercase letters, digits or underscores.'); return; }
     setSaving(draft.session_name);
     try {
       const normalized = { ...draft, expected_phone: normalizeWhatsAppPhone(draft.expected_phone ?? '') };
@@ -60,7 +60,7 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
       {draft.purpose === 'sales' && draft.version > 0 && <LineOwnerPicker draft={draft} ar={ar} onSaved={(owner) => change(index, { owner_user_id: owner })} />}
       {whatsappStructure.pairingEnabled && draft.pairing_enabled && draft.expected_phone && <WahaConnectionCard session={draft.session_name} phone={draft.expected_phone} label={ar ? draft.label_ar : draft.label_en} allowCreate />}
     </div>)}
-    <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'alkhoyool_operations') ? `alkhoyool_operations_${rows.length+1}` : 'alkhoyool_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>
+    <button className="rounded-xl px-4 py-3 border border-sand bg-white disabled:opacity-50 flex gap-2 items-center" disabled={!ready || drafts.some(d => d.version === 0)} onClick={() => setDrafts(rows => [...rows,{...emptySalesDraft(),expected_phone:null,session_name: rows.some(d => d.session_name === 'app_operations') ? `app_operations_${rows.length+1}` : 'app_operations',purpose:'operations',label_ar:'العمليات',label_en:'Operations'}])}><Plus size={16}/>{ar ? 'إضافة خط آخر' : 'Add another line'}</button>
     <div className="card p-5"><h3 className="font-bold flex gap-2 items-center"><ShieldCheck size={18}/>{ar ? 'الخطوة التالية' : 'Next step'}</h3><ol className="list-decimal list-inside text-sm space-y-2 mt-3"><li>{ar ? 'تجهيز خادم اتصال مستقل للشركة.' : 'Configure the company’s independent gateway.'}</li><li>{ar ? 'تسجيل رقم الشركة والتحقق من تطابقه عند الربط.' : 'Record the company number and verify it during pairing.'}</li><li>{ar ? 'اختبار رسالة واردة وصادرة ثم تفعيل استخدام الخط.' : 'Test one incoming and outgoing message, then activate the line.'}</li></ol><p className="text-xs mt-3 text-charcoal/60">{ar ? 'تصل الرسائل إلى سجل العميل وتُنشأ مهام الرد وفق نظام المبيعات. مساعد مشاريع الخيول مجهز، وينتظر ربط النظام واختبار الردود قبل التفعيل.' : 'Messages join client history and create reply work through Sales. The Alkhoyool project assistant is prepared and awaits connection and reply testing before activation.'}</p></div>
   </section>;
 }
@@ -76,7 +76,7 @@ function LineOwnerPicker({ draft, ar, onSaved }: { draft: WhatsAppDraft; ar: boo
   const save = async (owner: string | null) => {
     if (!supabase) return;
     setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc('alk_whatsapp_line_owner_save', { p_session: draft.session_name, p_user: owner });
+    const { error } = await supabase.rpc('app_whatsapp_line_owner_save', { p_session: draft.session_name, p_user: owner });
     setBusy(false);
     if (error) { setMsg({ ok: false, text: error.message }); return; }
     onSaved(owner); setMsg({ ok: true, text: ar ? 'تم حفظ صاحب الخط.' : 'Line owner saved.' });

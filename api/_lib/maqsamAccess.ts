@@ -13,13 +13,13 @@ export async function maqsamCaller(req: Request): Promise<{ client: SupabaseClie
   const client = createClient(assertProjectUrl(url), key, { auth: { persistSession: false }, global: { headers: { Authorization: authorization, ...serviceIdentityHeaders('api:maqsam') } } });
   const { data: auth, error: authError } = await client.auth.getUser(authorization.slice(7));
   if (authError || !auth.user) throw new MaqsamError(401, 'Your session has expired.');
-  const { data, error } = await client.rpc('alk_maqsam_context');
+  const { data, error } = await client.rpc('app_maqsam_context');
   if (error || !data?.user_id) throw new MaqsamError(403, 'Active Sales access is required.');
   return { client, context: data as MaqsamContext };
 }
 export async function accessiblePhone(client: SupabaseClient, phone: unknown): Promise<string> {
   if (typeof phone !== 'string' || phone.length > 40) throw new MaqsamError(400, 'Choose a client number.');
-  const { data, error } = await client.rpc('alk_maqsam_client_phone', { p_phone: phone });
+  const { data, error } = await client.rpc('app_maqsam_client_phone', { p_phone: phone });
   if (error || typeof data !== 'string') throw new MaqsamError(403, 'This client number is unavailable to your account.');
   return data;
 }

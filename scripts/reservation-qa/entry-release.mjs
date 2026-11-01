@@ -9,13 +9,13 @@ assert.ok(['--inspect','--dry-run','--apply','--verify'].includes(mode));
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const root=realpathSync(git('rev-parse','--show-toplevel'));
 const binding=JSON.parse(readFileSync(resolve(root,'config/isolation.json'),'utf8'));
-assert.equal(binding.application,'alkhoyool-os');
+assert.equal(binding.application,'wassel-developers');
 assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
 assert.equal(binding.vercelProjectId,'prj_3JCxT3zGMQ1nKh955sobce5A2HAx');
 assert.equal(binding.externalActionsEnabled,false);assert.equal(binding.workersEnabled,false);
 assert.equal(git('status','--porcelain'),'','Commit reviewed changes before release');
 if(mode!=='--inspect'){
- const owner=JSON.parse(readFileSync(resolve(root,'../../alkhoyool-sessions/.release.lock/owner.json'),'utf8'));
+ const owner=JSON.parse(readFileSync(resolve(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));
  assert.equal(realpathSync(owner.worktree).toLowerCase(),root.toLowerCase());
  assert.equal(owner.branch,git('branch','--show-current'));
 }
@@ -26,12 +26,12 @@ async function query(sql,readOnly=false){
  if(!response.ok)throw Error(`Bound database query ${response.status}: ${String(result.message??'failed').slice(0,800)}`);
  return result;
 }
-const filename='20261007155103_alkhoyool_reservation_entry_controls.sql';
+const filename='20261007155103_reservation_entry_controls.sql';
 const version=filename.slice(0,14),name=filename.slice(15,-4);
 const migration=readFileSync(resolve(root,'supabase/migrations',filename),'utf8');
-const baseline=readFileSync(resolve(root,'supabase/migrations/20261007111625_alkhoyool_reservation_documents.sql'),'utf8');
+const baseline=readFileSync(resolve(root,'supabase/migrations/20261007111625_reservation_documents.sql'),'utf8');
 const functionBody=sql=>{
- const definition=sql.match(/CREATE (?:OR REPLACE )?FUNCTION alkhoyool_private\.reservation_document[\s\S]*?END \$f\$;/)?.[0];
+ const definition=sql.match(/CREATE (?:OR REPLACE )?FUNCTION app_private\.reservation_document[\s\S]*?END \$f\$;/)?.[0];
  assert.ok(definition,'Reservation function definition missing');
  return definition.split(' AS $f$')[1].replace(/\$f\$;$/,'').replaceAll('\r','').trim();
 };
@@ -46,27 +46,27 @@ for(const h of history){
  }else assert.ok(localFiles.includes(`${h.version}_${h.name}.sql`),`Live migration missing locally: ${h.version}_${h.name}`);
 }
 const pending=localFiles.filter(f=>!history.some(h=>h.version===f.slice(0,14)&&h.name===f.slice(15,-4)));
-assert.ok(history.some(h=>h.version==='20261007111625'&&h.name==='alkhoyool_reservation_documents'),'Original reservation migration missing');
+assert.ok(history.some(h=>h.version==='20261007111625'&&h.name==='app_reservation_documents'),'Original reservation migration missing');
 const installed=history.find(h=>h.version===version||h.name===name);
 if(installed)assert.equal(installed.version,version,'Migration name installed with a different version');
-const live=(await query("SELECT prosrc,prosecdef,proconfig FROM pg_proc WHERE oid='alkhoyool_private.reservation_document(uuid,uuid,jsonb,jsonb)'::regprocedure",true))[0];
+const live=(await query("SELECT prosrc,prosecdef,proconfig FROM pg_proc WHERE oid='app_private.reservation_document(uuid,uuid,jsonb,jsonb)'::regprocedure",true))[0];
 assert.equal(live.prosrc.replaceAll('\r','').trim(),functionBody(installed?migration:baseline),'Live reservation function drifted; reconcile before replacing');
-assert.equal(live.prosecdef,true);assert.ok(live.proconfig.includes('search_path=pg_catalog, public, alkhoyool_private'));
+assert.equal(live.prosecdef,true);assert.ok(live.proconfig.includes('search_path=pg_catalog, public, app_private'));
 if(mode==='--inspect'){
  console.log(JSON.stringify({project:binding.supabaseProjectRef,installedCount:history.length,pending,forwardInstalled:!!installed,baselineMatches:true}));process.exit(0);
 }
 assert.equal(!!installed,mode==='--verify',installed?'Already installed; do not reapply':'Forward migration absent');
 // The Maqsam configuration migration is deliberately tracked but unapplied.
-assert.ok(pending.every(f=>f===filename||f.endsWith('_alkhoyool_maqsam_telephony.sql')),`Reconcile pending migrations: ${pending.join(', ')}`);
+assert.ok(pending.every(f=>f===filename||f.endsWith('_maqsam_telephony.sql')),`Reconcile pending migrations: ${pending.join(', ')}`);
 const literal=v=>"'"+v.replaceAll("'","''")+"'";
 const checks=`DO $check$ BEGIN
- IF has_function_privilege('anon','public.alkhoyool_generate_reservation(uuid,uuid,jsonb,jsonb)','EXECUTE')
- OR has_function_privilege('anon','alkhoyool_private.reservation_document(uuid,uuid,jsonb,jsonb)','EXECUTE')
- OR NOT has_function_privilege('authenticated','public.alkhoyool_generate_reservation(uuid,uuid,jsonb,jsonb)','EXECUTE')
+ IF has_function_privilege('anon','public.app_generate_reservation(uuid,uuid,jsonb,jsonb)','EXECUTE')
+ OR has_function_privilege('anon','app_private.reservation_document(uuid,uuid,jsonb,jsonb)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.app_generate_reservation(uuid,uuid,jsonb,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'Reservation access boundary changed'; END IF;
- IF (SELECT prosecdef FROM pg_proc WHERE oid='public.alkhoyool_generate_reservation(uuid,uuid,jsonb,jsonb)'::regprocedure) THEN RAISE EXCEPTION 'Public wrapper must use caller privileges'; END IF;
- IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.alkhoyool_inventory_documents'::regclass) THEN RAISE EXCEPTION 'Document RLS disabled'; END IF;
- IF (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.alkhoyool_inventory_documents'::regclass AND tgname='alkhoyool_inventory_document_guard') IS DISTINCT FROM 'O' THEN RAISE EXCEPTION 'Frozen document guard disabled'; END IF;
+ IF (SELECT prosecdef FROM pg_proc WHERE oid='public.app_generate_reservation(uuid,uuid,jsonb,jsonb)'::regprocedure) THEN RAISE EXCEPTION 'Public wrapper must use caller privileges'; END IF;
+ IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.app_inventory_documents'::regclass) THEN RAISE EXCEPTION 'Document RLS disabled'; END IF;
+ IF (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.app_inventory_documents'::regclass AND tgname='app_inventory_document_guard') IS DISTINCT FROM 'O' THEN RAISE EXCEPTION 'Frozen document guard disabled'; END IF;
 END $check$;`;
 const fixture=readFileSync(resolve(root,'scripts/reservation-qa/verify-live.sql'),'utf8');
 if(mode==='--verify'){

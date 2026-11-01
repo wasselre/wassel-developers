@@ -17,7 +17,7 @@ export interface CardSpec {
   id: string;
   title: string;
   /** in_period: every broadcast or campaign in the card's period (instead of picked ones); active: only clients someone did something with. */
-  /** ads: clients who arrived from these linked ad tags (alk_ad_tags ids) or these campaigns' ads (docs/ad-attribution.md). */
+  /** ads: clients who arrived from these linked ad tags (app_ad_tags ids) or these campaigns' ads (docs/ad-attribution.md). */
   group: { kind: GroupKind; channel?: 'any' | 'whatsapp' | 'call' | 'created'; broadcast_ids?: string[]; campaigns?: string[]; ad_tag_ids?: string[];
     campaign_ids?: string[]; in_period?: boolean; active?: boolean };
   filters?: { stages?: string[]; owners?: string[] };
@@ -73,7 +73,7 @@ export interface MarketingAds {
   campaigns: AdRow[]; ads: AdRow[]; daily: { day: string; spend: number; conversations: number; leads: number }[];
 }
 export interface TimelineEvent { at: string; kind: string; source: string; source_id: string; detail: Record<string, unknown>; by: string | null }
-/** A Meta campaign a marketing dashboard can follow, with the linked ads (alk_ad_tags ids) of its Meta ads. */
+/** A Meta campaign a marketing dashboard can follow, with the linked ads (app_ad_tags ids) of its Meta ads. */
 export interface AdCampaign { meta_id: string; name: string | null; status: string | null; ad_tag_ids: string[] }
 export interface DashboardOptions {
   broadcasts: { id: string; label: string; tag: string; at: string }[];
@@ -127,29 +127,29 @@ export function cardRequest(card: CardSpec, now = new Date()) {
 }
 
 export const dashboardsApi = {
-  list: () => rpc<Dashboard[]>('alk_dashboards_list', {}),
+  list: () => rpc<Dashboard[]>('app_dashboards_list', {}),
   save: (d: Pick<Dashboard, 'id' | 'name' | 'shared' | 'cards' | 'settings'>) =>
-    rpc<Dashboard>('alk_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards, p_settings: d.settings ?? null }),
-  remove: (id: string) => rpc<void>('alk_dashboard_delete', { p_id: id }),
-  card: (card: CardSpec, ticket?: Ticket) => fewAtATime(() => rpc<CardResult>('alk_dashboard_card', { p_spec: cardRequest(card), p_key: null }), ticket),
+    rpc<Dashboard>('app_dashboard_save', { p_id: d.id, p_name: d.name, p_shared: d.shared, p_cards: d.cards, p_settings: d.settings ?? null }),
+  remove: (id: string) => rpc<void>('app_dashboard_delete', { p_id: id }),
+  card: (card: CardSpec, ticket?: Ticket) => fewAtATime(() => rpc<CardResult>('app_dashboard_card', { p_spec: cardRequest(card), p_key: null }), ticket),
   /** A page of the clients behind a row; `range` keeps every page on the period the card was counted for. */
-  drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('alk_dashboard_card', {
+  drill: (card: CardSpec, key: string, page: number, range?: { from: string; to: string }) => rpc<DrillPage>('app_dashboard_card', {
     p_spec: { ...cardRequest(card), ...(range ? { period: range } : {}) }, p_key: key, p_offset: (page - 1) * DRILL_PAGE_SIZE, p_limit: DRILL_PAGE_SIZE }),
-  options: () => rpc<DashboardOptions>('alk_dashboard_options', {}),
-  adCampaigns: () => rpc<AdCampaign[]>('alk_dashboard_ad_campaigns', {}),
+  options: () => rpc<DashboardOptions>('app_dashboard_options', {}),
+  adCampaigns: () => rpc<AdCampaign[]>('app_dashboard_ad_campaigns', {}),
   /** My «لوحاتي» list, in order: 'std:<catalog id>' or 'dash:<dashboard id>'. */
   /** Paid ads for the ad account's days from `from` to `to` (both included). */
-  ads: (from: string, to: string, campaign: string | null = null) => rpc<MarketingAds>('alk_marketing_ads', { p_from: from, p_to: to, p_campaign: campaign }),
+  ads: (from: string, to: string, campaign: string | null = null) => rpc<MarketingAds>('app_marketing_ads', { p_from: from, p_to: to, p_campaign: campaign }),
   /** Headline numbers; `seed` picks another five random chats and calls. */
-  keyNumbers: (from: string, to: string, seed = 0) => rpc<KeyNumbers>('alk_key_numbers', { p_from: from, p_to: to, p_seed: seed }),
+  keyNumbers: (from: string, to: string, seed = 0) => rpc<KeyNumbers>('app_key_numbers', { p_from: from, p_to: to, p_seed: seed }),
   /** Clients at «مهتم», 10 per page, most recently updated first. */
   interested: (offset: number, project: string | null = null, activity: InterestedActivity = 'any') =>
-    rpc<InterestedPage>('alk_interested_clients', { p_offset: offset, p_limit: 10, p_project: project, p_activity: activity }),
+    rpc<InterestedPage>('app_interested_clients', { p_offset: offset, p_limit: 10, p_project: project, p_activity: activity }),
   /** The records behind one of «الأهم»'s numbers, 10 per page. */
-  keyDrill: (key: DrillKey, from: string, to: string, offset: number) => rpc<{ key: DrillKey; total: number; offset: number; rows: DrillRow[] }>('alk_key_drill', { p_key: key, p_from: from, p_to: to, p_offset: offset }),
-  pins: () => rpc<string[]>('alk_dashboard_pins_list', {}),
-  pin: (item: string, on: boolean) => rpc<string[]>('alk_dashboard_pin', { p_item: item, p_on: on }),
-  pinOrder: (items: string[]) => rpc<string[]>('alk_dashboard_pins_order', { p_items: items }),
-  timeline: (clientId: string) => rpc<TimelineEvent[]>('alk_client_timeline', { p_client: clientId, p_limit: 500 }),
+  keyDrill: (key: DrillKey, from: string, to: string, offset: number) => rpc<{ key: DrillKey; total: number; offset: number; rows: DrillRow[] }>('app_key_drill', { p_key: key, p_from: from, p_to: to, p_offset: offset }),
+  pins: () => rpc<string[]>('app_dashboard_pins_list', {}),
+  pin: (item: string, on: boolean) => rpc<string[]>('app_dashboard_pin', { p_item: item, p_on: on }),
+  pinOrder: (items: string[]) => rpc<string[]>('app_dashboard_pins_order', { p_items: items }),
+  timeline: (clientId: string) => rpc<TimelineEvent[]>('app_client_timeline', { p_client: clientId, p_limit: 500 }),
 };
 export type DashboardsApi = typeof dashboardsApi;

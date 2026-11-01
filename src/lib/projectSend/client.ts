@@ -34,12 +34,12 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const projectSendApi = {
-  context: (clientId: string) => rpc<SendContext>('alk_project_send_context', { p_client: clientId }),
+  context: (clientId: string) => rpc<SendContext>('app_project_send_context', { p_client: clientId }),
   /** A missed-call task whose number is not a client yet (or its client, once it has one). */
-  contextForTask: (taskId: string) => rpc<SendContext>('alk_project_send_context_task', { p_task: taskId }),
-  messages: () => rpc<ProjectMessage[]>('alk_project_messages_settings', {}),
+  contextForTask: (taskId: string) => rpc<SendContext>('app_project_send_context_task', { p_task: taskId }),
+  messages: () => rpc<ProjectMessage[]>('app_project_messages_settings', {}),
   saveMessage: (projectId: string, payload: { body_ar: string; body_en: string; file_ids: string[] }) =>
-    rpc<ProjectMessage[]>('alk_project_message_save', { p_project: projectId, p_payload: payload }),
+    rpc<ProjectMessage[]>('app_project_message_save', { p_project: projectId, p_payload: payload }),
   async send(input: { clientId: string | null; taskId: string | null; projectId: string; lang: 'ar' | 'en'; body: string; fileIds: string[]; reference: string }): Promise<SendResult> {
     if (!supabase) throw new Error('Sales backend is not configured.');
     const { data } = await supabase.auth.getSession();

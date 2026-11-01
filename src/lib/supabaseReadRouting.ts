@@ -38,13 +38,13 @@
  * third of the login's records ranges went to Sydney. Again on 2026-10-20: the
  * dashboards moved to the home page and their pins list was missing, so on a
  * first open 53 of 65 records ranges went to Sydney (usable after 8.6 s).
- * alk_dashboard_pins_list and alk_marketing_ads checked the same way that day
+ * app_dashboard_pins_list and app_marketing_ads checked the same way that day
  * (STABLE, 9 and 10 functions, none writing), and the «الأهم» tab's
- * alk_key_numbers and alk_interested_clients, which the home page opens on
+ * app_key_numbers and app_interested_clients, which the home page opens on
  * (STABLE, 18 and 13 functions, none writing; no setseed / set_config); and
- * alk_key_drill, the records behind each «الأهم» number (STABLE; its helpers
+ * app_key_drill, the records behind each «الأهم» number (STABLE; its helpers
  * agent_label, chat_target, ws_windows and dashboard_ignored only read); and
- * alk_dashboard_ignored, the «تجاهل» clients, test numbers and their phones the
+ * app_dashboard_ignored, the «تجاهل» clients, test numbers and their phones the
  * calls and sales results reports leave out (STABLE; dashboard_user,
  * dashboard_ignored_clients and dashboard_ignored_phones only read). Since
  * 20261025100000 the home and WhatsApp functions above also call
@@ -57,39 +57,39 @@
  * nothing, so it does not keep the next reads there either.
  */
 const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
-  alk_access_me: [],
-  alk_access_workspace: [],
-  alk_callback_lookup: [],
-  alk_client_timeline: ['p_from', 'p_to'],
-  alk_coverage_windows: [],
-  alk_dashboard_ignored: [],
-  alk_dashboard_options: [],
-  alk_dashboard_pins_list: [],
-  alk_dashboards_list: [],
-  alk_deals: [],
-  alk_home_now: [],
-  alk_home_period: [],
-  alk_interested_clients: ['p_project'],
-  alk_key_drill: [],
-  alk_key_numbers: [],
-  alk_marketing_ads: ['p_campaign'],
-  alk_my_duty: ['p_at'],
-  alk_project_send_context: [],
-  alk_project_send_context_task: [],
-  alk_quality_my_reviews: [],
-  alk_response_board: [],
-  alk_sales_catalog: [],
-  alk_sales_policy_read: [],
-  alk_sales_requests_report: [],
-  alk_sales_settings: [],
-  alk_task_calls: [],
-  alkhoyool_inventory_snapshot_lean: [],
-  alkhoyool_manychat_client_contacts: [],
-  alkhoyool_manychat_client_items: ['p_sort', 'p_part', 'p_key'],
-  alkhoyool_manychat_inbox_context: [],
-  alkhoyool_manychat_inbox_list: [],
-  alkhoyool_manychat_notifications: ['p_cursor'],
-  alkhoyool_whatsapp_insights: [],
+  app_access_me: [],
+  app_access_workspace: [],
+  app_callback_lookup: [],
+  app_client_timeline: ['p_from', 'p_to'],
+  app_coverage_windows: [],
+  app_dashboard_ignored: [],
+  app_dashboard_options: [],
+  app_dashboard_pins_list: [],
+  app_dashboards_list: [],
+  app_deals: [],
+  app_home_now: [],
+  app_home_period: [],
+  app_interested_clients: ['p_project'],
+  app_key_drill: [],
+  app_key_numbers: [],
+  app_marketing_ads: ['p_campaign'],
+  app_my_duty: ['p_at'],
+  app_project_send_context: [],
+  app_project_send_context_task: [],
+  app_quality_my_reviews: [],
+  app_response_board: [],
+  app_sales_catalog: [],
+  app_sales_policy_read: [],
+  app_sales_requests_report: [],
+  app_sales_settings: [],
+  app_task_calls: [],
+  app_inventory_snapshot_lean: [],
+  app_manychat_client_contacts: [],
+  app_manychat_client_items: ['p_sort', 'p_part', 'p_key'],
+  app_manychat_inbox_context: [],
+  app_manychat_inbox_list: [],
+  app_manychat_notifications: ['p_cursor'],
+  app_whatsapp_insights: [],
   file_enrichment_peek: [],
   tracked_interest_timeline: [],
   wassell_effective_file_roles: [],
@@ -102,7 +102,7 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
  *    replica running about half a second behind would report rows this tab
  *    already received through realtime as missing or stale and "repair" them
  *    backwards.
- *  • alk_dashboard_card: it counts in session-local temporary tables, which a
+ *  • app_dashboard_card: it counts in session-local temporary tables, which a
  *    replica cannot create. Its call tree writes nothing else (checked in
  *    pg_proc on 2026-10-20: 30 functions, the only INSERT / UPDATE / DELETE are
  *    on its own temporary tables). The home page runs it for every card, so as
@@ -116,7 +116,7 @@ const PRIMARY_READ_RPCS: ReadonlySet<string> = new Set([
   'record_cache_digest',
   'record_cache_ids',
   'record_cache_rows',
-  'alk_dashboard_card',
+  'app_dashboard_card',
 ]);
 
 /** How long after this tab's last write its reads stay on the primary. */

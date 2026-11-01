@@ -4,7 +4,7 @@
  * warning when a duty has nobody inside its standard's hours (the people who
  * hold Inbound calls are the ones who must be logged in to the Maqsam app) —
  * and the week: people × seven days, blocks labelled by duty. Everything is
- * computed by the database (alk_coverage_workspace: right_now, gaps, roster).
+ * computed by the database (app_coverage_workspace: right_now, gaps, roster).
  */
 import { useMemo } from 'react';
 import { AlertTriangle, PhoneCall, Users } from 'lucide-react';

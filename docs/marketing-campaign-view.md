@@ -59,11 +59,11 @@ content only.
 
 ## Where each number comes from
 
-- **Meta** (`alk_meta_insights_campaign`, imported every 15 minutes): state,
+- **Meta** (`app_meta_insights_campaign`, imported every 15 minutes): state,
   budgets, spend, impressions, reach, clicks, CTR, CPM and the rest.
 - **The app**, never Meta:
-  - **راسلوا**: people who arrived through the ad's ManyChat automation (`alk_ad_tags_list`, distinct contacts);
-  - **العملاء / جدد / مواعيد / زيارات**: as the dashboards count them (`alk_marketing_ads`).
+  - **راسلوا**: people who arrived through the ad's ManyChat automation (`app_ad_tags_list`, distinct contacts);
+  - **العملاء / جدد / مواعيد / زيارات**: as the dashboards count them (`app_marketing_ads`).
 - **Cost per lead:** Meta's spend ÷ the app's leads.
 
 Meta's «conversations started» also count people who never reached WhatsApp.
@@ -78,7 +78,7 @@ appears only in an ad's all-numbers panel, under «المحادثات كما ت�
 - An ad set's app numbers add up its ads, so a person who came from two of its
   ads counts twice. The campaign total counts each person once.
 - Reach cannot be added across days: it shows only for «منذ البداية».
-- `alk_marketing_ads` covers at most 400 days.
+- `app_marketing_ads` covers at most 400 days.
 
 ## Checking it
 

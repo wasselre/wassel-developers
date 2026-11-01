@@ -95,7 +95,7 @@ export default function Login() {
         {/* Logo + title */}
         <div className="flex flex-col items-center mb-8">
           <img
-            src="/assets/alkhoyool-mark.png"
+            src="/assets/app-mark.png"
             alt="Alkhoyool"
             className="w-16 h-16 mb-4 object-contain"
             onError={(e) => {
@@ -137,7 +137,7 @@ export default function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full ps-10 pe-3 py-2.5 rounded-lg bg-cream-light border border-sand/30 text-charcoal placeholder:text-charcoal/30 focus:outline-hidden focus:ring-2 focus:ring-copper/30 focus:border-copper/40"
-                  placeholder="you@alkhoyool.com"
+                  placeholder="you@app.com"
                   disabled={submitting}
                 />
               </div>

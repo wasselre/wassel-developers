@@ -11,7 +11,7 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
   const campaign=await db.from('mos_campaigns').select('id,name,objective,requirements').eq('id',id).is('archived_at',null).maybeSingle();
   if(campaign.error||!campaign.data)throw new AuthError(404,'Campaign unavailable.');
   const read=async():Promise<WorkflowView>=>{
-    const [plan,steps]=await Promise.all([db.from('alkhoyool_meta_workflows').select('plan').eq('campaign_id',id).maybeSingle(),db.from('alkhoyool_meta_workflow_steps').select('*').eq('campaign_id',id)]);
+    const [plan,steps]=await Promise.all([db.from('app_meta_workflows').select('plan').eq('campaign_id',id).maybeSingle(),db.from('app_meta_workflow_steps').select('*').eq('campaign_id',id)]);
     if(plan.error||steps.error)throw new AuthError(503,'The full advertising workflow is not installed on this version.');
     return {plan:plan.data?.plan??null,steps:(steps.data??[]).map(rowReceipt),advertisingEnabled:false};
   };
@@ -19,10 +19,10 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
   const cfg=loadMetaConfig();if(!cfg)throw new AuthError(503,'Meta connection credentials are missing.');
   const provider=new MetaMarketingClient(cfg);
   if(action==='options')return provider.workflowOptions(typeof payload.q==='string'?payload.q:undefined);
-  if(process.env.ALKHOYOOL_META_WORKFLOW_ENABLED!=='true')throw new AuthError(503,'The full paused workflow is not configured.');
-  const service=makeServiceClient('api:alkhoyool-meta-workflow');if(!service)throw new AuthError(503,'Workflow server storage is unavailable.');
+  if(process.env.APP_META_WORKFLOW_ENABLED!=='true')throw new AuthError(503,'The full paused workflow is not configured.');
+  const service=makeServiceClient('api:app-meta-workflow');if(!service)throw new AuthError(503,'Workflow server storage is unavailable.');
   const rpc=async(operation:string,values:Record<string,unknown>)=>{
-    const result=await service.rpc('alkhoyool_meta_workflow_service',{p_action:operation,p_payload:{campaign_id:id,...values}});
+    const result=await service.rpc('app_meta_workflow_service',{p_action:operation,p_payload:{campaign_id:id,...values}});
     if(result.error)throw new AuthError(result.error.message.includes('META:RATE_LIMIT')?429:409,result.error.message.includes('META:RATE_LIMIT')?'Meta has temporarily rate-limited this check. Wait before rechecking the same request.':'The workflow or approval changed. Recheck it before continuing.');return result.data as Record<string,unknown>;
   };
   if(action==='prepare') {

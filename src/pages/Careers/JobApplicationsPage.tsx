@@ -474,7 +474,7 @@ function MessageSettingsModal({
 }) {
   const preview = value
     .split('{name}').join('أبو فيصل')
-    .split('{link}').join('https://alkhoyool.invalid/careers/experience/…');
+    .split('{link}').join('https://app.invalid/careers/experience/…');
   const inputCls = 'w-full rounded-lg border border-sand/40 bg-white px-3 py-2 text-sm text-charcoal outline-hidden focus:ring-2 focus:ring-copper/20';
   return (
     <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!saving) onClose(); }}>

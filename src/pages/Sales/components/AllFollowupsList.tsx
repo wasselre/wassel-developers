@@ -49,12 +49,12 @@ export default function AllFollowupsList({ followups, clients, users, now, searc
   const filtered = JSON.stringify(f) !== JSON.stringify(EMPTY_FILTERS);
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
-  return <div className="alk-all-followups">
-    <div className="alk-af-when" role="group" aria-label={t('متى', 'When')}>
+  return <div className="app-all-followups">
+    <div className="app-af-when" role="group" aria-label={t('متى', 'When')}>
       {WHEN.map(([k, ar, en]) => <button key={k} type="button" aria-pressed={f.when === k} className={f.when === k ? 'active' : ''} onClick={() => set('when', k)}>
         {isAr ? ar : en}{k !== 'all' && <b>{counts[k]}</b>}</button>)}
     </div>
-    <div className="alk-af-filters">
+    <div className="app-af-filters">
       <label>{t('الحالة', 'Status')}<select value={f.status} onChange={(e) => set('status', e.target.value as FollowupFilters['status'])}>
         <option value="all">{t('الكل', 'All')}</option><option value="open">{t('مفتوحة', 'Open')}</option>
         <option value="completed">{t('مكتملة', 'Completed')}</option><option value="cancelled">{t('ملغاة', 'Cancelled')}</option></select></label>
@@ -67,31 +67,31 @@ export default function AllFollowupsList({ followups, clients, users, now, searc
         <option value="">{t('كل النتائج', 'All results')}</option>{options.results.map((v) => <option key={v} value={v}>{resultLabel(v)}</option>)}</select></label>
       <label>{t('من تاريخ', 'From')}<input type="date" value={f.from} onChange={(e) => set('from', e.target.value)} /></label>
       <label>{t('إلى تاريخ', 'To')}<input type="date" value={f.to} onChange={(e) => set('to', e.target.value)} /></label>
-      {filtered && <button type="button" className="alk-af-reset" onClick={() => setF(EMPTY_FILTERS)}><RotateCcw size={14} />{t('مسح الفلاتر', 'Clear filters')}</button>}
+      {filtered && <button type="button" className="app-af-reset" onClick={() => setF(EMPTY_FILTERS)}><RotateCcw size={14} />{t('مسح الفلاتر', 'Clear filters')}</button>}
     </div>
-    <p className="alk-af-count" role="status">{t(`${visible.length} متابعة`, `${visible.length} follow-up${visible.length === 1 ? '' : 's'}`)}</p>
+    <p className="app-af-count" role="status">{t(`${visible.length} متابعة`, `${visible.length} follow-up${visible.length === 1 ? '' : 's'}`)}</p>
     <CollectionPager pagination={page} isAr={isAr} />
-    <ul className="alk-af-list">{visible.length ? page.items.map((r: FollowupRow) => {
+    <ul className="app-af-list">{visible.length ? page.items.map((r: FollowupRow) => {
       const st = STATUS[r.status] ?? STATUS.open!;
       return <li key={r.id}>
-        <button type="button" className="alk-af-main" onClick={() => navigate(withReturnTo(`/model/followups/${r.id}`, RETURN_TO))}>
-          <span className="alk-af-top">
+        <button type="button" className="app-af-main" onClick={() => navigate(withReturnTo(`/model/followups/${r.id}`, RETURN_TO))}>
+          <span className="app-af-top">
             <strong>{r.clientName || t('عميل', 'Client')}</strong>
-            {r.phone && <span dir="ltr" className="alk-af-phone">{r.phone}</span>}
-            <span className={`alk-af-status ${st[2]}`}>{isAr ? st[0] : st[1]}</span>
+            {r.phone && <span dir="ltr" className="app-af-phone">{r.phone}</span>}
+            <span className={`app-af-status ${st[2]}`}>{isAr ? st[0] : st[1]}</span>
             {r.badge && <span className="rounded-full bg-copper px-2.5 py-0.5 text-xs font-bold text-white">{r.badge}</span>}
           </span>
-          <span className="alk-af-meta">
+          <span className="app-af-meta">
             <span className="font-semibold text-copper">{typeLabel(r.typeKey)}</span>
             <span>{r.when === 'past' ? t('تمت ', 'Done ') : t('الموعد ', 'Due ')}{fmt(r.dateISO, isAr)}</span>
             {r.repId && <span><UserRound size={12} className="inline" /> {userName(r.repId)}</span>}
-            {r.result && <span className="alk-chip">{resultLabel(r.result)}</span>}
+            {r.result && <span className="app-chip">{resultLabel(r.result)}</span>}
           </span>
-          {r.notes && <small className="alk-af-notes">{r.notes}</small>}
+          {r.notes && <small className="app-af-notes">{r.notes}</small>}
         </button>
-        {r.clientId && <button type="button" className="alk-af-client" aria-label={t('فتح العميل', 'Open client')} title={t('فتح العميل', 'Open client')}
+        {r.clientId && <button type="button" className="app-af-client" aria-label={t('فتح العميل', 'Open client')} title={t('فتح العميل', 'Open client')}
           onClick={() => navigate(withReturnTo(`/model/clients/${r.clientId}`, RETURN_TO))}><ArrowUpRight size={16} /></button>}
       </li>;
-    }) : <li className="alk-af-empty">{t('لا توجد متابعات تطابق البحث والفلاتر.', 'No follow-ups match the search and filters.')}</li>}</ul>
+    }) : <li className="app-af-empty">{t('لا توجد متابعات تطابق البحث والفلاتر.', 'No follow-ups match the search and filters.')}</li>}</ul>
   </div>;
 }

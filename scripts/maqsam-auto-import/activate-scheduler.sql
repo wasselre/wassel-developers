@@ -17,14 +17,14 @@ begin
  end if;
 end $$;
 -- Replace only our named job. Preserve every other job, token and setting.
-select cron.unschedule(jobid) from cron.job where jobname='alkhoyool-maqsam-auto-import';
-select cron.schedule('alkhoyool-maqsam-auto-import','* * * * *',$job$
+select cron.unschedule(jobid) from cron.job where jobname='app-maqsam-auto-import';
+select cron.schedule('app-maqsam-auto-import','* * * * *',$job$
   select net.http_post(
     url:='https://bcarvwvdwybriatohjoz.supabase.co/functions/v1/maqsam-auto-import',
     headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||
       (select decrypted_secret from vault.decrypted_secrets where name='maqsam_auto_import_sync_secret')),
     body:='{}'::jsonb,timeout_milliseconds:=55000
-  ) where exists(select 1 from alkhoyool_private.maqsam_auto_import where singleton and enabled);
+  ) where exists(select 1 from app_private.maqsam_auto_import where singleton and enabled);
 $job$);
-update alkhoyool_private.maqsam_auto_import set enabled=true where singleton;
+update app_private.maqsam_auto_import set enabled=true where singleton;
 commit;

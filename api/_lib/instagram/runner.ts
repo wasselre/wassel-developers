@@ -6,12 +6,12 @@ import * as liveProvider from './provider.js';
 export interface Job {
   id: string; execution_id: string; content_id: string; publication_id: string;
   status: string; lease_token: string; create_attempted_at: string | null; provider_id: string | null;
-  /** placement: the alk_placements key; the queue already kept only its files (and no caption for a story). */
+  /** placement: the app_placements key; the queue already kept only its files (and no caption for a story). */
   snapshot: { caption: string | null; scheduled_at: string; platform: string; placement?: string | null; files: ApprovedFile[] };
 }
 interface ApprovedFile { asset_id: string; file_id: string; bucket: string; path: string; mime_type: string; size_bytes: number; etag: string | null }
 export async function service<T>(db: SupabaseClient, action: string, payload: Record<string,unknown> = {}): Promise<T> {
-  const result = await db.rpc('alkhoyool_instagram_service', {p_action:action,p_payload:payload});
+  const result = await db.rpc('app_instagram_service', {p_action:action,p_payload:payload});
   if (result.error) throw new Error(result.error.message); return result.data as T;
 }
 export function resultFor(post: liveProvider.ProviderPost): Record<string,unknown> {
@@ -35,7 +35,7 @@ export function verifyFile(snapshot: ApprovedFile, file: Record<string,unknown>,
     || (file.content_etag ?? null) !== snapshot.etag || asset.url) throw new Error('The final file no longer matches its approval. Open a production revision.');
 }
 export async function runJob(db: SupabaseClient, job: Job, provider = liveProvider, now = Date.now()): Promise<void> {
-  const key = `alkhoyool-ig-${job.id}`;
+  const key = `app-ig-${job.id}`;
   const finish = (payload: Record<string,unknown>) => service(db,'finish',{id:job.id,lease_token:job.lease_token,...payload});
   let attempted = Boolean(job.create_attempted_at);
   try {

@@ -13,7 +13,7 @@ describe('independent foundation', () => {
     const origin = `https://${PROJECT_REF}.supabase.co`;
     expect(assertProjectUrl(origin)).toBe(origin);
     const transport = vi.fn(async () => new Response('ok'));
-    await guardedFetch(transport, 'https://alkhoyool.example')(`${origin}/rest/v1/models`);
+    await guardedFetch(transport, 'https://app.example')(`${origin}/rest/v1/models`);
     expect(transport).toHaveBeenCalledWith(`${origin}/rest/v1/models`, { redirect: 'manual' });
   });
   it.each(['/api/whatsapp/ai-send','/api/marketing','/api/workflows/run','/api/internal/run-workflow-job','/api/cron/release-sweep','/api/haberchat/scheduled','/api/whatsapp/send-media-batch','/api/anything-new'])(
@@ -36,15 +36,15 @@ describe('independent foundation', () => {
   });
   it('rejects generic outbound HTTP and prevents redirects on allowed requests', async () => {
     const transport = vi.fn(async () => new Response('ok'));
-    const fetch = guardedFetch(transport, 'https://alkhoyool.example');
+    const fetch = guardedFetch(transport, 'https://app.example');
     await expect(fetch('https://external.example/send')).rejects.toThrow('disabled');
     expect(transport).not.toHaveBeenCalled();
-    await fetch('https://alkhoyool.example/api/version');
-    expect(transport).toHaveBeenCalledWith('https://alkhoyool.example/api/version', { redirect: 'manual' });
+    await fetch('https://app.example/api/version');
+    expect(transport).toHaveBeenCalledWith('https://app.example/api/version', { redirect: 'manual' });
   });
   it('blocks a Web handler before its body can send or enqueue anything', async () => {
     const action = vi.fn(async () => new Response('sent'));
-    const res = await isolatedHandler(action)(new Request('https://alkhoyool.example/api/whatsapp/ai-send'));
+    const res = await isolatedHandler(action)(new Request('https://app.example/api/whatsapp/ai-send'));
     expect(res.status).toBe(503);
     expect(action).not.toHaveBeenCalled();
   });

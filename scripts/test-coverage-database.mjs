@@ -8,18 +8,18 @@ const db = new PGlite();
 const ADMIN_PROFILE = 'ed8349bc-e083-46cb-9bcb-34727fb7fb78';
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
-GRANT USAGE ON SCHEMA public, auth, alkhoyool_private TO authenticated, service_role;
+CREATE SCHEMA auth; CREATE SCHEMA app_private;
+GRANT USAGE ON SCHEMA public, auth, app_private TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
 CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text NOT NULL, name_en text NOT NULL, email text NOT NULL UNIQUE,
   auth_uid uuid, is_active boolean DEFAULT true, profile_id uuid REFERENCES profiles);
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT false $$;
-CREATE FUNCTION public.alk_sales_sweep(p_now timestamptz DEFAULT now()) RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$;
+CREATE FUNCTION public.app_sales_sweep(p_now timestamptz DEFAULT now()) RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$;
 `);
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -30,24 +30,24 @@ for (const [name, id] of Object.entries(U)) {
     [id, name, `${name}@example.test`, name === 'owner' ? ADMIN_PROFILE : uuid(100)]);
 }
 const migration = (suffix) => readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith(suffix)), 'utf8');
-await db.exec(migration('_alkhoyool_workspaces_access.sql'));
-await db.exec(migration('_alkhoyool_level_zero_coverage.sql'));
+await db.exec(migration('_workspaces_access.sql'));
+await db.exec(migration('_level_zero_coverage.sql'));
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0])[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec('RESET ROLE');
-const SALES = await scalar(`select id from alk_workspaces where kind='sales'`);
-const role = async (key) => scalar('select id from alk_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
-const access = async (action, payload) => scalar('select public.alk_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const cover = async (action, payload) => scalar('select public.alk_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const cover = async (action, payload) => scalar('select public.app_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
 // Riyadh is UTC+3 all year.
 const riyadh = (local) => new Date(local + '+03:00').toISOString();
 const iso = (v) => (v === null ? null : new Date(v).toISOString());
 const fn = async (name, coverage, local, extra) => iso(await scalar(
-  `select alkhoyool_private.${name}($1,$2,$3::timestamptz${extra === undefined ? '' : ',$4'})`,
+  `select app_private.${name}($1,$2,$3::timestamptz${extra === undefined ? '' : ',$4'})`,
   extra === undefined ? [SALES, coverage, riyadh(local)] : [SALES, coverage, riyadh(local), extra]));
-const covered = async (coverage, local) => scalar('select alkhoyool_private.ws_covered($1,$2,$3)', [SALES, coverage, riyadh(local)]);
+const covered = async (coverage, local) => scalar('select app_private.ws_covered($1,$2,$3)', [SALES, coverage, riyadh(local)]);
 const rejects = async (p, re) => { await assert.rejects(p, re); await reset(); };
 
 let passed = 0;
@@ -57,13 +57,13 @@ async function test(label, body) {
 }
 
 await test('seed: customer-service role, Alkhoyool shifts and default operating settings', async () => {
-  const perms = (await q(`select rp.permission_key from alk_workspace_role_permissions rp join alk_workspace_roles r on r.id=rp.role_id
+  const perms = (await q(`select rp.permission_key from app_workspace_role_permissions rp join app_workspace_roles r on r.id=rp.role_id
     where r.workspace_id=$1 and r.key='customer_service' order by 1`, [SALES])).map((r) => r.permission_key);
   assert.deepEqual(perms, ['calls.recordings', 'clients.edit', 'clients.view', 'conversations.send', 'conversations.view', 'followups.view']);
-  const shifts = await q(`select coverage, days, start_time::text s, end_time::text e from alk_shifts where workspace_id=$1 order by sort`, [SALES]);
+  const shifts = await q(`select coverage, days, start_time::text s, end_time::text e from app_shifts where workspace_id=$1 order by sort`, [SALES]);
   assert.deepEqual(shifts.map((s) => [s.coverage, s.days.join(''), s.s, s.e]),
     [['customer_service', '01234', '08:00:00', '16:00:00'], ['sales', '0123456', '16:00:00', '22:00:00']]);
-  const settings = await scalar('select settings from alk_workspaces where id=$1', [SALES]);
+  const settings = await scalar('select settings from app_workspaces where id=$1', [SALES]);
   assert.equal(settings.timezone, 'Asia/Riyadh');
   assert.equal(settings.targets.message_response_minutes, 5);
   assert.equal(settings.targets.inbound_answer_rate_pct, 95);
@@ -114,14 +114,14 @@ await test('members, shift staffing, absences with cover', async () => {
   await access('member_save', { user_id: U.ahmed, role_ids: [await role('customer_service')] });
   await access('member_save', { user_id: U.yusuf, role_ids: [await role('agent')] });
   await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] });
-  const shifts = (await scalar('select public.alk_coverage_workspace($1)', [SALES])).shifts;
+  const shifts = (await scalar('select public.app_coverage_workspace($1)', [SALES])).shifts;
   const cs = shifts.find((s) => s.coverage === 'customer_service');
   const sales = shifts.find((s) => s.coverage === 'sales');
   await cover('shift_save', { ...cs, members: [{ user_id: U.ahmed, level: 'primary' }, { user_id: U.manager, level: 'backup' }] });
   await cover('shift_save', { ...sales, members: [{ user_id: U.yusuf }, { user_id: U.nora }, { user_id: U.manager, level: 'backup' }] });
   await rejects(cover('shift_save', { ...sales, members: [{ user_id: U.outsider }] }), /active member of this workspace/);
   await reset();
-  const onShift = async (coverage, local) => (await q('select * from alkhoyool_private.ws_on_shift($1,$2,$3)', [SALES, coverage, riyadh(local)]))
+  const onShift = async (coverage, local) => (await q('select * from app_private.ws_on_shift($1,$2,$3)', [SALES, coverage, riyadh(local)]))
     .map((r) => [Object.keys(U).find((k) => U[k] === r.user_id), r.level, r.covering_for && Object.keys(U).find((k) => U[k] === r.covering_for)]);
   assert.deepEqual(await onShift('customer_service', '2026-10-13T10:00'), [['ahmed', 'primary', null], ['manager', 'backup', null]]);
   assert.deepEqual(await onShift(null, '2026-10-13T17:00'), [['yusuf', 'primary', null], ['nora', 'primary', null], ['manager', 'backup', null]]);
@@ -139,18 +139,18 @@ await test('members, shift staffing, absences with cover', async () => {
 
 await test('absences are visible to the person, their cover and configurators only', async () => {
   await as(U.yusuf);
-  assert.equal(await scalar('select count(*)::int from alk_member_absences'), 1);
+  assert.equal(await scalar('select count(*)::int from app_member_absences'), 1);
   await as(U.nora);
-  assert.equal(await scalar('select count(*)::int from alk_member_absences'), 1); // covering Ahmed
+  assert.equal(await scalar('select count(*)::int from app_member_absences'), 1); // covering Ahmed
   await as(U.manager);
-  assert.equal(await scalar('select count(*)::int from alk_member_absences'), 2);
+  assert.equal(await scalar('select count(*)::int from app_member_absences'), 2);
   await as(U.outsider);
-  assert.equal(await scalar('select count(*)::int from alk_member_absences'), 0);
-  assert.equal(await scalar('select count(*)::int from alk_shifts'), 0); // not a participant
+  assert.equal(await scalar('select count(*)::int from app_member_absences'), 0);
+  assert.equal(await scalar('select count(*)::int from app_shifts'), 0); // not a participant
 });
 
 await test('escalation supervisor: setting, then team leader, then supervisor role, then owner', async () => {
-  const sup = async (user) => scalar('select alkhoyool_private.ws_supervisor($1,$2)', [SALES, user]);
+  const sup = async (user) => scalar('select app_private.ws_supervisor($1,$2)', [SALES, user]);
   assert.equal(await sup(U.yusuf), U.manager);
   assert.equal(await sup(U.manager), U.owner); // nobody else holds the manager role
   await as(U.owner);
@@ -189,35 +189,35 @@ await test('only workspace configurators write coverage; every write is audited'
   await as(U.yusuf);
   await rejects(cover('shift_save', { coverage: 'sales', name_en: 'X', days: [5], start_time: '09:00', end_time: '12:00' }), /Permission required: workspace.capacity.manage/);
   await as(U.yusuf);
-  await rejects(scalar('select public.alk_coverage_workspace($1)', [SALES]), /settings access required/);
+  await rejects(scalar('select public.app_coverage_workspace($1)', [SALES]), /settings access required/);
   await as(U.manager);
   const out = await cover('shift_save', { coverage: 'sales', name_en: 'Weekend mornings', days: [5, 6], start_time: '10:00', end_time: '13:00', members: [{ user_id: U.nora }] });
   assert.equal(out.shifts.length, 3);
   await reset();
   assert.equal(await covered('sales', '2026-10-16T11:00'), true);
-  assert.equal(await scalar(`select count(*)::int from alk_access_audit where action like 'shift_%' or action like 'closure_%' or action like 'absence_%' or action = 'ops_settings_save'`), 9);
+  assert.equal(await scalar(`select count(*)::int from app_access_audit where action like 'shift_%' or action like 'closure_%' or action like 'absence_%' or action = 'ops_settings_save'`), 9);
   await as(U.manager);
   await rejects(cover('shift_save', { coverage: 'sales', name_en: 'Bad', days: [1], start_time: '18:00', end_time: '09:00' }), /check constraint/);
 });
 
 await test('coverage windows for reports: participants only, bounded range', async () => {
   await as(U.yusuf);
-  const res = await scalar('select public.alk_coverage_windows($1,$2,$3,$4)', ['sales', ['customer_service'], riyadh('2026-10-11T00:00'), riyadh('2026-10-18T00:00')]);
+  const res = await scalar('select public.app_coverage_windows($1,$2,$3,$4)', ['sales', ['customer_service'], riyadh('2026-10-11T00:00'), riyadh('2026-10-18T00:00')]);
   assert.equal(res.configured, true);
   // Sunday is a holiday; Monday loses 12:00–13:00; Tuesday–Thursday full.
   assert.equal(res.windows.length, 5);
   assert.ok(res.windows.every((w) => w.coverage === 'customer_service'));
   await as(U.outsider);
-  await rejects(scalar('select public.alk_coverage_windows($1,$2,$3,$4)', ['sales', null, riyadh('2026-10-11T00:00'), riyadh('2026-10-18T00:00')]), /Workspace access required/);
+  await rejects(scalar('select public.app_coverage_windows($1,$2,$3,$4)', ['sales', null, riyadh('2026-10-11T00:00'), riyadh('2026-10-18T00:00')]), /Workspace access required/);
   await as(U.yusuf);
-  await rejects(scalar('select public.alk_coverage_windows($1,$2,$3,$4)', ['sales', null, riyadh('2024-01-01T00:00'), riyadh('2026-10-18T00:00')]), /at most 800 days/);
+  await rejects(scalar('select public.app_coverage_windows($1,$2,$3,$4)', ['sales', null, riyadh('2024-01-01T00:00'), riyadh('2026-10-18T00:00')]), /at most 800 days/);
 });
 
 await test('the ops tick is service-only and has no effect beyond the existing sweep', async () => {
   await as(U.owner);
-  await rejects(scalar('select public.alk_ops_tick()'), /permission denied/);
+  await rejects(scalar('select public.app_ops_tick()'), /permission denied/);
   await db.exec('SET ROLE service_role');
-  const out = await scalar('select public.alk_ops_tick()');
+  const out = await scalar('select public.app_ops_tick()');
   assert.equal(out.sales_sweep, 0);
 });
 

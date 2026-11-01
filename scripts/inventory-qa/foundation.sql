@@ -1,6 +1,6 @@
 -- Read-only Alkhoyool function definitions inspected 2026-10-06.
 -- Fixture includes record_save, unit rollups and follow-up supersession only.
-CREATE OR REPLACE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL::uuid, p_expected_version integer DEFAULT NULL::integer)
+CREATE OR REPLACE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL::uuid, p_expected_version integer DEFAULT NULL::integer)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -8,7 +8,7 @@ CREATE OR REPLACE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id u
 AS $function$
 DECLARE v_model record; v_table text; v_existing_version int; v_user uuid; v_headers jsonb; v_claims jsonb; v_session text; v_block_mode text;
 BEGIN
-  IF NOT alkhoyool_private.is_foundation_administrator() THEN
+  IF NOT app_private.is_foundation_administrator() THEN
     RAISE EXCEPTION 'Approved administrator access required' USING ERRCODE='42501';
   END IF;
 

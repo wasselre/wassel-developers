@@ -27,7 +27,7 @@ function Preview(){
   const [index,setIndex]=useState(0),[ar,setAr]=useState(false),[unified,setUnified]=useState(true);
   const api=useMemo(()=>fixtureApi(index),[index]);
   return <div className="min-h-screen bg-cream p-4 md:p-8" dir={ar?'rtl':'ltr'}>
-    <header className="flex flex-wrap gap-4 items-center"><img src="/assets/alkhoyool-logo-full.png" alt="Alkhoyool" className="h-12"/><span className="text-xs">LOCAL PREVIEW · SYNTHETIC DATA</span><button className="ms-auto underline" onClick={()=>setAr(v=>!v)}>العربية / English</button></header>
+    <header className="flex flex-wrap gap-4 items-center"><img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-12"/><span className="text-xs">LOCAL PREVIEW · SYNTHETIC DATA</span><button className="ms-auto underline" onClick={()=>setAr(v=>!v)}>العربية / English</button></header>
     <div className="flex flex-wrap gap-3 mt-6">{clientIds.map((id,i)=><button key={id} className={`px-4 py-2 rounded-xl ${index===i?'bg-copper text-white':'bg-white'}`} onClick={()=>setIndex(i)}>{i===2?'Unmatched client':`Client ${i?'B':'A'}`}</button>)}</div>
     <h1 className="text-2xl font-bold mt-6 mb-1">{ar?'ملف العميل':'Client profile'} · {index===2?'Unmatched':index?'B':'A'}</h1>
     <p className="text-sm text-charcoal/60 mb-4">{ar?'الأنشطة ← واتساب':'Activity → WhatsApp'}</p>

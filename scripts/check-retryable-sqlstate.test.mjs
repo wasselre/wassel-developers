@@ -19,7 +19,7 @@ describe('retryable SQLSTATE guard', () => {
   it('leaves the history and the fixing migration alone', () => {
     expect(retryableRaises([
       ['20261008130000_old.sql', "USING ERRCODE='40001'"],
-      ['20261019120000_alkhoyool_never_raise_40001.sql', "USING ERRCODE='40001'"],
+      ['20261019120000_never_raise_40001.sql', "USING ERRCODE='40001'"],
     ])).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 # ManyChat «تجاهل» → not qualified
 
-Owner decision, 18 October 2026. Migration `20261019000000_alkhoyool_manychat_ignore_tag.sql`.
+Owner decision, 18 October 2026. Migration `20261019000000_manychat_ignore_tag.sql`.
 
 ## What it does
 
@@ -18,19 +18,19 @@ A client whose ManyChat contact carries the **«تجاهل»** tag (id `49031439
 
 ## How it knows
 
-- The tag's state comes from ManyChat's own `tag_added` / `tag_removed` events in the mirror (`alkhoyool_manychat_items`, brought in by the collector). The latest event wins, so an older event read late never flips it.
+- The tag's state comes from ManyChat's own `tag_added` / `tag_removed` events in the mirror (`app_manychat_items`, brought in by the collector). The latest event wins, so an older event read late never flips it.
 - A trigger on new mirror events (`zz_alk_manychat_ignore`) applies the rule within one collector cycle of the tag reaching the app.
 - A contact linked to a client later (a new client, a phone change) brings the rule with it.
-- State per contact: `alk_manychat_ignored` (tagged_at, removed_at).
-- The tag id lives in `alk_manychat_ignore_tags`; another tag can be added there with the same meaning.
+- State per contact: `app_manychat_ignored` (tagged_at, removed_at).
+- The tag id lives in `app_manychat_ignore_tags`; another tag can be added there with the same meaning.
 
 ## Clients already tagged on 18 October
 
 The migration adds the rule only. Clients already tagged were classified afterwards in short batches (so the app-wide sales lock is never held long):
 
 ```sql
-SELECT alkhoyool_private.manychat_ignore_sync(contact_id)
-  FROM (SELECT DISTINCT contact_id FROM public.alkhoyool_manychat_items
+SELECT app_private.manychat_ignore_sync(contact_id)
+  FROM (SELECT DISTINCT contact_id FROM public.app_manychat_items
          WHERE account_id = '1569714' AND item_kind = 'system'
            AND payload->>'sourceEventType' IN ('tag_added', 'tag_removed')
            AND payload->'model'->>'tag_id' = '49031439'

@@ -2,7 +2,7 @@
  * Go-live readiness (Level Zero phase 5, manager only): what switching on
  * would touch — historical clients the backstop would give tasks to, overdue
  * tasks that would notify, shifts without people, closures, capture, whether
- * alk_ops_tick is scheduled, held customer messages — and the three go-live
+ * app_ops_tick is scheduled, held customer messages — and the three go-live
  * switches (escalation mode, backstop, overdue notices).
  */
 import { useEffect, useState } from 'react';
@@ -34,9 +34,9 @@ export default function LevelZeroReadiness({ isAr, onChanged }: { isAr: boolean;
       <Row ok={r.capture.enabled} title={isAr ? 'تسجيل المكالمات والرسائل' : 'Contact capture'}
         detail={r.capture.enabled ? (isAr ? `مفعّل منذ ${r.capture.since ? new Date(r.capture.since).toLocaleString('ar-SA', { timeZone: r.timezone }) : '—'}.` : `On since ${r.capture.since ? new Date(r.capture.since).toLocaleString('en-GB', { timeZone: r.timezone }) : '—'}.`)
           : (isAr ? 'متوقف: لا يُقاس شيء ولا تُنشأ مهام رد.' : 'Off: nothing is measured and no reply obligations are created.')} />
-      <Row ok={r.tick.scheduled} title={isAr ? 'المؤقت كل دقيقة (alk_ops_tick)' : 'Every-minute tick (alk_ops_tick)'}
+      <Row ok={r.tick.scheduled} title={isAr ? 'المؤقت كل دقيقة (app_ops_tick)' : 'Every-minute tick (app_ops_tick)'}
         detail={r.tick.scheduled ? (isAr ? `مجدول (${r.tick.job?.schedule ?? ''}).` : `Scheduled (${r.tick.job?.schedule ?? ''}).`)
-          : r.tick.pg_cron_installed ? (isAr ? 'pg_cron مثبت لكن المهمة alk-ops-tick غير مجدولة.' : 'pg_cron is installed but no alk-ops-tick job is scheduled.')
+          : r.tick.pg_cron_installed ? (isAr ? 'pg_cron مثبت لكن المهمة app-ops-tick غير مجدولة.' : 'pg_cron is installed but no app-ops-tick job is scheduled.')
           : (isAr ? 'غير مجدول (pg_cron غير مثبت). التصعيد والنسخ الاحتياطي لا يعملان تلقائياً.' : 'Not scheduled (pg_cron not installed). Escalation, backstop and digests do not run on their own.')} />
       <Row ok={r.shifts_without_primary === 0 && r.shifts.length > 0} title={isAr ? 'جداول العمل' : 'Working schedules'}
         detail={isAr ? `${n(r.shifts.length)} دور له جدول عمل؛ ${n(r.shifts_without_primary)} بلا شخص أساسي يحمله.${r.on_duty_now !== undefined ? ` على رأس الدوام الآن: ${n(r.on_duty_now)}.` : ''}`

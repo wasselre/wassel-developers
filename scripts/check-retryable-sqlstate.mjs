@@ -2,7 +2,7 @@
 // name. PostgREST retries a transaction that ends in either forever,
 // server-side, so one conflict that never clears becomes a CPU storm and a
 // request that never answers. Conflicts raise WS409 instead; see
-// supabase/migrations/20261019120000_alkhoyool_never_raise_40001.sql, which
+// supabase/migrations/20261019120000_never_raise_40001.sql, which
 // rewrote the earlier raises. Only migrations after it are checked: the older
 // files are history and are not replayed over the fixed definitions.
 import { readdirSync, readFileSync } from 'node:fs';

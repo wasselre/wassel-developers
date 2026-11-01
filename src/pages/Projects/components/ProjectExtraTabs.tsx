@@ -291,7 +291,7 @@ export function WebsiteTab({
         {isPublic && (
           <div className="flex flex-wrap gap-2 mt-3">
             <a
-              href={`https://alkhoyool.com/project?id=${record.id}`}
+              href={`https://app.com/project?id=${record.id}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-xs font-bold text-copper hover:underline"

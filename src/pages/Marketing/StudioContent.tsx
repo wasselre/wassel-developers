@@ -20,7 +20,7 @@ import {
   stepsFor,
   type Asset,
   type Content,
-} from "@/lib/marketingOS/alkhoyool";
+} from "@/lib/marketingOS/app";
 import {
   useStudio,
   StudioEmpty,
@@ -55,19 +55,19 @@ function CreativePreview({ asset }: { asset: Asset }) {
     };
   }, [asset.file_id]);
   return (
-    <div className="alk-stack">
+    <div className="app-stack">
       {url &&
         (asset.kind === "photo" ? (
-          <img className="alk-preview" src={url} alt={asset.title} />
+          <img className="app-preview" src={url} alt={asset.title} />
         ) : asset.kind === "video" ? (
           <video
-            className="alk-preview"
+            className="app-preview"
             src={url}
             controls
             preload="metadata"
           />
         ) : null)}
-      <div className="alk-asset">
+      <div className="app-asset">
         <FileImage size={17} />
         <span>{asset.title}</span>
         {url && (
@@ -245,17 +245,17 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
   }
   return (
     <>
-      <Link className="alk-back" to={s.href("/m/content")}>
+      <Link className="app-back" to={s.href("/m/content")}>
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
         {s.text("المحتوى والمهام", "Content & Tasks")}
       </Link>
-      <div className="alk-section-head">
+      <div className="app-section-head">
         <div>
-          <span className="alk-eyebrow">
+          <span className="app-eyebrow">
             {c.ref} · {formatText ?? (type ? (s.ar ? type.label_ar : type.label_en) : "")}
           </span>
           <h2>{c.title}</h2>
-          <div className="alk-meta-row" style={{ marginTop: 10 }}>
+          <div className="app-meta-row" style={{ marginTop: 10 }}>
             <ProjectChip id={c.project_id} />
             <Status tone="purple">
               {c.purpose === "both"
@@ -266,7 +266,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             </Status>
             {c.campaign_id && (
               <Link
-                className="alk-project"
+                className="app-project"
                 to={s.href(`/m/campaigns/${c.campaign_id}`)}
               >
                 {s.data.campaigns.find((x) => x.id === c.campaign_id)?.name ??
@@ -285,7 +285,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               : s.text("بلا مهمة مفتوحة", "No open task")}
         </Status>
       </div>
-      <div className="alk-stage-track">
+      <div className="app-stage-track">
         {steps.map((st, i) => (
           <div
             key={st.key}
@@ -305,7 +305,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       </div>
       <ErrorNotice error={error} />
       {c.row_id && (
-        <div className="alk-notice">
+        <div className="app-notice">
           <AlertCircle size={17} />
           {s.text(
             "هذا المحتوى جزء من مجموعة محفوظة. إكمال المرحلة يراجع متطلبات جميع أعضاء المجموعة ويقدمها معاً.",
@@ -317,7 +317,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               .map((x) => (
                 <Link
                   key={x.id}
-                  className="alk-project"
+                  className="app-project"
                   to={s.href(`/m/content/${x.id}`)}
                   style={{ marginInlineStart: 8 }}
                 >
@@ -327,14 +327,14 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           </span>
         </div>
       )}
-      <div className="alk-detail-grid">
-        <div className="alk-stack">
-          <section className="alk-card">
-            <h3 className="alk-panel-title">
+      <div className="app-detail-grid">
+        <div className="app-stack">
+          <section className="app-card">
+            <h3 className="app-panel-title">
               {s.text("الموجز والرسالة", "Brief & intended message")}
             </h3>
             {brief ? (
-              <div className="alk-fields">
+              <div className="app-fields">
                 <Field full label={s.text("الموجز", "Brief")}>
                   <textarea
                     value={fields.brief ?? ""}
@@ -357,7 +357,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </div>
             ) : (
               <div
-                className="alk-sidebar-note"
+                className="app-sidebar-note"
                 style={{ whiteSpace: "pre-wrap" }}
               >
                 <p>{String(c.data.brief ?? "—")}</p>
@@ -369,8 +369,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           </section>
           <ContentFilesPanel placements={c.placements ?? []} format={c.format ?? null} slides={c.slides ?? null} finalFileIds={finalAssets.flatMap((a) => (a.file_id ? [a.file_id] : []))} />
           {!brief && (
-            <section className="alk-card">
-              <div className="alk-section-head">
+            <section className="app-card">
+              <div className="app-section-head">
                 <h3>
                   {writing
                     ? s.text("مساحة الكتابة", "Writing surface")
@@ -381,7 +381,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 </h3>
                 {writing && (
                   <button
-                    className="alk-btn"
+                    className="app-btn"
                     disabled
                     title={s.text(
                       "يتطلب ربط مساعد الذكاء الاصطناعي للشركة.",
@@ -393,7 +393,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   </button>
                 )}
               </div>
-              <div className="alk-fields">
+              <div className="app-fields">
                 {writingFields.map(([key, a, en]) => (
                   <Field full key={key} label={s.text(a!, en!)}>
                     {writing ? (
@@ -406,7 +406,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                       />
                     ) : (
                       <div
-                        className="alk-sidebar-note"
+                        className="app-sidebar-note"
                         style={{ whiteSpace: "pre-wrap" }}
                       >
                         {String(c.data[key!] ?? "—")}
@@ -415,9 +415,9 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   </Field>
                 ))}
               </div>
-              <div className="alk-divider" />
+              <div className="app-divider" />
               {noCaption ? (
-                <p className="alk-sidebar-note" style={{ margin: 0 }}>
+                <p className="app-sidebar-note" style={{ margin: 0 }}>
                   {s.text("لا تعليق لهذا المحتوى: مواضعه (الستوري) لا تعرض نصاً.", "No caption for this content: its placements (stories) show no text.")}
                 </p>
               ) : (
@@ -437,7 +437,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   />
                 ) : (
                   <div
-                    className="alk-sidebar-note"
+                    className="app-sidebar-note"
                     style={{ whiteSpace: "pre-wrap" }}
                   >
                     {String(c.data.caption ?? "—")}
@@ -446,7 +446,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </Field>
               <div style={{ marginTop: 13 }}>
                 {writing ? (
-                  <label className="alk-check">
+                  <label className="app-check">
                     <input
                       type="checkbox"
                       checked={confirmed}
@@ -473,8 +473,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             </section>
           )}
           {!brief && (
-            <section className="alk-card">
-              <div className="alk-section-head">
+            <section className="app-card">
+              <div className="app-section-head">
                 <h3>{s.text("الملفات النهائية", "Finished creative")}</h3>
                 <Status>
                   {finalAssets.length} {s.text("ملفات", "files")}
@@ -482,7 +482,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </div>
               {finalAssets.length ? (
                 <div
-                  className="alk-grid"
+                  className="app-grid"
                   style={{
                     gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))",
                   }}
@@ -492,7 +492,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   ))}
                 </div>
               ) : (
-                <p className="alk-sidebar-note">
+                <p className="app-sidebar-note">
                   {s.text(
                     "تُضاف ملفات التصميم أو الفيديو في مرحلة الإنتاج.",
                     "Add design or video files during Production.",
@@ -500,7 +500,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 </p>
               )}
               {production && (
-                <label className="alk-upload" style={{ marginTop: 18 }}>
+                <label className="app-upload" style={{ marginTop: 18 }}>
                   <Upload
                     size={22}
                     style={{ display: "inline", marginInlineEnd: 10 }}
@@ -526,9 +526,9 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             </section>
           )}
           {task && (
-            <section className="alk-card">
+            <section className="app-card">
               {finalApproval && (
-                <div className="alk-notice">
+                <div className="app-notice">
                   <CheckCircle2 size={18} />
                   <div>
                     <strong>
@@ -563,16 +563,16 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 </div>
               )}
               {task.blocked && (
-                <div className="alk-notice danger">
+                <div className="app-notice danger">
                   <AlertCircle size={17} />
                   {task.blocked_reason ||
                     s.text("هذه المرحلة متوقفة.", "This stage is blocked.")}
                 </div>
               )}
-              <div className="alk-meta-row">
+              <div className="app-meta-row">
                 {(writing || brief) && (
                   <button
-                    className="alk-btn"
+                    className="app-btn"
                     disabled={s.busy || uploading || !dirty}
                     onClick={() => void save()}
                   >
@@ -580,7 +580,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   </button>
                 )}
                 <button
-                  className="alk-btn primary"
+                  className="app-btn primary"
                   disabled={s.busy || uploading || task.blocked || dirty}
                   onClick={() =>
                     void complete(step?.is_approval ? "approved" : "submitted")
@@ -601,7 +601,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 </button>
                 {step?.is_approval && (
                   <button
-                    className="alk-btn harvest"
+                    className="app-btn harvest"
                     disabled={s.busy}
                     onClick={() => {
                       setNote("");
@@ -613,7 +613,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                 )}
               </div>
               {dirty && (
-                <p className="alk-sidebar-note" style={{ marginTop: 10 }}>
+                <p className="app-sidebar-note" style={{ marginTop: 10 }}>
                   {s.text(
                     "هناك تغييرات غير محفوظة. احفظها قبل تسليم المرحلة.",
                     "You have unsaved changes. Save before handing off this stage.",
@@ -623,21 +623,21 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             </section>
           )}
           {isApproved && (
-            <section className="alk-card">
-              <h3 className="alk-panel-title">
+            <section className="app-card">
+              <h3 className="app-panel-title">
                 {s.text("جاهز للتنفيذ", "Ready for execution")}
               </h3>
-              <div className="alk-meta-row">
+              <div className="app-meta-row">
                 {c.purpose !== "paid" && (
                   <button
-                    className="alk-btn primary"
+                    className="app-btn primary"
                     onClick={() => setSchedule(true)}
                   >
                     {s.text("جدولة نشر عضوي", "Schedule organic publication")}
                   </button>
                 )}
                 <button
-                  className="alk-btn"
+                  className="app-btn"
                   onClick={() => {
                     setNote("");
                     setRevision(true);
@@ -646,7 +646,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   {s.text("فتح مراجعة جديدة", "Open a new revision")}
                 </button>
               </div>
-              <p className="alk-sidebar-note" style={{ marginTop: 12 }}>
+              <p className="app-sidebar-note" style={{ marginTop: 12 }}>
                 {s.text(
                   "تغيير التعليق أو التصميم يحتاج مراجعة واعتماداً جديداً. المنشورات المنشورة تحتفظ بنسختها السابقة.",
                   "Caption or creative changes need a new revision and approval. Published posts retain their previous version.",
@@ -660,10 +660,10 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               <ExecutionCard key={e.id} execution={e} />
             ))}
         </div>
-        <aside className="alk-stack">
+        <aside className="app-stack">
           {task && (
-            <section className="alk-card">
-              <h3 className="alk-panel-title">
+            <section className="app-card">
+              <h3 className="app-panel-title">
                 {s.text("المهمة الحالية", "Current task")}
               </h3>
               <Field label={s.text("المسؤول", "Owner")}>
@@ -687,15 +687,15 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   ))}
                 </select>
               </Field>
-              <p className="alk-sidebar-note" style={{ marginTop: 12 }}>
+              <p className="app-sidebar-note" style={{ marginTop: 12 }}>
                 {s.text("الموعد: ", "Due: ")}
                 {dateText(task.due_at, s.ar, true)}
                 <br />
                 {s.text("الدورة: ", "Round: ")}
                 {task.round}
               </p>
-              <div className="alk-divider" />
-              <label className="alk-check">
+              <div className="app-divider" />
+              <label className="app-check">
                 <input
                   type="checkbox"
                   disabled={s.busy}
@@ -718,18 +718,18 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </label>
             </section>
           )}
-          <section className="alk-card">
-            <h3 className="alk-panel-title">
+          <section className="app-card">
+            <h3 className="app-panel-title">
               {s.text("مراجع وملفات المشروع", "References & project files")}
             </h3>
             <ProjectChip id={c.project_id} />
             {references.map((a) => (
-              <div className="alk-comment" key={a.id}>
+              <div className="app-comment" key={a.id}>
                 <CreativePreview asset={a} />
               </div>
             ))}
             {(writing || brief) && (
-              <label className="alk-upload" style={{ marginTop: 14 }}>
+              <label className="app-upload" style={{ marginTop: 14 }}>
                 {s.text("إرفاق مرجع", "Attach reference")}
                 <input
                   type="file"
@@ -743,15 +743,15 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               </label>
             )}
             <Link
-              className="alk-project"
+              className="app-project"
               to="/files/library?view=marketing"
               style={{ marginTop: 16 }}
             >
               {s.text("فتح مكتبة الملفات", "Open file library")}
             </Link>
           </section>
-          <section className="alk-card">
-            <h3 className="alk-panel-title">
+          <section className="app-card">
+            <h3 className="app-panel-title">
               <MessageSquare
                 size={16}
                 style={{ display: "inline", marginInlineEnd: 6 }}
@@ -762,7 +762,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               .filter((x) => x.content_id === c.id)
               .sort((a, b) => a.created_at.localeCompare(b.created_at))
               .map((x) => (
-                <div key={x.id} className="alk-comment">
+                <div key={x.id} className="app-comment">
                   <strong>{s.personName(x.author_user_id)}</strong>
                   <small>{dateText(x.created_at, s.ar)}</small>
                   <p>{x.body}</p>
@@ -779,7 +779,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               rows={3}
             />
             <button
-              className="alk-btn"
+              className="app-btn"
               disabled={s.busy || !comment.trim()}
               style={{ marginTop: 9 }}
               onClick={async () => {
@@ -793,12 +793,12 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
               {s.text("إرسال", "Send")}
             </button>
           </section>
-          <details className="alk-card">
+          <details className="app-card">
             <summary>
               {s.text("سجل مراحل الإنتاج", "Production stage history")}
             </summary>
             {taskHistory.map((t) => (
-              <div className="alk-comment" key={t.id}>
+              <div className="app-comment" key={t.id}>
                 <strong>
                   {steps.find((st) => st.key === t.step_key)?.[
                     s.ar ? "label_ar" : "label_en"
@@ -819,7 +819,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           onClose={() => setReview(false)}
           footer={
             <button
-              className="alk-btn primary"
+              className="app-btn primary"
               disabled={s.busy || !note.trim()}
               onClick={() => void complete("changes_requested", note)}
             >
@@ -827,7 +827,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             </button>
           }
         >
-          <p className="alk-sidebar-note">
+          <p className="app-sidebar-note">
             {s.text(
               "ستُفتح مهمة جديدة للكاتب أو مسؤول الإنتاج مع ملاحظاتك.",
               "A new task opens for the writer or producer with your comments.",
@@ -847,7 +847,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           onClose={() => setRevision(false)}
           footer={
             <button
-              className="alk-btn primary"
+              className="app-btn primary"
               disabled={s.busy || !note.trim()}
               onClick={async () => {
                 if (await run("content_revise", { id: c.id, note }))
@@ -858,7 +858,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             </button>
           }
         >
-          <div className="alk-notice">
+          <div className="app-notice">
             {s.text(
               "سيُلغى التنفيذ الذي لم يُرسل، وتعود المادة للكتابة ثم للاعتماد. لا تُعدّل المنشورات المنشورة.",
               "Unsubmitted execution is cancelled. The creative returns to writing and approval; published posts are not edited.",

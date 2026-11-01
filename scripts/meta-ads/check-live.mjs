@@ -3,7 +3,7 @@ import { createServer, loadEnv } from 'vite';
 import { resolve } from 'node:path';
 const env=loadEnv('development',process.cwd(),'');
 for(const [key,value] of Object.entries(env)) if(process.env[key]===undefined) process.env[key]=value;
-if(process.env.ALKHOYOOL_META_DRAFTS_ENABLED!=='true') throw Error('Explicit paused-draft runtime configuration required.');
+if(process.env.APP_META_DRAFTS_ENABLED!=='true') throw Error('Explicit paused-draft runtime configuration required.');
 const server=await createServer({configFile:false,resolve:{alias:{'@':resolve('src')}},optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true},appType:'custom'});
 try {
   await server.ssrLoadModule('/api/_lib/networkIsolation.ts');

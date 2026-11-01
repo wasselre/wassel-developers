@@ -8,7 +8,7 @@
 //
 //   * fingerprints — the copy is tied to everything the database's row
 //     security reads about the signed-in person (their users row and the
-//     workspace access `alk_access_me` returns) and to each model's
+//     workspace access `app_access_me` returns) and to each model's
 //     definition; a change to either invalidates it;
 //   * row merging — the server's `version` (moved by every UPDATE) decides
 //     which copy of a row is newer, never the client clock;
@@ -78,7 +78,7 @@ export function hashString(input: string, seed = 0): string {
  * Everything the database's row security reads about the caller. In
  * Alkhoyool that is NOT the profile's model permissions (those policies are
  * the service role's): it is the users row (is_active — the account boundary)
- * and the workspace access alk_access_me reports (system owner, workspace
+ * and the workspace access app_access_me reports (system owner, workspace
  * membership, the scope of every permission such as clients.view or
  * followups.assign). If any of it changes, the rows this device holds may no
  * longer be the rows this person may see, so the whole copy is dropped.

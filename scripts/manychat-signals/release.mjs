@@ -26,16 +26,16 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 if (mode !== '--verify') {
-  const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+  const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
   assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
 // --file=<migration> applies a follow-up migration of this release (dry-run/apply only).
-const FILE = process.argv.find((a) => a.startsWith('--file='))?.slice(7) ?? '20261011093000_alkhoyool_manychat_signals.sql';
-const SIGNALS = FILE === '20261011093000_alkhoyool_manychat_signals.sql';
+const FILE = process.argv.find((a) => a.startsWith('--file='))?.slice(7) ?? '20261011093000_manychat_signals.sql';
+const SIGNALS = FILE === '20261011093000_manychat_signals.sql';
 const OUTAGE_FROM = null; // no first calls for the catch-up (owner, 2026-10-11)
 const withBackfill = process.argv.includes('--with-backfill');
 const sql = readFileSync(join(root, 'supabase/migrations', FILE), 'utf8');
@@ -46,11 +46,11 @@ assert.ok(begin >= 0 && commit > begin, 'expected one top-level BEGIN/COMMIT');
 const body = lines.filter((_, i) => i !== begin && i !== commit).join('\n');
 const version = FILE.slice(0, 14), name = FILE.slice(15, -4);
 
-const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
-const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
+const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
 assert.ok(password, 'Database password missing');
-const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
-const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
+const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
   host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres', user: `postgres.${binding.supabaseProjectRef}`, password,
@@ -60,27 +60,27 @@ await client.connect();
 const q = async (text, values) => (await client.query(text, values)).rows;
 const guard = `SET LOCAL statement_timeout='600s'; SET LOCAL lock_timeout='15s'; SET LOCAL idle_in_transaction_session_timeout='900s';`;
 const backfill = async () => {
-  const signals = (await q(`SELECT public.alk_manychat_backfill_signals(NULL) r`))[0].r;
-  const agents = (await q(`SELECT public.alk_manychat_backfill_agents() r`))[0].r;
+  const signals = (await q(`SELECT public.app_manychat_backfill_signals(NULL) r`))[0].r;
+  const agents = (await q(`SELECT public.app_manychat_backfill_agents() r`))[0].r;
   const clients = [];
   for (let i = 0; i < 50; i += 1) {
-    const r = (await q(`SELECT public.alk_manychat_backfill_clients(90, $1::timestamptz, 200) r`, [OUTAGE_FROM]))[0].r;
+    const r = (await q(`SELECT public.app_manychat_backfill_clients(90, $1::timestamptz, 200) r`, [OUTAGE_FROM]))[0].r;
     clients.push(r);
     if (r.created === 0) break;
   }
   return { signals, agents, clients };
 };
 const state = async () => (await q(`SELECT
-  (SELECT count(*) FROM public.alk_manychat_signals) AS signals,
-  (SELECT count(*) FROM public.alk_manychat_signal_events) AS signal_events,
-  (SELECT count(*) FROM public.alk_client_project_interest) AS interest_rows,
-  (SELECT count(*) FROM public.alk_sales_requests) AS sales_requests,
-  (SELECT count(*) FROM public.alkhoyool_manychat_agents) AS agents,
+  (SELECT count(*) FROM public.app_manychat_signals) AS signals,
+  (SELECT count(*) FROM public.app_manychat_signal_events) AS signal_events,
+  (SELECT count(*) FROM public.app_client_project_interest) AS interest_rows,
+  (SELECT count(*) FROM public.app_sales_requests) AS sales_requests,
+  (SELECT count(*) FROM public.app_manychat_agents) AS agents,
   (SELECT count(*) FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE m.name = 'clients' AND r.data->>'manychat_catch_up' = 'true') AS catch_up_clients,
   (SELECT count(*) FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE m.name = 'followups' AND r.data->>'arrived_during_outage' = 'true') AS outage_first_calls,
-  (SELECT clock_signal FROM public.alk_service_rules WHERE what = 'message_reply' AND enabled) AS rule1_signal,
-  (SELECT settings->'capture' FROM public.alk_workspaces WHERE kind = 'sales') AS capture,
-  (SELECT requests_enabled OR worker_enabled FROM public.alkhoyool_manychat_reply_settings) AS app_replies_on`))[0];
+  (SELECT clock_signal FROM public.app_service_rules WHERE what = 'message_reply' AND enabled) AS rule1_signal,
+  (SELECT settings->'capture' FROM public.app_workspaces WHERE kind = 'sales') AS capture,
+  (SELECT requests_enabled OR worker_enabled FROM public.app_manychat_reply_settings) AS app_replies_on`))[0];
 
 try {
   const history = await q(`SELECT version, md5(array_to_string(statements,'')) AS digest FROM supabase_migrations.schema_migrations`);
@@ -146,13 +146,13 @@ try {
     assert.equal(s.rule1_signal?.kind, 'mapped', 'rule 1 signal');
     assert.equal(s.app_replies_on, false, 'replying from the app must stay off');
     const perms = (await q(`SELECT
-      has_function_privilege('anon','public.alk_manychat_settings(uuid)','EXECUTE') a1,
-      has_function_privilege('authenticated','public.alk_manychat_backfill_clients(integer,timestamp with time zone,integer)','EXECUTE') a2,
-      has_function_privilege('authenticated','public.alk_manychat_agents_import(jsonb)','EXECUTE') a3,
-      has_function_privilege('authenticated','alkhoyool_private.mc_sales_request(uuid,alkhoyool_manychat_items,uuid,text,uuid,text,text)','EXECUTE') a4,
-      has_table_privilege('authenticated','public.alk_sales_requests','INSERT') a5,
+      has_function_privilege('anon','public.app_manychat_settings(uuid)','EXECUTE') a1,
+      has_function_privilege('authenticated','public.app_manychat_backfill_clients(integer,timestamp with time zone,integer)','EXECUTE') a2,
+      has_function_privilege('authenticated','public.app_manychat_agents_import(jsonb)','EXECUTE') a3,
+      has_function_privilege('authenticated','app_private.mc_sales_request(uuid,app_manychat_items,uuid,text,uuid,text,text)','EXECUTE') a4,
+      has_table_privilege('authenticated','public.app_sales_requests','INSERT') a5,
       (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r'
-        AND c.relname IN ('alk_manychat_signals','alk_manychat_signal_events','alk_client_project_interest','alk_sales_requests','alkhoyool_manychat_agents','alk_client_duplicates')
+        AND c.relname IN ('app_manychat_signals','app_manychat_signal_events','app_client_project_interest','app_sales_requests','app_manychat_agents','app_client_duplicates')
         AND NOT c.relrowsecurity) a6`))[0];
     assert.deepEqual(perms, { a1: false, a2: false, a3: false, a4: false, a5: false, a6: '0' }, 'permissions');
   }

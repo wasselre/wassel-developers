@@ -51,10 +51,10 @@ function options(args) {
 export function context(cwd) {
   const root = realpathSync(git(cwd, 'rev-parse', '--show-toplevel'));
   const config = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
-  if (config.application !== 'alkhoyool-os') throw new Error('This tool is for Alkhoyool OS only.');
+  if (config.application !== 'wassel-developers') throw new Error('This tool is for Wassel for Developers only.');
   const common = realpathSync(resolve(root, git(root, 'rev-parse', '--git-common-dir')));
   const main = dirname(common);
-  const state = join(dirname(main), 'alkhoyool-sessions');
+  const state = join(dirname(main), 'app-sessions');
   mkdirSync(state, { recursive: true });
   return { root, main, state, branch: git(root, 'branch', '--show-current') };
 }
@@ -118,7 +118,7 @@ export function run(args, cwd = process.cwd()) {
     console.log(git(ctx.main, 'log', 'origin/main', '--oneline', '-20'));
     const name = `${opts.topic}-${randomUUID().slice(0, 8)}`;
     const branch = `${opts.agent}/${name}`;
-    const worktree = join(dirname(ctx.main), 'alkhoyool-worktrees', name);
+    const worktree = join(dirname(ctx.main), 'app-worktrees', name);
     board(ctx, entries => {
       const entry = { branch, worktree, claims: opts.claim, port, status: 'active', note: opts.note ?? '', updatedAt: new Date().toISOString() };
       reserve(entries, entry);

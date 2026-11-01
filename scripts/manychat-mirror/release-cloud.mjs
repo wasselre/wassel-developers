@@ -10,14 +10,14 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 assert.equal(binding.externalActionsEnabled, false); assert.equal(binding.workersEnabled, false);
-const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
 assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase());
 assert.equal(owner.branch, git('branch', '--show-current'));
 assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before live release');
 const token = readFileSync(join(homedir(), '.codex/private/supabase-access-token.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
-const file = '20261008101611_alkhoyool_manychat_cloud_collector.sql';
+const file = '20261008101611_manychat_cloud_collector.sql';
 const version = file.slice(0, 14), name = file.slice(15, -4), sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
 const literal = value => "'" + value.replaceAll("'", "''") + "'";
 async function query(query, readOnly = false) {
@@ -50,16 +50,16 @@ else {
   assert.equal(saved.digest, createHash('md5').update(sql).digest('hex'));
 }
 const checks = `DO $checks$ BEGIN
- IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.alkhoyool_manychat_collector'::regclass) THEN RAISE EXCEPTION 'RLS disabled'; END IF;
- IF has_table_privilege('anon','public.alkhoyool_manychat_collector','SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated','public.alkhoyool_manychat_collector','SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'Collector exposed'; END IF;
- IF has_table_privilege('service_role','public.alkhoyool_manychat_collector','INSERT,DELETE,TRUNCATE') THEN RAISE EXCEPTION 'Destructive collector permissions'; END IF;
- IF (SELECT count(*) FROM public.alkhoyool_manychat_collector)<>1 THEN RAISE EXCEPTION 'Collector singleton missing'; END IF;
+ IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.app_manychat_collector'::regclass) THEN RAISE EXCEPTION 'RLS disabled'; END IF;
+ IF has_table_privilege('anon','public.app_manychat_collector','SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated','public.app_manychat_collector','SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'Collector exposed'; END IF;
+ IF has_table_privilege('service_role','public.app_manychat_collector','INSERT,DELETE,TRUNCATE') THEN RAISE EXCEPTION 'Destructive collector permissions'; END IF;
+ IF (SELECT count(*) FROM public.app_manychat_collector)<>1 THEN RAISE EXCEPTION 'Collector singleton missing'; END IF;
 END $checks$;`;
 if (mode === '--apply' || mode === '--dry-run') {
   const finish = mode === '--apply' ? `INSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES(${literal(version)},${literal(name)},ARRAY[${literal(sql)}]); NOTIFY pgrst,'reload schema'; COMMIT;` : 'ROLLBACK;';
   await query(`BEGIN; SET LOCAL statement_timeout='30s'; SET LOCAL lock_timeout='10s'; ${sql} ${checks}
-    DO $disabled$ BEGIN IF (SELECT enabled FROM public.alkhoyool_manychat_collector) THEN RAISE EXCEPTION 'Collector starts enabled'; END IF; END $disabled$; ${finish}`);
+    DO $disabled$ BEGIN IF (SELECT enabled FROM public.app_manychat_collector) THEN RAISE EXCEPTION 'Collector starts enabled'; END IF; END $disabled$; ${finish}`);
 } else if (mode === '--enable') {
-  await query(`BEGIN; ${checks} UPDATE public.alkhoyool_manychat_collector SET enabled=true,error_code=NULL,updated_at=now() WHERE account_id='1569714'; COMMIT;`);
+  await query(`BEGIN; ${checks} UPDATE public.app_manychat_collector SET enabled=true,error_code=NULL,updated_at=now() WHERE account_id='1569714'; COMMIT;`);
 } else await query(checks);
 console.log(JSON.stringify({ mode, version, application: binding.application, targetProject: binding.supabaseProjectRef, verified: true }));

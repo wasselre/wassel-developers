@@ -1,0 +1,121 @@
+-- Dashboard client lists in pages (owner request, 15 October 2026): opening
+-- a number showed up to 500 clients in one long list. app_dashboard_card now
+-- takes p_offset and p_limit: with them it returns one page of the clients
+-- behind a row (10 by default, at most 100) and the total, in a fixed order
+-- (most active first, then by name), so every client is reachable. Without
+-- p_offset it returns the first 500 as before, for the app until it updates.
+BEGIN;
+
+DROP FUNCTION public.app_dashboard_card(jsonb, text);
+
+CREATE FUNCTION public.app_dashboard_card(p_spec jsonb, p_key text DEFAULT NULL, p_offset integer DEFAULT NULL, p_limit integer DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp
+AS $$
+DECLARE
+  me uuid := app_private.dashboard_user();
+  p_from timestamptz := coalesce(nullif(p_spec->'period'->>'from', '')::timestamptz, now() - interval '7 days');
+  p_to timestamptz := coalesce(nullif(p_spec->'period'->>'to', '')::timestamptz, now());
+  measure text := coalesce(p_spec->>'measure', 'clients');
+  bk text := coalesce(p_spec->>'breakdown', 'none');
+  ids uuid[]; out jsonb; total integer;
+BEGIN
+  IF p_to - p_from > interval '400 days' OR p_to < p_from THEN RAISE EXCEPTION 'invalid_period'; END IF;
+  DROP TABLE IF EXISTS _dg, _de, _dk, _dd;
+  CREATE TEMP TABLE _dg ON COMMIT DROP AS SELECT * FROM app_private.dashboard_group(p_spec, p_from, p_to);
+  SELECT array_agg(client_id), count(*) INTO ids, total FROM _dg;
+  CREATE TEMP TABLE _de ON COMMIT DROP AS
+    SELECT e.* FROM app_private.timeline_events(coalesce(ids, '{}'), (SELECT coalesce(min(t0), p_from) FROM _dg), p_to) e
+      JOIN _dg g ON g.client_id = e.client_id AND e.at >= g.t0 AND e.at <= p_to
+     WHERE e.at IS NOT NULL AND (NOT (p_spec ? 'kinds') OR e.kind IN (SELECT jsonb_array_elements_text(p_spec->'kinds')));
+  ANALYZE _dg; ANALYZE _de;
+
+  -- one row per (client, key) for the chosen measure and breakdown
+  CREATE TEMP TABLE _dk (client_id uuid, key text, n integer) ON COMMIT DROP;
+  IF measure = 'clients' THEN
+    INSERT INTO _dk SELECT g.client_id,
+        CASE bk WHEN 'stage' THEN coalesce(r.data->>'client_stage', '—') WHEN 'status' THEN coalesce(r.data->>'client_status', '—')
+                WHEN 'owner' THEN coalesce(app_private.sales_id(r.data->'client_owner'), '—')
+                WHEN 'day' THEN to_char(g.t0 AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') WHEN 'week' THEN to_char(date_trunc('week', g.t0 AT TIME ZONE 'Asia/Riyadh'), 'YYYY-MM-DD')
+                ELSE 'all' END, 1
+      FROM _dg g JOIN public.records r ON r.id = g.client_id;
+  ELSIF measure = 'events' THEN
+    INSERT INTO _dk SELECT e.client_id,
+        CASE bk WHEN 'day' THEN to_char(e.at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') WHEN 'week' THEN to_char(date_trunc('week', e.at AT TIME ZONE 'Asia/Riyadh'), 'YYYY-MM-DD')
+                WHEN 'person' THEN coalesce(e.actor_user_id::text, e.actor_label, 'system') WHEN 'none' THEN 'all' ELSE e.kind END, count(*)::int
+      FROM _de e GROUP BY 1, 2;
+  ELSIF measure = 'tasks' THEN
+    INSERT INTO _dk SELECT app_private.as_uuid(app_private.sales_id(t.data->'client_id')),
+        CASE bk WHEN 'type' THEN coalesce(app_private.sales_id(t.data->'followup_type'), '—')
+                WHEN 'person' THEN coalesce(app_private.sales_id(t.data->'sales_rep'), '—')
+                WHEN 'result' THEN coalesce(t.data->>'call_result', CASE WHEN coalesce(t.data->>'followup_status', 'open') IN ('open', 'in_progress') THEN 'open' ELSE '—' END)
+                WHEN 'day' THEN to_char(t.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD')
+                WHEN 'week' THEN to_char(date_trunc('week', t.created_at AT TIME ZONE 'Asia/Riyadh'), 'YYYY-MM-DD')
+                ELSE CASE WHEN coalesce(t.data->>'followup_status', 'open') IN ('open', 'in_progress')
+                            AND t.data->>'scheduled_datetime' ~ '^\d{4}-\d{2}-\d{2}' AND (t.data->>'scheduled_datetime')::timestamptz < now() THEN 'overdue'
+                          ELSE coalesce(t.data->>'followup_status', 'open') END END, count(*)::int
+      FROM _de e JOIN public.records t ON t.id = app_private.as_uuid(e.source_id)
+     WHERE e.kind = 'task_created' GROUP BY 1, 2;
+  ELSIF measure = 'task_results' THEN
+    INSERT INTO _dk SELECT e.client_id, CASE bk WHEN 'person' THEN coalesce(e.actor_user_id::text, '—') ELSE coalesce(e.detail->>'result', '—') END, count(*)::int
+      FROM _de e WHERE e.kind = 'task_done' GROUP BY 1, 2;
+  ELSIF measure = 'funnel' THEN
+    -- Steps a client reached (not necessarily in order): each is "did it at least once".
+    -- One pass over the events, grouped by client (a lookup per client timed out on 3,645 clients).
+    INSERT INTO _dk SELECT g.client_id, '1_in_group', 1 FROM _dg g;
+    INSERT INTO _dk SELECT f.client_id, s.key, 1 FROM (
+      SELECT e.client_id,
+             bool_or(e.kind IN ('whatsapp_staff', 'call_out', 'task_done')) AS contacted,
+             bool_or((e.kind IN ('call_in', 'call_out') AND (e.detail->>'connected')::boolean)
+                  OR (e.kind = 'task_done' AND coalesce(e.detail->>'result', '') NOT IN ('', 'no_answer', 'no_response'))) AS reached,
+             bool_or((e.kind = 'task_done' AND e.detail->>'result' IN ('interested', 'appointment_booked', 'still_interested'))
+                  OR (e.kind = 'bot_signal' AND e.detail->>'meaning' IN ('register_interest', 'visit_request', 'sales_request'))) AS interested,
+             bool_or(e.kind = 'appointment') AS booked, bool_or(e.kind = 'visit') AS visited, bool_or(e.kind = 'reservation') AS reserved
+        FROM _de e GROUP BY e.client_id) f
+      CROSS JOIN LATERAL (VALUES ('2_contacted', f.contacted), ('3_reached', f.reached), ('4_interested', f.interested),
+                                 ('5_booked', f.booked), ('6_visited', f.visited), ('7_reserved', f.reserved)) s(key, hit)
+     WHERE s.hit;
+  ELSIF measure = 'journey' THEN
+    -- group → task type → status/result (key "type|outcome"); clients with no task are "none|none".
+    INSERT INTO _dk SELECT g.client_id, coalesce(j.key, 'none|none'), coalesce(j.n, 1) FROM _dg g LEFT JOIN (
+      SELECT e.client_id, coalesce(app_private.sales_id(t.data->'followup_type'), '—') || '|' ||
+             CASE WHEN t.data->>'followup_status' = 'completed' THEN 'done:' || coalesce(t.data->>'call_result', '—')
+                  ELSE coalesce(t.data->>'followup_status', 'open') END AS key, count(*)::int AS n
+        FROM _de e JOIN public.records t ON t.id = app_private.as_uuid(e.source_id)
+       WHERE e.kind = 'task_created' GROUP BY 1, 2) j ON j.client_id = g.client_id;
+  ELSE
+    RAISE EXCEPTION 'invalid_measure';
+  END IF;
+
+  IF p_key IS NOT NULL THEN
+    -- The clients behind a row, most active first, then by name. With p_offset,
+    -- one page of them (p_limit, at most 100) and how many there are in all;
+    -- without it, the first 500 as a plain list (what the app read before pages).
+    CREATE TEMP TABLE _dd ON COMMIT DROP AS
+      SELECT k.client_id, k.n, g.t0, row_number() OVER (ORDER BY k.n DESC, c.data->>'client_name', k.client_id) AS rn
+        FROM (SELECT client_id, sum(n)::int AS n FROM _dk WHERE key = p_key AND client_id IS NOT NULL GROUP BY 1) k
+        JOIN _dg g ON g.client_id = k.client_id JOIN public.records c ON c.id = k.client_id;
+    out := coalesce((SELECT jsonb_agg(jsonb_build_object('client_id', c.id, 'name', c.data->>'client_name', 'phone', c.data->>'phone_number',
+        'stage', c.data->>'client_stage', 'status', c.data->>'client_status',
+        'owner', (SELECT coalesce(nullif(u.name_ar, ''), nullif(u.name_en, ''), u.email) FROM public.users u WHERE u.id = app_private.as_uuid(app_private.sales_id(c.data->'client_owner'))),
+        'since', d.t0, 'n', d.n) ORDER BY d.rn)
+      FROM _dd d JOIN public.records c ON c.id = d.client_id
+     WHERE d.rn > greatest(coalesce(p_offset, 0), 0)
+       AND d.rn <= greatest(coalesce(p_offset, 0), 0) + CASE WHEN p_offset IS NULL THEN 500 ELSE least(greatest(coalesce(p_limit, 10), 1), 100) END), '[]'::jsonb);
+    IF p_offset IS NULL THEN RETURN out; END IF;
+    RETURN jsonb_build_object('total', (SELECT count(*) FROM _dd), 'offset', greatest(p_offset, 0), 'clients', out);
+  END IF;
+
+  SELECT jsonb_build_object('clients', total, 'from', p_from, 'to', p_to, 'measure', measure, 'breakdown', bk,
+      'rows', coalesce(jsonb_agg(jsonb_build_object('key', key, 'value', value, 'clients', clients,
+          'label', CASE WHEN bk IN ('owner', 'person') THEN (SELECT coalesce(nullif(u.name_ar, ''), nullif(u.name_en, ''), u.email) FROM public.users u WHERE u.id::text = z.key) END)
+        ORDER BY CASE WHEN measure = 'funnel' OR bk IN ('day', 'week') THEN key END, value DESC), '[]'::jsonb),
+      'events', (SELECT count(*) FROM _de))
+    INTO out
+    FROM (SELECT key, sum(n)::int AS value, count(DISTINCT client_id)::int AS clients FROM _dk WHERE client_id IS NOT NULL GROUP BY key) z;
+  RETURN out;
+END $$;
+
+REVOKE ALL ON FUNCTION public.app_dashboard_card(jsonb, text, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_dashboard_card(jsonb, text, integer, integer) TO authenticated, service_role;
+
+COMMIT;

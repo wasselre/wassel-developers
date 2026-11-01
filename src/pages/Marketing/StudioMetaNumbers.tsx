@@ -126,9 +126,9 @@ function Delivery({ o, ar }: { o: MetaObject; ar: boolean }) {
 
 /** Running / stopped / problem, as one coloured dot and a word. */
 function StatusDot({ o, ar }: { o: MetaObject | null; ar: boolean }) {
-  if (!o) return <span className="alk-dot-label"><i className="alk-dot neutral" />{ar ? "غير موجود في Meta" : "Not in Meta"}</span>;
+  if (!o) return <span className="app-dot-label"><i className="app-dot neutral" />{ar ? "غير موجود في Meta" : "Not in Meta"}</span>;
   const tone = o.issues.length ? "danger" : deliveryTone(o.effective_status);
-  return <span className="alk-dot-label"><i className={`alk-dot ${tone}`} />{deliveryLabel(o.effective_status, ar)}</span>;
+  return <span className="app-dot-label"><i className={`app-dot ${tone}`} />{deliveryLabel(o.effective_status, ar)}</span>;
 }
 
 /**
@@ -159,18 +159,18 @@ export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
         ? [t(`مجموعة · ${f.n(n.children.length)} إعلانات`, `Ad set · ${n.children.length} ads`), budget].filter(Boolean).join(" · ")
         : n.link ? null : t("بلا وسم ManyChat — لا يُحسب عملاؤه", "No ManyChat tag — customers not counted");
     rows.push(
-      <tr key={n.key} className={`alk-simple-row alk-tree-${n.level}`}>
+      <tr key={n.key} className={`app-simple-row app-tree-${n.level}`}>
         <td>
-          <div className="alk-tree-name" style={{ paddingInlineStart: depth * 20 }}>
+          <div className="app-tree-name" style={{ paddingInlineStart: depth * 20 }}>
             {n.level === "adset" && n.children.length > 0 ? (
-              <button className="alk-tree-fold" aria-expanded={isShown} aria-label={isShown ? t("إخفاء الإعلانات", "Hide ads") : t("إظهار الإعلانات", "Show ads")}
+              <button className="app-tree-fold" aria-expanded={isShown} aria-label={isShown ? t("إخفاء الإعلانات", "Hide ads") : t("إظهار الإعلانات", "Show ads")}
                 onClick={() => setShown({ ...shown, [n.key]: !isShown })}>{isShown ? "▾" : ar ? "◂" : "▸"}</button>
-            ) : <span className="alk-tree-fold-space" />}
+            ) : <span className="app-tree-fold-space" />}
             <div>
-              <button className="alk-meta-name" aria-expanded={isOpen} onClick={() => setOpen({ ...open, [n.key]: !isOpen })}>
+              <button className="app-meta-name" aria-expanded={isOpen} onClick={() => setOpen({ ...open, [n.key]: !isOpen })}>
                 <strong>{n.name}</strong>
               </button>
-              <div className="alk-simple-sub"><StatusDot o={o} ar={ar} />{sub && <span>{sub}</span>}</div>
+              <div className="app-simple-sub"><StatusDot o={o} ar={ar} />{sub && <span>{sub}</span>}</div>
             </div>
           </div>
         </td>
@@ -185,11 +185,11 @@ export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
     );
     if (isOpen) {
       rows.push(
-        <tr key={n.key + ":details"} className="alk-meta-details-row">
+        <tr key={n.key + ":details"} className="app-meta-details-row">
           <td colSpan={COLS}>
             {canManage && n.link && (
-              <div className="alk-actions" style={{ marginBottom: 8 }}>
-                <button className="alk-btn" onClick={() => onEdit(n.link!)}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
+              <div className="app-actions" style={{ marginBottom: 8 }}>
+                <button className="app-btn" onClick={() => onEdit(n.link!)}>{t("تعديل ربط الإعلان", "Edit the ad link")}</button>
               </div>
             )}
             <AdDetails row={n} ar={ar} f={f} />
@@ -201,8 +201,8 @@ export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
   };
   for (const n of tree) walk(n, 0);
   return (
-    <div className="alk-table-wrap alk-meta-wrap">
-      <table className="alk-table alk-simple-table">
+    <div className="app-table-wrap app-meta-wrap">
+      <table className="app-table app-simple-table">
         <thead>
           <tr>
             <th>{t("الإعلانات", "Ads")}</th>
@@ -223,7 +223,7 @@ export function SimpleTree({ tree, ar, f, canManage, onEdit }: {
 
 function Group({ title, items }: { title: string; items: [string, ReactNode][] }) {
   return (
-    <div className="alk-meta-group-box">
+    <div className="app-meta-group-box">
       <h4>{title}</h4>
       <dl>{items.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
     </div>
@@ -242,11 +242,11 @@ export function AdDetails({ row, ar, f, appItems }: {
   const total = row.obj?.total ?? null;
   const rt = rates(p);
   const spend = p?.spend ?? null;
-  if (!row.obj) return <p className="alk-sidebar-note">{t("لا أرقام من Meta لهذا بعد (رقم الإعلان غير موجود في الحساب أو لم يُعرض بعد).",
+  if (!row.obj) return <p className="app-sidebar-note">{t("لا أرقام من Meta لهذا بعد (رقم الإعلان غير موجود في الحساب أو لم يُعرض بعد).",
     "No Meta numbers for this yet (the ad ID is not in the account, or it has not run).")}</p>;
   const actions = Object.entries(p?.actions ?? {}).sort((a, b) => b[1] - a[1]);
   return (
-    <div className="alk-meta-details">
+    <div className="app-meta-details">
       <Group title={t("التوصيل", "Delivery")} items={[
         [t("الحالة", "Status"), <Delivery o={row.obj} ar={ar} />],
         ...(learningLabel(row.obj.learning_stage, ar) ? [[t("التعلّم", "Learning"), learningLabel(row.obj.learning_stage, ar)] as [string, ReactNode]] : []),
@@ -304,10 +304,10 @@ export function AdDetails({ row, ar, f, appItems }: {
 /** Day by day for the campaign (account days, newest first). */
 export function DaysTable({ days, ar, f }: { days: (MetaSums & { day: string })[]; ar: boolean; f: Formats }) {
   const t = (a: string, e: string) => (ar ? a : e);
-  if (!days.length) return <p className="alk-sidebar-note">{t("لا أيام بصرف في هذه الفترة.", "No days with delivery in this period.")}</p>;
+  if (!days.length) return <p className="app-sidebar-note">{t("لا أيام بصرف في هذه الفترة.", "No days with delivery in this period.")}</p>;
   return (
-    <div className="alk-table-wrap">
-      <table className="alk-table alk-meta-table">
+    <div className="app-table-wrap">
+      <table className="app-table app-meta-table">
         <thead><tr>
           <th>{t("اليوم", "Day")}</th><th>{t("الصرف", "Spend")}</th><th>{t("الظهور", "Impressions")}</th><th>{t("نقرات الرابط", "Link clicks")}</th>
           <th>CTR</th><th>CPM</th><th>{t("محادثات", "Conversations")}</th><th>{t("تكلفة المحادثة", "Cost / conversation")}</th><th>{t("ردّ مرتين", "Depth 2")}</th>
@@ -331,11 +331,11 @@ export function DaysTable({ days, ar, f }: { days: (MetaSums & { day: string })[
 /** Where the ads showed: platform and position (feed, stories, reels…). */
 export function PlacementsTable({ rows, ar, f }: { rows: MetaCampaignNumbers["placements"]; ar: boolean; f: Formats }) {
   const t = (a: string, e: string) => (ar ? a : e);
-  if (!rows.length) return <p className="alk-sidebar-note">{t("لا أرقام للمواضع في هذه الفترة.", "No placement numbers in this period.")}</p>;
+  if (!rows.length) return <p className="app-sidebar-note">{t("لا أرقام للمواضع في هذه الفترة.", "No placement numbers in this period.")}</p>;
   const all = rows.reduce((a, r) => a + r.spend, 0);
   return (
-    <div className="alk-table-wrap">
-      <table className="alk-table alk-meta-table">
+    <div className="app-table-wrap">
+      <table className="app-table app-meta-table">
         <thead><tr>
           <th>{t("الموضع", "Placement")}</th><th>{t("الصرف", "Spend")}</th><th>{t("النسبة", "Share")}</th><th>{t("الظهور", "Impressions")}</th>
           <th>{t("نقرات الرابط", "Link clicks")}</th><th>CPM</th><th>{t("محادثات", "Conversations")}</th><th>{t("تكلفة المحادثة", "Cost / conversation")}</th>

@@ -22,16 +22,16 @@ ${array('CLIENT_STATUS_VALUES', statuses)}
 export type ClientStatusValue = (typeof CLIENT_STATUS_VALUES)[number];
 `);
 const engine = readFileSync('supabase/sales-engine.sql','utf8');
-const functions = engine.slice(engine.indexOf('CREATE FUNCTION alkhoyool_private.sales_stage_order'), engine.indexOf('CREATE TRIGGER zz_alk_sales_effects'))
-  + engine.slice(engine.indexOf('CREATE FUNCTION alkhoyool_private.sales_save('), engine.indexOf('CREATE FUNCTION public.alk_sales_record_save('));
-const migration = readdirSync('supabase/migrations').filter(n => n.endsWith('_alkhoyool_sales_process_stages.sql'));
+const functions = engine.slice(engine.indexOf('CREATE FUNCTION app_private.sales_stage_order'), engine.indexOf('CREATE TRIGGER zz_alk_sales_effects'))
+  + engine.slice(engine.indexOf('CREATE FUNCTION app_private.sales_save('), engine.indexOf('CREATE FUNCTION public.app_sales_record_save('));
+const migration = readdirSync('supabase/migrations').filter(n => n.endsWith('_sales_process_stages.sql'));
 if (migration.length !== 1) throw new Error('Expected one CLI-created sales-process forward migration');
 const modelPatch = readFileSync('scripts/sales-process/model-and-history.sql','utf8');
 writeFileSync('supabase/migrations/'+migration[0], `-- Local-only forward migration; apply only during an authorized locked release.
 -- Preserves existing RLS, grants, inventory confirmation controls and history.
 BEGIN;
 SET LOCAL lock_timeout = '10s';
-UPDATE public.alk_sales_policy SET catalog=$catalog$${JSON.stringify(catalog)}$catalog$::jsonb;
+UPDATE public.app_sales_policy SET catalog=$catalog$${JSON.stringify(catalog)}$catalog$::jsonb;
 ${functions.replaceAll('CREATE FUNCTION ', 'CREATE OR REPLACE FUNCTION ')}
 ${modelPatch}
 COMMIT;

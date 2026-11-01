@@ -1,6 +1,6 @@
 /**
  * Retired: Content Intelligence read the legacy marketing-intelligence tables
- * (mkt_content_media and related), which were archived to alkhoyool_archive
+ * (mkt_content_media and related), which were archived to app_archive
  * (docs/workspaces-access.md). The previous page is in Git history; restore it
  * together with those tables if the capability returns.
  */

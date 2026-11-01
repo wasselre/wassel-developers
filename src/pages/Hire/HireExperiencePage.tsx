@@ -106,7 +106,7 @@ export default function HireExperiencePage() {
       <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-12">
         {/* Header */}
         <header className="mb-8 flex flex-col items-center text-center">
-          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-16 sm:h-20" />
+          <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-16 sm:h-20" />
           <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
             <Lock size={12} /> تجربة خاصة بالمرشّحين
           </span>
@@ -206,7 +206,7 @@ function WelcomeScreen({ onStart }: { onStart: () => void }) {
       <ProgressRail active={0} />
       <div className="mx-auto w-full max-w-xl px-4 py-8">
         <header className="mb-6 flex flex-col items-center text-center">
-          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
+          <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
           <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
             <Lock size={12} /> تجربة خاصة بالمرشّحين
           </span>
@@ -267,7 +267,7 @@ function ReceivedScreen({ decision }: { decision: 'interested' | 'declined' | nu
       <div className="mx-auto flex min-h-[80vh] w-full max-w-md items-center px-4 py-8">
         <div className="w-full">
           <header className="mb-6 flex flex-col items-center text-center">
-            <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
+            <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
             <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
               <Lock size={12} /> تجربة خاصة بالمرشّحين
             </span>
@@ -304,7 +304,7 @@ function ExpiredScreen() {
       <div className="mx-auto flex min-h-[85vh] w-full max-w-md items-center px-4 py-8">
         <div className="w-full">
           <header className="mb-6 flex flex-col items-center text-center">
-            <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
+            <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
           </header>
           <div className="rounded-3xl border bg-white/90 p-8 text-center shadow-xl backdrop-blur-sm" style={{ borderColor: 'rgba(212,184,150,0.5)' }}>
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-charcoal/10 text-charcoal/60">
@@ -332,7 +332,7 @@ function ConfirmGate({ invite, loading, onConfirm }: { invite: InviteInfo | null
       <div className="mx-auto flex min-h-[80vh] w-full max-w-md items-center px-4 py-8">
         <div className="w-full">
           <div className="mb-6 flex flex-col items-center text-center">
-            <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
+            <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-14 sm:h-16" />
             <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-white/70 px-3 py-1 text-xs font-bold text-copper">
               <Lock size={12} /> تجربة خاصة بالمرشّحين
             </span>

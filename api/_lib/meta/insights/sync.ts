@@ -1,6 +1,6 @@
 /**
  * One import of Meta's numbers (docs/ad-attribution.md). The database starts
- * it (alk_meta_insights_claim: switched on, one at a time, due), every window
+ * it (app_meta_insights_claim: switched on, one at a time, due), every window
  * is stored whole as soon as it is read, and the run is closed with what
  * happened. Reads only: the bound account, its object lists and its Insights.
  *

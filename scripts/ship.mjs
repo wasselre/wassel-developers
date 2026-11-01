@@ -14,8 +14,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { context, run as session, samePath } from './session.mjs';
 
-// The public production alias; alkhoyool-os-wassel1.vercel.app sits behind Vercel Authentication.
-const PRODUCTION = 'https://alkhoyool-os.vercel.app';
+// The public production alias; wassel-developers.vercel.app sits behind Vercel Authentication.
+const PRODUCTION = 'https://wassel-developers.vercel.app';
 const WAIT_MINUTES = 15;
 const PUSH_ATTEMPTS = 3;
 
@@ -113,7 +113,7 @@ async function main(args) {
     throw new Stop(`Production did not serve ${head.slice(0, 12)} within ${WAIT_MINUTES} minutes. Inspect the Vercel deployment for this SHA (a failed build leaves the previous version live).`);
   }
   note(root, `Production ${PRODUCTION} serves ${served}, which contains ${head.slice(0, 12)}.`);
-  console.log(`Live: ${PRODUCTION} serves ${served}. Check the changed feature, then mark the session complete. Full CI: https://github.com/wasselre/alkhoyool-os/actions`);
+  console.log(`Live: ${PRODUCTION} serves ${served}. Check the changed feature, then mark the session complete. Full CI: https://github.com/wasselre/wassel-developers/actions`);
 }
 
 main(process.argv.slice(2)).catch(error => {

@@ -33,7 +33,7 @@ try {
     const cron=(await import('./api/cron/instagram.js')).default;
     const middleware=(await import('./middleware.js')).default;
     for(const path of ['/api/instagram','/api/cron/instagram']) {
-      assert.equal(middleware(new Request('https://alkhoyool.invalid'+path)).headers.get('x-middleware-next'),'1');
+      assert.equal(middleware(new Request('https://app.invalid'+path)).headers.get('x-middleware-next'),'1');
     }
     async function request(handler,url,headers={}) {
       let response;
@@ -47,7 +47,7 @@ try {
     console.log('PASS native Node ESM API and middleware graphs; reviewed routes forward, auth boundaries hold, inactive cron makes no external request.');
   `);
   console.log(execFileSync(process.execPath,[runner],{encoding:'utf8',timeout:15000,env:{...process.env,
-    ALKHOYOOL_INSTAGRAM_ENABLED:'true',BUNDLE_SOCIAL_API_KEY:'synthetic',BUNDLE_SOCIAL_TEAM_ID:'e8773247-17ee-425b-a131-50fb4e6cbfe2',
+    APP_INSTAGRAM_ENABLED:'true',BUNDLE_SOCIAL_API_KEY:'synthetic',BUNDLE_SOCIAL_TEAM_ID:'e8773247-17ee-425b-a131-50fb4e6cbfe2',
     SUPABASE_SERVICE_ROLE_KEY:'synthetic',CRON_SECRET:'x'.repeat(32)}}).trim());
 } finally {
   assert.equal(dirname(resolve(temporary)),parent);

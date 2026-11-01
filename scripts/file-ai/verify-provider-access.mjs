@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const profile = JSON.parse(readFileSync(resolve(root, 'config/file-ai.json'), 'utf8'));
 const isolation = JSON.parse(readFileSync(resolve(root, 'config/isolation.json'), 'utf8'));
 const origin = `https://${isolation.supabaseProjectRef}.supabase.co`;
-assert.equal(isolation.application, 'alkhoyool-os');
+assert.equal(isolation.application, 'wassel-developers');
 assert.equal(process.env.SUPABASE_URL, origin);
 assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
 assert.equal(profile.analysis.model, 'claude-haiku-4-5-20251001');

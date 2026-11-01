@@ -132,9 +132,9 @@ export class MetaMarketingClient {
     pausedDraft = false,
   ): Promise<T> {
     // This cannot be activated by supplying credentials or a runtime env flag.
-    const campaignAllowed=metaAds.pausedCampaignCreationEnabled&&process.env.ALKHOYOOL_META_DRAFTS_ENABLED==='true'&&path===`${this.act}/campaigns`&&isPausedCampaignPayload(params);
+    const campaignAllowed=metaAds.pausedCampaignCreationEnabled&&process.env.APP_META_DRAFTS_ENABLED==='true'&&path===`${this.act}/campaigns`&&isPausedCampaignPayload(params);
     const edge=path.startsWith(`${this.act}/`)?path.slice(this.act.length+1):'';
-    const workflowAllowed=metaAds.pausedWorkflowEnabled&&process.env.ALKHOYOOL_META_WORKFLOW_ENABLED==='true'&&validWorkflowPayload(edge,params);
+    const workflowAllowed=metaAds.pausedWorkflowEnabled&&process.env.APP_META_WORKFLOW_ENABLED==='true'&&validWorkflowPayload(edge,params);
     if (method === 'POST' && (!pausedDraft||(!campaignAllowed&&!workflowAllowed))) throw new Error('Meta advertising changes are not activated.');
     const url = `${this.base}/${path.replace(/^\//, '')}`;
     const auth = await this.authParams();

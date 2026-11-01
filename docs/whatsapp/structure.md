@@ -10,7 +10,7 @@ Actual paths traced: `api/whatsapp/session.ts`, `api/_lib/waha.ts`, `api/_lib/wh
 
 | Retained Wassel mechanism | Alkhoyool adaptation |
 | --- | --- |
-| WAHA gateway, persistent sessions/media, GOWS, QR session lifecycle | Independent gateway templates; own `alkhoyool_` session names; no number invented |
+| WAHA gateway, persistent sessions/media, GOWS, QR session lifecycle | Independent gateway templates; own `app_` session names; no number invented |
 | Server-side provider API key; direct or proxy transport | Reviewed HTTPS origin binding to the independent project; separate non-AI proxy secret |
 | Session status/QR polling and restart; per-session webhook configuration | Active administrator checks; registered session and company-phone checks; creation supported when a session is missing |
 | Raw-body HMAC-SHA512 webhooks and `message.any` event stream | Reject foreign sessions, malformed signatures and oversized bodies; receipts, edits, revocations and reactions retained |
@@ -24,7 +24,7 @@ Pairing configuration failures now propagate rather than being ignored. Webhook 
 
 - `config/whatsapp.json`: provider, GOWS, own sales session, null gateway/proxy origins, all capabilities off.
 - Settings → WhatsApp → Connection & numbers: Arabic/English draft form; phone optional now, normalized/validated when entered; separate sales and operations lines. Missing database installation or insufficient permissions is reported honestly.
-- `20261006060242_alkhoyool_whatsapp_connection_structure.sql`: additive connection registry, manager-only draft RPCs and RLS; no numbers seeded and no historical records changed. Optimistic versions plus a transaction advisory lock protect competing saves. Browser writes cannot enable pairing, receiving, or alter an activated identity.
+- `20261006060242_whatsapp_connection_structure.sql`: additive connection registry, manager-only draft RPCs and RLS; no numbers seeded and no historical records changed. Optimistic versions plus a transaction advisory lock protect competing saves. Browser writes cannot enable pairing, receiving, or alter an activated identity.
 - Registry pairing and inbound approval are separate. Receiving requires an explicitly approved, matching `paired_phone`; saving a draft cannot create that approval. Administrator status responses verify WAHA's actual identity against the expected company phone.
 - Existing guarded session/webhook/send routes remain guarded. No isolation inventory, shared policy or worker startup changes were made.
 - `infra/whatsapp`: manual-profile gateway/HTTPS compose template with persistent volumes, private gateway port, blank required image/hostname/key inputs, and an optional restricted proxy module. These files have not been run or deployed.

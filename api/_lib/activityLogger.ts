@@ -77,7 +77,7 @@ export async function logApiRequest(args: {
   error?: string;
   details?: Record<string, unknown>;
 }) {
-  // Edge runtime hands us a full URL ("https://alkhoyool.invalid/api/..."), but
+  // Edge runtime hands us a full URL ("https://app.invalid/api/..."), but
   // Node serverless functions hand us a path-only URL ("/api/..."), and
   // `new URL("/api/...")` throws "Invalid URL". Pass a placeholder base so
   // the constructor accepts either shape — the base is ignored when the

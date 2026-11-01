@@ -11,7 +11,7 @@ No response changes. Disabled paths returned 503 from the middleware before; the
 | Capability | Paths | Switch | Today |
 | --- | --- | --- | --- |
 | Deployment version | `/api/version` | always | served by the middleware |
-| Instagram (bundle.social) | `/api/instagram`, `/api/cron/instagram` | routes always allowed; runtime needs `ALKHOYOOL_INSTAGRAM_ENABLED` | forwarded |
+| Instagram (bundle.social) | `/api/instagram`, `/api/cron/instagram` | routes always allowed; runtime needs `APP_INSTAGRAM_ENABLED` | forwarded |
 | WhatsApp (WAHA) | `/api/whatsapp/session`, `/api/webhook/waha`, `/api/haberchat/chats/<wid>`, `/api/haberchat/files/<id>`, `/api/haberchat/messages`, `/api/whatsapp/upload-url`, `/api/haberchat/files`, `/api/whatsapp/send-project` | `config/whatsapp.json` `pairingEnabled`, `inboundEnabled`, `sendingEnabled`, `mediaSendingEnabled` | all forwarded |
 | Meta | `/api/meta` | `config/meta-ads.json` `connectionChecksEnabled` | forwarded |
 | ManyChat tags | `/api/broadcast-tags`, `/api/manychat-call-request` | `config/manychat-tags.json` `tagWritesEnabled` | forwarded |
@@ -21,7 +21,7 @@ The other WhatsApp flags (`scheduledSendingEnabled`, `aiRepliesEnabled`, `portal
 
 ### Disabled but kept
 
-These nine entries are also blocked today and no config switch opens them. Alkhoyool commits have adapted each one, so they look like prepared work rather than leftovers. They were kept, with everything they import (`api/_lib/alkhoyoolAgent/*`, `aiUsage`, `textLlm`, `deepseek`, `clientPrefs/profileTarget`, `salesAgent/{decide,features,guard,texts}`; about 2,500 lines). Delete them in a follow-up if the owner confirms they will not be activated.
+These nine entries are also blocked today and no config switch opens them. Alkhoyool commits have adapted each one, so they look like prepared work rather than leftovers. They were kept, with everything they import (`api/_lib/appAgent/*`, `aiUsage`, `textLlm`, `deepseek`, `clientPrefs/profileTarget`, `salesAgent/{decide,features,guard,texts}`; about 2,500 lines). Delete them in a follow-up if the owner confirms they will not be activated.
 
 | Entry | Adapted in |
 | --- | --- |

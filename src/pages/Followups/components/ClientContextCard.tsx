@@ -4,7 +4,7 @@
 // previous calls with recordings / the client's ManyChat conversation, read-only),
 // instead of dumping the whole timeline inline.
 //
-// The briefing is the client's saved summary (alk_client_summary): written in the
+// The briefing is the client's saved summary (app_client_summary): written in the
 // background when a task is created and updated with only what happened since
 // (api/client-summary-worker). The stage · status line is the fallback.
 

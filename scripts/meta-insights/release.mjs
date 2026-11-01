@@ -6,7 +6,7 @@
 // and schedules nothing (scripts/meta-insights/activate.mjs does, separately).
 // Requires the release lock owned by this worktree. Never `supabase db push`.
 // Usage: node scripts/meta-insights/release.mjs --history | --dry-run | --apply | --verify
-// Env: ALKHOYOOL_PG_MODULE (absolute path to a pg package), ALKHOYOOL_PG_CA (CA bundle).
+// Env: APP_PG_MODULE (absolute path to a pg package), APP_PG_CA (CA bundle).
 // The database password is read from the foundation env file and never printed.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -21,14 +21,14 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 if (mode !== '--history') {
-  const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+  const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
   assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILES = ['20261019230000_alkhoyool_meta_insights.sql'];
+const FILES = ['20261019230000_meta_insights.sql'];
 const migrations = FILES.map((file) => {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
   const lines = sql.split(/\r?\n/);
@@ -39,11 +39,11 @@ const migrations = FILES.map((file) => {
     digest: createHash('md5').update(sql).digest('hex') };
 });
 
-const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
-const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
+const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
 assert.ok(password, 'Database password missing');
-const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
-const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
+const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
   host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
@@ -60,14 +60,14 @@ const guard = `SET LOCAL statement_timeout='120s'; SET LOCAL lock_timeout='15s';
 async function checkState() {
   const [s] = await q(`SELECT
     (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'
-      AND c.relname IN ('alk_meta_objects','alk_meta_insights_daily','alk_meta_insights_total','alk_meta_insights_placement','alk_meta_insights_runs')) AS tables,
-    (SELECT enabled FROM alkhoyool_private.meta_insights_state) AS enabled,
-    has_function_privilege('service_role', 'public.alk_meta_insights_claim(text, uuid, timestamptz)', 'EXECUTE') AS claim_service,
-    has_function_privilege('authenticated', 'public.alk_meta_insights_claim(text, uuid, timestamptz)', 'EXECUTE') AS claim_auth,
-    has_function_privilege('authenticated', 'public.alk_meta_insights_store(uuid, jsonb)', 'EXECUTE') AS store_auth,
-    has_function_privilege('authenticated', 'public.alk_meta_insights_campaign(uuid, date, date)', 'EXECUTE') AS read_auth,
-    has_function_privilege('anon', 'public.alk_meta_insights_campaign(uuid, date, date)', 'EXECUTE') AS read_anon,
-    has_table_privilege('authenticated', 'public.alk_meta_insights_daily', 'SELECT') AS daily_auth`);
+      AND c.relname IN ('app_meta_objects','app_meta_insights_daily','app_meta_insights_total','app_meta_insights_placement','app_meta_insights_runs')) AS tables,
+    (SELECT enabled FROM app_private.meta_insights_state) AS enabled,
+    has_function_privilege('service_role', 'public.app_meta_insights_claim(text, uuid, timestamptz)', 'EXECUTE') AS claim_service,
+    has_function_privilege('authenticated', 'public.app_meta_insights_claim(text, uuid, timestamptz)', 'EXECUTE') AS claim_auth,
+    has_function_privilege('authenticated', 'public.app_meta_insights_store(uuid, jsonb)', 'EXECUTE') AS store_auth,
+    has_function_privilege('authenticated', 'public.app_meta_insights_campaign(uuid, date, date)', 'EXECUTE') AS read_auth,
+    has_function_privilege('anon', 'public.app_meta_insights_campaign(uuid, date, date)', 'EXECUTE') AS read_anon,
+    has_table_privilege('authenticated', 'public.app_meta_insights_daily', 'SELECT') AS daily_auth`);
   assert.deepEqual([s.tables, s.claim_service, s.claim_auth, s.store_auth, s.read_auth, s.read_anon, s.daily_auth], [5, true, false, false, true, false, false],
     JSON.stringify(s));
   console.log(`state ok: 5 tables, import functions service-only, tab reading for signed-in readers; switch ${s.enabled ? 'ON' : 'off'}`);
@@ -76,28 +76,28 @@ async function checkState() {
 // Samma - IG1 (C-002) and its G1 Ad1, as in Meta.
 const SAMMA = { app: '842b868d-f172-4397-ab96-19ce741dffaf', campaign: '120248871281800732', adset: '120248871281790732', ad: '120252390372720732' };
 async function rehearse() {
-  await client.query(`UPDATE alkhoyool_private.meta_insights_state SET enabled = true, lease = NULL, backfilled_from = NULL, last_started_at = NULL, next_allowed_at = NULL`);
+  await client.query(`UPDATE app_private.meta_insights_state SET enabled = true, lease = NULL, backfilled_from = NULL, last_started_at = NULL, next_allowed_at = NULL`);
   await client.query('SET LOCAL ROLE service_role');
-  const [{ c }] = await q(`SELECT public.alk_meta_insights_claim('schedule') AS c`);
+  const [{ c }] = await q(`SELECT public.app_meta_insights_claim('schedule') AS c`);
   assert.equal(c.outcome, 'started', JSON.stringify(c));
   const day = (await q(`SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date::text AS d`))[0].d;
-  await q('SELECT public.alk_meta_insights_store($1, $2)', [c.lease, JSON.stringify({ account: { timezone: 'Asia/Riyadh', currency: 'SAR' }, objects: [
+  await q('SELECT public.app_meta_insights_store($1, $2)', [c.lease, JSON.stringify({ account: { timezone: 'Asia/Riyadh', currency: 'SAR' }, objects: [
     { meta_id: SAMMA.campaign, level: 'campaign', name: 'Samma - IG1 (rehearsal)', campaign_meta_id: SAMMA.campaign, listed: true },
     { meta_id: SAMMA.adset, level: 'adset', name: 'G1 (rehearsal)', campaign_meta_id: SAMMA.campaign, adset_meta_id: SAMMA.adset, listed: true },
     { meta_id: SAMMA.ad, level: 'ad', name: 'Ad1 (rehearsal)', campaign_meta_id: SAMMA.campaign, adset_meta_id: SAMMA.adset, listed: true }] })]);
-  await q('SELECT public.alk_meta_insights_store($1, $2)', [c.lease, JSON.stringify({ daily: { level: 'ad', since: day, until: day, rows: [
+  await q('SELECT public.app_meta_insights_store($1, $2)', [c.lease, JSON.stringify({ daily: { level: 'ad', since: day, until: day, rows: [
     { meta_id: SAMMA.ad, day, campaign_meta_id: SAMMA.campaign, adset_meta_id: SAMMA.adset, spend: 10, impressions: 1000, conversations: 2 }] } })]);
-  await q(`SELECT public.alk_meta_insights_finish($1, 'ok')`, [c.lease]);
+  await q(`SELECT public.app_meta_insights_finish($1, 'ok')`, [c.lease]);
   await client.query('RESET ROLE');
-  const [who] = await q(`SELECT u.auth_uid FROM public.alk_system_owners o JOIN public.users u ON u.id = o.user_id
+  const [who] = await q(`SELECT u.auth_uid FROM public.app_system_owners o JOIN public.users u ON u.id = o.user_id
     WHERE u.is_active AND u.auth_uid IS NOT NULL ORDER BY u.created_at LIMIT 1`);
   assert.ok(who?.auth_uid, 'no active system owner to rehearse as');
   await client.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`,
     [JSON.stringify({ sub: who.auth_uid, role: 'authenticated' }), who.auth_uid]);
   await client.query('SET LOCAL ROLE authenticated');
-  const [{ r }] = await q('SELECT public.alk_meta_insights_campaign($1) AS r', [SAMMA.app]);
-  const [{ s }] = await q('SELECT public.alk_meta_spend(NULL, ARRAY[$1]::uuid[], NULL, NULL) AS s', [SAMMA.app]);
-  const [{ a }] = await q('SELECT public.alk_meta_insights_can_refresh() AS a');
+  const [{ r }] = await q('SELECT public.app_meta_insights_campaign($1) AS r', [SAMMA.app]);
+  const [{ s }] = await q('SELECT public.app_meta_spend(NULL, ARRAY[$1]::uuid[], NULL, NULL) AS s', [SAMMA.app]);
+  const [{ a }] = await q('SELECT public.app_meta_insights_can_refresh() AS a');
   await client.query('RESET ROLE');
   assert.ok(r.meta_campaign_ids.includes(SAMMA.campaign), JSON.stringify(r.meta_campaign_ids));
   const ad = r.objects.find((o) => o.meta_id === SAMMA.ad);

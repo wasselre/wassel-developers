@@ -58,14 +58,14 @@ export function refreshInventory(): Promise<void> {
     useInventoryState.setState({ loading: true });
     try {
       if (!supabase) throw new Error("Inventory backend is not configured.");
-      const expired = await supabase.rpc("alkhoyool_inventory_action", {
+      const expired = await supabase.rpc("app_inventory_action", {
         p_action: "refresh",
       });
       if (expired.error) throw expired.error;
       // Clients and follow-ups are not in this snapshot: the store already
       // holds them from boot and realtime keeps them current.
       const { data, error } = await supabase.rpc(
-        "alkhoyool_inventory_snapshot_lean",
+        "app_inventory_snapshot_lean",
       );
       if (error) throw error;
       const snapshot = data as {
@@ -114,7 +114,7 @@ export async function inventoryAction(
   payload: Record<string, unknown> = {},
 ): Promise<string | null> {
   if (!supabase) throw new Error("Inventory backend is not configured.");
-  const { data, error } = await supabase.rpc("alkhoyool_inventory_action", {
+  const { data, error } = await supabase.rpc("app_inventory_action", {
     p_action: action,
     p_unit: unitId ?? null,
     p_transaction: transactionId ?? null,

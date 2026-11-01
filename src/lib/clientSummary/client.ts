@@ -263,7 +263,7 @@ export interface SavedClientSummary {
 /** The saved summary; with `check`, also look for newer activity and queue an update. */
 export async function loadSavedSummary(clientId: string, check: boolean): Promise<SavedClientSummary> {
   if (!supabase) throw new Error('Sales backend is not configured.');
-  const { data, error } = await supabase.rpc('alk_client_summary', { p_client: clientId, p_check: check });
+  const { data, error } = await supabase.rpc('app_client_summary', { p_client: clientId, p_check: check });
   if (error) throw new Error(error.message);
   return data as SavedClientSummary;
 }
@@ -271,6 +271,6 @@ export async function loadSavedSummary(clientId: string, check: boolean): Promis
 /** «تحديث»: a full rewrite from the whole history, in the background. */
 export async function requestSummaryRewrite(clientId: string): Promise<void> {
   if (!supabase) throw new Error('Sales backend is not configured.');
-  const { error } = await supabase.rpc('alk_client_summary_refresh', { p_client: clientId });
+  const { error } = await supabase.rpc('app_client_summary_refresh', { p_client: clientId });
   if (error) throw new Error(error.message);
 }

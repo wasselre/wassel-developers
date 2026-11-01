@@ -251,7 +251,7 @@ function slugForFilename(s: string | null | undefined, fallback: string): string
  * carries Alkhoyool's name like the units PDFs.
  */
 export function paymentPlansPdfFilename(project: Pick<ProjectView, 'id' | 'projectId' | 'name'>): string {
-  return `alkhoyool-payment-plans-${slugForFilename(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
+  return `app-payment-plans-${slugForFilename(project.projectId ?? project.name, project.id.slice(0, 8))}.pdf`;
 }
 
 export const planRowTitle = (r: PaymentPlanRow, isAr: boolean): string =>

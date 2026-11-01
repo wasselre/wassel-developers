@@ -2,7 +2,7 @@
  * Sales → Task types & workflows: the outcomes of each follow-up type and
  * what happens next (Level Zero, Phase 3), the Sales timings, and the catalog
  * versions. The database validates, versions and audits every save
- * (alk_sales_catalog_save); this screen only edits the live catalog.
+ * (app_sales_catalog_save); this screen only edits the live catalog.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { History, RotateCcw, Save, Undo2 } from 'lucide-react';

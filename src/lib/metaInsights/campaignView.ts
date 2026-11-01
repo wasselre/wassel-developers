@@ -106,7 +106,7 @@ const plus = (a: AppNumbers, b: AppNumbers): AppNumbers => ({
   messaged: a.messaged + b.messaged, leads: a.leads + b.leads, newLeads: a.newLeads + b.newLeads, booked: a.booked + b.booked, visited: a.visited + b.visited,
 });
 
-/** alk_marketing_ads rows also carry their ad set and campaign. */
+/** app_marketing_ads rows also carry their ad set and campaign. */
 type AppAdRow = AdRow & { campaign_meta_id?: string | null; adset_meta_id?: string | null };
 
 export interface ViewRow {
@@ -131,7 +131,7 @@ const bySpend = (a: ViewRow, b: ViewRow) => spendOf(b) - spendOf(a) || a.name.lo
 /**
  * Meta's campaign → ad sets → ads for this app campaign, each with the app's
  * people for the same period: who messaged (the ad's ManyChat link), leads,
- * new leads, bookings and visits (alk_marketing_ads, as the dashboards count
+ * new leads, bookings and visits (app_marketing_ads, as the dashboards count
  * them). An ad set adds up its ads; the campaign total counts each person once.
  */
 export function buildView(meta: MetaCampaignNumbers | null, apps: MarketingAds[] | null, links: AdLink[] | null): CampaignView {

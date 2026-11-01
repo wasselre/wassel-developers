@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "purpose": "Reviewed file-only worker capability; live deployment evidence is recorded separately",
-  "application": "alkhoyool-os",
+  "application": "wassel-developers",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "credentials": {
     "policy": "owner-authorized-provider-reuse",
     "sharedProviderKeys": ["ANTHROPIC_API_KEY", "FAL_KEY"],
-    "databaseAndStorage": "independent-alkhoyool",
+    "databaseAndStorage": "independent-app",
     "localEnvironmentFile": ".env.file-ai.local"
   },
   "activation": {
@@ -89,7 +89,7 @@
   "prerequisites": [
     "verified-owner-authorized-provider-credentials",
     "file-only-worker-entrypoint-and-network-capability",
-    "alkhoyool-branded-prompts",
+    "app-branded-prompts",
     "fresh-allowlists-and-settings-row",
     "review-rpc-permissions-and-provenance-corrections",
     "claim-time-enable-check",

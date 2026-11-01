@@ -33,7 +33,7 @@ function Preview() {
   const [ar, setAr] = useState(true);
   const [unified, setUnified] = useState(true);
   return <div className="h-screen flex flex-col bg-white"><header className="p-3 border-b flex gap-4 items-center text-xs">
-    <img src="/assets/alkhoyool-logo-full.png" className="h-9" alt="Alkhoyool" />
+    <img src="/assets/app-logo-full.png" className="h-9" alt="Alkhoyool" />
     <span>LOCAL PREVIEW · SYNTHETIC DATA</span><button onClick={() => setAr(v => !v)} className="ms-auto underline">العربية / English</button>
   </header><WhatsAppSourceTabs unified={unified} isAr={ar} onChange={setUnified} />
   {unified ? <ManyChatMirror isAr={ar} api={api} /> : <div className="m-auto text-gray-400">{ar ? 'محادثات الرقم الحالي · نموذج' : 'Current number conversations · Sample'}</div>}</div>;

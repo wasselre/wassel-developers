@@ -1,6 +1,6 @@
 # Customers who come from an ad
 
-Owner request, 19 October 2026. Migration `20261019180000_alkhoyool_ad_leads.sql`.
+Owner request, 19 October 2026. Migration `20261019180000_ad_leads.sql`.
 
 ## How a customer is tied to an ad
 
@@ -11,10 +11,10 @@ never sees Meta's ad referral on that number, so ManyChat carries it:
    adds the ad's own tag (for example `Samma-IG1-G1(3P)`) and then starts the
    normal bot flow.
 2. In the app, Marketing → the campaign → **Ad leads**, each tag is linked to its
-   Meta ad ID (`alk_ad_tags`). Through the Meta ad ID the app finds its own ad,
+   Meta ad ID (`app_ad_tags`). Through the Meta ad ID the app finds its own ad,
    ad set, campaign and project (`mos_resolve_ad`). An ad not yet in the app
    uses the campaign the link was made on.
-3. When a customer arrives with a linked tag, `alkhoyool_private.ad_lead_apply`
+3. When a customer arrives with a linked tag, `app_private.ad_lead_apply`
    runs. Two paths reach it:
    - **Instant:** an External Request step in the ad's automation (right after
      the tag) posts `{"event": "ad", "contact_id": "{{contact_id}}", "tag_id": "<tag ID>"}`
@@ -29,7 +29,7 @@ never sees Meta's ad referral on that number, so ManyChat carries it:
 
 ## What happens to the customer
 
-- **Recorded:** one row per arrival in `alk_ad_leads` (ad, Meta ad ID, campaign,
+- **Recorded:** one row per arrival in `app_ad_leads` (ad, Meta ad ID, campaign,
   project, when, which path, what happened, the task).
 - **Client:** a new number becomes a client with source `whatsapp_ad`, the
   original campaign and ad (never rewritten later), and the ad's project as
@@ -43,7 +43,7 @@ never sees Meta's ad referral on that number, so ManyChat carries it:
   (duty `new_lead_calls`, lead kind `ad`), with a "call now" notification to the
   person who holds it. An open call task is brought forward and relabelled
   instead of adding a second one. Then the normal sales process continues.
-- **No task:** test numbers (`alk_task_exclusions`), contacts tagged «تجاهل»,
+- **No task:** test numbers (`app_task_exclusions`), contacts tagged «تجاهل»,
   and while Level Zero capture is off (the lead and source history are still
   recorded). `settings.ad_leads.handled_hours` (default 0) can skip clients who
   had an answered call in the last N hours.
@@ -62,38 +62,38 @@ never sees Meta's ad referral on that number, so ManyChat carries it:
 
 ## Meta's numbers in the app
 
-Owner request, 19 October 2026. Migration `20261019230000_alkhoyool_meta_insights.sql`.
+Owner request, 19 October 2026. Migration `20261019230000_meta_insights.sql`.
 
 **What is imported.** For the whole ad account (act_1516717759052853), by Meta ID,
 so ads the app does not hold (like SAMMA Option1) are covered too:
 
-- `alk_meta_objects`: every campaign, ad set and ad — name, delivery status
+- `app_meta_objects`: every campaign, ad set and ad — name, delivery status
   (`effective_status`), budgets and budget remaining (major units), learning
   stage, issues.
-- `alk_meta_insights_daily`: per object and day (account time zone) at ad, ad set
+- `app_meta_insights_daily`: per object and day (account time zone) at ad, ad set
   and campaign level — spend, impressions, reach, frequency, clicks, link clicks,
   outbound clicks, conversations started, first replies, depth 2 and 3, post
   engagement, reactions, comments, saves, shares, profile visits, video plays
   (25/50/75/95/100 %, ThruPlay, average play time), and every other action Meta
   reports with its cost (`actions`, `costs`). Rates are recomputed from sums when
   shown, so a period adds up correctly.
-- `alk_meta_insights_total`: since-start totals per object (reach and frequency do
+- `app_meta_insights_total`: since-start totals per object (reach and frequency do
   not add across days or ads) and the ad rankings.
-- `alk_meta_insights_placement`: per ad, day, platform and position (feed,
+- `app_meta_insights_placement`: per ad, day, platform and position (feed,
   stories, reels…).
-- `alk_meta_insights_runs`: every import (when, schedule or «تحديث الآن», window,
+- `app_meta_insights_runs`: every import (when, schedule or «تحديث الآن», window,
   counts, warnings, error), kept 30 days.
 
 `mos_ad_metrics_daily` (keyed to app ads, never written) is left as it was.
 
 **When.** `POST /api/meta-insights` (`api/meta-insights.ts`,
 `api/_lib/meta/insights/`). The database decides whether a run may start
-(`alk_meta_insights_claim`): switched on, one at a time (5-minute lease), due,
+(`app_meta_insights_claim`): switched on, one at a time (5-minute lease), due,
 not backing off. Each run reads today and the 2 days before it (Meta revises
 recent days; each window is replaced whole), plus — once — 90 days back in
 30-day windows; then since-start totals. About 11 GET requests a run.
-- pg_cron `alk-meta-insights` every 5 minutes calls the route with the vault
-  secret only while `alkhoyool_private.meta_insights_due()` — a run every
+- pg_cron `app-meta-insights` every 5 minutes calls the route with the vault
+  secret only while `app_private.meta_insights_due()` — a run every
   15 minutes (`interval_minutes`).
 - «تحديث الآن» in the tab: any Ad leads reader, at most one start a minute
   (`manual_spacing_seconds`).
@@ -104,17 +104,17 @@ recent days; each window is replaced whole), plus — once — 90 days back in
 **Read only.** The server may only GET the bound account, its campaigns, ad sets,
 ads and insights edges with reviewed parameters
 (`src/lib/isolation/metaInsights.ts`, wired through `permitsMetaRead`), only
-while `ALKHOYOOL_META_INSIGHTS_ENABLED=true`. Every non-GET Graph request stays
+while `APP_META_INSIGHTS_ENABLED=true`. Every non-GET Graph request stays
 blocked (`api/_lib/meta/transport.ts`); `config/meta-ads.json` `writesEnabled`
 stays false.
 
 **Switches** (a reviewed capability change; `node scripts/meta-insights/activate.mjs --on`
 with the owner's go-ahead, `--off` to stop):
-1. Vercel production `ALKHOYOOL_META_INSIGHTS_ENABLED=true` and the sensitive
+1. Vercel production `APP_META_INSIGHTS_ENABLED=true` and the sensitive
    `META_INSIGHTS_SYNC_SECRET` (the same value as the vault secret
    `meta_insights_sync_secret`), effective with the next deployment;
-2. the pg_cron job `alk-meta-insights`;
-3. `alkhoyool_private.meta_insights_state.enabled` (off after the migration).
+2. the pg_cron job `app-meta-insights`;
+3. `app_private.meta_insights_state.enabled` (off after the migration).
 
 **Where it shows.**
 - Marketing → campaign → **Ad leads**: «أرقام Meta» with the last update time and
@@ -130,7 +130,7 @@ with the owner's go-ahead, `--off` to stop):
   Meta campaigns of the ads linked to it.
 - Sales → dashboards: an «ads» funnel card shows Meta spend for the same ads and
   period and the cost per client, booking, visit and reservation
-  (`alk_meta_spend`; «everyone who came from an ad» uses the whole account).
+  (`app_meta_spend`; «everyone who came from an ad» uses the whole account).
 
 ## Checks
 

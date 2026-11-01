@@ -10,7 +10,7 @@ import LookupCombobox from '@/pages/Records/components/LookupCombobox';
 import RelatedModelTable from '@/pages/Records/components/RelatedModelTable';
 import FieldValueInput from '@/pages/Workflow/components/FieldValueInput';
 import ScopeConditionEditor from '@/pages/Settings/components/ScopeConditionEditor';
-import AlkhoyoolMyWork from '@/pages/Sales/AlkhoyoolMyWork';
+import AppMyWork from '@/pages/Sales/AppMyWork';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 // Zustand's SSR snapshot is its initial (empty) store. Feed these SPA pages the
 // current synthetic snapshot while retaining the real store setters/helpers.
@@ -84,7 +84,7 @@ describe('all client surfaces at import scale', () => {
     fixture.records[fixture.model('followups').id] = fixture.records[fixture.model('followups').id]!.map(r => ({ ...r, data: { ...r.data, scheduled_datetime: '2020-01-01T06:00:00Z' } }));
     try {
       useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
-      const html = renderToStaticMarkup(<MemoryRouter><AlkhoyoolMyWork /></MemoryRouter>);
+      const html = renderToStaticMarkup(<MemoryRouter><AppMyWork /></MemoryRouter>);
       expect(html).toContain('Showing 1–50 of 5629');
       expect((html.match(/<li /g) ?? []).length).toBe(50);
     } finally { useAppStore.setState(original); }

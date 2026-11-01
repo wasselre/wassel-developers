@@ -16,12 +16,12 @@ function boundOrigin(actual: string | undefined, expected: string | null): strin
 }
 /** Same direct/proxy topology as Wassel, with independent, explicitly bound origins and secrets. */
 export function gatewayTransport(env: Environment, binding: GatewayApproval = approved): { url: string; headers: Record<string, string> } {
-  if (binding.application !== 'alkhoyool-os' || binding.supabaseProjectRef !== isolation.supabaseProjectRef)
+  if (binding.application !== 'wassel-developers' || binding.supabaseProjectRef !== isolation.supabaseProjectRef)
     throw new WhatsAppSetupError(503, 'PROJECT_BINDING_MISMATCH', 'Invalid WhatsApp project binding.');
   if (env.WAHA_PROXY_URL) {
     const origin = boundOrigin(env.WAHA_PROXY_URL, binding.proxyOrigin);
     if (!env.ALK_WHATSAPP_PROXY_SECRET) throw new WhatsAppSetupError(503, 'PROXY_SECRET_MISSING', 'WhatsApp proxy credentials are not configured.');
-    return { url: origin + '/waha', headers: { 'x-alkhoyool-proxy-secret': env.ALK_WHATSAPP_PROXY_SECRET } };
+    return { url: origin + '/waha', headers: { 'x-app-proxy-secret': env.ALK_WHATSAPP_PROXY_SECRET } };
   }
   const origin = boundOrigin(env.WAHA_URL, binding.gatewayOrigin);
   if (!env.WAHA_API_KEY) throw new WhatsAppSetupError(503, 'GATEWAY_KEY_MISSING', 'WhatsApp gateway credentials are not configured.');
@@ -29,7 +29,7 @@ export function gatewayTransport(env: Environment, binding: GatewayApproval = ap
 }
 export function approvedWebhookUrl(appUrl: string | undefined): string {
   const url = new URL(appUrl ?? 'https://unconfigured.invalid');
-  if (url.origin !== 'https://alkhoyool-os-wassel1.vercel.app' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
+  if (url.origin !== 'https://wassel-developers.vercel.app' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
     throw new WhatsAppSetupError(503, 'APP_BINDING_MISMATCH', 'Use the reviewed Alkhoyool application URL.');
   return url.origin + '/api/webhook/waha';
 }
@@ -46,9 +46,9 @@ export function assertSendingEnabled(scheduled = false): void {
 /** Denies arbitrary/source/retired sessions even if a caller possesses a gateway key. */
 export async function requireRegisteredSession(session: string, requirePhone = false, forInbound = false): Promise<{ expected_phone: string | null }> {
   if (!validOwnSession(session)) throw new WhatsAppSetupError(400, 'INVALID_SESSION', 'Use an Alkhoyool session name.');
-  const svc = makeServiceClient('api:alk-whatsapp-binding');
+  const svc = makeServiceClient('api:app-whatsapp-binding');
   if (!svc) throw new WhatsAppSetupError(503, 'DATABASE_NOT_CONFIGURED', 'WhatsApp server database credentials are not configured.');
-  const { data, error } = await svc.from('alk_whatsapp_connections').select('expected_phone,pairing_enabled,paired_phone,inbound_enabled').eq('session_name', session).maybeSingle();
+  const { data, error } = await svc.from('app_whatsapp_connections').select('expected_phone,pairing_enabled,paired_phone,inbound_enabled').eq('session_name', session).maybeSingle();
   if (error) throw new WhatsAppSetupError(503, 'REGISTRY_UNAVAILABLE', 'WhatsApp connection registry is unavailable.');
   if (!data || data.pairing_enabled !== true) throw new WhatsAppSetupError(403, 'SESSION_NOT_APPROVED', 'This session has not been approved for pairing or inbound processing.');
   if (requirePhone && !data.expected_phone) throw new WhatsAppSetupError(409, 'PHONE_REQUIRED', 'Record the company phone number before pairing.');

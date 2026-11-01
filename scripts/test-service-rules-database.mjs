@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private; CREATE SCHEMA storage;
+CREATE SCHEMA auth; CREATE SCHEMA app_private; CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA public, auth TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
@@ -26,8 +26,8 @@ CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model
   created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE models ENABLE ROW LEVEL SECURITY; ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON records, models, users, profiles TO authenticated;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
 CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
@@ -58,14 +58,14 @@ CREATE TABLE public.document_templates(id uuid, file_id uuid, model_id uuid, is_
 CREATE TABLE public.record_save_blocks(record_id uuid PRIMARY KEY, model_id uuid, blocked_until timestamptz, reason text, created_by uuid, mode text);
 CREATE TABLE public.session_save_blocks(session_id text PRIMARY KEY, mode text, blocked_until timestamptz);
 -- Placeholder until the phase 5 migration installs the real foundation body.
-CREATE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
+CREATE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN RAISE EXCEPTION 'Approved administrator access required' USING ERRCODE='42501'; END $$;
 CREATE FUNCTION public.record_save(p_model_id uuid,p_id uuid,p_data jsonb,p_created_by uuid DEFAULT NULL,p_expected_version integer DEFAULT NULL)
-RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,alkhoyool_private,pg_temp
-AS $fn$ SELECT alkhoyool_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
-GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
-GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), alkhoyool_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
+RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,app_private,pg_temp
+AS $fn$ SELECT app_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
+GRANT USAGE ON SCHEMA app_private TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), app_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
 `);
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -81,23 +81,23 @@ const load = async (suffix) => {
   try { await db.exec(sql); }
   catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
 };
-await load('_alkhoyool_sales_operating_model.sql');
+await load('_sales_operating_model.sql');
 await db.exec(`INSERT INTO models(name) VALUES('appointments'),('visits'),('offer_prices'),('reservations'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects')`);
 await db.exec(`INSERT INTO models(name, schema) VALUES
   ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
   ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[{"id":"o1","value":"no_answer"}]},{"id":"type","name":"followup_type","options":[]}]}]}'),
   ('financing','{"sections":[{"id":"s","fields":[{"id":"fs","name":"financing_status","options":[{"id":"f1","value":"documents_required"},{"id":"f2","value":"completed"}]}]}]}'),
   ('units','{"sections":[{"id":"main","fields":[{"id":"status","name":"unit_status","type":"dropdown","options":[]}]}]}')`);
-await load('_alkhoyool_inventory_commercial.sql');
-for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyool_sales_process_stages.sql', '_alkhoyool_reservation_documents.sql',
-  '_alkhoyool_reservation_entry_controls.sql', '_alkhoyool_manychat_read_mirror.sql', '_alkhoyool_manychat_client_links.sql', '_alkhoyool_manychat_replies.sql',
-  '_alkhoyool_manychat_inbox.sql', '_alkhoyool_manychat_automatic_links.sql', '_alkhoyool_manychat_inbox_previews.sql', '_alkhoyool_manychat_cloud_collector.sql',
-  '_alkhoyool_workspaces_access.sql']) await load(suffix);
-await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
-for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
-  '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql',
-  '_alkhoyool_sales_schedules_service_rules.sql', '_alkhoyool_sales_duty_roster.sql']) await load(suffix);
+await load('_inventory_commercial.sql');
+for (const suffix of ['_whatsapp_connection_structure.sql', '_sales_process_stages.sql', '_reservation_documents.sql',
+  '_reservation_entry_controls.sql', '_manychat_read_mirror.sql', '_manychat_client_links.sql', '_manychat_replies.sql',
+  '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql',
+  '_workspaces_access.sql']) await load(suffix);
+await db.exec(`INSERT INTO app_system_owners(user_id) VALUES('${U.owner}')`);
+for (const suffix of ['_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql',
+  '_level_zero_coverage.sql', '_level_zero_response.sql', '_level_zero_next_action.sql',
+  '_level_zero_journey.sql', '_level_zero_monitoring.sql', '_sales_remove_offers_and_payment_followup.sql',
+  '_sales_schedules_service_rules.sql', '_sales_duty_roster.sql']) await load(suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -107,20 +107,20 @@ const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?
 // 'role:' / 'on_duty' responsibles still validate and route as before); the
 // duty-roster standards and routing: test-duty-roster-database.
 await db.exec(`
-  UPDATE alk_service_rules SET responsible = 'role:customer_service', hours = '[{"days":[0,1,2,3,4,5,6],"start":"08:00","end":"21:00"}]', sort = 1,
+  UPDATE app_service_rules SET responsible = 'role:customer_service', hours = '[{"days":[0,1,2,3,4,5,6],"start":"08:00","end":"21:00"}]', sort = 1,
     label_en = 'Reply on the official WhatsApp', label_ar = 'الرد على واتساب الرسمي' WHERE what = 'message_reply';
-  UPDATE alk_service_rules SET responsible = 'on_duty', sort = 2, label_en = 'First call to a new lead', label_ar = 'أول اتصال بالعميل الجديد', lead_markers = '{}' WHERE what = 'new_lead_first_call';
-  UPDATE alk_service_rules SET responsible = 'on_duty', sort = 3, label_en = 'Call back a missed call', label_ar = 'معاودة الاتصال بالمكالمة الفائتة' WHERE what = 'missed_call_callback';
-  UPDATE alk_service_rules SET responsible = 'role:customer_service', hours = '[{"days":[0,1,2,3,4],"start":"08:00","end":"16:00"}]', sort = 4,
+  UPDATE app_service_rules SET responsible = 'on_duty', sort = 2, label_en = 'First call to a new lead', label_ar = 'أول اتصال بالعميل الجديد', lead_markers = '{}' WHERE what = 'new_lead_first_call';
+  UPDATE app_service_rules SET responsible = 'on_duty', sort = 3, label_en = 'Call back a missed call', label_ar = 'معاودة الاتصال بالمكالمة الفائتة' WHERE what = 'missed_call_callback';
+  UPDATE app_service_rules SET responsible = 'role:customer_service', hours = '[{"days":[0,1,2,3,4],"start":"08:00","end":"16:00"}]', sort = 4,
     label_en = 'Inbound calls answered', label_ar = 'الرد على المكالمات الواردة' WHERE what = 'inbound_call_answer';
-  DELETE FROM alk_service_rule_versions WHERE note LIKE 'Duty roster standards%';`);
+  DELETE FROM app_service_rule_versions WHERE note LIKE 'Duty roster standards%';`);
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
 const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
-const SALES = await scalar(`select id from alk_workspaces where kind='sales'`);
-const role = async (key) => scalar('select id from alk_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
-const access = async (action, payload) => scalar('select public.alk_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const cover = async (action, payload) => scalar('select public.alk_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const cover = async (action, payload) => scalar('select public.app_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
 // Riyadh is UTC+3 all year. Synthetic past week: Sun 2026-01-04 … Sat 2026-01-10.
 const riyadh = (local) => new Date(local + '+03:00').toISOString();
 const DAY = 86400_000;
@@ -138,19 +138,19 @@ const openOf = async (cid) => (await tasksOf(cid)).filter((t) => ['open', 'in_pr
 const typeOf = (t) => t.data.followup_type[0];
 const complete = async (id, outcome, fields = {}, at = new Date().toISOString()) => q('update records set data=data||$2::jsonb where id=$1',
   [id, JSON.stringify({ actual_datetime: at, ...fields, call_result: outcome, followup_status: 'completed' })]);
-const report = async (user, fromLocal, toLocal) => asUser(user, () => scalar('select public.alk_level_zero_report($1,$2)', [riyadh(fromLocal), riyadh(toLocal)]));
-const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select alkhoyool_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
-const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
+const report = async (user, fromLocal, toLocal) => asUser(user, () => scalar('select public.app_level_zero_report($1,$2)', [riyadh(fromLocal), riyadh(toLocal)]));
+const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select app_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
+const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.app_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
 
 // ManyChat mirror and call fixtures (as in test-response-database).
 let seq = 0;
 const HUMAN = { kind: 'text', bot: false, senderSource: { user_id: '77' }, authorLabel: 'Synthetic agent' };
 const wa = (phone) => phone.replace(/^0/, '966');
-const mcContact = async (contact, phone) => q(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id) values('1569714',$1,'Synthetic',$2,$3)
+const mcContact = async (contact, phone) => q(`insert into app_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id) values('1569714',$1,'Synthetic',$2,$3)
   on conflict do nothing`, [contact, phone, wa(phone)]);
 const item = async (contact, direction, local, payload, text = 'Synthetic message') => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'message',$3,0,$4,$5,$6,$7,$8)`,
     [contact, 'key' + seq, 'event' + seq, direction, seq, riyadh(local), text, JSON.stringify(payload ?? (direction === 'out' ? HUMAN : { kind: 'text' }))]);
 };
@@ -162,7 +162,7 @@ const call = async (fields) => {
     fields.pickup ? riyadh(fields.pickup) : null, riyadh(fields.at)]);
   return id;
 };
-const contactOf = async (callId) => (await q(`select * from alk_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
+const contactOf = async (callId) => (await q(`select * from app_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
 
 let passed = 0;
 async function test(label, body) {
@@ -172,22 +172,22 @@ async function test(label, body) {
 
 const name = (id) => (id ? who(id) : null);
 const iso = (v) => (v === null || v === undefined ? null : new Date(v).toISOString());
-const onShift = async (coverage, local) => (await q('select * from alkhoyool_private.ws_on_shift($1,$2,$3)', [SALES, coverage, riyadh(local)]))
+const onShift = async (coverage, local) => (await q('select * from app_private.ws_on_shift($1,$2,$3)', [SALES, coverage, riyadh(local)]))
   .map((r) => (r.covering_for ? `${who(r.user_id)}(${r.level}, for ${who(r.covering_for)})` : r.level === 'backup' ? `${who(r.user_id)}(backup)` : who(r.user_id)));
-const rule = async (what) => scalar('select alkhoyool_private.sr_rule($1,$2)', [SALES, what]);
+const rule = async (what) => scalar('select app_private.sr_rule($1,$2)', [SALES, what]);
 const due = async (what, local) => {
-  const r = (await q('select * from alkhoyool_private.sr_due($1, alkhoyool_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.sr_due($1, app_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
   return { scheduled: iso(r.scheduled_at), due: iso(r.due_at), inside: r.inside };
 };
 const saveRule = async (user, patch) => {
-  const current = (await scalar('select to_jsonb(r) from alk_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
+  const current = (await scalar('select to_jsonb(r) from app_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
   return asUser(user, () => cover('service_rule_save', { ...current, ...patch }));
 };
 const rejects = async (promise, pattern) => { await assert.rejects(promise, pattern); await reset(); };
-const obligationOf = async (phone) => (await q(`select * from alk_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
+const obligationOf = async (phone) => (await q(`select * from app_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
 const systemItem = async (contact, local, model, type = 'tag_added') => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'system',$3,0,null,$4,$5,'',$6)`,
     [contact, 'key' + seq, 'event' + seq, seq, riyadh(local), JSON.stringify({ sourceEventType: type, model })]);
 };
@@ -203,15 +203,15 @@ await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] }
 await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] });
 await reset();
 // Capture on since well before the synthetic week (Sun 2027-01-03 … Sat 2027-01-09).
-await q(`update alk_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-12-01T00:00:00Z'::text)) where id=$1`, [SALES]);
-await q(`update alk_capture_log set at = '2026-12-01T00:00:00Z' where workspace_id=$1`, [SALES]);
+await q(`update app_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-12-01T00:00:00Z'::text)) where id=$1`, [SALES]);
+await q(`update app_capture_log set at = '2026-12-01T00:00:00Z' where workspace_id=$1`, [SALES]);
 
 await test('seed: roles carry coverage and a default week; the four service rules exactly as decided; shifts are history and cannot be saved', async () => {
-  const cov = await q(`select r.key, c.coverage, c.level from alk_role_coverage c join alk_workspace_roles r on r.id=c.role_id where c.workspace_id=$1 order by r.key`, [SALES]);
+  const cov = await q(`select r.key, c.coverage, c.level from app_role_coverage c join app_workspace_roles r on r.id=c.role_id where c.workspace_id=$1 order by r.key`, [SALES]);
   assert.deepEqual(cov.map((x) => [x.key, x.coverage, x.level]), [['agent', 'sales', 'primary'], ['customer_service', 'customer_service', 'primary'], ['manager', 'none', 'backup']]);
-  const sched = await q(`select r.key, s.days, s.start_time::text st, s.end_time::text et from alk_role_schedules s join alk_workspace_roles r on r.id=s.role_id where s.workspace_id=$1 order by s.sort`, [SALES]);
+  const sched = await q(`select r.key, s.days, s.start_time::text st, s.end_time::text et from app_role_schedules s join app_workspace_roles r on r.id=s.role_id where s.workspace_id=$1 order by s.sort`, [SALES]);
   assert.deepEqual(sched.map((x) => [x.key, x.days.join(''), x.st, x.et]), [['customer_service', '01234', '08:00:00', '16:00:00'], ['agent', '0123456', '16:00:00', '22:00:00']]);
-  const rules = await q(`select * from alk_service_rules where workspace_id=$1 order by sort`, [SALES]);
+  const rules = await q(`select * from app_service_rules where workspace_id=$1 order by sort`, [SALES]);
   assert.deepEqual(rules.map((r) => [r.key, r.what, r.channel, r.target_minutes, r.target_pct, r.responsible, r.clock_start, r.done_by, r.outside.mode, r.enabled]), [
     ['official_whatsapp_reply', 'message_reply', 'whatsapp', 5, 95, 'role:customer_service', 'salesperson_requested', 'human_reply', 'next_open', true],
     ['new_lead_first_call', 'new_lead_first_call', 'call', 5, 95, 'on_duty', 'lead_arrival', 'call_tap', 'window', true],
@@ -227,10 +227,10 @@ await test('seed: roles carry coverage and a default week; the four service rule
   assert.deepEqual(rules[3].hours, [{ days: [0, 1, 2, 3, 4], start: '08:00', end: '16:00' }]);
   // The salesperson-request signal is not configured yet: first-message fallback.
   assert.deepEqual(rules[0].clock_signal, { kind: 'tag', value: '', event_type: 'tag_added', field: '', human_session_hours: 24 });
-  assert.equal(await scalar('select alkhoyool_private.sr_signal_configured($1)', [JSON.stringify(rules[0])]), false);
-  assert.equal(await scalar('select count(*)::int from alk_service_rule_versions'), 1);
+  assert.equal(await scalar('select app_private.sr_signal_configured($1)', [JSON.stringify(rules[0])]), false);
+  assert.equal(await scalar('select count(*)::int from app_service_rule_versions'), 1);
   // Shifts stay as history; saving one is refused with directions.
-  assert.equal(await scalar('select count(*)::int from alk_shifts'), 2);
+  assert.equal(await scalar('select count(*)::int from app_shifts'), 2);
   await rejects(asUser(U.owner, () => cover('shift_save', { coverage: 'sales', name_en: 'X', days: [5], start_time: '09:00', end_time: '12:00' })), /replaced by working schedules/);
 });
 
@@ -269,11 +269,11 @@ await test('schedules drive who is on duty: role defaults, a person’s own hour
   assert.deepEqual(await onShift('sales', '2027-01-05T17:00'), ['yusuf', 'nora', 'manager(backup)'], 'the dated row replaces her evening that day');
   assert.deepEqual(await onShift('sales', '2027-01-06T17:00'), ['yusuf', 'nora', 'salma', 'manager(backup)']);
   assert.deepEqual(await onShift('sales', '2027-01-08T17:00'), ['salma', 'manager(backup)'], 'Yusuf is off on Friday');
-  assert.equal(await scalar('select alkhoyool_private.ws_covered($1,$2,$3)', [SALES, 'sales', riyadh('2027-01-05T11:00')]), true, 'a personal window adds coverage');
+  assert.equal(await scalar('select app_private.ws_covered($1,$2,$3)', [SALES, 'sales', riyadh('2027-01-05T11:00')]), true, 'a personal window adds coverage');
   // The person's own windows are their planned-work time.
-  const nora = await q(`select starts_at, ends_at from alkhoyool_private.sales_windows($1,$2,null,$3,$4) order by 1`, [SALES, U.nora, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00')]);
+  const nora = await q(`select starts_at, ends_at from app_private.sales_windows($1,$2,null,$3,$4) order by 1`, [SALES, U.nora, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00')]);
   assert.deepEqual(nora.map((w) => [iso(w.starts_at), iso(w.ends_at)]), [[riyadh('2027-01-03T14:00'), riyadh('2027-01-03T20:00')]]);
-  assert.equal(iso(await scalar('select alkhoyool_private.sales_next_open($1,$2,null,$3)', [SALES, U.nora, riyadh('2027-01-07T10:00')])), riyadh('2027-01-10T14:00'));
+  assert.equal(iso(await scalar('select app_private.sales_next_open($1,$2,null,$3)', [SALES, U.nora, riyadh('2027-01-07T10:00')])), riyadh('2027-01-10T14:00'));
 
   // Holidays and absences keep working.
   await as(U.owner);
@@ -282,22 +282,22 @@ await test('schedules drive who is on duty: role defaults, a person’s own hour
   await reset();
   assert.deepEqual(await onShift(null, '2027-01-04T10:00'), [], 'holiday');
   assert.deepEqual(await onShift(null, '2027-01-04T17:00'), []);
-  assert.equal(await scalar('select alkhoyool_private.ws_covered($1,null,$2)', [SALES, riyadh('2027-01-04T17:00')]), false);
+  assert.equal(await scalar('select app_private.ws_covered($1,null,$2)', [SALES, riyadh('2027-01-04T17:00')]), false);
   assert.deepEqual(await onShift('customer_service', '2027-01-06T10:00'), ['salma(primary, for ahmed)', 'manager(backup)'], 'absence cover');
 
   // The settings screen shows the week: covered windows and who is on duty.
-  const cfg = await asUser(U.owner, () => scalar('select public.alk_coverage_workspace($1)', [SALES]));
+  const cfg = await asUser(U.owner, () => scalar('select public.app_coverage_workspace($1)', [SALES]));
   assert.equal(cfg.roles.find((r) => r.key === 'customer_service').coverage, 'customer_service');
   assert.equal(cfg.roles.find((r) => r.key === 'agent').holders, 3);
   assert.equal(cfg.member_schedules.length, 6);
   assert.ok(Array.isArray(cfg.duty) && Array.isArray(cfg.role_hours) && Array.isArray(cfg.week));
   assert.equal(cfg.legacy_shifts.length, 2);
-  await rejects(asUser(U.yusuf, () => scalar('select public.alk_coverage_workspace($1)', [SALES])), /settings access required/);
+  await rejects(asUser(U.yusuf, () => scalar('select public.app_coverage_workspace($1)', [SALES])), /settings access required/);
   // Permissions: schedules need workspace.capacity.manage.
   await rejects(asUser(U.yusuf, () => cover('member_schedule_save', { user_id: U.yusuf, days: [1], start_time: '08:00', end_time: '09:00' })), /workspace.capacity.manage/);
   // A role's default week is saved with its coverage and level, replacing its ranges.
   await asUser(U.owner, () => cover('role_schedule_save', { role_id: cfg.roles.find((r) => r.key === 'manager').role_id, coverage: 'none', level: 'backup', ranges: [] }));
-  assert.equal(await scalar(`select count(*)::int from alk_access_audit where action in ('member_schedule_save','role_schedule_save')`), 7);
+  assert.equal(await scalar(`select count(*)::int from app_access_audit where action in ('member_schedule_save','role_schedule_save')`), 7);
 });
 
 await test('due-time maths of each rule: new-lead first call and missed-call window outside hours, WhatsApp 22:00 → 08:15, covered minutes inside, holidays', async () => {
@@ -326,7 +326,7 @@ await test('due-time maths of each rule: new-lead first call and missed-call win
 });
 
 await test('rule edits change due times with no code change; saves are validated, versioned, audited and need workspace.settings.manage', async () => {
-  const versions = await scalar('select count(*)::int from alk_service_rule_versions');
+  const versions = await scalar('select count(*)::int from app_service_rule_versions');
   await saveRule(U.owner, { key: 'new_lead_first_call', outside: { mode: 'window', not_before: '13:00', due_by: '14:00', after_open_minutes: 5 }, note: 'Later window' });
   assert.deepEqual(await due('new_lead_first_call', '2027-01-03T02:00'), { scheduled: riyadh('2027-01-03T13:00'), due: riyadh('2027-01-03T14:00'), inside: false });
   await saveRule(U.owner, { key: 'official_whatsapp_reply', hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '09:00', end: '21:00' }], target_minutes: 10 });
@@ -335,9 +335,9 @@ await test('rule edits change due times with no code change; saves are validated
   // Back to the owner's values.
   await saveRule(U.owner, { key: 'new_lead_first_call', outside: { mode: 'window', not_before: '12:00', due_by: '13:00', after_open_minutes: 5 } });
   await saveRule(U.owner, { key: 'official_whatsapp_reply', hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '08:00', end: '21:00' }], target_minutes: 5 });
-  assert.equal(await scalar('select count(*)::int from alk_service_rule_versions'), versions + 4);
-  assert.equal(await scalar(`select note from alk_service_rule_versions order by id desc offset 3 limit 1`), 'Later window');
-  assert.equal(await scalar(`select count(*)::int from alk_access_audit where action='service_rule_save'`), 4);
+  assert.equal(await scalar('select count(*)::int from app_service_rule_versions'), versions + 4);
+  assert.equal(await scalar(`select note from app_service_rule_versions order by id desc offset 3 limit 1`), 'Later window');
+  assert.equal(await scalar(`select count(*)::int from app_access_audit where action='service_rule_save'`), 4);
   // Validation.
   await rejects(saveRule(U.owner, { key: 'new_lead_first_call', hours: [{ days: [0], start: '18:00', end: '09:00' }] }), /start before its end/);
   await rejects(saveRule(U.owner, { key: 'new_lead_first_call', responsible: 'role:nobody' }), /responsible must be a duty/);
@@ -351,7 +351,7 @@ await test('rule edits change due times with no code change; saves are validated
   assert.equal((await rule('new_lead_first_call')).target_minutes, 5);
 });
 
-const intake = async (event, local, extra = {}) => scalar('select alkhoyool_private.sales_intake($1,$2,$3)', [event, 'lead_form', JSON.stringify({ phone: extra.phone, at: riyadh(local), name: 'Lead ' + event, ...extra })]);
+const intake = async (event, local, extra = {}) => scalar('select app_private.sales_intake($1,$2,$3)', [event, 'lead_form', JSON.stringify({ phone: extra.phone, at: riyadh(local), name: 'Lead ' + event, ...extra })]);
 let leadPhone = 0;
 const nextPhone = () => '05077' + String(++leadPhone).padStart(5, '0');
 
@@ -409,27 +409,27 @@ await test('missed calls: callback timed by its rule, an apology WhatsApp held i
   assert.equal(iso(cb2.data.service_due_at), riyadh('2027-01-03T10:05'));
   assert.equal(cb2.id, x2.task_id);
   // One held apology per missed call, with the rule's messages; nothing has a sent state.
-  const held = await q(`select * from alk_customer_outbox where kind='missed_call_apology' order by created_at`);
+  const held = await q(`select * from app_customer_outbox where kind='missed_call_apology' order by created_at`);
   assert.equal(held.length, 2);
   assert.ok(held.every((h) => h.status === 'held_capability_off'));
   assert.equal(held[1].customer_phone, wa(knownPhone));
   assert.match(held[1].payload.message_ar, /نعتذر/);
   assert.equal(held[1].template, 'missed_call_apology');
   await q(`update call_logs set status='no-answer' where id=$1`, [c2]);
-  assert.equal(await scalar(`select count(*)::int from alk_customer_outbox where kind='missed_call_apology'`), 2, 'idempotent');
-  await assert.rejects(q(`update alk_customer_outbox set status='sent' where id=$1`, [held[0].id]), /check constraint/);
+  assert.equal(await scalar(`select count(*)::int from app_customer_outbox where kind='missed_call_apology'`), 2, 'idempotent');
+  await assert.rejects(q(`update app_customer_outbox set status='sent' where id=$1`, [held[0].id]), /check constraint/);
   // Switching the apology off on the rule stops new rows.
   await saveRule(U.owner, { key: 'missed_call_callback', apology: { ...(await rule('missed_call_callback')).apology, enabled: false } });
   await call({ status: 'missed', phone: nextPhone(), at: '2027-01-03T10:30' });
-  assert.equal(await scalar(`select count(*)::int from alk_customer_outbox where kind='missed_call_apology'`), 2);
+  assert.equal(await scalar(`select count(*)::int from app_customer_outbox where kind='missed_call_apology'`), 2);
   await saveRule(U.owner, { key: 'missed_call_callback', apology: { ...(await rule('missed_call_callback')).apology, enabled: true } });
 
   // F. A member's personal / work number: stored only (validated), never captured.
   await asUser(U.owner, () => cover('member_profile_save', { user_id: U.nora, work_whatsapp: '055 123 4567' }));
-  assert.equal(await scalar('select work_whatsapp from alk_member_profiles where user_id=$1', [U.nora]), '966551234567');
+  assert.equal(await scalar('select work_whatsapp from app_member_profiles where user_id=$1', [U.nora]), '966551234567');
   await rejects(asUser(U.owner, () => cover('member_profile_save', { user_id: U.nora, work_whatsapp: '0112345678' })), /Saudi mobile/);
   await rejects(asUser(U.yusuf, () => cover('member_profile_save', { user_id: U.yusuf, work_whatsapp: '0551234560' })), /workspace.members.manage/);
-  const cfg = await asUser(U.owner, () => scalar('select public.alk_coverage_workspace($1)', [SALES]));
+  const cfg = await asUser(U.owner, () => scalar('select public.app_coverage_workspace($1)', [SALES]));
   assert.deepEqual(cfg.member_profiles, [{ user_id: U.nora, work_whatsapp: '966551234567' }]);
   const personal = crypto.randomUUID();
   await q(`insert into call_logs(id,channel_id,direction,status,caller_number,callee_number,contact_phone,creation_time,provider) values($1,$2,'inbound','missed',$3,'0551234567',$3,$4,'maqsam')`,
@@ -456,7 +456,7 @@ await test('WhatsApp: the clock starts when the customer asks for a salesperson 
   assert.equal(o.coverage, 'customer_service');
   // The escalation tick keeps the eligible holder (no "shift change" reassignment).
   await db.exec('SET ROLE service_role');
-  await scalar('select alkhoyool_private.response_tick($1)', [riyadh('2027-01-03T17:02')]);
+  await scalar('select app_private.response_tick($1)', [riyadh('2027-01-03T17:02')]);
   await reset();
   assert.equal(name((await obligationOf('0508000202')).assigned_user_id), 'ahmed');
 
@@ -473,13 +473,13 @@ await test('WhatsApp: the clock starts when the customer asks for a salesperson 
   // Another tag does not count.
   await mcContact('204', '0508000204');
   await systemItem('204', '2027-01-03T10:32', { tag_id: 56, tag_name: 'Newsletter' });
-  assert.equal(await scalar(`select count(*)::int from alk_response_signals where customer_phone=$1`, [wa('0508000204')]), 0);
+  assert.equal(await scalar(`select count(*)::int from app_response_signals where customer_phone=$1`, [wa('0508000204')]), 0);
 
   // Now a message in a bot conversation waits for the request.
   await mcContact('205', '0508000205');
   await item('205', 'in', '2027-01-03T11:00');
   assert.equal(await obligationOf('0508000205'), undefined, 'no obligation while the bot handles it');
-  const waiting = (await q(`select * from alk_contacts where customer_phone=$1`, [wa('0508000205')]))[0];
+  const waiting = (await q(`select * from app_contacts where customer_phone=$1`, [wa('0508000205')]))[0];
   assert.equal(waiting.detail.awaiting_signal, true);
   await item('205', 'out', '2027-01-03T11:01', BOT, 'Automated menu');
   await systemItem('205', '2027-01-03T11:04', { tag: { id: 55, name: 'Sales request' } });
@@ -504,13 +504,13 @@ await test('WhatsApp: the clock starts when the customer asks for a salesperson 
   // The request captured just before the message: the clock starts at the request.
   await mcContact('206', '0508000206');
   await systemItem('206', '2027-01-03T12:00', { tag_name: 'sales REQUEST' });
-  assert.equal(await scalar(`select count(*)::int from alk_response_signals where customer_phone=$1 and consumed_at is null`, [wa('0508000206')]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_response_signals where customer_phone=$1 and consumed_at is null`, [wa('0508000206')]), 1);
   await item('206', 'in', '2027-01-03T12:02');
   o = await obligationOf('0508000206');
   assert.equal(o.clock_basis, 'salesperson_requested');
   assert.equal(iso(o.clock_started_at), riyadh('2027-01-03T12:00'));
   assert.equal(iso(o.due_at), riyadh('2027-01-03T12:05'));
-  assert.equal(await scalar(`select count(*)::int from alk_response_signals where customer_phone=$1 and consumed_at is not null and obligation_id=$2`, [wa('0508000206'), o.id]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_response_signals where customer_phone=$1 and consumed_at is not null and obligation_id=$2`, [wa('0508000206'), o.id]), 1);
   // A request outside the WhatsApp hours: due 15 minutes after the next opening.
   await mcContact('207', '0508000207');
   await item('207', 'in', '2027-01-09T21:58');
@@ -520,10 +520,10 @@ await test('WhatsApp: the clock starts when the customer asks for a salesperson 
   assert.equal(iso(o.due_at), riyadh('2027-01-10T08:15'), 'Sat 22:00 → Sun 08:15');
 });
 
-const tap = async (user, task) => asUser(user, () => scalar('select public.alk_followup_call_tap($1)', [task]));
+const tap = async (user, task) => asUser(user, () => scalar('select public.app_followup_call_tap($1)', [task]));
 
 await test('the Call-button tap is logged on the task: assignee (or a manager) only, first tap kept, every tap listed, server time, closed tasks unchanged', async () => {
-  const cid = await scalar(`select client_id from alk_sales_interactions where event_key='lead:sun-day'`);
+  const cid = await scalar(`select client_id from app_sales_interactions where event_key='lead:sun-day'`);
   const [task] = await openOf(cid);
   assert.equal(name(task.data.sales_rep), 'ahmed');
   await rejects(tap(U.nora, task.id), /Only the person assigned/);
@@ -620,9 +620,9 @@ await test('board: inbound calls answered counted only in customer-service hours
   assert.ok(r.calls && r.messages && r.speed_to_lead && r.invariant);
 });
 
-const inventoryOn = () => db.exec("select set_config('alkhoyool.inventory_action','on',false)");
-const inventoryOff = () => db.exec("select set_config('alkhoyool.inventory_action','off',false)");
-const dueAfter = async (days, user) => iso(await scalar('select alkhoyool_private.sales_due($1,$2,now(),$3)', [SALES, JSON.stringify({ delay: { value: days, unit: 'days' } }), user]));
+const inventoryOn = () => db.exec("select set_config('app.inventory_action','on',false)");
+const inventoryOff = () => db.exec("select set_config('app.inventory_action','off',false)");
+const dueAfter = async (days, user) => iso(await scalar('select app_private.sales_due($1,$2,now(),$3)', [SALES, JSON.stringify({ delay: { value: days, unit: 'days' } }), user]));
 
 await test('reservation cancelled or expired: the client stays in the reservation stage as «حجز ملغي» / «حجز منتهي»; the owner gets the cancelled-reservation follow-up the next day; no after-visit call', async () => {
   const c = await client(nextPhone(), { client_owner: U.yusuf, client_stage: 'حجز', client_status: 'تم تأكيد الحجز' });
@@ -645,7 +645,7 @@ await test('reservation cancelled or expired: the client stays in the reservatio
 
   // Expired: «حجز منتهي». A client already in financing keeps the financing stage; its checkpoint ends.
   const c2 = await client(nextPhone(), { client_owner: U.nora, client_stage: 'تمويل', client_status: 'البنك' });
-  await scalar('select alkhoyool_private.sales_task($1,$2,$3,$4)', [c2, 'financing_follow_up', future(2), 'synthetic:financing:' + c2]);
+  await scalar('select app_private.sales_task($1,$2,$3,$4)', [c2, 'financing_follow_up', future(2), 'synthetic:financing:' + c2]);
   await inventoryOn();
   await insert('reservations', { client_id: c2, reservation_status: 'expired', expires_at: future(-1) });
   await inventoryOff();
@@ -705,7 +705,7 @@ await test('cancelled-reservation follow-up outcomes: wants another unit (the re
 });
 
 await test('catalog: the type, stages, milestone and task type are in the live catalog (validated, versioned); the edit is idempotent and keeps other live edits', async () => {
-  const cat = await scalar('select catalog from alk_sales_policy');
+  const cat = await scalar('select catalog from app_sales_policy');
   const seed = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
   assert.deepEqual(cat.followup_types.find((t) => t.type === 'cancelled_reservation_follow_up'), seed.followup_types.find((t) => t.type === 'cancelled_reservation_follow_up'),
     'the live type is exactly what config.ts generates');
@@ -713,11 +713,11 @@ await test('catalog: the type, stages, milestone and task type are in the live c
   assert.deepEqual(cat.milestones.reservation_closed.supersedes, seed.milestones.reservation_closed.supersedes);
   assert.ok(cat.stages.find((s) => s.value === 'حجز').followup_types.includes('cancelled_reservation_follow_up'));
   assert.ok(!JSON.stringify(cat.milestones.reservation_closed).includes('follow_up_call_after_visit'));
-  assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
-  assert.equal(await scalar(`select count(*)::int from alk_sales_policy_versions where note like '%20261010200100%'`), 1);
-  assert.deepEqual(await q(`select tt.active, array_agg(r.key order by r.key) roles from alk_task_types tt join alk_task_type_roles ttr on ttr.task_type_id=tt.id
-    join alk_workspace_roles r on r.id=ttr.role_id where tt.workspace_id=$1 and tt.key='cancelled_reservation_follow_up' group by tt.active`, [SALES]), [{ active: true, roles: ['agent', 'manager'] }]);
-  const fn = (c) => scalar('select alkhoyool_private.sales_catalog_with_cancelled_followup($1)', [JSON.stringify(c)]);
+  assert.deepEqual(await scalar('select app_private.sales_catalog_validate(catalog) from app_sales_policy'), []);
+  assert.equal(await scalar(`select count(*)::int from app_sales_policy_versions where note like '%20261010200100%'`), 1);
+  assert.deepEqual(await q(`select tt.active, array_agg(r.key order by r.key) roles from app_task_types tt join app_task_type_roles ttr on ttr.task_type_id=tt.id
+    join app_workspace_roles r on r.id=ttr.role_id where tt.workspace_id=$1 and tt.key='cancelled_reservation_follow_up' group by tt.active`, [SALES]), [{ active: true, roles: ['agent', 'manager'] }]);
+  const fn = (c) => scalar('select app_private.sales_catalog_with_cancelled_followup($1)', [JSON.stringify(c)]);
   assert.deepEqual(await fn(cat), cat, 'idempotent');
   const older = structuredClone(cat);
   older.followup_types = older.followup_types.filter((t) => t.type !== 'cancelled_reservation_follow_up');
@@ -742,9 +742,9 @@ await test('routing by rule: a role-responsible rule hands new-lead first calls 
   const [t] = await openOf(c);
   assert.equal(name(t.data.sales_rep), 'ahmed', 'customer service, although the evening agents are on duty');
   assert.equal(t.data.routing_reason, 'service_rule_role:customer_service');
-  assert.equal(await scalar('select agent_id from alk_sales_allocations where task_id=$1', [t.id]), U.ahmed);
+  assert.equal(await scalar('select agent_id from app_sales_allocations where task_id=$1', [t.id]), U.ahmed);
   await saveRule(U.owner, { key: 'new_lead_first_call', responsible: 'on_duty' });
-  const r = await asUser(U.owner, () => scalar('select public.alk_level_zero_readiness()'));
+  const r = await asUser(U.owner, () => scalar('select public.app_level_zero_readiness()'));
   assert.deepEqual(r.shifts.map((s) => [s.coverage, s.members]).sort(), [['customer_service', 1], ['sales', 3]]);
   assert.equal(r.shifts_without_primary, 0);
   assert.equal(r.service_rules.length, 4);
@@ -754,9 +754,9 @@ await test('routing by rule: a role-responsible rule hands new-lead first calls 
   assert.ok(r.held_outbox.missed_call_apology >= 2);
   // A coverage role with hours but nobody holding it is flagged.
   await asUser(U.owner, () => access('role_save', { name_en: 'Night desk', name_ar: 'مكتب ليلي', permissions: [] }));
-  const night = await scalar(`select id from alk_workspace_roles where workspace_id=$1 and name_en='Night desk'`, [SALES]);
+  const night = await scalar(`select id from app_workspace_roles where workspace_id=$1 and name_en='Night desk'`, [SALES]);
   await asUser(U.owner, () => cover('role_schedule_save', { role_id: night, coverage: 'customer_service', level: 'primary', ranges: [{ days: [5, 6], start_time: '10:00', end_time: '12:00' }] }));
-  assert.equal((await asUser(U.owner, () => scalar('select public.alk_level_zero_readiness()'))).shifts_without_primary, 1);
+  assert.equal((await asUser(U.owner, () => scalar('select public.app_level_zero_readiness()'))).shifts_without_primary, 1);
 });
 
 console.log(`\n${passed} service-rule checks passed.`);

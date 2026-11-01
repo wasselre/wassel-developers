@@ -1,7 +1,7 @@
 # ManyChat broadcast reporting: discovery and diagnosis
 
 Read-only investigation, 15 October 2026. Nothing was changed: no code, data, integration or configuration.
-Scope: Alkhoyool OS (Supabase `bcarvwvdwybriatohjoz`, ManyChat account `1569714`), main at `b758089`.
+Scope: Wassel for Developers (Supabase `bcarvwvdwybriatohjoz`, ManyChat account `1569714`), main at `b758089`.
 
 **Evidence used**
 - Repository source on `origin/main`.
@@ -17,7 +17,7 @@ All counts were taken around 12:10–12:25 UTC on 15 October. No customer names 
 ## 1. Verdict
 
 **What works**
-- **The app's recipient list is a real historical snapshot.** `alk_broadcast_recipients` stores, per broadcast:
+- **The app's recipient list is a real historical snapshot.** `app_broadcast_recipients` stores, per broadcast:
   - every targeted ManyChat contact;
   - its CRM client (2,845 of 2,845 rows have a client);
   - when its tag was added.
@@ -88,15 +88,15 @@ A full rewrite is **not** justified. The recommended path is:
 flowchart LR
   subgraph App["Alkhoyool app (Vercel + Supabase)"]
     UI["Sales → البث<br/>src/pages/Broadcasts/BroadcastsPage.tsx"]
-    RPC["alk_broadcast_create / split / begin / report / list<br/>(SQL, SECURITY DEFINER)"]
-    BT[("alk_broadcasts<br/>alk_broadcast_recipients<br/>alk_broadcast_missing")]
+    RPC["app_broadcast_create / split / begin / report / list<br/>(SQL, SECURITY DEFINER)"]
+    BT[("app_broadcasts<br/>app_broadcast_recipients<br/>app_broadcast_missing")]
     API["/api/broadcast-tags<br/>api/_lib/manychatTags/run.ts"]
-    OUT["broadcast_outcomes() → broadcast_totals()<br/>stored in alk_broadcasts.totals"]
-    MIR[("alkhoyool_manychat_items<br/>alkhoyool_manychat_contacts")]
-    SIG["triggers → alk_manychat_signal_events<br/>alk_sales_requests, alk_client_project_interest"]
+    OUT["broadcast_outcomes() → broadcast_totals()<br/>stored in app_broadcasts.totals"]
+    MIR[("app_manychat_items<br/>app_manychat_contacts")]
+    SIG["triggers → app_manychat_signal_events<br/>app_sales_requests, app_client_project_interest"]
     SALES[("records: phone_calls, appointments,<br/>visits, reservations, followups")]
-    BOT["/api/manychat-call-request<br/>alk_bot_call_requests"]
-    W[("alk_manychat_watch")]
+    BOT["/api/manychat-call-request<br/>app_bot_call_requests"]
+    W[("app_manychat_watch")]
   end
   subgraph MC["ManyChat 1569714"]
     TAG["Tag BC-…"]
@@ -104,7 +104,7 @@ flowchart LR
     WA["WhatsApp template + buttons → flows"]
     INBOX["Inbox internal API<br/>im/loadThreads, im/loadMessages, subscribers/details"]
   end
-  FLY["Fly app alkhoyool-manychat-sync<br/>scripts/manychat-mirror/cloud-runner.mjs<br/>(Browserbase session, ~30 s cycles)"]
+  FLY["Fly app app-manychat-sync<br/>scripts/manychat-mirror/cloud-runner.mjs<br/>(Browserbase session, ~30 s cycles)"]
   MAQ["Maqsam"]
 
   UI --> RPC --> BT
@@ -127,15 +127,15 @@ flowchart LR
 | Adding the tag | `api/broadcast-tags.ts`, `api/_lib/manychatTags/client.ts` | Calls `addTag` at 5 per second. The allowlist is in `src/lib/isolation/manychatTags.ts`. |
 | **Sending** | **ManyChat UI, by the team** | The app never sends. ManyChat owns the broadcast definition, its targeting, the send, and delivered/read. |
 | Collector | `scripts/manychat-mirror/cloud-runner.mjs`, `cloud-store.mjs` | Fly singleton using a Browserbase browser and the **internal** Inbox API. |
-| Read watch list | `…20261012143000_alkhoyool_manychat_watch.sql` | Reads up to 5 contacts per cycle by ID. |
-| Signals | `…20261011093000_alkhoyool_manychat_signals.sql` | Triggers on mirror items. |
-| Fast path for bot taps | `docs/bot-call-tasks.md`; `alk_bot_call_requests` | ManyChat External Request: effectively instant (median 0 minutes). |
-| Results | `alkhoyool_private.broadcast_outcomes`, `broadcast_totals`, `alk_broadcast_report`, `alk_broadcasts_list`, `alk_broadcast_followup` | Plain SQL calculated on read. Stored totals serve the list. |
+| Read watch list | `…20261012143000_manychat_watch.sql` | Reads up to 5 contacts per cycle by ID. |
+| Signals | `…20261011093000_manychat_signals.sql` | Triggers on mirror items. |
+| Fast path for bot taps | `docs/bot-call-tasks.md`; `app_bot_call_requests` | ManyChat External Request: effectively instant (median 0 minutes). |
+| Results | `app_private.broadcast_outcomes`, `broadcast_totals`, `app_broadcast_report`, `app_broadcasts_list`, `app_broadcast_followup` | Plain SQL calculated on read. Stored totals serve the list. |
 | Calls | Maqsam edge function `maqsam-auto-import`, cron every minute → `records(phone_calls)` | |
-| Jobs (live `cron.job`) | `alk-capture-drain` (15 s), `alk-ops-tick` (1 min), `alkhoyool-maqsam-auto-import` (1 min), `alkhoyool-maqsam-incoming-alerts` (10 s) | **No job recalculates broadcast results.** |
+| Jobs (live `cron.job`) | `app-capture-drain` (15 s), `app-ops-tick` (1 min), `app-maqsam-auto-import` (1 min), `app-maqsam-incoming-alerts` (10 s) | **No job recalculates broadcast results.** |
 
 **ManyChat contact ↔ client.**
-- `alkhoyool_manychat_client_links` links a contact to a client by normalised phone, never by name.
+- `app_manychat_client_links` links a contact to a client by normalised phone, never by name.
 - Each recipient row stores both `contact_id` and `client_id`.
 - No ManyChat webhook exists: ManyChat events reach the app only through the collector and the External Request steps added to flows.
 
@@ -151,13 +151,13 @@ flowchart LR
 
 | Information | Status | Where / how it arrives | Freshness | History or latest state |
 |---|---|---|---|---|
-| App broadcast identity: tag, label, project, filter, creator, times | A | `alk_broadcasts` | At creation and tagging | Historical |
+| App broadcast identity: tag, label, project, filter, creator, times | A | `app_broadcasts` | At creation and tagging | Historical |
 | ManyChat broadcast identity: post id (e.g. `31204074`), name, `post…` ns, targeting conditions, send time | **B** | ManyChat UI (Broadcasts › History). The public API has **no broadcast endpoints** (verified in the spec). | — | Historical in ManyChat |
 | Per-send template identity (`_oid`), body, buttons (`keyboard[].caption`, `content_id`) | A, partial | Mirror item `payload.model`, **only for recipients the collector re-read** | Collector lag | Historical |
 | What each button triggers: action groups, flows | B | ManyChat flow builder (internal `getFlowData`, see the memory notes) | — | Current version only (C for past versions) |
-| Intended recipients (app list) | A | `alk_broadcast_recipients` (contact, client, tag status, tag time) | Fixed | Historical snapshot |
+| Intended recipients (app list) | A | `app_broadcast_recipients` (contact, client, tag status, tag time) | Fixed | Historical snapshot |
 | Actual ManyChat audience (tag **and** opted in **and** not «تجاهل») | B | ManyChat broadcast detail → "Targets". The per-contact **Sends** list is visible in ManyChat's UI. | — | Historical in ManyChat |
-| Opt-in status per contact | A, stale | `alkhoyool_manychat_contacts.profile.optin_wa` (updated only when the contact is re-read; many are from 7 October) | Irregular | Latest seen |
+| Opt-in status per contact | A, stale | `app_manychat_contacts.profile.optin_wa` (updated only when the contact is re-read; many are from 7 October) | Irregular | Latest seen |
 | Send attempts / sent per contact | B (UI list), not collected | ManyChat "Sends" list | — | Historical in ManyChat |
 | Send failure per contact | A, partial | Template `model.error_code` in the mirror, for contacts re-read. **The meaning of the codes (`0`, `1`, `2`, `58_x`) is not verified (C).** | Collector lag | Historical |
 | Delivered / read, totals per broadcast | B | ManyChat History screen | ManyChat | Historical |
@@ -165,13 +165,13 @@ flowchart LR
 | Button clicks (quick reply), per contact | A, for contacts the collector reads | Inbound mirror item with `reply._mid` = the template's id. The caption is the text. | Median 6–27 min | Historical. **All taps are stored; the report uses the first.** |
 | Button clicks, totals and per-button CTR | B | ManyChat broadcast detail (node stats) | — | Historical |
 | Clicks on link (URL) buttons | A, partial | `click_url` system events (url, caption), **not tied to a message or broadcast**. `docs/manychat-broadcasts.md` says these are unavailable; that is outdated. | Collector lag | Historical |
-| Incoming / outgoing messages | A | `alkhoyool_manychat_items` (390,966 rows): full retained history for contacts read; source time to the second | Median minutes; outages up to ~19 h | Historical |
+| Incoming / outgoing messages | A | `app_manychat_items` (390,966 rows): full retained history for contacts read; source time to the second | Median minutes; outages up to ~19 h | Historical |
 | Tags and tag changes | A | `tag_added` / `tag_removed` events (tag id, title, time). Current tags are in `profile.tags` (stale). The public API `getInfo` gives the current state only. | Collector lag | Historical events |
 | Custom fields and field changes | A | `user_cuf_set` events with `field_id`, `old_value`, `value` | Collector lag | Historical events |
 | Automation events | A, partial | `automation_triggered` (`flow_ns`, `flow_name`), `user_rule_triggered` (rule id and name), `seq_resume`, `flow_send_from_lc`, smart delays. **No node-by-node execution trace (C).** | Collector lag | Historical |
-| Bot actions via External Request | A | `alk_bot_call_requests` (event, `event_at`, `received_at`, `broadcast_id`, outcome) | Effectively instant | Historical |
+| Bot actions via External Request | A | `app_bot_call_requests` (event, `event_at`, `received_at`, `broadcast_id`, outcome) | Effectively instant | Historical |
 | Event timestamps | A | `occurred_at`, from ManyChat epoch seconds | — | — |
-| Ingestion timestamps | **A only for signals; D otherwise** | `alk_manychat_signal_events.applied_at` is the first processing time. The mirror's `observed_at` is **overwritten on every re-read**, so it is the last time seen, not the first. | — | The first ingestion time of past mirror items cannot be recovered |
+| Ingestion timestamps | **A only for signals; D otherwise** | `app_manychat_signal_events.applied_at` is the first processing time. The mirror's `observed_at` is **overwritten on every re-read**, so it is the last time seen, not the first. | — | The first ingestion time of past mirror items cannot be recovered |
 | Calls | A | `records(phone_calls)` from Maqsam; `client_link`, `direction`, `call_time` | Every minute | Historical |
 | Appointments | A | `records(appointments)`: `client_id`, `created_at`, `appointment_date`, `appointment_status` | Live | Historical rows; mutable status |
 | Completed visits | A, imported only | `records(visits)`: 274 rows, last created 8 October. 17 appointments are `completed` with `completed_by_visit_id`, all imported. | — | No visits recorded after any broadcast |
@@ -184,7 +184,7 @@ flowchart LR
 
 ### 4.1 How each metric is calculated
 
-Source: `alkhoyool_private.broadcast_outcomes` and `broadcast_totals`; the live definitions match the migrations.
+Source: `app_private.broadcast_outcomes` and `broadcast_totals`; the live definitions match the migrations.
 
 For each recipient, `t0` = the recipient's `tagged_at`, or else when the broadcast started tagging. The window is `[t0, t0 + 7 days)`.
 
@@ -195,7 +195,7 @@ For each recipient, `t0` = the recipient's `tagged_at`, or else when the broadca
 | Tapped a button | The first inbound item whose `reply._mid` = that template's `sourceId`; the caption is its text | Tagged ("Tapped is out of everyone tagged") |
 | Used the bot | Inbound items with a `reply` whose `_mid` ≠ the template, after the send or `t0` | Tappers, in the per-button table |
 | Wrote | Inbound items whose `reply` **IS NULL** | Same |
-| Asked for Sales | `alk_sales_requests` for the client **or** contact in the window | Same |
+| Asked for Sales | `app_sales_requests` for the client **or** contact in the window | Same |
 | Registered interest | Signals `register_interest` / `visit_request` in the window | Same |
 | Called us | **Inbound** `phone_calls` linked via `client_link` in the window | Same |
 | Booked | An `appointments` or `visits` record **created** in the window | Same |
@@ -210,7 +210,7 @@ ManyChat figures were read from Broadcasts › History at about 12:20 UTC. App f
 | App broadcast | App recipients | Opted in (mirror) | MC Sent | MC Delivered | MC Read | **MC Clicked** | **App tapped** | App "seen sent" | App "did nothing" |
 |---|---|---|---|---|---|---|---|---|---|
 | 10-11 Private-customers (Priv-2) | 62 | 62 | 66 | 61 | 43 | 21 | 18 | 18 | 42 |
-| 10-11 alkhoyool-customers (OldCst-2) | 377 | 366 | 366 | 314 | 230 | 120 | 121 | 219 | 255 |
+| 10-11 app-customers (OldCst-2) | 377 | 366 | 366 | 314 | 230 | 120 | 121 | 219 | 255 |
 | 10-12 d2-g-1 | 206 | 197 | 199 | 157 | 99 | 21 | 20 | 27 | 184 |
 | 10-12 d2-g-2 | 200 | 188 | 188 | 159 | 100 | 25 | 26 | 26 | 174 |
 | 10-12 d2-g-3 | 200 | 190 | 190 | 153 | 84 | 17 | 17 | 18 | 182 |
@@ -241,7 +241,7 @@ What the table shows:
 |---|---|---|---|
 | C1 | **"Wrote" never counts.** A typed message has `reply: null` (JSON). `IS NULL` is false, so it is counted as `bot_replies`. | Last 5 days: 168 inbound text messages have JSON-null `reply`, 560 have a reply object. After their broadcast, recipients sent 67 typed messages from 36 contacts. Every broadcast shows `typed = 0`. | "Wrote" is 0. "Used the bot" is inflated. "Reacted" is unaffected. |
 | C2 | **The denominator is app-tagged, not sent or delivered.** | 2,845 tagged, 2,662 sent, 2,212 delivered (table above) | "Did nothing" includes 183 never sent and about 450 undelivered. Tap rates look about a fifth lower than ManyChat's (12.7% of tagged vs 16.4% of delivered). |
-| C3 | **"Seen sent" depends on the collector reading the contact.** The collector discovers changed Inbox threads (`activityChanged`) and stops scanning at the first page with no changes. A broadcast send to someone who does not reply is never re-read. | For every Samma-General.2 group, "seen sent" = recipients whose contact row was updated after tagging. `alk_manychat_watch` has **0** `broadcast_recipient` rows, because recipients already have `history_complete = true`, which the watch rule excludes. | "Seen sent" means "reacted", and never reaches the sent count. The UI's "awaiting send" badge is based on it. |
+| C3 | **"Seen sent" depends on the collector reading the contact.** The collector discovers changed Inbox threads (`activityChanged`) and stops scanning at the first page with no changes. A broadcast send to someone who does not reply is never re-read. | For every Samma-General.2 group, "seen sent" = recipients whose contact row was updated after tagging. `app_manychat_watch` has **0** `broadcast_recipient` rows, because recipients already have `history_complete = true`, which the watch rule excludes. | "Seen sent" means "reacted", and never reaches the sent count. The UI's "awaiting send" badge is based on it. |
 | C4 | **Failed sends count as "seen sent".** | Samma-OldCst-2: 22 of 219 seen templates carry `model.error_code`. | "Seen sent" overstates delivery. The codes' meaning is unverified. |
 | C5 | **First tap only.** | 21 recipients tapped 2 different buttons. 386 taps, 362 contacts. | Per-button counts and filters lose the second choice. |
 | C6 | **The window is anchored on tagging.** | Sends came 70–262 minutes after tagging. ManyChat broadcast times: 18:30–20:00 Riyadh. | Activity between tagging and sending is credited to the broadcast. The window ends hours early. Nothing after day 7 is counted. |
@@ -258,7 +258,7 @@ What the table shows:
 
 ### 4.4 Delays, separated
 
-Ingestion is measured by `applied_at − at` on `alk_manychat_signal_events`. Each event is inserted once, so this is a true first-ingestion delay. The mirror's own `observed_at` cannot be used for this, because it is overwritten.
+Ingestion is measured by `applied_at − at` on `app_manychat_signal_events`. Each event is inserted once, so this is a true first-ingestion delay. The mirror's own `observed_at` cannot be used for this, because it is overwritten.
 
 | Stage | Measurement | Observed |
 |---|---|---|
@@ -295,8 +295,8 @@ Ingestion is measured by `applied_at − at` on `alk_manychat_signal_events`. Ea
 | Subsequent calls, appointments, visits, reservations | Calls, appointments, sales requests and tasks: yes. Visits and reservations: no data after 8 October. | Usable statuses: `appointment_status` (scheduled / confirmed / no_show / completed / cancelled) is mutable; there is no status history except in follow-up tasks. |
 | Open the clients behind every number | The report returns all recipients, so this can be done for every count. | — |
 | Before versus after the broadcast | Possible: every source has times. But the window starts at **tagging**. | Anchor on the send time (per `_oid`, or ManyChat's send time). |
-| "Happened afterwards" versus "caused by this broadcast" | **Only for bot-driven tasks:** `alk_bot_call_requests.broadcast_id` and `followups.broadcast_id` (45 tasks). Calls and appointments are "afterwards" only. | Present these as "after", not "because of", unless a direct link exists (a tap, then a bot event, then a task, then an appointment from that task, through `source_followup_id`). |
-| Reusable for future broadcasts | **Yes for the mechanics:** audience, tags and results work for any template without code. | The per-button breakdown already reads the template's `keyboard`. Mapping buttons to meanings (project info, booking, sales) could reuse `alk_manychat_signals`. |
+| "Happened afterwards" versus "caused by this broadcast" | **Only for bot-driven tasks:** `app_bot_call_requests.broadcast_id` and `followups.broadcast_id` (45 tasks). Calls and appointments are "afterwards" only. | Present these as "after", not "because of", unless a direct link exists (a tap, then a bot event, then a task, then an appointment from that task, through `source_followup_id`). |
+| Reusable for future broadcasts | **Yes for the mechanics:** audience, tags and results work for any template without code. | The per-button breakdown already reads the template's `keyboard`. Mapping buttons to meanings (project info, booking, sales) could reuse `app_manychat_signals`. |
 | Branching response view | Supported from real data: button, then the bot steps after it (signals: location, register interest, booking, sales), then tasks and outcomes. | Overlapping paths are real: a contact can tap two buttons and do several things. Show a tree or Sankey with overlapping counts, **not** a linear funnel. |
 | Linear funnel (sent → delivered → read → tapped → …) | Only from ManyChat's aggregate numbers today | Needs per-recipient send data. Read per contact is unverified. |
 
@@ -317,12 +317,12 @@ Ingestion is measured by `applied_at − at` on `alk_manychat_signal_events`. Ea
    - Rename "did nothing" to "no reaction seen".
    - Rename "seen sent" to "seen in chat", or drop it.
    - Exclude failed templates (`error_code`) from it.
-5. **Show freshness.** Display the collector's `heartbeat_at` and `last_cycle_at` on the report, with a warning when they are stale. The data already exists in `alkhoyool_manychat_collector`.
+5. **Show freshness.** Display the collector's `heartbeat_at` and `last_cycle_at` on the report, with a warning when they are stale. The data already exists in `app_manychat_collector`.
 
 Performance: unchanged. Same queries, around 0.1–0.5 s per broadcast.
 
 **P1: capture the per-recipient send outcome.** Uses the existing collector; no new external access.
-- Watch recent broadcast recipients **whether or not their history is complete**. Today `alk_manychat_watch_due` requires `NOT history_complete`, so it never adds them.
+- Watch recent broadcast recipients **whether or not their history is complete**. Today `app_manychat_watch_due` requires `NOT history_complete`, so it never adds them.
 - Read each one once, about 1–3 hours after its broadcast's send, plus once after 24 hours.
 - This stores their template message: `_oid`, time and `error_code`.
 - For 2,000 recipients at today's 5 per cycle, about 60–75 seconds per cycle, a full pass takes **about 7–9 hours**. Options:
@@ -334,15 +334,15 @@ Performance: unchanged. Same queries, around 0.1–0.5 s per broadcast.
 - It also catches recipients who do not appear in the Inbox scan.
 
 **P2: an event table for taps and bot actions** (one migration and a trigger on mirror inserts).
-- A table such as `alk_broadcast_events` (broadcast, contact, client, kind, caption, source message id, `occurred_at`, `ingested_at`).
+- A table such as `app_broadcast_events` (broadcast, contact, client, kind, caption, source message id, `occurred_at`, `ingested_at`).
 - Filled from mirror inserts: taps, `click_url`, signals, and External Request rows that already carry `broadcast_id`.
-- The trigger pattern already exists in `alk_manychat_signal_events`.
+- The trigger pattern already exists in `app_manychat_signal_events`.
 - This gives multiple taps, a true first-ingestion time and cheap filters.
 - It can be **backfilled** for all existing broadcasts from the mirror, because the source messages are stored.
 
 **P3: the dashboard.**
 - **Extend** the current Broadcasts report; do not create a new section.
-- It already has the recipient list, the per-button table and filters, and `alk_broadcast_followup` for tasks.
+- It already has the recipient list, the per-button table and filters, and `app_broadcast_followup` for tasks.
 - Add:
   - the branching view: button, then bot steps, then tasks, then calls and appointments;
   - "after" versus "linked" attribution;

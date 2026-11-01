@@ -21,8 +21,8 @@ import { upsertChatMessage, type ChatMessageRow } from '../chatIngest';
 // WhatsApp's echo of a brochure the send path already recorded (with no name or size).
 const echo = (overrides: Partial<ChatMessageRow>): ChatMessageRow => ({
   id: 'true_966500000001@c.us_3EB0F3', chat_wid: '966500000001@c.us', conversation_record_id: '00000000-0000-4000-8000-000000000001',
-  device_id: 'alkhoyool_sales', flow: 'out', kind: 'document', subtype: null, body: null, from_phone: null, to_phone: '+966500000001',
-  ack: 'sent', date: '2026-10-18T09:00:00.000Z', media_file_id: 'wf_alkhoyool_sales/3EB0F3.pdf', media_mime: 'application/pdf',
+  device_id: 'app_sales', flow: 'out', kind: 'document', subtype: null, body: null, from_phone: null, to_phone: '+966500000001',
+  ack: 'sent', date: '2026-10-18T09:00:00.000Z', media_file_id: 'wf_app_sales/3EB0F3.pdf', media_mime: 'application/pdf',
   media_size: 5_205_732, media_caption: null, reference: null, quoted: null, meta: { media_filename: 'الملف التعريفي.pdf' },
   ...overrides,
 });

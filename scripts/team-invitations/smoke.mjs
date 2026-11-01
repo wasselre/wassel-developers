@@ -20,9 +20,9 @@ const service = getIndependentServiceClient(url,serviceRoleKey,'scripts:team-inv
 // Public clients use caller permissions; service access stays in its factory.
 const client = createClient(url,publicKey,options);
 const member = createClient(url,publicKey,options);
-const env = parseEnv(readFileSync('C:/Users/rayan/Claude/alkhoyool-os/.env.foundation','utf8'));
-assert.equal(env.ALKHOYOOL_ADMIN_EMAIL,'r.abanumay@wassel.re');
-const login = await client.auth.signInWithPassword({email:env.ALKHOYOOL_ADMIN_EMAIL,password:env.ALKHOYOOL_ADMIN_PASSWORD});
+const env = parseEnv(readFileSync('C:/Users/rayan/Claude/wassel-developers/.env.foundation','utf8'));
+assert.equal(env.APP_ADMIN_EMAIL,'r.abanumay@wassel.re');
+const login = await client.auth.signInWithPassword({email:env.APP_ADMIN_EMAIL,password:env.APP_ADMIN_PASSWORD});
 assert.ok(!login.error && login.data.user.id === 'ea99982f-c645-4406-b590-440d2425510d','Independent administrator login failed');
 const adminToken=login.data.session.access_token;
 const id=randomUUID(), email=`invitation-qa-${id}@example.invalid`;

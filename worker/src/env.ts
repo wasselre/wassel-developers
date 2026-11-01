@@ -52,7 +52,7 @@ export interface WorkerEnv {
    *  e.g. on Windows: GS_BIN="C:\Program Files\gs\gs10\bin\gswin64c.exe". */
   GS_BIN: string;
   /** Base URL of the app (Vercel) the worker POSTs scheduled-report runs to.
-   *  Default https://alkhoyool.invalid. */
+   *  Default https://app.invalid. */
   APP_URL: string;
   /** Shared secret for the worker→app internal surface: POST
    *  /api/internal/run-workflow-job (server-authoritative workflow runner) AND

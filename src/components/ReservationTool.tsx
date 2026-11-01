@@ -93,7 +93,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
     agreed_price:price,reservation_amount:amount,reservation_date:date,reservation_days:days,expires_at:expiry,
     sales_rep:store.users.find(u=>u.id===store.currentUserId)?.name_ar??'',reservation_number:t('يُخصص عند الإنشاء','Assigned when created')};
   const sourceHtml=reservationDocumentHtml((created?.template_json as JSONContent|null)??template,created?.snapshot??previewValues,!created);
-  const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
+  const previewHtml=`<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic-bold.otf');font-weight:700}body{margin:0;background:#ece9e3}.reservation-paper{margin:auto}</style></head><body>${sourceHtml}</body></html>`;
   const setField=(key:string,value:string)=>setFields(f=>({...f,[key]:value}));
   const input=(key:string,ar:string,en:string,required=false,type='text')=> <label>{t(ar,en)}<input type={type} value={fields[key]??''} onChange={e=>setField(key,e.target.value)} required={required} maxLength={250} /></label>;
   const canSubmit=canCreate && !!client && !!unit && projectId===project?.id && isOpenForSale(unit) && !!fields.client_id_number?.trim() && !!fields.client_phone?.trim() && !!expiry && Number(price)>0 && !!form && Number(amount)>=0 && !busy && (!!actions || inventory.ready || (ownClient && !canManage));
@@ -121,7 +121,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   };
   const previewPdf=async()=>{
     setBusy(true);setError(null);
-    try{const pdf=await buildPhotoReservationPdf(template,previewValues,true);const url=URL.createObjectURL(pdf);const a=document.createElement('a');a.href=url;a.download='alkhoyool-reservation-preview.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){setError(String(e));}finally{setBusy(false);}
+    try{const pdf=await buildPhotoReservationPdf(template,previewValues,true);const url=URL.createObjectURL(pdf);const a=document.createElement('a');a.href=url;a.download='app-reservation-preview.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){setError(String(e));}finally{setBusy(false);}
   };
   const locked=!!created || !!pendingRequest.current;
   const clientResults=useMemo(()=>searchReservationClients(clients,clientQuery),[clients,clientQuery]);

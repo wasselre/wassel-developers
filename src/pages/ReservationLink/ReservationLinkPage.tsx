@@ -1,7 +1,7 @@
 /**
  * /r/:token — the customer's reservation page (docs/reservation-signing.md).
  * No account: the secret link opens it (a one-time code sent to the
- * phone on the reservation is asked first only while ALKHOYOOL_RESERVATION_CODE
+ * phone on the reservation is asked first only while APP_RESERVATION_CODE
  * is "required"); a session lasts 30 minutes. The customer reads the
  * frozen document, signs it on screen, uploads the payment receipt, and later
  * downloads the copy signed by the company. Arabic, right to left, phone first.
@@ -15,7 +15,7 @@ import { reservationDocumentHtml } from '@/lib/reservations/pdf';
 import { customerCall, uploadReceipt, type CustomerView } from '@/lib/reservations/signing';
 
 type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired'; phone_masked?: string; title?: string; code_channel?: 'whatsapp' | 'sms' | null; signed_in?: boolean };
-const FONTS = `@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/alkhoyool-arabic-bold.otf');font-weight:700}`;
+const FONTS = `@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic.otf');font-weight:400}@font-face{font-family:'Alkhoyool Arabic';src:url('/fonts/app-arabic-bold.otf');font-weight:700}`;
 const money = (v: unknown) => Number(v).toLocaleString('ar-SA-u-nu-latn', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 export default function ReservationLinkPage() {
@@ -46,7 +46,7 @@ export default function ReservationLinkPage() {
       <style>{FONTS}</style>
       <header className="bg-white border-b border-sand/60">
         <div className="mx-auto max-w-3xl px-4 py-3 flex items-center justify-between">
-          <img src="/assets/alkhoyool-logo.png" alt="الخيول العربية" className="h-8 w-auto" />
+          <img src="/assets/app-logo.png" alt="الخيول العربية" className="h-8 w-auto" />
           <span className="inline-flex items-center gap-1 text-xs text-charcoal/60"><LockKeyhole size={13} />رابط آمن</span>
         </div>
       </header>
@@ -59,7 +59,7 @@ export default function ReservationLinkPage() {
           : !view ? <Verify token={token} opened={opened} onVerified={loadView} />
           : <Reservation token={token} view={view} reload={loadView} />}
       </main>
-      <footer className="pb-8 text-center text-xs text-charcoal/45" dir="ltr">alkhoyool.com</footer>
+      <footer className="pb-8 text-center text-xs text-charcoal/45" dir="ltr">app.com</footer>
     </div>
   );
 }

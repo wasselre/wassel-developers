@@ -19,11 +19,11 @@ describe('Maqsam capability boundaries', () => {
     expect(apiPathEnabled('/api/webhook/maqsam-call')).toBe(false);
     expect(apiPathEnabled('/api/maqsam/session/other')).toBe(false);
     const transport = vi.fn(async()=>new Response('ok'));
-    const server = guardedFetch(transport,'https://alkhoyool.invalid',permitsMaqsam);
+    const server = guardedFetch(transport,'https://app.invalid',permitsMaqsam);
     await server(`${binding.apiOrigin}/v2/token`,{method:'POST'});
     expect(transport).toHaveBeenCalledWith(`${binding.apiOrigin}/v2/token`,{method:'POST',redirect:'manual'});
     for (const url of [`${binding.apiOrigin}/v3/calls`,`${binding.apiOrigin}/v3/calls/id/12`,`${binding.apiOrigin}/v3/recording/id/12`,`${binding.apiOrigin}/v1/agents/page/1`]) expect(permitsMaqsam(new URL(url),'GET')).toBe(true);
     for (const url of [`${binding.apiOrigin}/v3/calls`,`${binding.apiOrigin}/v2/token/other`,'https://api.maqsam.com/v2/token','https://unrelated.invalid/v2/token']) await expect(server(url,{method:'POST'})).rejects.toThrow('disabled');
-    await expect(guardedFetch(transport,'https://alkhoyool.invalid')(`${binding.apiOrigin}/v2/token`,{method:'POST'})).rejects.toThrow('disabled');
+    await expect(guardedFetch(transport,'https://app.invalid')(`${binding.apiOrigin}/v2/token`,{method:'POST'})).rejects.toThrow('disabled');
   });
 });

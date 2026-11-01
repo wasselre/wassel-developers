@@ -1,6 +1,6 @@
 # Alkhoyool Sales — local implementation
 
-Worktree: `C:/Users/rayan/Claude/alkhoyool-worktrees/build-studio`. Branch: `codex/build-studio`. Started from `610b237`; rebased cleanly onto `8caf857c521364be40a7eeb14cccae02df119fd6` before handoff. Port **5184** belongs to this session. Marketing's router file and port 5183 are untouched; Inventory owns commercial transaction design.
+Worktree: `C:/Users/rayan/Claude/app-worktrees/build-studio`. Branch: `codex/build-studio`. Started from `610b237`; rebased cleanly onto `8caf857c521364be40a7eeb14cccae02df119fd6` before handoff. Port **5184** belongs to this session. Marketing's router file and port 5183 are untouched; Inventory owns commercial transaction design.
 
 ## Implemented
 
@@ -8,7 +8,7 @@ My Work separates first contact, customer replies, missed-call callbacks, overdu
 
 The guided flow is briefing → outreach → preferences → outcome. It retains the Wassel outcome catalog and validation, original history access and preference autosave; changes flush before completion. Matching, inventory requirements and inherited geography IDs are removed from this flow. Project/unit information remains optional. AI briefing failures and unavailable history are explicit. The supplied operating-model image was absent; the written model and official branding assets were used.
 
-The authoritative completion/lifecycle path is the checked database RPC and record triggers in `supabase/sales-engine.sql`, generated into **20261005211355_alkhoyool_sales_operating_model.sql**. It validates outcomes/evidence, advances stages, cancels obsolete tasks, records reverse call evidence and creates subsequent work atomically. Browser sales workflows and competing inherited sales triggers are superseded. Historical rows and outcome labels remain. Legacy campaign-batch no-answer work goes to WhatsApp rather than a second campaign call. See [source audit](source-audit.md) for the pinned Wassel execution paths and corrected previews.
+The authoritative completion/lifecycle path is the checked database RPC and record triggers in `supabase/sales-engine.sql`, generated into **20261005211355_sales_operating_model.sql**. It validates outcomes/evidence, advances stages, cancels obsolete tasks, records reverse call evidence and creates subsequent work atomically. Browser sales workflows and competing inherited sales triggers are superseded. Historical rows and outcome labels remain. Legacy campaign-batch no-answer work goes to WhatsApp rather than a second campaign call. See [source audit](source-audit.md) for the pinned Wassel execution paths and corrected previews.
 
 ## Routing and proposed exception defaults
 
@@ -38,7 +38,7 @@ These defaults are proposals where the brief left exceptions open. Availability,
 
 ## Commercial integration contract
 
-Inventory's local migration **20261005212132_alkhoyool_inventory_commercial.sql** establishes commercial safeguards. Sales reads its records and responds to `offer_status` entering `sent/accepted/signed` and `reservation_status` entering `confirmed`; draft/pending insertion does not imply issuance/payment. Reconcile both migrations and transaction permissions before release. Sales neither edits the Inventory session nor reapplies its migration. Issue status is an internal business record, not proof of WhatsApp delivery. Financial/document generation controls stay with Inventory.
+Inventory's local migration **20261005212132_inventory_commercial.sql** establishes commercial safeguards. Sales reads its records and responds to `offer_status` entering `sent/accepted/signed` and `reservation_status` entering `confirmed`; draft/pending insertion does not imply issuance/payment. Reconcile both migrations and transaction permissions before release. Sales neither edits the Inventory session nor reapplies its migration. Issue status is an internal business record, not proof of WhatsApp delivery. Financial/document generation controls stay with Inventory.
 
 ## Configuration versus live behavior at the original handoff
 

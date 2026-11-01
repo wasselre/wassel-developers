@@ -9,17 +9,17 @@ const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const options=process.argv.slice(2);
 assert.equal(options.length,6,'Supply --vercel-cli, --deployment and --sha');
 const args=Object.fromEntries(Array.from({length:3},(_,i)=>[options[i*2],options[i*2+1]]));
-assert.equal(args['--deployment'],'https://alkhoyool-os-wassel1.vercel.app');
+assert.equal(args['--deployment'],'https://wassel-developers.vercel.app');
 assert.match(args['--sha']??'',/^[a-f0-9]{40}$/);
 const binding=JSON.parse(readFileSync(resolve(root,'config/bundle-social.json'),'utf8'));
 assert.equal(binding.automaticPublishingEnabled,false);
 assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
 const pub=parseEnv(readFileSync(resolve(root,'.env.local'),'utf8'));
 assert.equal(pub.VITE_SUPABASE_URL,`https://${binding.supabaseProjectRef}.supabase.co`);
-const admin=parseEnv(readFileSync(resolve(root,'../../alkhoyool-os/.env.foundation'),'utf8'));
-assert.equal(admin.ALKHOYOOL_ADMIN_EMAIL,'r.abanumay@wassel.re');
+const admin=parseEnv(readFileSync(resolve(root,'../../wassel-developers/.env.foundation'),'utf8'));
+assert.equal(admin.APP_ADMIN_EMAIL,'r.abanumay@wassel.re');
 const privateEnv=parseEnv(readFileSync(resolve(root,'.env.instagram-release.local'),'utf8'));
-assert.equal(privateEnv.ALKHOYOOL_INSTAGRAM_ENABLED,'false');
+assert.equal(privateEnv.APP_INSTAGRAM_ENABLED,'false');
 const curl=(path,authorization,method='GET',payload)=>{
   const config=authorization?`header = ${JSON.stringify('Authorization: Bearer '+authorization)}\n`:'';
   let raw;
@@ -38,13 +38,13 @@ assert.equal(curl('/api/maqsam/settings').status,503);
 const version=curl('/api/version');assert.equal(version.status,200);assert.equal(version.body.sha,args['--sha'].slice(0,12));
 const auth=await fetch(pub.VITE_SUPABASE_URL+'/auth/v1/token?grant_type=password',{method:'POST',
   headers:{apikey:pub.VITE_SUPABASE_ANON_KEY,'Content-Type':'application/json'},
-  body:JSON.stringify({email:admin.ALKHOYOOL_ADMIN_EMAIL,password:admin.ALKHOYOOL_ADMIN_PASSWORD}),redirect:'error'});
+  body:JSON.stringify({email:admin.APP_ADMIN_EMAIL,password:admin.APP_ADMIN_PASSWORD}),redirect:'error'});
 assert.ok(auth.ok,'Independent administrator sign-in failed');
 const session=await auth.json();
 try {
   const status=curl('/api/instagram',session.access_token);
   assert.equal(status.status,200);assert.deepEqual({ready:status.body.ready,connected:status.body.connected},{ready:false,connected:false});
-  assert.equal(status.body.handle,'alkhoyool_ar');
+  assert.equal(status.body.handle,'app_ar');
   for(const action of ['schedule','cancel','recheck']) {
     const blocked=curl('/api/instagram',session.access_token,'POST',{action,platform:'instagram'});
     assert.equal(blocked.status,503);assert.equal(blocked.body.ready,false);

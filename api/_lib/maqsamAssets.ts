@@ -4,10 +4,10 @@ import { fetchRecording } from './maqsam.js';
 
 export async function archiveMaqsamRecording(id: string, providerId: string): Promise<string> {
   const supa = getServiceSupabase();
-  const { data: claim, error } = await supa.rpc('alk_maqsam_asset_claim', { p_id: id, p_provider_id: providerId });
+  const { data: claim, error } = await supa.rpc('app_maqsam_asset_claim', { p_id: id, p_provider_id: providerId });
   if (error) throw new Error('Recording retry state could not be claimed.');
   if (!claim) {
-    const { data, error: readError } = await supa.from('alk_maqsam_assets').select('state').eq('call_id', id).single();
+    const { data, error: readError } = await supa.from('app_maqsam_assets').select('state').eq('call_id', id).single();
     if (readError) throw new Error('Recording status unavailable.');
     return data.state;
   }
@@ -23,7 +23,7 @@ export async function archiveMaqsamRecording(id: string, providerId: string): Pr
       state = 'ready';
     } else code = 'provider_not_ready';
   } catch { state = 'error'; code = 'archive_failed'; }
-  const { error: saveError } = await supa.rpc('alk_maqsam_asset_finish', {
+  const { error: saveError } = await supa.rpc('app_maqsam_asset_finish', {
     p_id: id, p_lease: claim, p_state: state, p_path: state === 'ready' ? path : null,
     p_bytes: byteLength, p_sha256: sha256, p_error: code,
   });

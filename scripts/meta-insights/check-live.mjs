@@ -4,12 +4,12 @@
 // fallback, so a field Meta refuses fails here). Writes nothing anywhere and
 // prints counts, field coverage and action types — never a token or secret.
 // Needs the Meta server settings in a private local env file plus
-// ALKHOYOOL_META_INSIGHTS_ENABLED=true; or run it where they already are.
+// APP_META_INSIGHTS_ENABLED=true; or run it where they already are.
 import { createServer, loadEnv } from 'vite';
 import { resolve } from 'node:path';
 const env = loadEnv('development', process.cwd(), '');
 for (const [key, value] of Object.entries(env)) if (process.env[key] === undefined) process.env[key] = value;
-if (process.env.ALKHOYOOL_META_INSIGHTS_ENABLED !== 'true') throw Error('Set ALKHOYOOL_META_INSIGHTS_ENABLED=true for this read.');
+if (process.env.APP_META_INSIGHTS_ENABLED !== 'true') throw Error('Set APP_META_INSIGHTS_ENABLED=true for this read.');
 const server = await createServer({ configFile: false, resolve: { alias: { '@': resolve('src') } }, optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true }, appType: 'custom' });
 try {

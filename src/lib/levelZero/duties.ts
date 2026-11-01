@@ -5,7 +5,7 @@
  * works their own clients' planned follow-ups. The database decides who holds
  * which duty when (ws_roster / duty_holders) and routes work inside a duty;
  * this module labels duties, lays the week out per person and day, words the
- * My Work line and loads it (alk_my_duty).
+ * My Work line and loads it (app_my_duty).
  */
 import { supabase } from '@/lib/supabase';
 import type { CoverageConfig, DutyKey, MyDuty, RosterWindow } from '@/lib/access/types';
@@ -108,9 +108,9 @@ export function installDutyPreviewRpc(fn: Rpc | null) {
 }
 
 export async function loadMyDuty(): Promise<MyDuty> {
-  if (previewRpc) return await previewRpc('alk_my_duty', {}) as MyDuty;
+  if (previewRpc) return await previewRpc('app_my_duty', {}) as MyDuty;
   if (!supabase) throw new Error('Sales backend is not configured.');
-  const { data, error } = await supabase.rpc('alk_my_duty', {});
+  const { data, error } = await supabase.rpc('app_my_duty', {});
   if (error) throw new Error(error.message);
   return data as MyDuty;
 }

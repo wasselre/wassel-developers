@@ -54,7 +54,7 @@ export interface DeviceConfig {
   config: BootConfig;
   /** The app user the copy resolves the signed-in account to. */
   user: User;
-  /** The workspace access stored with the copy (alk_access_me). */
+  /** The workspace access stored with the copy (app_access_me). */
   access: unknown;
 }
 
@@ -190,7 +190,7 @@ export class ConfigBoot {
   /**
    * The boot's config step is done. `config` is exactly what was applied
    * when every config read came from the server this boot (and `access` what
-   * alk_access_me answered), else null (then nothing is stored). Remembers
+   * app_access_me answered), else null (then nothing is stored). Remembers
    * the flag; when it is on, stores the answer for the next boot in idle
    * time, else clears every copy. Runs once per boot; a cancelled boot
    * (sign-out, a newer boot) writes nothing.

@@ -120,7 +120,7 @@ exit-on-any-error loop. Now `supervisor.mjs` runs the worker:
 - While the worker backs off, its heartbeat ages past 60 seconds and enqueue
   answers `worker_offline`, so no reply waits silently. After 10 minutes the
   `manychat_replies` channel alert raises an alert and sends a push. Hourly
-  reminders follow (`20261012150000_alkhoyool_channel_outage_reminders.sql`).
+  reminders follow (`20261012150000_channel_outage_reminders.sql`).
 
 Checks: `npx vitest run scripts/manychat-replies/supervisor.test.mjs`.
 
@@ -203,7 +203,7 @@ verification. No customer test message is implied by activating the worker.
 
 The source Context has a machine-wide local lock compatible with the collector
 and a **shared Postgres lease**. Every cloud collector/manual Context user must
-adopt `alkhoyool_manychat_browser_lease(token,action)` before concurrent activation.
+adopt `app_manychat_browser_lease(token,action)` before concurrent activation.
 Take `acquire`, renew while working and release only after Browserbase reports a
 terminal session. Lease ownership never expires automatically. An uncertain
 session creation or release keeps both lease/lock and stops the worker.

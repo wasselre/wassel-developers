@@ -55,8 +55,8 @@
   }
 }
 
-@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/alkhoyool-arabic.otf') format('opentype'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/alkhoyool-arabic-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/app-arabic.otf') format('opentype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Alkhoyool Arabic'; src: url('/fonts/app-arabic-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
 
 :root {
   --copper: #4C3C70;

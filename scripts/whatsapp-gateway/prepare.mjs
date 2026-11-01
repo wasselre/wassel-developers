@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { buildGatewayPlan } from './plan.mjs';
 export function gatewayHost(ip) {
   if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip) || ip.split('.').some(n => +n > 255) || /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(ip)) throw new Error('A verified external Alkhoyool VM address is required');
-  return 'alkhoyool-' + ip.replaceAll('.', '-') + '.sslip.io';
+  return 'app-' + ip.replaceAll('.', '-') + '.sslip.io';
 }
 export function privateBundleDirectory(root, output) {
   if (!output || !isAbsolute(output)) throw new Error('Provide an absolute private bundle directory outside the checkout');
@@ -32,7 +32,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   };
   writeFileSync(resolve(target, '.env.gateway'), Object.entries(env).map(([key, val]) => key + '=' + val).join('\n') + '\n', { mode: 0o600, flag: 'wx' });
   // Vercel receives only the relay key, HMAC and existing deployment access key.
-  writeFileSync(resolve(target, '.env.vercel'), `WAHA_PROXY_URL=https://${host}\nALK_WHATSAPP_PROXY_SECRET=${proxyKey}\nWAHA_WEBHOOK_SECRET=${hmac}\nAPP_URL=https://alkhoyool-os-wassel1.vercel.app\n`, { mode: 0o600, flag: 'wx' });
+  writeFileSync(resolve(target, '.env.vercel'), `WAHA_PROXY_URL=https://${host}\nALK_WHATSAPP_PROXY_SECRET=${proxyKey}\nWAHA_WEBHOOK_SECRET=${hmac}\nAPP_URL=https://wassel-developers.vercel.app\n`, { mode: 0o600, flag: 'wx' });
   for (const file of ['compose.yml', 'Caddyfile', 'Dockerfile.relay', 'proxy.mjs', 'server.mjs']) copyFileSync(resolve(root, 'infra/whatsapp', file), resolve(target, file));
   // No secrets printed or copied into metadata/configuration tracked by Git.
   writeFileSync(resolve(target, 'binding.json'), JSON.stringify({ origin: 'https://' + host, session: plan.session, expectedPhone: plan.expectedPhone, supabaseProjectRef: plan.supabaseProjectRef, vercelProjectId: plan.vercelProjectId }, null, 2));

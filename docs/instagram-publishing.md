@@ -1,6 +1,6 @@
 # Instagram automatic publishing
 
-This capability targets only Alkhoyool Instagram **@alkhoyool_ar**, selected external ID `17841404329715151`, Bundle account `a464979c-70b6-4948-9bb2-99a855a1d73c`, team `e8773247-17ee-425b-a131-50fb4e6cbfe2`. The owner's existing Bundle subscription is reused. This change activates no other team or platform. The separately released Alkhoyool file-only AI worker remains available.
+This capability targets only Alkhoyool Instagram **@app_ar**, selected external ID `17841404329715151`, Bundle account `a464979c-70b6-4948-9bb2-99a855a1d73c`, team `e8773247-17ee-425b-a131-50fb4e6cbfe2`. The owner's existing Bundle subscription is reused. This change activates no other team or platform. The separately released Alkhoyool file-only AI worker remains available.
 
 ## Flow
 
@@ -16,11 +16,11 @@ The execution API requires a verified Supabase user and the existing database fo
 
 ## Release requirements
 
-File-AI coordination: the Instagram reservation covers only `database/public/files/triggers/alkhoyool_instagram_file_guard`. The file-analysis session may separately reserve the inherited `files_enqueue_enrichment` AFTER INSERT trigger, preserving its `social_intake` exclusion. The installed guard permits descriptive AI annotations, classification and record/project links after approval. It continues to block changes to approved media identity, bytes, storage location, checksums, MIME/size/dimensions, lifecycle state and deletions.
+File-AI coordination: the Instagram reservation covers only `database/public/files/triggers/app_instagram_file_guard`. The file-analysis session may separately reserve the inherited `files_enqueue_enrichment` AFTER INSERT trigger, preserving its `social_intake` exclusion. The installed guard permits descriptive AI annotations, classification and record/project links after approval. It continues to block changes to approved media identity, bytes, storage location, checksums, MIME/size/dimensions, lifecycle state and deletions.
 
-Reconciled with main `7e43836faab1a68046b2d068fc4a23fe9a881030` and the already-applied `20261006071240_alkhoyool_file_ai_autolink` migration. Local and actual-foundation transaction checks execute that migration's completion function with the Instagram guard installed: descriptions, classifications, additive tags/subjects and `document_links` succeed, human-approved title and human-modified rights are preserved, and approved media replacement/deletion remains denied. All test rows are rolled back. Do not reapply the file-AI migration.
+Reconciled with main `7e43836faab1a68046b2d068fc4a23fe9a881030` and the already-applied `20261006071240_file_ai_autolink` migration. Local and actual-foundation transaction checks execute that migration's completion function with the Instagram guard installed: descriptions, classifications, additive tags/subjects and `document_links` succeed, human-approved title and human-modified rights are preserved, and approved media replacement/deletion remains denied. All test rows are rolled back. Do not reapply the file-AI migration.
 
-Use the repository's release lock and explicit deploy authorization. The new migration is `20261006082135_alkhoyool_instagram_publishing.sql`; was applied to the independent project on 2026-10-06 under the release lock and reconciled to its assigned version. Do not reapply it or existing marketing migrations. Production publishing remains inactive.
+Use the repository's release lock and explicit deploy authorization. The new migration is `20261006082135_instagram_publishing.sql`; was applied to the independent project on 2026-10-06 under the release lock and reconciled to its assigned version. Do not reapply it or existing marketing migrations. Production publishing remains inactive.
 
 Routing must allow only the reviewed Instagram routes from `config/instagram-capability.json`; middleware forwards them to handlers that authenticate callers before reporting inactive readiness. The Instagram additions to the API inventory are kept in their own capability manifest. `scripts/audit-isolation.mjs` validates the union of inventories and requires an empty cron list when `automaticPublishingEnabled` is false.
 
@@ -31,7 +31,7 @@ Independent server settings required for activation:
 - Existing staged `BUNDLE_SOCIAL_API_KEY` and exact `BUNDLE_SOCIAL_TEAM_ID`.
 - Own `SUPABASE_URL`, anon/publishable key and `SUPABASE_SERVICE_ROLE_KEY`.
 - Fresh random `CRON_SECRET` of at least 32 characters.
-- `ALKHOYOOL_INSTAGRAM_ENABLED=false` for this completed inactive release.
+- `APP_INSTAGRAM_ENABLED=false` for this completed inactive release.
 
 Do not expose server keys to Vite or preview deployments. The committed Bundle binding has `automaticPublishingEnabled:false`, so even an accidentally true environment flag cannot start posting. The broad `externalActionsEnabled` and `workersEnabled` flags stay false.
 

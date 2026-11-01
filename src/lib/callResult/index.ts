@@ -1,10 +1,10 @@
 /**
  * «تسجيل نتيجة المكالمة» — the incoming-call task (docs/call-result.md).
- * The database decides everything (alk_call_result_save): who called, whether a
+ * The database decides everything (app_call_result_save): who called, whether a
  * client profile is created, and how the task closes. This module only calls it,
  * translates its reasons, and puts the rows it changed back in the store.
  */
-import { salesRpc } from '@/lib/alkhoyoolSales/client';
+import { salesRpc } from '@/lib/appSales/client';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
@@ -41,7 +41,7 @@ export interface CallResultSaved {
 }
 
 export const saveCallResult = (taskId: string, action: CallResultAction, payload: CallResultPayload = {}) =>
-  salesRpc<CallResultSaved>('alk_call_result_save', { p_task: taskId, p_action: action, p_payload: payload });
+  salesRpc<CallResultSaved>('app_call_result_save', { p_task: taskId, p_action: action, p_payload: payload });
 
 /** The task still waits for "who called" (or, for a client, what they want). */
 export function needsClassification(data: Record<string, unknown>): boolean {

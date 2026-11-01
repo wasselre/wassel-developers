@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
 const branch=execFileSync('git',['branch','--show-current'],{encoding:'utf8'}).trim();
-const owner=JSON.parse(readFileSync(resolve(root,'../../alkhoyool-sessions/.release.lock/owner.json')));
+const owner=JSON.parse(readFileSync(resolve(root,'../../app-sessions/.release.lock/owner.json')));
 assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCase(),resolve(root).toLowerCase());
 const require=createRequire(resolve(root,'worker/package.json'));
 const {createClient}=require('@supabase/supabase-js');
@@ -29,7 +29,7 @@ const request=async(path,init={},headers=serviceHeaders)=>{
  if(!response.ok) throw Error(`Alkhoyool ${path.split('?')[0]} returned ${response.status}`);
  const content=await response.text();return content?JSON.parse(content):null;
 };
-const credentialFile=readFileSync('C:/Users/rayan/Claude/alkhoyool-schema-review/Administrator access.txt','utf8');
+const credentialFile=readFileSync('C:/Users/rayan/Claude/app-schema-review/Administrator access.txt','utf8');
 const email=credentialFile.match(/^Email: (.+)$/m)?.[1].trim();
 const password=credentialFile.match(/^Temporary password: (.+)$/m)?.[1].trim();
 assert.ok(email && password,'Independent administrator credentials missing');

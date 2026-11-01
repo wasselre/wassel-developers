@@ -368,18 +368,18 @@ async function main() {
   }
   report.policies = polCount;
 
-  emit(`CREATE SCHEMA IF NOT EXISTS alkhoyool_private;
-REVOKE ALL ON SCHEMA alkhoyool_private FROM PUBLIC;
-GRANT USAGE ON SCHEMA alkhoyool_private TO anon, authenticated, service_role;
-CREATE OR REPLACE FUNCTION alkhoyool_private.is_authorized_actor()
+  emit(`CREATE SCHEMA IF NOT EXISTS app_private;
+REVOKE ALL ON SCHEMA app_private FROM PUBLIC;
+GRANT USAGE ON SCHEMA app_private TO anon, authenticated, service_role;
+CREATE OR REPLACE FUNCTION app_private.is_authorized_actor()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO pg_catalog, public, pg_temp AS $actor$
 SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active);
 $actor$;
-REVOKE ALL ON FUNCTION alkhoyool_private.is_authorized_actor() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION alkhoyool_private.is_authorized_actor() TO anon, authenticated, service_role;`);
-  for (const table of allTables) emit(`CREATE POLICY alkhoyool_account_boundary ON public.${qi(table.relname)} AS RESTRICTIVE FOR ALL TO anon, authenticated USING ((SELECT alkhoyool_private.is_authorized_actor())) WITH CHECK ((SELECT alkhoyool_private.is_authorized_actor()));`);
-  emit(`CREATE POLICY alkhoyool_account_boundary ON storage.objects AS RESTRICTIVE FOR ALL TO anon, authenticated USING ((SELECT alkhoyool_private.is_authorized_actor())) WITH CHECK ((SELECT alkhoyool_private.is_authorized_actor()));`);
+REVOKE ALL ON FUNCTION app_private.is_authorized_actor() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_private.is_authorized_actor() TO anon, authenticated, service_role;`);
+  for (const table of allTables) emit(`CREATE POLICY app_account_boundary ON public.${qi(table.relname)} AS RESTRICTIVE FOR ALL TO anon, authenticated USING ((SELECT app_private.is_authorized_actor())) WITH CHECK ((SELECT app_private.is_authorized_actor()));`);
+  emit(`CREATE POLICY app_account_boundary ON storage.objects AS RESTRICTIVE FOR ALL TO anon, authenticated USING ((SELECT app_private.is_authorized_actor())) WITH CHECK ((SELECT app_private.is_authorized_actor()));`);
 
   // ---- 10. grants (faithful per-object ACL replay) ------------------------
   console.log('grants ...');

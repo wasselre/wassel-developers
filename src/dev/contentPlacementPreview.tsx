@@ -39,15 +39,15 @@ function Preview() {
   const [form, setForm] = React.useState<PostSpec>({ placements: ['instagram_feed', 'x_post'], format: 'carousel', slides: 3 });
   const set = (d: number, posts: PlannedPost[]) => setWeek(week.map((p, i) => (i === d ? posts : p)));
   return (
-    <main className="alk-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '24px auto', padding: 16, background: '#f5f2ee' }}>
-      <button className="alk-btn" onClick={() => setAr(!ar)}>العربية / English</button>
-      <h3 className="alk-panel-title">{ar ? 'نمط الأسبوع' : 'Weekly pattern'}</h3>
+    <main className="app-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '24px auto', padding: 16, background: '#f5f2ee' }}>
+      <button className="app-btn" onClick={() => setAr(!ar)}>العربية / English</button>
+      <h3 className="app-panel-title">{ar ? 'نمط الأسبوع' : 'Weekly pattern'}</h3>
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
         {DAYS.map(([en, a], d) => (
           <div key={en} className="border border-sand rounded-xl p-2 bg-white">
             <div className="flex items-center justify-between mb-1.5"><strong className="text-sm">{ar ? a : en}</strong>
-              <button className="alk-btn icon" onClick={() => set(d, [...week[d]!, { placements: ['instagram_feed'], format: 'image' }])}>+</button></div>
-            {!week[d]!.length && <p className="alk-muted" style={{ margin: 0 }}>{ar ? 'لا نشر' : 'No posts'}</p>}
+              <button className="app-btn icon" onClick={() => set(d, [...week[d]!, { placements: ['instagram_feed'], format: 'image' }])}>+</button></div>
+            {!week[d]!.length && <p className="app-muted" style={{ margin: 0 }}>{ar ? 'لا نشر' : 'No posts'}</p>}
             {week[d]!.map((post, i) => (
               <div key={i} className="border-t border-sand/50 pt-1.5 mt-1.5">
                 <span className="text-[11px] text-charcoal/50">#{i + 1}</span>
@@ -58,10 +58,10 @@ function Preview() {
           </div>
         ))}
       </div>
-      <div className="alk-divider" />
-      <h3 className="alk-panel-title">{ar ? 'نموذج المحتوى' : 'Content form'}</h3>
+      <div className="app-divider" />
+      <h3 className="app-panel-title">{ar ? 'نموذج المحتوى' : 'Content form'}</h3>
       <div style={{ maxWidth: 560 }}><PostSpecEditor ar={ar} catalog={catalog} value={form} onChange={setForm} /></div>
-      <div className="alk-divider" />
+      <div className="app-divider" />
       <div style={{ maxWidth: 560 }}>
         <ContentFilesView ar={ar} catalog={catalog} placements={form.placements} format={form.format} slides={form.slides}
           uploaded={[{ width: 1080, height: 1350, kind: 'image' }, { width: 1080, height: 1350, kind: 'image' }, { width: 1920, height: 1080, kind: 'video' }]} />

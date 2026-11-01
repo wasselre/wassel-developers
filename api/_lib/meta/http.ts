@@ -72,7 +72,7 @@ export async function nodeHandler(req: IncomingMessage & {body?: unknown}, res: 
     else { const chunks: Buffer[] = []; let size = 0; for await (const chunk of req) { size += chunk.length; if (size > 8192) { res.statusCode = 413; res.end(); return; } chunks.push(chunk); } body = Buffer.concat(chunks).toString('utf8'); }
     if (Buffer.byteLength(body ?? '') > 8192) { res.statusCode = 413; res.end(); return; }
   }
-  const response = await metaHttp(new Request(new URL(req.url ?? '/api/meta', 'https://alkhoyool.invalid'), { method: req.method, headers, body }));
+  const response = await metaHttp(new Request(new URL(req.url ?? '/api/meta', 'https://app.invalid'), { method: req.method, headers, body }));
   res.statusCode = response.status;
   response.headers.forEach((value, key) => res.setHeader(key, value));
   res.end(await response.text());

@@ -2,7 +2,7 @@
 // summaries' worker /api/client-summary-worker (pg_cron, its own secret) may run, and
 // the server may make exactly one kind of outbound request — a chat completion
 // on Moonshot (Kimi K3) — with the KIMI_API_KEY server variable, only while the
-// server variable ALKHOYOOL_CLIENT_SUMMARY_ENABLED is 'true'.
+// server variable APP_CLIENT_SUMMARY_ENABLED is 'true'.
 //
 // The caller resolves the facts under its own access and the model only
 // narrates them (api/client-summary.ts). Nothing else is sent anywhere.
@@ -15,7 +15,7 @@ export const clientSummaryCapability = {
   chatPath: '/v1/chat/completions',
   model: 'kimi-k3',
   credentialEnvironmentVariable: 'KIMI_API_KEY',
-  enableEnvironmentVariable: 'ALKHOYOOL_CLIENT_SUMMARY_ENABLED',
+  enableEnvironmentVariable: 'APP_CLIENT_SUMMARY_ENABLED',
 } as const;
 
 type Capability = Pick<typeof clientSummaryCapability, 'enabled' | 'apiPaths' | 'apiOrigin' | 'chatPath'>;
@@ -27,7 +27,7 @@ export function clientSummaryPathEnabled(path: string, config: Capability = clie
 
 /** Server-only exception: one POST to the provider's chat endpoint, no query, no credentials in the URL. */
 export function permitsClientSummaryAi(url: URL, method: string,
-  enabled = typeof process !== 'undefined' && process.env?.ALKHOYOOL_CLIENT_SUMMARY_ENABLED === 'true', config: Capability = clientSummaryCapability): boolean {
+  enabled = typeof process !== 'undefined' && process.env?.APP_CLIENT_SUMMARY_ENABLED === 'true', config: Capability = clientSummaryCapability): boolean {
   if (!enabled || !config.enabled || method !== 'POST') return false;
   if (url.origin !== config.apiOrigin || url.username || url.password || url.hash || url.search) return false;
   return url.pathname === config.chatPath;

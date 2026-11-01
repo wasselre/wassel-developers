@@ -136,9 +136,9 @@ export default defineConfig({
                 (await body(req)).toString(),
               );
               let result;
-              if (name === "alkhoyool_inventory_action")
+              if (name === "app_inventory_action")
                 result = await db.query(
-                  "SELECT public.alkhoyool_inventory_action($1,$2,$3,$4) result",
+                  "SELECT public.app_inventory_action($1,$2,$3,$4) result",
                   [
                     args.p_action,
                     args.p_unit ?? null,
@@ -146,13 +146,13 @@ export default defineConfig({
                     args.p_payload ?? {},
                   ],
                 );
-              else if (name === "alkhoyool_inventory_snapshot")
+              else if (name === "app_inventory_snapshot")
                 result = await db.query(
-                  "SELECT public.alkhoyool_inventory_snapshot() result",
+                  "SELECT public.app_inventory_snapshot() result",
                 );
-              else if (name === "alkhoyool_inventory_attach_document")
+              else if (name === "app_inventory_attach_document")
                 result = await db.query(
-                  "SELECT public.alkhoyool_inventory_attach_document($1,$2) result",
+                  "SELECT public.app_inventory_attach_document($1,$2) result",
                   [args.p_document, args.p_file],
                 );
               else

@@ -10,16 +10,16 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA alkhoyool_private;
+CREATE SCHEMA app_private;
 CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE);
 CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid REFERENCES models, data jsonb NOT NULL, created_at timestamptz DEFAULT now());
-CREATE TABLE public.alkhoyool_manychat_client_links(account_id text, contact_id text, client_id uuid, linked_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
-CREATE TABLE public.alkhoyool_manychat_items(account_id text, contact_id text, source_key text, item_kind text, sort_id bigint, occurred_at timestamptz, payload jsonb,
+CREATE TABLE public.app_manychat_client_links(account_id text, contact_id text, client_id uuid, linked_at timestamptz DEFAULT now(), PRIMARY KEY(account_id, contact_id));
+CREATE TABLE public.app_manychat_items(account_id text, contact_id text, source_key text, item_kind text, sort_id bigint, occurred_at timestamptz, payload jsonb,
   PRIMARY KEY(account_id, contact_id, source_key));
-CREATE FUNCTION alkhoyool_private.sales_id(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+CREATE FUNCTION app_private.sales_id(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE jsonb_typeof(p) WHEN 'array' THEN p->>0 WHEN 'object' THEN coalesce(p->>'user_id',p->>'id') ELSE p#>>'{}' END $$;
 `);
-await db.exec(readFileSync('supabase/migrations/20261019000000_alkhoyool_manychat_ignore_tag.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261019000000_manychat_ignore_tag.sql', 'utf8'));
 
 const model = async (name) => (await db.query('insert into models(name) values ($1) returning id', [name])).rows[0].id;
 const M = { clients: await model('clients'), followups: await model('followups') };
@@ -28,10 +28,10 @@ const client = async (stage, status) => (await db.query('insert into records(mod
 const task = async (cid, status = 'open') => (await db.query('insert into records(model_id, data) values ($1, $2) returning id',
   [M.followups, { client_id: cid, followup_type: 'appointment_booking_call', followup_status: status, sales_rep: 'rep-1' }])).rows[0].id;
 const get = async (id) => (await db.query('select data from records where id = $1', [id])).rows[0].data;
-const link = (contact, cid) => db.query(`insert into alkhoyool_manychat_client_links(account_id, contact_id, client_id) values ('1569714', $1, $2)`, [contact, cid]);
+const link = (contact, cid) => db.query(`insert into app_manychat_client_links(account_id, contact_id, client_id) values ('1569714', $1, $2)`, [contact, cid]);
 let n = 0;
 const tagEvent = (contact, ev, minutesAgo, tagId = 49031439) => db.query(
-  `insert into alkhoyool_manychat_items values ('1569714', $1, $2, 'system', $3, now() - make_interval(mins => $4), $5)`,
+  `insert into app_manychat_items values ('1569714', $1, $2, 'system', $3, now() - make_interval(mins => $4), $5)`,
   [contact, `e${++n}`, n, minutesAgo, { sourceEventType: ev, model: { tag_id: tagId, title: 'تجاهل' } }]);
 const results = [];
 const check = async (name, fn) => { await fn(); results.push(name); console.log('ok -', name); };
@@ -74,7 +74,7 @@ await check('removing the tag returns the client to «جديد» and allows task
   const a = await get(NEW);
   assert.deepEqual([a.client_stage, a.client_status, a.not_qualified_source], ['جديد', 'جديد', undefined]);
   assert.equal((await get(await task(NEW))).followup_status, 'open');
-  assert.equal((await db.query(`select removed_at is not null r from alk_manychat_ignored where contact_id = '1'`)).rows[0].r, true);
+  assert.equal((await db.query(`select removed_at is not null r from app_manychat_ignored where contact_id = '1'`)).rows[0].r, true);
 });
 
 await check('a contact linked to a client later brings the rule with it', async () => {

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@/index.css';
 import { useAppStore } from '@/stores/appStore';
 import CallbackCorrectionTool from '@/pages/Sales/components/CallbackCorrectionTool';
-import type { CallbackApi, CallbackLookup } from '@/lib/alkhoyoolSales/callbackCorrection';
+import type { CallbackApi, CallbackLookup } from '@/lib/appSales/callbackCorrection';
 import type { ProjectSendApi, SendContext } from '@/lib/projectSend/client';
 
 if (!import.meta.env.DEV) throw new Error('Local preview only');
@@ -31,7 +31,7 @@ const api: CallbackApi = {
 };
 
 const sendCtx: SendContext = {
-  line: { session: 'alkhoyool_rep_ahmed', phone: '+966511112222', label_ar: 'أحمد النعماني', label_en: 'Ahmed', ready: true },
+  line: { session: 'app_rep_ahmed', phone: '+966511112222', label_ar: 'أحمد النعماني', label_en: 'Ahmed', ready: true },
   client: { id: 'c1', name: 'فيصل · نموذج', phone: '+966500000010', main_project_id: null, interest_project_id: 'p-sama' },
   projects: [{ project_id: 'p-sama', name: 'سما الخيول العربية', source: 'manychat', updated_at: null, file_ids: [], body_ar: 'مشروع سما الخيول العربية', body_en: 'Samma', files: [] }],
   sends: [],

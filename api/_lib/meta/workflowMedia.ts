@@ -23,7 +23,7 @@ export async function approvedBytes(db:SupabaseClient,f:ApprovedFile):Promise<{b
   return {bytes,url:signed.data.signedUrl};
 }
 export async function inspectContent(db:SupabaseClient,row:Record<string,unknown>):Promise<WorkflowContent> {
-  const data=row.data as Record<string,unknown>,a=data?.alk_approval as Record<string,unknown>|undefined;
+  const data=row.data as Record<string,unknown>,a=data?.app_approval as Record<string,unknown>|undefined;
   if(!a||a.caption!==data.caption||data.caption_confirmed_text!==data.caption||!String(a.caption??'').trim()||String(a.caption).length>2200||!Array.isArray(a.files)||!a.files.length)throw Error('Final approved files and confirmed caption are required.');
   const links=await db.from('mos_asset_links').select('asset_id,role').eq('content_id',String(row.id)).is('superseded_at',null);
   if(links.error)throw Error('Approved design slots are unavailable.');

@@ -1,4 +1,4 @@
-# Multi-session workflow for Alkhoyool OS
+# Multi-session workflow for Wassel for Developers
 
 Claude and Codex follow the same process. Changes progress through **reserved → active → checked → explicitly authorized release → verified → complete**. Unfinished work uses `handoff` and retains its reservations. Administrative commands may run from the main checkout; source changes always happen in the session's own worktree.
 
@@ -6,14 +6,14 @@ Claude and Codex follow the same process. Changes progress through **reserved �
 
 | Resource | Alkhoyool target |
 | --- | --- |
-| Main checkout | `C:/Users/rayan/Claude/alkhoyool-os` |
-| Feature worktrees | `C:/Users/rayan/Claude/alkhoyool-worktrees/<topic>-<id>` |
-| Git remote | `https://github.com/wasselre/alkhoyool-os.git` |
-| Session state and board | `C:/Users/rayan/Claude/alkhoyool-sessions/sessions.json`, `SESSIONS.md` |
-| Release lock | `C:/Users/rayan/Claude/alkhoyool-sessions/.release.lock/owner.json` |
+| Main checkout | `C:/Users/rayan/Claude/wassel-developers` |
+| Feature worktrees | `C:/Users/rayan/Claude/app-worktrees/<topic>-<id>` |
+| Git remote | `https://github.com/wasselre/wassel-developers.git` |
+| Session state and board | `C:/Users/rayan/Claude/app-sessions/sessions.json`, `SESSIONS.md` |
+| Release lock | `C:/Users/rayan/Claude/app-sessions/.release.lock/owner.json` |
 | Supabase project | `bcarvwvdwybriatohjoz` (verify against `config/isolation.json`) |
 | Vercel project | `prj_3JCxT3zGMQ1nKh955sobce5A2HAx` (verify against `config/isolation.json`) |
-| Production app | `https://alkhoyool-os-wassel1.vercel.app` (repository-recorded URL; reverify during release) |
+| Production app | `https://wassel-developers.vercel.app` (repository-recorded URL; reverify during release) |
 
 These remote bindings are recorded locally, not asserted as a live deployment check. Worktrees share Git refs, hooks/config, and all remote services. They do not isolate the database, storage, credentials, or production. Dependencies, build outputs, local environment files, and ports are separate. Never edit shared Git config/hooks as a session convenience. No source-project secrets, business data, production actions, or deployment machinery belong here.
 
@@ -158,7 +158,7 @@ Use this for any change under `supabase/migrations` or any other live database c
 5. Verify through the bound Vercel project's deployment UI/API/CLI that a production deployment is READY, its Git metadata matches the full intended SHA, and the production alias points to it. Use supported inspection tools, not a local build as proof ([Vercel deployment guidance](https://vercel.com/docs/deployments/managing-deployments)). Then read the public endpoint and inspect the feature:
 
    ```powershell
-   Invoke-RestMethod 'https://alkhoyool-os-wassel1.vercel.app/api/version'
+   Invoke-RestMethod 'https://wassel-developers.vercel.app/api/version'
    ```
 
    Its 12-character SHA must match the verified production commit prefix. `unknown` is not evidence. If a later deployment has superseded yours, fetch its commit and prove your release is its ancestor; also verify its behavior. Production smoke checks include load/sign-in, the changed flow, errors, and relevant authorization boundaries. Use disposable fixtures only when needed and remove them.
@@ -210,7 +210,7 @@ After release verification, stop your own server and mark complete. From the mai
 ```powershell
 node scripts/session.mjs status --status complete --note "Released and verified; evidence recorded above; server stopped."
 # Run the following from the main checkout, replacing paths/branch with this completed session.
-git worktree remove C:/Users/rayan/Claude/alkhoyool-worktrees/<topic>-<id>
+git worktree remove C:/Users/rayan/Claude/app-worktrees/<topic>-<id>
 git branch -d codex/<topic>-<id>
 ```
 

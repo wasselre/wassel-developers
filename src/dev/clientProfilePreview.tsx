@@ -70,7 +70,7 @@ function Preview() {
   const language = useAppStore(s => s.language);
   React.useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = language; void i18n.changeLanguage(language); }, [language]);
   return <HashRouter><header className="flex flex-wrap items-center gap-3 border-b border-sand bg-white p-3 text-xs">
-    <img src="/assets/alkhoyool-logo-full.png" alt="Alkhoyool" className="h-9" /><span>LOCAL PREVIEW · SYNTHETIC DATA</span>
+    <img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-9" /><span>LOCAL PREVIEW · SYNTHETIC DATA</span>
     <Link className="text-copper" to={`/model/clients/${id(201)}`}>{language === 'ar' ? 'عميل بتفضيلات' : 'Known preferences'}</Link>
     <Link className="text-copper" to={`/model/clients/${id(202)}`}>{language === 'ar' ? 'عميل جديد' : 'New client'}</Link>
     <button className="ms-auto text-copper underline" onClick={() => useAppStore.setState({ language: language === 'ar' ? 'en' : 'ar' })}>العربية / English</button>

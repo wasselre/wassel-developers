@@ -23,7 +23,7 @@ const action = async (
 ) =>
   (
     await db.query(
-      "SELECT public.alkhoyool_inventory_action($1,$2,$3,$4) result",
+      "SELECT public.app_inventory_action($1,$2,$3,$4) result",
       [
         kind,
         unit,
@@ -135,7 +135,7 @@ check(
     (await data(ids.project)).inventory_counts.open === 1,
 );
 await db.exec(
-  "BEGIN; SELECT set_config('alkhoyool.inventory_action','on',true)",
+  "BEGIN; SELECT set_config('app.inventory_action','on',true)",
 );
 await deny("Unique index rejects duplicate array-form unit references", () =>
   db.query("INSERT INTO records(id,model_id,data) VALUES($1,$2,$3)", [
@@ -194,7 +194,7 @@ await deny("Reservation cannot bypass discount approval", () =>
   action("confirm_reservation", discountedReservation),
 );
 await db.exec(
-  `BEGIN; SELECT set_config('alkhoyool.inventory_action','on',true); UPDATE records SET data=data||jsonb_build_object('valid_until',now()-interval '1 hour') WHERE id='${discount}'; COMMIT;`,
+  `BEGIN; SELECT set_config('app.inventory_action','on',true); UPDATE records SET data=data||jsonb_build_object('valid_until',now()-interval '1 hour') WHERE id='${discount}'; COMMIT;`,
 );
 await action("expire");
 check(
@@ -206,7 +206,7 @@ const expiring = (await action("draft_reservation", null, payload))
   .transaction_id;
 await action("confirm_reservation", expiring);
 await db.exec(
-  `BEGIN; SELECT set_config('alkhoyool.inventory_action','on',true); UPDATE records SET data=data||jsonb_build_object('expires_at',now()-interval '1 hour') WHERE id='${expiring}'; COMMIT;`,
+  `BEGIN; SELECT set_config('app.inventory_action','on',true); UPDATE records SET data=data||jsonb_build_object('expires_at',now()-interval '1 hour') WHERE id='${expiring}'; COMMIT;`,
 );
 await action("expire");
 check(
@@ -232,7 +232,7 @@ await deny("Sold cannot be unblocked", () =>
 await deny("Offer creation cannot overwrite Sold", () =>
   action("draft_offer", null, payload),
 );
-const docs = (await db.query("SELECT * FROM alkhoyool_inventory_documents"))
+const docs = (await db.query("SELECT * FROM app_inventory_documents"))
   .rows;
 check(
   "Issued PDFs have immutable record snapshots",
@@ -245,7 +245,7 @@ await db.query(
 );
 const preserved = (
   await db.query(
-    "SELECT snapshot,template_json FROM alkhoyool_inventory_documents WHERE transaction_id=$1",
+    "SELECT snapshot,template_json FROM app_inventory_documents WHERE transaction_id=$1",
     [b],
   )
 ).rows[0];
@@ -261,7 +261,7 @@ await db.query(
   "INSERT INTO files(id,mime_type,record_id,uploaded_by_user_id,storage_path) VALUES($1,$2,$3,$4,$5)",
   [file, "application/pdf", b, ids.user, "fixture.pdf"],
 );
-await db.query("SELECT public.alkhoyool_inventory_attach_document($1,$2)", [
+await db.query("SELECT public.app_inventory_attach_document($1,$2)", [
   docs.find((d) => d.transaction_id === b).id,
   file,
 ]);
@@ -280,7 +280,7 @@ await deny("Issued storage object cannot be removed", () =>
   db.exec("DELETE FROM storage.objects"),
 );
 await deny("Issued document cannot be replaced", () =>
-  db.query("SELECT public.alkhoyool_inventory_attach_document($1,$2)", [
+  db.query("SELECT public.app_inventory_attach_document($1,$2)", [
     docs.find((d) => d.transaction_id === b).id,
     crypto.randomUUID(),
   ]),
@@ -313,7 +313,7 @@ await db.query("SELECT set_config('request.jwt.sub',$1,false)", [ids.auth]);
 await db.exec("SET ROLE authenticated");
 check(
   "Snapshot available to approved caller",
-  !!(await db.query("SELECT public.alkhoyool_inventory_snapshot() result"))
+  !!(await db.query("SELECT public.app_inventory_snapshot() result"))
     .rows[0].result,
 );
 await action("block", null, { notes: "Role boundary fixture" }, ids.unit2);
@@ -322,7 +322,7 @@ check(
   (await data(ids.unit2)).unit_status === "blocked",
 );
 await deny("Audit history is read-only to browser role", () =>
-  db.query("DELETE FROM alkhoyool_inventory_events"),
+  db.query("DELETE FROM app_inventory_events"),
 );
 await db.exec("RESET ROLE");
 await db.exec("SET ROLE anon");

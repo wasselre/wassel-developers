@@ -3,13 +3,13 @@
  * (src/lib/isolation/reservationLink.ts allows exactly this endpoint).
  *
  * Server variables (set by the owner in Vercel, never in the repository):
- *   ALKHOYOOL_WA_TEMPLATES_ENABLED  'true' to send
- *   ALKHOYOOL_WA_TOKEN              permanent System User token with whatsapp_business_messaging
- *   ALKHOYOOL_WA_PHONE_NUMBER_ID    the sending number's Phone number ID (WhatsApp Manager → API setup)
- *   ALKHOYOOL_WA_CODE_TEMPLATE      approved AUTHENTICATION template with a "Copy code" button
- *   ALKHOYOOL_WA_LINK_TEMPLATE      optional UTILITY template, URL button https://<app>/r/{{1}}
- *   ALKHOYOOL_WA_COPY_TEMPLATE      optional UTILITY template for the signed copy, same URL button
- *   ALKHOYOOL_WA_TEMPLATE_LANGUAGE  template language code (default 'ar')
+ *   APP_WA_TEMPLATES_ENABLED  'true' to send
+ *   APP_WA_TOKEN              permanent System User token with whatsapp_business_messaging
+ *   APP_WA_PHONE_NUMBER_ID    the sending number's Phone number ID (WhatsApp Manager → API setup)
+ *   APP_WA_CODE_TEMPLATE      approved AUTHENTICATION template with a "Copy code" button
+ *   APP_WA_LINK_TEMPLATE      optional UTILITY template, URL button https://<app>/r/{{1}}
+ *   APP_WA_COPY_TEMPLATE      optional UTILITY template for the signed copy, same URL button
+ *   APP_WA_TEMPLATE_LANGUAGE  template language code (default 'ar')
  */
 import { reservationLinkCapability } from '../../src/lib/isolation/reservationLink.js';
 
@@ -21,12 +21,12 @@ export interface WhatsAppConfig { token: string; phoneNumberId: string; codeTemp
 
 const NAME = /^[a-z0-9_]{1,512}$/;
 export function whatsappConfig(env: Record<string, string | undefined> = process.env): WhatsAppConfig | null {
-  if (env.ALKHOYOOL_WA_TEMPLATES_ENABLED !== 'true') return null;
-  const token = env.ALKHOYOOL_WA_TOKEN?.trim(), phoneNumberId = env.ALKHOYOOL_WA_PHONE_NUMBER_ID?.trim(), codeTemplate = env.ALKHOYOOL_WA_CODE_TEMPLATE?.trim();
+  if (env.APP_WA_TEMPLATES_ENABLED !== 'true') return null;
+  const token = env.APP_WA_TOKEN?.trim(), phoneNumberId = env.APP_WA_PHONE_NUMBER_ID?.trim(), codeTemplate = env.APP_WA_CODE_TEMPLATE?.trim();
   if (!token || !phoneNumberId || !/^[0-9]{5,25}$/.test(phoneNumberId) || !codeTemplate || !NAME.test(codeTemplate)) return null;
   const optional = (v: string | undefined) => (v?.trim() && NAME.test(v.trim()) ? v.trim() : undefined);
-  return { token, phoneNumberId, codeTemplate, linkTemplate: optional(env.ALKHOYOOL_WA_LINK_TEMPLATE), copyTemplate: optional(env.ALKHOYOOL_WA_COPY_TEMPLATE),
-    language: env.ALKHOYOOL_WA_TEMPLATE_LANGUAGE?.trim() || 'ar' };
+  return { token, phoneNumberId, codeTemplate, linkTemplate: optional(env.APP_WA_LINK_TEMPLATE), copyTemplate: optional(env.APP_WA_COPY_TEMPLATE),
+    language: env.APP_WA_TEMPLATE_LANGUAGE?.trim() || 'ar' };
 }
 
 type Kind = 'code' | 'link' | 'copy';

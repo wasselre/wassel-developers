@@ -11,8 +11,8 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
     // The reservation code/link templates (src/lib/isolation/reservationLink.ts) are messages, not advertising changes.
     if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method)) {
       const edge=workflowEdge(url,method);
-      const campaign=permitsMetaPausedCreation(url,method)&&process.env.ALKHOYOOL_META_DRAFTS_ENABLED==='true';
-      const workflow=edge&&process.env.ALKHOYOOL_META_WORKFLOW_ENABLED==='true';
+      const campaign=permitsMetaPausedCreation(url,method)&&process.env.APP_META_DRAFTS_ENABLED==='true';
+      const workflow=edge&&process.env.APP_META_WORKFLOW_ENABLED==='true';
       if ((!campaign&&!workflow)||!(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
       const body: Record<string, unknown> = {};
       for (const [key, value] of init.body) {

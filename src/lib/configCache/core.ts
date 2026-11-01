@@ -97,7 +97,7 @@ export interface ConfigRow {
   /** The app user (users.id) it was written for. */
   userId: string;
   config: BootConfig;
-  /** What alk_access_me answered on the boot that wrote the copy (workspace
+  /** What app_access_me answered on the boot that wrote the copy (workspace
    *  access), or null when it could not be read then. */
   access: unknown;
 }

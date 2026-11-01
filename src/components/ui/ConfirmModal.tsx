@@ -22,7 +22,7 @@ interface ConfirmModalProps {
 /**
  * App-styled replacement for window.confirm — Wassel palette, RTL-aware,
  * Esc/overlay-click to cancel. Use for every destructive confirmation;
- * native browser popups ("alkhoyool.invalid says…") are off-brand and can't
+ * native browser popups ("app.invalid says…") are off-brand and can't
  * explain consequences properly.
  */
 export default function ConfirmModal({

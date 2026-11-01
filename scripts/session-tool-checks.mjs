@@ -10,7 +10,7 @@ import { normalizeClaim, overlaps, withDirectoryLock } from './session.mjs';
 const tool = fileURLToPath(new URL('./session.mjs', import.meta.url));
 const shipTool = fileURLToPath(new URL('./ship.mjs', import.meta.url));
 function fixture(t) {
-  const base = mkdtempSync(join(tmpdir(), 'alkhoyool-session-check-'));
+  const base = mkdtempSync(join(tmpdir(), 'app-session-check-'));
   t.after(() => {
     // Delete only the unique temporary tree allocated by this fixture.
     assert.ok(resolve(base).startsWith(resolve(tmpdir()) + '\\') || resolve(base).startsWith(resolve(tmpdir()) + '/'));
@@ -25,7 +25,7 @@ function fixture(t) {
   git(main, 'config', 'user.email', 'session-check@example.invalid');
   git(main, 'config', 'user.name', 'Session check');
   mkdirSync(join(main, 'config'));
-  writeFileSync(join(main, 'config/isolation.json'), JSON.stringify({ application: 'alkhoyool-os' }));
+  writeFileSync(join(main, 'config/isolation.json'), JSON.stringify({ application: 'wassel-developers' }));
   git(main, 'add', 'config/isolation.json');
   git(main, 'commit', '-m', 'Temporary fixture');
   git(main, 'remote', 'add', 'origin', remote);
@@ -36,7 +36,7 @@ function fixture(t) {
     if (result.error) throw result.error;
     return { code: result.status, output: result.stdout + result.stderr };
   };
-  const entries = () => JSON.parse(readFileSync(join(base, 'alkhoyool-sessions/sessions.json'), 'utf8'));
+  const entries = () => JSON.parse(readFileSync(join(base, 'app-sessions/sessions.json'), 'utf8'));
   const start = (topic, claim, port = 5184) => {
     const result = cli(main, 'start', '--agent', 'codex', '--topic', topic, '--claim', claim, '--port', String(port));
     assert.equal(result.code, 0, result.output);
@@ -53,7 +53,7 @@ test('claims normalize Windows paths and reject ambiguous ownership patterns', (
 });
 
 test('directory locks exclude a second owner and survive failed acquisition', t => {
-  const base = mkdtempSync(join(tmpdir(), 'alkhoyool-session-lock-check-'));
+  const base = mkdtempSync(join(tmpdir(), 'app-session-lock-check-'));
   t.after(() => rmSync(base, { recursive: true }));
   const lock = join(base, '.lock');
   withDirectoryLock(lock, () => {
@@ -132,9 +132,9 @@ test('release lock rejects competing acquisition and wrong owner/token', t => {
   assert.equal(f.cli(other.worktree, 'unlock', '--token', token).code, 1);
   assert.equal(f.cli(first.worktree, 'unlock', '--token', 'wrong').code, 1);
   assert.equal(f.cli(first.worktree, 'status', '--status', 'complete').code, 1);
-  assert.equal(existsSync(join(f.base, 'alkhoyool-sessions/.release.lock')), true);
+  assert.equal(existsSync(join(f.base, 'app-sessions/.release.lock')), true);
   assert.equal(f.cli(first.worktree, 'unlock', '--token', token).code, 0);
-  assert.equal(existsSync(join(f.base, 'alkhoyool-sessions/.release.lock')), false);
+  assert.equal(existsSync(join(f.base, 'app-sessions/.release.lock')), false);
 });
 
 test('successor branch registration transfers claims without rewriting an existing branch', t => {
@@ -197,7 +197,7 @@ test('ship refuses migrations and a held release lock, and pushes checked work',
 
   commit('src/filter.ts', 'Fixture change');
   stamp();
-  const lock = join(f.base, 'alkhoyool-sessions/.release.lock');
+  const lock = join(f.base, 'app-sessions/.release.lock');
   mkdirSync(lock);
   writeFileSync(join(lock, 'owner.json'), JSON.stringify({ branch: 'codex/other' }));
   result = ship('--no-wait');

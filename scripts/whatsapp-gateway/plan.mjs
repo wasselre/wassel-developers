@@ -2,17 +2,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const isolation = JSON.parse(readFileSync(new URL('../../config/isolation.json', import.meta.url)));
-export function buildGatewayPlan(projectId = 'alkhoyool-whatsapp-261006') {
-  if (!/^alkhoyool-[a-z0-9-]{1,20}$/.test(projectId)) throw new Error('An independent Alkhoyool project is required');
+export function buildGatewayPlan(projectId = 'app-whatsapp-261006') {
+  if (!/^app-[a-z0-9-]{1,20}$/.test(projectId)) throw new Error('An independent Alkhoyool project is required');
   if (isolation.supabaseProjectRef !== 'bcarvwvdwybriatohjoz' || isolation.vercelProjectId !== 'prj_3JCxT3zGMQ1nKh955sobce5A2HAx') throw new Error('Application binding changed; review the target');
   return {
-    application: 'alkhoyool-os', projectId, region: 'me-central1', zone: 'me-central1-a',
-    instance: 'alkhoyool-whatsapp', machineType: 'e2-medium', bootDiskGb: 30,
-    network: 'alkhoyool-whatsapp', subnet: 'alkhoyool-whatsapp', cidr: '10.74.0.0/24',
-    address: 'alkhoyool-whatsapp', bundleSecret: 'alkhoyool-whatsapp-bundle',
-    serviceAccount: 'alk-whatsapp-host', snapshotPolicy: 'alk-whatsapp-daily',
+    application: 'wassel-developers', projectId, region: 'me-central1', zone: 'me-central1-a',
+    instance: 'app-whatsapp', machineType: 'e2-medium', bootDiskGb: 30,
+    network: 'app-whatsapp', subnet: 'app-whatsapp', cidr: '10.74.0.0/24',
+    address: 'app-whatsapp', bundleSecret: 'app-whatsapp-bundle',
+    serviceAccount: 'app-whatsapp-host', snapshotPolicy: 'app-whatsapp-daily',
     snapshotRetentionDays: 7, publicPorts: [80, 443], sshSources: ['35.235.240.0/20'],
-    session: 'alkhoyool_sales', expectedPhone: '+966539488231', engine: 'GOWS',
+    session: 'app_sales', expectedPhone: '+966539488231', engine: 'GOWS',
     supabaseProjectRef: isolation.supabaseProjectRef, vercelProjectId: isolation.vercelProjectId,
     images: JSON.parse(readFileSync(new URL('../../infra/whatsapp/images.json', import.meta.url))),
     approvedMonthlyUsd: 0, estimatedMonthlyUsd: null, estimateVerifiedOn: null,

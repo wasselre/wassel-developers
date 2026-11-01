@@ -27,8 +27,8 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const homeApi = {
-  now: () => rpc<HomeNow>('alk_home_now', {}),
-  period: (range: HomeRange) => rpc<HomePeriod>('alk_home_period', { p_range: range }),
+  now: () => rpc<HomeNow>('app_home_now', {}),
+  period: (range: HomeRange) => rpc<HomePeriod>('app_home_period', { p_range: range }),
 };
 export type HomeApi = typeof homeApi;
 

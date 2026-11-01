@@ -36,15 +36,15 @@ function result(card: CardSpec): CardResult {
 }
 const drill: DrillClient[] = Array.from({ length: 37 }, (_, i) => ({ client_id: `c${i}`, name: `عميل ${i + 1}`, phone: null, stage: i % 2 ? 'مهتم' : 'جديد', status: null, owner: 'أحمد النعماني', since: hour(30 + i), n: 1 + (i % 3) }));
 const timeline: TimelineEvent[] = [
-  { at: hour(1), kind: 'change', source: 'alk_record_history', source_id: '1', detail: { field: 'client_stage', before: 'جديد', after: 'مهتم' }, by: 'أحمد النعماني' },
+  { at: hour(1), kind: 'change', source: 'app_record_history', source_id: '1', detail: { field: 'client_stage', before: 'جديد', after: 'مهتم' }, by: 'أحمد النعماني' },
   { at: hour(2), kind: 'task_done', source: 'records', source_id: 't', detail: { type: 'appointment_booking_call', result: 'interested' }, by: 'أحمد النعماني' },
   { at: hour(2.1), kind: 'call_out', source: 'records', source_id: 'c', detail: { connected: true, seconds: 95 }, by: 'أحمد النعماني' },
-  { at: hour(20), kind: 'task_assigned', source: 'alk_sales_allocations', source_id: 't', detail: { type: 'appointment_booking_call', reason: 'owner' }, by: 'أحمد النعماني' },
+  { at: hour(20), kind: 'task_assigned', source: 'app_sales_allocations', source_id: 't', detail: { type: 'appointment_booking_call', reason: 'owner' }, by: 'أحمد النعماني' },
   { at: hour(20), kind: 'task_created', source: 'records', source_id: 't', detail: { type: 'appointment_booking_call', automatic: true }, by: null },
-  { at: hour(20.2), kind: 'bot_signal', source: 'alk_manychat_signal_events', source_id: 's', detail: { label: 'ضغط بيانات المشروع', campaign: 'Samma-General.2' }, by: null },
-  { at: hour(20.3), kind: 'whatsapp_in', source: 'alkhoyool_manychat_items', source_id: 'm2', detail: { text: 'بيانات المشروع' }, by: null },
-  { at: hour(20.5), kind: 'whatsapp_out', source: 'alkhoyool_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
-  { at: hour(23), kind: 'broadcast', source: 'alk_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
+  { at: hour(20.2), kind: 'bot_signal', source: 'app_manychat_signal_events', source_id: 's', detail: { label: 'ضغط بيانات المشروع', campaign: 'Samma-General.2' }, by: null },
+  { at: hour(20.3), kind: 'whatsapp_in', source: 'app_manychat_items', source_id: 'm2', detail: { text: 'بيانات المشروع' }, by: null },
+  { at: hour(20.5), kind: 'whatsapp_out', source: 'app_manychat_items', source_id: 'm1', detail: { template: 'samma_general_2' }, by: null },
+  { at: hour(23), kind: 'broadcast', source: 'app_broadcasts', source_id: 'b', detail: { label: 'Samma-d4-g-1' }, by: 'مدير المبيعات' },
 ];
 let store: Dashboard[] = [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'لوحتي', shared: false, mine: true, cards: copyCards(catalogItem('sales-new-arrivals')!.cards!).slice(0, 2) },
   { id: '00000000-0000-4000-8000-0000000000d3', name: 'لوحة التسويق', shared: false, mine: true, settings: { type: 'marketing', period: '7d', campaign: null }, cards: newBlocks(['mk_ads_overview', 'mk_ad_funnel', 'mk_ads_per_ad']) },

@@ -1,4 +1,4 @@
-// Claude Code runner health — the always-on Fly machine ("alkhoyool-runner")
+// Claude Code runner health — the always-on Fly machine ("app-runner")
 // that executes intelligence Skills on the paid Claude subscription.
 //
 // The runner deliberately exposes no HTTP surface, so its ONLY liveness signal

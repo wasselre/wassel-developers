@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Route, Routes, useParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { SEED_MODELS } from '@/data/seedModels';
-import { installSalesPreviewRpc } from '@/lib/alkhoyoolSales/client';
+import { installSalesPreviewRpc } from '@/lib/appSales/client';
 import { clientSummaryCache } from '@/lib/clientSummary/client';
 import FollowUpWorkspacePage from '@/pages/Followups/FollowUpWorkspacePage';
 import { BookingZoneOverridesContext } from '@/pages/Followups/components/BookingProjectPreferences';
@@ -79,8 +79,8 @@ useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', 
   },
 });
 installSalesPreviewRpc(name => {
-  if (name === 'alk_sales_policy_read') return { hot_lead_minutes: 5 };
-  if (name === 'alk_sales_settings') return { is_manager: true, agents: [], mappings: [], allocations: [], policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
+  if (name === 'app_sales_policy_read') return { hot_lead_minutes: 5 };
+  if (name === 'app_sales_settings') return { is_manager: true, agents: [], mappings: [], allocations: [], policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
   throw new Error('No live actions in the booking call preview.');
 });
 cacheBriefing(stamp);

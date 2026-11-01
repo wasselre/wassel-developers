@@ -102,7 +102,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   const stepLabel = (key: string) => {
     const named = preview?.step_labels?.[key];
     if (named) return s.ar ? named.ar : named.en;
-    const step = s.data.content.flatMap((c) => (Array.isArray(c.data.alk_steps) ? (c.data.alk_steps as Array<{ key: string; label_en: string; label_ar: string }>) : [])).find((x) => x.key === key);
+    const step = s.data.content.flatMap((c) => (Array.isArray(c.data.app_steps) ? (c.data.app_steps as Array<{ key: string; label_en: string; label_ar: string }>) : [])).find((x) => x.key === key);
     return step ? (s.ar ? step.label_ar : step.label_en) : key;
   };
   const placeText = (w?: PlanPlace) => !w ? "" : w.day ? `${w.day} #${w.n}` : `${WEEKDAYS[w.weekday ?? 0]![s.ar ? 1 : 0]} #${w.n}`;
@@ -125,15 +125,15 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
   return (
     <Modal wide title={s.text("تخطيط دفعة محتوى", "Plan a content batch")} onClose={onClose}
       footer={<>
-        <button className="alk-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
-        <button className="alk-btn" disabled={working || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
-        <button className="alk-btn primary" disabled={working || !preview} onClick={() => void run("create")}>
+        <button className="app-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
+        <button className="app-btn" disabled={working || blocking.length > 0} onClick={() => void run("preview")}>{s.text("معاينة الطاقة", "Preview capacity")}</button>
+        <button className="app-btn primary" disabled={working || !preview} onClick={() => void run("create")}>
           {s.text(`إنشاء ${preview?.total ?? total} عنصر`, `Create ${preview?.total ?? total} items`)}
         </button>
       </>}>
-      {error && <p role="alert" className="alk-notice" style={{ marginBottom: 12 }}>{error}</p>}
-      {notice && <p role="status" className="alk-notice" style={{ marginBottom: 12 }}>{notice}</p>}
-      <div className="alk-fields">
+      {error && <p role="alert" className="app-notice" style={{ marginBottom: 12 }}>{error}</p>}
+      {notice && <p role="status" className="app-notice" style={{ marginBottom: 12 }}>{notice}</p>}
+      <div className="app-fields">
         <Field label={s.text("اسم الدفعة", "Batch name")}><input value={plan.name} maxLength={120} placeholder={s.text("محتوى نوفمبر العضوي", "November organic")} onChange={(e) => setPlan({ ...plan, name: e.target.value })} /></Field>
         <Field label={s.text("المشروع", "Project")}>
           <select value={plan.project_id ?? ""} onChange={(e) => chooseProject(e.target.value)}>
@@ -164,10 +164,10 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
         <Field full label={s.text("الموجز الافتراضي", "Default brief")} hint={s.text("يُستخدم لأي منشور بلا وصف خاص به.", "Used for any post without its own description.")}><textarea rows={2} value={plan.brief} onChange={(e) => setPlan({ ...plan, brief: e.target.value })} /></Field>
       </div>
 
-      <div className="alk-divider" />
+      <div className="app-divider" />
       <div className="flex items-center justify-between gap-3 mb-2">
-        <h3 className="alk-panel-title" style={{ margin: 0 }}>{s.text("نمط الأسبوع", "Weekly pattern")}</h3>
-        <span className="alk-muted">{s.text("يتكرر على كامل الفترة. عدّل أي يوم من التقويم بالأسفل.", "Repeats over the whole range. Change any single day on the calendar below.")}</span>
+        <h3 className="app-panel-title" style={{ margin: 0 }}>{s.text("نمط الأسبوع", "Weekly pattern")}</h3>
+        <span className="app-muted">{s.text("يتكرر على كامل الفترة. عدّل أي يوم من التقويم بالأسفل.", "Repeats over the whole range. Change any single day on the calendar below.")}</span>
       </div>
       <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
         {WEEKDAYS.map(([en, ar], wd) => {
@@ -177,11 +177,11 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
               <div className="flex items-center justify-between mb-1.5">
                 <strong className="text-sm">{s.ar ? ar : en}</strong>
                 <span className="flex gap-1">
-                  <button className="alk-btn icon" title={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} aria-label={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} onClick={() => setPlan((p) => ({ ...p, week: copyToWorkdays(p.week, wd) }))}><Copy size={13} /></button>
-                  <button className="alk-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, newPost(posts)])}><Plus size={13} /></button>
+                  <button className="app-btn icon" title={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} aria-label={s.text("انسخ إلى الأحد–الخميس", "Copy to Sun–Thu")} onClick={() => setPlan((p) => ({ ...p, week: copyToWorkdays(p.week, wd) }))}><Copy size={13} /></button>
+                  <button className="app-btn icon" aria-label={s.text("أضف منشوراً", "Add post")} onClick={() => setWeekday(wd, [...posts, newPost(posts)])}><Plus size={13} /></button>
                 </span>
               </div>
-              {!posts.length && <p className="alk-muted" style={{ margin: 0 }}>{s.text("لا نشر", "No posts")}</p>}
+              {!posts.length && <p className="app-muted" style={{ margin: 0 }}>{s.text("لا نشر", "No posts")}</p>}
               {posts.map((post, i) => {
                 const update = (next: PlannedPost) => setWeekday(wd, posts.map((p, j) => (j === i ? next : p)));
                 return (
@@ -190,7 +190,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                       <span className="text-[11px] text-charcoal/50">#{i + 1}</span>
                       <span className="flex items-center gap-1">
                         {timeInput(post, (time) => update({ ...post, time }))}
-                        <button className="alk-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setWeekday(wd, posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
+                        <button className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setWeekday(wd, posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
                       </span>
                     </div>
                     {postEditor(post, update)}
@@ -202,10 +202,10 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
         })}
       </div>
 
-      <div className="alk-divider" />
+      <div className="app-divider" />
       <div className="flex items-center justify-between gap-3 mb-2">
-        <h3 className="alk-panel-title" style={{ margin: 0 }}><CalendarRange size={16} style={{ display: "inline", marginInlineEnd: 6 }} />{s.text("التقويم", "Calendar")}</h3>
-        <span className="alk-muted">{s.text(`${total} عنصر في الفترة`, `${total} items in the range`)}</span>
+        <h3 className="app-panel-title" style={{ margin: 0 }}><CalendarRange size={16} style={{ display: "inline", marginInlineEnd: 6 }} />{s.text("التقويم", "Calendar")}</h3>
+        <span className="app-muted">{s.text(`${total} عنصر في الفترة`, `${total} items in the range`)}</span>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-charcoal/50 mb-1">{WEEKDAYS.map(([en, ar]) => <span key={en}>{s.ar ? ar : en}</span>)}</div>
       <div className="grid gap-1">
@@ -227,11 +227,11 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
         return (
           <div className="border border-copper/40 rounded-xl p-3 mt-2 bg-white">
             <div className="flex items-center justify-between mb-2">
-              <strong className="text-sm">{day} {d.overridden && <span className="alk-muted">· {s.text("معدّل", "changed")}</span>}</strong>
+              <strong className="text-sm">{day} {d.overridden && <span className="app-muted">· {s.text("معدّل", "changed")}</span>}</strong>
               <span className="flex gap-1">
-                <button className="alk-btn" onClick={() => setDayPosts(day, [...d.posts, newPost(d.posts)])}><Plus size={13} />{s.text("منشور", "Post")}</button>
-                <button className="alk-btn" onClick={() => setDayPosts(day, [])}>{s.text("بدون نشر", "No posts")}</button>
-                {d.overridden && <button className="alk-btn" onClick={() => setDayPosts(day, null)}><Undo2 size={13} />{s.text("رجوع للنمط", "Back to pattern")}</button>}
+                <button className="app-btn" onClick={() => setDayPosts(day, [...d.posts, newPost(d.posts)])}><Plus size={13} />{s.text("منشور", "Post")}</button>
+                <button className="app-btn" onClick={() => setDayPosts(day, [])}>{s.text("بدون نشر", "No posts")}</button>
+                {d.overridden && <button className="app-btn" onClick={() => setDayPosts(day, null)}><Undo2 size={13} />{s.text("رجوع للنمط", "Back to pattern")}</button>}
               </span>
             </div>
             {d.posts.map((post, i) => {
@@ -242,7 +242,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                   <div className="flex-1 grid gap-1.5">{postEditor(post, update)}</div>
                   <span className="flex flex-col items-end gap-1">
                     {timeInput(post, (time) => update({ ...post, time }))}
-                    <button className="alk-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setDayPosts(day, d.posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
+                    <button className="app-btn icon" aria-label={s.text("حذف", "Remove")} onClick={() => setDayPosts(day, d.posts.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
                   </span>
                 </div>
               );
@@ -253,8 +253,8 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
 
       {problems.length > 0 && (
         <>
-          <div className="alk-divider" />
-          <div className="alk-notice" role="status">
+          <div className="app-divider" />
+          <div className="app-notice" role="status">
             <p style={{ fontWeight: 700, marginBottom: 6 }}>
               <AlertTriangle size={14} style={{ display: "inline", marginInlineEnd: 6 }} />
               {blocking.length ? s.text("أصلح هذه قبل المعاينة:", "Fix these before previewing:") : s.text("تنبيهات:", "Worth a look:")}
@@ -268,16 +268,16 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
 
       {preview && (
         <>
-          <div className="alk-divider" />
-          <h3 className="alk-panel-title">{s.text("المعاينة", "Preview")}</h3>
-          <div className="alk-kpis" style={{ marginBottom: 12 }}>
-            <div className="alk-kpi"><label>{s.text("عناصر", "Items")}</label><strong>{preview.total}</strong></div>
-            <div className="alk-kpi"><label>{s.text("ملفات مطلوبة", "Files to produce")}</label><strong>{preview.items.reduce((n, i) => n + i.sizes.reduce((m, z) => m + (z.count ?? 1), 0), 0)}</strong></div>
-            <div className="alk-kpi"><label>{s.text("أيام فوق الطاقة", "Days over capacity")}</label><strong>{new Set(overloads.map((o) => o.day)).size}</strong></div>
-            <div className="alk-kpi"><label>{s.text("تبدأ متأخرة", "Start too late")}</label><strong>{preview.items.filter((i) => i.late).length}</strong></div>
+          <div className="app-divider" />
+          <h3 className="app-panel-title">{s.text("المعاينة", "Preview")}</h3>
+          <div className="app-kpis" style={{ marginBottom: 12 }}>
+            <div className="app-kpi"><label>{s.text("عناصر", "Items")}</label><strong>{preview.total}</strong></div>
+            <div className="app-kpi"><label>{s.text("ملفات مطلوبة", "Files to produce")}</label><strong>{preview.items.reduce((n, i) => n + i.sizes.reduce((m, z) => m + (z.count ?? 1), 0), 0)}</strong></div>
+            <div className="app-kpi"><label>{s.text("أيام فوق الطاقة", "Days over capacity")}</label><strong>{new Set(overloads.map((o) => o.day)).size}</strong></div>
+            <div className="app-kpi"><label>{s.text("تبدأ متأخرة", "Start too late")}</label><strong>{preview.items.filter((i) => i.late).length}</strong></div>
           </div>
           {overloads.length > 0 ? (
-            <div className="alk-notice" role="status">
+            <div className="app-notice" role="status">
               <p style={{ fontWeight: 700, marginBottom: 6 }}><AlertTriangle size={14} style={{ display: "inline", marginInlineEnd: 6 }} />{s.text("هذه الأيام تتجاوز طاقة الفريق — يمكنك الإنشاء على أي حال، أو تخفيف الأيام، أو إضافة أعضاء، أو رفع الطاقة.", "These days exceed the team's capacity — you can still create, or lighten those days, add members, or raise capacity.")}</p>
               <ul style={{ margin: 0, paddingInlineStart: 18, maxHeight: 240, overflowY: "auto" }}>
                 {overloads.map((o) => (
@@ -285,7 +285,7 @@ export function BatchPlanner({ onClose }: { onClose: () => void }) {
                 ))}
               </ul>
             </div>
-          ) : <p className="alk-muted">{s.text("الفريق لديه طاقة كافية لكل الأيام.", "The team has capacity on every day.")}</p>}
+          ) : <p className="app-muted">{s.text("الفريق لديه طاقة كافية لكل الأيام.", "The team has capacity on every day.")}</p>}
         </>
       )}
     </Modal>

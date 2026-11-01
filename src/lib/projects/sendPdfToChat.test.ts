@@ -13,16 +13,16 @@ import { paymentPlansPdfFilename } from './paymentPlans';
 
 describe('sending a generated PDF to a client', () => {
   it('sends it under its own name, not the stored one', async () => {
-    const result = await sendPdfToChat('966500000001@c.us', new Blob(['%PDF'], { type: 'application/pdf' }), 'alkhoyool-units-SAMA.pdf', 'وحدات مشروع سما');
+    const result = await sendPdfToChat('966500000001@c.us', new Blob(['%PDF'], { type: 'application/pdf' }), 'app-units-SAMA.pdf', 'وحدات مشروع سما');
     expect(result).toEqual({ ok: true });
     expect(f.sendChatMessage).toHaveBeenCalledWith('966500000001@c.us', expect.objectContaining({
       mediaFileId: 'wt_waha-outbound/3f2a9c1e-5b7d-4e2a-9c1f-0d8e7a6b5c4d.pdf',
-      mediaFileName: 'alkhoyool-units-SAMA.pdf',
+      mediaFileName: 'app-units-SAMA.pdf',
       kind: 'document',
     }));
   });
 
   it("names a payment-plans PDF for Alkhoyool, since the client's WhatsApp shows the name", () => {
-    expect(paymentPlansPdfFilename({ id: '0f6e2d1c-0000-4000-8000-000000000001', projectId: 'SAMA-01', name: 'سما' })).toBe('alkhoyool-payment-plans-SAMA-01.pdf');
+    expect(paymentPlansPdfFilename({ id: '0f6e2d1c-0000-4000-8000-000000000001', projectId: 'SAMA-01', name: 'سما' })).toBe('app-payment-plans-SAMA-01.pdf');
   });
 });

@@ -180,7 +180,7 @@ describe('fingerprints', () => {
     expect(userFingerprint(user(), profile(), access())).toBe(base);
     expect(userFingerprint(user({ is_active: false }), profile(), access())).not.toBe(base);
     expect(userFingerprint(user({ profile_id: 'p2' }), profile(), access())).not.toBe(base);
-    // Workspace access (alk_access_me): owner, membership, a permission's scope.
+    // Workspace access (app_access_me): owner, membership, a permission's scope.
     expect(userFingerprint(user(), profile(), access({ is_owner: true }))).not.toBe(base);
     expect(userFingerprint(user(), profile(), access({ workspaces: [] }))).not.toBe(base);
     expect(userFingerprint(user(), profile(), access({

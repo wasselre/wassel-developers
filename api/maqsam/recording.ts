@@ -17,7 +17,7 @@ export async function recordingAction(req: Request) {
   if (!call) throw new MaqsamError(404, 'Call unavailable.');
   if (req.method === 'POST') await ingestMaqsamCall(await getCall({ id: call.raw_event.maqsamId }));
   const service = getServiceSupabase();
-  const { data: asset, error } = await service.from('alk_maqsam_assets').select('state,path,next_retry_at,error_code').eq('call_id', id).maybeSingle();
+  const { data: asset, error } = await service.from('app_maqsam_assets').select('state,path,next_retry_at,error_code').eq('call_id', id).maybeSingle();
   if (error) throw new MaqsamError(500, 'Recording status could not be loaded.');
   if (asset?.state !== 'ready') return { state: asset?.state ?? 'pending', nextRetryAt: asset?.next_retry_at ?? null, errorCode: asset?.error_code ?? null };
   if (asset.path !== `${id}.mp3`) throw new MaqsamError(500, 'Recording path is invalid.');

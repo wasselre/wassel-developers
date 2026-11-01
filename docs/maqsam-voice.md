@@ -19,7 +19,7 @@ Official contracts verified 2026-10-10:
 The existing incoming-alert Edge handler requires `MAQSAM_VOICE_ENABLED=true` for
 both `voice-status` and `voice-session`. Each request verifies the Auth JWT and
 the active public user. Its provider identity comes exclusively from
-`public.alk_maqsam_voice_agents`; browser-supplied user/email/number fields are
+`public.app_maqsam_voice_agents`; browser-supplied user/email/number fields are
 rejected. A fresh provider agent lookup must confirm active/incoming permissions
 before a login is issued. Status checks never create login tokens or drain pushes.
 
@@ -56,9 +56,9 @@ server credentials are involved. Maqsam would need to support an appropriate
 embedded-authentication mechanism to restore in-app iPhone use; see WebKit's
 https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/.
 
-The additive migration `20261010175946_alkhoyool_maqsam_voice_receiving.sql` seeds
+The additive migration `20261010175946_maqsam_voice_receiving.sql` seeds
 only the requested owner's mapping (app `r.abanumay@wassel.re`, provider
-`r.abanumay@alkhoyool.com`) **disabled**. Browsers cannot change mappings or mint
+`r.abanumay@app.com`) **disabled**. Browsers cannot change mappings or mint
 tokens. Reads are own-active-user or foundation administrator; context and token
 throttle RPCs are service-only invokers. No old telephony migration/history importer
 is activated and no call data is created by this migration.

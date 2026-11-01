@@ -72,11 +72,11 @@ the embedded receiver, workers, and unrelated integrations remain disabled.
    scheduler. Schedule the exact bound `/functions/v1/maqsam-auto-import` URL once
    per minute with POST, a Bearer token read from Vault, and no customer data in the body.
    Use [Supabase's scheduling guide](https://supabase.com/docs/guides/functions/schedule-functions).
-   Do not schedule `alk_ops_tick` or any other integration.
+   Do not schedule `app_ops_tick` or any other integration.
    The reviewable command is `scripts/maqsam-auto-import/activate-scheduler.sql`;
    its token lookup reads only the uniquely named Vault secret. It changes only
    this import's named job and database switch.
-6. Enable the Edge runtime and `alkhoyool_private.maqsam_auto_import.enabled`.
+6. Enable the Edge runtime and `app_private.maqsam_auto_import.enabled`.
    Verify a scheduled invocation, completed catchup, provider parity, no duplicate IDs,
    correct unique client matches (and ambiguous/no-match cases), preserved manual links,
    no new client/task records or inferred follow-up links, private playback, and denial

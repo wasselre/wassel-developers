@@ -54,9 +54,9 @@ export default function SalesDashboard() {
     const times = loaded.rows.map(r => Date.parse(String(r.data.call_time ?? ''))).filter(Number.isFinite);
     const to = Date.now() + 86400_000, from = Math.max(times.length ? Math.min(...times) : to - 31 * 86400_000, to - 799 * 86400_000);
     void (async () => {
-      const coverage = await supabase.from('alk_workspaces').select('settings').eq('kind', 'sales').maybeSingle();
+      const coverage = await supabase.from('app_workspaces').select('settings').eq('kind', 'sales').maybeSingle();
       const kinds = (coverage.data?.settings as { targets?: { call_answer_coverages?: string[] } } | undefined)?.targets?.call_answer_coverages ?? null;
-      const res = await supabase.rpc('alk_coverage_windows', { p_kind: 'sales', p_coverages: kinds, p_from: new Date(from).toISOString(), p_to: new Date(to).toISOString() });
+      const res = await supabase.rpc('app_coverage_windows', { p_kind: 'sales', p_coverages: kinds, p_from: new Date(from).toISOString(), p_to: new Date(to).toISOString() });
       if (!live) return;
       const data = res.data as { configured?: boolean; windows?: Array<{ starts_at: string; ends_at: string }> } | null;
       setServiceWindows(!res.error && data?.configured ? (data.windows ?? []).map(w => ({ start: Date.parse(w.starts_at), end: Date.parse(w.ends_at) })) : null);

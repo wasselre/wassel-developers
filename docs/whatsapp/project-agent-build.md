@@ -39,10 +39,10 @@ Defaults: eight-second inbound debounce with a sixty-second burst ceiling, 120-s
 
 ## Independent activation / integration configuration
 
-Recorded bindings: Supabase `bcarvwvdwybriatohjoz`; Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`; own app `https://alkhoyool-os-wassel1.vercel.app`. Reverify them at release. Local pending migrations:
+Recorded bindings: Supabase `bcarvwvdwybriatohjoz`; Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`; own app `https://wassel-developers.vercel.app`. Reverify them at release. Local pending migrations:
 
-1. `20261006060242_alkhoyool_whatsapp_connection_structure.sql` (earlier connection build).
-2. `20261006062607_alkhoyool_whatsapp_project_agent.sql` (this rebuild).
+1. `20261006060242_whatsapp_connection_structure.sql` (earlier connection build).
+2. `20261006062607_whatsapp_project_agent.sql` (this rebuild).
 
 No live migration history was queried or changed here. Before a release, rebase to fresh main, reconcile live history under the cooperative release lock, and apply only reviewed missing Alkhoyool migrations. Do not reapply another session's foundation/marketing/Sales migrations. The agent adds its own RLS tables/private checked functions and does not replace the shared Sales tables or RPCs.
 

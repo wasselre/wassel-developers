@@ -10,8 +10,8 @@ vi.mock('../waha',()=>({resolveWahaCounterpartyPhone:()=>'+966500000001',resolve
 import deployedHandler,{ handleWahaWebhook } from '../../webhook/waha';
 import { WhatsAppSetupError } from '../whatsappConnection';
 function request(event:string,id:string,signature=true) {
- const body=JSON.stringify({event,id,session:'alkhoyool_sales',payload:{id:'false_966500000001@c.us_'+id,from:'966500000001@c.us',fromMe:false,body:'Synthetic inbound'}});
- return new Request('https://alkhoyool-os-wassel1.vercel.app/api/webhook/waha',{method:'POST',body,headers:{'x-webhook-hmac':signature?createHmac('sha512','fixture-secret').update(body).digest('hex'):'invalid'}});
+ const body=JSON.stringify({event,id,session:'app_sales',payload:{id:'false_966500000001@c.us_'+id,from:'966500000001@c.us',fromMe:false,body:'Synthetic inbound'}});
+ return new Request('https://wassel-developers.vercel.app/api/webhook/waha',{method:'POST',body,headers:{'x-webhook-hmac':signature?createHmac('sha512','fixture-secret').update(body).digest('hex'):'invalid'}});
 }
 describe('WAHA webhook execution',()=>{
  beforeEach(()=>{vi.clearAllMocks();process.env.WAHA_WEBHOOK_SECRET='fixture-secret';fixture.registered.mockResolvedValue({expected_phone:'+966500000001'});fixture.upsert.mockResolvedValue({isNew:true});fixture.bump.mockResolvedValue(undefined);});
@@ -34,10 +34,10 @@ describe('WAHA webhook execution',()=>{
   expect((await handleWahaWebhook(request('message.any','shared-envelope'))).status).toBe(200);expect(fixture.upsert).toHaveBeenCalledTimes(1);
  });
  it('stores a document\'s own name and size as WhatsApp reports them',async()=>{
-  const doc=(id:string,name:string)=>{const body=JSON.stringify({event:'message.any',id,session:'alkhoyool_sales',payload:{id:'false_966500000001@c.us_'+id,from:'966500000001@c.us',fromMe:false,hasMedia:true,media:{url:'https://gateway-fixture.invalid/api/files/alkhoyool_sales/'+id+'.pdf',mimetype:'application/pdf',filename:name},_data:{Message:{documentWithCaptionMessage:{message:{documentMessage:{fileName:name,fileLength:'410000'}}}}}}});
-   return new Request('https://alkhoyool-os-wassel1.vercel.app/api/webhook/waha',{method:'POST',body,headers:{'x-webhook-hmac':createHmac('sha512','fixture-secret').update(body).digest('hex')}});};
+  const doc=(id:string,name:string)=>{const body=JSON.stringify({event:'message.any',id,session:'app_sales',payload:{id:'false_966500000001@c.us_'+id,from:'966500000001@c.us',fromMe:false,hasMedia:true,media:{url:'https://gateway-fixture.invalid/api/files/app_sales/'+id+'.pdf',mimetype:'application/pdf',filename:name},_data:{Message:{documentWithCaptionMessage:{message:{documentMessage:{fileName:name,fileLength:'410000'}}}}}}});
+   return new Request('https://wassel-developers.vercel.app/api/webhook/waha',{method:'POST',body,headers:{'x-webhook-hmac':createHmac('sha512','fixture-secret').update(body).digest('hex')}});};
   expect((await handleWahaWebhook(doc('3EB0D1','عرض سعر.pdf'))).status).toBe(200);
-  expect(fixture.upsert).toHaveBeenLastCalledWith(expect.objectContaining({media_file_id:'wf_alkhoyool_sales/3EB0D1.pdf',media_size:410000,meta:{media_filename:'عرض سعر.pdf'}}));
+  expect(fixture.upsert).toHaveBeenLastCalledWith(expect.objectContaining({media_file_id:'wf_app_sales/3EB0D1.pdf',media_size:410000,meta:{media_filename:'عرض سعر.pdf'}}));
   expect((await handleWahaWebhook(doc('3EB0D2','Untitled'))).status).toBe(200);
   expect(fixture.upsert).toHaveBeenLastCalledWith(expect.objectContaining({media_size:410000,meta:undefined}));
  });

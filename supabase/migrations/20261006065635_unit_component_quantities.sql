@@ -57,7 +57,7 @@ END
 $component_schema$;
 
 -- SECURITY INVOKER; normal record authorization remains with existing RLS/record_save.
-CREATE OR REPLACE FUNCTION alkhoyool_private.normalize_unit_component_quantities()
+CREATE OR REPLACE FUNCTION app_private.normalize_unit_component_quantities()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO pg_catalog,public,pg_temp AS $function$
 DECLARE
   model_schema jsonb; allowed jsonb; counts jsonb; item jsonb; seen text[] := ARRAY[]::text[];
@@ -95,7 +95,7 @@ BEGIN
   RETURN NEW;
 END
 $function$;
-REVOKE ALL ON FUNCTION alkhoyool_private.normalize_unit_component_quantities() FROM PUBLIC,anon,authenticated;
-DROP TRIGGER IF EXISTS alk_unit_component_quantities ON public.records;
-CREATE TRIGGER alk_unit_component_quantities BEFORE INSERT OR UPDATE OF data,model_id ON public.records
-FOR EACH ROW EXECUTE FUNCTION alkhoyool_private.normalize_unit_component_quantities();
+REVOKE ALL ON FUNCTION app_private.normalize_unit_component_quantities() FROM PUBLIC,anon,authenticated;
+DROP TRIGGER IF EXISTS app_unit_component_quantities ON public.records;
+CREATE TRIGGER app_unit_component_quantities BEFORE INSERT OR UPDATE OF data,model_id ON public.records
+FOR EACH ROW EXECUTE FUNCTION app_private.normalize_unit_component_quantities();

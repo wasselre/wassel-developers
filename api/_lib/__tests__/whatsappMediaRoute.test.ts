@@ -22,10 +22,10 @@ vi.mock('../whatsappGateway', () => ({
 }));
 import handler from '../../haberchat/files/[id]';
 
-const file = 'wf_alkhoyool_sales/3EB0AA.jpeg';
+const file = 'wf_app_sales/3EB0AA.jpeg';
 const chat = '966500000001@c.us';
 const bubble = (headers: Record<string, string> = { Authorization: 'Bearer caller-token', 'X-Chat-Wid': chat }) =>
-  new Request(`https://app.example.test/api/haberchat/files/${encodeURIComponent(file)}?deviceId=alkhoyool_sales`, { headers });
+  new Request(`https://app.example.test/api/haberchat/files/${encodeURIComponent(file)}?deviceId=app_sales`, { headers });
 const early = Promise.resolve(new Response('gateway bytes'));
 
 beforeEach(() => {
@@ -42,7 +42,7 @@ describe('Media bubble route', () => {
     f.tokenGate = new Promise((resolve) => { release = resolve; });
     const pending = handler(bubble());
     await Promise.resolve();
-    expect(f.prepare).toHaveBeenCalledWith(expect.any(Request), file, 'alkhoyool_sales', chat);
+    expect(f.prepare).toHaveBeenCalledWith(expect.any(Request), file, 'app_sales', chat);
     expect(f.prefetch).toHaveBeenCalledWith(file);
     expect(f.check).not.toHaveBeenCalled();
     release();
@@ -50,7 +50,7 @@ describe('Media bubble route', () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('image bytes');
     expect(response.headers.get('cache-control')).toBe('private, max-age=86400, immutable');
-    expect(f.download).toHaveBeenCalledWith(file, 'alkhoyool_sales', early);
+    expect(f.download).toHaveBeenCalledWith(file, 'app_sales', early);
     expect(f.discard).not.toHaveBeenCalled();
   });
   it('returns no bytes and drops the download when access is refused', async () => {
@@ -74,6 +74,6 @@ describe('Media bubble route', () => {
   });
   it('ignores an oversized conversation hint', async () => {
     await handler(bubble({ Authorization: 'Bearer caller-token', 'X-Chat-Wid': 'x'.repeat(201) }));
-    expect(f.prepare).toHaveBeenCalledWith(expect.any(Request), file, 'alkhoyool_sales', undefined);
+    expect(f.prepare).toHaveBeenCalledWith(expect.any(Request), file, 'app_sales', undefined);
   });
 });

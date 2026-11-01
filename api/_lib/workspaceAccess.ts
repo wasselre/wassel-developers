@@ -10,9 +10,9 @@ export type Need = readonly [kind: 'marketing' | 'sales' | 'inventory' | 'techni
  */
 export async function hasAnyPermission(db: Pick<SupabaseClient, 'rpc'>, needs: readonly Need[]): Promise<boolean> {
   for (const [kind, key] of needs) {
-    const result = await db.rpc('alk_authorize', { p_kind: kind, p_key: key });
+    const result = await db.rpc('app_authorize', { p_kind: kind, p_key: key });
     if (result.error) {
-      const legacy = await db.rpc('alkhoyool_instagram_authorize');
+      const legacy = await db.rpc('app_instagram_authorize');
       return !legacy.error && legacy.data === true;
     }
     if (result.data === true) return true;

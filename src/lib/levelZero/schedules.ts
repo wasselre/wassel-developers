@@ -4,7 +4,7 @@
  * may work their own hours, another role on certain days, add or remove
  * duties, or take time off (dated or recurring). The database decides who
  * holds which duty when (ws_roster / duty_holders); this module only formats
- * what alk_coverage_workspace returns and checks drafts before they are saved.
+ * what app_coverage_workspace returns and checks drafts before they are saved.
  * The week per person and day: duties.ts (rosterGrid).
  */
 import type { MemberSchedule, RoleCoverage, ScheduleRange } from '@/lib/access/types';

@@ -21,7 +21,7 @@ async function registerDevice(){
  if(existing?.options.applicationServerKey){const actual=new Uint8Array(existing.options.applicationServerKey),expected=bytes(publicKey);if(actual.length!==expected.length||actual.some((b,i)=>b!==expected[i]))throw new Error('This device uses a different notification key; repair its notification setup first');}
  const sub=existing??await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(publicKey)});
  const value=sub.toJSON();if(!value.endpoint||!value.keys?.p256dh||!value.keys.auth)throw new Error('Device subscription incomplete');
- const {error}=await supabase.rpc('alk_maqsam_incoming_subscribe',{p_endpoint:value.endpoint,p_p256dh:value.keys.p256dh,p_auth:value.keys.auth});if(error)throw new Error('Could not register this device for calls');
+ const {error}=await supabase.rpc('app_maqsam_incoming_subscribe',{p_endpoint:value.endpoint,p_p256dh:value.keys.p256dh,p_auth:value.keys.auth});if(error)throw new Error('Could not register this device for calls');
  const {data:{session}}=await supabase.auth.getSession();if(session)appLocalStorage.setItem('maqsam-call-push-auth',session.user.id);
 }
 export async function enableDevice(){

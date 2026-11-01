@@ -47,7 +47,7 @@ Prepared here:
   automation bypass header. The key must never appear in a query, browser,
   source file or log. Project-wide deployment protection stays enabled.
 
-The registry session remains `alkhoyool_sales`. The independent application
+The registry session remains `app_sales`. The independent application
 bindings remain Supabase `bcarvwvdwybriatohjoz` and Vercel
 `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
 The independent gateway was provisioned on 2026-10-06 after the owner approved
@@ -61,18 +61,18 @@ under the session's private directory; no credentials are tracked in Git.
 
 ### Verified hosting, 2026-10-06
 
-- Project: `alkhoyool-whatsapp-261006` (number `740918563526`).
+- Project: `app-whatsapp-261006` (number `740918563526`).
 - Billing: `01C4B2-C0CB46-1AE540`, selected under the owner's instruction to
   inspect available credit. Its console showed US$300 available (100%), with
   expiry 2027-01-03. The other three accounts showed no promotional credit.
-- VM: `alkhoyool-whatsapp`, Doha `me-central1-a`, `e2-medium`, 30 GB standard
+- VM: `app-whatsapp`, Doha `me-central1-a`, `e2-medium`, 30 GB standard
   persistent disk. Boot-disk auto-delete is disabled; daily snapshots retain
   seven days. VM identity can read only its independent bootstrap secret.
-- Origin: `https://alkhoyool-34-18-30-200.sslip.io`. Normal TLS validation and
+- Origin: `https://app-34-18-30-200.sslip.io`. Normal TLS validation and
   `/healthz` returned 200 with `gatewayReachable=true`. Authenticated relay
   session listing returned `[]`; unauthenticated access returned 401.
 - A full VM reset recovered to healthy HTTPS through its startup script.
-- Manual snapshot `alk-whatsapp-recovery-261006` reached READY. A temporary
+- Manual snapshot `app-whatsapp-recovery-261006` reached READY. A temporary
   VM restored from that snapshot passed the same TLS, health, authenticated
   empty-session and unauthorized-access checks, using `curl --resolve` to
   target the clone while retaining certificate validation. This proves boot

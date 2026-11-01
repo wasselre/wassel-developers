@@ -20,7 +20,7 @@ Deno.serve(createInvitationHandler({
     if (!actor) return 'member';
     // System owners invite people (docs/workspaces-access.md); the approved
     // profile is still honoured until every owner is recorded.
-    const { data: owner, error: ownerError } = await client.from('alk_system_owners')
+    const { data: owner, error: ownerError } = await client.from('app_system_owners')
       .select('user_id').eq('user_id', actor.id).maybeSingle();
     if (ownerError && ownerError.code !== '42P01') throw ownerError;
     return owner || actor.profile_id === config.administratorProfileId ? 'administrator' : 'member';
@@ -48,7 +48,7 @@ Deno.serve(createInvitationHandler({
     if (error || !data.properties?.action_link || !data.user?.id) throw new Error('Link creation failed');
     return { url: data.properties.action_link, authId: data.user.id };
   },
-  // Emails go out through Auth's custom SMTP (Resend, alkhoyool@wassel.re) —
+  // Emails go out through Auth's custom SMTP (Resend, app@wassel.re) —
   // the same path Wassel uses: an invitation for a new login, a password-reset
   // email for a login that already exists.
   async sendEmail(email, target, redirectTo) {

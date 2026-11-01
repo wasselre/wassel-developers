@@ -19,7 +19,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',v_auth::text,true);
   PERFORM set_config('request.jwt.sub',v_auth::text,true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_auth,'role','authenticated')::text,true);
-  IF NOT alkhoyool_private.is_foundation_administrator() THEN RAISE EXCEPTION 'Fixture caller is not approved'; END IF;
+  IF NOT app_private.is_foundation_administrator() THEN RAISE EXCEPTION 'Fixture caller is not approved'; END IF;
   SELECT id INTO v_model FROM public.models WHERE name='all_projects';
   INSERT INTO public.records(id,model_id,data,created_by_user_id)
     VALUES(v_record,v_model,jsonb_build_object('project_name','File AI rollback QA '||v_record::text),v_user),

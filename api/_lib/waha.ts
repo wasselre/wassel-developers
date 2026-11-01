@@ -63,7 +63,7 @@ export class WahaError extends Error {
  * WAHA refuses Vercel's egress with 403 while accepting the Fly worker
  * (verified live 2026-07-26: identical API key, 200 from the worker, 403 from a
  * Vercel function — network-level, not credentials). Setting WAHA_PROXY_URL
- * routes every call in this module through `alkhoyool-wa-agent`, which forwards it
+ * routes every call in this module through `app-wa-agent`, which forwards it
  * with the real key. Unset it and we go direct again, unchanged.
  *
  * The proxy mounts WAHA under `/waha`, so paths stay identical.

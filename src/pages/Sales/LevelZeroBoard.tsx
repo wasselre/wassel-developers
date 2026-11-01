@@ -1,6 +1,6 @@
 /**
  * Level Zero board (phase 5): standard vs actual for the operation, computed
- * by alk_level_zero_report for the chosen range with sales visibility
+ * by app_level_zero_report for the chosen range with sales visibility
  * (managers see everyone, others their own work). Every card opens the
  * records behind it; unresolved and late cases sit next to the averages.
  * Time when contact capture was off is "No data — capture off", never 100%.
@@ -154,7 +154,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
     : c.ok === null ? null : c.ok ? <span className="lz-pill lz-ok">{t('Meets', 'ضمن المعيار')}</span> : <span className="lz-pill lz-below">{t('Below', 'دون المعيار')}</span>);
   const Row = ({ title, sub, to, action }: { title: string; sub: string; to?: string | null; action?: ReactNode }) => (
     <div className="lz-row"><span><strong>{title}</strong><small>{sub}</small></span>
-      <span className="flex gap-2">{action}{to && <button type="button" className="alk-secondary" onClick={() => navigate(to)} aria-label={t('Open', 'فتح')}><ArrowUpRight size={15} /></button>}</span></div>
+      <span className="flex gap-2">{action}{to && <button type="button" className="app-secondary" onClick={() => navigate(to)} aria-label={t('Open', 'فتح')}><ArrowUpRight size={15} /></button>}</span></div>
   );
   const clientUrl = (id: string | null | undefined) => (id ? `/model/clients/${id}` : null);
   const drillBody = (key: CardKey): ReactNode => {
@@ -199,7 +199,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
       </>;
       case 'quality': return <>
         {report.quality.pending.map((p) => <Row key={p.assignment_id} title={`${p.subject_kind === 'call' ? t('Call', 'مكالمة') : t('Conversation', 'محادثة')} · ${person(p.employee)}`} sub={`${when(p.subject_at)} · ${t('reviewer', 'المراجِع')}: ${person(p.reviewer)}`}
-          action={<button type="button" className="alk-button" onClick={() => { setDrill(null); setReview(p.assignment_id); }}>{t('Review', 'مراجعة')}</button>} />)}
+          action={<button type="button" className="app-button" onClick={() => { setDrill(null); setReview(p.assignment_id); }}>{t('Review', 'مراجعة')}</button>} />)}
         {report.quality.corrections.map((c) => <Row key={c.review_id} title={`${t('Open correction', 'تصحيح مفتوح')} · ${person(c.employee)}`} sub={`${when(c.reviewed_at)} · ${c.corrections}`} />)}
         {!report.quality.pending.length && !report.quality.corrections.length && empty}
       </>;
@@ -210,7 +210,7 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
   return (
     <section className="lz-board" aria-label={t('Level Zero board', 'لوحة المستوى صفر')}>
       <div className="lz-head">
-        <div><p className="alk-eyebrow">{t('LEVEL ZERO', 'المستوى صفر')}</p><h2>{t('Standard vs actual', 'المعيار مقابل الفعلي')}</h2>
+        <div><p className="app-eyebrow">{t('LEVEL ZERO', 'المستوى صفر')}</p><h2>{t('Standard vs actual', 'المعيار مقابل الفعلي')}</h2>
           {report && <p className="lz-mode">{report.escalation_mode === 'log_only' ? t('Escalations: log only (baseline week) — recorded, nobody notified.', 'التصعيد: تسجيل فقط (أسبوع القياس) — يُسجَّل ولا يُنبَّه أحد.') : t('Escalations: live.', 'التصعيد: مفعّل.')}</p>}</div>
         <div className="lz-ranges" role="group" aria-label={t('Date range', 'الفترة')}>
           {RANGES.map(([k, en, ar]) => <button key={k} type="button" aria-pressed={rangeKey === k} onClick={() => setRangeKey(k)}>{isAr ? ar : en}</button>)}
@@ -235,8 +235,8 @@ export default function LevelZeroBoard({ isAr, timeZone = 'Asia/Riyadh' }: { isA
         ))}
         {range && <SalesRequestsCard from={range.from} to={range.to} isAr={isAr} timeZone={tz} />}
       </div>}
-      {report?.is_manager && <section className="alk-panel">
-        <button type="button" className="alk-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>
+      {report?.is_manager && <section className="app-panel">
+        <button type="button" className="app-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>
         {readiness && <div className="mt-4"><LevelZeroReadiness isAr={isAr} onChanged={() => void load()} /></div>}
       </section>}
       {drill && report && <Modal open onClose={() => setDrill(null)} title={(() => { const c = cards.find((x) => x.key === drill); return c ? (isAr ? c.ar : c.en) : ''; })()} maxWidth="max-w-3xl">

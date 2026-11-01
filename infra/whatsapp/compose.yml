@@ -1,4 +1,4 @@
-name: alkhoyool-whatsapp
+name: app-whatsapp
 services:
   gateway:
     profiles: [manual-whatsapp]

@@ -7,7 +7,7 @@ WhatsApp.
 ## Who gets it
 
 A person gets the field rep view when **every Sales role they hold covers «sales»**
-(`alk_role_coverage.coverage = 'sales'`; today the role «وكيل مبيعات» / `agent`).
+(`app_role_coverage.coverage = 'sales'`; today the role «وكيل مبيعات» / `agent`).
 Customer service, the manager (coverage «none»), anyone holding both kinds of role,
 an owner and an administrator keep the full view. Change who gets it by changing
 the person's Sales role in Settings → Team & Access. No permission changes.
@@ -60,7 +60,7 @@ into view.
 The WhatsApp inbox used a fixed height that ignored the notch and home-bar insets
 of the installed app, so the page scrolled with the chat list and the tabs slid up
 under the header and the Tools button. The section now measures where it starts
-(`--alk-wa-top`) and the inbox fills exactly the rest of the screen
+(`--app-wa-top`) and the inbox fills exactly the rest of the screen
 (`src/pages/Sales/salesNav.css`).
 
 ## Preview

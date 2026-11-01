@@ -16,7 +16,7 @@ assert.match(args['--team'] ?? '', /^team_[A-Za-z0-9]+$/);
 assert.ok(existsSync(args['--vercel-cli'] ?? ''), 'Vercel CLI entrypoint missing');
 const profile = JSON.parse(readFileSync(resolve(root, 'config/file-ai.json'), 'utf8'));
 const isolation = JSON.parse(readFileSync(resolve(root, 'config/isolation.json'), 'utf8'));
-assert.equal(isolation.application, 'alkhoyool-os');
+assert.equal(isolation.application, 'wassel-developers');
 assert.equal(isolation.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
 assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
 assert.equal(profile.credentials.policy, 'owner-authorized-provider-reuse');

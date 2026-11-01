@@ -1,13 +1,13 @@
-# Alkhoyool OS
+# Wassel for Developers
 
 Independent application for الخيول العربية للتطوير العمراني. The audited source revision is recorded in `config/provenance.json`. This repository has fresh Git history, its own Supabase project and its own Vercel project.
 
 ## Foundation installed
 
 - Supabase: `bcarvwvdwybriatohjoz`, bound in `config/isolation.json`.
-- GitHub: https://github.com/wasselre/alkhoyool-os (private).
-- Vercel: `alkhoyool-os`, project `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
-- Application URL: https://alkhoyool-os-wassel1.vercel.app.
+- GitHub: https://github.com/wasselre/wassel-developers (private).
+- Vercel: `wassel-developers`, project `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
+- Application URL: https://wassel-developers.vercel.app.
 - Reviewed baseline installed: 450 application tables, 79 views, inherited functions, constraints, triggers and indexes; all application tables have RLS.
 - Configuration only: 43 models, five model groups, seven roles, four profiles, five workflow groups and four marketing content types. Marketing content workflow references were cleared because business workflows are excluded.
 - Eleven private, empty storage buckets. No source users, records, conversations, files, credentials or historical migrations were imported.
@@ -28,7 +28,7 @@ Capabilities have since been switched on one at a time, each by its own config a
 
 ## Development and verification
 
-Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `C:/Users/rayan/Claude/alkhoyool-sessions`. Every release requires an explicit push/deploy request. Code-only changes ship with `node scripts/ship.mjs`; releases with migrations also take the project release lock. Run `node scripts/verify.mjs` for the fast checks, or add `--full` for everything CI runs. The worktree tool does not publish or deploy.
+Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `C:/Users/rayan/Claude/app-sessions`. Every release requires an explicit push/deploy request. Code-only changes ship with `node scripts/ship.mjs`; releases with migrations also take the project release lock. Run `node scripts/verify.mjs` for the fast checks, or add `--full` for everything CI runs. The worktree tool does not publish or deploy.
 
 Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
 

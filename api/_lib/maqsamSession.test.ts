@@ -4,7 +4,7 @@ vi.mock('./maqsam',()=>({MaqsamError:class extends Error {constructor(public sta
 import { maqsamCaller, accessiblePhone } from './maqsamAccess';
 import { listAgents, autoLoginUrl } from './maqsam';
 import { sessionAction } from '../maqsam/session';
-const req=()=>new Request('https://alkhoyool.invalid/api/maqsam/session',{method:'POST',body:JSON.stringify({phone:'0500000001',email:'forged@example.test'})});
+const req=()=>new Request('https://app.invalid/api/maqsam/session',{method:'POST',body:JSON.stringify({phone:'0500000001',email:'forged@example.test'})});
 beforeEach(()=>vi.resetAllMocks());
 describe('Maqsam calling authorization',()=>{
   it('rejects an unmapped user before any provider access',async()=>{
@@ -33,20 +33,20 @@ describe('Maqsam calling authorization',()=>{
     vi.mocked(maqsamCaller).mockResolvedValue({client:{} as never,context:{user_id:'u',email:'agent@example.test',is_manager:false}});
     vi.mocked(listAgents).mockResolvedValue([{email:'agent@example.test',active:true,outgoingEnabled:false,incomingEnabled:true,state:{state:'Available'}}]);
     vi.mocked(autoLoginUrl).mockResolvedValue('https://portal.mq.maqsam.com/autologin?auth_token=test');
-    const result=await sessionAction(new Request('https://alkhoyool.invalid/api/maqsam/session',{method:'POST',body:'{}'}));
+    const result=await sessionAction(new Request('https://app.invalid/api/maqsam/session',{method:'POST',body:'{}'}));
     expect(result).toMatchObject({status:{incomingEnabled:true,outgoingEnabled:false,state:'Available'}});
     expect(autoLoginUrl).toHaveBeenCalledWith('agent@example.test',undefined);expect(accessiblePhone).not.toHaveBeenCalled();
   });
   it('refuses receiving mode for agents without incoming permission',async()=>{
     vi.mocked(maqsamCaller).mockResolvedValue({client:{} as never,context:{user_id:'u',email:'agent@example.test',is_manager:false}});
     vi.mocked(listAgents).mockResolvedValue([{email:'agent@example.test',active:true,outgoingEnabled:true,incomingEnabled:false}]);
-    await expect(sessionAction(new Request('https://alkhoyool.invalid/api/maqsam/session',{method:'POST',body:'{}'}))).rejects.toThrow('Incoming calls');
+    await expect(sessionAction(new Request('https://app.invalid/api/maqsam/session',{method:'POST',body:'{}'}))).rejects.toThrow('Incoming calls');
     expect(autoLoginUrl).not.toHaveBeenCalled();
   });
   it('reads live agent status without minting another login token',async()=>{
     vi.mocked(maqsamCaller).mockResolvedValue({client:{} as never,context:{user_id:'u',email:'agent@example.test',is_manager:false}});
     vi.mocked(listAgents).mockResolvedValue([{email:'agent@example.test',active:true,outgoingEnabled:true,incomingEnabled:true,state:{state:'Busy'}}]);
-    expect(await sessionAction(new Request('https://alkhoyool.invalid/api/maqsam/session'))).toMatchObject({state:'Busy',incomingEnabled:true});
+    expect(await sessionAction(new Request('https://app.invalid/api/maqsam/session'))).toMatchObject({state:'Busy',incomingEnabled:true});
     expect(autoLoginUrl).not.toHaveBeenCalled();expect(accessiblePhone).not.toHaveBeenCalled();
   });
 });

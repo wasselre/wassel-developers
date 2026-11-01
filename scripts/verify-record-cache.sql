@@ -37,12 +37,12 @@ begin
   perform set_config('rc_check.restricted_uid', '', true);
   for u in select x.auth_uid from public.users x
             where x.is_active and x.auth_uid is not null
-              and not exists (select 1 from public.alk_system_owners o where o.user_id = x.id)
-              and exists (select 1 from alkhoyool_private.user_role_ids(alkhoyool_private.workspace_of_kind('sales'), x.id))
+              and not exists (select 1 from public.app_system_owners o where o.user_id = x.id)
+              and exists (select 1 from app_private.user_role_ids(app_private.workspace_of_kind('sales'), x.id))
             order by x.id loop
     perform set_config('request.jwt.claims', jsonb_build_object('sub', u.auth_uid::text, 'role', 'authenticated')::text, true);
-    is_admin := alkhoyool_private.is_foundation_administrator();
-    reads_all := alkhoyool_private.sales_reads_all();
+    is_admin := app_private.is_foundation_administrator();
+    reads_all := app_private.sales_reads_all();
     if not is_admin and reads_all and current_setting('rc_check.reads_all_uid') = '' then
       perform set_config('rc_check.reads_all_uid', u.auth_uid::text, true);
     elsif not is_admin and not reads_all and current_setting('rc_check.restricted_uid') = '' then
@@ -51,7 +51,7 @@ begin
   end loop;
   perform set_config('request.jwt.claims', '', true);
   perform set_config('rc_check.owner_uid', coalesce((
-    select x.auth_uid::text from public.alk_system_owners o join public.users x on x.id = o.user_id
+    select x.auth_uid::text from public.app_system_owners o join public.users x on x.id = o.user_id
      where x.is_active order by x.id limit 1), ''), true);
   if current_setting('rc_check.reads_all_uid') = '' and current_setting('rc_check.restricted_uid') = '' then
     raise exception 'no sales participant to check';

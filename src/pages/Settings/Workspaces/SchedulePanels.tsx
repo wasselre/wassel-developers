@@ -5,7 +5,7 @@
  * role's duties), duties added or removed, time off — and their work WhatsApp
  * number (Members tab). The weekly roster and the right-now panel live in
  * DutyRoster.tsx (Coverage tab). Everything is saved through
- * alk_coverage_save, which checks permissions and writes the audit log.
+ * app_coverage_save, which checks permissions and writes the audit log.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Phone, Plus, Save, Trash2 } from 'lucide-react';

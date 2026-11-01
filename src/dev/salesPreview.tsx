@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { SEED_MODELS } from '@/data/seedModels';
-import { installSalesPreviewRpc, type SalesSettings } from '@/lib/alkhoyoolSales/client';
-import { riyadhDay } from '@/lib/alkhoyoolSales/routing';
+import { installSalesPreviewRpc, type SalesSettings } from '@/lib/appSales/client';
+import { riyadhDay } from '@/lib/appSales/routing';
 import { installResponsePreviewRpc, type ResponseBoard } from '@/lib/levelZero/responses';
 import { installNextActionPreviewRpc, actionDelay } from '@/lib/levelZero/nextAction';
 import { installCallTapPreviewRpc } from '@/lib/levelZero/callTap';
@@ -71,10 +71,10 @@ const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_
 useAppStore.setState({ initialized: true, currentUserId: id(1), language: 'ar', models: SEED_MODELS, users, profiles: [profile], records, loadChatsFromHaberchat: async () => {}, subscribeToAllChats: () => {}, unsubscribeFromAllChats: () => {}, saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'Synthetic preview: database writes are disabled.' }) });
 const settings: SalesSettings = { workload_agents: users.map(u => ({ user_id: u.id, available: true, capacity_per_day: 8 })), is_manager: true, agents: users.map(u => ({ user_id: u.id, role: 'agent', available: true, daily_limit: 8, project_ids: [id(u.id === id(1) ? 101 : 102)] })), mappings: [{ signal: 'ad', value: 'synthetic-ad', project_id: id(101) }], allocations: specs.map((_, i) => ({ task_id: id(301 + i), agent_id: id(1), working_day: riyadhDay(), reason: i === 2 ? 'overflow' : 'project' })), policy: { hot_lead_minutes: 5, whatsapp_wait_hours: 24, whatsapp_escalation_days: 5, after_visit_attempt_cap: 3, no_show_hours: 6, unknown_project: 'any_available', cancelled_tasks_count: true } };
 installSalesPreviewRpc((name, args) => {
-  if (name === 'alk_sales_settings') return settings;
-  if (name === 'alk_sales_policy_read') return settings.policy;
+  if (name === 'app_sales_settings') return settings;
+  if (name === 'app_sales_policy_read') return settings.policy;
   // The task's calls (synthetic): an answered call with summary, transcript and a recording file.
-  if (name === 'alk_task_calls') {
+  if (name === 'app_task_calls') {
     const task = Object.values(records).flat().find(r => r.id === args.p_task);
     const missed = task?.data.call_missed === true;
     return [{ id: id(931), direction: 'inbound', status: missed ? 'no_answer' : 'completed', at: stamp(-0.2), duration_seconds: missed ? null : 147, agent_name: 'سلمان · نموذج',
@@ -82,8 +82,8 @@ installSalesPreviewRpc((name, args) => {
       transcript: missed ? null : 'agent: السلام عليكم، معك سلمان من الخيول العربية.\ncustomer: وعليكم السلام، أبي أسأل عن مشروع لافندر.\nagent: أبشر، كم غرفة تحتاج؟ · نموذج',
       recording_status: missed ? null : 'ready', recording_file_id: missed ? null : id(932) }];
   }
-  // Who called (synthetic, in memory only): mirrors alk_call_result_save's outcomes.
-  if (name === 'alk_call_result_save') {
+  // Who called (synthetic, in memory only): mirrors app_call_result_save's outcomes.
+  if (name === 'app_call_result_save') {
     const task = Object.values(records).flat().find(r => r.id === args.p_task)!;
     const p = (args.p_payload ?? {}) as Record<string, string>;
     const action = String(args.p_action);
@@ -126,13 +126,13 @@ const board: ResponseBoard = {
     { channel_key: 'maqsam_sync', label_en: 'Calls (Maqsam) sync', label_ar: 'مزامنة المكالمات (مقسم)', enabled: false, last_ok_at: null, error: null, status: 'off', detail: {} },
   ],
 };
-installResponsePreviewRpc(name => { if (name === 'alk_response_board') return board; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
+installResponsePreviewRpc(name => { if (name === 'app_response_board') return board; throw new Error('Synthetic preview: writes and integrations are disabled.'); });
 // Level Zero next action (synthetic): the database computes this from the live
 // catalog and coverage; the preview approximates it from the seed catalog.
 installNextActionPreviewRpc((name, args) => {
-  if (name === 'alk_sales_catalog') return { catalog: DEFAULT_SALES_PROCESS, config: { default_contact_time: '10:00' }, timezone: 'Asia/Riyadh', can_manage: false, current_version: 1,
+  if (name === 'app_sales_catalog') return { catalog: DEFAULT_SALES_PROCESS, config: { default_contact_time: '10:00' }, timezone: 'Asia/Riyadh', can_manage: false, current_version: 1,
     task_types: DEFAULT_SALES_PROCESS.followup_types.map(t => ({ key: t.type, name_en: t.label_en, name_ar: t.label_ar, active: true })), roles: [] };
-  if (name !== 'alk_sales_next_action_preview') throw new Error('Synthetic preview: writes and integrations are disabled.');
+  if (name !== 'app_sales_next_action_preview') throw new Error('Synthetic preview: writes and integrations are disabled.');
   const task = Object.values(records).flat().find(r => r.id === args.p_task)!;
   const type = (task.data.followup_type as string[])[0]!;
   const o = getOutcomeConfig(type, String(args.p_outcome));
@@ -147,12 +147,12 @@ installNextActionPreviewRpc((name, args) => {
     assignee: 'owner', person_user_id: id(1), person_name_en: users[0]!.name_en, person_name_ar: users[0]!.name_ar, covering_for: null, capped, attempt: Number(task.data.followup_number ?? 1),
     max_attempts: o?.max_attempts ?? null, stage: null, status: null, terminal: !!o?.is_terminal, waiting: o?.waiting ?? null, rule: 'synthetic', note_en: null, note_ar: null, timezone: 'Asia/Riyadh' };
 });
-// The Call-button tap (synthetic): recorded on the task like alk_followup_call_tap
+// The Call-button tap (synthetic): recorded on the task like app_followup_call_tap
 // (first tap kept, every tap listed); window.__callTaps shows what was logged.
 const taps: Array<{ task: string; at: string }> = [];
 (window as unknown as { __callTaps: typeof taps }).__callTaps = taps;
 installCallTapPreviewRpc((name, args) => {
-  if (name !== 'alk_followup_call_tap') throw new Error('Synthetic preview: writes and integrations are disabled.');
+  if (name !== 'app_followup_call_tap') throw new Error('Synthetic preview: writes and integrations are disabled.');
   const task = Object.values(records).flat().find(r => r.id === args.p_task);
   if (!task) throw new Error('Unknown task');
   const at = new Date().toISOString();
@@ -163,7 +163,7 @@ installCallTapPreviewRpc((name, args) => {
 // The duty roster (synthetic): ?duty=off shows the "not on duty" line.
 const offDuty = new URLSearchParams(location.search).get('duty') === 'off';
 installDutyPreviewRpc((name) => {
-  if (name !== 'alk_my_duty') throw new Error('Synthetic preview: writes and integrations are disabled.');
+  if (name !== 'app_my_duty') throw new Error('Synthetic preview: writes and integrations are disabled.');
   const evening = new Date(now); evening.setUTCHours(19, 0, 0, 0);
   return offDuty
     ? { now: stamp(0), timezone: 'Asia/Riyadh', duties: ['own_followups'], on_duty: false, until: null, covering_for: null, next_at: stamp(3), next_duties: ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups'] }

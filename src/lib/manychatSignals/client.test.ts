@@ -22,7 +22,7 @@ describe('ManyChat signals helpers', () => {
   it('measures reply minutes and normalizes the ManyChat email', () => {
     expect(minutesBetween('2027-01-03T07:02:00Z', '2027-01-03T07:05:30Z')).toBe(3.5);
     expect(minutesBetween(null, '2027-01-03T07:05:30Z')).toBeNull();
-    expect(normalizeManyChatEmail('  Ahmed@Alkhoyool.SA ')).toEqual({ email: 'ahmed@alkhoyool.sa', valid: true });
+    expect(normalizeManyChatEmail('  Ahmed@App.SA ')).toEqual({ email: 'ahmed@app.sa', valid: true });
     expect(normalizeManyChatEmail('')).toEqual({ email: null, valid: true });
     expect(normalizeManyChatEmail('not an email').valid).toBe(false);
   });

@@ -1,6 +1,6 @@
 # Digital reservation signing
 
-Owner request, 2026-10-19. Built on branch `claude/reservation-form-v2-7649c837`; **not released** (migration `20261020090000_alkhoyool_reservation_signing.sql` is not applied, official WhatsApp and SMS sending are not switched on).
+Owner request, 2026-10-19. Built on branch `claude/reservation-form-v2-7649c837`; **not released** (migration `20261020090000_reservation_signing.sql` is not applied, official WhatsApp and SMS sending are not switched on).
 
 Owner decisions: one-time codes go by **official WhatsApp through Meta's Cloud API** (not ManyChat, owner 2026-10-19), SMS only as an optional backup; the **agent** confirms the payment (not accounting, for now); confirming applies the **company signature automatically**; a reservation with an uploaded receipt **does not expire** until confirmed or cancelled; fee and duration are a **company default with optional per-project values**. Legal review of OTP + drawn signature + audit trail: done by the owner.
 
@@ -22,7 +22,7 @@ After the receipt is uploaded (or once the reservation is confirmed) the custome
 
 ## Settings: Sales → Settings → Reservation form
 
-`alk_reservation_form_versions`: title, terms (1–40), bank (name, account name, Saudi IBAN), default fee and duration, per-project fee/duration, signatory name and title, signature (drawn or uploaded PNG/JPEG under 500 KB) and stamp. Only admins and holders of `workspace.settings.manage` in Sales can save (`alk_reservation_form_save`, with a stale-version check); every save is a new immutable version. The seed (version 1) is the owner's Word form «نموذج حجز وحدة» with Al Rajhi bank details, fee 20,000 and 2 days. **No reservation can be confirmed until the signatory and signature are set.**
+`app_reservation_form_versions`: title, terms (1–40), bank (name, account name, Saudi IBAN), default fee and duration, per-project fee/duration, signatory name and title, signature (drawn or uploaded PNG/JPEG under 500 KB) and stamp. Only admins and holders of `workspace.settings.manage` in Sales can save (`app_reservation_form_save`, with a stale-version check); every save is a new immutable version. The seed (version 1) is the owner's Word form «نموذج حجز وحدة» with Al Rajhi bank details, fee 20,000 and 2 days. **No reservation can be confirmed until the signatory and signature are set.**
 
 ## What agents can change
 
@@ -32,17 +32,17 @@ After the receipt is uploaded (or once the reservation is confirmed) the custome
 
 - Link: 256-bit random token, stored only as a SHA-256 hash, one active link per reservation (a new link revokes the old one). It works only while the request is open (or held), or after confirmation to download the signed copy.
 - One-time code: 6 digits, sent by official WhatsApp (an approved authentication template with a copy-code button), or by SMS if WhatsApp is not set up, **only to the phone frozen on the reservation** (Saudi mobile numbers only), stored hashed, valid 5 minutes, 5 tries per code, 60 seconds between codes, at most 8 codes per link and 12 per phone per day, 15 wrong tries per hour lock the link.
-- **The code is on again since 2026-10-29** (`ALKHOYOOL_RESERVATION_CODE=required` in Vercel, after WhatsApp started sending from 9200 18322). History: **from 2026-10-25 to 2026-10-29 there was no code (owner).** WhatsApp template sends are refused by Meta with #200 because the WhatsApp account «الخيول العربية» pays through ManyChat's credit line (Billing hub: «Credit line · ManyChat Inc · Default»; Meta refuses to make another card default), so only ManyChat's app can send on it. Until that is solved, opening the secret link starts the session directly (`alk_reservation_open_session`, migration `20261025140000`, service role only, same state checks). It is recorded as «فتح الرابط دون رمز» (`link_opened`), never as a verified phone, and the signing record says "via the client's private link sent to the phone". Set the Vercel variable `ALKHOYOOL_RESERVATION_CODE=required` (and redeploy) to bring the code back once WhatsApp or SMS can send. Anyone holding the link can open and sign while the code is off, so agents send it only to the client's own phone.
+- **The code is on again since 2026-10-29** (`APP_RESERVATION_CODE=required` in Vercel, after WhatsApp started sending from 9200 18322). History: **from 2026-10-25 to 2026-10-29 there was no code (owner).** WhatsApp template sends are refused by Meta with #200 because the WhatsApp account «الخيول العربية» pays through ManyChat's credit line (Billing hub: «Credit line · ManyChat Inc · Default»; Meta refuses to make another card default), so only ManyChat's app can send on it. Until that is solved, opening the secret link starts the session directly (`app_reservation_open_session`, migration `20261025140000`, service role only, same state checks). It is recorded as «فتح الرابط دون رمز» (`link_opened`), never as a verified phone, and the signing record says "via the client's private link sent to the phone". Set the Vercel variable `APP_RESERVATION_CODE=required` (and redeploy) to bring the code back once WhatsApp or SMS can send. Anyone holding the link can open and sign while the code is off, so agents send it only to the client's own phone.
 - Session: 30 minutes, random token in an http-only, Secure, SameSite=Strict cookie scoped to `/api/reservation-link`, stored hashed.
 - The customer sees the frozen document only. Signing requires the document fingerprint the customer saw to match the stored one. Signatures (client and company) are immutable rows with signer name, time, phone, IP, device and the document fingerprint. Automatic sends by staff (WhatsApp template or SMS) are capped at 5 per reservation per day.
 - Receipt: PDF/JPEG/PNG/WebP/HEIC up to 10 MB, uploaded straight to private storage with a one-time URL into the sales agent's file area (`<agent auth id>/<file id>.<ext>`); the server checks the stored object's size and type before linking it.
-- Every database step for the public side runs through `alk_reservation_public`, executable only by the service role; the tables have RLS on and no grants to `anon`/`authenticated`.
-- Every step is recorded in `alk_reservation_link_events` and the unit's transaction history; the signed PDF ends with a "سجل التوقيع الإلكتروني" page (signatures, times, IPs, devices, fingerprint).
+- Every database step for the public side runs through `app_reservation_public`, executable only by the service role; the tables have RLS on and no grants to `anon`/`authenticated`.
+- Every step is recorded in `app_reservation_link_events` and the unit's transaction history; the signed PDF ends with a "سجل التوقيع الإلكتروني" page (signatures, times, IPs, devices, fingerprint).
 
 ## Capability change (reviewed with this branch)
 
 - New public route `/api/reservation-link` (`src/lib/isolation/reservationLink.ts`, added to `apiPathEnabled` and `config/api-isolation-inventory.json`).
-- Outbound requests, each behind its own switch: a POST to `graph.facebook.com/v26.0/<ALKHOYOOL_WA_PHONE_NUMBER_ID>/messages` (template messages only) while `ALKHOYOOL_WA_TEMPLATES_ENABLED=true`; a POST to the chosen SMS provider while `ALKHOYOOL_SMS_ENABLED=true`. The Meta advertising guard (`api/_lib/meta/transport.ts`) lets only that messages edge through; every other Meta change stays blocked.
+- Outbound requests, each behind its own switch: a POST to `graph.facebook.com/v26.0/<APP_WA_PHONE_NUMBER_ID>/messages` (template messages only) while `APP_WA_TEMPLATES_ENABLED=true`; a POST to the chosen SMS provider while `APP_SMS_ENABLED=true`. The Meta advertising guard (`api/_lib/meta/transport.ts`) lets only that messages edge through; every other Meta change stays blocked.
 - The customer page `/r/:token` (`src/pages/ReservationLink`).
 
 ## Switching on official WhatsApp (Meta Cloud API)
@@ -52,15 +52,15 @@ After the receipt is uploaded (or once the reservation is confirmed) the custome
 - **Billing:** the new account bills the company's Visa ending 9161 (default; Saudi riyal; Riyadh time). It has no partner.
 - **Number:** +966 9200 18322, **Phone number ID 1432074449983898**. It was deleted from the old account, added here, verified by voice call and registered (the owner chose the PIN). Its display name was in review at the switch.
 - **Templates (all approved):** `reservation_code`, `reservation_link_v2` and `reservation_signed_copy_v2`, the same text as before.
-- **App:** the system user alkhoyool-reservations has full access, and the app is subscribed.
-- **Vercel:** `ALKHOYOOL_WA_PHONE_NUMBER_ID` = 1432074449983898.
+- **App:** the system user app-reservations has full access, and the app is subscribed.
+- **Vercel:** `APP_WA_PHONE_NUMBER_ID` = 1432074449983898.
 - **Test:** the first test code to a staff phone was accepted by Meta.
 
 06015 stays in the ManyChat account, untouched.
 
-**Done on 2026-10-19 (owner's Chrome, owner approved each submit):** the WhatsApp account «الخيول العربية» (ID 501357543062916) is owned by the business Alkhoyool Alarabia; sending number +966 9200 06015, **Phone number ID 571204222741608** (the same number ManyChat uses). Templates: `reservation_code` (Authentication, Arabic, copy code, 5-minute expiry and validity) — active; `reservation_link` and `reservation_signed_copy` (Utility, Arabic, dynamic button `https://sign.alkhoyool.com/r/{{1}}`, Meta link tracking off) — in review.
+**Done on 2026-10-19 (owner's Chrome, owner approved each submit):** the WhatsApp account «الخيول العربية» (ID 501357543062916) is owned by the business Alkhoyool Alarabia; sending number +966 9200 06015, **Phone number ID 571204222741608** (the same number ManyChat uses). Templates: `reservation_code` (Authentication, Arabic, copy code, 5-minute expiry and validity) — active; `reservation_link` and `reservation_signed_copy` (Utility, Arabic, dynamic button `https://sign.app.com/r/{{1}}`, Meta link tracking off) — in review.
 
-**Customer address:** `https://alkhoyool.wassel.re` for now (`publicOrigin` in `src/lib/isolation/reservationLink.ts`; owner 2026-10-19, no access to alkhoyool.com DNS yet). It is also the staff address, so nothing is redirected. The first link templates (`reservation_link`, `reservation_signed_copy`) point to `sign.alkhoyool.com` and are not used; the ones in use point to `https://alkhoyool.wassel.re/r/{{1}}`. Moving to an alkhoyool.com address later means new templates with that URL and changing `publicOrigin`.
+**Customer address:** `https://demo.app.wassel.re` for now (`publicOrigin` in `src/lib/isolation/reservationLink.ts`; owner 2026-10-19, no access to app.com DNS yet). It is also the staff address, so nothing is redirected. The first link templates (`reservation_link`, `reservation_signed_copy`) point to `sign.app.com` and are not used; the ones in use point to `https://demo.app.wassel.re/r/{{1}}`. Moving to an app.com address later means new templates with that URL and changing `publicOrigin`.
 
 In Meta Business Manager, in the business that owns the WhatsApp Business Account:
 
@@ -75,13 +75,13 @@ Vercel Production variables, set by the owner (never in chat):
 
 | Variable | Value |
 | --- | --- |
-| `ALKHOYOOL_WA_TEMPLATES_ENABLED` | `true` |
-| `ALKHOYOOL_WA_TOKEN` | the system user's permanent token |
-| `ALKHOYOOL_WA_PHONE_NUMBER_ID` | the Phone number ID |
-| `ALKHOYOOL_WA_CODE_TEMPLATE` | `reservation_code` |
-| `ALKHOYOOL_WA_LINK_TEMPLATE` | `reservation_link_v2` (optional; the wassel address) |
-| `ALKHOYOOL_WA_COPY_TEMPLATE` | `reservation_signed_copy_v2` (optional; the wassel address) |
-| `ALKHOYOOL_WA_TEMPLATE_LANGUAGE` | `ar` (default) |
+| `APP_WA_TEMPLATES_ENABLED` | `true` |
+| `APP_WA_TOKEN` | the system user's permanent token |
+| `APP_WA_PHONE_NUMBER_ID` | the Phone number ID |
+| `APP_WA_CODE_TEMPLATE` | `reservation_code` |
+| `APP_WA_LINK_TEMPLATE` | `reservation_link_v2` (optional; the wassel address) |
+| `APP_WA_COPY_TEMPLATE` | `reservation_signed_copy_v2` (optional; the wassel address) |
+| `APP_WA_TEMPLATE_LANGUAGE` | `ar` (default) |
 
 Without the link templates, the code still goes by WhatsApp and agents send the link from their own WhatsApp or by copying it. Meta charges per delivered template message (authentication and utility rates). After switching on, send one code to a staff phone before telling agents.
 
@@ -91,11 +91,11 @@ Vercel Production variables, set by the owner:
 
 | Variable | Value |
 | --- | --- |
-| `ALKHOYOOL_SMS_ENABLED` | `true` |
-| `ALKHOYOOL_SMS_PROVIDER` | `taqnyat`, `unifonic` or `msegat` |
-| `ALKHOYOOL_SMS_API_KEY` | Taqnyat bearer token / Unifonic AppSid / Msegat apiKey |
-| `ALKHOYOOL_SMS_SENDER` | the registered sender name |
-| `ALKHOYOOL_SMS_USERNAME` | Msegat only |
+| `APP_SMS_ENABLED` | `true` |
+| `APP_SMS_PROVIDER` | `taqnyat`, `unifonic` or `msegat` |
+| `APP_SMS_API_KEY` | Taqnyat bearer token / Unifonic AppSid / Msegat apiKey |
+| `APP_SMS_SENDER` | the registered sender name |
+| `APP_SMS_USERNAME` | Msegat only |
 
 `APP_URL` must be the production origin (links in texts). The provider request shapes are in `api/_lib/sms.ts`; confirm them against the provider's current documentation with the real account before switching on, and send one test code to a staff phone.
 

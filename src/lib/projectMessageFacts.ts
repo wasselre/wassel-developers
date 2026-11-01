@@ -35,7 +35,7 @@ export type { Bilingual, NumericRange, ProjectMessageFacts };
  * `/project?id=<all_projects id>#units` — `cleanUrls` rewrites `/project` →
  * `project.html`, and the `#units` anchor jumps straight to the units grid.
  */
-const WEBSITE_BASE = 'https://alkhoyool.com';
+const WEBSITE_BASE = 'https://app.com';
 
 function websiteUnitsLinkFor(allProjectId: string | null): string | null {
   if (!allProjectId) return null;

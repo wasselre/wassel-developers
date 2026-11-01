@@ -9,8 +9,8 @@ const SERVER_KEYS = ['source_import', 'source_import_hash', 'maqsam_payload'];
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
-GRANT USAGE ON SCHEMA public, auth, alkhoyool_private TO anon, authenticated, service_role;
+CREATE SCHEMA auth; CREATE SCHEMA app_private;
+GRANT USAGE ON SCHEMA public, auth, app_private TO anon, authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE NOT NULL);
 CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid NOT NULL REFERENCES models, data jsonb NOT NULL,
@@ -42,7 +42,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 GRANT EXECUTE ON FUNCTION public.record_save(uuid, uuid, jsonb) TO authenticated;
 `);
 
-const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_slim.sql'));
+const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_boot_records_slim.sql'));
 const sql = readFileSync('supabase/migrations/' + file, 'utf8');
 await db.exec(sql);
 
@@ -136,7 +136,7 @@ await test('rows without the keys are untouched; updates of other columns do not
 
 await test('a deliberate server cleanup can remove them', async () => {
   await q('begin');
-  await q(`set local alkhoyool.drop_server_keys = 'on'`);
+  await q(`set local app.drop_server_keys = 'on'`);
   await q('update records set data = data - $2::text where id = $1', [call, 'maqsam_payload']);
   await q('commit');
   assert.equal('maqsam_payload' in (await stored(call)).data, false);
@@ -174,7 +174,7 @@ await test('records_boot is read-only for the app and closed to anon', async () 
 
 await test('the trigger function cannot be called directly by the app', async () => {
   const grants = await q(`select grantee from information_schema.routine_privileges
-    where routine_schema = 'alkhoyool_private' and routine_name = 'keep_server_keys' and grantee in ('anon','authenticated','PUBLIC')`);
+    where routine_schema = 'app_private' and routine_name = 'keep_server_keys' and grantee in ('anon','authenticated','PUBLIC')`);
   assert.deepEqual(grants, []);
 });
 
@@ -190,7 +190,7 @@ await test('the view and the trigger list the same keys', async () => {
 // clients.notes, phone_calls.maqsam_segments and phone_calls.transcription_text
 // are left out of records_boot too; saves keep them; clients' notes only gain
 // entries.
-const notesFile = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_notes.sql'));
+const notesFile = readdirSync('supabase/migrations').find((n) => n.endsWith('_boot_records_notes.sql'));
 const notesSql = readFileSync('supabase/migrations/' + notesFile, 'utf8');
 await db.exec(notesSql);
 const SLIM = { clients: ['notes'], phone_calls: ['maqsam_segments', 'transcription_text'] };
@@ -275,7 +275,7 @@ await test('the trigger knows the model even when the writer cannot read models'
 
 await test('a deliberate server cleanup can still remove notes', async () => {
   await q('begin');
-  await q(`set local alkhoyool.drop_server_keys = 'on'`);
+  await q(`set local app.drop_server_keys = 'on'`);
   await q('update records set data = jsonb_set(data, $2, $3) where id = $1', [client2, '{notes}', JSON.stringify([n1])]);
   await q('commit');
   assert.deepEqual((await stored(client2)).data.notes, [n1]);

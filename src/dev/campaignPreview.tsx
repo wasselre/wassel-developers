@@ -129,31 +129,31 @@ function Preview() {
   const t = (x: string, e: string) => (ar ? x : e);
   return (
     <MemoryRouter>
-      <div className="alk-marketing" dir={ar ? 'rtl' : 'ltr'} lang={ar ? 'ar' : 'en'} style={{ padding: 24, maxWidth: 1240, margin: '30px auto', fontFamily: 'Arial', background: '#f5f2ee' }}>
-        <div className="alk-actions" style={{ marginBottom: 16 }}>
-          <button className="alk-btn" onClick={() => setAr(!ar)}>{ar ? 'English' : 'العربية'}</button>
-          <button className="alk-btn" onClick={() => setPage('list')}>{t('قائمة الحملات', 'Campaigns list')}</button>
-          <button className="alk-btn" onClick={() => setPage('live')}>{t('حملة تعمل', 'Running campaign')}</button>
-          <button className="alk-btn" onClick={() => setPage('plan')}>{t('حملة ليست في Meta', 'Campaign not in Meta')}</button>
+      <div className="app-marketing" dir={ar ? 'rtl' : 'ltr'} lang={ar ? 'ar' : 'en'} style={{ padding: 24, maxWidth: 1240, margin: '30px auto', fontFamily: 'Arial', background: '#f5f2ee' }}>
+        <div className="app-actions" style={{ marginBottom: 16 }}>
+          <button className="app-btn" onClick={() => setAr(!ar)}>{ar ? 'English' : 'العربية'}</button>
+          <button className="app-btn" onClick={() => setPage('list')}>{t('قائمة الحملات', 'Campaigns list')}</button>
+          <button className="app-btn" onClick={() => setPage('live')}>{t('حملة تعمل', 'Running campaign')}</button>
+          <button className="app-btn" onClick={() => setPage('plan')}>{t('حملة ليست في Meta', 'Campaign not in Meta')}</button>
         </div>
         {page === 'list' ? (
-          <div className="alk-grid cards">
+          <div className="app-grid cards">
             {[[LIVE, 'C-002', 'Samma - IG1'], [PLAN, 'C-001', 'اختبار ربط Meta — متوقف دون إنفاق']].map(([id, ref, title]) => (
-              <article className="alk-card clickable" key={id} onClick={() => setPage(id === LIVE ? 'live' : 'plan')}>
-                <div className="alk-card-top"><span className="alk-ref">{ref}</span></div>
-                <span className="alk-card-title">{title}</span>
-                <div className="alk-divider" />
+              <article className="app-card clickable" key={id} onClick={() => setPage(id === LIVE ? 'live' : 'plan')}>
+                <div className="app-card-top"><span className="app-ref">{ref}</span></div>
+                <span className="app-card-title">{title}</span>
+                <div className="app-divider" />
                 <CampaignCardLive campaignId={id!} ar={ar} apis={apis} />
               </article>
             ))}
           </div>
         ) : (
           <>
-            <span className="alk-eyebrow">{page === 'live' ? 'C-002' : 'C-001'}</span>
+            <span className="app-eyebrow">{page === 'live' ? 'C-002' : 'C-001'}</span>
             <h2>{page === 'live' ? 'Samma - IG1' : 'اختبار ربط Meta — متوقف دون إنفاق'}</h2>
             <CampaignLive key={page} campaignId={page === 'live' ? LIVE : PLAN} projectId="p" ar={ar} apis={apis} creativeOf={creativeOf}
-              contentCount={page === 'live' ? 5 : 0} content={<p className="alk-sidebar-note">{t('(جدول المحتوى كما هو اليوم)', '(the content table, as today)')}</p>}
-              setup={<div className="alk-card"><h3 className="alk-panel-title">{t('خطة الحملة في التطبيق · إنشاؤها في Meta', "The campaign's plan · creating it in Meta")}</h3></div>} />
+              contentCount={page === 'live' ? 5 : 0} content={<p className="app-sidebar-note">{t('(جدول المحتوى كما هو اليوم)', '(the content table, as today)')}</p>}
+              setup={<div className="app-card"><h3 className="app-panel-title">{t('خطة الحملة في التطبيق · إنشاؤها في Meta', "The campaign's plan · creating it in Meta")}</h3></div>} />
           </>
         )}
       </div>

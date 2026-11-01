@@ -1,5 +1,5 @@
 // Local PGlite checks for the hourly channel outage reminder
-// (20261012150000_alkhoyool_channel_outage_reminders.sql). channel_health,
+// (20261012150000_channel_outage_reminders.sql). channel_health,
 // lz_notify and the workspace helpers are stubbed to their contracts so the
 // 2026-10-11 collector outage can be replayed minute by minute; the full
 // Level Zero chain runs in test-response-database.mjs. Synthetic data only.
@@ -10,20 +10,20 @@ import assert from 'node:assert/strict';
 const SUPERVISOR = '00000000-0000-4000-8000-000000000001';
 const db = new PGlite();
 await db.exec(`
-CREATE SCHEMA alkhoyool_private;
+CREATE SCHEMA app_private;
 CREATE TABLE public.system_alerts(id bigserial PRIMARY KEY, kind text NOT NULL, severity text NOT NULL DEFAULT 'warning',
   detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz);
 CREATE TABLE public.notifications(id bigserial PRIMARY KEY, user_id uuid, kind text, title_en text, title_ar text, body_en text, body_ar text,
   url text, dedupe_key text UNIQUE, created_at timestamptz);
 CREATE TABLE public.test_channels(channel_key text PRIMARY KEY, label_en text, label_ar text, enabled boolean, last_ok_at timestamptz, error text, status text);
-CREATE FUNCTION alkhoyool_private.workspace_of_kind(text) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-4000-8000-0000000000aa'::uuid $$;
-CREATE FUNCTION alkhoyool_private.ws_tz(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'Asia/Riyadh' $$;
-CREATE FUNCTION alkhoyool_private.ws_supervisor(uuid, uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '${SUPERVISOR}'::uuid $$;
-CREATE FUNCTION alkhoyool_private.channel_health(p_now timestamptz)
+CREATE FUNCTION app_private.workspace_of_kind(text) RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-4000-8000-0000000000aa'::uuid $$;
+CREATE FUNCTION app_private.ws_tz(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'Asia/Riyadh' $$;
+CREATE FUNCTION app_private.ws_supervisor(uuid, uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '${SUPERVISOR}'::uuid $$;
+CREATE FUNCTION app_private.channel_health(p_now timestamptz)
 RETURNS TABLE (channel_key text, label_en text, label_ar text, enabled boolean, last_ok_at timestamptz, error text, status text, detail jsonb)
 LANGUAGE sql AS $$ SELECT c.channel_key, c.label_en, c.label_ar, c.enabled, c.last_ok_at, c.error, c.status, '{}'::jsonb FROM public.test_channels c ORDER BY 1 $$;
 -- As the real lz_notify for a non-escalation kind: insert once per dedupe key.
-CREATE FUNCTION alkhoyool_private.lz_notify(p_user uuid, p_kind text, p_title_en text, p_title_ar text, p_body_en text, p_body_ar text, p_url text, p_dedupe text, p_at timestamptz)
+CREATE FUNCTION app_private.lz_notify(p_user uuid, p_kind text, p_title_en text, p_title_ar text, p_body_en text, p_body_ar text, p_url text, p_dedupe text, p_at timestamptz)
 RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
   IF p_user IS NULL THEN RETURN false; END IF;
@@ -36,11 +36,11 @@ INSERT INTO public.test_channels VALUES
   ('manychat_sync', 'WhatsApp (ManyChat) history sync', 'مزامنة سجل واتساب (ManyChat)', true, '2026-10-11T16:45:00Z', NULL, 'ok'),
   ('maqsam_sync', 'Calls (Maqsam) sync', 'مزامنة المكالمات (مقسم)', true, '2026-10-11T16:45:00Z', NULL, 'ok');
 `);
-await db.exec(readFileSync('supabase/migrations/20261012150000_alkhoyool_channel_outage_reminders.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261012150000_channel_outage_reminders.sql', 'utf8'));
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
-const tick = async at => scalar('select alkhoyool_private.health_tick($1)', [at]);
+const tick = async at => scalar('select app_private.health_tick($1)', [at]);
 const minutes = (from, to) => { const out = []; for (let t = Date.parse(from); t <= Date.parse(to); t += 60000) out.push(new Date(t).toISOString()); return out; };
 const reminders = async () => q(`select title_en, title_ar, body_en, body_ar, dedupe_key, created_at from notifications where dedupe_key like 'level_zero_channel_reminder:%' order by id`);
 let passed = 0;

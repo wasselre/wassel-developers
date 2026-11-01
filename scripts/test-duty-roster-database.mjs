@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private; CREATE SCHEMA storage;
+CREATE SCHEMA auth; CREATE SCHEMA app_private; CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA public, auth TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
@@ -37,8 +37,8 @@ CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model
   created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE models ENABLE ROW LEVEL SECURITY; ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON records, models, users, profiles TO authenticated;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
 CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
@@ -71,14 +71,14 @@ CREATE TABLE public.wassel_documents(file_id uuid, content_json jsonb);
 CREATE TABLE public.document_templates(id uuid, file_id uuid, model_id uuid, is_active boolean, template_key text);
 CREATE TABLE public.record_save_blocks(record_id uuid PRIMARY KEY, model_id uuid, blocked_until timestamptz, reason text, created_by uuid, mode text);
 CREATE TABLE public.session_save_blocks(session_id text PRIMARY KEY, mode text, blocked_until timestamptz);
-CREATE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
+CREATE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN RAISE EXCEPTION 'Approved administrator access required' USING ERRCODE='42501'; END $$;
 CREATE FUNCTION public.record_save(p_model_id uuid,p_id uuid,p_data jsonb,p_created_by uuid DEFAULT NULL,p_expected_version integer DEFAULT NULL)
-RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,alkhoyool_private,pg_temp
-AS $fn$ SELECT alkhoyool_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
-GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
-GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), alkhoyool_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
+RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,app_private,pg_temp
+AS $fn$ SELECT app_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
+GRANT USAGE ON SCHEMA app_private TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), app_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
 `);
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -94,40 +94,40 @@ const load = async (suffix) => {
   try { await db.exec(sql); }
   catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
 };
-await load('_alkhoyool_sales_operating_model.sql');
+await load('_sales_operating_model.sql');
 await db.exec(`INSERT INTO models(name) VALUES('appointments'),('visits'),('offer_prices'),('reservations'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects')`);
 await db.exec(`INSERT INTO models(name, schema) VALUES
   ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
   ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[{"id":"o1","value":"no_answer"}]},{"id":"type","name":"followup_type","options":[]}]}]}'),
   ('financing','{"sections":[{"id":"s","fields":[{"id":"fs","name":"financing_status","options":[{"id":"f1","value":"documents_required"},{"id":"f2","value":"completed"}]}]}]}'),
   ('units','{"sections":[{"id":"main","fields":[{"id":"status","name":"unit_status","type":"dropdown","options":[]}]}]}')`);
-await load('_alkhoyool_inventory_commercial.sql');
-for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyool_sales_process_stages.sql', '_alkhoyool_reservation_documents.sql',
-  '_alkhoyool_reservation_entry_controls.sql', '_alkhoyool_manychat_read_mirror.sql', '_alkhoyool_manychat_client_links.sql', '_alkhoyool_manychat_replies.sql',
-  '_alkhoyool_manychat_inbox.sql', '_alkhoyool_manychat_automatic_links.sql', '_alkhoyool_manychat_inbox_previews.sql', '_alkhoyool_manychat_cloud_collector.sql',
-  '_alkhoyool_workspaces_access.sql']) await load(suffix);
-await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
-for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
-  '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql']) await load(suffix);
-// Main's Maqsam importer runs its staging with alkhoyool.maqsam_import =
+await load('_inventory_commercial.sql');
+for (const suffix of ['_whatsapp_connection_structure.sql', '_sales_process_stages.sql', '_reservation_documents.sql',
+  '_reservation_entry_controls.sql', '_manychat_read_mirror.sql', '_manychat_client_links.sql', '_manychat_replies.sql',
+  '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql',
+  '_workspaces_access.sql']) await load(suffix);
+await db.exec(`INSERT INTO app_system_owners(user_id) VALUES('${U.owner}')`);
+for (const suffix of ['_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql',
+  '_level_zero_coverage.sql', '_level_zero_response.sql', '_level_zero_next_action.sql',
+  '_level_zero_journey.sql', '_level_zero_monitoring.sql']) await load(suffix);
+// Main's Maqsam importer runs its staging with app.maqsam_import =
 // client_link_only so the Level Zero call trigger skips imported calls
 // (20261010145241 recreates the trigger with this condition; the rest of that
 // migration needs the production file and storage tables, not loaded here).
 await db.exec(`CREATE OR REPLACE TRIGGER zz_alk_capture_call AFTER INSERT OR UPDATE OF status ON public.call_logs FOR EACH ROW
-  WHEN (pg_catalog.current_setting('alkhoyool.maqsam_import', true) IS DISTINCT FROM 'client_link_only') EXECUTE FUNCTION alkhoyool_private.capture_call_log()`);
-for (const suffix of ['_alkhoyool_maqsam_incoming_alerts.sql', '_alkhoyool_maqsam_voice_receiving.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql',
-  '_alkhoyool_sales_schedules_service_rules.sql', '_alkhoyool_sales_duty_roster.sql']) await load(suffix);
+  WHEN (pg_catalog.current_setting('app.maqsam_import', true) IS DISTINCT FROM 'client_link_only') EXECUTE FUNCTION app_private.capture_call_log()`);
+for (const suffix of ['_maqsam_incoming_alerts.sql', '_maqsam_voice_receiving.sql', '_sales_remove_offers_and_payment_followup.sql',
+  '_sales_schedules_service_rules.sql', '_sales_duty_roster.sql']) await load(suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
 const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
-const SALES = await scalar(`select id from alk_workspaces where kind='sales'`);
-const role = async (key) => scalar('select id from alk_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
-const access = async (action, payload) => scalar('select public.alk_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const cover = async (action, payload) => scalar('select public.alk_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const cover = async (action, payload) => scalar('select public.app_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
 const riyadh = (local) => new Date(local + '+03:00').toISOString();
 const iso = (v) => (v === null || v === undefined ? null : new Date(v).toISOString());
 const model = async (name) => scalar('select id from models where name=$1', [name]);
@@ -143,42 +143,42 @@ const openOf = async (cid) => (await tasksOf(cid)).filter((t) => ['open', 'in_pr
 const typeOf = (t) => t.data.followup_type[0];
 const openOfType = async (cid, type) => (await openOf(cid)).find((t) => typeOf(t) === type);
 const rep = (t) => who(Array.isArray(t.data.sales_rep) ? t.data.sales_rep[0] : t.data.sales_rep);
-const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
-const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select alkhoyool_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
-const holders = async (duty, local) => (await q('select * from alkhoyool_private.duty_holders($1,$2,$3)', [SALES, duty, riyadh(local)]))
+const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.app_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
+const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select app_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
+const holders = async (duty, local) => (await q('select * from app_private.duty_holders($1,$2,$3)', [SALES, duty, riyadh(local)]))
   .map((r) => (r.covering_for ? `${who(r.user_id)}(for ${who(r.covering_for)})` : who(r.user_id)));
 const route = async (duty, cid, local) => {
-  const r = (await q('select * from alkhoyool_private.duty_route_at($1,$2,$3,$4,null)', [SALES, duty, cid, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.duty_route_at($1,$2,$3,$4,null)', [SALES, duty, cid, riyadh(local)]))[0];
   return { user: r.user_id ? who(r.user_id) : null, rule: r.rule, at: iso(r.routed_at) };
 };
 const due = async (what, local) => {
-  const r = (await q('select * from alkhoyool_private.sr_due($1, alkhoyool_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.sr_due($1, app_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
   return { scheduled: iso(r.scheduled_at), due: iso(r.due_at), inside: r.inside };
 };
-const rule = async (what) => scalar('select alkhoyool_private.sr_rule($1,$2)', [SALES, what]);
+const rule = async (what) => scalar('select app_private.sr_rule($1,$2)', [SALES, what]);
 const saveRule = async (user, patch) => {
-  const current = (await scalar('select to_jsonb(r) from alk_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
+  const current = (await scalar('select to_jsonb(r) from app_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
   return asUser(user, () => cover('service_rule_save', { ...current, ...patch }));
 };
 const rejects = async (promise, pattern) => { await assert.rejects(promise, pattern); await reset(); };
 const notes = async (user, kind) => q(`select * from notifications where user_id=$1 and kind=$2 order by created_at, id`, [user, kind]);
-const logged = async (user, kind) => q(`select * from alk_escalation_log where user_id=$1 and kind=$2 order by at, id`, [user, kind]);
+const logged = async (user, kind) => q(`select * from app_escalation_log where user_id=$1 and kind=$2 order by at, id`, [user, kind]);
 
 // ManyChat mirror and call fixtures.
 let seq = 0;
 const HUMAN = { kind: 'text', bot: false, senderSource: { user_id: '77' }, authorLabel: 'Synthetic agent' };
 const wa = (phone) => phone.replace(/^0/, '966');
-const mcContact = async (contact, phone, profile = {}) => q(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile)
+const mcContact = async (contact, phone, profile = {}) => q(`insert into app_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile)
   values('1569714',$1,'Synthetic',$2,$3,$4) on conflict do nothing`, [contact, phone, wa(phone), JSON.stringify(profile)]);
 const message = async (contact, local, direction = 'in', payload = null) => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'message',$3,0,$4,$5,$6,'Synthetic message',$7)`,
     [contact, 'key' + seq, 'event' + seq, direction, seq, riyadh(local), JSON.stringify(payload ?? (direction === 'out' ? HUMAN : { kind: 'text' }))]);
 };
 const tagAdded = async (contact, local, tag) => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'system',$3,0,null,$4,$5,'',$6)`,
     [contact, 'key' + seq, 'event' + seq, seq, riyadh(local), JSON.stringify({ sourceEventType: 'tag_added', model: { tag_name: tag } })]);
 };
@@ -190,8 +190,8 @@ const call = async (fields) => {
     fields.pickup ? riyadh(fields.pickup) : null, riyadh(fields.at)]);
   return id;
 };
-const contactOf = async (callId) => (await q(`select * from alk_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
-const obligationOf = async (phone) => (await q(`select * from alk_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
+const contactOf = async (callId) => (await q(`select * from app_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
+const obligationOf = async (phone) => (await q(`select * from app_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
 
 let passed = 0;
 async function test(label, body) {
@@ -213,20 +213,20 @@ await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] 
 await reset();
 // Membership age is the deterministic tie-break: manager, ahmed, yusuf, nora, salma.
 for (const [i, u] of [U.manager, U.ahmed, U.yusuf, U.nora, U.salma].entries()) {
-  await q(`update alk_workspace_members set created_at = $2 where workspace_id=$1 and user_id=$3`, [SALES, new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), u]);
+  await q(`update app_workspace_members set created_at = $2 where workspace_id=$1 and user_id=$3`, [SALES, new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), u]);
 }
 // Capture on since well before the synthetic week.
-await q(`update alk_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-12-01T00:00:00Z'::text)) where id=$1`, [SALES]);
-await q(`update alk_capture_log set at = '2026-12-01T00:00:00Z' where workspace_id=$1`, [SALES]);
+await q(`update app_workspaces set settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', '2026-12-01T00:00:00Z'::text)) where id=$1`, [SALES]);
+await q(`update app_capture_log set at = '2026-12-01T00:00:00Z' where workspace_id=$1`, [SALES]);
 const FOUR = ['inbound_calls', 'missed_call_callbacks', 'new_lead_calls', 'whatsapp_replies'];
 const AGENTS = ['yusuf', 'nora', 'salma'];
 
 await test('seed: role default blocks carry duties (Customer service Sun–Thu 08–16 the four customer-facing duties, Agent every day 16–22 all five); the four standards share Sun–Thu 08–22 / Fri–Sat 16–22 at 95% and point to their duty', async () => {
-  const blocks = await q(`select r.key, s.days, s.start_time::text st, s.end_time::text et, s.duties from alk_role_schedules s join alk_workspace_roles r on r.id=s.role_id where s.workspace_id=$1 order by s.sort`, [SALES]);
+  const blocks = await q(`select r.key, s.days, s.start_time::text st, s.end_time::text et, s.duties from app_role_schedules s join app_workspace_roles r on r.id=s.role_id where s.workspace_id=$1 order by s.sort`, [SALES]);
   assert.deepEqual(blocks.map((b) => [b.key, b.days.join(''), b.st, b.et, [...b.duties].sort()]), [
     ['customer_service', '01234', '08:00:00', '16:00:00', FOUR],
     ['agent', '0123456', '16:00:00', '22:00:00', [...FOUR, 'own_followups'].sort()]]);
-  const rules = await q(`select * from alk_service_rules where workspace_id=$1 order by sort`, [SALES]);
+  const rules = await q(`select * from app_service_rules where workspace_id=$1 order by sort`, [SALES]);
   const shared = [{ days: [0, 1, 2, 3, 4], start: '08:00', end: '22:00' }, { days: [5, 6], start: '16:00', end: '22:00' }];
   assert.deepEqual(rules.map((r) => [r.key, r.what, r.responsible, r.target_minutes, r.target_pct, r.enabled]), [
     ['inbound_calls_answered', 'inbound_call_answer', 'duty:inbound_calls', null, 95, true],
@@ -242,9 +242,9 @@ await test('seed: role default blocks carry duties (Customer service Sun–Thu 0
   assert.equal(rules[2].clock_start, 'salesperson_requested', 'the "asks for a salesperson" ManyChat signal is kept');
   assert.deepEqual(rules[3].lead_markers, { ad_sources: ['campaign', 'lead_form', 'whatsapp_ad'], ad_fields: true, ad: [], broadcast: [], window_hours: 24 });
   assert.deepEqual(rules.map((r) => r.lead_markers).slice(0, 3), [{}, {}, {}]);
-  assert.equal(await scalar(`select count(*)::int from alk_service_rule_versions`), 2, 'seeded, then the duty-roster standards (a version row)');
-  assert.match(await scalar(`select note from alk_service_rule_versions order by id desc limit 1`), /Duty roster standards/);
-  assert.deepEqual(await scalar(`select alkhoyool_private.duty_keys()`), ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups']);
+  assert.equal(await scalar(`select count(*)::int from app_service_rule_versions`), 2, 'seeded, then the duty-roster standards (a version row)');
+  assert.match(await scalar(`select note from app_service_rule_versions order by id desc limit 1`), /Duty roster standards/);
+  assert.deepEqual(await scalar(`select app_private.duty_keys()`), ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups']);
 });
 
 await test('who holds which duty: Customer service in the mornings, nobody in Sales holds a customer-facing duty before 16:00, the whole Sales team holds all four 16–22 (Fri–Sat too), Fri–Sat mornings nobody (outside the standards’ hours)', async () => {
@@ -263,10 +263,10 @@ await test('who holds which duty: Customer service in the mornings, nobody in Sa
     assert.deepEqual(await holders(d, '2027-01-03T22:00'), [], `Sunday 22:00 ${d}`);
   }
   // The roster rows (merged per person and duty) behind it.
-  const rows = await q(`select * from alkhoyool_private.ws_roster($1,$2,$3) where user_id=$4 order by duty`, [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00'), U.ahmed]);
+  const rows = await q(`select * from app_private.ws_roster($1,$2,$3) where user_id=$4 order by duty`, [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00'), U.ahmed]);
   assert.deepEqual(rows.map((r) => [r.duty, iso(r.starts_at), iso(r.ends_at), r.sources]), FOUR.map((d) => [d, riyadh('2027-01-03T08:00'), riyadh('2027-01-03T16:00'), ['role_default']]));
   // The manager's role carries no duty and is not coverage.
-  assert.deepEqual(await scalar(`select count(*)::int from alkhoyool_private.ws_roster($1,$2,$3) where user_id=$4`, [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-10T00:00'), U.manager]), 0);
+  assert.deepEqual(await scalar(`select count(*)::int from app_private.ws_roster($1,$2,$3) where user_id=$4`, [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-10T00:00'), U.manager]), 0);
 });
 
 await test('personal overrides: add and remove duties (weekly or dated), another role’s duties on certain days, own hours with chosen duties, time off; validated and permission-checked', async () => {
@@ -308,9 +308,9 @@ await test('personal overrides: add and remove duties (weekly or dated), another
   await asUser(U.owner, () => cover('member_schedule_save', { user_id: U.salma, duties: ['own_followups'], days: [6], start_time: '10:00', end_time: '14:00', valid_from: '2027-01-09', valid_to: '2027-01-09' }));
   assert.deepEqual(await holders('own_followups', '2027-01-09T11:00'), ['salma']);
   assert.deepEqual(await holders('inbound_calls', '2027-01-09T17:00'), ['yusuf', 'nora'], 'her dated own hours replace the agent evening that day');
-  assert.equal(await scalar(`select alkhoyool_private.ws_covered($1,null,$2)`, [SALES, riyadh('2027-01-09T11:00')]), false, 'own follow-ups only is not coverage');
+  assert.equal(await scalar(`select app_private.ws_covered($1,null,$2)`, [SALES, riyadh('2027-01-09T11:00')]), false, 'own follow-ups only is not coverage');
   // The settings screen gets the duties, the roster, right now and the gaps.
-  const cfg = await asUser(U.owner, () => scalar('select public.alk_coverage_workspace($1)', [SALES]));
+  const cfg = await asUser(U.owner, () => scalar('select public.app_coverage_workspace($1)', [SALES]));
   assert.deepEqual(cfg.duty_keys, ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups']);
   assert.deepEqual([...cfg.roles.find((r) => r.key === 'customer_service').schedules[0].duties].sort(), FOUR);
   assert.ok(cfg.member_schedules.some((s) => s.mode === 'add' && s.duties.includes('inbound_calls')));
@@ -328,7 +328,7 @@ await test('personal overrides: add and remove duties (weekly or dated), another
   await rejects(asUser(U.owner, () => cover('role_schedule_save', { role_id: ag.role_id, coverage: 'sales', ranges: [{ days: [1], start_time: '16:00', end_time: '22:00', duties: ['x'] }] })), /Duties are/);
   // Back to the defaults for the rest of the checks.
   await asUser(U.owner, () => cover('role_schedule_save', { role_id: ag.role_id, coverage: 'sales', ranges: [{ days: [0, 1, 2, 3, 4, 5, 6], start_time: '16:00', end_time: '22:00', duties: [...FOUR, 'own_followups'] }] }));
-  for (const id of (await q(`select id from alk_member_schedules where workspace_id=$1`, [SALES])).map((r) => r.id)) await asUser(U.owner, () => cover('member_schedule_delete', { id }));
+  for (const id of (await q(`select id from app_member_schedules where workspace_id=$1`, [SALES])).map((r) => r.id)) await asUser(U.owner, () => cover('member_schedule_delete', { id }));
   assert.deepEqual(await holders('inbound_calls', '2027-01-03T13:00'), ['ahmed']);
 });
 
@@ -351,7 +351,7 @@ await test('the four standards with the shared hours: WhatsApp Sunday 21:30 → 
 await test('routing inside a duty: the client’s owner when they hold it now, else the holder with the least open work (membership age breaks ties); nobody on duty → the holder at the next opening', async () => {
   const owned = async (owner) => client('0503' + String(Math.floor(Math.random() * 1e6)).padStart(6, '0'), { client_owner: owner });
   assert.deepEqual(await route('whatsapp_replies', null, '2027-01-03T17:00'), { user: 'yusuf', rule: 'duty_least_busy:whatsapp_replies', at: riyadh('2027-01-03T17:00') });
-  const ob = async (user) => q(`insert into alk_response_obligations(workspace_id, channel, company_number, customer_phone, first_arrival_at, last_arrival_at, assigned_user_id, status)
+  const ob = async (user) => q(`insert into app_response_obligations(workspace_id, channel, company_number, customer_phone, first_arrival_at, last_arrival_at, assigned_user_id, status)
     values($1,'whatsapp','manychat:test',$2,$3,$3,$4,'open') returning id`, [SALES, '9665' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'), riyadh('2027-01-03T16:30'), user]);
   await ob(U.yusuf);
   assert.equal((await route('whatsapp_replies', null, '2027-01-03T17:00')).user, 'nora', 'Yusuf has one open obligation');
@@ -367,8 +367,8 @@ await test('routing inside a duty: the client’s owner when they hold it now, e
   // Outside the hours: routed to the holder at the next opening.
   assert.deepEqual(await route('new_lead_calls', null, '2027-01-08T10:00'), { user: 'yusuf', rule: 'duty_least_busy:new_lead_calls', at: riyadh('2027-01-08T16:00') });
   // Calls: open tasks of the same kind count too.
-  await q(`delete from alk_response_obligations where company_number='manychat:test'`);
-  assert.equal(await scalar(`select alkhoyool_private.duty_load($1,$2,'missed_call_callbacks')`, [SALES, U.yusuf]), 0);
+  await q(`delete from app_response_obligations where company_number='manychat:test'`);
+  assert.equal(await scalar(`select app_private.duty_load($1,$2,'missed_call_callbacks')`, [SALES, U.yusuf]), 0);
 });
 
 // Clients used by the timeline below (owned by different people).
@@ -395,7 +395,7 @@ await test('a missed call (Sunday 10:05, the client’s owner is a salesperson) 
   assert.match(n[0].body_en, /10:10/);
   assert.equal((await notes(U.yusuf, 'level_zero_duty_call')).length, 0);
   assert.equal(await scalar(`select count(*)::int from push_outbox`), 0, 'no push');
-  assert.equal(await scalar(`select count(*)::int from alk_customer_outbox where kind='missed_call_apology' and status='held_capability_off'`), 1, 'the apology stays held');
+  assert.equal(await scalar(`select count(*)::int from app_customer_outbox where kind='missed_call_apology' and status='held_capability_off'`), 1, 'the apology stays held');
 });
 
 const leadMarkers = { ad_sources: ['lead_form', 'whatsapp_ad', 'campaign'], ad_fields: true, ad: [{ kind: 'tag', value: 'Ad lead' }],
@@ -412,7 +412,7 @@ await test('rule 4 counts ad leads and broadcast replies only (configured marker
     { kind: 'field', value: 'replied', event_type: '', field: 'Broadcast' }]);
 
   // (a) A Meta lead form (ad intake source).
-  const formLead = await scalar('select alkhoyool_private.sales_intake($1,$2,$3)', ['form:1', 'lead_form', JSON.stringify({ phone: '0509900001', at: riyadh('2027-01-03T10:00'), name: 'Form lead' })]);
+  const formLead = await scalar('select app_private.sales_intake($1,$2,$3)', ['form:1', 'lead_form', JSON.stringify({ phone: '0509900001', at: riyadh('2027-01-03T10:00'), name: 'Form lead' })]);
   const [fa] = await openOf(formLead);
   assert.equal(fa.data.service_what, 'new_lead_first_call');
   assert.equal(fa.data.service_lead_kind, 'ad');
@@ -422,14 +422,14 @@ await test('rule 4 counts ad leads and broadcast replies only (configured marker
   // (b) A new WhatsApp contact whose ManyChat profile carries the ad tag.
   await mcContact('7001', '0509900002', { tags: [{ name: 'Ad lead' }] });
   await message('7001', '2027-01-03T10:10');
-  const adLead = await scalar(`select alkhoyool_private.lz_client_by_phone('966509900002')`);
+  const adLead = await scalar(`select app_private.lz_client_by_phone('966509900002')`);
   const [ta] = await openOf(adLead);
   assert.equal(ta.data.service_lead_kind, 'ad');
   assert.equal(ta.data.service_lead_marker, 'tag:Ad lead');
   // (c) A new WhatsApp contact without markers: a first call, not measured, no duty notification.
   await mcContact('7002', '0509900003');
   await message('7002', '2027-01-03T10:20');
-  const plain = await scalar(`select alkhoyool_private.lz_client_by_phone('966509900003')`);
+  const plain = await scalar(`select app_private.lz_client_by_phone('966509900003')`);
   const [tp] = await openOf(plain);
   assert.equal(typeOf(tp), 'appointment_booking_call');
   assert.equal(tp.data.service_lead_kind, 'other');
@@ -437,15 +437,15 @@ await test('rule 4 counts ad leads and broadcast replies only (configured marker
   // (d) The broadcast tag arrives after the message: the first call becomes measured.
   await mcContact('7003', '0509900004');
   await message('7003', '2027-01-03T10:30');
-  const late = await scalar(`select alkhoyool_private.lz_client_by_phone('966509900004')`);
+  const late = await scalar(`select app_private.lz_client_by_phone('966509900004')`);
   assert.equal((await openOf(late))[0].data.service_lead_kind, 'other');
   await tagAdded('7003', '2027-01-03T10:31', 'Broadcast reply');
   assert.equal((await openOf(late))[0].data.service_lead_kind, 'broadcast');
-  assert.equal(await scalar(`select count(*)::int from alk_lead_marks where consumed_at is not null and kind='broadcast'`), 1);
+  assert.equal(await scalar(`select count(*)::int from app_lead_marks where consumed_at is not null and kind='broadcast'`), 1);
   // (e) A custom field on the profile marks a broadcast reply of a new contact.
   await mcContact('7004', '0509900005', { fields: [{ caption: 'Broadcast', value: 'replied' }] });
   await message('7004', '2027-01-03T10:40');
-  assert.equal((await openOf(await scalar(`select alkhoyool_private.lz_client_by_phone('966509900005')`)))[0].data.service_lead_kind, 'broadcast');
+  assert.equal((await openOf(await scalar(`select app_private.lz_client_by_phone('966509900005')`)))[0].data.service_lead_kind, 'broadcast');
   // Notifications: the measured leads only.
   const leadNotes = (await notes(U.ahmed, 'level_zero_duty_call')).filter((x) => /lead|Broadcast/.test(x.title_en));
   assert.equal(leadNotes.length, 4, 'form lead, ad tag, broadcast (late tag), broadcast field');
@@ -477,7 +477,7 @@ await test('handover and attribution: a WhatsApp message at 15:58 (Customer serv
   // 15:53: shortly before the first deadline — the holder is warned (logged; escalations are log-only by default).
   await tick('2027-01-03T15:53');
   assert.equal((await logged(U.ahmed, 'level_zero_due_soon')).length, 1);
-  assert.equal(await scalar(`select count(*)::int from alk_escalation_log where kind='level_zero_backup_warning'`), 0);
+  assert.equal(await scalar(`select count(*)::int from app_escalation_log where kind='level_zero_backup_warning'`), 0);
   assert.equal(await scalar(`select count(*)::int from notifications where kind in ('level_zero_due_soon','level_zero_backup_warning')`), 0, 'log-only: nobody notified yet');
   await tick('2027-01-03T15:56');
   const missed = await obligationOf(C.nora2.phone);
@@ -497,7 +497,7 @@ await test('handover and attribution: a WhatsApp message at 15:58 (Customer serv
   const late = await obligationOf(C.yusuf2.phone);
   assert.equal(late.status, 'late_open');
   assert.equal(who(late.late_user_id), 'yusuf');
-  assert.ok((await q(`select * from alk_escalation_log where kind='level_zero_late'`)).length >= 2, 'late → supervisor (logged)');
+  assert.ok((await q(`select * from app_escalation_log where kind='level_zero_late'`)).length >= 2, 'late → supervisor (logged)');
   const card = (await reportAt('2027-01-03T15:00', '2027-01-03T16:30', '2027-01-03T23:00')).service_rules.find((x) => x.what === 'message_reply');
   const misses = Object.fromEntries(card.by_person.map((p) => [who(p.user_id), p.misses]));
   assert.deepEqual(misses, { ahmed: 1, yusuf: 1, nora: 0 }, 'misses per person: the holder at the time');
@@ -507,7 +507,7 @@ await test('evening: a broadcast reply from an existing client goes to the owner
   // Tag first, then the message (Yusuf's client).
   await mcContact('8101', C.yusuf3.phone);
   await tagAdded('8101', '2027-01-03T17:10', 'Broadcast reply');
-  assert.equal(await scalar(`select count(*)::int from alk_lead_marks where customer_phone=$1 and consumed_at is null`, [wa(C.yusuf3.phone)]), 1, 'kept for the next message');
+  assert.equal(await scalar(`select count(*)::int from app_lead_marks where customer_phone=$1 and consumed_at is null`, [wa(C.yusuf3.phone)]), 1, 'kept for the next message');
   await message('8101', '2027-01-03T17:11');
   const call1 = (await openOf(C.yusuf3.id)).find((t) => typeOf(t) === 'appointment_booking_call');
   assert.ok(call1, 'a first call for the broadcast reply');
@@ -547,10 +547,10 @@ await test('calls answered in the Maqsam app: imported calls are captured by the
   const cid = await client(phone, { client_owner: U.nora });
   const missedId = crypto.randomUUID(); const answeredId = crypto.randomUUID();
   await insert('phone_calls', { provider: 'maqsam', maqsam_call_id: 'mq-2', maqsam_payload: { agents: [{ name: 'Nora (Maqsam)', email: 'NORA@example.test' }] } }, answeredId);
-  await db.exec(`SELECT set_config('alkhoyool.maqsam_import','client_link_only',false)`);
+  await db.exec(`SELECT set_config('app.maqsam_import','client_link_only',false)`);
   await call({ id: missedId, status: 'no_answer', phone, at: '2027-01-03T18:00' });
   await call({ id: answeredId, status: 'completed', phone: '0507712399', at: '2027-01-03T18:02' });
-  await db.exec(`SELECT set_config('alkhoyool.maqsam_import','',false)`);
+  await db.exec(`SELECT set_config('app.maqsam_import','',false)`);
   assert.equal(await contactOf(missedId), undefined, 'the importer itself has no side effects');
   const result = await tick('2027-01-03T18:03');
   assert.equal(result.duty.captured_calls, 2);
@@ -578,7 +578,7 @@ await test('the board: per rule on time vs 95%, misses per duty holder, rule 4 w
 });
 
 await test('My Work duty line, planned work in own follow-up hours, the right-now panel and the real gaps', async () => {
-  const mine = async (user, local) => asUser(user, () => scalar('select public.alk_my_duty($1)', [riyadh(local)]));
+  const mine = async (user, local) => asUser(user, () => scalar('select public.app_my_duty($1)', [riyadh(local)]));
   const a = await mine(U.ahmed, '2027-01-03T10:00');
   assert.deepEqual(a.duties, ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks']);
   assert.equal(a.on_duty, true);
@@ -591,34 +591,34 @@ await test('My Work duty line, planned work in own follow-up hours, the right-no
   const y2 = await mine(U.yusuf, '2027-01-03T17:00');
   assert.deepEqual(y2.duties, ['whatsapp_replies', 'inbound_calls', 'new_lead_calls', 'missed_call_callbacks', 'own_followups']);
   assert.equal(iso(y2.until), riyadh('2027-01-03T22:00'));
-  await rejects(asUser(U.outsider, () => scalar('select public.alk_my_duty()')), /Sales membership required/);
+  await rejects(asUser(U.outsider, () => scalar('select public.app_my_duty()')), /Sales membership required/);
   // Planned follow-ups move into the owner's own-follow-up hours.
-  const w = await q(`select starts_at, ends_at from alkhoyool_private.sales_windows($1,$2,null,$3,$4) order by 1`, [SALES, U.yusuf, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00')]);
+  const w = await q(`select starts_at, ends_at from app_private.sales_windows($1,$2,null,$3,$4) order by 1`, [SALES, U.yusuf, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00')]);
   assert.deepEqual(w.map((x) => [iso(x.starts_at), iso(x.ends_at)]), [[riyadh('2027-01-03T16:00'), riyadh('2027-01-03T22:00')]]);
-  assert.equal(iso(await scalar('select alkhoyool_private.sales_next_open($1,$2,null,$3)', [SALES, U.yusuf, riyadh('2027-01-03T10:00')])), riyadh('2027-01-03T16:00'));
-  const cs = await q(`select starts_at from alkhoyool_private.sales_windows($1,$2,null,$3,$4)`, [SALES, U.ahmed, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00')]);
+  assert.equal(iso(await scalar('select app_private.sales_next_open($1,$2,null,$3)', [SALES, U.yusuf, riyadh('2027-01-03T10:00')])), riyadh('2027-01-03T16:00'));
+  const cs = await q(`select starts_at from app_private.sales_windows($1,$2,null,$3,$4)`, [SALES, U.ahmed, riyadh('2027-01-03T00:00'), riyadh('2027-01-04T00:00')]);
   assert.deepEqual(cs.map((x) => iso(x.starts_at)), [riyadh('2027-01-03T08:00')], 'Customer service keeps its duty hours');
   // Right now: each duty, who holds it, until when, who is next.
-  const now = Object.fromEntries((await scalar('select alkhoyool_private.duty_now($1,$2)', [SALES, riyadh('2027-01-03T10:00')])).map((d) => [d.duty, d]));
+  const now = Object.fromEntries((await scalar('select app_private.duty_now($1,$2)', [SALES, riyadh('2027-01-03T10:00')])).map((d) => [d.duty, d]));
   assert.deepEqual(now.inbound_calls.holders.map((h) => [who(h.user_id), iso(h.until)]), [['ahmed', riyadh('2027-01-03T16:00')]]);
   assert.equal(iso(now.inbound_calls.next.at), riyadh('2027-01-03T16:00'));
   assert.deepEqual(now.inbound_calls.next.user_ids.map(who).sort(), ['nora', 'salma', 'yusuf']);
   assert.equal(now.inbound_calls.rule.in_hours, true);
   assert.equal(now.inbound_calls.gap, false);
   assert.equal(now.own_followups.rule, null);
-  const fri = Object.fromEntries((await scalar('select alkhoyool_private.duty_now($1,$2)', [SALES, riyadh('2027-01-08T10:00')])).map((d) => [d.duty, d]));
+  const fri = Object.fromEntries((await scalar('select app_private.duty_now($1,$2)', [SALES, riyadh('2027-01-08T10:00')])).map((d) => [d.duty, d]));
   assert.equal(fri.whatsapp_replies.holders.length, 0);
   assert.equal(fri.whatsapp_replies.gap, false, 'Friday morning is outside the standards’ hours: not a gap');
   // A real gap: Customer service absent all Monday without a cover.
   await asUser(U.owner, () => cover('absence_save', { user_id: U.ahmed, starts_at: riyadh('2027-01-04T00:00'), ends_at: riyadh('2027-01-05T00:00') }));
-  const mon = Object.fromEntries((await scalar('select alkhoyool_private.duty_now($1,$2)', [SALES, riyadh('2027-01-04T10:00')])).map((d) => [d.duty, d]));
+  const mon = Object.fromEntries((await scalar('select app_private.duty_now($1,$2)', [SALES, riyadh('2027-01-04T10:00')])).map((d) => [d.duty, d]));
   assert.equal(mon.inbound_calls.gap, true);
-  const gaps = await scalar('select alkhoyool_private.duty_gaps($1,$2,$3)', [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-10T00:00')]);
+  const gaps = await scalar('select app_private.duty_gaps($1,$2,$3)', [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-10T00:00')]);
   assert.deepEqual(gaps, [], 'the roster covers every standard hour (absences are shown on the day)');
   await asUser(U.owner, () => cover('member_schedule_save', { user_id: U.ahmed, mode: 'remove', duties: ['inbound_calls'], days: [2], start_time: '08:00', end_time: '16:00' }));
-  const gaps2 = await scalar('select alkhoyool_private.duty_gaps($1,$2,$3)', [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-10T00:00')]);
+  const gaps2 = await scalar('select app_private.duty_gaps($1,$2,$3)', [SALES, riyadh('2027-01-03T00:00'), riyadh('2027-01-10T00:00')]);
   assert.deepEqual(gaps2.map((g) => [g.duty, iso(g.starts_at), iso(g.ends_at)]), [['inbound_calls', riyadh('2027-01-05T08:00'), riyadh('2027-01-05T16:00')]]);
-  for (const id of (await q(`select id from alk_member_schedules where workspace_id=$1`, [SALES])).map((r) => r.id)) await asUser(U.owner, () => cover('member_schedule_delete', { id }));
+  for (const id of (await q(`select id from app_member_schedules where workspace_id=$1`, [SALES])).map((r) => r.id)) await asUser(U.owner, () => cover('member_schedule_delete', { id }));
 });
 
 await test('incoming-call alerts (main’s recipient-scoped path, gates unchanged) also reach whoever holds inbound_calls at that moment; "fixed" keeps only the configured recipient; RLS lets recipients see their call', async () => {
@@ -629,41 +629,41 @@ await test('incoming-call alerts (main’s recipient-scoped path, gates unchange
     for (const u of [U.ahmed, U.yusuf, U.salma]) await asUser(U.owner, () => cover('member_schedule_save', { user_id: u, mode: 'remove', duties: ['inbound_calls'], days: [dow], start_time: '00:00', end_time: '24:00', valid_from: date, valid_to: date }));
     await asUser(U.owner, () => cover('member_schedule_save', { user_id: U.nora, mode: 'add', duties: ['inbound_calls'], days: [dow], start_time: '00:00', end_time: '24:00', valid_from: date, valid_to: date }));
   }
-  assert.deepEqual((await q(`select user_id from alkhoyool_private.duty_holders($1,'inbound_calls',clock_timestamp())`, [SALES])).map((r) => who(r.user_id)), ['nora']);
+  assert.deepEqual((await q(`select user_id from app_private.duty_holders($1,'inbound_calls',clock_timestamp())`, [SALES])).map((r) => who(r.user_id)), ['nora']);
   const device = async (user, n) => q(`insert into push_subscriptions(user_id,auth_uid,endpoint,p256dh,auth) values($1,$1,$2,$3,$4)`, [user, `https://web.push.apple.com/duty-${n}`, 'a'.repeat(87), 'b'.repeat(22)]);
   await device(U.owner, 1); await device(U.nora, 2); await device(U.yusuf, 3);
-  const stage = async (id) => q(`select public.alk_maqsam_incoming_stage($1, clock_timestamp(), 'inbound', 'ringing', '+966500000001')`, [id]);
+  const stage = async (id) => q(`select public.app_maqsam_incoming_stage($1, clock_timestamp(), 'inbound', 'ringing', '+966500000001')`, [id]);
   await stage('off-call');
-  assert.equal(await scalar(`select count(*)::int from alk_maqsam_incoming_calls`), 0, 'routing still off: nothing rings');
-  await q(`update alk_maqsam_incoming_settings set enabled = true, recipient_id = $1`, [U.owner]);
+  assert.equal(await scalar(`select count(*)::int from app_maqsam_incoming_calls`), 0, 'routing still off: nothing rings');
+  await q(`update app_maqsam_incoming_settings set enabled = true, recipient_id = $1`, [U.owner]);
   await stage('duty-call');
-  const deliveries = await q(`select user_id, phase from alkhoyool_private.maqsam_incoming_deliveries where provider_id='duty-call' order by user_id`);
+  const deliveries = await q(`select user_id, phase from app_private.maqsam_incoming_deliveries where provider_id='duty-call' order by user_id`);
   assert.deepEqual(deliveries.map((d) => [who(d.user_id), d.phase]), [['owner', 'ringing'], ['nora', 'ringing']]);
-  assert.deepEqual((await q(`select user_id, reason from alk_maqsam_incoming_recipients`)).map((r) => [who(r.user_id), r.reason]), [['nora', 'inbound_calls']]);
-  assert.equal(who(await scalar(`select recipient_id from alk_maqsam_incoming_calls where provider_id='duty-call'`)), 'owner', 'the configured recipient keeps the call');
-  assert.equal(await asUser(U.nora, () => scalar(`select count(*)::int from alk_maqsam_incoming_calls where provider_id='duty-call'`)), 1, 'the duty holder sees the call');
-  assert.equal(await asUser(U.yusuf, () => scalar(`select count(*)::int from alk_maqsam_incoming_calls`)), 0, 'not on inbound calls: not alerted');
+  assert.deepEqual((await q(`select user_id, reason from app_maqsam_incoming_recipients`)).map((r) => [who(r.user_id), r.reason]), [['nora', 'inbound_calls']]);
+  assert.equal(who(await scalar(`select recipient_id from app_maqsam_incoming_calls where provider_id='duty-call'`)), 'owner', 'the configured recipient keeps the call');
+  assert.equal(await asUser(U.nora, () => scalar(`select count(*)::int from app_maqsam_incoming_calls where provider_id='duty-call'`)), 1, 'the duty holder sees the call');
+  assert.equal(await asUser(U.yusuf, () => scalar(`select count(*)::int from app_maqsam_incoming_calls`)), 0, 'not on inbound calls: not alerted');
   await stage('duty-call');
-  assert.equal(await scalar(`select count(*)::int from alkhoyool_private.maqsam_incoming_deliveries where provider_id='duty-call'`), 2, 'replays deliver nothing new');
-  await q(`select public.alk_maqsam_incoming_stage('duty-call', clock_timestamp(), 'inbound', 'completed', null)`);
-  assert.deepEqual((await q(`select user_id from alkhoyool_private.maqsam_incoming_deliveries where provider_id='duty-call' and phase='ended' order by user_id`)).map((d) => who(d.user_id)), ['owner', 'nora'], 'the update reaches the same people');
-  await q(`update alk_maqsam_incoming_settings set recipient_scope = 'fixed'`);
+  assert.equal(await scalar(`select count(*)::int from app_private.maqsam_incoming_deliveries where provider_id='duty-call'`), 2, 'replays deliver nothing new');
+  await q(`select public.app_maqsam_incoming_stage('duty-call', clock_timestamp(), 'inbound', 'completed', null)`);
+  assert.deepEqual((await q(`select user_id from app_private.maqsam_incoming_deliveries where provider_id='duty-call' and phase='ended' order by user_id`)).map((d) => who(d.user_id)), ['owner', 'nora'], 'the update reaches the same people');
+  await q(`update app_maqsam_incoming_settings set recipient_scope = 'fixed'`);
   await stage('fixed-call');
-  assert.deepEqual((await q(`select user_id from alkhoyool_private.maqsam_incoming_deliveries where provider_id='fixed-call'`)).map((d) => who(d.user_id)), ['owner']);
-  await q(`update alk_maqsam_incoming_settings set recipient_scope = 'inbound_calls_duty', enabled = false`);
-  for (const id of (await q(`select id from alk_member_schedules where workspace_id=$1`, [SALES])).map((r) => r.id)) await asUser(U.owner, () => cover('member_schedule_delete', { id }));
+  assert.deepEqual((await q(`select user_id from app_private.maqsam_incoming_deliveries where provider_id='fixed-call'`)).map((d) => who(d.user_id)), ['owner']);
+  await q(`update app_maqsam_incoming_settings set recipient_scope = 'inbound_calls_duty', enabled = false`);
+  for (const id of (await q(`select id from app_member_schedules where workspace_id=$1`, [SALES])).map((r) => r.id)) await asUser(U.owner, () => cover('member_schedule_delete', { id }));
 });
 
 await test('service rules point to duties: saves validate the duty, legacy values stay readable, every save is versioned', async () => {
-  const before = await scalar('select count(*)::int from alk_service_rule_versions');
+  const before = await scalar('select count(*)::int from app_service_rule_versions');
   await saveRule(U.owner, { key: 'official_whatsapp_reply', responsible: 'duty:inbound_calls', note: 'Phone team answers WhatsApp too' });
   assert.equal((await route('inbound_calls', null, '2027-01-03T10:00')).user, 'ahmed');
   assert.equal((await rule('message_reply')).responsible, 'duty:inbound_calls');
   await saveRule(U.owner, { key: 'official_whatsapp_reply', responsible: 'duty:whatsapp_replies' });
   await rejects(saveRule(U.owner, { key: 'official_whatsapp_reply', responsible: 'everyone' }), /responsible must be a duty/);
   await rejects(saveRule(U.yusuf, { key: 'official_whatsapp_reply', target_minutes: 30 }), /workspace.settings.manage/);
-  assert.equal(await scalar('select count(*)::int from alk_service_rule_versions'), before + 2);
-  assert.equal(await scalar(`select alkhoyool_private.sr_duty('{"what":"message_reply","responsible":"role:customer_service"}'::jsonb)`), 'whatsapp_replies', 'a legacy role value maps to the work’s duty');
+  assert.equal(await scalar('select count(*)::int from app_service_rule_versions'), before + 2);
+  assert.equal(await scalar(`select app_private.sr_duty('{"what":"message_reply","responsible":"role:customer_service"}'::jsonb)`), 'whatsapp_replies', 'a legacy role value maps to the work’s duty');
 });
 
 console.log(`\n${passed} duty-roster database checks passed (synthetic data, explicit times; nothing sent).`);

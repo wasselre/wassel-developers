@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Supplied Alkhoyool brand mark. -->
-    <link rel="icon" type="image/png" href="/assets/alkhoyool-mark.png" />
+    <link rel="icon" type="image/png" href="/assets/app-mark.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/app-icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
@@ -36,10 +36,10 @@
          children automatically, so there's nothing to remove. -->
     <div id="root">
       <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#FDFAF5">
-        <div style="width:40px;height:40px;border:3px solid rgba(76,60,112,.25);border-top-color:#4C3C70;border-radius:50%;animation:alkhoyool-boot-spin .8s linear infinite"></div>
+        <div style="width:40px;height:40px;border:3px solid rgba(76,60,112,.25);border-top-color:#4C3C70;border-radius:50%;animation:app-boot-spin .8s linear infinite"></div>
       </div>
     </div>
-    <style>@keyframes alkhoyool-boot-spin{to{transform:rotate(360deg)}}</style>
+    <style>@keyframes app-boot-spin{to{transform:rotate(360deg)}}</style>
     <!-- Boot recovery (classic script, runs BEFORE the entry module is fetched).
          vercel.json stamps `Cache-Control: immutable` on /assets/<hash>.js BY PATH,
          so a transient 404/503 for the entry bundle (edge propagation right after
@@ -52,7 +52,7 @@
          endless spinner. main.tsx clears the guard once the app has mounted. -->
     <script>
       (function () {
-        var KEY = 'alkhoyool_boot_recovered';
+        var KEY = 'app_boot_recovered';
         function heal(src) {
           return fetch(src, { cache: 'reload' }).then(function (r) { return r.ok; }, function () { return false; });
         }
@@ -64,7 +64,7 @@
             '<div><div style="font-size:20px;margin-bottom:8px">تعذّر تحميل التطبيق</div>' +
             '<div style="font-size:14px;opacity:.8;margin-bottom:16px">The app could not be loaded. Check your connection and try again.</div>' +
             '<button id="wassel-boot-retry" style="background:#4C3C70;color:#fff;border:0;border-radius:8px;padding:10px 20px;font-family:inherit;font-size:16px;cursor:pointer">إعادة المحاولة · Retry</button></div></div>';
-          var btn = document.getElementById('alkhoyool-boot-retry');
+          var btn = document.getElementById('app-boot-retry');
           if (btn) btn.onclick = function () {
             btn.disabled = true;
             try { sessionStorage.removeItem(KEY); } catch (_) {}

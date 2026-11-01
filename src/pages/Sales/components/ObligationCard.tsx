@@ -47,7 +47,7 @@ export default function ObligationsPanel({ isAr, all, search, navigate, onWhatsA
       || (!isPhoneQuery(search) && normalizeName(o.preview).includes(normalizeName(search.trim()))))
     .sort(byUrgency(now)), [board, search, now]);
 
-  if (error) return <p className="alk-notice" role="alert">{isAr ? 'تعذر تحميل الرسائل المنتظرة: ' : 'Waiting messages could not be loaded: '}{error}</p>;
+  if (error) return <p className="app-notice" role="alert">{isAr ? 'تعذر تحميل الرسائل المنتظرة: ' : 'Waiting messages could not be loaded: '}{error}</p>;
   // Nothing captured yet (capture is an activation switch): keep My Work unchanged.
   if (!board || (!board.capture_enabled && !list.length)) return null;
   const late = list.filter((o) => isLate(o, now)).length;
@@ -55,11 +55,11 @@ export default function ObligationsPanel({ isAr, all, search, navigate, onWhatsA
     <section aria-label={isAr ? 'رسائل بانتظار الرد' : 'Messages waiting for a reply'} className="mb-6">
       <h3 className="mb-3 flex flex-wrap items-center gap-2 font-bold text-chocolate">
         <MessageCircle size={18} /> {isAr ? 'رسائل بانتظار الرد' : 'Messages waiting for a reply'}
-        <span className="alk-chip">{list.length}</span>
+        <span className="app-chip">{list.length}</span>
         {late > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-xs font-bold text-white"><AlertTriangle size={11} />{isAr ? `${late} متأخرة` : `${late} late`}</span>}
       </h3>
       {!list.length ? <p className="text-sm text-charcoal/60">{isAr ? 'لا توجد رسائل بانتظار ردك.' : 'No messages are waiting for your reply.'}</p> : (
-        <ul className="alk-task-list">
+        <ul className="app-task-list">
           {list.map((o) => <ObligationCard key={o.id} obligation={o} timeZone={board.timezone} now={now} isAr={isAr} showAssignee={all}
             navigate={navigate} onWhatsApp={onWhatsApp} onDone={reload} />)}
         </ul>
@@ -141,8 +141,8 @@ export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssigne
                 <Timer size={11} /> {late ? (isAr ? `متأخر ${left.label}` : `+${left.label} late`) : left.label}
               </span>
             )}
-            {o.outside_hours && <span className="alk-chip">{isAr ? 'وصلت خارج الدوام' : 'Arrived outside hours'}</span>}
-            {o.messages > 1 && <span className="alk-chip">{isAr ? `${o.messages} رسائل` : `${o.messages} messages`}</span>}
+            {o.outside_hours && <span className="app-chip">{isAr ? 'وصلت خارج الدوام' : 'Arrived outside hours'}</span>}
+            {o.messages > 1 && <span className="app-chip">{isAr ? `${o.messages} رسائل` : `${o.messages} messages`}</span>}
             {o.exception && <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-bold text-white">{isAr ? 'يحتاج ربط بعميل' : 'Needs a client link'}</span>}
           </div>
           {o.preview && <p className="mt-1 text-sm text-charcoal line-clamp-2">“{o.preview}”</p>}
@@ -154,8 +154,8 @@ export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssigne
           </div>
           {mode === 'none' && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="alk-secondary" onClick={() => { setMode('no_reply'); setError(''); }}><MessageSquareOff size={14} />{isAr ? 'لا يحتاج رداً' : 'No reply needed'}</button>
-              <button type="button" className="alk-secondary" disabled={!o.client_id} title={!o.client_id ? (isAr ? 'اربط المحادثة بعميل أولاً' : 'Link the conversation to a client first') : undefined}
+              <button type="button" className="app-secondary" onClick={() => { setMode('no_reply'); setError(''); }}><MessageSquareOff size={14} />{isAr ? 'لا يحتاج رداً' : 'No reply needed'}</button>
+              <button type="button" className="app-secondary" disabled={!o.client_id} title={!o.client_id ? (isAr ? 'اربط المحادثة بعميل أولاً' : 'Link the conversation to a client first') : undefined}
                 onClick={() => { setMode('promise'); setError(''); }}><Timer size={14} />{isAr ? 'سأعود للعميل بحلول…' : 'I’ll get back by…'}</button>
             </div>
           )}
@@ -179,8 +179,8 @@ export function ObligationCard({ obligation: o, timeZone, now, isAr, showAssigne
               </label>
               {error && <p role="alert" className="text-xs text-red-700 sm:col-span-2">{error}</p>}
               <div className="flex gap-2 sm:col-span-2">
-                <button type="button" className="alk-button" disabled={busy} onClick={() => void submit()}>{isAr ? 'حفظ' : 'Save'}</button>
-                <button type="button" className="alk-secondary" disabled={busy} onClick={() => { setMode('none'); setError(''); }}>{isAr ? 'إلغاء' : 'Cancel'}</button>
+                <button type="button" className="app-button" disabled={busy} onClick={() => void submit()}>{isAr ? 'حفظ' : 'Save'}</button>
+                <button type="button" className="app-secondary" disabled={busy} onClick={() => { setMode('none'); setError(''); }}>{isAr ? 'إلغاء' : 'Cancel'}</button>
               </div>
             </div>
           )}

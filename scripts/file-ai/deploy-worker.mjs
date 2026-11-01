@@ -8,13 +8,13 @@ import { resolve } from 'node:path';
 const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
 const branch=execFileSync('git',['branch','--show-current'],{encoding:'utf8'}).trim();
 const sha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-const owner=JSON.parse(readFileSync(resolve(root,'../../alkhoyool-sessions/.release.lock/owner.json'),'utf8'));
+const owner=JSON.parse(readFileSync(resolve(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));
 assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCase(),resolve(root).toLowerCase());
 assert.equal(execFileSync('git',['status','--porcelain'],{encoding:'utf8'}).trim(),'','Commit reviewed changes before deploying');
 const config=JSON.parse(readFileSync(resolve(root,'config/isolation.json'),'utf8'));
-assert.equal(config.application,'alkhoyool-os');assert.equal(config.supabaseProjectRef,'bcarvwvdwybriatohjoz');
+assert.equal(config.application,'wassel-developers');assert.equal(config.supabaseProjectRef,'bcarvwvdwybriatohjoz');
 const flyConfig=resolve(root,'infra/file-ai/fly.toml');
-assert.match(readFileSync(flyConfig,'utf8'),/^app = 'alkhoyool-file-ai'$/m);
+assert.match(readFileSync(flyConfig,'utf8'),/^app = 'app-file-ai'$/m);
 const local=resolve(root,'.env.file-ai.local');
 execFileSync('git',['check-ignore','--quiet',local]);
 const env=parseEnv(readFileSync(local,'utf8'));
@@ -30,10 +30,10 @@ const run=(args,input)=>{
  if(result.stderr) process.stderr.write(safe(result.stderr));
  if(result.status!==0) throw Error(`Fly command failed (${result.status ?? 'unavailable'}); release lock retained`);
 };
-if(process.argv.includes('--create')) run(['apps','create','alkhoyool-file-ai','--org','personal','--yes','--json']);
+if(process.argv.includes('--create')) run(['apps','create','app-file-ai','--org','personal','--yes','--json']);
 else {
- run(['secrets','import','--app','alkhoyool-file-ai','--config',flyConfig,'--stage'],names.map(n=>`${n}=${env[n]}`).join('\n')+'\n');
- run(['deploy',root,'--app','alkhoyool-file-ai','--config',flyConfig,
+ run(['secrets','import','--app','app-file-ai','--config',flyConfig,'--stage'],names.map(n=>`${n}=${env[n]}`).join('\n')+'\n');
+ run(['deploy',root,'--app','app-file-ai','--config',flyConfig,
   '--dockerfile',resolve(root,'infra/file-ai/Dockerfile'),'--ignorefile',resolve(root,'infra/file-ai/.dockerignore'),
   '--remote-only','--ha=false','--strategy','rolling','--build-arg',`RELEASE_SHA=${sha}`,'--wait-timeout','10m']);
 }

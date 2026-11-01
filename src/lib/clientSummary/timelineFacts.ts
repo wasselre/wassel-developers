@@ -1,7 +1,7 @@
 // The client's unified-number (ManyChat) history for the AI summary (owner,
 // 2026-10-18): WhatsApp messages on the official number, the bot buttons the
 // client tapped, and the broadcasts they received. Read from the client
-// timeline (alk_client_timeline, under the rep's own access) and trimmed to the
+// timeline (app_client_timeline, under the rep's own access) and trimmed to the
 // newest items so the facts stay within the route's cap.
 
 export interface TimelineEventLike { at: string; kind: string; detail: Record<string, unknown>; by: string | null }

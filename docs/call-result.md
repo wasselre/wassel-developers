@@ -5,7 +5,7 @@ person who handles it says who called before anything else happens.
 
 ## What a call creates
 
-Migration `20261013120000_alkhoyool_call_result_task.sql`, in `alkhoyool_private.capture_call`:
+Migration `20261013120000_call_result_task.sql`, in `app_private.capture_call`:
 
 | Call | Work |
 | --- | --- |
@@ -19,12 +19,12 @@ Calls captured before the migration keep the tasks they already made.
 
 ## Who called
 
-`public.alk_call_result_save(p_task, p_action, p_payload)`. Only someone who can see the task
+`public.app_call_result_save(p_task, p_action, p_payload)`. Only someone who can see the task
 can save it; a recorded result is final.
 
 | Action | Payload | Effect |
 | --- | --- | --- |
-| `not_client` | `caller_kind` supplier, contractor or other; `caller_name?`, `note?` | The number is kept in `alk_phone_directory`; the task closes (`caller_supplier`, `caller_contractor`, `caller_other`). The next call from that number comes with its kind and name filled in. |
+| `not_client` | `caller_kind` supplier, contractor or other; `caller_name?`, `note?` | The number is kept in `app_phone_directory`; the task closes (`caller_supplier`, `caller_contractor`, `caller_other`). The next call from that number comes with its kind and name filled in. |
 | | | If the number still has a client profile that only a call made (the capture before 2026-10-13: `creation_source` inbound_call or missed_call), it is retired (`retired_reason` caller_<kind>) and its open tasks are cancelled; later calls from the number ignore it. A profile a person created is never retired: the save is refused. (20261013180000) |
 | `maintenance` | `project_id`, `unit_id` (the unit must be in the project) | The client profile is created if needed (`creation_source` inbound_call), the unit is kept on it (`owned_project_id`, `owned_unit_id`, `owned_unit_ids`), and the task closes as `maintenance_owner`: the client becomes «مغلق ناجح» / «تم الإفراغ» and every open task closes. No follow-up. |
 | `interested` | `caller_name?`, `project_id?` | The client profile is created if needed (a retired one for the number is reused and reactivated) and the task stays open with it (`call_kind` interested). Its result is then recorded like a first booking call: interested, appointment booked, contact later, not interested, wants rent, with the usual next action. |
@@ -36,7 +36,7 @@ only the engine may complete one that has none.
 
 ## The call, at the top of the task
 
-`public.alk_task_calls(p_task)` returns the calls a task is about (`call_log_ids`, `call_log_id`,
+`public.app_task_calls(p_task)` returns the calls a task is about (`call_log_ids`, `call_log_id`,
 `answered_call_id`, `missed_call_id`, `client_called_call_id`): time, direction, status, duration,
 who answered, summary and transcript (from the Maqsam import), and the recording file. It checks
 the task's own access, so a number that is not a client still shows its call.
@@ -44,7 +44,7 @@ the task's own access, so a number that is not a client still shows its call.
 The recording plays from the private `call-recordings` bucket, signed under the viewer's access.
 Besides managers and administrators (20261011235000), whoever can see the task a captured call
 made, or landed on, may now read that call's recording (`call_recording_visible`, policies
-`alk_call_task_recordings_read` on `files` and `storage.objects`). Nothing else in the bucket opens.
+`app_call_task_recordings_read` on `files` and `storage.objects`). Nothing else in the bucket opens.
 
 ## Screens
 

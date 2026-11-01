@@ -30,8 +30,8 @@ try {
     globalThis.fetch=()=>{throw Error('Unexpected external request')};
     const api=(await import('./api/meta.js')).default;
     const middleware=(await import('./middleware.js')).default;
-    assert.equal(middleware(new Request('https://alkhoyool.invalid/api/meta')).headers.get('x-middleware-next'),'1');
-    assert.equal(middleware(new Request('https://alkhoyool.invalid/api/marketing-os')).status,503);
+    assert.equal(middleware(new Request('https://app.invalid/api/meta')).headers.get('x-middleware-next'),'1');
+    assert.equal(middleware(new Request('https://app.invalid/api/marketing-os')).status,503);
     async function request(method) {
       let response; const res={statusCode:0,setHeader(){},end(body){response={status:this.statusCode,body:JSON.parse(body)}}};
       await api({url:'/api/meta',method,headers:{},body:'{}'},res);return response;

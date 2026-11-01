@@ -1,6 +1,6 @@
 // ============================================================================
 // bundle.social API client — organic ORGANIC posting to our own connected
-// accounts (Instagram / TikTok / Snapchat). Verified live: org "alkhoyool.com",
+// accounts (Instagram / TikTok / Snapchat). Verified live: org "app.com",
 // team "Wassel", all three accounts authorized.
 // ----------------------------------------------------------------------------
 // This powers the Marketing OS "publish for real" path. MOS already models one

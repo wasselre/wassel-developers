@@ -1,4 +1,4 @@
-project_id = "alkhoyool-os"
+project_id = "wassel-developers"
 
 [functions.invite-user]
 verify_jwt = false

@@ -1,6 +1,6 @@
 # Broadcasts: audiences from the app, results per customer
 
-Owner decision, 11 October 2026. Migration `20261011180000_alkhoyool_broadcast_tags.sql`, route `/api/broadcast-tags`, page Sales → **Broadcasts** (البث).
+Owner decision, 11 October 2026. Migration `20261011180000_broadcast_tags.sql`, route `/api/broadcast-tags`, page Sales → **Broadcasts** (البث).
 
 ## How a broadcast works
 
@@ -8,7 +8,7 @@ Owner decision, 11 October 2026. Migration `20261011180000_alkhoyool_broadcast_t
    - writes the group name, and optionally the project and a note;
    - filters clients with the same filters as Sales → Clients;
    - can skip clients who got a broadcast in the last 3, 7, 14 or 30 days.
-2. **Prepare the list.** The app freezes the recipients: the matched clients' WhatsApp contacts in ManyChat (`alkhoyool_manychat_client_links`). Retired clients and clients without a ManyChat WhatsApp contact are left out and counted. Nothing is sent and no tag is added yet; the broadcast can still be deleted.
+2. **Prepare the list.** The app freezes the recipients: the matched clients' WhatsApp contacts in ManyChat (`app_manychat_client_links`). Retired clients and clients without a ManyChat WhatsApp contact are left out and counted. Nothing is sent and no tag is added yet; the broadcast can still be deleted.
    **Groups (optional):** "Split into groups of N" divides the prepared audience into groups of at most N people (migration `20261011190000`). Recipients are spread in a stable random order, so the groups are alike. Each group is its own broadcast with its own tag (`…-1`, `…-2`, …), tag button and results, so the team can send one group at a time and compare them. Only an audience whose tags were never added can be split.
    **Clients without a ManyChat contact** (migration `20261011200000`): when the audience has them, the app records them, and the card offers "إنشاء جهات الاتصال في ManyChat". The server creates each one with ManyChat's `createSubscriber`, using the client's WhatsApp number and name. If ManyChat says the number already exists, it finds the contact by phone with `findBySystemField` instead. The contact is stored in the mirror, linked to the client and added to the broadcast; if tagging had already started, the tag is then added to them too. Clients without a usable phone are never created. Since migration `20261011223000`, numbers ManyChat cannot accept are caught before the API call (a Saudi mobile needs 12 digits, `9665XXXXXXXX`). "عرض العملاء غير المضافين" lists each client not added, with the reason and a link to the client. After the numbers are fixed, "إعادة المحاولة بالأرقام الحالية" reads them again and creates the contacts. Audiences prepared before this release re-run their saved filters to find these clients. The card warns that WhatsApp marketing should go only to people who agreed to be contacted.
 3. **Add the tag.** "Add the tag in ManyChat" creates the tag `BC-<Riyadh date>-<group>` (or reuses one with that exact name) and adds it to each recipient through ManyChat's public API (`addTag`), paced at 5 per second (halved on each ManyChat rate limit, which only pauses the run). The page repeats 45-second server runs until none remain. A closed page leaves the rest pending; "Continue" picks them up. Unknown subscribers are marked failed; timeouts are retried (up to three attempts); a rate limit waits and retries the same contact without using an attempt.
@@ -23,27 +23,27 @@ Evidence and reconciliation: `docs/manychat-broadcast-reporting-discovery.md`.
 
 | Shown | Source | Counted as |
 |---|---|---|
-| Targeted | the app's frozen list (`alk_broadcast_recipients`) | clients in the list |
+| Targeted | the app's frozen list (`app_broadcast_recipients`) | clients in the list |
 | Sent / Delivered / Read | ManyChat's totals for the broadcast (see "ManyChat delivery numbers" below), or typed in by a manager | totals |
 | Not sent / Not delivered / Not read | targeted − sent / sent − delivered / delivered − read | totals |
 | Responded | tapped the broadcast's message, wrote, or used the bot after it | clients |
 | No reply seen | targeted − replied (includes clients who never received or read it) | clients |
 | Tapped (clients / taps) | every reply to the broadcast's own message (`reply._mid`); the caption is the button | unique clients and tap events, separately |
 | Wrote | inbound messages with no reply context (`reply` missing or JSON null) | clients and messages |
-| Asked for Sales, bot steps | `alk_sales_requests`, ManyChat signals (location, register interest, visit request) | clients |
+| Asked for Sales, bot steps | `app_sales_requests`, ManyChat signals (location, register interest, visit request) | clients |
 | Called us / We called / Call connected | Maqsam calls linked to the client: inbound, outbound, and `status = 'completed'` (Maqsam `completed`/`serviced`, with talk time) | clients |
 | Booked an appointment | an `appointments` record created in the window | clients; 🔗 when made from a task linked to this broadcast |
 | Visit recorded / Reservation recorded | a `visits` / `reservations` record created in the window | clients; nothing is assumed from a passed appointment date |
 
 **The broadcast's message** is the ManyChat template the recipients received after tagging, identified by its ManyChat template identity (`_oid`) shared across recipients. A stray template to a few people (a different identity) is not it.
 
-**Time window.** Activity counts from each client's send time over a window the manager picks (3, 7, 14 or 30 days; saved per broadcast, `alk_broadcast_set_window`). The send time is, in order: the message in that client's own chat; ManyChat's send time for the broadcast; (labelled as an estimate) another recipient's message time; (labelled) the tagging time. The page says how many clients use an estimate.
+**Time window.** Activity counts from each client's send time over a window the manager picks (3, 7, 14 or 30 days; saved per broadcast, `app_broadcast_set_window`). The send time is, in order: the message in that client's own chat; ManyChat's send time for the broadcast; (labelled as an estimate) another recipient's message time; (labelled) the tagging time. The page says how many clients use an estimate.
 
 **After versus linked.** Everything is "after": the same client did it later, which is not proof the broadcast caused it. "Linked" (🔗) means a ManyChat bot request or a follow-up task that carries this broadcast's id, or an appointment made from such a task. A client who had an appointment open before the broadcast is marked.
 
 **By button.** One row per button of the template (untapped ones too), then "No button tapped". A client who tapped two buttons is in both rows. The columns are what those clients did later (client-level). Any count opens the clients behind it.
 
-**Needs follow-up** (defined in `alkhoyool_private.broadcast_rows`):
+**Needs follow-up** (defined in `app_private.broadcast_rows`):
 - *Asked for a call — no call attempt since*: asked for Sales, a call or a visit; no outbound call after the request, no connected call, no booking, no task with a result.
 - *Tapped — not contacted, no open task*.
 - *We called — not reached*: outbound calls, none connected, no booking.
@@ -59,10 +59,10 @@ Evidence and reconciliation: `docs/manychat-broadcast-reporting-discovery.md`.
 
 Owner decision, 15 October: delivery is reported as **totals per broadcast**, not per client. The details that matter are for clients who clicked or replied, and those come from tags, fields, External Requests and the chats.
 
-- **Sent / Delivered / Read / Clicked** come from ManyChat's broadcast history (`broadcasting/loadHistory`, 1–2 reads by the collector), summed over the ManyChat broadcasts that target this broadcast's tag (`alk_broadcast_posts.stats`). Only message broadcasts count: an actions-only broadcast that targets the tag (e.g. a field update) has no delivery numbers and is ignored. Refreshed every 5 minutes for the first 24 hours after ManyChat sends it (until it is found: up to 2 days after tagging), then only when a manager presses **Refresh from ManyChat** on the report (read on the collector's next run, about 1–2 minutes). Migration `20261015200000`.
-- **Typed in by a manager** ("Enter ManyChat's numbers" on the report, `alk_broadcast_set_stats`): overrides ManyChat's numbers until cleared; the page says who entered them and when.
+- **Sent / Delivered / Read / Clicked** come from ManyChat's broadcast history (`broadcasting/loadHistory`, 1–2 reads by the collector), summed over the ManyChat broadcasts that target this broadcast's tag (`app_broadcast_posts.stats`). Only message broadcasts count: an actions-only broadcast that targets the tag (e.g. a field update) has no delivery numbers and is ignored. Refreshed every 5 minutes for the first 24 hours after ManyChat sends it (until it is found: up to 2 days after tagging), then only when a manager presses **Refresh from ManyChat** on the report (read on the collector's next run, about 1–2 minutes). Migration `20261015200000`.
+- **Typed in by a manager** ("Enter ManyChat's numbers" on the report, `app_broadcast_set_stats`): overrides ManyChat's numbers until cleared; the page says who entered them and when.
 - **Derived**: not sent = targeted − sent; not delivered = sent − delivered; not read = delivered − read; no reply seen = targeted − replied. Per client, anyone who did not reply shows "No reply seen" (they may not have received or read it).
-- The per-client lists (`subscribers/search`) are no longer read; `alk_broadcast_contact_states` is empty. The collector code for them remains but is never given that job.
+- The per-client lists (`subscribers/search`) are no longer read; `app_broadcast_contact_states` is empty. The collector code for them remains but is never given that job.
 
 **Failure codes on a message** (`model.error_code`, from ManyChat's own app code): 0 undeliverable, 1 the number is part of a Meta experiment, 2 Meta chose not to deliver, 3 something went wrong. A client whose message carries a code and did not reply is marked "ManyChat reported a failure".
 
@@ -70,7 +70,7 @@ Owner decision, 15 October: delivery is reported as **totals per broadcast**, no
 
 - **Capability manifest** `config/manychat-tags.json`:
   - `tagWritesEnabled` (true since activation on 11 October 2026).
-  - The server switch `ALKHOYOOL_MANYCHAT_TAGS_ENABLED=true` is also required.
+  - The server switch `APP_MANYCHAT_TAGS_ENABLED=true` is also required.
   - So is the key `MANYCHAT_API_KEY`, which must start with `1569714:`.
 - **Network allowlist** `src/lib/isolation/manychatTags.ts` permits only:
   - `GET /fb/page/getInfo`
@@ -90,7 +90,7 @@ Owner decision, 15 October: delivery is reported as **totals per broadcast**, no
 
 1. Apply the migration (single version, history row).
 2. Set `tagWritesEnabled: true`, run `node scripts/generate-runtime-bindings.mjs`, and deploy.
-3. On the Vercel project, set `ALKHOYOOL_MANYCHAT_TAGS_ENABLED=true`. `MANYCHAT_API_KEY` is already set.
+3. On the Vercel project, set `APP_MANYCHAT_TAGS_ENABLED=true`. `MANYCHAT_API_KEY` is already set.
 4. Test on one contact: create a broadcast for the owner's test client, add the tag, and check it in ManyChat.
 
 ## Checks
@@ -106,7 +106,7 @@ Owner decision, 15 October: delivery is reported as **totals per broadcast**, no
 
 The ManyChat collector finds conversations through ManyChat's Inbox thread list. Contacts the app creates through the API never appear there. On 11 October, 39 of the 117 people who tapped Samma-OldCst-2 were therefore invisible to the app; ManyChat Contacts filters confirmed it (broadcast tag AND campaign tag AND "Opted-In Through API").
 
-`alk_manychat_watch` lists contacts the collector reads by ID:
+`app_manychat_watch` lists contacts the collector reads by ID:
 - contacts the app created, for 30 days;
 - recipients of a broadcast tagged in the last 8 days whose conversation the collector never read.
 
@@ -118,6 +118,6 @@ Since migration `20261015160000`, each collector run starts with up to 4 watched
 
 - **Client tags** (the clients' own tags, as in Sales → Clients): each tag can be set to Any, **Has** or **Not**. **"هذه الوسوم فقط"** keeps only clients with no tag besides the "Has" ones. Examples: "بنك الأرقام" only; "بنك الأرقام" but not "متابعة المبيعات". The rules work with or without other Sales filters and are saved in the broadcast's filter (`tagRules`), so re-running the filter later gives the same audience.
 - **Max recipients**: after the skip rule, the app keeps a stable random sample of at most this many (`p_max`, `cap_limit`/`capped_out`). The rest stay free for the next broadcast. Combined with groups, e.g. max 800 in groups of 200 gives 4 tags.
-- **Never twice** (migration `20261013093000`): a client already in any broadcast, prepared or tagged, is always left out (by contact and by client), whatever the filters. A trigger on `alk_broadcast_recipients` enforces it on every path. A failed tag does not count. The skip menu was removed.
+- **Never twice** (migration `20261013093000`): a client already in any broadcast, prepared or tagged, is always left out (by contact and by client), whatever the filters. A trigger on `app_broadcast_recipients` enforces it on every path. A failed tag does not count. The skip menu was removed.
 - With a cap, clients without a ManyChat contact are not recorded for creation, because the cap already chose the audience.
 - **Stored results** are cleared whenever a broadcast's status, recipients or tag time change, and the list refreshes up to 20 broadcasts per open (migration `20261013093000`). Before this, a group whose totals were computed mid-tagging kept showing them.

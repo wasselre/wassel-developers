@@ -8,7 +8,7 @@ import { isolatedHandler } from './_lib/isolation.js';
  *       { action: 'create_contacts', id } → create ManyChat WhatsApp contacts for
  *         the broadcast's clients who have none; they join the broadcast
  *
- * The caller's own token runs alk_broadcast_begin, so only a Sales manager can
+ * The caller's own token runs app_broadcast_begin, so only a Sales manager can
  * start or continue. The work then runs with the service role: the tag is
  * found or created by its exact name, then added contact by contact, paced
  * under ManyChat's 10/s limit. The browser repeats 'run' until nothing remains;
@@ -62,7 +62,7 @@ async function handle(req: Request): Promise<Response> {
 
     if (input.action === 'status') {
       // Same gate as running: only a Sales manager learns whether the key works.
-      const { error } = await user.rpc('alk_broadcasts_list');
+      const { error } = await user.rpc('app_broadcasts_list');
       if (error) return jsonError(403, 'Sales manager required.');
       try { return jsonOk({ ready: true, page: await client.pageName() }); }
       catch (e) { return jsonOk({ ready: false, error: e instanceof Error ? e.message : String(e) }); }
@@ -75,20 +75,20 @@ async function handle(req: Request): Promise<Response> {
     };
 
     if (input.action === 'create_contacts') {
-      const allowed = await user.rpc('alk_broadcast_missing_begin', { p_id: input.id });
+      const allowed = await user.rpc('app_broadcast_missing_begin', { p_id: input.id });
       if (allowed.error) return jsonError(/Permission|42501/.test(allowed.error.message) ? 403 : 404, allowed.error.message);
       try {
         const r = await runCreateContacts(client, {
-          claim: (id, limit) => rpcOf('alk_broadcast_missing_claim', { p_id: id, p_limit: limit }),
-          finish: (id, results) => rpcOf('alk_broadcast_missing_finish', { p_id: id, p_results: results }),
+          claim: (id, limit) => rpcOf('app_broadcast_missing_claim', { p_id: id, p_limit: limit }),
+          finish: (id, results) => rpcOf('app_broadcast_missing_finish', { p_id: id, p_results: results }),
         }, input.id, { perSecond: binding.tagsPerSecond, budgetMs: binding.runBudgetSeconds * 1000 });
-        return jsonOk({ ...r, broadcast: await rpcOf('alk_broadcast_summary', { p_id: input.id }) });
+        return jsonOk({ ...r, broadcast: await rpcOf('app_broadcast_summary', { p_id: input.id }) });
       } catch (e) {
         return Response.json({ error: e instanceof ManyChatTagError ? e.message : 'Unable to create the contacts now.' }, { status: 502 });
       }
     }
 
-    const begun = await user.rpc('alk_broadcast_begin', { p_id: input.id });
+    const begun = await user.rpc('app_broadcast_begin', { p_id: input.id });
     if (begun.error) return jsonError(/Permission|42501/.test(begun.error.message) ? 403 : /not_found/.test(begun.error.message) ? 404 : 409, begun.error.message);
     const b = begun.data as { id: string; tag_name: string; manychat_tag_id: number | null };
     const rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
@@ -98,14 +98,14 @@ async function handle(req: Request): Promise<Response> {
     };
     try {
       const progress = await runTagging(client, {
-        setTag: (id, tagId) => rpc('alk_broadcast_set_tag', { p_id: id, p_tag_id: tagId }),
-        claim: async (id, limit) => (await rpc<{ contact_id: string }[]>('alk_broadcast_claim', { p_id: id, p_limit: limit })).map((r) => r.contact_id),
-        finish: (id, results: TagResult[], error) => rpc<Progress>('alk_broadcast_finish', { p_id: id, p_results: results, p_error: error }),
+        setTag: (id, tagId) => rpc('app_broadcast_set_tag', { p_id: id, p_tag_id: tagId }),
+        claim: async (id, limit) => (await rpc<{ contact_id: string }[]>('app_broadcast_claim', { p_id: id, p_limit: limit })).map((r) => r.contact_id),
+        finish: (id, results: TagResult[], error) => rpc<Progress>('app_broadcast_finish', { p_id: id, p_results: results, p_error: error }),
       }, b, { perSecond: binding.tagsPerSecond, budgetMs: binding.runBudgetSeconds * 1000 });
       return jsonOk(progress);
     } catch (e) {
       const message = e instanceof ManyChatTagError ? e.message : 'Unable to add the tags now.';
-      await svc.rpc('alk_broadcast_finish', { p_id: b.id, p_results: [], p_error: message });
+      await svc.rpc('app_broadcast_finish', { p_id: b.id, p_results: [], p_error: message });
       return Response.json({ error: message }, { status: e instanceof ManyChatTagError && e.status === 429 ? 429 : 502 });
     }
   });

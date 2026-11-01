@@ -68,7 +68,7 @@ export const CLIENT_STATUS_VALUES = [
   // Level Zero sales journey (Phase 4): appended by hand. The old generator
   // (scripts/sales-process/generate.mjs) also rewrites an applied migration,
   // so it is not re-run; the database appends these options in
-  // 20261010023419_alkhoyool_level_zero_journey.sql.
+  // 20261010023419_level_zero_journey.sql.
   'غير متجاوب',
   'موافقة التمويل',
   'إصدار الشيكات',

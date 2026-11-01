@@ -9,7 +9,7 @@ Salespeople also call from their own phones, outside the unified Maqsam number. 
 3. Choose the result of the client's call and fill in what that result needs (a recontact date, a lost reason, notes).
 4. Press «تسجيل النتيجة».
 
-## What the database does (`alk_callback_correct`, migration 20261013200000)
+## What the database does (`app_callback_correct`, migration 20261013200000)
 
 - **Cancels** what the old result created and is still pending:
   - the follow-ups it created (`sales_event_key complete:<id>` or `previous_followup_id`);
@@ -19,7 +19,7 @@ Salespeople also call from their own phones, outside the unified Maqsam number. 
   - It belongs to the person recording it.
   - `sales_guard` validates the result and its required fields. `sales_effects` then applies the new result's client status, next task or sequence, exactly as for any recorded outcome.
 - **Marks the old follow-up**: it keeps its result and gets `result_corrected_by`, `result_corrected_to`, `result_corrected_at`, and `result_corrected_by_user`. A follow-up can be corrected once; correct the newer one after that.
-- **Logs it** in `alk_next_action_events` as kind `superseded`, rule `result_corrected:callback_outside_unified_number`.
+- **Logs it** in `app_next_action_events` as kind `superseded`, rule `result_corrected:callback_outside_unified_number`.
 
 ## Who can record it
 

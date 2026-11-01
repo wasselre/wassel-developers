@@ -9,17 +9,17 @@ const mode=process.argv[2];assert.ok(['--rehearse','--apply','--provision','--ac
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const root=realpathSync(git('rev-parse','--show-toplevel'));
 const binding=JSON.parse(readFileSync(join(root,'config/isolation.json'),'utf8'));
-assert.equal(binding.application,'alkhoyool-os');assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
-const owner=JSON.parse(readFileSync(join(root,'../../alkhoyool-sessions/.release.lock/owner.json'),'utf8'));
+assert.equal(binding.application,'wassel-developers');assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
+const owner=JSON.parse(readFileSync(join(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));
 assert.equal(realpathSync(owner.worktree).toLowerCase(),root.toLowerCase(),'Own release lock required');
 assert.equal(git('status','--porcelain'),'','Commit before releasing');
 const versions=['20261010170529','20261010173032'];
 const files=readdirSync(join(root,'supabase/migrations')).filter(f=>f.endsWith('.sql'));
 const pending=versions.map(version=>{const filename=files.find(f=>f.startsWith(version+'_'));assert.ok(filename);return {version,name:filename.slice(15,-4),sql:readFileSync(join(root,'supabase/migrations',filename),'utf8')};});
-const env=readFileSync('D:/Claude/alkhoyool-os/.env.foundation','utf8');
-const password=/^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g,'');assert.ok(password);
-const pg=createRequire(import.meta.url)('C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg');
-const db=new pg.Client({host:'aws-0-ap-southeast-2.pooler.supabase.com',port:5432,database:'postgres',user:`postgres.${binding.supabaseProjectRef}`,password,ssl:{ca:readFileSync('C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt','utf8'),rejectUnauthorized:true}});
+const env=readFileSync('D:/Claude/wassel-developers/.env.foundation','utf8');
+const password=/^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g,'');assert.ok(password);
+const pg=createRequire(import.meta.url)('C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg');
+const db=new pg.Client({host:'aws-0-ap-southeast-2.pooler.supabase.com',port:5432,database:'postgres',user:`postgres.${binding.supabaseProjectRef}`,password,ssl:{ca:readFileSync('C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt','utf8'),rejectUnauthorized:true}});
 await db.connect();const query=async(sql,args)=>(await db.query(sql,args)).rows;
 const history=async()=>{
  const rows=await query('select version,name,statements from supabase_migrations.schema_migrations order by version');
@@ -30,12 +30,12 @@ const history=async()=>{
 };
 const verify=async()=>{
  const [row]=await query(`select
- has_function_privilege('anon','public.alk_maqsam_incoming_stage(text,timestamptz,text,text,text)','execute') anon_stage,
- has_function_privilege('authenticated','public.alk_maqsam_incoming_stage(text,timestamptz,text,text,text)','execute') browser_stage,
- has_function_privilege('service_role','public.alk_maqsam_incoming_stage(text,timestamptz,text,text,text)','execute') service_stage,
- has_function_privilege('authenticated','public.alk_maqsam_incoming_subscribe(text,text,text)','execute') own_device,
- (select bool_and(relrowsecurity) from pg_class where oid in ('public.alk_maqsam_incoming_settings'::regclass,'public.alk_maqsam_incoming_calls'::regclass,'alkhoyool_private.maqsam_incoming_deliveries'::regclass)) rls,
- (select count(*) from pg_publication_tables where pubname='supabase_realtime' and tablename='alk_maqsam_incoming_calls') realtime`);
+ has_function_privilege('anon','public.app_maqsam_incoming_stage(text,timestamptz,text,text,text)','execute') anon_stage,
+ has_function_privilege('authenticated','public.app_maqsam_incoming_stage(text,timestamptz,text,text,text)','execute') browser_stage,
+ has_function_privilege('service_role','public.app_maqsam_incoming_stage(text,timestamptz,text,text,text)','execute') service_stage,
+ has_function_privilege('authenticated','public.app_maqsam_incoming_subscribe(text,text,text)','execute') own_device,
+ (select bool_and(relrowsecurity) from pg_class where oid in ('public.app_maqsam_incoming_settings'::regclass,'public.app_maqsam_incoming_calls'::regclass,'app_private.maqsam_incoming_deliveries'::regclass)) rls,
+ (select count(*) from pg_publication_tables where pubname='supabase_realtime' and tablename='app_maqsam_incoming_calls') realtime`);
  assert.equal(row.anon_stage,false);assert.equal(row.browser_stage,false);assert.equal(row.service_stage,true);assert.equal(row.own_device,true);assert.equal(row.rls,true);assert.equal(Number(row.realtime),1);
  console.log('permissions verified',JSON.stringify(row));
 };
@@ -76,13 +76,13 @@ try{
   }
   if(mode==='--activate'){
    const users=await query("select id,auth_uid from public.users where lower(email)='r.abanumay@wassel.re' and is_active");assert.equal(users.length,1);assert.ok(users[0].auth_uid);
-   await db.query('update public.alk_maqsam_incoming_settings set recipient_id=$1,enabled=true where singleton',[users[0].id]);
+   await db.query('update public.app_maqsam_incoming_settings set recipient_id=$1,enabled=true where singleton',[users[0].id]);
    await db.query(readFileSync(join(root,'scripts/maqsam-incoming/activate-scheduler.sql'),'utf8'));
    console.log('owner selected and dedicated reconciliation job activated');
   }
   if(mode==='--verify'||mode==='--activate'){
-   const rows=await query("select s.enabled,u.email from public.alk_maqsam_incoming_settings s left join public.users u on u.id=s.recipient_id where singleton");
-   const jobs=await query("select jobname,schedule,active from cron.job where jobname='alkhoyool-maqsam-incoming-alerts'");console.log('routing',JSON.stringify(rows),'scheduler',JSON.stringify(jobs));
+   const rows=await query("select s.enabled,u.email from public.app_maqsam_incoming_settings s left join public.users u on u.id=s.recipient_id where singleton");
+   const jobs=await query("select jobname,schedule,active from cron.job where jobname='app-maqsam-incoming-alerts'");console.log('routing',JSON.stringify(rows),'scheduler',JSON.stringify(jobs));
    if(mode==='--activate'){assert.equal(rows[0].enabled,true);assert.equal(rows[0].email,'r.abanumay@wassel.re');assert.equal(jobs.length,1);assert.equal(jobs[0].schedule,'10 seconds');assert.equal(jobs[0].active,true);}
   }
  }

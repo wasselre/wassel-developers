@@ -389,7 +389,7 @@ export async function bumpConversationRecord(args: {
   let clientLink = typeof prevData.client_link === 'string' ? prevData.client_link : null;
   const phone = args.phone ?? phoneFromChatWid(args.chatWid);
   if (args.lastFlow === 'in' && phone && (args.processInbound || args.incrementUnread)) {
-    const { data: captured, error: captureError } = await supa.rpc('alk_sales_intake', {
+    const { data: captured, error: captureError } = await supa.rpc('app_sales_intake', {
       p_event: `whatsapp:${args.messageId ?? `${args.chatWid}:${args.lastAt}`}`,
       p_source: args.attribution?.ad_id ? 'whatsapp_ad' : 'whatsapp',
       p_data: { ...args.attribution, phone, at: args.lastAt },
@@ -407,7 +407,7 @@ export async function bumpConversationRecord(args: {
     if (linkError) throw new Error(linkError.message);
   }
   if (clientLink && UUID_RE.test(clientLink) && args.lastFlow === 'out') {
-    const rpcName = 'alk_sales_wait';
+    const rpcName = 'app_sales_wait';
     try {
       // WA-24 — the OUTBOUND reconcile retires the client's open call tasks, so
       // it must know whether this was a rep talking to them or a document/bulk

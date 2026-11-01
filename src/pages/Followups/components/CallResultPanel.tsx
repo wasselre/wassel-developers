@@ -153,7 +153,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
       ) : (
         <>
           {missed && (
-            <p className="alk-notice">{isAr ? 'اتصل بالرقم أولاً، ثم سجّل من المتصل. إن لم يرد، اختر «لم يرد».' : 'Call the number back first, then record who called. If nobody answers, choose “No answer”.'}</p>
+            <p className="app-notice">{isAr ? 'اتصل بالرقم أولاً، ثم سجّل من المتصل. إن لم يرد، اختر «لم يرد».' : 'Call the number back first, then record who called. If nobody answers, choose “No answer”.'}</p>
           )}
 
           {!clientId && (

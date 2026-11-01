@@ -1,6 +1,6 @@
 // Disposable local QA for the Deals tab (docs/sales/deals.md): the list, the
-// filters and the deal panel, driven by an in-memory stand-in for alk_deals /
-// alk_deal_action that follows the same rules. DEV only, no backend, synthetic
+// filters and the deal panel, driven by an in-memory stand-in for app_deals /
+// app_deal_action that follows the same rules. DEV only, no backend, synthetic
 // clients; nothing is saved or sent.
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -162,11 +162,11 @@ function Preview() {
   const [key, setKey] = useState(0);
   const [asManager, setAsManager] = useState(true);
   useEffect(() => { manager = asManager; setKey((k) => k + 1); }, [asManager]);
-  return <div className="alk-sales" dir={isAr ? 'rtl' : 'ltr'}>
+  return <div className="app-sales" dir={isAr ? 'rtl' : 'ltr'}>
     <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-charcoal/60">
       <span>Disposable local QA · synthetic deals · no backend</span>
-      <button className="alk-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
-      <button className="alk-secondary" onClick={() => setAsManager((m) => !m)}>{asManager ? (isAr ? 'عرض كموظف مبيعات' : 'View as an agent') : (isAr ? 'عرض كمدير مبيعات' : 'View as a sales manager')}</button>
+      <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
+      <button className="app-secondary" onClick={() => setAsManager((m) => !m)}>{asManager ? (isAr ? 'عرض كموظف مبيعات' : 'View as an agent') : (isAr ? 'عرض كمدير مبيعات' : 'View as a sales manager')}</button>
     </div>
     <MemoryRouter initialEntries={['/sales-workspace/deals']}>
       <DealsApiContext.Provider value={api}>

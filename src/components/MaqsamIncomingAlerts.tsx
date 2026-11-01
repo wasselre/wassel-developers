@@ -46,7 +46,7 @@ export default function MaqsamIncomingAlerts(){
   poll.refresh();
   const workerMessage=(e:MessageEvent)=>{if(e.data?.type!=='maqsam-call-refresh')return;if(document.visibilityState==='visible')signal();else stopRingtone();};
   navigator.serviceWorker?.addEventListener('message',workerMessage);window.addEventListener(SETTINGS_SAVED_EVENT,signal);
-  const channel=!previewing?supabase?.channel(`maqsam-incoming-${user}`).on('postgres_changes',{event:'*',schema:'public',table:'alk_maqsam_incoming_calls',filter:`recipient_id=eq.${user}`},signal).subscribe():null;
+  const channel=!previewing?supabase?.channel(`maqsam-incoming-${user}`).on('postgres_changes',{event:'*',schema:'public',table:'app_maqsam_incoming_calls',filter:`recipient_id=eq.${user}`},signal).subscribe():null;
   return()=>{alive=false;poll.stop();navigator.serviceWorker?.removeEventListener('message',workerMessage);window.removeEventListener(SETTINGS_SAVED_EVENT,signal);if(channel)void supabase?.removeChannel(channel);void resetRingtone();};
  },[user]);
  // Polling is slow now, so a call leaves the screen (and stops ringing) the moment its ring window ends.

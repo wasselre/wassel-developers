@@ -20,8 +20,8 @@ Phases 0–5 are built and tested locally (see `docs/level-zero.md`). This docum
 
 ### Work once decided (est. one session)
 
-1. Register each number in the connections registry with its owner (add `owner_user_id` to `alk_whatsapp_connections` or the chosen provider's settings) — Technical workspace → Connections.
-2. Ingest its inbound/outbound messages into `alk_contacts` exactly like the official line (the ManyChat trigger is the template); the company number becomes the line identity.
+1. Register each number in the connections registry with its owner (add `owner_user_id` to `app_whatsapp_connections` or the chosen provider's settings) — Technical workspace → Connections.
+2. Ingest its inbound/outbound messages into `app_contacts` exactly like the official line (the ManyChat trigger is the template); the company number becomes the line identity.
 3. Route obligations on a salesperson's number to that salesperson when on shift, otherwise to the configured inbox cover.
 4. Allow sequence steps and the introduction to send from the owner's number (still `task` mode until automatic sending is approved).
 5. Extend the board's message card with a per-number breakdown.
@@ -36,11 +36,11 @@ Follow `docs/session-process.md` → *Migration release*: take the lock, rebase,
 
 | Order | Migration | Contents |
 |---|---|---|
-| 1 | `20261010005256_alkhoyool_level_zero_coverage` | Shifts, closures, absences, operating settings, time functions, Coverage tab data |
-| 2 | `20261010011140_alkhoyool_level_zero_response` | Contacts, connection health, response obligations, callbacks (capture **off**) |
-| 3 | `20261010014300_alkhoyool_level_zero_next_action` | Catalog-driven engine, task types, shift-aware routing, overrides, backstop, overdue escalation |
-| 4 | `20261010023419_alkhoyool_level_zero_journey` | Qualification flow, sequences, Unresponsive, reminders, reservation gates, financing checkpoints |
-| 5 | `20261010033907_alkhoyool_level_zero_monitoring` | Board, quality reviews, digest, readiness, escalation `log_only`, indexes (brief write lock on `records`) |
+| 1 | `20261010005256_level_zero_coverage` | Shifts, closures, absences, operating settings, time functions, Coverage tab data |
+| 2 | `20261010011140_level_zero_response` | Contacts, connection health, response obligations, callbacks (capture **off**) |
+| 3 | `20261010014300_level_zero_next_action` | Catalog-driven engine, task types, shift-aware routing, overrides, backstop, overdue escalation |
+| 4 | `20261010023419_level_zero_journey` | Qualification flow, sequences, Unresponsive, reminders, reservation gates, financing checkpoints |
+| 5 | `20261010033907_level_zero_monitoring` | Board, quality reviews, digest, readiness, escalation `log_only`, indexes (brief write lock on `records`) |
 
 After each: verify history, functions and grants; smoke-test the Sales pages. Code ships with the same release (the screens expect the RPCs). Migration 4 changes live behaviour immediately (see the *Intentional behaviour changes* lists in `docs/level-zero.md`), so release on a quiet evening and brief the team first.
 
@@ -55,12 +55,12 @@ After each: verify history, functions and grants; smoke-test the Sales pages. Co
 
 1. Maqsam live (apply `20261006060144`, enable its sync and webhook — its own reviewed change) for call capture; ManyChat collector already runs.
 2. Recording notice live in the call greeting (PDPL).
-3. Enable capture: `update public.alk_workspaces set settings = jsonb_set(settings,'{capture}',jsonb_build_object('enabled',true,'since',now())) where kind='sales';`
-4. After the isolation review, schedule the tick: `select cron.schedule('alk-ops-tick','* * * * *',$$select public.alk_ops_tick()$$);` (pg_cron enabled by the owner). Readiness should then show the job.
+3. Enable capture: `update public.app_workspaces set settings = jsonb_set(settings,'{capture}',jsonb_build_object('enabled',true,'since',now())) where kind='sales';`
+4. After the isolation review, schedule the tick: `select cron.schedule('app-ops-tick','* * * * *',$$select public.app_ops_tick()$$);` (pg_cron enabled by the owner). Readiness should then show the job.
 
 ### 4. Baseline week (escalations in `log_only`)
 
-Run one full week including Friday and Saturday. Escalations are written to `alk_escalation_log` but nobody is pinged. Each day: open the Level Zero board, check connection health, read the escalation log to see who *would* have been alerted, and tune shifts/targets.
+Run one full week including Friday and Saturday. Escalations are written to `app_escalation_log` but nobody is pinged. Each day: open the Level Zero board, check connection health, read the escalation log to see who *would* have been alerted, and tune shifts/targets.
 
 ### 5. Live scenario test (test numbers, before switching to live)
 
@@ -110,5 +110,5 @@ One full working week (Sunday–Saturday) after going live where the board shows
 | Backstop creating unwanted tasks | `backstop_enabled` → off (readiness panel) |
 | Overdue notices noisy | `overdue_notify_enabled` → off |
 | Capture misbehaving | `capture.enabled` → false (SQL above with `false`) |
-| Tick misbehaving | `select cron.unschedule('alk-ops-tick');` |
+| Tick misbehaving | `select cron.unschedule('app-ops-tick');` |
 | Catalog edit broke the journey | Task types & workflows → versions → restore the previous version |

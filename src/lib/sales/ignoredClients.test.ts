@@ -13,7 +13,7 @@ it('reads the ignored clients and phones as sets', async () => {
   const ignored = await loadIgnoredClients(mock.value, 0);
   expect([...ignored.clients]).toEqual(['c1', 'c2']);
   expect(ignored.phones.has('966500000001')).toBe(true);
-  expect(mock.rpc).toHaveBeenCalledWith('alk_dashboard_ignored');
+  expect(mock.rpc).toHaveBeenCalledWith('app_dashboard_ignored');
 });
 it('shares one answer for a few minutes, then asks again', async () => {
   const mock = client([{ data: { clients: ['c1'], phones: [] } }, { data: { clients: [], phones: [] } }]);

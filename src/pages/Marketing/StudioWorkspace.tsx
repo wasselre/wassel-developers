@@ -22,7 +22,7 @@ import {
   loadMarketing,
   marketingAction,
   type WorkspaceData,
-} from "@/lib/marketingOS/alkhoyool";
+} from "@/lib/marketingOS/app";
 import "./studio.css";
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
 
@@ -68,8 +68,8 @@ export function StudioEmpty({
         ? CalendarDays
         : PenLine;
   return (
-    <div className="alk-empty">
-      <div className="alk-empty-icon">
+    <div className="app-empty">
+      <div className="app-empty-icon">
         <Icon size={32} />
       </div>
       <h3>{title}</h3>
@@ -82,11 +82,11 @@ export function ProjectChip({ id }: { id: string | null }) {
   const s = useStudio();
   if (!id)
     return (
-      <span className="alk-muted">{s.text("بلا مشروع", "No project")}</span>
+      <span className="app-muted">{s.text("بلا مشروع", "No project")}</span>
     );
   return (
     <Link
-      className="alk-project"
+      className="app-project"
       to={`/model/all_projects/${id}`}
       onClick={(e) => e.stopPropagation()}
     >
@@ -102,7 +102,7 @@ export function Status({
   children: ReactNode;
   tone?: string;
 }) {
-  return <span className={`alk-status ${tone}`}>{children}</span>;
+  return <span className={`app-status ${tone}`}>{children}</span>;
 }
 export function Money({ value }: { value: number | null | undefined }) {
   const { ar } = useStudio();
@@ -132,7 +132,7 @@ export function dateText(
 }
 export function ErrorNotice({ error }: { error: string | null }) {
   return error ? (
-    <div className="alk-notice danger" role="alert">
+    <div className="app-notice danger" role="alert">
       <AlertCircle size={18} />
       <span>{error}</span>
     </div>
@@ -146,7 +146,7 @@ export function PlusButton({
   onClick: () => void;
 }) {
   return (
-    <button className="alk-btn primary" onClick={onClick}>
+    <button className="app-btn primary" onClick={onClick}>
       <Plus size={17} />
       {children}
     </button>
@@ -158,7 +158,7 @@ export default function StudioWorkspace() {
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
   const [data, setData] = useState<WorkspaceData | null>(null);
-  const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:'alkhoyool_ar'});
+  const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:'app_ar'});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -224,11 +224,11 @@ export default function StudioWorkspace() {
     location.pathname.startsWith("/m/my-work") ||
     location.pathname.startsWith("/m/content");
   return (
-    <div className="alk-marketing" dir={ar ? "rtl" : "ltr"}>
-      <header className="alk-header">
+    <div className="app-marketing" dir={ar ? "rtl" : "ltr"}>
+      <header className="app-header">
         <div>
-          <span className="alk-eyebrow">
-            {text("الخيول العربية · مساحة العمل", "ALKHOYOOL · WORKSPACE")}
+          <span className="app-eyebrow">
+            {text("الخيول العربية · مساحة العمل", "APP · WORKSPACE")}
           </span>
           <h1>{text("التسويق", "Marketing")}</h1>
           <p>
@@ -238,20 +238,20 @@ export default function StudioWorkspace() {
             )}
           </p>
         </div>
-        <div className="alk-header-actions">
-          <Link className="alk-btn" to="/files/library?view=marketing">
+        <div className="app-header-actions">
+          <Link className="app-btn" to="/files/library?view=marketing">
             <FolderOpen size={16} />
             {text("الملفات", "Files")}
           </Link>
           <Link
-            className="alk-btn icon"
+            className="app-btn icon"
             to={href("/m/settings")}
             aria-label={text("إعدادات التسويق", "Marketing settings")}
           >
             <Settings2 size={18} />
           </Link>
           <button
-            className="alk-btn icon"
+            className="app-btn icon"
             disabled={refreshing}
             aria-label={text("تحديث", "Refresh")}
             onClick={async () => {
@@ -265,23 +265,23 @@ export default function StudioWorkspace() {
               }
             }}
           >
-            <RefreshCw size={17} className={refreshing ? "alk-spin" : ""} />
+            <RefreshCw size={17} className={refreshing ? "app-spin" : ""} />
           </button>
         </div>
       </header>
-      <nav className="alk-tabs" aria-label={text("التسويق", "Marketing")}>
+      <nav className="app-tabs" aria-label={text("التسويق", "Marketing")}>
         {tabs.map(({ to, ar: a, en, Icon }, i) => (
           <NavLink
             key={to}
             to={href(to)}
             className={({ isActive }) =>
-              `alk-tab ${isActive || (i === 1 && onContent) ? "active" : ""}`
+              `app-tab ${isActive || (i === 1 && onContent) ? "active" : ""}`
             }
           >
-            <span className="alk-tab-number">0{i + 1}</span>
+            <span className="app-tab-number">0{i + 1}</span>
             <Icon size={18} />
             {text(a, en)}
-            <span className="alk-tab-count">
+            <span className="app-tab-count">
               {data
                 ? i === 0
                   ? data.campaigns.length
@@ -294,7 +294,7 @@ export default function StudioWorkspace() {
           </NavLink>
         ))}
       </nav>
-      <div className="alk-project-filter">
+      <div className="app-project-filter">
         <label htmlFor="marketing-project">{text("المشروع", "Project")}</label>
         <select
           id="marketing-project"
@@ -317,7 +317,7 @@ export default function StudioWorkspace() {
       </div>
       <ErrorNotice error={error} />
       {!data && !error ? (
-        <div className="alk-loading" role="status">
+        <div className="app-loading" role="status">
           {text(
             "جارٍ تحميل مساحة التسويق…",
             "Loading your marketing workspace…",
@@ -325,7 +325,7 @@ export default function StudioWorkspace() {
         </div>
       ) : !data ? (
         <button
-          className="alk-btn"
+          className="app-btn"
           onClick={() => void reload().catch((e) => setError(e.message))}
         >
           {text("إعادة المحاولة", "Try again")}

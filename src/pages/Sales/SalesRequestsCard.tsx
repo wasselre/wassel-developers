@@ -3,7 +3,7 @@
  * how many customers asked for a salesperson in ManyChat in the range, the
  * share answered by a person within the official WhatsApp rule's deadline,
  * the median reply time, and who replied — per person and per project, with
- * late and waiting requests listed. Computed by alk_sales_requests_report
+ * late and waiting requests listed. Computed by app_sales_requests_report
  * with sales visibility (managers see everyone, others their own).
  */
 import { useEffect, useState } from 'react';
@@ -54,7 +54,7 @@ export default function SalesRequestsCard({ from, to, isAr, timeZone, api = many
         {!report.late.length ? <p>{t('No late or waiting request.', 'لا طلبات متأخرة أو بانتظار الرد.')}</p> : report.late.map((r) => (
           <div key={r.id} className="lz-row"><span><strong>{r.client_name ?? '—'}</strong>
             <small>{t('Asked ', 'طلب ')}{when(r.requested_at)} · {t('due ', 'المهلة ')}{when(r.due_at)} · {r.first_reply_at ? t(`replied ${when(r.first_reply_at)}`, `رُد ${when(r.first_reply_at)}`) : t('not answered yet', 'لم يُرد بعد')}{r.person ? ` · ${r.person}` : ''}</small></span>
-            {(r.task_id || r.client_id) && <button type="button" className="alk-secondary" aria-label={t('Open', 'فتح')}
+            {(r.task_id || r.client_id) && <button type="button" className="app-secondary" aria-label={t('Open', 'فتح')}
               onClick={() => navigate(r.task_id ? `/model/followups/${r.task_id}` : `/model/clients/${r.client_id}`)}><ArrowUpRight size={15} /></button>}
           </div>))}
       </div>

@@ -135,7 +135,7 @@ export default function WhatsAppAiPage() {
         setBusy(true);
         setError('');
         try {
-            const [s, f] = await Promise.all([call<AgentSettings>('alk_wa_agent_settings'), call<AgentFeed>('alk_wa_agent_feed')]);
+            const [s, f] = await Promise.all([call<AgentSettings>('app_wa_agent_settings'), call<AgentFeed>('app_wa_agent_feed')]);
             setSettings(s);
             setFeed(f);
         }
@@ -160,6 +160,6 @@ export default function WhatsAppAiPage() {
             setBusy(false);
         }
     };
-    return <AgentSettingsView settings={settings} feed={feed} ar={ar} busy={busy} error={error} notice={notice} onRefresh={() => void load()} onSave={d => act(async () => { const { version, runtime_enabled, ...policy } = d.policy; void runtime_enabled; return call('alk_wa_agent_save', { p_policy: policy, p_version: version, p_projects: d.projects.map(({ id, enabled, knowledge }) => ({ id, enabled, knowledge })) }); })} onReview={(id, action, answer) => act(() => call('alk_wa_agent_review', { p_id: id, p_action: action, p_answer: answer ?? null }))} onResolve={(id, note) => act(() => call('alk_wa_agent_resolve', { p_id: id, p_note: note }))} onControl={(session, chat, action) => act(() => call('alk_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))}/>;
+    return <AgentSettingsView settings={settings} feed={feed} ar={ar} busy={busy} error={error} notice={notice} onRefresh={() => void load()} onSave={d => act(async () => { const { version, runtime_enabled, ...policy } = d.policy; void runtime_enabled; return call('app_wa_agent_save', { p_policy: policy, p_version: version, p_projects: d.projects.map(({ id, enabled, knowledge }) => ({ id, enabled, knowledge })) }); })} onReview={(id, action, answer) => act(() => call('app_wa_agent_review', { p_id: id, p_action: action, p_answer: answer ?? null }))} onResolve={(id, note) => act(() => call('app_wa_agent_resolve', { p_id: id, p_note: note }))} onControl={(session, chat, action) => act(() => call('app_wa_agent_control', { p_session: session, p_chat: chat, p_action: action }))}/>;
 }
 export const agentPreparedConfig = agentConfig;

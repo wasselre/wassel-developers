@@ -3,9 +3,9 @@
  * Task types & workflows). Pure: every helper returns a NEW catalog or
  * settings object and never mutates its input; an edit that changes nothing
  * returns the very same object, so a draft that was only looked at saves
- * byte-identical JSON. Catalog edits are saved through alk_sales_catalog_save,
- * Sales timings through alk_sales_timing_save and workspace operating settings
- * through alk_coverage_save('ops_settings_save') — the stores that own them.
+ * byte-identical JSON. Catalog edits are saved through app_sales_catalog_save,
+ * Sales timings through app_sales_timing_save and workspace operating settings
+ * through app_coverage_save('ops_settings_save') — the stores that own them.
  */
 import type {
   AppointmentReminder, FollowUpOutcomeConfig, MilestoneKey, NextActionAssignee, NextActionDelay, NextActionPreview, OutcomeWaiting,
@@ -359,9 +359,9 @@ export function validateDrop(c: Catalog, source: OutcomeRef, targetNode: string,
 
 // ---------------------------------------------------------------- service settings
 /** Operating settings the service processes show and edit, each in the store
- *  that owns it today: `ops` = alk_workspaces.settings (alk_coverage_save
- *  ops_settings_save), `policy` = alk_sales_policy.config (alk_sales_timing_save),
- *  `rule` = the enabled service rule of a kind (alk_coverage_save
+ *  that owns it today: `ops` = app_workspaces.settings (app_coverage_save
+ *  ops_settings_save), `policy` = app_sales_policy.config (app_sales_timing_save),
+ *  `rule` = the enabled service rule of a kind (app_coverage_save
  *  service_rule_save, 20261010200100; path = [what, ...keys]). */
 export interface ServiceSettings { ops: OpsSettings | null; policy: SalesPolicyConfig | null; rules?: ServiceRule[] | null }
 export type SettingKind = 'number' | 'boolean' | 'role' | 'realtime' | 'mode' | 'type' | 'weekday' | 'roles' | 'text' | 'live' | 'time';
@@ -468,7 +468,7 @@ export function setSetting(s: ServiceSettings, id: string, value: unknown): Serv
   return { ...s, ops: { ...s.ops, [group]: { ...base, [key]: value } } as OpsSettings };
 }
 
-/** The policy keys a draft changed (sent alone to alk_sales_timing_save, which merges). */
+/** The policy keys a draft changed (sent alone to app_sales_timing_save, which merges). */
 export function changedPolicy(saved: SalesPolicyConfig | null, draft: SalesPolicyConfig | null): Partial<SalesPolicyConfig> {
   if (!saved || !draft) return {};
   const out: Record<string, unknown> = {};

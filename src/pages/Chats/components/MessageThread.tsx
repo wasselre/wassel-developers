@@ -8,7 +8,7 @@ import { trackedTokenIn } from '@/lib/trackedLinks/text';
 
 const PROJECT_LINK_RE = /wassel\.re\/project\?id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
-/** The all_projects id in a project card's «alkhoyool.com/project?id=…» link. */
+/** The all_projects id in a project card's «app.com/project?id=…» link. */
 function projectIdFromBody(body: string | null | undefined): string | null {
   const m = body ? PROJECT_LINK_RE.exec(body) : null;
   return m?.[1] ? m[1].toLowerCase() : null;

@@ -39,7 +39,7 @@ describe('authorizeWhatsappSend: starting a new conversation', () => {
   it('allows a Sales member with Reply on WhatsApp, read under the caller', async () => {
     state.salesSend = 'all';
     await expect(run()).resolves.toMatchObject({ ok: true, isNewConversation: true });
-    expect(caller.rpc).toHaveBeenCalledWith('alk_can', { p_kind: 'sales', p_key: 'conversations.send' });
+    expect(caller.rpc).toHaveBeenCalledWith('app_can', { p_kind: 'sales', p_key: 'conversations.send' });
   });
 
   it('still allows the legacy chats create permission', async () => {

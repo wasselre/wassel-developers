@@ -47,7 +47,7 @@ import handler from '../../haberchat/messages';
 const upload = 'wt_waha-outbound/3f2a9c1e-5b7d-4e2a-9c1f-0d8e7a6b5c4d.pdf';
 const send = (fields: Record<string, unknown>) => handler(new Request('https://app.example.test/api/haberchat/messages', {
   method: 'POST',
-  body: JSON.stringify({ deviceId: 'alkhoyool_sales', phone: '+966500000001', mediaFileId: upload, reference: 'composer-1', ...fields }),
+  body: JSON.stringify({ deviceId: 'app_sales', phone: '+966500000001', mediaFileId: upload, reference: 'composer-1', ...fields }),
 }));
 
 describe('a document sent from the composer', () => {

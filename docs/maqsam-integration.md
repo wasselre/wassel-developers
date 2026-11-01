@@ -1,4 +1,4 @@
-# Maqsam calls in Alkhoyool OS
+# Maqsam calls in Wassel for Developers
 
 Implemented locally on `codex/maqsam-98fe19db`. Activation remains off. No live migration, outbound call, recording upload, production push or deployment was performed.
 
@@ -6,7 +6,7 @@ Implemented locally on `codex/maqsam-98fe19db`. Activation remains off. No live 
 
 The account is `alkhyool`, with account-specific API origin `https://api.mq.maqsam.com` and portal origin `https://portal.mq.maqsam.com`. The supplied OS access-key ID and secret passed read-only agent/call requests. They are saved only in ignored `.env.local`; the example configuration contains no credentials.
 
-Read-only checks on 2026-10-06 confirmed HTTP 200 for agents, call listing and one authenticated MP3 response. The response body of that recording was discarded, with no archive created. Active outbound agents include `a.alansari@alkhoyool.com` and `a.alnumani@alkhoyool.com`. `r.abanumay@alkhoyool.com` was inactive with outbound calling disabled. Activate that account in Maqsam if Rayyan will call; map users explicitly rather than borrowing another agent's identity. Alkhoyool currently has one active foundation administrator; create Sales users/memberships through the existing authorized administration flow as needed.
+Read-only checks on 2026-10-06 confirmed HTTP 200 for agents, call listing and one authenticated MP3 response. The response body of that recording was discarded, with no archive created. Active outbound agents include `a.alansari@app.com` and `a.alnumani@app.com`. `r.abanumay@app.com` was inactive with outbound calling disabled. Activate that account in Maqsam if Rayyan will call; map users explicitly rather than borrowing another agent's identity. Alkhoyool currently has one active foundation administrator; create Sales users/memberships through the existing authorized administration flow as needed.
 
 Official contracts used:
 
@@ -43,7 +43,7 @@ Account sync is leased, paginated and resumable, initially covering 48 hours wit
 
 While a dialer is open, its client calls sync every 30 seconds when the app is visible. Call history refreshes every 30 seconds and receives database realtime updates. Managers can request account sync in Sales settings. Without an external scheduler, closed-app calls and delayed recordings wait for the next manual/open-app sync. Historical backfill beyond the initial 48-hour window is not included in this release.
 
-The scheduler endpoint is prepared: `GET /api/maqsam/sync-calls` with `Authorization: Bearer <MAQSAM_SYNC_SECRET>`. It requires an independent random secret of at least 32 characters. Do not place secrets in query strings. At activation, schedule requests every minute against the verified production origin, monitor `alk_maqsam_sync.last_success_at/last_error/page` and recording queue age, and verify that repeat runs finish a multi-page window. Vercel cron can be used by setting `CRON_SECRET` to the same independently generated value, adding the single exact route at `* * * * *`, and reviewing the setup-only cron audit's explicit exception in that release. Current `vercel.json` keeps all scheduled jobs off.
+The scheduler endpoint is prepared: `GET /api/maqsam/sync-calls` with `Authorization: Bearer <MAQSAM_SYNC_SECRET>`. It requires an independent random secret of at least 32 characters. Do not place secrets in query strings. At activation, schedule requests every minute against the verified production origin, monitor `app_maqsam_sync.last_success_at/last_error/page` and recording queue age, and verify that repeat runs finish a multi-page window. Vercel cron can be used by setting `CRON_SECRET` to the same independently generated value, adding the single exact route at `* * * * *`, and reviewing the setup-only cron audit's explicit exception in that release. Current `vercel.json` keeps all scheduled jobs off.
 
 Ordinary call-webhook authentication/payloads lack a verified contract. The old guessed webhook was replaced with a disabled response and remains outside the allowlist. Calls API polling is authoritative. Retell/Hatif/WhatsApp/workflows and general external network actions remain disabled.
 
@@ -59,7 +59,7 @@ Keep `config/maqsam.json.enabled=false`, all integration routes blocked, workers
 
 Follow [the shared session release process](session-process.md), only after the user explicitly asks to publish/deploy.
 
-1. Acquire the Alkhoyool release lock, fetch/rebase fresh `origin/main`, rerun checks and verify bindings: Supabase `bcarvwvdwybriatohjoz`, Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`. Recheck the live migration history. Apply only `20261006060144_alkhoyool_maqsam_telephony.sql` if still pending, after reconciling all other history. Do not reapply marketing migrations.
+1. Acquire the Alkhoyool release lock, fetch/rebase fresh `origin/main`, rerun checks and verify bindings: Supabase `bcarvwvdwybriatohjoz`, Vercel `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`. Recheck the live migration history. Apply only `20261006060144_maqsam_telephony.sql` if still pending, after reconciling all other history. Do not reapply marketing migrations.
 2. Verify the new tables/RPC grants/RLS and private bucket in the independent project. This additive migration leaves existing disabled integrations untouched. It must precede enabled code.
 3. Provision server-only settings from `config/maqsam.env.example` using the locally held credentials, independent Alkhoyool server keys and scheduler secret. Never expose credentials through browser build variables or logs.
 4. Set `config/maqsam.json.enabled=true` and server `MAQSAM_ENABLED=true` in a reviewed activation change. Keep `config/isolation.json.externalActionsEnabled` and `workersEnabled` false. The narrow provider allowlist permits only token, agent, call-read and recording-read endpoints on this account's API origin; redirects are rejected.

@@ -1,7 +1,7 @@
 throw new Error('Alkhoyool agents are disabled during foundation setup.');
 #!/usr/bin/env node
 /**
- * alkhoyool-wa-agent — the WhatsApp AI reply runner.
+ * app-wa-agent — the WhatsApp AI reply runner.
  *
  * Drains `claude_jobs` rows of kind='whatsapp_reply' by spawning a FULL headless
  * Claude Code session per conversation. The session — not an API bot — reads the
@@ -15,7 +15,7 @@ throw new Error('Alkhoyool agents are disabled during foundation setup.');
  *     answer the same customer.
  *
  * Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CLAUDE_CODE_OAUTH_TOKEN,
- *      WHATSAPP_AI_SECRET, APP_URL (default https://alkhoyool.invalid).
+ *      WHATSAPP_AI_SECRET, APP_URL (default https://app.invalid).
  */
 import { createClient } from '@supabase/supabase-js';
 import { spawn } from 'node:child_process';

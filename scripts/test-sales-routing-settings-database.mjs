@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private; CREATE SCHEMA storage;
+CREATE SCHEMA auth; CREATE SCHEMA app_private; CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA public, auth TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
@@ -25,8 +25,8 @@ CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model
   created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE models ENABLE ROW LEVEL SECURITY; ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON records, models, users, profiles TO authenticated;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
 CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
@@ -59,14 +59,14 @@ CREATE TABLE public.wassel_documents(file_id uuid, content_json jsonb);
 CREATE TABLE public.document_templates(id uuid, file_id uuid, model_id uuid, is_active boolean, template_key text);
 CREATE TABLE public.record_save_blocks(record_id uuid PRIMARY KEY, model_id uuid, blocked_until timestamptz, reason text, created_by uuid, mode text);
 CREATE TABLE public.session_save_blocks(session_id text PRIMARY KEY, mode text, blocked_until timestamptz);
-CREATE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
+CREATE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN RAISE EXCEPTION 'Approved administrator access required' USING ERRCODE='42501'; END $$;
 CREATE FUNCTION public.record_save(p_model_id uuid,p_id uuid,p_data jsonb,p_created_by uuid DEFAULT NULL,p_expected_version integer DEFAULT NULL)
-RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,alkhoyool_private,pg_temp
-AS $fn$ SELECT alkhoyool_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
-GRANT USAGE ON SCHEMA alkhoyool_private TO authenticated;
-GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), alkhoyool_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
+RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path TO pg_catalog,app_private,pg_temp
+AS $fn$ SELECT app_private.record_save(p_model_id,p_id,p_data,p_created_by,p_expected_version); $fn$;
+GRANT USAGE ON SCHEMA app_private TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_save(uuid,uuid,jsonb,uuid,integer), app_private.record_save(uuid,uuid,jsonb,uuid,integer) TO authenticated;
 `);
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -82,40 +82,40 @@ const load = async (suffix) => {
   try { await db.exec(sql); }
   catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
 };
-await load('_alkhoyool_sales_operating_model.sql');
+await load('_sales_operating_model.sql');
 await db.exec(`INSERT INTO models(name) VALUES('appointments'),('visits'),('offer_prices'),('reservations'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects')`);
 await db.exec(`INSERT INTO models(name, schema) VALUES
   ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
   ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[{"id":"o1","value":"no_answer"}]},{"id":"type","name":"followup_type","options":[]}]}]}'),
   ('financing','{"sections":[{"id":"s","fields":[{"id":"fs","name":"financing_status","options":[{"id":"f1","value":"documents_required"},{"id":"f2","value":"completed"}]}]}]}'),
   ('units','{"sections":[{"id":"main","fields":[{"id":"status","name":"unit_status","type":"dropdown","options":[]}]}]}')`);
-await load('_alkhoyool_inventory_commercial.sql');
-for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyool_sales_process_stages.sql', '_alkhoyool_reservation_documents.sql',
-  '_alkhoyool_reservation_entry_controls.sql', '_alkhoyool_manychat_read_mirror.sql', '_alkhoyool_manychat_client_links.sql', '_alkhoyool_manychat_replies.sql',
-  '_alkhoyool_manychat_inbox.sql', '_alkhoyool_manychat_automatic_links.sql', '_alkhoyool_manychat_inbox_previews.sql', '_alkhoyool_manychat_cloud_collector.sql',
-  '_alkhoyool_workspaces_access.sql']) await load(suffix);
-await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
-for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
-  '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql', '_alkhoyool_level_zero_monitoring.sql']) await load(suffix);
-// Main's Maqsam importer runs its staging with alkhoyool.maqsam_import =
+await load('_inventory_commercial.sql');
+for (const suffix of ['_whatsapp_connection_structure.sql', '_sales_process_stages.sql', '_reservation_documents.sql',
+  '_reservation_entry_controls.sql', '_manychat_read_mirror.sql', '_manychat_client_links.sql', '_manychat_replies.sql',
+  '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql',
+  '_workspaces_access.sql']) await load(suffix);
+await db.exec(`INSERT INTO app_system_owners(user_id) VALUES('${U.owner}')`);
+for (const suffix of ['_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql',
+  '_level_zero_coverage.sql', '_level_zero_response.sql', '_level_zero_next_action.sql',
+  '_level_zero_journey.sql', '_level_zero_monitoring.sql']) await load(suffix);
+// Main's Maqsam importer runs its staging with app.maqsam_import =
 // client_link_only so the Level Zero call trigger skips imported calls
 // (20261010145241 recreates the trigger with this condition; the rest of that
 // migration needs the production file and storage tables, not loaded here).
 await db.exec(`CREATE OR REPLACE TRIGGER zz_alk_capture_call AFTER INSERT OR UPDATE OF status ON public.call_logs FOR EACH ROW
-  WHEN (pg_catalog.current_setting('alkhoyool.maqsam_import', true) IS DISTINCT FROM 'client_link_only') EXECUTE FUNCTION alkhoyool_private.capture_call_log()`);
-for (const suffix of ['_alkhoyool_maqsam_incoming_alerts.sql', '_alkhoyool_maqsam_voice_receiving.sql', '_alkhoyool_sales_remove_offers_and_payment_followup.sql',
-  '_alkhoyool_sales_schedules_service_rules.sql', '_alkhoyool_sales_duty_roster.sql']) await load(suffix);
+  WHEN (pg_catalog.current_setting('app.maqsam_import', true) IS DISTINCT FROM 'client_link_only') EXECUTE FUNCTION app_private.capture_call_log()`);
+for (const suffix of ['_maqsam_incoming_alerts.sql', '_maqsam_voice_receiving.sql', '_sales_remove_offers_and_payment_followup.sql',
+  '_sales_schedules_service_rules.sql', '_sales_duty_roster.sql']) await load(suffix);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
 const asUser = async (user, fn) => { await as(user); try { return await fn(); } finally { await reset(); } };
-const SALES = await scalar(`select id from alk_workspaces where kind='sales'`);
-const role = async (key) => scalar('select id from alk_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
-const access = async (action, payload) => scalar('select public.alk_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const cover = async (action, payload) => scalar('select public.alk_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const cover = async (action, payload) => scalar('select public.app_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
 const riyadh = (local) => new Date(local + '+03:00').toISOString();
 const iso = (v) => (v === null || v === undefined ? null : new Date(v).toISOString());
 const model = async (name) => scalar('select id from models where name=$1', [name]);
@@ -131,42 +131,42 @@ const openOf = async (cid) => (await tasksOf(cid)).filter((t) => ['open', 'in_pr
 const typeOf = (t) => t.data.followup_type[0];
 const openOfType = async (cid, type) => (await openOf(cid)).find((t) => typeOf(t) === type);
 const rep = (t) => who(Array.isArray(t.data.sales_rep) ? t.data.sales_rep[0] : t.data.sales_rep);
-const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.alk_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
-const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select alkhoyool_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
-const holders = async (duty, local) => (await q('select * from alkhoyool_private.duty_holders($1,$2,$3)', [SALES, duty, riyadh(local)]))
+const tick = async (local) => { await db.exec('SET ROLE service_role'); try { return await scalar('select public.app_ops_tick($1)', [riyadh(local)]); } finally { await reset(); } };
+const reportAt = async (fromLocal, toLocal, nowLocal) => scalar('select app_private.lz_report($1,$2,$3,null,true,$4)', [SALES, riyadh(fromLocal), riyadh(toLocal), riyadh(nowLocal)]);
+const holders = async (duty, local) => (await q('select * from app_private.duty_holders($1,$2,$3)', [SALES, duty, riyadh(local)]))
   .map((r) => (r.covering_for ? `${who(r.user_id)}(for ${who(r.covering_for)})` : who(r.user_id)));
 const route = async (duty, cid, local) => {
-  const r = (await q('select * from alkhoyool_private.duty_route_at($1,$2,$3,$4,null)', [SALES, duty, cid, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.duty_route_at($1,$2,$3,$4,null)', [SALES, duty, cid, riyadh(local)]))[0];
   return { user: r.user_id ? who(r.user_id) : null, rule: r.rule, at: iso(r.routed_at) };
 };
 const due = async (what, local) => {
-  const r = (await q('select * from alkhoyool_private.sr_due($1, alkhoyool_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
+  const r = (await q('select * from app_private.sr_due($1, app_private.sr_rule($1,$2), $3)', [SALES, what, riyadh(local)]))[0];
   return { scheduled: iso(r.scheduled_at), due: iso(r.due_at), inside: r.inside };
 };
-const rule = async (what) => scalar('select alkhoyool_private.sr_rule($1,$2)', [SALES, what]);
+const rule = async (what) => scalar('select app_private.sr_rule($1,$2)', [SALES, what]);
 const saveRule = async (user, patch) => {
-  const current = (await scalar('select to_jsonb(r) from alk_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
+  const current = (await scalar('select to_jsonb(r) from app_service_rules r where workspace_id=$1 and key=$2', [SALES, patch.key])) ?? {};
   return asUser(user, () => cover('service_rule_save', { ...current, ...patch }));
 };
 const rejects = async (promise, pattern) => { await assert.rejects(promise, pattern); await reset(); };
 const notes = async (user, kind) => q(`select * from notifications where user_id=$1 and kind=$2 order by created_at, id`, [user, kind]);
-const logged = async (user, kind) => q(`select * from alk_escalation_log where user_id=$1 and kind=$2 order by at, id`, [user, kind]);
+const logged = async (user, kind) => q(`select * from app_escalation_log where user_id=$1 and kind=$2 order by at, id`, [user, kind]);
 
 // ManyChat mirror and call fixtures.
 let seq = 0;
 const HUMAN = { kind: 'text', bot: false, senderSource: { user_id: '77' }, authorLabel: 'Synthetic agent' };
 const wa = (phone) => phone.replace(/^0/, '966');
-const mcContact = async (contact, phone, profile = {}) => q(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile)
+const mcContact = async (contact, phone, profile = {}) => q(`insert into app_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id,profile)
   values('1569714',$1,'Synthetic',$2,$3,$4) on conflict do nothing`, [contact, phone, wa(phone), JSON.stringify(profile)]);
 const message = async (contact, local, direction = 'in', payload = null) => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'message',$3,0,$4,$5,$6,'Synthetic message',$7)`,
     [contact, 'key' + seq, 'event' + seq, direction, seq, riyadh(local), JSON.stringify(payload ?? (direction === 'out' ? HUMAN : { kind: 'text' }))]);
 };
 const tagAdded = async (contact, local, tag) => {
   seq += 1;
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714',$1,'whatsapp',$2,'system',$3,0,null,$4,$5,'',$6)`,
     [contact, 'key' + seq, 'event' + seq, seq, riyadh(local), JSON.stringify({ sourceEventType: 'tag_added', model: { tag_name: tag } })]);
 };
@@ -178,8 +178,8 @@ const call = async (fields) => {
     fields.pickup ? riyadh(fields.pickup) : null, riyadh(fields.at)]);
   return id;
 };
-const contactOf = async (callId) => (await q(`select * from alk_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
-const obligationOf = async (phone) => (await q(`select * from alk_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
+const contactOf = async (callId) => (await q(`select * from app_contacts where source_table='call_logs' and source_id=$1`, [callId]))[0];
+const obligationOf = async (phone) => (await q(`select * from app_response_obligations where customer_phone=$1 order by created_at desc limit 1`, [wa(phone)]))[0];
 
 let passed = 0;
 async function test(label, body) {
@@ -200,19 +200,19 @@ await access('member_save', { user_id: U.nora, role_ids: [await role('agent')] }
 await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] });
 await reset();
 
-await load('_alkhoyool_sales_settings_into_workspace.sql');
-const routing = async (action, payload) => scalar('select public.alk_sales_routing_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const routingGet = async () => scalar('select public.alk_sales_routing_workspace($1)', [SALES]);
+await load('_sales_settings_into_workspace.sql');
+const routing = async (action, payload) => scalar('select public.app_sales_routing_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const routingGet = async () => scalar('select public.app_sales_routing_workspace($1)', [SALES]);
 const P1 = await insert('all_projects', { project_name: 'Synthetic Lavender' });
 const P2 = await insert('all_projects', { project_name: 'Synthetic Sama' });
-const rolesOf = async (u) => (await q(`select r.key from alk_workspace_members m join alk_workspace_member_roles mr on mr.member_id=m.id join alk_workspace_roles r on r.id=mr.role_id
+const rolesOf = async (u) => (await q(`select r.key from app_workspace_members m join app_workspace_member_roles mr on mr.member_id=m.id join app_workspace_roles r on r.id=mr.role_id
   where m.workspace_id=$1 and m.user_id=$2 order by r.key`, [SALES, u])).map((r) => r.key);
-const audits = async (action) => (await q(`select payload from alk_access_audit where workspace_id=$1 and action=$2 order by at, ctid`, [SALES, action])).map((r) => r.payload);
+const audits = async (action) => (await q(`select payload from app_access_audit where workspace_id=$1 and action=$2 order by at, ctid`, [SALES, action])).map((r) => r.payload);
 
 await test('the legacy agent sync trigger is gone and the legacy save refuses (it used to rewrite roles and capacity)', async () => {
-  assert.equal(await scalar(`select count(*)::int from pg_trigger where tgname='alk_sales_agent_sync'`), 0);
+  assert.equal(await scalar(`select count(*)::int from pg_trigger where tgname='app_sales_agent_sync'`), 0);
   assert.equal(await scalar(`select count(*)::int from pg_proc where proname='sales_agent_sync'`), 0);
-  await rejects(asUser(U.owner, () => q('select public.alk_sales_settings_save($1)', [JSON.stringify({ policy: {}, agents: [], mappings: [] })])), /moved to Settings/);
+  await rejects(asUser(U.owner, () => q('select public.app_sales_settings_save($1)', [JSON.stringify({ policy: {}, agents: [], mappings: [] })])), /moved to Settings/);
 });
 
 await test('reading: every active member with routing defaults (takes new leads, no project team), the signals and the two rules; settings access required', async () => {
@@ -227,8 +227,8 @@ await test('reading: every active member with routing defaults (takes new leads,
 });
 
 await test('per person: takes new leads and project teams save without touching roles, membership or capacity; validated and audited', async () => {
-  await q('insert into alk_capacity(workspace_id,user_id,task_type_id,per_day) values($1,$2,null,7)', [SALES, U.nora]);
-  const capacity = () => scalar('select per_day from alk_capacity where workspace_id=$1 and user_id=$2 and task_type_id is null', [SALES, U.nora]);
+  await q('insert into app_capacity(workspace_id,user_id,task_type_id,per_day) values($1,$2,null,7)', [SALES, U.nora]);
+  const capacity = () => scalar('select per_day from app_capacity where workspace_id=$1 and user_id=$2 and task_type_id is null', [SALES, U.nora]);
   const before = { roles: await rolesOf(U.nora), capacity: await capacity() };
   const r = await asUser(U.owner, () => routing('member_routing_save', { user_id: U.nora, available: false, project_ids: [P1, P2, P1] }));
   const nora = r.members.find((m) => m.user_id === U.nora);
@@ -236,7 +236,7 @@ await test('per person: takes new leads and project teams save without touching 
   assert.deepEqual([...nora.project_ids].sort(), [P1, P2].sort());
   assert.deepEqual(await rolesOf(U.nora), before.roles, 'roles untouched');
   assert.equal(await capacity(), before.capacity, 'capacity untouched');
-  assert.equal(await scalar('select status from alk_workspace_members where workspace_id=$1 and user_id=$2', [SALES, U.nora]), 'active');
+  assert.equal(await scalar('select status from app_workspace_members where workspace_id=$1 and user_id=$2', [SALES, U.nora]), 'active');
   await asUser(U.owner, () => routing('member_routing_save', { user_id: U.nora, available: true, project_ids: [] }));
   const log = await audits('member_routing_save');
   assert.equal(log.length, 2);
@@ -248,16 +248,16 @@ await test('per person: takes new leads and project teams save without touching 
 });
 
 await test('project interest signals and the two rules: replaced as a set, validated, other Sales timings kept, the resolver uses them, audited', async () => {
-  await q(`update alk_sales_policy set config = config || '{"hot_lead_minutes":7}'::jsonb`);
+  await q(`update app_sales_policy set config = config || '{"hot_lead_minutes":7}'::jsonb`);
   const r = await asUser(U.owner, () => routing('interest_save', {
     mappings: [{ signal: 'form', value: ' F-1 ', project_id: P1 }, { signal: 'campaign', value: 'C-9', project_id: P2 }, { signal: 'form', value: 'F-1', project_id: P1 }],
     unknown_project: 'manager_queue', cancelled_tasks_count: false,
   }));
   assert.deepEqual(r.mappings.map((m) => [m.signal, m.value, m.project_id]), [['campaign', 'C-9', P2], ['form', 'F-1', P1]]);
   assert.deepEqual(r.policy, { unknown_project: 'manager_queue', cancelled_tasks_count: false });
-  assert.equal(await scalar(`select (config->>'hot_lead_minutes')::int from alk_sales_policy`), 7, 'other timings kept');
-  assert.equal((await scalar(`select alkhoyool_private.sales_resolve_project('{"form_id":"F-1"}'::jsonb)`)).main_project_id, P1);
-  assert.equal((await scalar(`select alkhoyool_private.sales_resolve_project('{"form_id":"F-1","campaign_id":"C-9"}'::jsonb)`)).project_interest_state, 'ambiguous');
+  assert.equal(await scalar(`select (config->>'hot_lead_minutes')::int from app_sales_policy`), 7, 'other timings kept');
+  assert.equal((await scalar(`select app_private.sales_resolve_project('{"form_id":"F-1"}'::jsonb)`)).main_project_id, P1);
+  assert.equal((await scalar(`select app_private.sales_resolve_project('{"form_id":"F-1","campaign_id":"C-9"}'::jsonb)`)).project_interest_state, 'ambiguous');
   const again = await asUser(U.owner, () => routing('interest_save', { mappings: [{ signal: 'ad', value: 'A-1', project_id: P2 }] }));
   assert.deepEqual(again.mappings.map((m) => m.value), ['A-1'], 'replaced as a set');
   assert.deepEqual(again.policy, { unknown_project: 'manager_queue', cancelled_tasks_count: false }, 'rules left out are unchanged');
@@ -273,11 +273,11 @@ await test('project interest signals and the two rules: replaced as a set, valid
 });
 
 await test('only the Sales workspace; anon cannot call either function', async () => {
-  const other = await scalar(`select id from alk_workspaces where kind<>'sales' limit 1`);
-  if (other) await rejects(asUser(U.owner, () => q('select public.alk_sales_routing_workspace($1)', [other])), /Unknown Sales workspace/);
-  assert.equal(await scalar(`select has_function_privilege('anon','public.alk_sales_routing_save(uuid,text,jsonb)','EXECUTE')`), false);
-  assert.equal(await scalar(`select has_function_privilege('anon','public.alk_sales_routing_workspace(uuid)','EXECUTE')`), false);
-  assert.equal(await scalar(`select has_function_privilege('authenticated','public.alk_sales_routing_save(uuid,text,jsonb)','EXECUTE')`), true);
+  const other = await scalar(`select id from app_workspaces where kind<>'sales' limit 1`);
+  if (other) await rejects(asUser(U.owner, () => q('select public.app_sales_routing_workspace($1)', [other])), /Unknown Sales workspace/);
+  assert.equal(await scalar(`select has_function_privilege('anon','public.app_sales_routing_save(uuid,text,jsonb)','EXECUTE')`), false);
+  assert.equal(await scalar(`select has_function_privilege('anon','public.app_sales_routing_workspace(uuid)','EXECUTE')`), false);
+  assert.equal(await scalar(`select has_function_privilege('authenticated','public.app_sales_routing_save(uuid,text,jsonb)','EXECUTE')`), true);
 });
 
 console.log(`\n${passed} sales routing settings database checks passed (synthetic data; nothing sent).`);

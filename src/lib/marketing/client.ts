@@ -182,7 +182,7 @@ export interface OpsFailedJob {
 }
 export const fetchOpsFailedJobs = () => call<{ jobs: OpsFailedJob[] }>('ops_failed_jobs');
 
-// ── Claude Code runner health (Fly app "alkhoyool-runner") ──────────────
+// ── Claude Code runner health (Fly app "app-runner") ──────────────
 // Shape mirrors the claude_runner_health() RPC. Identifiers/states/counts only —
 // no OAuth token, credentials, job payloads or customer evidence cross this API.
 export interface RunnerLease {

@@ -22,7 +22,7 @@ export async function providerRequest<T>(method: 'GET'|'POST'|'DELETE', path: st
   if (!key || process.env.BUNDLE_SOCIAL_TEAM_ID?.trim() !== binding.teamId) throw new Error('Instagram provider settings are missing or do not match Alkhoyool.');
   const allowed = (method === 'GET' && path === `/team/${binding.teamId}`)
     || (method === 'POST' && ['/post/','/upload/from-url'].includes(path))
-    || (method === 'GET' && /^\/post\/reference-key\/alkhoyool-ig-[a-f0-9-]{36}$/.test(path))
+    || (method === 'GET' && /^\/post\/reference-key\/app-ig-[a-f0-9-]{36}$/.test(path))
     || (['GET','DELETE'].includes(method) && /^\/post\/[a-f0-9-]{36}$/.test(path));
   if (!allowed) throw new Error('Instagram provider route is outside the reviewed capability.');
   return new Promise((resolve, reject) => {

@@ -30,7 +30,7 @@ import {
   type ContentFilters,
   type Preset,
   type Execution,
-} from "@/lib/marketingOS/alkhoyool";
+} from "@/lib/marketingOS/app";
 import {
   useStudio,
   StudioEmpty,
@@ -60,7 +60,7 @@ export function Campaigns() {
   );
   return (
     <>
-      <div className="alk-section-head">
+      <div className="app-section-head">
         <div>
           <h2>{s.text("الحملات المدفوعة", "Paid campaigns")}</h2>
           <p>
@@ -70,8 +70,8 @@ export function Campaigns() {
             )}
           </p>
         </div>
-        <div className="alk-actions">
-          <button className="alk-btn" onClick={() => setPresets(!presets)}>
+        <div className="app-actions">
+          <button className="app-btn" onClick={() => setPresets(!presets)}>
             <SlidersHorizontal size={15} />
             {s.text("القوالب", "Presets")}
           </button>
@@ -81,24 +81,24 @@ export function Campaigns() {
         </div>
       </div>
       {presets && (
-        <section className="alk-card" style={{ marginBottom: 18 }}>
-          <div className="alk-section-head">
+        <section className="app-card" style={{ marginBottom: 18 }}>
+          <div className="app-section-head">
             <h3>{s.text("قوالب الحملات", "Campaign presets")}</h3>
-            <button className="alk-btn" onClick={() => setEditing(null)}>
+            <button className="app-btn" onClick={() => setEditing(null)}>
               <Plus size={14} />
               {s.text("قالب جديد", "New preset")}
             </button>
           </div>
-          <div className="alk-grid cards">
+          <div className="app-grid cards">
             {s.data.presets.map((p) => (
               <button
                 key={p.id}
-                className="alk-card clickable"
+                className="app-card clickable"
                 style={{ textAlign: "start" }}
                 onClick={() => setEditing(p)}
               >
                 <h3>{s.ar ? p.name_ar : p.name_en}</h3>
-                <p className="alk-muted" style={{ marginTop: 9 }}>
+                <p className="app-muted" style={{ marginTop: 9 }}>
                   {p.settings.objective} ·{" "}
                   <Money value={p.settings.daily_budget} />
                   {s.text(" / يوم", " / day")}
@@ -111,7 +111,7 @@ export function Campaigns() {
       {s.data.execution.some(
         (e) => e.kind === "meta_structure" && e.status === "blocked",
       ) && (
-        <div className="alk-notice">
+        <div className="app-notice">
           <AlertCircle size={17} />
           <span>
             {s.text(
@@ -125,7 +125,7 @@ export function Campaigns() {
         </div>
       )}
       {s.data.campaigns.length > 0 && (
-        <div className="alk-filters">
+        <div className="app-filters">
           <input
             aria-label={s.text("بحث عن حملة", "Search campaigns")}
             placeholder={s.text("ابحث عن حملة…", "Search campaigns…")}
@@ -135,7 +135,7 @@ export function Campaigns() {
         </div>
       )}
       {campaigns.length ? (
-        <div className="alk-grid cards">
+        <div className="app-grid cards">
           {campaigns.map((c) => {
             const items = s.data.content.filter((x) => x.campaign_id === c.id);
             const job = s.data.execution.find(
@@ -144,12 +144,12 @@ export function Campaigns() {
             // A click anywhere on the card opens the campaign; its name stays a real link (keyboard, new tab).
             return (
               <article
-                className="alk-card clickable"
+                className="app-card clickable"
                 key={c.id}
                 onClick={() => nav(s.href(`/m/campaigns/${c.id}`))}
               >
-                <div className="alk-card-top">
-                  <span className="alk-ref">{c.ref}</span>
+                <div className="app-card-top">
+                  <span className="app-ref">{c.ref}</span>
                   {job?.status === "blocked" && (
                     <Status tone="attention">
                       {s.text("إنشاؤها في Meta يحتاج إجراء", "Creating it in Meta needs attention")}
@@ -157,17 +157,17 @@ export function Campaigns() {
                   )}
                 </div>
                 <Link
-                  className="alk-card-title"
+                  className="app-card-title"
                   to={s.href(`/m/campaigns/${c.id}`)}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {c.name}
                 </Link>
                 <ProjectChip id={c.project_id} />
-                <div className="alk-divider" />
+                <div className="app-divider" />
                 {/* The real state and numbers, from Meta and the app (never the app's plan). */}
                 <CampaignCardLive campaignId={c.id} ar={s.ar} />
-                <div className="alk-card-footer">
+                <div className="app-card-footer">
                   <span>
                     {s.text("المواد المعتمدة", "Approved creatives")}{" "}
                     {items.filter((x) => approved(x, s.data.tasks)).length} /{" "}
@@ -237,8 +237,8 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
     ],
   };
   return (
-    <div className="alk-card">
-      <div className="alk-card-top">
+    <div className="app-card">
+      <div className="app-card-top">
         <strong>
           {s.text(...(labels[execution.kind] ?? ["تنفيذ", "Execution"]))}
         </strong>
@@ -260,7 +260,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
                 : execution.status}
         </Status>
       </div>
-      <p className="alk-sidebar-note">
+      <p className="app-sidebar-note">
         {s.text(
           ...(reasons[execution.reason ?? ""] ?? [
             execution.reason ?? "",
@@ -269,11 +269,11 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
         )}
       </p>
       {execution.external_id && (
-        <p className="alk-inline-code">{execution.external_id}</p>
+        <p className="app-inline-code">{execution.external_id}</p>
       )}
       {execution.external_url && (
         <a
-          className="alk-project"
+          className="app-project"
           href={execution.external_url}
           target="_blank"
           rel="noopener noreferrer"
@@ -283,12 +283,12 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
         </a>
       )}
       {["blocked", "failed"].includes(execution.status) && (
-        <div className="alk-meta-row" style={{ marginTop: 13 }}>
-          <Link className="alk-btn" to={s.href("/m/settings")}>
+        <div className="app-meta-row" style={{ marginTop: 13 }}>
+          <Link className="app-btn" to={s.href("/m/settings")}>
             {s.text("إعدادات الربط", "Connections")}
           </Link>
           <button
-            className="alk-btn"
+            className="app-btn"
             disabled={s.busy}
             onClick={async () => {
               try {
@@ -309,7 +309,7 @@ export function ExecutionCard({ execution }: { execution: Execution }) {
         </div>
       )}
       {error && (
-        <p className="alk-sidebar-note" role="status" style={{ marginTop: 8 }}>
+        <p className="app-sidebar-note" role="status" style={{ marginTop: 8 }}>
           {error}
         </p>
       )}
@@ -353,13 +353,13 @@ export function CampaignDetail() {
   };
   return (
     <>
-      <Link className="alk-back" to={s.href("/m/campaigns")}>
+      <Link className="app-back" to={s.href("/m/campaigns")}>
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
         {s.text("جميع الحملات", "All campaigns")}
       </Link>
-      <div className="alk-section-head">
+      <div className="app-section-head">
         <div>
-          <span className="alk-eyebrow">{c.ref}</span>
+          <span className="app-eyebrow">{c.ref}</span>
           <h2>{c.name}</h2>
           <div style={{ marginTop: 8 }}>
             <ProjectChip id={c.project_id} />
@@ -376,7 +376,7 @@ export function CampaignDetail() {
         contentCount={content.length}
         creativeOf={creativeOf}
         content={
-          <div className="alk-stack">
+          <div className="app-stack">
             {content.length ? (
               <ContentTable items={content} />
             ) : (
@@ -398,7 +398,7 @@ export function CampaignDetail() {
             )}
             <h3>{s.text("طلبات إنشاء الإعلانات", "Ad creation requests")}</h3>
             {jobs.filter((x) => x.kind === "meta_ad").length ? (
-              <div className="alk-grid cards">
+              <div className="app-grid cards">
                 {jobs
                   .filter((x) => x.kind === "meta_ad")
                   .map((x) => (
@@ -406,7 +406,7 @@ export function CampaignDetail() {
                   ))}
               </div>
             ) : (
-              <p className="alk-sidebar-note">
+              <p className="app-sidebar-note">
                 {s.text(
                   "يُنشأ طلب مستقل لكل مادة مدفوعة بعد الاعتماد النهائي.",
                   "Each paid creative gets its own request after final approval.",
@@ -416,12 +416,12 @@ export function CampaignDetail() {
           </div>
         }
         setup={
-          <div className="alk-detail-grid">
-            <div className="alk-card">
-              <h3 className="alk-panel-title">
+          <div className="app-detail-grid">
+            <div className="app-card">
+              <h3 className="app-panel-title">
                 {s.text("خطة الحملة في التطبيق", "The campaign's plan in the app")}
               </h3>
-              <dl className="alk-details">
+              <dl className="app-details">
                 <div>
                   <dt>{s.text("المشروع", "Project")}</dt>
                   <dd>
@@ -460,9 +460,9 @@ export function CampaignDetail() {
                 </div>
               </dl>
             </div>
-            <div className="alk-stack">
+            <div className="app-stack">
               <StudioMetaCampaign campaignId={c.id} />
-              <div className="alk-notice">
+              <div className="app-notice">
                 {s.text(
                   "نجاح الإنشاء لا يشغّل الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين في التطبيق.",
                   "Successful creation does not launch the campaign. Ad activation and spending remain disabled in the app.",
@@ -484,8 +484,8 @@ export function CampaignDetail() {
 export function ContentTable({ items }: { items: Content[] }) {
   const s = useStudio();
   return (
-    <div className="alk-table-wrap">
-      <table className="alk-table">
+    <div className="app-table-wrap">
+      <table className="app-table">
         <thead>
           <tr>
             {[
@@ -509,9 +509,9 @@ export function ContentTable({ items }: { items: Content[] }) {
             const ready = approved(c, s.data.tasks);
             return (
               <tr key={c.id}>
-                <td className="alk-title-cell">
+                <td className="app-title-cell">
                   <Link to={s.href(`/m/content/${c.id}`)}>{c.title}</Link>
-                  <span className="alk-muted">
+                  <span className="app-muted">
                     {c.ref}
                     {c.row_id
                       ? ` · ${s.text("مجموعة منشورات", "Grouped posts")}`
@@ -611,7 +611,7 @@ export function ContentTasks() {
   ];
   return (
     <>
-      <div className="alk-section-head">
+      <div className="app-section-head">
         <div>
           <h2>{s.text("المحتوى والمهام", "Content & Tasks")}</h2>
           <p>
@@ -621,12 +621,12 @@ export function ContentTasks() {
             )}
           </p>
         </div>
-        {canPlan && <div className="alk-actions">
-          <button className="alk-btn" onClick={() => setListing(true)}>
+        {canPlan && <div className="app-actions">
+          <button className="app-btn" onClick={() => setListing(true)}>
             <Layers size={15} />
             {s.text("الدفعات", "Batches")}
           </button>
-          <button className="alk-btn" onClick={() => setPlanning(true)}>
+          <button className="app-btn" onClick={() => setPlanning(true)}>
             <CalendarRange size={15} />
             {s.text("تخطيط دفعة", "Plan a batch")}
           </button>
@@ -635,7 +635,7 @@ export function ContentTasks() {
           </PlusButton>
         </div>}
       </div>
-      <div className="alk-kpis">
+      <div className="app-kpis">
         {[
           [s.text("يتطلب عملي", "Needs my action"), own.length],
           [
@@ -651,13 +651,13 @@ export function ContentTasks() {
             scoped.filter((c) => approved(c, s.data.tasks)).length,
           ],
         ].map(([label, value], i) => (
-          <div className="alk-kpi" key={i}>
+          <div className="app-kpi" key={i}>
             <label>{label}</label>
             <strong>{value}</strong>
           </div>
         ))}
       </div>
-      <div className="alk-switch">
+      <div className="app-switch">
         <button className={mine ? "active" : ""} onClick={() => setMine(true)}>
           {s.text("مهامي", "My Work")}
         </button>
@@ -668,7 +668,7 @@ export function ContentTasks() {
           {s.text("جميع المحتوى", "All Content")}
         </button>
       </div>
-      <div className="alk-filters">
+      <div className="app-filters">
         <input
           aria-label={s.text("بحث المحتوى", "Search content")}
           value={f.query}
@@ -723,7 +723,7 @@ export function ContentTasks() {
             </option>
           ))}
         </select>
-        <label className="alk-check">
+        <label className="app-check">
           <input
             type="checkbox"
             checked={f.overdue}
@@ -733,7 +733,7 @@ export function ContentTasks() {
         </label>
       </div>
       {waiting.length > 0 && (
-        <div className="alk-notice">
+        <div className="app-notice">
           <AlertCircle size={16} />
           {s.text(
             `${waiting.length} عناصر متوقفة. افتحها لعرض السبب وتغيير المسؤول أو إزالة العائق.`,
@@ -777,7 +777,7 @@ export function ContentTasks() {
           (!mine || t.assignee_user_id === s.userId) &&
           (!s.project || t.project_id === s.project),
       ) && (
-        <details className="alk-card" style={{ marginTop: 18 }}>
+        <details className="app-card" style={{ marginTop: 18 }}>
           <summary>
             {s.text("مهام مساندة مستقلة", "Standalone support assignments")}
           </summary>
@@ -789,10 +789,10 @@ export function ContentTasks() {
                 (!s.project || t.project_id === s.project),
             )
             .map((t) => (
-              <div className="alk-comment" key={t.id}>
+              <div className="app-comment" key={t.id}>
                 <strong>{t.title}</strong>
                 <p>{t.details}</p>
-                <span className="alk-muted">
+                <span className="app-muted">
                   {s.personName(t.assignee_user_id)} ·{" "}
                   {dateText(t.due_at, s.ar)}
                 </span>
@@ -815,7 +815,7 @@ export function MarketingStudioSettings() {
   const [editing, setEditing] = useState<Preset | null | undefined>(undefined);
   return (
     <>
-      <div className="alk-section-head">
+      <div className="app-section-head">
         <div>
           <h2>{s.text("إعدادات التسويق", "Marketing settings")}</h2>
           <p>
@@ -826,33 +826,33 @@ export function MarketingStudioSettings() {
           </p>
         </div>
       </div>
-      <div className="alk-detail-grid">
-        <div className="alk-stack">
-          <section className="alk-card">
-            <div className="alk-section-head">
+      <div className="app-detail-grid">
+        <div className="app-stack">
+          <section className="app-card">
+            <div className="app-section-head">
               <h3>{s.text("قوالب الحملات", "Campaign presets")}</h3>
-              <button className="alk-btn" onClick={() => setEditing(null)}>
+              <button className="app-btn" onClick={() => setEditing(null)}>
                 <Plus size={14} />
                 {s.text("قالب جديد", "New preset")}
               </button>
             </div>
             {s.data.presets.map((p) => (
-              <div className="alk-card-footer" key={p.id}>
+              <div className="app-card-footer" key={p.id}>
                 <span>{s.ar ? p.name_ar : p.name_en}</span>
-                <button className="alk-btn" onClick={() => setEditing(p)}>
+                <button className="app-btn" onClick={() => setEditing(p)}>
                   {s.text("تعديل", "Edit")}
                 </button>
               </div>
             ))}
           </section>
-          <section className="alk-card">
-            <h3 className="alk-panel-title">
+          <section className="app-card">
+            <h3 className="app-panel-title">
               {s.text("الفريق والأدوار ومسار الإنتاج", "Team, roles & production workflow")}
             </h3>
             {canConfigure ? (
               <WorkspacesSettings initialKind="marketing" />
             ) : (
-              <p className="alk-muted">
+              <p className="app-muted">
                 {s.text(
                   "يدير مسؤولو مساحة التسويق الأعضاء والأدوار ومسار الإنتاج والطاقة اليومية.",
                   "Marketing workspace admins manage members, roles, the production workflow and daily capacity.",
@@ -861,12 +861,12 @@ export function MarketingStudioSettings() {
             )}
           </section>
         </div>
-        <aside className="alk-stack">
+        <aside className="app-stack">
           {/* Connections belong to the Technical workspace. */}
           {canConnect && <InstagramConnection />}
           {canConnect && <StudioMetaConnection />}
-          <section className="alk-card">
-            <h3 className="alk-panel-title">
+          <section className="app-card">
+            <h3 className="app-panel-title">
               {s.text("حالة الربط", "Connections")}
             </h3>
             {[
@@ -878,8 +878,8 @@ export function MarketingStudioSettings() {
                 ),
               ],
             ].map(([title, body]) => (
-              <div className="alk-comment" key={title}>
-                <div className="alk-card-top">
+              <div className="app-comment" key={title}>
+                <div className="app-card-top">
                   <strong>{title}</strong>
                   <Status tone="attention">
                     {s.text("غير مهيأ", "Not configured")}
@@ -888,7 +888,7 @@ export function MarketingStudioSettings() {
                 <p>{body}</p>
               </div>
             ))}
-            <div className="alk-notice">
+            <div className="app-notice">
               {s.text(
                 "يتطلب تشغيل الأتمتة بيانات حسابات الخيول ومراجعة صلاحيات الربط. لن تُستخدم حسابات الشركة المصدر.",
                 "Automation requires Alkhoyool account details and reviewed connection permissions. Source company accounts are excluded.",
@@ -896,10 +896,10 @@ export function MarketingStudioSettings() {
             </div>
           </section>
           {s.data.accounts.length > 0 && (
-            <section className="alk-card">
+            <section className="app-card">
               <h3>{s.text("حسابات الوجهات", "Destination accounts")}</h3>
               {s.data.accounts.map((a) => (
-                <div className="alk-comment" key={a.id}>
+                <div className="app-comment" key={a.id}>
                   <strong>
                     {a.platform} · {a.handle}
                   </strong>
@@ -915,9 +915,9 @@ export function MarketingStudioSettings() {
               ))}
             </section>
           )}
-          <section className="alk-card">
+          <section className="app-card">
             <h3>{s.text("الاعتماد والتنفيذ", "Approval & execution")}</h3>
-            <p className="alk-sidebar-note" style={{ marginTop: 12 }}>
+            <p className="app-sidebar-note" style={{ marginTop: 12 }}>
               {s.text(
                 "يُحفظ التعليق المؤكد والملفات عند الاعتماد. التعديل بعدها يفتح دورة مراجعة ويلغي الطلبات التي لم تُرسل. النشر والتشغيل لا يحدثان بمجرد الاعتماد.",
                 "Approval snapshots the confirmed caption and files. Later edits open a revision and cancel unsent requests. Approval alone does not publish or activate campaigns.",

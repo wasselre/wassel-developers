@@ -6,7 +6,7 @@
 // verify. Requires the release lock owned by this worktree. Never
 // `supabase db push`: live history deliberately differs.
 // Usage: node scripts/marketing-batch-fixes/release.mjs --history | --dry-run | --apply | --verify
-// Env: ALKHOYOOL_PG_MODULE (absolute path to a pg package), ALKHOYOOL_PG_CA (CA bundle).
+// Env: APP_PG_MODULE (absolute path to a pg package), APP_PG_CA (CA bundle).
 // The database password is read from the foundation env file and never printed.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -21,14 +21,14 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 if (mode !== '--history') {
-  const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+  const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
   assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILES = ['20261019120000_alkhoyool_never_raise_40001.sql', '20261019121000_alkhoyool_batch_planner_checks.sql'];
+const FILES = ['20261019120000_never_raise_40001.sql', '20261019121000_batch_planner_checks.sql'];
 const migrations = FILES.map((file) => {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
   const lines = sql.split(/\r?\n/);
@@ -39,11 +39,11 @@ const migrations = FILES.map((file) => {
     digest: createHash('md5').update(sql).digest('hex') };
 });
 
-const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
-const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
+const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
 assert.ok(password, 'Database password missing');
-const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
-const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
+const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
   host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
@@ -62,26 +62,26 @@ const RETRYABLE = String.raw`errcode\s*=\s*'(40001|40P01|serialization_failure|d
 async function checkState() {
   const [s] = await q(`SELECT
     (SELECT string_agg(p.oid::regprocedure::text, ', ') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname IN ('public','alkhoyool_private') AND p.prosrc ~* $1) AS retryable,
-    (SELECT prosrc FROM pg_proc WHERE oid = 'public.alkhoyool_marketing(text,jsonb)'::regprocedure) AS marketing,
-    (SELECT string_agg(prosrc, '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'alkhoyool_private' AND p.proname = 'inventory_action') AS inventory,
-    to_regprocedure('public.alk_marketing_batch_undo(uuid)') IS NOT NULL AS undo_exists,
-    has_function_privilege('authenticated', 'public.alk_marketing_batch_undo(uuid)', 'EXECUTE') AS undo_auth,
-    has_function_privilege('anon', 'public.alk_marketing_batch_undo(uuid)', 'EXECUTE') AS undo_anon,
-    has_function_privilege('anon', 'public.alk_marketing_batch(text,jsonb)', 'EXECUTE') AS batch_anon,
-    has_function_privilege('authenticated', 'alkhoyool_private.mk_batch_check(jsonb)', 'EXECUTE') AS check_auth,
-    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'alk_content_batches' AND column_name IN ('undone_at','undone_by_user_id')) AS undo_columns`, [RETRYABLE]);
+      WHERE n.nspname IN ('public','app_private') AND p.prosrc ~* $1) AS retryable,
+    (SELECT prosrc FROM pg_proc WHERE oid = 'public.app_marketing(text,jsonb)'::regprocedure) AS marketing,
+    (SELECT string_agg(prosrc, '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'app_private' AND p.proname = 'inventory_action') AS inventory,
+    to_regprocedure('public.app_marketing_batch_undo(uuid)') IS NOT NULL AS undo_exists,
+    has_function_privilege('authenticated', 'public.app_marketing_batch_undo(uuid)', 'EXECUTE') AS undo_auth,
+    has_function_privilege('anon', 'public.app_marketing_batch_undo(uuid)', 'EXECUTE') AS undo_anon,
+    has_function_privilege('anon', 'public.app_marketing_batch(text,jsonb)', 'EXECUTE') AS batch_anon,
+    has_function_privilege('authenticated', 'app_private.mk_batch_check(jsonb)', 'EXECUTE') AS check_auth,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'app_content_batches' AND column_name IN ('undone_at','undone_by_user_id')) AS undo_columns`, [RETRYABLE]);
   assert.equal(s.retryable, null, 'still raising a retryable SQLSTATE: ' + s.retryable);
   assert.match(s.marketing, /STALE_CONTENT' USING ERRCODE='WS409'/);
   assert.match(s.marketing, /TASK_CLOSED_OR_BLOCKED' USING ERRCODE='WS409'/);
   if (s.inventory) assert.match(s.inventory, /Draft changed; refresh and reopen it before editing' USING ERRCODE='WS409'/);
   assert.deepEqual([s.undo_exists, s.undo_auth, s.undo_anon, s.batch_anon, s.check_auth, s.undo_columns], [true, true, false, false, false, 2]);
-  console.log('state ok: no retryable raises; WS409 in alkhoyool_marketing' + (s.inventory ? ' and inventory_action' : '') + '; undo granted to authenticated only');
+  console.log('state ok: no retryable raises; WS409 in app_marketing' + (s.inventory ? ' and inventory_action' : '') + '; undo granted to authenticated only');
 }
 
 // The new behaviour end to end as a real system owner. The caller rolls back.
 async function rehearse() {
-  const [who] = await q(`SELECT u.auth_uid FROM public.alk_system_owners o JOIN public.users u ON u.id = o.user_id
+  const [who] = await q(`SELECT u.auth_uid FROM public.app_system_owners o JOIN public.users u ON u.id = o.user_id
     WHERE u.is_active AND u.auth_uid IS NOT NULL ORDER BY u.created_at LIMIT 1`);
   assert.ok(who?.auth_uid, 'no active system owner to rehearse as');
   await client.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`,
@@ -92,12 +92,12 @@ async function rehearse() {
     try { const rows = (await client.query(sql, values)).rows; await client.query('RELEASE SAVEPOINT r'); return { ok: rows[0] }; }
     catch (e) { await client.query('ROLLBACK TO SAVEPOINT r'); return { code: e.code, message: e.message }; }
   };
-  const batch = (action, plan) => attempt('SELECT public.alk_marketing_batch($1, $2) AS r', [action, JSON.stringify(plan)]);
+  const batch = (action, plan) => attempt('SELECT public.app_marketing_batch($1, $2) AS r', [action, JSON.stringify(plan)]);
   const out = {};
 
   const [content] = await q(`SELECT id FROM public.mos_content WHERE archived_at IS NULL ORDER BY created_at LIMIT 1`);
   if (content) {
-    const stale = await attempt(`SELECT public.alkhoyool_marketing('content_save', $1) AS r`, [JSON.stringify({ id: content.id, expected_updated_at: '2000-01-01T00:00:00Z', data: {} })]);
+    const stale = await attempt(`SELECT public.app_marketing('content_save', $1) AS r`, [JSON.stringify({ id: content.id, expected_updated_at: '2000-01-01T00:00:00Z', data: {} })]);
     out.stale = `${stale.code} ${stale.message}`;
     assert.equal(stale.code, 'WS409', 'stale save: ' + out.stale);
     assert.match(stale.message, /STALE_CONTENT/);
@@ -124,12 +124,12 @@ async function rehearse() {
   const again = await batch('create', { ...plan, id });
   assert.ok(again.ok?.r.replayed, 'replay: ' + JSON.stringify(again));
   assert.deepEqual([...again.ok.r.content_ids].sort(), [...first.ok.r.content_ids].sort());
-  const undo = await attempt('SELECT public.alk_marketing_batch_undo($1) AS r', [id]);
+  const undo = await attempt('SELECT public.app_marketing_batch_undo($1) AS r', [id]);
   assert.ok(undo.ok, 'undo: ' + JSON.stringify(undo));
   assert.equal(undo.ok.r.removed, 2);
   const [left] = await q(`SELECT count(*) FILTER (WHERE archived_at IS NULL)::int AS live,
     (SELECT count(*)::int FROM public.workflow_role_tasks t WHERE t.subject_id = ANY($2::uuid[]) AND t.status = 'open') AS open_tasks,
-    (SELECT undone_at IS NOT NULL FROM public.alk_content_batches WHERE id = $1) AS undone
+    (SELECT undone_at IS NOT NULL FROM public.app_content_batches WHERE id = $1) AS undone
     FROM public.mos_content WHERE batch_id = $1`, [id, first.ok.r.content_ids]);
   assert.deepEqual(left, { live: 0, open_tasks: 0, undone: true });
   out.batch = `created ${first.ok.r.content_ids.length}, replayed the same ids, undo removed ${undo.ok.r.removed}, no open tasks left`;

@@ -6,7 +6,7 @@
  * not mapped are listed so new ManyChat tags never go unnoticed. ManyChat
  * users are matched to members by the ManyChat email entered per member, and
  * possible duplicate clients found through ManyChat are reviewed here.
- * Every save goes through alk_manychat_settings_save, which re-checks the
+ * Every save goes through app_manychat_settings_save, which re-checks the
  * caller's permissions; saving a mapping re-reads its past events.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -277,7 +277,7 @@ export function MemberManyChatEmail({ workspaceId, userId, canEdit, api }: { wor
     {canEdit && <div><Button tone="secondary" disabled={busy || !valid || unchanged || !data}
       onClick={() => void save('member_email_save', { user_id: userId, manychat_email: email })}><Mail size={15} />{isAr ? 'حفظ البريد' : 'Save email'}</Button></div>}
     <Field label={isAr ? 'حساب مقسم (بريد الدخول)' : 'Maqsam account (sign-in email)'}>
-      <input className={inputClass} dir="ltr" type="email" inputMode="email" placeholder="name@alkhoyool.com" disabled={!canEdit || !data}
+      <input className={inputClass} dir="ltr" type="email" inputMode="email" placeholder="name@app.com" disabled={!canEdit || !data}
         value={maqsam} onChange={(e) => setMaqsam(e.target.value)} aria-invalid={!mq.valid} />
     </Field>
     <p className="text-xs text-charcoal/50">{isAr ? 'مكالماته في مقسم تُنسب إليه وتُربط بمهامه، ويفتح هاتف مقسم في التطبيق بحسابه.'

@@ -22,16 +22,16 @@ export function StudioMetaConnection() {
     account_unavailable: ['حساب الإعلانات غير متاح للتشغيل لدى Meta.', 'The ad account is not available for use at Meta.'],
   };
   const reason = connection?.reason ? reasons[connection.reason] : null;
-  return <section className="alk-card" aria-label="Meta Ads connection">
-    <div className="alk-card-top"><strong>Meta Ads</strong><Status tone={connection?.connected ? 'success' : 'attention'}>
+  return <section className="app-card" aria-label="Meta Ads connection">
+    <div className="app-card-top"><strong>Meta Ads</strong><Status tone={connection?.connected ? 'success' : 'attention'}>
       {busy ? s.text('جارٍ التحقق', 'Checking') : connection?.connected ? s.text('الربط متحقق', 'Connection verified') : s.text('الربط غير متحقق', 'Connection unverified')}
     </Status></div>
     {connection?.connected && <p>{connection.adAccount.name} · @{connection.instagram.handle}</p>}
-    {connection && <p className="alk-sidebar-note">{s.text('حساب الإعلانات', 'Ad account')}: <bdi>{connection.adAccount.id}</bdi></p>}
+    {connection && <p className="app-sidebar-note">{s.text('حساب الإعلانات', 'Ad account')}: <bdi>{connection.adAccount.id}</bdi></p>}
     {reason && <p role="status">{s.text(...reason)}</p>}
     {error && <p role="alert">{s.text('تعذر فحص الربط. تأكد من تسجيل الدخول بصلاحية إدارة التسويق ثم أعد المحاولة.', 'Connection check unavailable. Sign in as a marketing administrator and retry.')}</p>}
-    <div className="alk-notice">{s.text('يمكن إنشاء حملة متوقفة من صفحة الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين. فحص الربط لا ينشئ حملة.', 'Create a paused campaign from its campaign page. Ad activation and spending remain disabled. This connection check does not create a campaign.')}</div>
-    {connection?.checkedAt && <p className="alk-sidebar-note">{s.text('آخر تحقق', 'Last checked')}: {new Date(connection.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
-    <button className="alk-btn" disabled={busy} onClick={() => void refresh()}>{s.text('فحص ربط Meta', 'Check Meta connection')}</button>
+    <div className="app-notice">{s.text('يمكن إنشاء حملة متوقفة من صفحة الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين. فحص الربط لا ينشئ حملة.', 'Create a paused campaign from its campaign page. Ad activation and spending remain disabled. This connection check does not create a campaign.')}</div>
+    {connection?.checkedAt && <p className="app-sidebar-note">{s.text('آخر تحقق', 'Last checked')}: {new Date(connection.checkedAt).toLocaleString(s.ar ? 'ar-SA' : 'en-US')}</p>}
+    <button className="app-btn" disabled={busy} onClick={() => void refresh()}>{s.text('فحص ربط Meta', 'Check Meta connection')}</button>
   </section>;
 }

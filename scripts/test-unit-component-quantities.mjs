@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 process.on('uncaughtException', error => { console.error(error.message,error.where ?? ''); process.exit(1); });
 const db = new PGlite();
-await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA alkhoyool_private;
+await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA app_private;
 CREATE TABLE models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,schema jsonb,updated_at timestamptz DEFAULT now());
 CREATE TABLE records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),model_id uuid REFERENCES models,data jsonb);
 GRANT USAGE ON SCHEMA public TO authenticated; GRANT SELECT ON models TO authenticated; GRANT SELECT,INSERT,UPDATE ON records TO authenticated;`);
@@ -49,7 +49,7 @@ assert.deepEqual((await db.query('SELECT data FROM records WHERE id=$1',[existin
 await db.query('INSERT INTO records(model_id,data) VALUES($1,$2)',[otherModel,{unit_component_counts:[{component:'other',quantity:-1}]}]);
 console.log('PASS empty optional counts and unrelated models unchanged');
 await db.exec('SET ROLE authenticated');
-assert.equal((await db.query("SELECT has_function_privilege(current_user,p.oid,'EXECUTE') allowed FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname='normalize_unit_component_quantities' AND n.nspname='alkhoyool_private'")).rows[0].allowed,false);
+assert.equal((await db.query("SELECT has_function_privilege(current_user,p.oid,'EXECUTE') allowed FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname='normalize_unit_component_quantities' AND n.nspname='app_private'")).rows[0].allowed,false);
 await db.query('INSERT INTO records(model_id,data) VALUES($1,$2)',[unitModel,{unit_component_counts:counts}]);
 await assert.rejects(db.query('INSERT INTO records(model_id,data) VALUES($1,$2)',[unitModel,{unit_component_counts:[{component:'درج',quantity:0}]}]));
 await db.exec('RESET ROLE');

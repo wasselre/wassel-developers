@@ -34,11 +34,11 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const botCallsApi = {
-  load: (workspaceId: string) => rpc<BotCalls>('alk_bot_calls', { p_workspace: workspaceId }),
-  save: (workspaceId: string, payload: Partial<BotCallSettings>) => rpc<BotCalls>('alk_bot_calls_save', { p_workspace: workspaceId, p_payload: payload }),
+  load: (workspaceId: string) => rpc<BotCalls>('app_bot_calls', { p_workspace: workspaceId }),
+  save: (workspaceId: string, payload: Partial<BotCallSettings>) => rpc<BotCalls>('app_bot_calls_save', { p_workspace: workspaceId, p_payload: payload }),
   /** Adds (and cancels its open tasks) or removes a test number. */
   testNumber: (workspaceId: string, action: 'add' | 'remove', phone: string, label?: string) =>
-    rpc<BotCalls & { cancelled: number }>('alk_task_exclusions_save', { p_workspace: workspaceId, p_action: action, p_phone: phone, p_label: label ?? null }),
+    rpc<BotCalls & { cancelled: number }>('app_task_exclusions_save', { p_workspace: workspaceId, p_action: action, p_phone: phone, p_label: label ?? null }),
 };
 export type BotCallsApi = typeof botCallsApi;
 

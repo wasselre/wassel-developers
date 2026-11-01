@@ -18,12 +18,12 @@ function cursorArgs(cursor?: MirrorCursor) {
  *  that the viewer may see this client's conversations, so reps can use it too. */
 export const clientHistory = {
   contacts: async (client: string): Promise<ClientConversation[]> => {
-    const { data, error } = await database().rpc('alkhoyool_manychat_client_contacts', { p_client: clientRecordId(client) });
+    const { data, error } = await database().rpc('app_manychat_client_contacts', { p_client: clientRecordId(client) });
     if (error) throw new Error('Client history unavailable');
     return (data ?? []) as ClientConversation[];
   },
   items: async (client: string, contact: string, cursor?: MirrorCursor): Promise<{ items: MirrorItem[]; next?: MirrorCursor }> => {
-    const { data, error } = await database().rpc('alkhoyool_manychat_client_items', { p_client: clientRecordId(client), p_contact: contactId(contact), ...cursorArgs(cursor) });
+    const { data, error } = await database().rpc('app_manychat_client_items', { p_client: clientRecordId(client), p_contact: contactId(contact), ...cursorArgs(cursor) });
     if (error) throw new Error('Client history unavailable');
     const rows = (data ?? []) as MirrorItem[], items = rows.slice(0, 60), last = items[items.length - 1];
     return { items, next: rows.length > 60 && last ? { sortId: last.sort_id, partIndex: last.part_index, sourceKey: last.source_key } : undefined };

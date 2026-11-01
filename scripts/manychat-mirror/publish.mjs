@@ -65,7 +65,7 @@ async function publishCheckpoint(output, configPath, dryRun, onProgress) {
       let done = false;
       for (let attempt = 0; attempt < 4; attempt++) {
         let response;
-        try { response = await fetch(`${config.origin}/rest/v1/alkhoyool_manychat_${table}`, {
+        try { response = await fetch(`${config.origin}/rest/v1/app_manychat_${table}`, {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
           headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify(rows),

@@ -1,6 +1,6 @@
 # Historical preparation template. Provision using infra/whatsapp/compose.yml,
 # which includes the scoped relay and pinned image bundle. See gateway-activation.md.
-name: alkhoyool-whatsapp-cloud-phone
+name: app-whatsapp-cloud-phone
 services:
   waha:
     image: ${WAHA_IMAGE:?Set the reviewed devlikeapro/waha image digest}

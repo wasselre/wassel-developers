@@ -45,10 +45,10 @@ export function adFunnelCard(group: { ad_tag_ids?: string[]; campaign_ids?: stri
 }
 
 export const adAttributionApi = {
-  links: (from?: string | null, to?: string | null) => rpc<AdLinks>('alk_ad_tags_list', { p_from: from ?? null, p_to: to ?? null }),
-  save: (link: AdLinkInput) => rpc<AdLink>('alk_ad_tags_save', { p: link }),
+  links: (from?: string | null, to?: string | null) => rpc<AdLinks>('app_ad_tags_list', { p_from: from ?? null, p_to: to ?? null }),
+  save: (link: AdLinkInput) => rpc<AdLink>('app_ad_tags_save', { p: link }),
   recent: (opts: { tagId?: string | null; campaignId?: string | null; limit?: number } = {}) =>
-    rpc<AdLeadRow[]>('alk_ad_leads_recent', { p_tag: opts.tagId ?? null, p_campaign: opts.campaignId ?? null, p_limit: opts.limit ?? 100 }),
+    rpc<AdLeadRow[]>('app_ad_leads_recent', { p_tag: opts.tagId ?? null, p_campaign: opts.campaignId ?? null, p_limit: opts.limit ?? 100 }),
   /** Clients from these ads (or this campaign's ads) since `from`, step by step. */
   funnel: async (group: { ad_tag_ids?: string[]; campaign_ids?: string[] }, from: string): Promise<Record<FunnelStep, number>> => {
     const r: CardResult = await dashboardsApi.card(adFunnelCard(group, from));

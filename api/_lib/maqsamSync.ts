@@ -10,7 +10,7 @@ export async function syncMaqsam(phone?: string, agentEmail?: string): Promise<S
   let scanError: string | null = null;
   let start = Math.floor(Date.now()/1000)-48*3600; let end = Math.floor(Date.now()/1000);
   if (!phone && !agentEmail) {
-    const { data, error } = await service.rpc('alk_maqsam_sync_claim');
+    const { data, error } = await service.rpc('app_maqsam_sync_claim');
     if (error) throw new Error('Sync cursor could not be claimed.');
     if (!data) return { ...result, busy: true };
     lease = data.lease; page = data.page;
@@ -33,7 +33,7 @@ export async function syncMaqsam(phone?: string, agentEmail?: string): Promise<S
         if (Date.now() >= retryDeadline) break;
         try { await ingest(await getCall({ id: call.raw_event.maqsamId })); } catch { result.errors.push('Active call refresh failed.'); }
       }
-      const { data: assets, error } = await service.from('alk_maqsam_assets').select('provider_id').neq('state','ready').lte('next_retry_at',new Date().toISOString()).order('next_retry_at').limit(10);
+      const { data: assets, error } = await service.from('app_maqsam_assets').select('provider_id').neq('state','ready').lte('next_retry_at',new Date().toISOString()).order('next_retry_at').limit(10);
       if (error) result.errors.push('Recording retry queue unavailable.');
       for (const asset of assets ?? []) {
         if (Date.now() >= retryDeadline) break;
@@ -55,7 +55,7 @@ export async function syncMaqsam(phone?: string, agentEmail?: string): Promise<S
   } catch { scanError = 'Maqsam call sync failed.'; result.errors.push(scanError); }
   finally {
     if (lease) {
-      const { error } = await service.rpc('alk_maqsam_sync_finish', { p_lease: lease, p_page: page, p_complete: result.complete, p_error: scanError });
+      const { error } = await service.rpc('app_maqsam_sync_finish', { p_lease: lease, p_page: page, p_complete: result.complete, p_error: scanError });
       if (error) throw new Error('Sync progress could not be saved.');
     }
   }

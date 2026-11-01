@@ -59,33 +59,33 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 describe('WhatsApp provider access uses the caller conversation scope', () => {
   it('does not let a missing token access the registry or provider', async () => {
-    await expect(visibleWhatsAppChats(new Request('https://app.test'), 'alkhoyool_sales')).rejects.toHaveProperty('status', 401);
-    await expect(assertWhatsAppMediaAccess(new Request('https://app.test'), 'attachment', 'alkhoyool_sales')).rejects.toHaveProperty('status', 401);
+    await expect(visibleWhatsAppChats(new Request('https://app.test'), 'app_sales')).rejects.toHaveProperty('status', 401);
+    await expect(assertWhatsAppMediaAccess(new Request('https://app.test'), 'attachment', 'app_sales')).rejects.toHaveProperty('status', 401);
     expect(fake.registered).not.toHaveBeenCalled();
     expect(fake.queries).toHaveLength(0);
   });
   it('passes the caller JWT and scopes records to chats before returning visible ids', async () => {
-    expect(await visibleWhatsAppChats(request(), 'alkhoyool_sales')).toEqual(new Set([visible]));
+    expect(await visibleWhatsAppChats(request(), 'app_sales')).toEqual(new Set([visible]));
     expect(fake.create.mock.calls[0]?.[2].global.headers.Authorization).toBe('Bearer caller-token');
     expect(fake.queries.find(q => q.table === 'records')?.filters.model_id).toBe('chats-model');
-    expect(fake.registered).toHaveBeenCalledWith('alkhoyool_sales', true, true);
+    expect(fake.registered).toHaveBeenCalledWith('app_sales', true, true);
   });
   it('allows a visible conversation but denies another agent’s conversation', async () => {
-    await expect(assertWhatsAppChatAccess(request(), 'alkhoyool_sales', visible)).resolves.toBeUndefined();
-    await expect(assertWhatsAppChatAccess(request(), 'alkhoyool_sales', '966500000002@c.us')).rejects.toHaveProperty('status', 403);
+    await expect(assertWhatsAppChatAccess(request(), 'app_sales', visible)).resolves.toBeUndefined();
+    await expect(assertWhatsAppChatAccess(request(), 'app_sales', '966500000002@c.us')).rejects.toHaveProperty('status', 403);
   });
   it('fails closed when the scope lookup fails', async () => {
     fake.failRecords = true;
-    await expect(visibleWhatsAppChats(request(), 'alkhoyool_sales')).rejects.toHaveProperty('status', 503);
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: visible }];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', visible)).rejects.toHaveProperty('status', 503);
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales')).rejects.toHaveProperty('status', 503);
+    await expect(visibleWhatsAppChats(request(), 'app_sales')).rejects.toHaveProperty('status', 503);
+    fake.messages = [{ device_id: 'app_sales', chat_wid: visible }];
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', visible)).rejects.toHaveProperty('status', 503);
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales')).rejects.toHaveProperty('status', 503);
   });
   it('does not truncate a manager’s scope to the database row limit', async () => {
     fake.pages = [Array.from({ length: 500 }, (_, n) => ({ id: String(n), data: { wid: `${n}@c.us` } })), [{ id: 'later', data: { wid: 'later@c.us' } }]];
-    expect((await visibleWhatsAppChats(request(), 'alkhoyool_sales')).has('later@c.us')).toBe(true);
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: 'later@c.us' }];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales')).resolves.toBeUndefined();
+    expect((await visibleWhatsAppChats(request(), 'app_sales')).has('later@c.us')).toBe(true);
+    fake.messages = [{ device_id: 'app_sales', chat_wid: 'later@c.us' }];
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales')).resolves.toBeUndefined();
   });
   it('denies arbitrary/unverified sessions and preserves their error status', async () => {
     fake.registered.mockRejectedValue(new WhatsAppSetupError(403, 'SESSION_NOT_APPROVED', 'unapproved'));
@@ -95,11 +95,11 @@ describe('WhatsApp provider access uses the caller conversation scope', () => {
     await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'source_sales', visible)).rejects.toMatchObject({ status: 403, message: 'unapproved' });
   });
   it('requires a visible parent conversation for a message attachment', async () => {
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: visible }];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales')).resolves.toBeUndefined();
-    expect(fake.queries.find(q => q.table === 'chat_messages')?.filters).toEqual({ media_file_id: 'attachment', device_id: 'alkhoyool_sales' });
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: '966500000002@c.us' }];
-    await expect(assertWhatsAppMediaAccess(request(), 'private-attachment', 'alkhoyool_sales')).rejects.toHaveProperty('status', 403);
+    fake.messages = [{ device_id: 'app_sales', chat_wid: visible }];
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales')).resolves.toBeUndefined();
+    expect(fake.queries.find(q => q.table === 'chat_messages')?.filters).toEqual({ media_file_id: 'attachment', device_id: 'app_sales' });
+    fake.messages = [{ device_id: 'app_sales', chat_wid: '966500000002@c.us' }];
+    await expect(assertWhatsAppMediaAccess(request(), 'private-attachment', 'app_sales')).rejects.toHaveProperty('status', 403);
   });
   it('denies a guessed file id and permits an accessible account template', async () => {
     await expect(assertWhatsAppMediaAccess(request(), 'guessed')).rejects.toHaveProperty('status', 403);
@@ -112,8 +112,8 @@ describe('Media access in one round trip', () => {
   it('sends every read a bubble needs before any answer arrives, and nothing after', async () => {
     let release!: () => void;
     fake.hold = new Promise((resolve) => { release = resolve; });
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: visible }];
-    const check = prepareWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', visible);
+    fake.messages = [{ device_id: 'app_sales', chat_wid: visible }];
+    const check = prepareWhatsAppMediaAccess(request(), 'attachment', 'app_sales', visible);
     await settle();
     expect(fake.queries.filter((q) => q.sent).map((q) => q.table).sort()).toEqual(['chat_messages', 'models', 'records']);
     expect(fake.queries.find((q) => q.table === 'records')?.filters).toEqual({ 'models.name': 'chats', 'data->>wid': visible });
@@ -124,37 +124,37 @@ describe('Media access in one round trip', () => {
     expect(fake.registered).toHaveBeenCalledOnce();
   });
   it('never lets the hinted conversation grant access on its own', async () => {
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: '966500000002@c.us' }];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', visible)).rejects.toMatchObject({ status: 403, message: 'Media access is not permitted' });
+    fake.messages = [{ device_id: 'app_sales', chat_wid: '966500000002@c.us' }];
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', visible)).rejects.toMatchObject({ status: 403, message: 'Media access is not permitted' });
     fake.messages = [];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', visible)).rejects.toMatchObject({ status: 403, message: 'Media access is not permitted' });
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', visible)).rejects.toMatchObject({ status: 403, message: 'Media access is not permitted' });
   });
   it('reads the message’s own conversation when the hint is missing or wrong', async () => {
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: visible }];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales')).resolves.toBeUndefined();
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', '966500000009@c.us')).resolves.toBeUndefined();
+    fake.messages = [{ device_id: 'app_sales', chat_wid: visible }];
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales')).resolves.toBeUndefined();
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', '966500000009@c.us')).resolves.toBeUndefined();
     expect(fake.queries.filter((q) => Array.isArray(q.filters['data->>wid'])).map((q) => q.filters))
       .toEqual([{ model_id: 'chats-model', 'data->>wid': [visible] }, { model_id: 'chats-model', 'data->>wid': [visible] }]);
   });
   it('counts only text conversation ids, as the conversation list does', async () => {
     fake.pages = [[{ id: 'numeric', data: { wid: 966500000003 } }]];
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: '966500000003' }];
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', '966500000003')).rejects.toHaveProperty('status', 403);
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales')).rejects.toHaveProperty('status', 403);
+    fake.messages = [{ device_id: 'app_sales', chat_wid: '966500000003' }];
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', '966500000003')).rejects.toHaveProperty('status', 403);
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales')).rejects.toHaveProperty('status', 403);
   });
   it('keeps the outcomes of a missing or failing conversation model', async () => {
-    fake.messages = [{ device_id: 'alkhoyool_sales', chat_wid: visible }];
+    fake.messages = [{ device_id: 'app_sales', chat_wid: visible }];
     fake.model = 'missing';
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', visible)).rejects.toMatchObject({ status: 403, message: 'Conversation access is not permitted' });
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', visible)).rejects.toMatchObject({ status: 403, message: 'Conversation access is not permitted' });
     fake.model = 'failed';
-    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'alkhoyool_sales', visible)).rejects.toMatchObject({ status: 503, message: 'Conversation access lookup failed' });
+    await expect(assertWhatsAppMediaAccess(request(), 'attachment', 'app_sales', visible)).rejects.toMatchObject({ status: 503, message: 'Conversation access lookup failed' });
   });
   it('without a line, still refuses at the first message on an unapproved line', async () => {
     fake.registered.mockImplementation(async (session: string) => {
       if (session === 'source_sales') throw new WhatsAppSetupError(403, 'SESSION_NOT_APPROVED', 'unapproved');
       return { expected_phone: '+966539488231' };
     });
-    fake.messages = [{ device_id: 'source_sales', chat_wid: visible }, { device_id: 'alkhoyool_sales', chat_wid: visible }];
+    fake.messages = [{ device_id: 'source_sales', chat_wid: visible }, { device_id: 'app_sales', chat_wid: visible }];
     await expect(assertWhatsAppMediaAccess(request(), 'attachment')).rejects.toMatchObject({ status: 403, message: 'unapproved' });
     fake.messages.reverse();
     await expect(assertWhatsAppMediaAccess(request(), 'attachment')).resolves.toBeUndefined();

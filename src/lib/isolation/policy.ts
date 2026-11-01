@@ -7,7 +7,7 @@ import { clientSummaryPathEnabled } from './clientSummary.js';
 import { reservationLinkPathEnabled } from './reservationLink.js';
 
 export const PROJECT_REF = isolation.supabaseProjectRef as string | null;
-export const CACHE_NAMESPACE = `alkhoyool-os:${PROJECT_REF ?? 'unconfigured'}:`;
+export const CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF ?? 'unconfigured'}:`;
 
 export function assertProjectUrl(value: string): string {
   if (!PROJECT_REF) throw new Error('Alkhoyool Supabase project has not been bound yet.');

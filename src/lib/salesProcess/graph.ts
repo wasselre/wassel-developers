@@ -1,6 +1,6 @@
 /**
  * One canvas per sales PROCESS (processes.ts), derived from the live catalog
- * (alk_sales_policy.catalog), the Sales timings (alk_sales_policy.config) and
+ * (app_sales_policy.catalog), the Sales timings (app_sales_policy.config) and
  * the workspace operating settings — Settings → Workspaces → Sales → Task
  * types & workflows. Pure: no React, no database. `processToGraph` returns
  * boxes and lines with a deterministic left-to-right layout (no overlaps);
@@ -774,7 +774,7 @@ function buildService(x: Ctx) {
     return;
   }
   if (def.key === 'safety_net') {
-    trigger(L(x.lang, 'alk_ops_tick — not scheduled yet', 'alk_ops_tick — غير مجدول بعد'));
+    trigger(L(x.lang, 'app_ops_tick — not scheduled yet', 'app_ops_tick — غير مجدول بعد'));
     const bType = s('backstop_followup_type') as string | undefined;
     const nType = s('backstop_no_show_type') as string | undefined;
     const backstop = service(x, 'backstop', L(x.lang, 'Client without a next action', 'عميل بلا إجراء تالٍ'), [

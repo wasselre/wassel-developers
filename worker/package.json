@@ -1,5 +1,5 @@
 {
-  "name": "alkhoyool-worker",
+  "name": "app-worker",
   "version": "1.0.0",
   "private": true,
   "description": "Always-on Fly.io worker that drains the deck_jobs queue and runs Anthropic Skills + code_execution to build Wassel-branded .pptx files. Replaces the Vercel Edge function whose 300s timeout was killing real generations.",

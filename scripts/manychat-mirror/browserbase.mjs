@@ -43,7 +43,7 @@ export class BrowserbaseConnection {
     if (context.projectId !== this.config.projectId) throw new Error('Browserbase Context belongs to another project.');
     // Contexts must not be used concurrently, even with different output folders.
     const lockName = createHash('sha256').update(`${this.config.projectId}:${this.config.contextId}`).digest('hex');
-    this.lockPath = join(tmpdir(), `alkhoyool-manychat-context-${lockName}.lock`);
+    this.lockPath = join(tmpdir(), `app-manychat-context-${lockName}.lock`);
     try { this.lockFd = openSync(this.lockPath, 'wx', 0o600); }
     catch { throw new Error('Browserbase Context collector lock is held; inspect its owner.'); }
     writeFileSync(this.lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
@@ -51,7 +51,7 @@ export class BrowserbaseConnection {
       projectId: this.config.projectId, timeout: 1200, keepAlive,
       browserSettings: { context: { id: this.config.contextId, persist },
         viewport: { width: 1440, height: 1000 }, solveCaptchas: false, recordSession: false, logSession: false },
-      userMetadata: { application: 'alkhoyool-os', purpose: persist ? 'manychat-manual-login' : 'manychat-history-pilot' },
+      userMetadata: { application: 'wassel-developers', purpose: persist ? 'manychat-manual-login' : 'manychat-history-pilot' },
     });
     if (this.session.projectId !== this.config.projectId) throw new Error('Browserbase session project mismatch.');
     writeFileSync(this.lockPath, JSON.stringify({ pid: process.pid, sessionId: this.session.id, startedAt: new Date().toISOString() }));

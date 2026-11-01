@@ -5,7 +5,7 @@
  * (download the PDF, attach the paper-signed form and the receipt). The agent
  * who made the request confirms the payment; confirming applies the company
  * signature from Sales settings and stores the final signed PDF. Every gate is
- * enforced in the database (alkhoyool_inventory_action, alk_reservation_staff).
+ * enforced in the database (app_inventory_action, app_reservation_staff).
  * Cancelled or expired reservations with payment evidence keep the refund path.
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';

@@ -16,7 +16,7 @@ export const RESERVATION_TERMS = [
   'لا تتقاضى الخيول العربية أي عمولات أو سعي لهذه الفيلا وتكون مسؤولية العمولات والسعي لأي أطراف أخرى على العميل.',
   'شيك رسوم الحجز يصدر باسم شركة الخيول العربية للتطوير العمراني، أو حوالة على حساب الشركة في البنك {{bank_name}} باسم ({{bank_account_name}}) وآيبان رقم ({{bank_iban}}).',
   'شيك الشراء يصدر باسم شركة الخيول العربية للتطوير العمراني.',
-  'عنوان العميل هو المذكور في الجدول (1) أعلاه وعنوان المطور هو إيميل: (hello@alkhoyool.com).',
+  'عنوان العميل هو المذكور في الجدول (1) أعلاه وعنوان المطور هو إيميل: (hello@app.com).',
   'بتوقيع العميل أدناه فإنه يُقر ويؤكد ويوافق على كل ما تضمنه هذا الحجز.',
 ];
 /** The form's three printed unit types; any other type is added as a fourth, ticked box. */
@@ -39,7 +39,7 @@ export const SIGNATURE_KEYS = ['client_signature','company_signature'] as const;
  * Without `form` it is the owner's Word form; with it, the text from Sales settings (layout v3). */
 export function buildPhotoReservationTemplate(form?: ReservationFormText): JSONContent {
   const terms = form?.terms?.length ? form.terms : RESERVATION_TERMS;
-  return {type:'doc',attrs:{reservationForm:'alkhoyool-photo-v1',reservationLayout:form ? 'v3' : 'v2'},content:[
+  return {type:'doc',attrs:{reservationForm:'app-photo-v1',reservationLayout:form ? 'v3' : 'v2'},content:[
     {type:'heading',attrs:{level:1,textAlign:'center'},content:[{type:'text',text:form?.title?.trim() || RESERVATION_FORM_TITLE}]},
     table(row(cell('رقم الطلب'),cell('{{reservation_number}}'))),
     table(
@@ -74,7 +74,7 @@ const hasTitle = (template: JSONContent | null | undefined, title: string) =>
   !!template?.content?.some(n => n.type === 'heading' && n.content?.some(c => c.text === title));
 
 export function isPhotoReservationTemplate(template: JSONContent | null | undefined): boolean {
-  return template?.attrs?.reservationForm === 'alkhoyool-photo-v1' ||
+  return template?.attrs?.reservationForm === 'app-photo-v1' ||
     // The document editor strips custom root attributes on save.
     hasTitle(template,LEGACY_FORM_TITLE) || hasTitle(template,RESERVATION_FORM_TITLE);
 }

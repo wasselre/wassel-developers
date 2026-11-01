@@ -3,7 +3,7 @@
   "enabled": true,
   "delivery": "email",
   "administratorProfileId": "ed8349bc-e083-46cb-9bcb-34727fb7fb78",
-  "appOrigin": "https://alkhoyool.wassel.re",
-  "allowedOrigins": ["https://alkhoyool-os.vercel.app", "https://alkhoyool-os-wassel1.vercel.app", "https://alkhoyool.wassel.re"],
+  "appOrigin": "https://demo.app.wassel.re",
+  "allowedOrigins": ["https://wassel-developers.vercel.app", "https://wassel-developers.vercel.app", "https://demo.app.wassel.re"],
   "redirectPath": "/auth/reset-password"
 }

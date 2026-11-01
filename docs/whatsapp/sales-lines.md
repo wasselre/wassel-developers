@@ -1,13 +1,13 @@
 # Salespeople's WhatsApp lines and "Send project"
 
-Owner decisions, 11 October 2026. Migration `20261011140000_alkhoyool_sales_lines_project_send.sql`, route `/api/whatsapp/send-project`.
+Owner decisions, 11 October 2026. Migration `20261011140000_sales_lines_project_send.sql`, route `/api/whatsapp/send-project`.
 
 ## Lines
 
 A salesperson's own number is a WAHA session on the existing gateway. It is linked by pairing code: WhatsApp → Linked devices → Link a device → Link with phone number instead. Each line has:
 
 - a name in `config/whatsapp.json` `approvedSessions` (server egress and the device list accept only listed lines);
-- an `alk_whatsapp_connections` row: purpose `sales`, `expected_phone`, and `owner_user_id`, which a Sales manager sets in Settings → WhatsApp;
+- an `app_whatsapp_connections` row: purpose `sales`, `expected_phone`, and `owner_user_id`, which a Sales manager sets in Settings → WhatsApp;
 - an active `whatsapp_numbers` row with `is_operations=false`.
 
 The line is **ready** only when it is paired with its registered phone, approved for inbound, and active. Without an active row the gateway would send on the default line, so a line that is not ready never sends.
@@ -31,11 +31,11 @@ Owner decision, 13 October 2026: price lists are not sent to everyone.
 - The question is asked on every send. The answer resets after each send and when the project changes. Projects without a price list are not asked.
 - «لا» sends the saved files without any price list, even one a manager added to the saved files in Project messages. «نعم» adds the price list after the saved files; if that would pass 6 files, it takes the place of the last saved file.
 - Renaming the file so its name no longer says prices turns the question off.
-- The server is unchanged: the price list is already one of the project's sendable files, so `alk_project_send_prepare` accepts it.
+- The server is unchanged: the price list is already one of the project's sendable files, so `app_project_send_prepare` accepts it.
 
 What the server does:
 
-- **Checks everything** (`alk_project_send_prepare`):
+- **Checks everything** (`app_project_send_prepare`):
   - the caller's own ready line;
   - the client's phone;
   - the task belongs to that client;
@@ -44,7 +44,7 @@ What the server does:
   - a reference, so the same press never sends twice.
 - **Checks the conversation rule** (`authorizeWhatsappSend`), the same as every other send.
 - **Sends the text, then each file**, 3.5 s apart, from storage links signed on the server. A page refresh cannot cut the send short.
-- **Records every part** in `chat_messages` and `activity_log`, the send in `alk_project_sends`, and `project_sends` on the task.
+- **Records every part** in `chat_messages` and `activity_log`, the send in `app_project_sends`, and `project_sends` on the task.
 
 ## Project messages
 
@@ -77,7 +77,7 @@ The company number is `waha:<session>`, so these deadlines are reported separate
 
 ## Adding a line (runbook)
 
-1. Add the session name, e.g. `alkhoyool_rep_<name>`, to `approvedSessions`, then run `node scripts/generate-runtime-bindings.mjs` and deploy.
+1. Add the session name, e.g. `app_rep_<name>`, to `approvedSessions`, then run `node scripts/generate-runtime-bindings.mjs` and deploy.
 2. Insert the registry row: purpose `sales`, `expected_phone`, `pairing_enabled=true`. Set the owner.
 3. Create the session in Settings → WhatsApp, then request the code. The owner enters it on the phone within about 2 minutes.
 4. When status is `WORKING` and the identity matches:

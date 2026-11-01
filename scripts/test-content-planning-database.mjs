@@ -5,10 +5,10 @@
 import assert from 'node:assert/strict';
 import { marketingDatabase } from './lib/marketing-pglite.mjs';
 
-const { db, q, scalar, as, reset, mk, access, role, typeId, tasksOf, U, uuid, PROJECT, PUBLISH, complete } = await marketingDatabase({ through: '_alkhoyool_platform_first_formats.sql' });
-const createWith = async (title, extra) => scalar('select public.alk_marketing_content_create($1)', [JSON.stringify({ title, content_type_id: await typeId('post'), project_id: PROJECT, target_publish_at: PUBLISH, brief: 'Synthetic brief', ...extra })]);
-const batch = (action, plan) => scalar('select public.alk_marketing_batch($1,$2)', [action, JSON.stringify(plan)]);
-const undo = (id) => scalar('select public.alk_marketing_batch_undo($1)', [id]);
+const { db, q, scalar, as, reset, mk, access, role, typeId, tasksOf, U, uuid, PROJECT, PUBLISH, complete } = await marketingDatabase({ through: '_platform_first_formats.sql' });
+const createWith = async (title, extra) => scalar('select public.app_marketing_content_create($1)', [JSON.stringify({ title, content_type_id: await typeId('post'), project_id: PROJECT, target_publish_at: PUBLISH, brief: 'Synthetic brief', ...extra })]);
+const batch = (action, plan) => scalar('select public.app_marketing_batch($1,$2)', [action, JSON.stringify(plan)]);
+const undo = (id) => scalar('select public.app_marketing_batch_undo($1)', [id]);
 const conflict = (pattern) => (e) => e.code === 'WS409' && pattern.test(e.message);
 let fileSeq = 0;
 const upload = async (owner, width, height, kind = 'image') => {
@@ -45,9 +45,9 @@ await reset();
 
 await test('no function raises a SQLSTATE that PostgREST retries forever', async () => {
   const bad = await scalar(`select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','alkhoyool_private') and p.prosrc ~* $$errcode\\s*=\\s*'(40001|40P01)'$$`);
+    where n.nspname in ('public','app_private') and p.prosrc ~* $$errcode\\s*=\\s*'(40001|40P01)'$$`);
   assert.equal(bad, null);
-  assert.match(await scalar(`select prosrc from pg_proc where proname = 'alkhoyool_marketing'`), /STALE_CONTENT' USING ERRCODE='WS409'/);
+  assert.match(await scalar(`select prosrc from pg_proc where proname = 'app_marketing'`), /STALE_CONTENT' USING ERRCODE='WS409'/);
 });
 
 let item;
@@ -65,7 +65,7 @@ let campaign;
 await test('unknown placements and placements outside the campaign are refused', async () => {
   await as(U.manager);
   await assert.rejects(createWith('Bad', { placements: ['myspace_wall'] }), /UNKNOWN_PLACEMENT myspace_wall/);
-  const preset = await scalar(`select id from alkhoyool_marketing_presets where key='leads'`);
+  const preset = await scalar(`select id from app_marketing_presets where key='leads'`);
   campaign = (await mk('campaign_create', { name: 'Leads', project_id: PROJECT, preset_id: preset, confirmed: true })).id;
   await assert.rejects(createWith('Paid', { purpose: 'paid', campaign_id: campaign, placements: ['instagram_story'] }), /PLACEMENT_NOT_IN_CAMPAIGN instagram_story/);
   // Reels take video only: an image post there is refused, a video is not.
@@ -116,7 +116,7 @@ await test('a batch preview expands the weekly pattern with overrides and flags 
   assert.equal(writing.capacity, 4);
   assert.equal(writing.over, true);
   assert.ok(p.step_labels.writing.en && p.step_labels.writing.ar, 'step names come with the preview');
-  assert.equal(await scalar('select count(*)::int from alk_content_batches'), 0, 'preview creates nothing');
+  assert.equal(await scalar('select count(*)::int from app_content_batches'), 0, 'preview creates nothing');
 });
 
 await test('creating the batch makes every item, scheduled and assigned', async () => {
@@ -131,7 +131,7 @@ await test('creating the batch makes every item, scheduled and assigned', async 
   assert.equal(first.assignee_user_id, U.w1);
   const titles = (await q('select title from mos_content where batch_id=$1 order by title', [out.batch_id])).map((r) => r.title);
   assert.ok(titles.includes('November organic · 2026-11-01 · 5'));
-  const demand = await scalar(`select public.alk_marketing_demand('2026-10-26','2026-10-26')`);
+  const demand = await scalar(`select public.app_marketing_demand('2026-10-26','2026-10-26')`);
   assert.equal(demand.find((d) => d.step_key === 'writing').demand, 5, 'open writing tasks count toward demand');
 });
 
@@ -160,7 +160,7 @@ await test('each post can have its own content type', async () => {
   const mixed = { ...plan, name: 'Mixed', starts_on: '2026-11-15', ends_on: '2026-11-15', overrides: {},
     week: { 0: [{ placements: ['instagram_feed'] }, { placements: ['instagram_reels'], content_type_key: 'video' }] } };
   const out = await batch('create', mixed);
-  const rows = await q(`select ct.key, c.data->'alk_steps'->0->'required_fields' as fields from mos_content c join mos_content_types ct on ct.id = c.content_type_id
+  const rows = await q(`select ct.key, c.data->'app_steps'->0->'required_fields' as fields from mos_content c join mos_content_types ct on ct.id = c.content_type_id
     where c.batch_id = $1 order by c.title`, [out.batch_id]);
   assert.deepEqual(rows.map((r) => r.key), ['post', 'video']);
   assert.ok(rows[1].fields.includes('script'), 'the video post asks the writer for a script');
@@ -176,7 +176,7 @@ await test('creating the same plan twice returns the first batch', async () => {
   assert.equal(again.replayed, true);
   assert.deepEqual([...again.content_ids].sort(), [...first.content_ids].sort());
   assert.equal(await scalar('select count(*)::int from mos_content'), before, 'no second copy');
-  assert.equal(await scalar('select count(*)::int from alk_content_batches where id=$1', [uuid(8001)]), 1);
+  assert.equal(await scalar('select count(*)::int from app_content_batches where id=$1', [uuid(8001)]), 1);
 });
 
 await test('undo archives untouched posts and keeps the ones with work', async () => {
@@ -198,13 +198,13 @@ await test('undo archives untouched posts and keeps the ones with work', async (
   assert.equal(rows.find((r) => r.id === started).archived_at, null);
   assert.deepEqual((await tasksOf(untouched)).map((t) => t.status), ['skipped']);
   assert.deepEqual((await tasksOf(started)).map((t) => t.status), ['open']);
-  assert.ok(await scalar('select undone_at from alk_content_batches where id=$1', [out.batch_id]));
+  assert.ok(await scalar('select undone_at from app_content_batches where id=$1', [out.batch_id]));
   await as(U.manager);
   await assert.rejects(undo(uuid(8999)), /BATCH_NOT_FOUND/);
 });
 
 await test('the placements decide which formats a post may have', async () => {
-  const formats = async (keys) => scalar('select alkhoyool_private.mk_formats($1)', [keys]);
+  const formats = async (keys) => scalar('select app_private.mk_formats($1)', [keys]);
   assert.deepEqual(await formats(['instagram_feed', 'instagram_story']), ['image', 'video']);
   assert.deepEqual(await formats(['instagram_feed', 'facebook_feed']), ['image', 'carousel', 'video']);
   assert.deepEqual(await formats(['instagram_reels', 'tiktok_feed']), ['video']);
@@ -213,7 +213,7 @@ await test('the placements decide which formats a post may have', async () => {
   await assert.rejects(createWith('No slides', { placements: ['instagram_feed'], format: 'carousel' }), /SLIDES_REQUIRED 2-10/);
   await assert.rejects(createWith('Too many slides', { placements: ['instagram_feed', 'x_post'], format: 'carousel', slides: 5 }), /SLIDES_REQUIRED 2-4/);
   const reel = await createWith('Reel', { placements: ['instagram_reels'], format: 'video' });
-  const row = (await q(`select c.format, c.slides, ct.key, c.data->'alk_steps'->0->'required_fields' as fields from mos_content c join mos_content_types ct on ct.id = c.content_type_id where c.id = $1`, [reel.id]))[0];
+  const row = (await q(`select c.format, c.slides, ct.key, c.data->'app_steps'->0->'required_fields' as fields from mos_content c join mos_content_types ct on ct.id = c.content_type_id where c.id = $1`, [reel.id]))[0];
   assert.deepEqual([row.format, row.slides, row.key], ['video', null, 'video']);
   assert.ok(row.fields.includes('script'), 'a video asks the writer for a script');
 });
@@ -239,7 +239,7 @@ await test('a carousel needs its slide count of images per shape', async () => {
 await test('a story needs no caption, from writing to final approval', async () => {
   await as(U.manager);
   const out = await createWith('Story', { placements: ['instagram_story', 'snapchat_story'], format: 'image' });
-  const steps = (await q(`select data->'alk_steps' as s from mos_content where id=$1`, [out.id]))[0].s;
+  const steps = (await q(`select data->'app_steps' as s from mos_content where id=$1`, [out.id]))[0].s;
   assert.ok(steps.every((st) => !(st.required_fields ?? []).includes('caption')), 'no step asks for a caption');
   const done = await walk(out.id, { data: { headlines: 'H', design_brief: 'B' }, confirm: false, files: [[1080, 1920]] });
   assert.equal(done.done, true);
@@ -265,7 +265,7 @@ await test('publishing is per placement, with its own files and caption', async 
     from mos_publications p join files f on f.id = p.file_id where p.content_id = $1 order by p.placement`, [out.id]);
   assert.deepEqual(pubs.map((p) => [p.placement, p.placement_variant, p.caption, p.height_px, p.files]),
     [['instagram_feed', 'feed', 'Launch caption', 1350, 1], ['instagram_story', 'story', null, 1920, 1]]);
-  const snap = await scalar(`select alkhoyool_private.mk_placement_snapshot(e.snapshot) from alkhoyool_marketing_execution e where e.publication_id = $1`, [story.id]);
+  const snap = await scalar(`select app_private.mk_placement_snapshot(e.snapshot) from app_marketing_execution e where e.publication_id = $1`, [story.id]);
   assert.equal(snap.placement, 'instagram_story');
   assert.equal(snap.caption, null, 'a story is sent without a caption');
   assert.equal(snap.files.length, 1, 'only the story file is sent');

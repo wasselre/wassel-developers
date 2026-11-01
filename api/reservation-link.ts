@@ -5,9 +5,9 @@ import { isolatedHandler } from './_lib/isolation.js';
  * Customer actions (no account; the secret link token is in the body):
  *   open · send_code · verify · view · sign · receipt_url · receipt_done · copy
  * A verified code starts a 30-minute session in an http-only cookie limited to
- * this route. While ALKHOYOOL_RESERVATION_CODE is not 'required' (owner,
+ * this route. While APP_RESERVATION_CODE is not 'required' (owner,
  * 2026-10-25: WhatsApp codes are blocked for now), opening the secret link starts
- * that session itself (alk_reservation_open_session, recorded as 'link_opened'). Every database step runs through alk_reservation_public (service
+ * that session itself (app_reservation_open_session, recorded as 'link_opened'). Every database step runs through app_reservation_public (service
  * role only), which checks the link, the session, the reservation state and the
  * rate limits. Codes, links and sessions are stored only as SHA-256 hashes.
  *
@@ -33,7 +33,7 @@ export const config = {
   regions: ['syd1'], // next to the Sydney database; see docs/database-region.md
 };
 
-const COOKIE = 'alk_rl';
+const COOKIE = 'app_rl';
 const BUCKET = 'wassel-files';
 const MAX_BODY = 600_000; // a drawn signature as PNG
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -53,7 +53,7 @@ function clientInfo(req: Request) {
   return { ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300) };
 }
 function sessionCookie(req: Request): string | null {
-  const m = (req.headers.get('cookie') ?? '').match(/(?:^|;\s*)alk_rl=([0-9a-f]{64})/);
+  const m = (req.headers.get('cookie') ?? '').match(/(?:^|;\s*)app_rl=([0-9a-f]{64})/);
   return m ? m[1]! : null;
 }
 function withCookie(res: Response, session: string): Response {
@@ -72,7 +72,7 @@ const sendFailed = (e: unknown) => e instanceof SmsError || e instanceof WhatsAp
 
 /** Whether the customer must enter a phone code before the form opens. */
 export function codeRequired(env: Record<string, string | undefined> = process.env): boolean {
-  return env.ALKHOYOOL_RESERVATION_CODE?.trim() === 'required';
+  return env.APP_RESERVATION_CODE?.trim() === 'required';
 }
 /** How a code reaches the customer: official WhatsApp first, SMS as the backup. */
 export function codeChannel(env: Record<string, string | undefined> = process.env): 'whatsapp' | 'sms' | null {
@@ -94,7 +94,7 @@ async function customer(req: Request, body: Body): Promise<Response> {
   const info = clientInfo(req);
   const session = sessionCookie(req);
   const rpc = async (action: string, p: Record<string, unknown> = {}) => {
-    const { data, error } = await svc.rpc('alk_reservation_public', { p_action: action, p: { token_hash, ...info, ...p } });
+    const { data, error } = await svc.rpc('app_reservation_public', { p_action: action, p: { token_hash, ...info, ...p } });
     if (error) throw new Error(error.message);
     return (data ?? {}) as Record<string, unknown>;
   };
@@ -105,7 +105,7 @@ async function customer(req: Request, body: Body): Promise<Response> {
       const signedIn = !!session && !(await rpc('view', { session_hash: await sha256(session) })).error;
       if (opened.state === 'active' && !signedIn && !codeRequired()) {
         const next = randomHex(32);
-        const { data, error } = await svc.rpc('alk_reservation_open_session', { p: { token_hash, ...info, session_hash: await sha256(next) } });
+        const { data, error } = await svc.rpc('app_reservation_open_session', { p: { token_hash, ...info, session_hash: await sha256(next) } });
         if (error) throw new Error(error.message);
         if ((data as { ok?: boolean } | null)?.ok) return withCookie(jsonOk({ ...opened, code_channel: null, signed_in: true }), next);
       }
@@ -172,7 +172,7 @@ async function staffSend(req: Request, body: Body): Promise<Response> {
     auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('Authorization')!, ...serviceIdentityHeaders('api:reservation-link:staff') } },
   });
-  const made = await scoped.rpc('alk_reservation_staff', { p_action: 'create_link', p_tx: tx, p_payload: { channel } });
+  const made = await scoped.rpc('app_reservation_staff', { p_action: 'create_link', p_tx: tx, p_payload: { channel } });
   if (made.error) return jsonError(400, made.error.message);
   const { token, phone, phone_masked } = made.data as { token: string; phone: string; phone_masked: string };
   const link = reservationLinkFor(token);
@@ -181,7 +181,7 @@ async function staffSend(req: Request, body: Body): Promise<Response> {
     else await sendSms(smsConfig()!, phone, kind === 'copy' ? smsText.copy(link) : smsText.link(link));
   } catch (e) { return jsonError(sendFailed(e) ? (e as SmsError).status : 502, 'The message could not be sent; try again or send the link another way.'); }
   if (kind === 'copy') {
-    const marked = await scoped.rpc('alk_reservation_staff', { p_action: 'mark_copy_sent', p_tx: tx, p_payload: { channel } });
+    const marked = await scoped.rpc('app_reservation_staff', { p_action: 'mark_copy_sent', p_tx: tx, p_payload: { channel } });
     if (marked.error) return jsonError(400, marked.error.message);
   }
   return jsonOk({ ok: true, phone_masked, channel });
@@ -202,7 +202,7 @@ async function staffTestCode(req: Request, body: Body): Promise<Response> {
     auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('Authorization')!, ...serviceIdentityHeaders('api:reservation-link:test') } },
   });
-  const form = await scoped.rpc('alk_reservation_form_get');
+  const form = await scoped.rpc('app_reservation_form_get');
   if (form.error || !(form.data as { can_edit?: boolean } | null)?.can_edit) return jsonError(403, 'Only an administrator or a sales manager can send a test.');
   try {
     if (wa) return jsonOk({ ok: true, channel: 'whatsapp', message_id: await sendWhatsAppTemplate(wa, phone, 'code', newCode()) });

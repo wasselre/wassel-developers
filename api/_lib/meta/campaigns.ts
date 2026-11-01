@@ -60,12 +60,12 @@ export async function campaignRequest(userDb: SupabaseClient, campaignId: string
   const accessible = await userDb.from('mos_campaigns').select('id,name,objective,archived_at').eq('id', campaignId).is('archived_at', null).maybeSingle();
   if (accessible.error || !accessible.data) throw new AuthError(404, 'Campaign unavailable.');
   const read = async () => {
-    const result = await userDb.from('alkhoyool_meta_campaign_drafts').select('*').eq('campaign_id', campaignId).maybeSingle();
+    const result = await userDb.from('app_meta_campaign_drafts').select('*').eq('campaign_id', campaignId).maybeSingle();
     if (result.error) throw new AuthError(503, 'Meta campaign storage is unavailable.');
     return result.data as DraftReceipt | null;
   };
   if (action === 'status') return present(campaignId, await read());
-  if (!metaAds.pausedCampaignCreationEnabled || process.env.ALKHOYOOL_META_DRAFTS_ENABLED !== 'true') throw new AuthError(503, 'Paused Meta campaign creation is not configured.');
+  if (!metaAds.pausedCampaignCreationEnabled || process.env.APP_META_DRAFTS_ENABLED !== 'true') throw new AuthError(503, 'Paused Meta campaign creation is not configured.');
   let cfg;
   try { cfg = loadMetaConfig(); } catch { throw new AuthError(503, 'Meta asset settings do not match Alkhoyool.'); }
   if (!cfg) throw new AuthError(503, 'Meta connection credentials are missing.');
@@ -73,10 +73,10 @@ export async function campaignRequest(userDb: SupabaseClient, campaignId: string
     pausedCampaignPayload({ name: accessible.data.name, objective: accessible.data.objective });
     if (!(await checkMetaConnection()).connected) throw new AuthError(503, 'Verify the Meta account and Instagram connection first.');
   } else if (!await new MetaMarketingClient(cfg).verifySystemUserToken()) throw new AuthError(503, 'Meta token access could not be verified.');
-  const db = makeServiceClient('api:alkhoyool-meta-paused-campaign');
+  const db = makeServiceClient('api:app-meta-paused-campaign');
   if (!db) throw new AuthError(503, 'Meta campaign server storage is not configured.');
   const store: DraftStore = { read, transition: async (operation, payload = {}) => {
-    const result = await db.rpc('alkhoyool_meta_campaign_service', { p_action: operation, p_payload: { ...payload, campaign_id: campaignId } });
+    const result = await db.rpc('app_meta_campaign_service', { p_action: operation, p_payload: { ...payload, campaign_id: campaignId } });
     if (result.error) throw new AuthError(409, 'Campaign creation state changed or could not be saved. Recheck the campaign.');
     return result.data as DraftReceipt;
   } };

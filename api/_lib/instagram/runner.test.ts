@@ -9,7 +9,7 @@ const uuid=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const file={asset_id:uuid(2),file_id:uuid(3),bucket:'test',path:'approved.jpg',mime_type:'image/jpeg',size_bytes:100,etag:null};
 const job:Job={id:uuid(1),execution_id:uuid(4),content_id:uuid(5),publication_id:uuid(6),status:'publishing',lease_token:uuid(7),create_attempted_at:null,provider_id:null,snapshot:{platform:'instagram',scheduled_at:new Date(Date.now()+86400000).toISOString(),caption:'The approved caption',files:[file]}};
 const team:provider.Team={id:binding.teamId,organizationId:binding.organizationId,socialAccounts:[{id:binding.accounts.instagram.bundleAccountId,type:'INSTAGRAM',externalId:binding.accounts.instagram.externalId,username:binding.accounts.instagram.handle}]};
-const post:provider.ProviderPost={id:uuid(8),teamId:binding.teamId,organizationId:binding.organizationId,referenceKey:`alkhoyool-ig-${job.id}`,status:'SCHEDULED',socialAccounts:[{socialAccountId:binding.accounts.instagram.bundleAccountId}]};
+const post:provider.ProviderPost={id:uuid(8),teamId:binding.teamId,organizationId:binding.organizationId,referenceKey:`app-ig-${job.id}`,status:'SCHEDULED',socialAccounts:[{socialAccountId:binding.accounts.instagram.bundleAccountId}]};
 function fixture() {
   const writes:{action:string;payload:Record<string,unknown>}[]=[];
   const db={rpc:vi.fn(async(_name:string,args:{p_action:string;p_payload:Record<string,unknown>})=>{writes.push({action:args.p_action,payload:args.p_payload});return {data:{},error:null};}),
@@ -65,12 +65,12 @@ describe('Alkhoyool Instagram capability',()=>{
   });
   it('requires cron credentials and a separate runtime activation',async()=>{
     expect(cronAuthorized(null,'x'.repeat(32))).toBe(false);expect(cronAuthorized('Bearer '+ 'x'.repeat(32),'x'.repeat(32))).toBe(true);
-    expect((await instagramHttp(new Request('https://alkhoyool.invalid/api/cron/instagram'),true)).status).toBe(401);
-    expect((await instagramHttp(new Request('https://alkhoyool.invalid/api/instagram'))).status).toBe(401);
+    expect((await instagramHttp(new Request('https://app.invalid/api/cron/instagram'),true)).status).toBe(401);
+    expect((await instagramHttp(new Request('https://app.invalid/api/instagram'))).status).toBe(401);
     expect(runtimeReady()).toBe(false);expect(instagramPathEnabled('/api/instagram')).toBe(true);expect(instagramPathEnabled('/api/marketing-os')).toBe(false);
   });
   it('keeps a fully configured inactive release inert, even with an accidentally enabled environment',async()=>{
-    vi.stubEnv('ALKHOYOOL_INSTAGRAM_ENABLED','true');
+    vi.stubEnv('APP_INSTAGRAM_ENABLED','true');
     vi.stubEnv('BUNDLE_SOCIAL_API_KEY','synthetic-provider-key');
     vi.stubEnv('BUNDLE_SOCIAL_TEAM_ID',binding.teamId);
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','synthetic-own-key');
@@ -78,7 +78,7 @@ describe('Alkhoyool Instagram capability',()=>{
     const outbound=vi.spyOn(globalThis,'fetch');
     expect(binding.automaticPublishingEnabled).toBe(false);
     expect(runtimeReady()).toBe(false);
-    const response=await instagramHttp(new Request('https://alkhoyool.invalid/api/cron/instagram',{headers:{authorization:'Bearer '+'x'.repeat(32)}}),true);
+    const response=await instagramHttp(new Request('https://app.invalid/api/cron/instagram',{headers:{authorization:'Bearer '+'x'.repeat(32)}}),true);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ready:false,connected:false});
     expect(outbound).not.toHaveBeenCalled();

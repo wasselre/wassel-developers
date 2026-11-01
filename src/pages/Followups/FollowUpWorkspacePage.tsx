@@ -25,7 +25,7 @@ import AppointmentStepCard, { appointmentStepMode } from './components/Appointme
 import ClientDetailModal from './components/ClientDetailModal';
 import OutcomePanel from './components/OutcomePanel';
 import { usePreferencesAutosave } from './hooks/usePreferencesAutosave';
-import { salesRpc } from '@/lib/alkhoyoolSales/client';
+import { salesRpc } from '@/lib/appSales/client';
 import { supabase } from '@/lib/supabase';
 import '@/pages/Sales/sales.css';
 import ReservationTool from '@/components/ReservationTool';
@@ -228,7 +228,7 @@ export default function FollowUpWorkspacePage() {
     if (ctx.typeKey !== 'whatsapp_follow_up' || readOnly || saving) return;
     setSaving(true);
     try {
-      await salesRpc('alk_sales_mark_waiting', { p_task: record.id, p_chat: chatId });
+      await salesRpc('app_sales_mark_waiting', { p_task: record.id, p_chat: chatId });
       const { data: fresh, error } = await supabase!.from('records').select('*').eq('id', record.id).single();
       if (error) throw new Error(error.message);
       patchDraft(fresh.data as Record<string, unknown>);
@@ -330,7 +330,7 @@ export default function FollowUpWorkspacePage() {
           phones={ctx.phones}
         />
 
-        {record.data.initial_contact_satisfied === true && <p className="alk-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
+        {record.data.initial_contact_satisfied === true && <p className="app-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
         <PrimaryAction
           nativeCall
           channel={typeConfig?.primary_channel ?? 'call'}

@@ -1,9 +1,9 @@
 import { isolatedHandler } from './_lib/isolation.js';
 /**
  * POST /api/client-summary-worker — writes the saved client summaries
- * (owner, 2026-10-18; supabase/migrations/20261018230000_alkhoyool_client_summaries.sql).
+ * (owner, 2026-10-18; supabase/migrations/20261018230000_client_summaries.sql).
  *
- * Called every minute by pg_cron (job alk-client-summary-worker, only while the
+ * Called every minute by pg_cron (job app-client-summary-worker, only while the
  * queue has due work) with Authorization: Bearer CLIENT_SUMMARY_WORKER_SECRET.
  * For each claimed client:
  *  - full   (no summary yet, «تحديث», or 10 updates since the last full one):
@@ -41,16 +41,16 @@ async function work(authorization: string | undefined): Promise<Response> {
   const run = async (job: Job) => {
     try {
       if (job.mode === 'none') {
-        await db.rpc('alk_client_summary_skip', { p_client: job.client_id, p_claimed_at: job.claimed_at });
+        await db.rpc('app_client_summary_skip', { p_client: job.client_id, p_claimed_at: job.claimed_at });
         done.none += 1;
         return;
       }
       const since = job.mode === 'update' ? job.covered_until : null;
-      const { data, error } = await db.rpc('alk_client_summary_facts', { p_client: job.client_id, p_since: since });
+      const { data, error } = await db.rpc('app_client_summary_facts', { p_client: job.client_id, p_since: since });
       if (error) throw new Error(error.message);
       const facts = fitFacts(data as Facts);
       if (!hasHistory(facts)) {
-        await db.rpc('alk_client_summary_skip', { p_client: job.client_id, p_claimed_at: job.claimed_at });
+        await db.rpc('app_client_summary_skip', { p_client: job.client_id, p_claimed_at: job.claimed_at });
         done.none += 1;
         return;
       }
@@ -58,19 +58,19 @@ async function work(authorization: string | undefined): Promise<Response> {
         ? await kimiSummary({ system: SYSTEM_PROMPT, user: summaryUserContent('ar', facts), thinking: false, callSite: 'api/client-summary-worker', operation: 'full' })
         : await kimiSummary({ system: UPDATE_PROMPT, user: summaryUserContent('ar', { covered_until: job.covered_until, current_summary: job.summary, new_facts: facts }, 'update'),
             thinking: false, callSite: 'api/client-summary-worker', operation: 'update' });
-      const saved = await db.rpc('alk_client_summary_save', { p_client: job.client_id, p_claimed_at: job.claimed_at, p_summary: summary,
+      const saved = await db.rpc('app_client_summary_save', { p_client: job.client_id, p_claimed_at: job.claimed_at, p_summary: summary,
         p_covered_until: job.latest, p_mode: job.mode, p_model: 'kimi-k3', p_counts: counts(facts) });
       if (saved.error) throw new Error(saved.error.message);
       done[job.mode] += 1;
     } catch (err) {
       done.failed += 1;
-      await db.rpc('alk_client_summary_fail', { p_client: job.client_id, p_error: err instanceof Error ? err.message : String(err) });
+      await db.rpc('app_client_summary_fail', { p_client: job.client_id, p_error: err instanceof Error ? err.message : String(err) });
     }
   };
 
   // Batches while there is time for another (a summary takes about 5–10 s without thinking).
   while (Date.now() - started < BUDGET_MS - 90_000) {
-    const { data, error } = await db.rpc('alk_client_summary_claim', { p_limit: BATCH });
+    const { data, error } = await db.rpc('app_client_summary_claim', { p_limit: BATCH });
     if (error) return Response.json({ error: error.message, done }, { status: 500 });
     const jobs = (data ?? []) as Job[];
     if (!jobs.length) break;

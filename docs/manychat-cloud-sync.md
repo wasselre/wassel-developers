@@ -1,6 +1,6 @@
 # ManyChat cloud sync
 
-Account 1569714 uses the independent `alkhoyool-manychat-sync` Fly singleton to
+Account 1569714 uses the independent `app-manychat-sync` Fly singleton to
 refresh Alkhoyool's existing ManyChat mirror. The owner's PC is not required.
 The historical import stays in Supabase; it is not uploaded or scraped again.
 
@@ -73,7 +73,7 @@ for about 16 hours. Now:
   lost) is released with the same token before the next cycle, and once more on
   SIGTERM. An uncertain browser release still stops the worker and keeps the
   lease, as above.
-- The failure is written to `alkhoyool_manychat_collector.error_code` only after it
+- The failure is written to `app_manychat_collector.error_code` only after it
   has lasted 2 minutes, so short blips do not raise alerts. Longer outages also
   show as a stale heartbeat after `health.stale_minutes` (10).
 - `fly.toml` uses `[[restart]] policy = 'always'`, so any exit restarts.

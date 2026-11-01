@@ -7,14 +7,14 @@ The owner confirmed on 6 October that this is a **new number with no existing Wh
 
 The **WhatsApp Business Android app (`com.whatsapp.w4b`) runs on a dedicated DuoPlus cloud Android phone**. It is the primary registered device. A dedicated proxy provides the phone's network connection. The existing Saudi number receives WhatsApp verification through its actual SIM/account holder; a cloud Android device does not automatically provide ownership of that number or receive its SMS.
 
-The **WAHA GOWS cloud server is a separate linked device**, paired from WhatsApp Business on the DuoPlus phone. It connects messaging to Alkhoyool OS. The app does not run in WAHA, Vercel, or Supabase. This preserves the source integration rather than substituting an Android-only messenger for the CRM.
+The **WAHA GOWS cloud server is a separate linked device**, paired from WhatsApp Business on the DuoPlus phone. It connects messaging to Wassel for Developers. The app does not run in WAHA, Vercel, or Supabase. This preserves the source integration rather than substituting an Android-only messenger for the CRM.
 
 ```text
 Existing Saudi number +966539488231
   → dedicated DuoPlus Android 15 phone + dedicated proxy
       → WhatsApp Business (primary app)
-          → Linked Devices: Alkhoyool WAHA / GOWS session alkhoyool_sales
-              → Alkhoyool OS + its own chat mirror, Sales tasks, and separately reviewed agent
+          → Linked Devices: Alkhoyool WAHA / GOWS session app_sales
+              → Wassel for Developers + its own chat mirror, Sales tasks, and separately reviewed agent
 ```
 
 ## Evidence and current state — 6 October 2026

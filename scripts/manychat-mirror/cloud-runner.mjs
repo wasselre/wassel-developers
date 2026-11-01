@@ -9,7 +9,7 @@ export function activityChanged(previous, thread) {
     (previous.last_activity_at ? Date.parse(previous.last_activity_at) : null) !== (thread.timestamp ? thread.timestamp * 1000 : null);
 }
 // Contacts the Inbox thread list never shows (created through the API) are
-// read by ID from a watch list in the database (alk_manychat_watch).
+// read by ID from a watch list in the database (app_manychat_watch).
 export function watchedThread(id) {
   return { page_id: '1569714', user_id: String(id), channels: [{ type: 'whatsapp', enabled: true }], timestamp: null, last_lc_event: null, watched: true };
 }
@@ -21,14 +21,14 @@ export function rpcWatch(store) {
     return data;
   };
   return {
-    due: async (limit) => ((await call('alk_manychat_watch_due', { p_limit: limit })) ?? []).map(row => String(row.contact_id ?? row))
+    due: async (limit) => ((await call('app_manychat_watch_due', { p_limit: limit })) ?? []).map(row => String(row.contact_id ?? row))
       .filter(id => /^[0-9]{1,20}$/.test(id)),
-    checked: async (id) => { await call('alk_manychat_watch_checked', { p_contact: id }); },
+    checked: async (id) => { await call('app_manychat_watch_checked', { p_contact: id }); },
   };
 }
 // ManyChat broadcast status lists (sent / delivered / read / clicked per contact),
 // read through the same account session; the database decides what is due
-// (alk_broadcast_status_next) and stores each page (alk_broadcast_states_save).
+// (app_broadcast_status_next) and stores each page (app_broadcast_states_save).
 export function rpcBroadcastStatus(store) {
   const call = async (fn, args) => {
     if (!store.client?.rpc) return null;
@@ -37,9 +37,9 @@ export function rpcBroadcastStatus(store) {
     return data;
   };
   return {
-    next: () => call('alk_broadcast_status_next', {}),
-    found: (ids, posts) => call('alk_broadcast_posts_found', { p_broadcasts: ids, p_posts: posts }),
-    save: (job, rows, cursor, done, error = null) => call('alk_broadcast_states_save', { p_broadcast: job.broadcast_id, p_post: job.post_id,
+    next: () => call('app_broadcast_status_next', {}),
+    found: (ids, posts) => call('app_broadcast_posts_found', { p_broadcasts: ids, p_posts: posts }),
+    save: (job, rows, cursor, done, error = null) => call('app_broadcast_states_save', { p_broadcast: job.broadcast_id, p_post: job.post_id,
       p_state: job.state, p_rows: rows, p_cursor: cursor, p_done: done, p_error: error }),
   };
 }

@@ -2,7 +2,7 @@
  * Sales → «الصفقات» (docs/sales/deals.md): every reservation from the request
  * to the keys handover, grouped by stage, with what each one waits for. Agents
  * see their own clients' deals; whoever manages reservations sees all
- * (alk_deals). A row opens the deal panel; ?deal=<id> opens it from a link.
+ * (app_deals). A row opens the deal panel; ?deal=<id> opens it from a link.
  */
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -51,13 +51,13 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
 
   return (
     <section className="space-y-4" aria-label={t('الصفقات', 'Deals')}>
-      <div className="alk-work-heading">
+      <div className="app-work-heading">
         <div>
-          <p className="alk-eyebrow">{t('من الحجز حتى التسليم', 'FROM RESERVATION TO HANDOVER')}</p>
+          <p className="app-eyebrow">{t('من الحجز حتى التسليم', 'FROM RESERVATION TO HANDOVER')}</p>
           <h2>{t('الصفقات', 'Deals')}</h2>
           <p>{list?.can_manage ? t('كل حجوزات المبيعات وما تنتظره كل صفقة.', 'Every reservation in Sales and what each deal waits for.') : t('حجوزات عملائك وما تنتظره كل صفقة.', 'Your clients’ reservations and what each deal waits for.')}</p>
         </div>
-        <button type="button" className="alk-secondary" onClick={() => void load()} disabled={loading}>
+        <button type="button" className="app-secondary" onClick={() => void load()} disabled={loading}>
           {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>
       </div>
 
@@ -70,7 +70,7 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
         </button>)}
       </div>
 
-      <div className="alk-toolbar flex-wrap">
+      <div className="app-toolbar flex-wrap">
         <input type="search" value={filters.search} onChange={(e) => set({ search: e.target.value })} placeholder={t('ابحث بالعميل أو الجوال أو المشروع أو الوحدة', 'Search client, phone, project or unit')} aria-label={t('بحث', 'Search')} />
         <select value={filters.project} onChange={(e) => set({ project: e.target.value })} aria-label={t('المشروع', 'Project')}>
           <option value="">{t('كل المشاريع', 'All projects')}</option>
@@ -85,13 +85,13 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
           <option value="cash">{t('نقداً', 'Cash')}</option>
           <option value="financing">{t('تمويل بنكي', 'Bank financing')}</option>
         </select>
-        <label className="alk-check"><input type="checkbox" checked={filters.needsAction} onChange={(e) => set({ needsAction: e.target.checked })} />
+        <label className="app-check"><input type="checkbox" checked={filters.needsAction} onChange={(e) => set({ needsAction: e.target.checked })} />
           {t('تحتاج إجراء', 'Needs action')} <b className="rounded-md bg-amber-100 px-1.5 text-amber-800">{counts.needs_action}</b></label>
       </div>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {!list && !error && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" />{t('جارٍ تحميل الصفقات…', 'Loading deals…')}</p>}
-      {list && shown.length === 0 && <div className="alk-empty"><Handshake size={28} /><p>{rows.length === 0
+      {list && shown.length === 0 && <div className="app-empty"><Handshake size={28} /><p>{rows.length === 0
         ? t('لا توجد حجوزات بعد. أنشئ حجزاً من «الأدوات» ← «إنشاء حجز وحدة».', 'No reservations yet. Create one from Tools → Create unit reservation.')
         : t('لا صفقات تطابق هذا العرض.', 'No deals match this view.')}</p></div>}
 

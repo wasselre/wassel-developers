@@ -303,7 +303,7 @@ export default function PaymentPlansTabPane({
           buildPdfFor={buildPdfFor}
           filenameFor={(a) => {
             const v = projectViewFor(a);
-            return v ? paymentPlansPdfFilename(v) : 'alkhoyool-payment-plans.pdf';
+            return v ? paymentPlansPdfFilename(v) : 'app-payment-plans.pdf';
           }}
           messageFor={messageFor}
           captionFor={(a) => {

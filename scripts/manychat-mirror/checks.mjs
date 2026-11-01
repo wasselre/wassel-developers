@@ -171,7 +171,7 @@ test('streamed publication drains concurrent failures and replays source identit
     const configPath = join(dir, 'fixture.env');
     writeFileSync(configPath, 'SUPABASE_URL=https://bcarvwvdwybriatohjoz.supabase.co\nSUPABASE_SERVICE_ROLE_KEY=synthetic\nMANYCHAT_MIRROR_WRITE_ENABLED=true\n');
     globalThis.fetch = async (url, options) => {
-      assert.ok(url.startsWith('https://bcarvwvdwybriatohjoz.supabase.co/rest/v1/alkhoyool_manychat_'));
+      assert.ok(url.startsWith('https://bcarvwvdwybriatohjoz.supabase.co/rest/v1/app_manychat_'));
       const rows = JSON.parse(options.body); assert.ok(rows.length <= 500);
       active++; peak = Math.max(peak, active);
       try {

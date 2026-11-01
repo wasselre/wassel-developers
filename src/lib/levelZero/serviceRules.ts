@@ -1,8 +1,8 @@
 /**
  * Service rules (docs/level-zero.md, "Service rules"): what is measured, when,
  * against which target, who is responsible and what happens outside the
- * hours. The database owns the rules (alk_service_rules, saved through
- * alk_coverage_save 'service_rule_save', validated by sr_normalize) and
+ * hours. The database owns the rules (app_service_rules, saved through
+ * app_coverage_save 'service_rule_save', validated by sr_normalize) and
  * computes every deadline (sr_due). This module labels them, checks a draft
  * before saving and previews due times with the same arithmetic as sr_due
  * (closures are not known here, so the preview is "without holidays").

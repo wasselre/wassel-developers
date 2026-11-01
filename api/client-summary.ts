@@ -5,7 +5,7 @@ import { isolatedHandler } from './_lib/isolation.js';
  * Writes a short, sales-ready Arabic "who is this client and where are we with
  * them" summary from facts the CALLER resolved under its own access. Since
  * 2026-10-18 the task page and the My Work popup read the saved summary
- * (alk_client_summary, written by /api/client-summary-worker); this on-demand
+ * (app_client_summary, written by /api/client-summary-worker); this on-demand
  * route stays for callers that summarize facts they already hold.
  *
  * The model receives ONLY those facts, never queries the DB, and must never

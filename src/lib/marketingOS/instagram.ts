@@ -10,5 +10,5 @@ export async function instagramRequest<T>(payload?:Record<string,unknown>):Promi
 }
 export async function loadInstagram():Promise<InstagramConnection> {
   try {return await instagramRequest<InstagramConnection>();}
-  catch(e){return {ready:false,connected:false,handle:'alkhoyool_ar',error:e instanceof Error?e.message:'Instagram connection unavailable'};}
+  catch(e){return {ready:false,connected:false,handle:'app_ar',error:e instanceof Error?e.message:'Instagram connection unavailable'};}
 }

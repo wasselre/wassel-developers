@@ -13,12 +13,12 @@ const args=Object.fromEntries(Array.from({length:options.length/2},(_,i)=>[optio
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 const root=realpathSync(git('rev-parse','--show-toplevel'));
 const common=realpathSync(resolve(root,git('rev-parse','--git-common-dir')));
-const owner=JSON.parse(readFileSync(resolve(dirname(dirname(common)),'alkhoyool-sessions/.release.lock/owner.json'),'utf8'));
+const owner=JSON.parse(readFileSync(resolve(dirname(dirname(common)),'app-sessions/.release.lock/owner.json'),'utf8'));
 assert.equal(realpathSync(owner.worktree).toLowerCase(),root.toLowerCase(),'Another worktree owns release');
 assert.equal(owner.branch,git('branch','--show-current'),'Another branch owns release');
 const isolation=JSON.parse(readFileSync(resolve(root,'config/isolation.json'),'utf8'));
 const binding=JSON.parse(readFileSync(resolve(root,'config/bundle-social.json'),'utf8'));
-assert.equal(isolation.application,'alkhoyool-os');
+assert.equal(isolation.application,'wassel-developers');
 assert.equal(isolation.supabaseProjectRef,'bcarvwvdwybriatohjoz');
 assert.equal(isolation.vercelProjectId,'prj_3JCxT3zGMQ1nKh955sobce5A2HAx');
 assert.equal(isolation.externalActionsEnabled,false);assert.equal(isolation.workersEnabled,false);
@@ -39,7 +39,7 @@ async function management(path,body) {
   }
   return response.json();
 }
-const migration=readdirSync(resolve(root,'supabase/migrations')).filter(n=>/^\d{14}_alkhoyool_instagram_publishing\.sql$/.test(n));
+const migration=readdirSync(resolve(root,'supabase/migrations')).filter(n=>/^\d{14}_instagram_publishing\.sql$/.test(n));
 assert.equal(migration.length,1,'Expected one reviewed Instagram migration');
 const sql=readFileSync(resolve(root,'supabase/migrations',migration[0]),'utf8');
 const query=(query,read_only=false)=>management('database/query',{query,read_only});
@@ -65,7 +65,7 @@ if(mode==='--provision') {
   assert.equal(typeof service,'string','Independent service key unavailable');
   const claims=JSON.parse(Buffer.from(service.split('.')[1],'base64url').toString());
   assert.equal(claims.ref,isolation.supabaseProjectRef);assert.equal(claims.role,'service_role');
-  const settings=[{key:'ALKHOYOOL_INSTAGRAM_ENABLED',value:'false',type:'encrypted',target:['production']}];
+  const settings=[{key:'APP_INSTAGRAM_ENABLED',value:'false',type:'encrypted',target:['production']}];
   if(!production.some(e=>e.key==='SUPABASE_SERVICE_ROLE_KEY')) settings.push({key:'SUPABASE_SERVICE_ROLE_KEY',value:service,type:'sensitive',target:['production']});
   const privatePath=resolve(root,'.env.instagram-release.local');
   const previous=existsSync(privatePath)?parseEnv(readFileSync(privatePath,'utf8')):{};
@@ -80,16 +80,16 @@ if(mode==='--provision') {
   }
   const updated=api(`/v10/projects/${project.id}/env?teamId=${team}`).envs
     .filter(e=>e.target?.includes('production')&&!e.gitBranch&&!e.customEnvironmentIds?.length);
-  for(const name of ['ALKHOYOOL_INSTAGRAM_ENABLED','SUPABASE_SERVICE_ROLE_KEY','CRON_SECRET']) {
+  for(const name of ['APP_INSTAGRAM_ENABLED','SUPABASE_SERVICE_ROLE_KEY','CRON_SECRET']) {
     assert.equal(updated.filter(e=>e.key===name).length,1,`Production setting ${name} not verified`);
   }
-  const flag=updated.find(e=>e.key==='ALKHOYOOL_INSTAGRAM_ENABLED');
+  const flag=updated.find(e=>e.key==='APP_INSTAGRAM_ENABLED');
   assert.match(flag.id,/^[A-Za-z0-9_-]+$/);
   assert.equal(api(`/v1/projects/${project.id}/env/${flag.id}?teamId=${team}`).value,'false','Production posting flag must be false');
   console.log('Staged independent production-only server settings with Instagram flag false. No scheduled cron or provider call.');
 } else {
   const history=await query("SELECT version,name,statements FROM supabase_migrations.schema_migrations ORDER BY version",true);
-  const applied=history.find(m=>m.name==='alkhoyool_instagram_publishing');
+  const applied=history.find(m=>m.name==='app_instagram_publishing');
   assert.equal(Boolean(applied),mode==='--verify',mode==='--verify'?'Instagram migration absent':'Instagram already applied; do not repeat');
   if(applied) {
     assert.equal(applied.version,migration[0].slice(0,14),'Reconcile the actual migration filename first');
@@ -102,7 +102,7 @@ if(mode==='--provision') {
   const marketing=stripTransaction(readFileSync(resolve(root,'scripts/verify-marketing-workspace.sql'),'utf8'));
   const reset="RESET ROLE; SET CONSTRAINTS ALL DEFERRED; SELECT set_config('request.jwt.claim.sub','',true),set_config('request.jwt.sub','',true),set_config('request.jwt.claims','{}',true);";
   await query(`BEGIN; SET LOCAL statement_timeout='45s'; ${mode==='--dry-run'?sql:''}\n${smoke}\n${reset}\n${fileAi}\n${reset}\n${marketing}\nROLLBACK; SELECT 'Instagram, file-AI and marketing rollback checks passed' AS verification;`);
-  const state=await query("SELECT to_regclass('public.alkhoyool_instagram_jobs') IS NOT NULL AS installed, (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.files'::regclass AND tgname='files_enqueue_enrichment') AS upload_trigger, (SELECT is_enabled FROM public.file_enrichment_settings WHERE id) AS file_ai_enabled",true);
+  const state=await query("SELECT to_regclass('public.app_instagram_jobs') IS NOT NULL AS installed, (SELECT tgenabled FROM pg_trigger WHERE tgrelid='public.files'::regclass AND tgname='files_enqueue_enrichment') AS upload_trigger, (SELECT is_enabled FROM public.file_enrichment_settings WHERE id) AS file_ai_enabled",true);
   assert.equal(state[0].installed,mode==='--verify');
   assert.equal(state[0].upload_trigger,'O');assert.equal(state[0].file_ai_enabled,true);
   console.log(`PASS ${mode}: real foundation/role/guard/queue/file-AI/marketing checks, all fixtures rolled back; existing file AI remains enabled.`);

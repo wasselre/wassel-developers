@@ -12,29 +12,29 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import { installNextActionPreviewRpc } from '@/lib/levelZero/nextAction';
 import { useAccessStore } from '@/lib/access/useAccess';
 import WorkspacesSettings from '@/pages/Settings/Workspaces/WorkspacesSettings';
-import migration from '../../supabase/migrations/20261008120000_alkhoyool_workspaces_access.sql?raw';
-import coverageMigration from '../../supabase/migrations/20261010005256_alkhoyool_level_zero_coverage.sql?raw';
-import salesModel from '../../supabase/migrations/20261005211355_alkhoyool_sales_operating_model.sql?raw';
-import salesStages from '../../supabase/migrations/20261007101311_alkhoyool_sales_process_stages.sql?raw';
-import waStructure from '../../supabase/migrations/20261006084359_alkhoyool_whatsapp_connection_structure.sql?raw';
-import mcMirror from '../../supabase/migrations/20261007145622_alkhoyool_manychat_read_mirror.sql?raw';
-import mcLinks from '../../supabase/migrations/20261007154008_alkhoyool_manychat_client_links.sql?raw';
-import mcReplies from '../../supabase/migrations/20261007160012_alkhoyool_manychat_replies.sql?raw';
-import mcInbox from '../../supabase/migrations/20261007165234_alkhoyool_manychat_inbox.sql?raw';
-import mcAutoLinks from '../../supabase/migrations/20261007172251_alkhoyool_manychat_automatic_links.sql?raw';
-import mcPreviews from '../../supabase/migrations/20261008064741_alkhoyool_manychat_inbox_previews.sql?raw';
-import mcCollector from '../../supabase/migrations/20261008101611_alkhoyool_manychat_cloud_collector.sql?raw';
-import mcNotifications from '../../supabase/migrations/20261008120148_alkhoyool_manychat_notifications.sql?raw';
-import salesAccess from '../../supabase/migrations/20261008150000_alkhoyool_sales_inventory_access.sql?raw';
-import retireLegacy from '../../supabase/migrations/20261008160000_alkhoyool_retire_legacy_access.sql?raw';
-import responseMigration from '../../supabase/migrations/20261010011140_alkhoyool_level_zero_response.sql?raw';
-import nextActionMigration from '../../supabase/migrations/20261010014300_alkhoyool_level_zero_next_action.sql?raw';
-import journeyMigration from '../../supabase/migrations/20261010023419_alkhoyool_level_zero_journey.sql?raw';
-import monitoringMigration from '../../supabase/migrations/20261010033907_alkhoyool_level_zero_monitoring.sql?raw';
-import cleanupMigration from '../../supabase/migrations/20261010200000_alkhoyool_sales_remove_offers_and_payment_followup.sql?raw';
-import rulesMigration from '../../supabase/migrations/20261010200100_alkhoyool_sales_schedules_service_rules.sql?raw';
-import dutyMigration from '../../supabase/migrations/20261010200200_alkhoyool_sales_duty_roster.sql?raw';
-import routingMigration from '../../supabase/migrations/20261011090000_alkhoyool_sales_settings_into_workspace.sql?raw';
+import migration from '../../supabase/migrations/20261008120000_workspaces_access.sql?raw';
+import coverageMigration from '../../supabase/migrations/20261010005256_level_zero_coverage.sql?raw';
+import salesModel from '../../supabase/migrations/20261005211355_sales_operating_model.sql?raw';
+import salesStages from '../../supabase/migrations/20261007101311_sales_process_stages.sql?raw';
+import waStructure from '../../supabase/migrations/20261006084359_whatsapp_connection_structure.sql?raw';
+import mcMirror from '../../supabase/migrations/20261007145622_manychat_read_mirror.sql?raw';
+import mcLinks from '../../supabase/migrations/20261007154008_manychat_client_links.sql?raw';
+import mcReplies from '../../supabase/migrations/20261007160012_manychat_replies.sql?raw';
+import mcInbox from '../../supabase/migrations/20261007165234_manychat_inbox.sql?raw';
+import mcAutoLinks from '../../supabase/migrations/20261007172251_manychat_automatic_links.sql?raw';
+import mcPreviews from '../../supabase/migrations/20261008064741_manychat_inbox_previews.sql?raw';
+import mcCollector from '../../supabase/migrations/20261008101611_manychat_cloud_collector.sql?raw';
+import mcNotifications from '../../supabase/migrations/20261008120148_manychat_notifications.sql?raw';
+import salesAccess from '../../supabase/migrations/20261008150000_sales_inventory_access.sql?raw';
+import retireLegacy from '../../supabase/migrations/20261008160000_retire_legacy_access.sql?raw';
+import responseMigration from '../../supabase/migrations/20261010011140_level_zero_response.sql?raw';
+import nextActionMigration from '../../supabase/migrations/20261010014300_level_zero_next_action.sql?raw';
+import journeyMigration from '../../supabase/migrations/20261010023419_level_zero_journey.sql?raw';
+import monitoringMigration from '../../supabase/migrations/20261010033907_level_zero_monitoring.sql?raw';
+import cleanupMigration from '../../supabase/migrations/20261010200000_sales_remove_offers_and_payment_followup.sql?raw';
+import rulesMigration from '../../supabase/migrations/20261010200100_sales_schedules_service_rules.sql?raw';
+import dutyMigration from '../../supabase/migrations/20261010200200_sales_duty_roster.sql?raw';
+import routingMigration from '../../supabase/migrations/20261011090000_sales_settings_into_workspace.sql?raw';
 // Vite pre-bundling hides PGlite's own assets, so hand them over explicitly.
 import wasmUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.wasm?url';
 import dataUrl from '../../node_modules/@electric-sql/pglite/dist/pglite.data?url';
@@ -53,15 +53,15 @@ async function boot() {
   const db = new PGlite({ wasmModule, fsBundle });
   await db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private;
-    GRANT USAGE ON SCHEMA public, auth, alkhoyool_private TO authenticated, service_role;
+    CREATE SCHEMA auth; CREATE SCHEMA app_private;
+    GRANT USAGE ON SCHEMA public, auth, app_private TO authenticated, service_role;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
     CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
     CREATE TABLE public.users(id uuid PRIMARY KEY, name_ar text NOT NULL, name_en text NOT NULL, email text NOT NULL UNIQUE,
       auth_uid uuid, is_active boolean DEFAULT true, profile_id uuid REFERENCES profiles, preferred_language text);
-    CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+    CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
       $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
-    CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
     -- Foundation tables the Sales and Level Zero migrations build on (shapes as in production).
     CREATE TABLE public.models(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE, schema jsonb NOT NULL DEFAULT '{"sections":[]}');
     CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model_id uuid NOT NULL REFERENCES models, data jsonb NOT NULL,
@@ -95,10 +95,10 @@ async function boot() {
   for (const sql of [waStructure, salesStages, mcMirror, mcLinks, mcReplies, mcInbox, mcAutoLinks, mcPreviews, mcCollector, migration, mcNotifications, salesAccess, retireLegacy,
     coverageMigration, responseMigration, nextActionMigration, journeyMigration]) await db.exec(sql);
   // Phase 5 widens the reservation entry checks; Projects & Inventory is not part of this preview.
-  await db.exec(`CREATE FUNCTION alkhoyool_private.reservation_document(p_request uuid,p_unit uuid,p_payload jsonb,p_template jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN NULL; END IF; RETURN NULL; END $f$;
-    CREATE FUNCTION alkhoyool_private.inventory_attach_document(p_document uuid,p_file uuid) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN IF NOT (alkhoyool_private.is_foundation_administrator() OR alkhoyool_private.has('sales','reservations.manage')) THEN RETURN; END IF; END $f$;
-    CREATE TABLE public.alkhoyool_inventory_documents(id uuid PRIMARY KEY, snapshot jsonb, transaction_id uuid);
-    CREATE TABLE public.alkhoyool_inventory_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid, transaction_id uuid, action text, before_status text, after_status text, actor_id uuid, details jsonb);`);
+  await db.exec(`CREATE FUNCTION app_private.reservation_document(p_request uuid,p_unit uuid,p_payload jsonb,p_template jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN IF NOT (app_private.is_foundation_administrator() OR app_private.has('sales','reservations.manage')) THEN RETURN NULL; END IF; RETURN NULL; END $f$;
+    CREATE FUNCTION app_private.inventory_attach_document(p_document uuid,p_file uuid) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN IF NOT (app_private.is_foundation_administrator() OR app_private.has('sales','reservations.manage')) THEN RETURN; END IF; END $f$;
+    CREATE TABLE public.app_inventory_documents(id uuid PRIMARY KEY, snapshot jsonb, transaction_id uuid);
+    CREATE TABLE public.app_inventory_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid, transaction_id uuid, action text, before_status text, after_status text, actor_id uuid, details jsonb);`);
   await db.exec(monitoringMigration);
   // Price offers removed and the payment follow-up retired (the sales process canvases).
   await db.exec(cleanupMigration);
@@ -111,38 +111,38 @@ async function boot() {
   await db.exec(`INSERT INTO records(model_id, data) SELECT id, '{"project_name":"Lavender Residences · sample"}' FROM models WHERE name='all_projects';
     INSERT INTO records(model_id, data) SELECT id, '{"project_name":"Sama · sample"}' FROM models WHERE name='all_projects';`);
   // A held automatic message (phase 4 "auto" mode): visible, never sent.
-  await db.exec(`INSERT INTO alk_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
+  await db.exec(`INSERT INTO app_customer_outbox(workspace_id, kind, channel, company_number, customer_phone, template, payload, dedupe_key, scheduled_for)
     SELECT id, 'sequence_step', 'whatsapp', 'official', '966500000001', 'weekly_check_in', '{"sequence":"unknown_interest","step":2,"day":7}', 'preview:held:1', now() + interval '7 days'
-    FROM alk_workspaces WHERE kind = 'sales'`);
+    FROM app_workspaces WHERE kind = 'sales'`);
   await db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${id(1)}',false);`);
   const call = async (sql: string, args: unknown[]) => Object.values((await db.query<Record<string, unknown>>(sql, args)).rows[0] ?? {})[0];
   // Seed a few memberships through the real RPC so the audit trail is realistic.
-  const mk = await call(`select id from alk_workspaces where kind='marketing'`, []) as string;
-  const role = async (key: string) => call(`select id from alk_workspace_roles where workspace_id=$1 and key=$2`, [mk, key]);
-  await call('select public.alk_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(2), role_ids: [await role('manager')] })]);
-  await call('select public.alk_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(3), role_ids: [await role('content_writer')] })]);
-  await call('select public.alk_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(4), role_ids: [await role('designer')] })]);
+  const mk = await call(`select id from app_workspaces where kind='marketing'`, []) as string;
+  const role = async (key: string) => call(`select id from app_workspace_roles where workspace_id=$1 and key=$2`, [mk, key]);
+  await call('select public.app_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(2), role_ids: [await role('manager')] })]);
+  await call('select public.app_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(3), role_ids: [await role('content_writer')] })]);
+  await call('select public.app_access_save($1,$2,$3)', [mk, 'member_save', JSON.stringify({ user_id: id(4), role_ids: [await role('designer')] })]);
   // Sales: a customer-service person and two salespeople; the roles' default
   // blocks give them their duties. One salesperson covers customer service on
   // Thursdays, another also takes inbound calls on Sunday afternoons, the
   // manager works the agent evenings, and one person has a work number.
-  const sl = await call(`select id from alk_workspaces where kind='sales'`, []) as string;
-  const sRole = async (key: string) => call(`select id from alk_workspace_roles where workspace_id=$1 and key=$2`, [sl, key]);
+  const sl = await call(`select id from app_workspaces where kind='sales'`, []) as string;
+  const sRole = async (key: string) => call(`select id from app_workspace_roles where workspace_id=$1 and key=$2`, [sl, key]);
   for (const [n, key] of [[5, 'customer_service'], [6, 'agent'], [3, 'agent'], [2, 'manager']] as const) {
-    await call('select public.alk_access_save($1,$2,$3)', [sl, 'member_save', JSON.stringify({ user_id: id(n), role_ids: [await sRole(key)] })]);
+    await call('select public.app_access_save($1,$2,$3)', [sl, 'member_save', JSON.stringify({ user_id: id(n), role_ids: [await sRole(key)] })]);
   }
-  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(3), role_id: await sRole('customer_service'), days: [4], start_time: '08:00', end_time: '16:00', note: 'Sample' })]);
-  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(2), role_id: await sRole('agent'), days: [0, 1, 2, 3, 4, 5, 6], start_time: '16:00', end_time: '22:00' })]);
-  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(6), mode: 'add', duties: ['inbound_calls', 'missed_call_callbacks'], days: [0], start_time: '12:00', end_time: '16:00', note: 'Sample' })]);
-  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'member_profile_save', JSON.stringify({ user_id: id(6), work_whatsapp: '0551234567' })]);
-  await call('select public.alk_coverage_save($1,$2,$3)', [sl, 'absence_save', JSON.stringify({ user_id: id(5), starts_at: new Date(Date.now() + 86400_000).toISOString(), ends_at: new Date(Date.now() + 2 * 86400_000).toISOString(), cover_user_id: id(6), note: 'Leave (sample)' })]);
+  await call('select public.app_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(3), role_id: await sRole('customer_service'), days: [4], start_time: '08:00', end_time: '16:00', note: 'Sample' })]);
+  await call('select public.app_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(2), role_id: await sRole('agent'), days: [0, 1, 2, 3, 4, 5, 6], start_time: '16:00', end_time: '22:00' })]);
+  await call('select public.app_coverage_save($1,$2,$3)', [sl, 'member_schedule_save', JSON.stringify({ user_id: id(6), mode: 'add', duties: ['inbound_calls', 'missed_call_callbacks'], days: [0], start_time: '12:00', end_time: '16:00', note: 'Sample' })]);
+  await call('select public.app_coverage_save($1,$2,$3)', [sl, 'member_profile_save', JSON.stringify({ user_id: id(6), work_whatsapp: '0551234567' })]);
+  await call('select public.app_coverage_save($1,$2,$3)', [sl, 'absence_save', JSON.stringify({ user_id: id(5), starts_at: new Date(Date.now() + 86400_000).toISOString(), ends_at: new Date(Date.now() + 2 * 86400_000).toISOString(), cover_user_id: id(6), note: 'Leave (sample)' })]);
   const sales: Record<string, (a: Record<string, unknown>) => Promise<unknown>> = {
-    alk_sales_catalog: () => call('select public.alk_sales_catalog()', []),
-    alk_sales_catalog_save: (a) => call('select public.alk_sales_catalog_save($1,$2)', [JSON.stringify(a.p_catalog), a.p_note]),
-    alk_sales_catalog_versions: (a) => call('select public.alk_sales_catalog_versions($1)', [a.p_limit ?? 30]),
-    alk_sales_catalog_restore: (a) => call('select public.alk_sales_catalog_restore($1,$2)', [a.p_version, a.p_note]),
-    alk_sales_timing_save: (a) => call('select public.alk_sales_timing_save($1)', [JSON.stringify(a.p_policy)]),
-    alk_sales_held_messages: (a) => call('select public.alk_sales_held_messages($1)', [a.p_limit ?? 50]),
+    app_sales_catalog: () => call('select public.app_sales_catalog()', []),
+    app_sales_catalog_save: (a) => call('select public.app_sales_catalog_save($1,$2)', [JSON.stringify(a.p_catalog), a.p_note]),
+    app_sales_catalog_versions: (a) => call('select public.app_sales_catalog_versions($1)', [a.p_limit ?? 30]),
+    app_sales_catalog_restore: (a) => call('select public.app_sales_catalog_restore($1,$2)', [a.p_version, a.p_note]),
+    app_sales_timing_save: (a) => call('select public.app_sales_timing_save($1)', [JSON.stringify(a.p_policy)]),
+    app_sales_held_messages: (a) => call('select public.app_sales_held_messages($1)', [a.p_limit ?? 50]),
   };
   installNextActionPreviewRpc(async (name, args) => {
     const fn = sales[name];
@@ -150,13 +150,13 @@ async function boot() {
     return fn(args);
   });
   installAccessPreviewRpc(async (name, args) => {
-    if (name === 'alk_access_me') return call('select public.alk_access_me()', []);
-    if (name === 'alk_access_workspace') return call('select public.alk_access_workspace($1)', [args.p_workspace]);
-    if (name === 'alk_access_save') return call('select public.alk_access_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
-    if (name === 'alk_coverage_workspace') return call('select public.alk_coverage_workspace($1)', [args.p_workspace]);
-    if (name === 'alk_coverage_save') return call('select public.alk_coverage_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
-    if (name === 'alk_sales_routing_workspace') return call('select public.alk_sales_routing_workspace($1)', [args.p_workspace]);
-    if (name === 'alk_sales_routing_save') return call('select public.alk_sales_routing_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
+    if (name === 'app_access_me') return call('select public.app_access_me()', []);
+    if (name === 'app_access_workspace') return call('select public.app_access_workspace($1)', [args.p_workspace]);
+    if (name === 'app_access_save') return call('select public.app_access_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
+    if (name === 'app_coverage_workspace') return call('select public.app_coverage_workspace($1)', [args.p_workspace]);
+    if (name === 'app_coverage_save') return call('select public.app_coverage_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
+    if (name === 'app_sales_routing_workspace') return call('select public.app_sales_routing_workspace($1)', [args.p_workspace]);
+    if (name === 'app_sales_routing_save') return call('select public.app_sales_routing_save($1,$2,$3)', [args.p_workspace, args.p_action, JSON.stringify(args.p_payload)]);
     throw new Error('Synthetic preview: ' + name + ' is not available');
   });
   // Synthetic-data helper for checks (e.g. a role that may open the workspace but not manage its settings).

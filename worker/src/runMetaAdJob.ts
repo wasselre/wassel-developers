@@ -989,7 +989,7 @@ export async function runMetaAdJob({ supabase: sb, job, log }: Deps): Promise<Me
   );
   const destination = String(exec?.platform_settings?.destination_type ?? adSet.destination_type ?? 'WHATSAPP').toUpperCase();
   const isWhatsapp = destination === 'WHATSAPP';
-  const linkUrl = isWhatsapp ? 'https://api.whatsapp.com/send' : (str(camp?.destination_url) ?? 'https://alkhoyool.com');
+  const linkUrl = isWhatsapp ? 'https://api.whatsapp.com/send' : (str(camp?.destination_url) ?? 'https://app.com');
   const ctaType = isWhatsapp ? 'WHATSAPP_MESSAGE' : 'LEARN_MORE';
   const headline = isWhatsapp ? 'تواصل معنا على الواتساب' : 'اعرف المزيد';
   const cta = isWhatsapp

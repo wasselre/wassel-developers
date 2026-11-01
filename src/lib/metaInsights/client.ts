@@ -49,7 +49,7 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 export const metaInsightsApi = {
   /** The campaign's Meta numbers for account days [from, to] (to: today). */
   campaign: (campaignId: string, from: string | null, to: string | null = null) =>
-    rpc<MetaCampaignNumbers>('alk_meta_insights_campaign', { p_campaign: campaignId, p_from: from, p_to: to }),
+    rpc<MetaCampaignNumbers>('app_meta_insights_campaign', { p_campaign: campaignId, p_from: from, p_to: to }),
   /** «تحديث الآن»: import now (the database spaces requests a minute apart). */
   refresh: async (): Promise<{ outcome: RefreshOutcome; next_at?: string; error?: string }> => {
     const session = await supabase?.auth.getSession();
@@ -63,7 +63,7 @@ export const metaInsightsApi = {
   },
   /** Meta spend behind a dashboards «ads» group. */
   spend: (group: { ad_tag_ids?: string[]; campaign_ids?: string[] }, from: string | null, to: string | null) =>
-    rpc<MetaSpend>('alk_meta_spend', { p_ad_tag_ids: group.ad_tag_ids ?? null, p_campaign_ids: group.campaign_ids ?? null, p_from: from, p_to: to }),
+    rpc<MetaSpend>('app_meta_spend', { p_ad_tag_ids: group.ad_tag_ids ?? null, p_campaign_ids: group.campaign_ids ?? null, p_from: from, p_to: to }),
 };
 export type MetaInsightsApi = typeof metaInsightsApi;
 

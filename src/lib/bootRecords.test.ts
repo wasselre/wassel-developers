@@ -55,7 +55,7 @@ describe('login range count', () => {
 
 describe('records_boot', () => {
   it('is the view the migration creates, leaving out only keys the browser never reads', () => {
-    const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_slim.sql'));
+    const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_boot_records_slim.sql'));
     expect(file).toBeTruthy();
     const sql = readFileSync(`supabase/migrations/${file}`, 'utf8');
     expect(sql).toContain(`CREATE VIEW public.${BOOT_RECORDS_VIEW} WITH (security_invoker = true)`);
@@ -88,7 +88,7 @@ describe('records_boot', () => {
 
 describe('display-only keys in the migration (20261020170000)', () => {
   it('are the keys the view leaves out and the trigger keeps, per model', () => {
-    const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_boot_records_notes.sql'));
+    const file = readdirSync('supabase/migrations').find((n) => n.endsWith('_boot_records_notes.sql'));
     expect(file).toBeTruthy();
     const sql = readFileSync(`supabase/migrations/${file}`, 'utf8');
     expect(sql).toContain(`CREATE OR REPLACE VIEW public.${BOOT_RECORDS_VIEW} WITH (security_invoker = true)`);
@@ -115,7 +115,7 @@ describe('display-only keys by model name', () => {
   });
 });
 
-describe('notesUnion — clients notes only gain entries (alkhoyool_private.notes_union)', () => {
+describe('notesUnion — clients notes only gain entries (app_private.notes_union)', () => {
   const a = { id: 'a', text: '1' }, b = { id: 'b', text: '2' }, c = { id: 'c', text: '3' };
   it('keeps every stored entry and adds the written ones it lacks', () => {
     expect(notesUnion([a, b], [c])).toEqual([a, b, c]);

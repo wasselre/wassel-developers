@@ -1,16 +1,16 @@
 {
-  "application": "alkhoyool-os",
+  "application": "wassel-developers",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "provider": "waha",
   "engine": "GOWS",
-  "sessionPrefix": "alkhoyool_",
-  "salesSession": "alkhoyool_sales",
+  "sessionPrefix": "app_",
+  "salesSession": "app_sales",
   "approvedSessions": [
-    "alkhoyool_sales",
-    "alkhoyool_rep_554435451"
+    "app_sales",
+    "app_rep_554435451"
   ],
   "gatewayOrigin": null,
-  "proxyOrigin": "https://alkhoyool-34-18-30-200.sslip.io",
+  "proxyOrigin": "https://app-34-18-30-200.sslip.io",
   "pairingEnabled": true,
   "inboundEnabled": true,
   "sendingEnabled": true,

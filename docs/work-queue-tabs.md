@@ -63,7 +63,7 @@ Owner decision: a client who replied on the unified number (ManyChat) is answere
 
 `TaskChatModal` (My Work → a WhatsApp task) has:
 
-- **Context** (`FollowupContextPanel`): the reason and suggested message, which number to answer on, the due time; the step that led to the task (`previous_followup_id`: type, result, notes) with its recorded call (recording, summary, transcript, `TaskCallsCard`) when there is one; and the client's timeline (`alk_client_timeline`: unified-number messages, bot taps, broadcasts, calls, tasks and results, appointments, visits).
+- **Context** (`FollowupContextPanel`): the reason and suggested message, which number to answer on, the due time; the step that led to the task (`previous_followup_id`: type, result, notes) with its recorded call (recording, summary, transcript, `TaskCallsCard`) when there is one; and the client's timeline (`app_client_timeline`: unified-number messages, bot taps, broadcasts, calls, tasks and results, appointments, visits).
 - **Two tabs**: «رقمك (المبيعات)» (the latest sales-line conversation with its message box, or «اكتب أول رسالة من رقمك» for a new one) and «الرقم الموحد (ManyChat)» (`ClientManyChatThread`, the unified-number conversation with «فتح في ManyChat»). `answerLine` picks the tab and marks it «ردّ هنا»: the unified number for a «العميل ردّ» task with no client message on the sales line at or after the reply; the sales line otherwise.
 - **«سجّل النتيجة»**: the result form on either number (no sales-line chat is needed for a unified-number reply). The popup closes when the task is done.
 

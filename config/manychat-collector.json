@@ -1,11 +1,11 @@
 {
-  "application": "alkhoyool-os",
+  "application": "wassel-developers",
   "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "accountId": "1569714",
   "collectorEnabled": true,
   "authentication": "manychat-cookie-context",
   "leaseProtocol": "postgres-v1",
-  "cloudApp": "alkhoyool-manychat-sync",
+  "cloudApp": "app-manychat-sync",
   "cycleBudgetMs": 30000,
   "sessionBudgetMs": 45000,
   "maxReadsPerCycle": 48,

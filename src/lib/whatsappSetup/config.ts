@@ -25,7 +25,7 @@ export function normalizeWhatsAppPhone(value: string): string | null {
   return phone;
 }
 export function validOwnSession(session: string): boolean {
-  return /^alkhoyool_[a-z0-9_]{1,48}$/.test(session);
+  return /^app_[a-z0-9_]{1,48}$/.test(session);
 }
 export function pairedPhoneMatches(expected: string | null, identity: string | null | undefined): boolean {
   if (!expected || !identity) return false;

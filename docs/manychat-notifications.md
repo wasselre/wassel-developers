@@ -14,7 +14,7 @@ Notification routing prefers the linked client's owner when they can access this
 
 ## Device push prerequisite
 
-Device push is independently gated by `alkhoyool_manychat_notification_settings.device_push_enabled` (default false) and the existing `push_builtin_settings.whatsapp_inbound_enabled`. When both are enabled, the insert trigger queues one `whatsapp_inbound` push with a stable dedupe key and unified deep link. It does not enable any worker, cron or provider. Browser notifications are suppressed in favor of server push only when this gate is enabled and the device is subscribed.
+Device push is independently gated by `app_manychat_notification_settings.device_push_enabled` (default false) and the existing `push_builtin_settings.whatsapp_inbound_enabled`. When both are enabled, the insert trigger queues one `whatsapp_inbound` push with a stable dedupe key and unified deep link. It does not enable any worker, cron or provider. Browser notifications are suppressed in favor of server push only when this gate is enabled and the device is subscribed.
 
 Current read-only preflight found zero subscriptions and no builtin push settings. Closed-app delivery requires independent VAPID settings, a reviewed cloud push-delivery service, and the user's explicit device permission. Those are separate activation prerequisites; never turn on the inherited general worker as a shortcut.
 

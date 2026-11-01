@@ -16,21 +16,21 @@ const database = () => { if (!supabase) throw new Error('queue_unavailable'); re
 const safeCode = (message: string) => ['capability_disabled','worker_offline','window_closed','contact_unavailable','request_conflict','not_authorized','invalid_reply'].find(code => message.includes(code)) || (message.includes('manychat_reply_one_pending') ? 'pending_reply' : 'queue_unavailable');
 export async function replyContext(contactId: string): Promise<ReplyContext> {
   if (!/^\d{1,24}$/.test(contactId)) throw new Error('invalid_reply');
-  const { data, error } = await database().rpc('alkhoyool_manychat_reply_context', { p_contact: contactId });
+  const { data, error } = await database().rpc('app_manychat_reply_context', { p_contact: contactId });
   if (error) throw new Error(safeCode(error.message));
   if (data?.accountId !== MANYCHAT_REPLY_ACCOUNT || data?.contactId !== contactId) throw new Error('queue_unavailable');
   return data as ReplyContext;
 }
 export async function enqueueReply(value: ReplyIntent): Promise<{ requestId: string; state: ReplyState }> {
   const intent = validateReplyIntent(value);
-  const { data, error } = await database().rpc('alkhoyool_manychat_reply_enqueue', { p_request: intent.requestId, p_contact: intent.contactId, p_text: intent.text });
+  const { data, error } = await database().rpc('app_manychat_reply_enqueue', { p_request: intent.requestId, p_contact: intent.contactId, p_text: intent.text });
   if (error) throw new Error(safeCode(error.message));
   if (data?.requestId !== intent.requestId) throw new Error('queue_unavailable');
   return data;
 }
 export async function recentReplies(contactId: string): Promise<ReplyReceipt[]> {
   if (!/^\d{1,24}$/.test(contactId)) throw new Error('invalid_reply');
-  const {data,error} = await database().from('alkhoyool_manychat_reply_outbox')
+  const {data,error} = await database().from('app_manychat_reply_outbox')
     .select('request_id,contact_id,text_content,state,error_code,source_event_id,source_message_id,created_at')
     .eq('account_id',MANYCHAT_REPLY_ACCOUNT).eq('contact_id',contactId).order('created_at',{ascending:false}).limit(20);
   if(error)throw new Error('queue_unavailable');

@@ -16,7 +16,7 @@ import '@/index.css';
 if (!import.meta.env.DEV) throw new Error('Synthetic preview is development-only');
 
 const chatWid = '966500000001@c.us';
-const line = 'alkhoyool_sales';
+const line = 'app_sales';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const stamp = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 
@@ -126,7 +126,7 @@ function Preview() {
   return (
     <div className="min-h-screen bg-cream">
       <header className="flex flex-wrap gap-3 items-center p-3 bg-white border-b border-sand text-xs">
-        <img src="/assets/alkhoyool-logo-full.png" alt="Alkhoyool" className="h-10 object-contain" />
+        <img src="/assets/app-logo-full.png" alt="Alkhoyool" className="h-10 object-contain" />
         <span>LOCAL PREVIEW · SYNTHETIC DATA · NO LIVE ACTIONS</span>
         <button className="ms-auto text-copper underline" onClick={() => setOpened((n) => n + 1)}>
           {ar ? 'أعد فتح المحادثة' : 'Reopen the conversation'}

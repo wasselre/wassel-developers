@@ -142,11 +142,11 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
   function each(v: number | null) { return v == null ? null : s.text(`${f.money(v)} للواحد`, `${f.money(v)} each`); }
 
   return (
-    <section className="alk-stack" aria-label={s.text("عملاء الإعلانات", "Ad leads")}>
-      <div className="alk-card-top">
+    <section className="app-stack" aria-label={s.text("عملاء الإعلانات", "Ad leads")}>
+      <div className="app-card-top">
         <div>
           <h3 style={{ margin: 0 }}>{s.text("نتائج الإعلانات", "Ad results")}</h3>
-          <div className="alk-meta-muted" role="status">
+          <div className="app-meta-muted" role="status">
             {!meta ? (metaError ? s.text("أرقام Meta غير متاحة هنا.", "Meta numbers are not available here.") : s.text("جارٍ التحميل…", "Loading…"))
               : !meta.enabled ? s.text("استيراد أرقام Meta غير مفعّل بعد.", "Importing Meta numbers is not switched on yet.")
               : meta.updated_at ? <>{s.text("أرقام Meta محدّثة", "Meta numbers updated")} {ago(meta.updated_at, s.ar)}</>
@@ -156,14 +156,14 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
             {refreshNote && <> · {refreshNote}</>}
           </div>
         </div>
-        <div className="alk-actions">
+        <div className="app-actions">
           {meta?.enabled && (
-            <button className="alk-btn" disabled={refreshing || meta.running} onClick={() => void refreshNow()}>
+            <button className="app-btn" disabled={refreshing || meta.running} onClick={() => void refreshNow()}>
               {refreshing ? s.text("جارٍ التحديث…", "Updating…") : s.text("تحديث الآن", "Refresh now")}
             </button>
           )}
           {canManage && !form && (
-            <button className="alk-btn" onClick={() => setForm({ ...EMPTY })}>{s.text("ربط إعلان", "Link an ad")}</button>
+            <button className="app-btn" onClick={() => setForm({ ...EMPTY })}>{s.text("ربط إعلان", "Link an ad")}</button>
           )}
         </div>
       </div>
@@ -174,9 +174,9 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
           onCancel={() => setForm(null)} onSaved={async () => { setForm(null); await Promise.all([load(), loadMeta()]); }} />
       )}
 
-      <div className="alk-simple-cards">
+      <div className="app-simple-cards">
         {cards.map(([label, value, note], i) => (
-          <div className="alk-simple-card" key={i}>
+          <div className="app-simple-card" key={i}>
             <label>{label}</label>
             <strong>{value}</strong>
             <small>{note ?? " "}</small>
@@ -185,18 +185,18 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
       </div>
 
       {links === null ? (
-        <p className="alk-sidebar-note">{s.text("جارٍ التحميل…", "Loading…")}</p>
+        <p className="app-sidebar-note">{s.text("جارٍ التحميل…", "Loading…")}</p>
       ) : tree.length === 0 ? (
-        <p className="alk-sidebar-note">{s.text("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p>
+        <p className="app-sidebar-note">{s.text("لا إعلانات لهذه الحملة بعد.", "This campaign has no ads yet.")}</p>
       ) : (
         <SimpleTree tree={tree} ar={s.ar} f={f} canManage={canManage} onEdit={edit} />
       )}
-      <p className="alk-sidebar-note">{s.text("اضغط ◂ لترى إعلانات المجموعة، واضغط أي اسم لكل أرقامه.", "Tap ▸ to see an ad set's ads; tap any name for all its numbers.")}</p>
+      <p className="app-sidebar-note">{s.text("اضغط ◂ لترى إعلانات المجموعة، واضغط أي اسم لكل أرقامه.", "Tap ▸ to see an ad set's ads; tap any name for all its numbers.")}</p>
 
       {meta && (
-        <details className="alk-meta-section">
+        <details className="app-meta-section">
           <summary>{s.text("كل أرقام Meta", "All Meta numbers")}</summary>
-          <div className="alk-meta-kpis">
+          <div className="app-meta-kpis">
             {([
               [s.text("الظهور", "Impressions"), f.n(period?.impressions)],
               [s.text("الوصول", "Reach"), f.n(reach)],
@@ -207,7 +207,7 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
               ["CPM", f.money(rt.cpm)],
               [s.text("ردّ مرتين / ٣ مرات", "Replied 2× / 3×"), `${f.n(period?.depth2)} / ${f.n(period?.depth3)}`],
               ...RESULT_STEPS.slice(0, 2).map((k) => [stepLabel(k, s.ar), f.n(total?.[k])] as [string, string]),
-            ] as [string, string][]).map(([label, value], i) => <div className="alk-kpi" key={i}><label>{label}</label><strong>{value}</strong></div>)}
+            ] as [string, string][]).map(([label, value], i) => <div className="app-kpi" key={i}><label>{label}</label><strong>{value}</strong></div>)}
           </div>
           <h4>{s.text("يوماً بيوم", "Day by day")}</h4>
           <DaysTable days={meta.days} ar={s.ar} f={f} />
@@ -216,7 +216,7 @@ export function AdLeadsPanel({ campaignId, projectId, since, ar, api = adAttribu
         </details>
       )}
 
-      <details className="alk-meta-section">
+      <details className="app-meta-section">
         <summary>{s.text("آخر الواصلين من الإعلانات", "Latest arrivals from ads")}{recent.length ? ` (${recent.length})` : ""}</summary>
         <RecentArrivals rows={recent} ar={s.ar} />
       </details>
@@ -256,14 +256,14 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
   }
 
   return (
-    <div className="alk-card">
-      <p className="alk-sidebar-note" style={{ marginTop: 0 }}>
+    <div className="app-card">
+      <p className="app-sidebar-note" style={{ marginTop: 0 }}>
         {s.text(
           "كل إعلان له أتمتة في ManyChat تضيف وسمه. اربط الوسم برقم الإعلان في Meta: كل عميل يصل بهذا الوسم يُسجّل من هذا الإعلان، وتُنشأ له مهمة اتصال لحجز موعد فوراً مكتوب عليها اسم الإعلان.",
           "Each ad has a ManyChat automation that adds its tag. Link the tag to the ad's Meta ID: every customer who arrives with it is recorded as coming from this ad and gets an appointment booking call at once, labelled with the ad.",
         )}
       </p>
-      <div className="alk-fields">
+      <div className="app-fields">
         <Field label={s.text("اسم الإعلان", "Ad name")} hint={s.text("يظهر على مهمة الاتصال: «إعلان: …»", "Shown on the call task: «إعلان: …»")}>
           <input maxLength={120} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Samma Ad3" />
         </Field>
@@ -286,9 +286,9 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
         )}
       </div>
       {formError && <p role="alert">{formError}</p>}
-      <div className="alk-actions" style={{ marginTop: 12 }}>
-        <button className="alk-btn primary" disabled={saving} onClick={() => void save()}>{s.text("حفظ", "Save")}</button>
-        <button className="alk-btn" disabled={saving} onClick={onCancel}>{s.text("إلغاء", "Cancel")}</button>
+      <div className="app-actions" style={{ marginTop: 12 }}>
+        <button className="app-btn primary" disabled={saving} onClick={() => void save()}>{s.text("حفظ", "Save")}</button>
+        <button className="app-btn" disabled={saving} onClick={onCancel}>{s.text("إلغاء", "Cancel")}</button>
       </div>
     </div>
   );
@@ -297,10 +297,10 @@ export function AdLinkForm({ initial, campaignId, projectId, ar, api = adAttribu
 /** The latest people who arrived from the campaign's ads, with what happened and their call task. */
 export function RecentArrivals({ rows, ar }: { rows: AdLeadRow[]; ar: boolean }) {
   const t = (a: string, e: string) => (ar ? a : e);
-  if (!rows.length) return <p className="alk-sidebar-note">{t("لم يصل أحد من إعلانات هذه الحملة بعد.", "No one has arrived from this campaign's ads yet.")}</p>;
+  if (!rows.length) return <p className="app-sidebar-note">{t("لم يصل أحد من إعلانات هذه الحملة بعد.", "No one has arrived from this campaign's ads yet.")}</p>;
   return (
-    <div className="alk-table-wrap">
-      <table className="alk-table">
+    <div className="app-table-wrap">
+      <table className="app-table">
         <thead>
           <tr>
             <th>{t("الوقت", "When")}</th>

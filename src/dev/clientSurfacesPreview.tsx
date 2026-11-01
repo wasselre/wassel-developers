@@ -12,8 +12,8 @@ import FieldFilterPopover from '@/pages/Records/components/FieldFilterPopover';
 import FieldValueInput from '@/pages/Workflow/components/FieldValueInput';
 import ScopeConditionEditor from '@/pages/Settings/components/ScopeConditionEditor';
 import ReservationTool from '@/components/ReservationTool';
-import AlkhoyoolMyWork from '@/pages/Sales/AlkhoyoolMyWork';
-import AlkhoyoolOverview from '@/pages/Sales/AlkhoyoolOverview';
+import AppMyWork from '@/pages/Sales/AppMyWork';
+import AppOverview from '@/pages/Sales/AppOverview';
 import { clientPaginationFixture } from './clientPaginationFixture';
 import type { ScopeFilterCondition } from '@/types';
 import type { AdhocFieldFilter } from '@/lib/adhocFilterUtils';
@@ -55,14 +55,14 @@ function Preview() {
         <section aria-label="Multiple clients"><h2>Multiple clients · 45 saved selections</h2><LookupCombobox lookupModelId={fixture.model('clients').id} lookupDisplayField="client_name" value={multi} onChange={setMulti} isMulti disableCreate placeholder="Multiple client search" /></section>
         <section aria-label="Workflow client"><h2>Workflow client</h2><FieldValueInput field={lookup} value={workflow} onChange={setWorkflow} /></section>
         <section aria-label="Permission client"><h2>Permission client condition</h2><ScopeConditionEditor model={fixture.model('followups')} conditions={conditions} onChange={setConditions} /></section>
-        <section aria-label="Client filter"><h2>Client filter</h2><button className="alk-secondary" onClick={e => setAnchor(e.currentTarget)}>Open client filter</button>{anchor && <FieldFilterPopover anchorEl={anchor} field={lookup} value={filter} onChange={setFilter} onClose={() => setAnchor(null)} />}</section>
+        <section aria-label="Client filter"><h2>Client filter</h2><button className="app-secondary" onClick={e => setAnchor(e.currentTarget)}>Open client filter</button>{anchor && <FieldFilterPopover anchorEl={anchor} field={lookup} value={filter} onChange={setFilter} onClose={() => setAnchor(null)} />}</section>
         <section aria-label="Inline client"><h2>Inline table client</h2><TableView model={fixture.model('followups')} records={[{ ...fixture.records[fixture.model('followups').id]![0]!, data: { client_id: '' } }]} onRowClick={() => {}} onDelete={() => {}} /></section>
       </div>}
       {tab === 'Chats' && <div className="h-[700px]"><ChatList selectedRecordId={null} /></div>}
       {tab === 'Chat client picker' && <ClientPicker onPick={() => {}} />}
       {tab === 'Related records' && <RelatedModelTable model={fixture.model('clients')} matches={fixture.records[fixture.model('clients').id]!} isAr={language === 'ar'} />}
-      {tab === 'Work queue' && <AlkhoyoolMyWork />}
-      {tab === 'Overview' && <AlkhoyoolOverview />}
+      {tab === 'Work queue' && <AppMyWork />}
+      {tab === 'Overview' && <AppOverview />}
       {tab === 'Reservation' && <ReservationTool clientId={fixture.records[fixture.model('clients').id]!.slice(-1)[0]!.id} onClose={() => setTab('Fields')} actions={disabledActions} />}
     </main></HashRouter>;
 }

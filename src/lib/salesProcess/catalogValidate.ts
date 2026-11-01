@@ -1,6 +1,6 @@
 /**
  * The browser twin of the database catalog validator
- * (alkhoyool_private.sales_catalog_validate and its helpers, migrations
+ * (app_private.sales_catalog_validate and its helpers, migrations
  * 20261010023419 + 20261010200000). The canvas runs it on every edit for live
  * feedback (problems panel, red badges); the database still validates every
  * save and its messages are shown when a save fails. Each problem says where
@@ -18,16 +18,16 @@ export interface CatalogProblem {
   milestone?: string;
   sequence?: string;
   reminder?: string;
-  /** The catalog-wide timings (alk_sales_policy.config) name a missing type. */
+  /** The catalog-wide timings (app_sales_policy.config) name a missing type. */
   timings?: boolean;
 }
 
 export interface ValidateContext {
-  /** Active Sales task types (alk_task_types.active). Omitted = every catalog type counts as active. */
+  /** Active Sales task types (app_task_types.active). Omitted = every catalog type counts as active. */
   activeTypes?: Iterable<string>;
   /** Sales role keys. */
   roles: string[];
-  /** alk_sales_policy.config: the types the timings use. */
+  /** app_sales_policy.config: the types the timings use. */
   config?: { live_response_types?: string[]; backstop_followup_type?: string; backstop_no_show_type?: string } | null;
 }
 

@@ -11,21 +11,21 @@ assert.ok(['--dry-run','--apply','--verify','--save-token'].includes(mode));
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const root=realpathSync(git('rev-parse','--show-toplevel'));
 const binding=JSON.parse(readFileSync(join(root,'config/isolation.json'),'utf8'));
-assert.equal(binding.application,'alkhoyool-os');assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
-const owner=JSON.parse(readFileSync(join(root,'../../alkhoyool-sessions/.release.lock/owner.json'),'utf8'));
+assert.equal(binding.application,'wassel-developers');assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
+const owner=JSON.parse(readFileSync(join(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));
 assert.equal(realpathSync(owner.worktree).toLowerCase(),root.toLowerCase(),'Own release lock required');
 assert.equal(git('status','--porcelain'),'','Commit before releasing');
-const version='20261010145241',name='alkhoyool_maqsam_auto_import';
+const version='20261010145241',name='app_maqsam_auto_import';
 const sql=readFileSync(join(root,`supabase/migrations/${version}_${name}.sql`),'utf8');
 const digest=createHash('sha256').update(sql).digest('hex');
 // Independently issued Alkhoyool foundation credentials, used by the existing
 // project's migration release process. Never copy another session's env file.
-const env=readFileSync('D:/Claude/alkhoyool-os/.env.foundation','utf8');
-const password=/^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g,'');
+const env=readFileSync('D:/Claude/wassel-developers/.env.foundation','utf8');
+const password=/^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g,'');
 assert.ok(password,'Independent database credential unavailable');
-const pg=createRequire(import.meta.url)('C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg');
+const pg=createRequire(import.meta.url)('C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg');
 const client=new pg.Client({host:'aws-0-ap-southeast-2.pooler.supabase.com',port:5432,database:'postgres',user:`postgres.${binding.supabaseProjectRef}`,password,
- ssl:{ca:readFileSync('C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt','utf8'),rejectUnauthorized:true}});
+ ssl:{ca:readFileSync('C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt','utf8'),rejectUnauthorized:true}});
 await client.connect();
 const query=async(text,args)=>(await client.query(text,args)).rows;
 try {
@@ -37,10 +37,10 @@ try {
  if(prior)assert.equal(prior.statements.join(''),sql,'Applied migration differs; do not reapply');
  const verify=async()=>{
   const [state]=await query(`select
-    (select enabled from alkhoyool_private.maqsam_auto_import where singleton) enabled,
-    has_function_privilege('anon','public.alk_maqsam_auto_claim()','execute') anon_execute,
-    has_function_privilege('authenticated','public.alk_maqsam_auto_stage(uuid,jsonb)','execute') browser_write,
-    has_function_privilege('service_role','public.alk_maqsam_auto_stage(uuid,jsonb)','execute') service_write,
+    (select enabled from app_private.maqsam_auto_import where singleton) enabled,
+    has_function_privilege('anon','public.app_maqsam_auto_claim()','execute') anon_execute,
+    has_function_privilege('authenticated','public.app_maqsam_auto_stage(uuid,jsonb)','execute') browser_write,
+    has_function_privilege('service_role','public.app_maqsam_auto_stage(uuid,jsonb)','execute') service_write,
     (select not public from storage.buckets where id='call-recordings') private_audio,
     (select count(*) from pg_trigger where tgrelid in ('public.records'::regclass,'public.call_logs'::regclass) and tgname in ('records_link_call_to_followup','records_missed_call_task','zz_alk_capture_call')
       and pg_get_triggerdef(oid) like '%client_link_only%') scoped_triggers`);
@@ -55,12 +55,12 @@ try {
    await client.query("set local statement_timeout='120s';set local lock_timeout='15s';set local idle_in_transaction_session_timeout='180s'");
    await client.query(sql);await verify();
    const [before]=await query('select count(*)::int n from public.records');
-   await client.query('update alkhoyool_private.maqsam_auto_import set enabled=true');
+   await client.query('update app_private.maqsam_auto_import set enabled=true');
    await client.query('set local role service_role');
-   const [lease]=await query('select public.alk_maqsam_auto_claim() claim');assert.ok(lease.claim?.lease);
+   const [lease]=await query('select public.app_maqsam_auto_claim() claim');assert.ok(lease.claim?.lease);
    const [existing]=await query("select data from public.records where model_id=(select id from public.models where name='phone_calls') and data->>'provider'='maqsam' and data->>'direction'='inbound' order by id limit 1");
    assert.ok(existing,'Existing independent call required for rehearsal');
-   await client.query('select public.alk_maqsam_auto_stage($1,$2::jsonb)',[lease.claim.lease,JSON.stringify([existing.data])]);
+   await client.query('select public.app_maqsam_auto_stage($1,$2::jsonb)',[lease.claim.lease,JSON.stringify([existing.data])]);
    const [after]=await query('select count(*)::int n from public.records');assert.equal(after.n,before.n,'Refresh must not create records/tasks');
    await client.query('set constraints all immediate');
    console.log('live transaction rehearsal passed; existing call refreshed without new records; rolling back');

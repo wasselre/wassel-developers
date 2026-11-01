@@ -4,7 +4,7 @@ DO $$
 DECLARE m record; s jsonb; f jsonb; new_sections jsonb; new_fields jsonb;
  options jsonb; item jsonb; old_option jsonb; new_option jsonb; policy jsonb;
 BEGIN
- SELECT catalog INTO policy FROM public.alk_sales_policy WHERE id;
+ SELECT catalog INTO policy FROM public.app_sales_policy WHERE id;
  FOR m IN SELECT id,name,schema FROM public.models WHERE name IN ('clients','followups') LOOP
   new_sections:='[]';
   FOR s IN SELECT value FROM jsonb_array_elements(coalesce(m.schema->'sections','[]')) LOOP
@@ -54,18 +54,18 @@ END $$;
 ALTER TABLE public.records DISABLE TRIGGER zz_alk_sales_effects;
 WITH facts AS (
  SELECT c.id,c.data,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='visits' AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text) AS visited,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='appointments' AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text) AS appointed,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='reservations' AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text AND r.data->>'reservation_status'='draft') AS requested,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='reservations' AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text AND r.data->>'reservation_status' IN ('confirmed','sold')) AS reserved,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='financing' AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text) AS financing,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE alkhoyool_private.sales_id(r.data->'client_id')=c.id::text AND (m.name='ownership_transfer' OR (m.name='financing' AND r.data->>'financing_status'='completed'))) AS transferring,
-  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='followups' AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text AND r.data->>'followup_status'='completed' AND r.data->>'call_result' IN ('interested','still_interested','request_offer','offer_accepted')) AS interested
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='visits' AND app_private.sales_id(r.data->'client_id')=c.id::text) AS visited,
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='appointments' AND app_private.sales_id(r.data->'client_id')=c.id::text) AS appointed,
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='reservations' AND app_private.sales_id(r.data->'client_id')=c.id::text AND r.data->>'reservation_status'='draft') AS requested,
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='reservations' AND app_private.sales_id(r.data->'client_id')=c.id::text AND r.data->>'reservation_status' IN ('confirmed','sold')) AS reserved,
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='financing' AND app_private.sales_id(r.data->'client_id')=c.id::text) AS financing,
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE app_private.sales_id(r.data->'client_id')=c.id::text AND (m.name='ownership_transfer' OR (m.name='financing' AND r.data->>'financing_status'='completed'))) AS transferring,
+  EXISTS(SELECT 1 FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='followups' AND app_private.sales_id(r.data->'client_id')=c.id::text AND r.data->>'followup_status'='completed' AND r.data->>'call_result' IN ('interested','still_interested','request_offer','offer_accepted')) AS interested
  FROM records c JOIN models m ON m.id=c.model_id WHERE m.name='clients'
 ), mapped AS (
  SELECT id,data,CASE
   WHEN data->>'client_stage' IN ('مغلق ناجح','خاسر','غير مؤهل','يريد إيجار','طلب غير مجاب') THEN data->>'client_stage'
-  WHEN data ? 'sales_milestones' AND alkhoyool_private.sales_stage_order(data->>'client_stage')>=0 THEN data->>'client_stage'
+  WHEN data ? 'sales_milestones' AND app_private.sales_stage_order(data->>'client_stage')>=0 THEN data->>'client_stage'
   WHEN transferring OR data->>'client_stage'='الإفراغ' THEN 'الإفراغ'
   WHEN financing THEN 'تمويل'
   WHEN reserved THEN 'حجز'
@@ -83,12 +83,12 @@ WITH facts AS (
     WHEN 'reservations' THEN 'طلب حجز' WHEN 'financing' THEN 'تمويل'
     WHEN 'ownership_transfer' THEN 'الإفراغ' END AS stage,r.created_at AS at
    FROM records r JOIN models m ON m.id=r.model_id
-   WHERE alkhoyool_private.sales_id(r.data->'client_id')=c.id::text
+   WHERE app_private.sales_id(r.data->'client_id')=c.id::text
     AND m.name IN ('appointments','visits','reservations','financing','ownership_transfer')
    UNION ALL
    SELECT 'حجز',coalesce(nullif(r.data->>'confirmed_at','')::timestamptz,r.created_at)
    FROM records r JOIN models m ON m.id=r.model_id WHERE m.name='reservations'
-    AND alkhoyool_private.sales_id(r.data->'client_id')=c.id::text
+    AND app_private.sales_id(r.data->'client_id')=c.id::text
     AND (r.data->>'reservation_status' IN ('confirmed','sold') OR nullif(r.data->>'confirmed_at','') IS NOT NULL)
   ) events GROUP BY stage
  ) e ON true GROUP BY c.id

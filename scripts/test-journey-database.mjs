@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA alkhoyool_private; CREATE SCHEMA storage;
+CREATE SCHEMA auth; CREATE SCHEMA app_private; CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA public, auth TO authenticated, service_role;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid',true),'')::uuid $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_admin boolean DEFAULT false);
@@ -24,8 +24,8 @@ CREATE TABLE public.records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), model
   created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), created_by_user_id uuid, version int DEFAULT 1);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE models ENABLE ROW LEVEL SECURITY; ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON records, models, users, profiles TO authenticated;
-CREATE FUNCTION alkhoyool_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
-CREATE FUNCTION alkhoyool_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT false $$;
+CREATE FUNCTION app_private.is_authorized_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
   $$ SELECT EXISTS(SELECT 1 FROM public.users WHERE auth_uid = auth.uid() AND is_active) $$;
 CREATE FUNCTION public.ksa_phone_canon(p text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN d = '' THEN NULL WHEN d ~ '^966' THEN d WHEN d ~ '^0' THEN '966' || substring(d from 2) WHEN length(d) = 9 THEN '966' || d ELSE d END
@@ -55,7 +55,7 @@ CREATE TABLE public.wassel_documents(file_id uuid, content_json jsonb);
 CREATE TABLE public.document_templates(id uuid, file_id uuid, model_id uuid, is_active boolean, template_key text);
 -- record_save without the administrator check (the inventory action checks
 -- who may call; production keeps its own record_save).
-CREATE FUNCTION alkhoyool_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
+CREATE FUNCTION app_private.record_save(p_model_id uuid, p_id uuid, p_data jsonb, p_created_by uuid DEFAULT NULL, p_expected_version integer DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
   INSERT INTO records(id, model_id, data, created_by_user_id) VALUES (p_id, p_model_id, p_data, p_created_by)
@@ -76,47 +76,47 @@ const load = async (suffix) => {
   try { await db.exec(sql); }
   catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
 };
-await load('_alkhoyool_sales_operating_model.sql');
+await load('_sales_operating_model.sql');
 await db.exec(`INSERT INTO models(name) VALUES('appointments'),('visits'),('offer_prices'),('reservations'),('ownership_transfer'),('phone_calls'),('chats'),('all_projects'),('our_projects')`);
 await db.exec(`INSERT INTO models(name, schema) VALUES
   ('clients','{"sections":[{"id":"s","fields":[{"id":"stage","name":"client_stage","options":[]},{"id":"status","name":"client_status","options":[]}]}]}'),
   ('followups','{"sections":[{"id":"s","fields":[{"id":"result","name":"call_result","options":[{"id":"o1","value":"no_answer"}]},{"id":"type","name":"followup_type","options":[]}]}]}'),
   ('financing','{"sections":[{"id":"s","fields":[{"id":"fs","name":"financing_status","options":[{"id":"f1","value":"documents_required"},{"id":"f2","value":"completed"}]}]}]}'),
   ('units','{"sections":[{"id":"main","fields":[{"id":"status","name":"unit_status","type":"dropdown","options":[]}]}]}')`);
-await load('_alkhoyool_inventory_commercial.sql');
-for (const suffix of ['_alkhoyool_whatsapp_connection_structure.sql', '_alkhoyool_sales_process_stages.sql', '_alkhoyool_reservation_documents.sql',
-  '_alkhoyool_reservation_entry_controls.sql', '_alkhoyool_manychat_read_mirror.sql', '_alkhoyool_manychat_client_links.sql', '_alkhoyool_manychat_replies.sql',
-  '_alkhoyool_manychat_inbox.sql', '_alkhoyool_manychat_automatic_links.sql', '_alkhoyool_manychat_inbox_previews.sql', '_alkhoyool_manychat_cloud_collector.sql',
-  '_alkhoyool_workspaces_access.sql']) await load(suffix);
-await db.exec(`INSERT INTO alk_system_owners(user_id) VALUES('${U.owner}')`);
-for (const suffix of ['_alkhoyool_manychat_notifications.sql', '_alkhoyool_sales_inventory_access.sql', '_alkhoyool_retire_legacy_access.sql',
-  '_alkhoyool_level_zero_coverage.sql', '_alkhoyool_level_zero_response.sql', '_alkhoyool_level_zero_next_action.sql',
-  '_alkhoyool_level_zero_journey.sql']) await load(suffix);
+await load('_inventory_commercial.sql');
+for (const suffix of ['_whatsapp_connection_structure.sql', '_sales_process_stages.sql', '_reservation_documents.sql',
+  '_reservation_entry_controls.sql', '_manychat_read_mirror.sql', '_manychat_client_links.sql', '_manychat_replies.sql',
+  '_manychat_inbox.sql', '_manychat_automatic_links.sql', '_manychat_inbox_previews.sql', '_manychat_cloud_collector.sql',
+  '_workspaces_access.sql']) await load(suffix);
+await db.exec(`INSERT INTO app_system_owners(user_id) VALUES('${U.owner}')`);
+for (const suffix of ['_manychat_notifications.sql', '_sales_inventory_access.sql', '_retire_legacy_access.sql',
+  '_level_zero_coverage.sql', '_level_zero_response.sql', '_level_zero_next_action.sql',
+  '_level_zero_journey.sql']) await load(suffix);
 // --monitoring: the same journey on top of Phase 5 (which installs the real
 // foundation record_save body); escalations live so behaviour is unchanged.
 if (process.argv.includes('--monitoring')) {
   await db.exec(`CREATE TABLE public.record_save_blocks(record_id uuid PRIMARY KEY, model_id uuid, blocked_until timestamptz, reason text, created_by uuid, mode text);
     CREATE TABLE public.session_save_blocks(session_id text PRIMARY KEY, mode text, blocked_until timestamptz);`);
-  await load('_alkhoyool_level_zero_monitoring.sql');
-  await db.exec(`UPDATE alk_workspaces SET settings = jsonb_set(settings, '{escalation,mode}', '"live"') WHERE kind = 'sales'`);
+  await load('_level_zero_monitoring.sql');
+  await db.exec(`UPDATE app_workspaces SET settings = jsonb_set(settings, '{escalation,mode}', '"live"') WHERE kind = 'sales'`);
 }
 // The catalog cleanup (20261010200000): price offers removed, the reservation
 // payment follow-up retired. Its "before" catalog is kept to check the edit.
-const BEFORE_CLEANUP = await (async () => (await db.query('select catalog from alk_sales_policy')).rows[0].catalog)();
-await load('_alkhoyool_sales_remove_offers_and_payment_followup.sql');
+const BEFORE_CLEANUP = await (async () => (await db.query('select catalog from app_sales_policy')).rows[0].catalog)();
+await load('_sales_remove_offers_and_payment_followup.sql');
 // Working schedules and service rules (20261010200100) ship with the journey.
-await load('_alkhoyool_sales_schedules_service_rules.sql');
+await load('_sales_schedules_service_rules.sql');
 // The duty roster (20261010200200) ships with them.
-await load('_alkhoyool_sales_duty_roster.sql');
+await load('_sales_duty_roster.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
-const SALES = await scalar(`select id from alk_workspaces where kind='sales'`);
-const role = async (key) => scalar('select id from alk_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
-const access = async (action, payload) => scalar('select public.alk_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
-const cover = async (action, payload) => scalar('select public.alk_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const SALES = await scalar(`select id from app_workspaces where kind='sales'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id=$1 and key=$2', [SALES, key]);
+const access = async (action, payload) => scalar('select public.app_access_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
+const cover = async (action, payload) => scalar('select public.app_coverage_save($1,$2,$3)', [SALES, action, JSON.stringify(payload)]);
 // Riyadh is UTC+3 all year. Synthetic week: Sun 2027-01-03 … Sat 2027-01-09.
 const riyadh = (local) => new Date(local + '+03:00').toISOString();
 const iso = (v) => (v === null || v === undefined ? null : new Date(v).toISOString());
@@ -133,20 +133,20 @@ const client = async (extra = {}) => insert('clients', { client_name: 'Synthetic
 const tasksOf = async (cid) => q(`select r.id, r.data, r.version, r.model_id from records r join models m on m.id=r.model_id where m.name='followups' and r.data->>'client_id'=$1 order by r.created_at, r.id`, [cid]);
 const openOf = async (cid) => (await tasksOf(cid)).filter((t) => ['open', 'in_progress'].includes(t.data.followup_status));
 const typeOf = (t) => t.data.followup_type[0];
-const task = async (cid, type, due, key, extra = {}) => scalar('select alkhoyool_private.sales_task($1,$2,$3,$4,$5)', [cid, type, due, key, JSON.stringify(extra)]);
+const task = async (cid, type, due, key, extra = {}) => scalar('select app_private.sales_task($1,$2,$3,$4,$5)', [cid, type, due, key, JSON.stringify(extra)]);
 const complete = async (id, outcome, fields = {}) => q('update records set data=data||$2::jsonb where id=$1',
   [id, JSON.stringify({ actual_datetime: new Date().toISOString(), ...fields, call_result: outcome, followup_status: 'completed' })]);
-const nextAction = async (taskId, outcome, fields, nowIso) => scalar('select alkhoyool_private.sales_next_action($1,$2,$3)',
+const nextAction = async (taskId, outcome, fields, nowIso) => scalar('select app_private.sales_next_action($1,$2,$3)',
   [JSON.stringify({ ...(await data(taskId)), ...fields, call_result: outcome }), (await data(taskId)).client_id, nowIso]);
-const catalogRpc = async () => { await as(U.owner); const c = await scalar('select public.alk_sales_catalog()'); await reset(); return c; };
-const saveCatalog = async (catalog, note) => { await as(U.owner); try { return await scalar('select public.alk_sales_catalog_save($1,$2)', [JSON.stringify(catalog), note ?? null]); } finally { await reset(); } };
+const catalogRpc = async () => { await as(U.owner); const c = await scalar('select public.app_sales_catalog()'); await reset(); return c; };
+const saveCatalog = async (catalog, note) => { await as(U.owner); try { return await scalar('select public.app_sales_catalog_save($1,$2)', [JSON.stringify(catalog), note ?? null]); } finally { await reset(); } };
 const outcomeOf = (catalog, type, value) => catalog.followup_types.find((t) => t.type === type).allowed_outcomes.find((o) => o.value === value);
-const runOf = async (cid) => (await q(`select * from alk_sales_sequence_runs where client_id=$1 order by created_at desc limit 1`, [cid]))[0];
-const seqTick = async (when) => scalar('select alkhoyool_private.sales_sequence_tick($1)', [new Date(when).toISOString()]);
-const stepDue = async (run, index) => iso(await scalar('select alkhoyool_private.sales_sequence_step_due($1,$2,$3,$4)', [SALES, JSON.stringify(run.definition.steps[index]), run.anchor_at, run.owner_user_id]));
+const runOf = async (cid) => (await q(`select * from app_sales_sequence_runs where client_id=$1 order by created_at desc limit 1`, [cid]))[0];
+const seqTick = async (when) => scalar('select app_private.sales_sequence_tick($1)', [new Date(when).toISOString()]);
+const stepDue = async (run, index) => iso(await scalar('select app_private.sales_sequence_step_due($1,$2,$3,$4)', [SALES, JSON.stringify(run.definition.steps[index]), run.anchor_at, run.owner_user_id]));
 // The commercial panel sends the starter template when an action issues a document.
 const TEMPLATE = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Synthetic reservation {{unit_number}}' }] }] };
-const inv = async (user, action, unit, tx, payload = {}) => { await as(user); try { return await scalar('select public.alkhoyool_inventory_action($1,$2,$3,$4)', [action, unit, tx ?? null, JSON.stringify({ template_json: TEMPLATE, ...payload })]); } finally { await reset(); } };
+const inv = async (user, action, unit, tx, payload = {}) => { await as(user); try { return await scalar('select public.app_inventory_action($1,$2,$3,$4)', [action, unit, tx ?? null, JSON.stringify({ template_json: TEMPLATE, ...payload })]); } finally { await reset(); } };
 
 let passed = 0;
 async function test(label, body) {
@@ -176,14 +176,14 @@ await access('member_save', { user_id: U.salma, role_ids: [await role('agent')] 
 }
 await reset();
 // Nora prepares reservations (reservations.manage) but cannot confirm them.
-await q(`insert into alk_workspace_role_permissions(role_id,permission_key,scope) values($1,'reservations.manage','all')`, [await role('agent')]);
+await q(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values($1,'reservations.manage','all')`, [await role('agent')]);
 // config/sales-catalog.json is the catalog after every migration. This chain
-// stops before 20261011093000_alkhoyool_manychat_signals, which appends two
+// stops before 20261011093000_manychat_signals, which appends two
 // follow-up types (production keeps them last, the generator lists them earlier).
 // Expect the config without the types it appends; a check below confirms the
 // migration appends exactly what config.ts generates.
 const CONFIG = JSON.parse(readFileSync('config/sales-catalog.json', 'utf8'));
-const LATER_TYPES = JSON.parse(readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_alkhoyool_manychat_signals.sql')), 'utf8')
+const LATER_TYPES = JSON.parse(readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_manychat_signals.sql')), 'utf8')
   .match(/\$types\$(\[[\s\S]*?\])\$types\$/)[1]);
 const SEED = { ...CONFIG, followup_types: CONFIG.followup_types.filter((t) => !LATER_TYPES.some((l) => l.type === t.type)) };
 const project = async (name) => insert('all_projects', { project_name: name });
@@ -194,26 +194,26 @@ const fileRow = async () => { const id = crypto.randomUUID(); await q(`insert in
 const future = (days) => new Date(Date.now() + days * DAY).toISOString();
 
 await test('migration: live catalog equals the generated seed and validates; new task type, permission, options and timings are seeded', async () => {
-  assert.deepEqual(await scalar('select catalog from alk_sales_policy'), SEED);
-  assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
+  assert.deepEqual(await scalar('select catalog from app_sales_policy'), SEED);
+  assert.deepEqual(await scalar('select app_private.sales_catalog_validate(catalog) from app_sales_policy'), []);
   // The phase 4 seed, then the cleanup of 20261010200000 (price offers removed,
   // the reservation payment follow-up retired) on top of it.
-  assert.deepEqual((await q(`select note from alk_sales_policy_versions order by id desc limit 3`)).map((r) => r.note), [
+  assert.deepEqual((await q(`select note from app_sales_policy_versions order by id desc limit 3`)).map((r) => r.note), [
     'Cancelled or expired reservation: stays in the reservation stage, cancelled-reservation follow-up the next day (migration 20261010200100)',
     'Price offers removed and the reservation payment follow-up retired (migration 20261010200000)',
     'Level Zero phase 4 sales journey (migration 20261010023419)']);
-  const roles = await q(`select r.key from alk_task_types tt join alk_task_type_roles ttr on ttr.task_type_id=tt.id join alk_workspace_roles r on r.id=ttr.role_id
+  const roles = await q(`select r.key from app_task_types tt join app_task_type_roles ttr on ttr.task_type_id=tt.id join app_workspace_roles r on r.id=ttr.role_id
     where tt.workspace_id=$1 and tt.key='appointment_reminder' order by r.key`, [SALES]);
   assert.deepEqual(roles.map((r) => r.key), ['agent', 'customer_service']);
-  assert.equal(await scalar(`select count(*)::int from alk_permission_catalog where key='reservations.confirm' and workspace_kind='sales'`), 1);
-  assert.equal(await scalar(`select count(*)::int from alk_workspace_role_permissions where permission_key='reservations.confirm' and role_id=$1`, [await role('manager')]), 1);
-  assert.equal(await scalar(`select count(*)::int from alk_workspace_role_permissions where permission_key='reservations.confirm' and role_id=$1`, [await role('agent')]), 0);
+  assert.equal(await scalar(`select count(*)::int from app_permission_catalog where key='reservations.confirm' and workspace_kind='sales'`), 1);
+  assert.equal(await scalar(`select count(*)::int from app_workspace_role_permissions where permission_key='reservations.confirm' and role_id=$1`, [await role('manager')]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_workspace_role_permissions where permission_key='reservations.confirm' and role_id=$1`, [await role('agent')]), 0);
   const options = async (m, f) => (await scalar(`select schema from models where name=$1`, [m])).sections.flatMap((s) => s.fields).find((x) => x.name === f).options.map((o) => o.value);
   assert.ok((await options('clients', 'client_status')).includes('غير متجاوب'));
   assert.ok((await options('followups', 'call_result')).includes('reservation_requested'));
   assert.ok((await options('followups', 'followup_type')).includes('appointment_reminder'));
   assert.deepEqual((await options('financing', 'financing_status')).slice(-2), ['rejected', 'valuation_below_price']);
-  const config = await scalar('select alkhoyool_private.sales_config()');
+  const config = await scalar('select app_private.sales_config()');
   assert.equal(config.no_show_grace_minutes, 120);
   assert.ok(config.live_response_types.includes('evening_intro_call'));
   // Qualification: the five main outcomes, then the closing secondary ones.
@@ -227,12 +227,12 @@ await test('catalog cleanup 20261010200000: offers and the payment follow-up are
   const before = JSON.stringify(BEFORE_CLEANUP);
   assert.match(before, /"offer_follow_up"/);
   assert.match(before, /"reservation_payment_follow_up"/);
-  const live = JSON.stringify(await scalar('select catalog from alk_sales_policy'));
+  const live = JSON.stringify(await scalar('select catalog from app_sales_policy'));
   for (const word of ['offer_follow_up', 'reservation_payment_follow_up', 'create_offer', 'offer_issued', 'request_offer', 'offer_details', 'offer_readiness'])
     assert.ok(!live.includes(`"${word}"`), word);
-  assert.deepEqual(await q(`select key, active from alk_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') order by key`, [SALES]),
+  assert.deepEqual(await q(`select key, active from app_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') order by key`, [SALES]),
     [{ key: 'offer_follow_up', active: false }, { key: 'reservation_payment_follow_up', active: false }]);
-  const cat = await scalar('select catalog from alk_sales_policy');
+  const cat = await scalar('select catalog from app_sales_policy');
   assert.deepEqual(cat.stages.find((x) => x.value === 'حجز').followup_types, ['reservation_document_follow_up', 'cancelled_reservation_follow_up']);
   // 20261010200100: a closed reservation creates the cancelled-reservation follow-up (no after-visit call).
   assert.deepEqual(cat.milestones.reservation_closed.creates, [{ type: 'cancelled_reservation_follow_up', key: 'closed', delay: { value: 1, unit: 'days' } }]);
@@ -240,22 +240,22 @@ await test('catalog cleanup 20261010200000: offers and the payment follow-up are
   const withOffer = structuredClone(cat);
   withOffer.milestones.offer_issued = { label_en: 'Offer', label_ar: 'عرض', supersedes: [] };
   outcomeOf(withOffer, 'whatsapp_follow_up', 'interested').next_action_preview = { kind: 'create_offer' };
-  const errs = await scalar('select alkhoyool_private.sales_catalog_validate($1)', [JSON.stringify(withOffer)]);
+  const errs = await scalar('select app_private.sales_catalog_validate($1)', [JSON.stringify(withOffer)]);
   assert.ok(errs.some((e) => /Unknown milestone "offer_issued"/.test(e)), errs.join('; '));
   assert.ok(errs.some((e) => /unknown kind "create_offer"/.test(e)), errs.join('; '));
   // An offer record saved anyway: the engine tolerates the missing milestone (status only, no task).
   const c = await client({ client_owner: U.yusuf, client_stage: 'زيارة' });
-  await db.exec("select set_config('alkhoyool.inventory_action','on',false)"); // as the inventory workflow writes it
+  await db.exec("select set_config('app.inventory_action','on',false)"); // as the inventory workflow writes it
   await insert('offer_prices', { client_id: c, offer_status: 'sent', offer_amount: 900000 });
   assert.equal((await openOf(c)).length, 0, 'no offer follow-up');
   assert.equal((await data(c)).client_status, 'تم إرسال عرض السعر');
   // Issuing a legacy offer through the inventory action no longer files a follow-up.
-  assert.match(await scalar(`select pg_get_functiondef('alkhoyool_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure)`), /kind='offer' AND false THEN/);
+  assert.match(await scalar(`select pg_get_functiondef('app_private.inventory_action(text,uuid,uuid,jsonb)'::regprocedure)`), /kind='offer' AND false THEN/);
   // A closed reservation keeps the client in the reservation stage and gives
   // the owner the cancelled-reservation follow-up (20261010200100), never the after-visit call.
   const c2 = await client({ client_owner: U.yusuf, client_stage: 'طلب حجز' });
   await insert('reservations', { client_id: c2, reservation_status: 'cancelled', expires_at: future(5) });
-  await db.exec("select set_config('alkhoyool.inventory_action','off',false)");
+  await db.exec("select set_config('app.inventory_action','off',false)");
   const open = await openOf(c2);
   assert.deepEqual(open.map(typeOf), ['cancelled_reservation_follow_up']);
   assert.equal(open[0].data.next_action_rule, 'milestone:reservation_closed:closed');
@@ -269,12 +269,12 @@ await test('catalog cleanup 20261010200000 preserves other live edits (its clean
   edited.milestones.reservation_closed.creates = [{ type: 'appointment_booking_call', delay_days: 2 }];
   edited.milestones.visit_recorded.label_en = 'Visit recorded (edited)';
   edited.financing.checkpoint_days = 4;
-  await q(`update alk_task_types set active=true where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up')`, [SALES]);
-  await q('update alk_sales_policy set catalog=$1', [JSON.stringify(edited)]);
-  const versions = await scalar('select count(*)::int from alk_sales_policy_versions');
-  const step = file('_alkhoyool_sales_remove_offers_and_payment_followup.sql').match(/DO \$cleanup\$[\s\S]*?END \$cleanup\$;/)[0];
+  await q(`update app_task_types set active=true where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up')`, [SALES]);
+  await q('update app_sales_policy set catalog=$1', [JSON.stringify(edited)]);
+  const versions = await scalar('select count(*)::int from app_sales_policy_versions');
+  const step = file('_sales_remove_offers_and_payment_followup.sql').match(/DO \$cleanup\$[\s\S]*?END \$cleanup\$;/)[0];
   await db.exec(step);
-  const cat = await scalar('select catalog from alk_sales_policy');
+  const cat = await scalar('select catalog from app_sales_policy');
   assert.ok(!/"(offer_follow_up|reservation_payment_follow_up|create_offer|offer_issued|request_offer)"/.test(JSON.stringify(cat)));
   assert.equal(outcomeOf(cat, 'whatsapp_follow_up', 'interested').next_action_preview.delay_days, 4, 'an unrelated live edit is kept');
   assert.deepEqual(cat.milestones.reservation_closed.creates, [{ type: 'appointment_booking_call', delay_days: 2 }], 'a live reservation_closed task is kept');
@@ -282,12 +282,12 @@ await test('catalog cleanup 20261010200000 preserves other live edits (its clean
   assert.equal(cat.financing.checkpoint_days, 4);
   assert.equal(outcomeOf(cat, 'financing_follow_up', 'financing_rejected').next_action_preview.variants[1].create_followup_type, 'reservation_document_follow_up');
   assert.deepEqual(cat.stages.find((x) => x.value === 'مهتم').followup_types, ['appointment_booking_call', 'whatsapp_follow_up']);
-  assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_validate(catalog) from alk_sales_policy'), []);
-  assert.equal(await scalar('select count(*)::int from alk_sales_policy_versions'), versions + 1, 'a version with the note');
-  assert.equal(await scalar(`select count(*)::int from alk_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') and active`, [SALES]), 0);
+  assert.deepEqual(await scalar('select app_private.sales_catalog_validate(catalog) from app_sales_policy'), []);
+  assert.equal(await scalar('select count(*)::int from app_sales_policy_versions'), versions + 1, 'a version with the note');
+  assert.equal(await scalar(`select count(*)::int from app_task_types where workspace_id=$1 and key in ('offer_follow_up','reservation_payment_follow_up') and active`, [SALES]), 0);
   // The generated seed is already clean: the edit returns it unchanged.
-  assert.deepEqual(await scalar('select alkhoyool_private.sales_catalog_without_offers($1)', [JSON.stringify(SEED)]), SEED);
-  await q('update alk_sales_policy set catalog=$1', [JSON.stringify(SEED)]);
+  assert.deepEqual(await scalar('select app_private.sales_catalog_without_offers($1)', [JSON.stringify(SEED)]), SEED);
+  await q('update app_sales_policy set catalog=$1', [JSON.stringify(SEED)]);
 });
 
 await test('scenario 9: customer service records Interested Tuesday 11:00 → the owner’s evening introduction call Tuesday 16:00 (catalog condition on who recorded it)', async () => {
@@ -309,7 +309,7 @@ await test('scenario 9: customer service records Interested Tuesday 11:00 → th
   assert.equal((await nextAction(t2, 'interested', { completed_by_user: U.ahmed }, tue)).type, 'whatsapp_follow_up');
   // The completion screen shows the same thing to Ahmed (he is the recorder).
   await as(U.ahmed);
-  const preview = await scalar('select public.alk_sales_next_action_preview($1,$2,$3)', [t, 'interested', '{}']);
+  const preview = await scalar('select public.app_sales_next_action_preview($1,$2,$3)', [t, 'interested', '{}']);
   assert.equal(preview.type, 'evening_intro_call');
   assert.equal(preview.person_user_id, U.yusuf);
   await reset();
@@ -358,8 +358,8 @@ await test('no answer ×2 → introduction and the unknown-interest sequence (da
   assert.equal(open[0].data.sales_rep, U.salma, 'the introduction comes from the assigned salesperson');
   const anchorDay = riyadhDate(run.anchor_at);
   // Step 1 sent and unanswered → step 2 is the WhatsApp on day 7 at the contact time.
-  await scalar('select public.alk_sales_wait($1,$2,$3,null)', [c, 'j:unk:send1', new Date(Date.now() - 25 * HOUR).toISOString()]);
-  await scalar('select public.alk_sales_sweep(now())');
+  await scalar('select public.app_sales_wait($1,$2,$3,null)', [c, 'j:unk:send1', new Date(Date.now() - 25 * HOUR).toISOString()]);
+  await scalar('select public.app_sales_sweep(now())');
   assert.equal((await data(open[0].id)).call_result, 'no_response');
   assert.match((await data(open[0].id)).default_next_action.rule, /sequence_step$/);
   open = await openOf(c);
@@ -387,9 +387,9 @@ await test('no answer ×2 → introduction and the unknown-interest sequence (da
   assert.equal((await openOf(c)).length, 0);
   assert.equal((await data(c)).client_owner, U.salma, 'the owner stays');
   // The invariant backstop does not chase an Unresponsive client.
-  const stranded = await q(`select client_id from alkhoyool_private.sales_stranded($1, interval '0')`, [future(40)]);
+  const stranded = await q(`select client_id from app_private.sales_stranded($1, interval '0')`, [future(40)]);
   assert.ok(!stranded.some((s) => s.client_id === c));
-  assert.equal(await scalar(`select count(*)::int from alk_next_action_events where client_id=$1 and kind='sequence' and detail->>'event'='ended'`, [c]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_next_action_events where client_id=$1 and kind='sequence' and detail->>'event'='ended'`, [c]), 1);
   globalThis.unresponsiveClient = c;
 });
 
@@ -397,10 +397,10 @@ await test('scenario 11 (end): an Unresponsive client messages on day 40 → nor
   const c = globalThis.unresponsiveClient;
   const ph = (await data(c)).phone_number;
   // Phase 1/2 capture on: an inbound WhatsApp on the official line.
-  await q(`update alk_workspaces set settings=jsonb_set(settings,'{capture}',jsonb_build_object('enabled',true,'since',now()-interval '1 day')) where id=$1`, [SALES]);
-  await q(`insert into alkhoyool_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id) values('1569714','940040','Synthetic',$1,$2) on conflict do nothing`,
+  await q(`update app_workspaces set settings=jsonb_set(settings,'{capture}',jsonb_build_object('enabled',true,'since',now()-interval '1 day')) where id=$1`, [SALES]);
+  await q(`insert into app_manychat_contacts(account_id,contact_id,display_name,phone,whatsapp_id) values('1569714','940040','Synthetic',$1,$2) on conflict do nothing`,
     [ph, ph.replace(/^0/, '966')]);
-  await q(`insert into alkhoyool_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
+  await q(`insert into app_manychat_items(account_id,contact_id,channel,source_key,item_kind,source_event_id,part_index,direction,sort_id,occurred_at,text_content,payload)
     values('1569714','940040','whatsapp','k940040','message','e940040',0,'in',1,now(),'Hello again','{"kind":"text"}')`);
   const cd = await data(c);
   assert.notEqual(cd.client_status, 'غير متجاوب');
@@ -412,9 +412,9 @@ await test('scenario 11 (end): an Unresponsive client messages on day 40 → nor
   assert.equal(open[0].data.whatsapp_state, 'replied');
   assert.equal(open[0].data.sales_rep, U.salma);
   assert.ok(!open[0].data.sequence_run_id, 'a normal reply task, not a sequence step');
-  assert.equal(await scalar(`select count(*)::int from alk_response_obligations where client_id=$1 and status in ('open','late_open')`, [c]), 1);
-  assert.equal(await scalar(`select count(*)::int from alk_next_action_events where client_id=$1 and kind='reactivated'`, [c]), 1);
-  await q(`update alk_workspaces set settings=jsonb_set(settings,'{capture}','{"enabled":false}') where id=$1`, [SALES]);
+  assert.equal(await scalar(`select count(*)::int from app_response_obligations where client_id=$1 and status in ('open','late_open')`, [c]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_next_action_events where client_id=$1 and kind='reactivated'`, [c]), 1);
+  await q(`update app_workspaces set settings=jsonb_set(settings,'{capture}','{"enabled":false}') where id=$1`, [SALES]);
 });
 
 await test('scenario 10: an interested client stops answering → WhatsApp days 0/3/7…; a reply on day 8 cancels the remaining steps and creates the reply task', async () => {
@@ -432,8 +432,8 @@ await test('scenario 10: an interested client stops answering → WhatsApp days 
   assert.equal(iso(open[0].data.scheduled_datetime), await stepDue(run, 0), 'day 0: now, or her next opening');
   assert.ok(Date.parse(open[0].data.scheduled_datetime) >= Date.parse(run.anchor_at) - 1000);
   // Day 0 sent, no reply → day 3; nobody does day 3 → missed when day 7 is due.
-  await scalar('select public.alk_sales_wait($1,$2,$3,null)', [c, 'j:silent:send', new Date(Date.now() - 25 * HOUR).toISOString()]);
-  await scalar('select public.alk_sales_sweep(now())');
+  await scalar('select public.app_sales_wait($1,$2,$3,null)', [c, 'j:silent:send', new Date(Date.now() - 25 * HOUR).toISOString()]);
+  await scalar('select public.app_sales_sweep(now())');
   open = await openOf(c);
   assert.deepEqual(open.map((x) => x.data.sequence_step), [2]);
   assert.equal(riyadhDate(open[0].data.scheduled_datetime), addDays(anchorDay, 3));
@@ -443,7 +443,7 @@ await test('scenario 10: an interested client stops answering → WhatsApp days 
   assert.deepEqual(open.map((x) => x.data.sequence_step), [3]);
   assert.equal(riyadhDate(open[0].data.scheduled_datetime), addDays(anchorDay, 7));
   // The customer replies on day 8.
-  await scalar('select public.alk_sales_intake($1,$2,$3)', ['j:silent:reply', 'whatsapp', JSON.stringify({ phone: ph, at: new Date(Date.parse(run.anchor_at) + 8 * DAY).toISOString() })]);
+  await scalar('select public.app_sales_intake($1,$2,$3)', ['j:silent:reply', 'whatsapp', JSON.stringify({ phone: ph, at: new Date(Date.parse(run.anchor_at) + 8 * DAY).toISOString() })]);
   run = await runOf(c);
   assert.equal(run.status, 'cancelled');
   assert.equal(run.end_reason, 'customer_reply');
@@ -461,9 +461,9 @@ await test('scenario 10: an interested client stops answering → WhatsApp days 
 
 await test('an answered call (captured contact) also ends a running sequence', async () => {
   const c = await client({ client_owner: U.salma, client_stage: 'مهتم' });
-  await scalar(`select alkhoyool_private.sales_sequence_start($1,'interested_silent',now(),'test',null)`, [c]);
+  await scalar(`select app_private.sales_sequence_start($1,'interested_silent',now(),'test',null)`, [c]);
   assert.equal((await runOf(c)).status, 'active');
-  await q(`insert into alk_contacts(workspace_id,channel,direction,company_number,customer_phone,arrived_at,source_table,source_id,client_id,outcome,human)
+  await q(`insert into app_contacts(workspace_id,channel,direction,company_number,customer_phone,arrived_at,source_table,source_id,client_id,outcome,human)
     values($1,'call','outbound','0110000000',$2,now(),'call_logs',$3,$4,'outbound_answered',true)`, [SALES, '966500000000', crypto.randomUUID(), c]);
   const run = await runOf(c);
   assert.equal(run.status, 'cancelled');
@@ -506,13 +506,13 @@ await test('scenario 12: an appointment gets the day-before call and a WhatsApp 
   const c2 = await client({ client_owner: U.yusuf, client_stage: 'مهتم' });
   const appt2 = await insert('appointments', { client_id: c2, appointment_date: at(day, '18:00'), appointment_status: 'scheduled', project_id: P1, sales_rep: U.yusuf });
   assert.deepEqual((await openOf(c2)).map(typeOf).sort(), ['appointment_confirmation_call', 'same_day_appointment_confirmation']);
-  const held = await q(`select * from alk_customer_outbox where client_id=$1`, [c2]);
+  const held = await q(`select * from app_customer_outbox where client_id=$1`, [c2]);
   assert.equal(held.length, 1);
   assert.equal(held[0].kind, 'appointment_reminder');
   assert.equal(held[0].status, 'held_capability_off');
   assert.equal(iso(held[0].scheduled_for), at(day, '09:00'));
   await q(`update records set data=data||'{"appointment_status":"cancelled"}'::jsonb where id=$1`, [appt2]);
-  assert.equal(await scalar(`select status from alk_customer_outbox where client_id=$1`, [c2]), 'cancelled');
+  assert.equal(await scalar(`select status from app_customer_outbox where client_id=$1`, [c2]), 'cancelled');
   await saveCatalog(SEED, 'Back to the seed');
 });
 
@@ -521,13 +521,13 @@ await test('scenario 12 (no-show): no visit within config.no_show_grace_minutes 
   const missed = await insert('appointments', { client_id: c, appointment_date: new Date(Date.now() - 3 * HOUR).toISOString(), appointment_status: 'scheduled' });
   const c2 = await client({ client_owner: U.yusuf, client_stage: 'موعد زيارة' });
   const recent = await insert('appointments', { client_id: c2, appointment_date: new Date(Date.now() - 1 * HOUR).toISOString(), appointment_status: 'scheduled' });
-  await scalar('select public.alk_sales_sweep(now())');
+  await scalar('select public.app_sales_sweep(now())');
   assert.equal((await data(missed)).appointment_status, 'no_show');
   assert.equal((await data(recent)).appointment_status, 'scheduled', 'still inside the 120-minute grace');
   const rec = (await openOf(c)).find((t) => typeOf(t) === 'no_show_recovery_call');
   assert.ok(rec);
   assert.equal(rec.data.sales_rep, U.yusuf);
-  const expected = iso(await scalar(`select alkhoyool_private.sales_period_after($1,$2,null,now())`, [SALES, U.yusuf]));
+  const expected = iso(await scalar(`select app_private.sales_period_after($1,$2,null,now())`, [SALES, U.yusuf]));
   assert.ok(Math.abs(Date.parse(rec.data.scheduled_datetime) - Date.parse(expected)) < 5 * 60_000, 'his next period');
   assert.equal((await data(c)).client_status, 'لم يحضر الموعد');
 });
@@ -536,12 +536,12 @@ await test('people’s appointments need a client, a project, a time and a sales
   const c = await client({ client_owner: U.yusuf, client_stage: 'مهتم' });
   const m = await model('appointments');
   await as(U.yusuf);
-  await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,null)', [m, crypto.randomUUID(), JSON.stringify({ client_id: c, appointment_date: future(2) })]), /Choose the appointment project/);
+  await assert.rejects(q('select public.app_sales_record_save($1,$2,$3,null,null)', [m, crypto.randomUUID(), JSON.stringify({ client_id: c, appointment_date: future(2) })]), /Choose the appointment project/);
   await as(U.yusuf);
-  await assert.rejects(q('select public.alk_sales_record_save($1,$2,$3,null,null)', [m, crypto.randomUUID(), JSON.stringify({ client_id: c, project_id: P1 })]), /date and time/);
+  await assert.rejects(q('select public.app_sales_record_save($1,$2,$3,null,null)', [m, crypto.randomUUID(), JSON.stringify({ client_id: c, project_id: P1 })]), /date and time/);
   await as(U.yusuf);
   const id = crypto.randomUUID();
-  await q('select public.alk_sales_record_save($1,$2,$3,null,null)', [m, id, JSON.stringify({ client_id: c, project_id: P1, appointment_date: future(2) })]);
+  await q('select public.app_sales_record_save($1,$2,$3,null,null)', [m, id, JSON.stringify({ client_id: c, project_id: P1, appointment_date: future(2) })]);
   await reset();
   assert.equal((await data(id)).sales_rep, U.yusuf);
 });
@@ -668,7 +668,7 @@ await test('refunds: only with payment evidence; requested → approved → paid
   assert.equal(d.refund_status, 'paid');
   assert.equal(Number(d.refund_amount), 20000);
   assert.equal(d.refund_approved_by, U.manager);
-  assert.deepEqual((await q(`select action from alkhoyool_inventory_events where transaction_id=$1 order by created_at, id`, [tx])).map((e) => e.action).filter((a) => a.includes('refund')),
+  assert.deepEqual((await q(`select action from app_inventory_events where transaction_id=$1 order by created_at, id`, [tx])).map((e) => e.action).filter((a) => a.includes('refund')),
     ['request_refund', 'approve_refund', 'mark_refund_paid']);
 });
 
@@ -711,8 +711,8 @@ await test('scenario 14 and financing: every status creates the next checkpoint 
 await test('Sale completed is explicit: payment alone never closes; completion cancels every open task, sequence and held message', async () => {
   const c = await client({ client_owner: U.salma, client_stage: 'الإفراغ' });
   const t = await task(c, 'ownership_transfer_follow_up', new Date().toISOString(), 'j:close');
-  await scalar(`select alkhoyool_private.sales_sequence_start($1,'interested_silent',now(),'test',null)`, [c]);
-  await q(`insert into alk_customer_outbox(workspace_id,kind,channel,company_number,customer_phone,template,dedupe_key,client_id,source_id)
+  await scalar(`select app_private.sales_sequence_start($1,'interested_silent',now(),'test',null)`, [c]);
+  await q(`insert into app_customer_outbox(workspace_id,kind,channel,company_number,customer_phone,template,dedupe_key,client_id,source_id)
     values($1,'appointment_reminder','whatsapp','official','966500000001','appointment_reminder','j:close:held',$2,'x')`, [SALES, c]);
   await complete(t, 'payment_received');
   assert.equal((await data(c)).client_stage, 'الإفراغ');
@@ -723,7 +723,7 @@ await test('Sale completed is explicit: payment alone never closes; completion c
   assert.equal((await data(c)).client_stage, 'مغلق ناجح');
   assert.equal((await openOf(c)).length, 0);
   assert.equal((await runOf(c)).status, 'cancelled');
-  assert.equal(await scalar(`select status from alk_customer_outbox where dedupe_key='j:close:held'`), 'cancelled');
+  assert.equal(await scalar(`select status from app_customer_outbox where dedupe_key='j:close:held'`), 'cancelled');
 });
 
 await test('"auto" mode steps only write held outbox rows (never sent); the sequence still ends in Unresponsive; the backstop leaves it alone', async () => {
@@ -736,24 +736,24 @@ await test('"auto" mode steps only write held outbox rows (never sent); the sequ
   const run = await runOf(c);
   assert.equal(run.sequence_key, 'interested_silent');
   assert.equal((await openOf(c)).length, 0, 'no task for a person');
-  const held = await q(`select * from alk_customer_outbox where client_id=$1 order by scheduled_for`, [c]);
+  const held = await q(`select * from app_customer_outbox where client_id=$1 order by scheduled_for`, [c]);
   assert.equal(held.length, 6);
   assert.ok(held.every((h) => h.kind === 'sequence_step' && h.status === 'held_capability_off'));
   assert.deepEqual(held.map((h) => h.payload.day), [0, 3, 7, 14, 21, 28]);
   assert.equal(held[0].customer_phone, '966' + (await data(c)).phone_number.slice(1));
-  await assert.rejects(q(`update alk_customer_outbox set status='sent' where id=$1`, [held[0].id]), /check constraint/);
-  assert.ok(!(await q(`select client_id from alkhoyool_private.sales_stranded($1, interval '0')`, [future(10)])).some((s) => s.client_id === c), 'a running sequence is a dated checkpoint');
+  await assert.rejects(q(`update app_customer_outbox set status='sent' where id=$1`, [held[0].id]), /check constraint/);
+  assert.ok(!(await q(`select client_id from app_private.sales_stranded($1, interval '0')`, [future(10)])).some((s) => s.client_id === c), 'a running sequence is a dated checkpoint');
   // Visible to managers (sending is off).
   await as(U.manager);
-  const list = await scalar('select public.alk_sales_held_messages(200)');
+  const list = await scalar('select public.app_sales_held_messages(200)');
   assert.ok(list.items.some((i) => i.client_id === c && i.kind === 'sequence_step'));
   await as(U.yusuf);
-  await assert.rejects(scalar('select public.alk_sales_held_messages(10)'), /Sales manager required/);
+  await assert.rejects(scalar('select public.app_sales_held_messages(10)'), /Sales manager required/);
   await reset();
   await seqTick(Date.parse(run.next_at) + 60_000);
   assert.equal((await runOf(c)).status, 'completed');
   assert.equal((await data(c)).client_status, 'غير متجاوب');
-  assert.equal(await scalar(`select count(*)::int from alk_customer_outbox where status not in ('held_capability_off','cancelled')`), 0);
+  assert.equal(await scalar(`select count(*)::int from app_customer_outbox where status not in ('held_capability_off','cancelled')`), 0);
   await saveCatalog(SEED, 'Back to the seed');
 });
 
@@ -770,14 +770,14 @@ await test('phase 3 gap: a changed next action whose type already has an open ta
   assert.equal(iso(open[0].data.scheduled_datetime), iso(chosen), '…at the chosen time');
   assert.equal(open[0].data.due_explicit, true);
   assert.equal(open[0].data.override_applied_from, wa);
-  assert.equal(await scalar(`select count(*)::int from alk_next_action_events where task_id=$1 and kind='override' and rule='reused_open_task'`, [offer]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_next_action_events where task_id=$1 and kind='override' and rule='reused_open_task'`, [offer]), 1);
 });
 
 await test('"No message sent" needs a note and still leaves a next action (chosen date, else the next shift period); on a sequence step the sequence continues', async () => {
   const c = await client({ client_owner: U.salma, client_stage: 'مهتم' });
   const t = await task(c, 'whatsapp_follow_up', new Date().toISOString(), 'j:nms');
   await assert.rejects(complete(t, 'no_message_sent'), /outcome_notes/);
-  const expected = iso(await scalar(`select alkhoyool_private.sales_period_after($1,$2,null,now())`, [SALES, U.salma]));
+  const expected = iso(await scalar(`select app_private.sales_period_after($1,$2,null,now())`, [SALES, U.salma]));
   await complete(t, 'no_message_sent', { outcome_notes: 'Customer is travelling' });
   let open = await openOf(c);
   assert.deepEqual(open.map(typeOf), ['whatsapp_follow_up']);
@@ -788,7 +788,7 @@ await test('"No message sent" needs a note and still leaves a next action (chose
   assert.equal(iso(open[0].data.scheduled_datetime), iso(chosen));
   // On a sequence step: the next step follows.
   const c2 = await client({ client_owner: U.salma, client_stage: 'مهتم' });
-  await scalar(`select alkhoyool_private.sales_sequence_start($1,'interested_silent',now(),'test',null)`, [c2]);
+  await scalar(`select app_private.sales_sequence_start($1,'interested_silent',now(),'test',null)`, [c2]);
   const step1 = (await openOf(c2))[0];
   await complete(step1.id, 'no_message_sent', { outcome_notes: 'Not today' });
   assert.deepEqual((await openOf(c2)).map((x) => x.data.sequence_step), [2]);
@@ -830,9 +830,9 @@ await test('the catalog validator covers sequences, reminders, financing, choice
 
 await test('the ops tick runs the sequence step and stays service-only', async () => {
   await as(U.owner);
-  await assert.rejects(scalar('select public.alk_ops_tick()'), /permission denied/);
+  await assert.rejects(scalar('select public.app_ops_tick()'), /permission denied/);
   await db.exec('RESET ROLE; SET ROLE service_role');
-  const out = await scalar('select public.alk_ops_tick(now())');
+  const out = await scalar('select public.app_ops_tick(now())');
   await reset();
   for (const k of ['sales_sweep', 'responses', 'health', 'sequences', 'next_action', 'overdue']) assert.ok(k in out, k);
   for (const k of ['responses_error', 'health_error', 'sequences_error', 'next_action_error', 'overdue_error']) assert.equal(out[k], undefined, k);

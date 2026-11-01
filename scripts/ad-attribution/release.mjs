@@ -5,7 +5,7 @@
 // with its schema_migrations row, then verify. Requires the release lock owned
 // by this worktree. Never `supabase db push`: live history deliberately differs.
 // Usage: node scripts/ad-attribution/release.mjs --history | --dry-run | --apply | --verify
-// Env: ALKHOYOOL_PG_MODULE (absolute path to a pg package), ALKHOYOOL_PG_CA (CA bundle).
+// Env: APP_PG_MODULE (absolute path to a pg package), APP_PG_CA (CA bundle).
 // The database password is read from the foundation env file and never printed.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -20,14 +20,14 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
 const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
 assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(binding.application, 'alkhoyool-os');
+assert.equal(binding.application, 'wassel-developers');
 if (mode !== '--history') {
-  const owner = JSON.parse(readFileSync(join(root, '../../alkhoyool-sessions/.release.lock/owner.json'), 'utf8'));
+  const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
   assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
   assert.equal(git('status', '--porcelain'), '', 'Commit reviewed changes before a live release');
 }
 
-const FILES = ['20261019180000_alkhoyool_ad_leads.sql'];
+const FILES = ['20261019180000_ad_leads.sql'];
 const migrations = FILES.map((file) => {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
   const lines = sql.split(/\r?\n/);
@@ -38,11 +38,11 @@ const migrations = FILES.map((file) => {
     digest: createHash('md5').update(sql).digest('hex') };
 });
 
-const env = readFileSync('D:/Claude/alkhoyool-os/.env.foundation', 'utf8');
-const password = /^ALKHOYOOL_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
+const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
+const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
 assert.ok(password, 'Database password missing');
-const pgDir = process.env.ALKHOYOOL_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/node_modules/pg';
-const caPath = process.env.ALKHOYOOL_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/alkhoyool-sales-release/supabase-ca.crt';
+const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
+const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
   host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
@@ -58,15 +58,15 @@ const guard = `SET LOCAL statement_timeout='120s'; SET LOCAL lock_timeout='15s';
 
 async function checkState() {
   const [s] = await q(`SELECT
-    to_regclass('public.alk_ad_tags') IS NOT NULL AND to_regclass('public.alk_ad_leads') IS NOT NULL AS tables,
+    to_regclass('public.app_ad_tags') IS NOT NULL AND to_regclass('public.app_ad_leads') IS NOT NULL AS tables,
     (SELECT count(*)::int FROM pg_trigger WHERE tgname = 'zz_alk_ad_lead_from_signal' AND NOT tgisinternal) AS trig,
-    has_function_privilege('service_role', 'public.alk_ad_lead_request(jsonb)', 'EXECUTE') AS req_service,
-    has_function_privilege('authenticated', 'public.alk_ad_lead_request(jsonb)', 'EXECUTE') AS req_auth,
-    has_function_privilege('anon', 'public.alk_ad_tags_save(jsonb)', 'EXECUTE') AS save_anon,
-    has_function_privilege('authenticated', 'public.alk_ad_tags_save(jsonb)', 'EXECUTE') AS save_auth,
-    has_table_privilege('authenticated', 'public.alk_ad_leads', 'SELECT') AS leads_auth,
+    has_function_privilege('service_role', 'public.app_ad_lead_request(jsonb)', 'EXECUTE') AS req_service,
+    has_function_privilege('authenticated', 'public.app_ad_lead_request(jsonb)', 'EXECUTE') AS req_auth,
+    has_function_privilege('anon', 'public.app_ad_tags_save(jsonb)', 'EXECUTE') AS save_anon,
+    has_function_privilege('authenticated', 'public.app_ad_tags_save(jsonb)', 'EXECUTE') AS save_auth,
+    has_table_privilege('authenticated', 'public.app_ad_leads', 'SELECT') AS leads_auth,
     (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'client_attributions_source_check') AS source_check,
-    position('alk_ad_leads' IN pg_get_functiondef('alkhoyool_private.dashboard_group(jsonb, timestamptz, timestamptz)'::regprocedure)) > 0 AS dash`);
+    position('app_ad_leads' IN pg_get_functiondef('app_private.dashboard_group(jsonb, timestamptz, timestamptz)'::regprocedure)) > 0 AS dash`);
   assert.deepEqual([s.tables, s.trig, s.req_service, s.req_auth, s.save_anon, s.save_auth, s.leads_auth, s.dash], [true, 1, true, false, false, true, false, true],
     JSON.stringify(s));
   assert.match(s.source_check, /manychat_ad/);
@@ -76,27 +76,27 @@ async function checkState() {
 // The SAMMA G1 Ad3 tag (Samma-IG1-G1(3P)) and its Meta ad, as in ManyChat and Meta.
 const REHEARSAL = { tag_id: '99336096', tag_name: 'Samma-IG1-G1(3P)', meta_ad_id: '120252392129360732', label: 'Samma Ad3 (rehearsal)' };
 async function rehearse() {
-  const [who] = await q(`SELECT u.auth_uid FROM public.alk_system_owners o JOIN public.users u ON u.id = o.user_id
+  const [who] = await q(`SELECT u.auth_uid FROM public.app_system_owners o JOIN public.users u ON u.id = o.user_id
     WHERE u.is_active AND u.auth_uid IS NOT NULL ORDER BY u.created_at LIMIT 1`);
   assert.ok(who?.auth_uid, 'no active system owner to rehearse as');
   await client.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`,
     [JSON.stringify({ sub: who.auth_uid, role: 'authenticated' }), who.auth_uid]);
   await client.query('SET LOCAL ROLE authenticated');
-  const [{ r: link }] = await q('SELECT public.alk_ad_tags_save($1) AS r', [JSON.stringify(REHEARSAL)]);
-  const [{ r: list }] = await q('SELECT public.alk_ad_tags_list() AS r');
+  const [{ r: link }] = await q('SELECT public.app_ad_tags_save($1) AS r', [JSON.stringify(REHEARSAL)]);
+  const [{ r: list }] = await q('SELECT public.app_ad_tags_list() AS r');
   const row = list.links.find((x) => x.id === link.id);
   assert.equal(row.in_app, true, 'Ad3 resolves to the app ad: ' + JSON.stringify(row));
   assert.equal(row.campaign_name, 'Samma - IG1');
   await client.query('RESET ROLE');
-  const [sig] = await q(`SELECT campaign, meaning, active FROM public.alk_manychat_signals WHERE source_kind = 'tag' AND source_id = $1`, [REHEARSAL.tag_id]);
+  const [sig] = await q(`SELECT campaign, meaning, active FROM public.app_manychat_signals WHERE source_kind = 'tag' AND source_id = $1`, [REHEARSAL.tag_id]);
   assert.deepEqual(sig, { campaign: 'Samma - IG1', meaning: 'campaign', active: true }, 'the existing campaign mapping is kept');
   await client.query('SET LOCAL ROLE service_role');
-  assert.equal((await q('SELECT public.alk_ad_lead_gate() AS g'))[0].g, 'ok');
+  assert.equal((await q('SELECT public.app_ad_lead_gate() AS g'))[0].g, 'ok');
   const contact = '99999999901';
-  const [{ r: res }] = await q('SELECT public.alk_ad_lead_request($1) AS r', [JSON.stringify({ contact_id: contact, tag_id: REHEARSAL.tag_id,
+  const [{ r: res }] = await q('SELECT public.app_ad_lead_request($1) AS r', [JSON.stringify({ contact_id: contact, tag_id: REHEARSAL.tag_id,
     contact: { name: 'Release rehearsal', whatsapp_phone: '+966500000917', tags: [REHEARSAL.tag_id] } })]);
   await client.query('RESET ROLE');
-  const [lead] = await q(`SELECT outcome, new_client, campaign_id, ad_row_id, task_id, attribution_id, detail FROM public.alk_ad_leads WHERE contact_id = $1`, [contact]);
+  const [lead] = await q(`SELECT outcome, new_client, campaign_id, ad_row_id, task_id, attribution_id, detail FROM public.app_ad_leads WHERE contact_id = $1`, [contact]);
   assert.ok(lead, 'lead recorded: ' + JSON.stringify(res));
   const out = { outcome: lead.outcome, new_client: lead.new_client, campaign: !!lead.campaign_id, ad: !!lead.ad_row_id, attribution: !!lead.attribution_id };
   // Capture may be off in production; then the lead and source history are recorded without a task.

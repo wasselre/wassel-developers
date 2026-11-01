@@ -10,8 +10,8 @@ const root=process.cwd(),env=loadEnv('development',root,'');
 for(const [k,v] of Object.entries(env))if(process.env[k]===undefined)process.env[k]=v;
 const create=process.argv.includes('--create-paused-fixture');
 const format=process.argv.find(x=>x.startsWith('--format='))?.slice(9)??'image';assert.ok(['image','video','carousel'].includes(format));
-if(create)process.env.ALKHOYOOL_META_WORKFLOW_ENABLED='true';
-const file=`C:/Users/rayan/.codex/private/alkhoyool-meta-workflow-qa${format==='image'?'':'-'+format}.json`,lock=file+'.lock';
+if(create)process.env.APP_META_WORKFLOW_ENABLED='true';
+const file=`C:/Users/rayan/.codex/private/app-meta-workflow-qa${format==='image'?'':'-'+format}.json`,lock=file+'.lock';
 mkdirSync(dirname(file),{recursive:true});
 if(create)mkdirSync(lock);
 const server=await createServer({configFile:false,resolve:{alias:{'@':resolve('src')}},optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
@@ -30,7 +30,7 @@ try {
  await server.ssrLoadModule('/api/_lib/networkIsolation.ts');
  const {MetaMarketingClient,loadMetaConfig}=await server.ssrLoadModule('/api/_lib/marketing/metaMarketingApi.ts');
  const client=new MetaMarketingClient(loadMetaConfig()),account=await client.getAdAccount();
- const {makeServiceClient}=await server.ssrLoadModule('/api/_lib/serviceClient.ts');const storage=makeServiceClient('script:alkhoyool-meta-synthetic-qa');
+ const {makeServiceClient}=await server.ssrLoadModule('/api/_lib/serviceClient.ts');const storage=makeServiceClient('script:app-meta-synthetic-qa');
  if(process.argv.includes('--inspect-storage')){const b=await storage.storage.listBuckets();assert.ifError(b.error);console.log(JSON.stringify({buckets:b.data.map(x=>({id:x.id,public:x.public}))}));}
  assert.equal(account.currency,'SAR','This lane requires the bound SAR account.');
  const options=await client.workflowOptions();
@@ -50,11 +50,11 @@ try {
    for(const variant of ['feed','vertical']){
     files[variant]=[];
     for(let i=0;i<(format==='carousel'?2:1);i++){
-     const bytes=format==='video'?readFileSync(`C:/Users/rayan/.codex/private/alkhoyool-meta-qa-${variant}.mp4`):png(1080,variant==='feed'?1080:1920,i),probe=probeMedia(bytes);assert.deepEqual(mediaPreflight(probe,variant,format==='carousel').errors,[]);
+     const bytes=format==='video'?readFileSync(`C:/Users/rayan/.codex/private/app-meta-qa-${variant}.mp4`):png(1080,variant==='feed'?1080:1920,i),probe=probeMedia(bytes);assert.deepEqual(mediaPreflight(probe,variant,format==='carousel').errors,[]);
      files[variant].push({fileId:crypto.randomUUID(),assetId:crypto.randomUUID(),bucket:'synthetic-qa',path:variant,...probe,sha256:createHash('sha256').update(bytes).digest('hex'),warnings:[]});
     }
    }
-   journal={format,campaignState:'pending',campaignName:`Alkhoyool ${format} workflow QA PAUSED [AK-${campaignId}]`,plan:{campaignId,campaignName:'Full workflow QA',metaCampaignId:'',objective:'traffic',settings:{dailyBudget:100,country:'SA',destination:'website',url:'https://www.instagram.com/alkhoyool_ar/',policyReviewed:true},content:[{id:contentId,title:'Alkhoyool paused QA',revision:1,caption:'تجربة تقنية لحساب الخيول العربية — حملة متوقفة دون إنفاق.',approval:{round:1,synthetic_qa:true},media:files}]},steps:[]};save();
+   journal={format,campaignState:'pending',campaignName:`Alkhoyool ${format} workflow QA PAUSED [AK-${campaignId}]`,plan:{campaignId,campaignName:'Full workflow QA',metaCampaignId:'',objective:'traffic',settings:{dailyBudget:100,country:'SA',destination:'website',url:'https://www.instagram.com/app_ar/',policyReviewed:true},content:[{id:contentId,title:'Alkhoyool paused QA',revision:1,caption:'تجربة تقنية لحساب الخيول العربية — حملة متوقفة دون إنفاق.',approval:{round:1,synthetic_qa:true},media:files}]},steps:[]};save();
   }
   if(journal.campaignState==='pending'){
    journal.campaignState='attempted';save();
@@ -75,7 +75,7 @@ try {
    if(planned.depends.some(key=>journal.steps.find(s=>s.key===key).state!=='created'))break;
    const result=await runWorkflowStep(store,provider,planned.key,process.argv.includes('--retry-rejected'),async(_plan,step)=>{
     const index=journal.plan.content[0].media[step.variant].findIndex(x=>x.fileId===step.fileId);
-    const bytes=format==='video'?readFileSync(`C:/Users/rayan/.codex/private/alkhoyool-meta-qa-${step.variant}.mp4`):png(1080,step.variant==='feed'?1080:1920,index);
+    const bytes=format==='video'?readFileSync(`C:/Users/rayan/.codex/private/app-meta-qa-${step.variant}.mp4`):png(1080,step.variant==='feed'?1080:1920,index);
     assert.equal(createHash('sha256').update(bytes).digest('hex'),journal.plan.content[0].media[step.variant][index].sha256);
     if(format!=='video')return {name:step.name,bytes:bytes.toString('base64')};
     assert.ok(storage,'Independent QA storage credentials missing.');

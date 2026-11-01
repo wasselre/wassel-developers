@@ -2,7 +2,7 @@
  * One deal from the request to the keys (docs/sales/deals.md): the reservation's
  * progress card, then payment method and bank financing, the title transfer
  * (الإفراغ, which records the sale) and the handover, with the hold, notes and
- * the full timeline. Every rule is enforced in the database (alk_deal_action);
+ * the full timeline. Every rule is enforced in the database (app_deal_action);
  * this panel only offers the next steps.
  */
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';

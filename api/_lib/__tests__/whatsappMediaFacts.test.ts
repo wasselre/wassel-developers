@@ -14,7 +14,7 @@ import { sendMessage } from '../waha';
 
 // The shape GOWS reported for a brochure we sent on 2026-10-14 (activity_log).
 const sentBrochure = {
-  media: { url: 'https://gateway-fixture.invalid/api/files/alkhoyool_sales/3EB0F1.pdf', mimetype: 'application/pdf', filename: 'Untitled' },
+  media: { url: 'https://gateway-fixture.invalid/api/files/app_sales/3EB0F1.pdf', mimetype: 'application/pdf', filename: 'Untitled' },
   _data: { Message: { documentWithCaptionMessage: { message: { documentMessage: { fileName: 'Untitled', title: 'Untitled', fileLength: '5205732', mimetype: 'application/pdf' } } } } },
 };
 
@@ -63,13 +63,13 @@ describe('sending a document', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('tells WhatsApp the file name, so the client does not receive "Untitled"', async () => {
-    await sendMessage({ deviceId: 'alkhoyool_sales', phone: '+966500000001', mediaFileId: signedUrl, mediaFileName: 'مساكن لافندر · الملف التعريفي' });
+    await sendMessage({ deviceId: 'app_sales', phone: '+966500000001', mediaFileId: signedUrl, mediaFileName: 'مساكن لافندر · الملف التعريفي' });
     const send = gateway.mock.calls.find(([url]) => String(url).endsWith('/api/sendFile'));
     expect(JSON.parse(String(send?.[1]?.body)).file).toEqual({ url: signedUrl, mimetype: 'application/pdf', filename: 'مساكن لافندر · الملف التعريفي.pdf' });
   });
 
   it('sends without a name when the file has none', async () => {
-    await sendMessage({ deviceId: 'alkhoyool_sales', phone: '+966500000001', mediaFileId: signedUrl });
+    await sendMessage({ deviceId: 'app_sales', phone: '+966500000001', mediaFileId: signedUrl });
     const send = gateway.mock.calls.find(([url]) => String(url).endsWith('/api/sendFile'));
     expect(JSON.parse(String(send?.[1]?.body)).file).toEqual({ url: signedUrl, mimetype: 'application/pdf' });
   });

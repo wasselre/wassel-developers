@@ -2,7 +2,7 @@
  * My Work: one line at the top saying which duties I hold right now and until
  * when ("On duty now: WhatsApp · Inbound calls · … until 22:00"), or "Not on
  * duty — own follow-ups only" with when my next duty starts. From
- * alk_my_duty (the duty roster); refreshed every minute while visible.
+ * app_my_duty (the duty roster); refreshed every minute while visible.
  */
 import { useEffect, useState } from 'react';
 import { BellRing, Coffee } from 'lucide-react';

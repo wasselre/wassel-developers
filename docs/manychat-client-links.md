@@ -7,7 +7,7 @@ The live read-only audit on 2026-10-07 found 11,097 unique phone matches across
 contacts, 160 clients without a matching conversation, and no ambiguous matches.
 Recheck these counts at release; the inventory can change.
 
-`alkhoyool_manychat_client_links` stores the source account/contact identity,
+`app_manychat_client_links` stores the source account/contact identity,
 CRM client record ID, matched full phone, method and timestamp. The source
 profile/messages and client business fields remain unchanged. Phone matching
 strips punctuation, recognizes Arabic digits and Saudi local forms, preserves
@@ -15,7 +15,7 @@ international numbers, and never uses names or suffix matching. Multiple source
 phone values that match different clients and duplicate client phones are skipped.
 One source contact maps to one client; several source contacts may share a client.
 
-Migration `20261007154008_alkhoyool_manychat_client_links.sql` creates the table,
+Migration `20261007154008_manychat_client_links.sql` creates the table,
 client-record guard, full-phone normalizer and idempotent initial backfill.
 Source refreshes do not erase links. Client deletion removes its link rows only;
 the archived contacts/messages remain. New imports are not automatically linked

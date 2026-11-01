@@ -13,7 +13,7 @@ export class ManyChatTagError extends Error {
   constructor(public status: number, public code: string, message: string, public retry: boolean, public retryAfterMs?: number) { super(message); }
 }
 export interface ManyChatTag { id: number; name: string }
-/** A contact as bot call tasks pass it to the database (alk_bot_call_request). */
+/** A contact as bot call tasks pass it to the database (app_bot_call_request). */
 export interface ManyChatContact { name: string; whatsapp_phone: string; phone: string; tags: string[]; fields: { id: string; value: string }[] }
 
 /** Reads getInfo's answer defensively: IDs as strings, field values as text, empty fields dropped. */

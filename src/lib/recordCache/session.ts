@@ -144,7 +144,7 @@ export interface RecordCachePlanInput {
   models: AppModel[] | null;
   users: User[] | null;
   profiles: Profile[] | null;
-  /** What alk_access_me reported for the signed-in person (workspace access:
+  /** What app_access_me reported for the signed-in person (workspace access:
    *  part of what row security reads). null = could not be read. */
   access: unknown;
   authUid: string | null;
@@ -169,7 +169,7 @@ export interface RecordCacheHost {
   /** Record ids with a local write in flight or queued for replay. The cache
    *  never overwrites or removes those rows in the store. */
   dirtyRecordIds: () => Set<string>;
-  /** The signed-in person's workspace access right now (alk_access_me), for
+  /** The signed-in person's workspace access right now (app_access_me), for
    *  the permission check before every write; undefined = not known yet. */
   currentAccess: () => unknown;
   /** The same, once it has been read (null when it could not be). */

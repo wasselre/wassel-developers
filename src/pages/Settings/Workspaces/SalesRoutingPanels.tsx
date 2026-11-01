@@ -3,7 +3,7 @@
  * (moved 2026-10-11, migration 20261011090000): per person, whether new work is
  * routed to them and their project teams (Members tab); the project interest
  * signals and the two routing rules (General tab). Saved through
- * alk_sales_routing_save, which checks permissions and writes the audit log;
+ * app_sales_routing_save, which checks permissions and writes the audit log;
  * roles, membership and capacity are never touched from here.
  */
 import { useCallback, useEffect, useState } from 'react';

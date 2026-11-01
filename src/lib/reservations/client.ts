@@ -7,7 +7,7 @@ export interface ReservationRequest {requestId:string;unitId:string;payload:Reco
 export class ReservationRequestRejected extends Error {}
 export async function generateReservation(request: ReservationRequest): Promise<InventoryDocument> {
   if (!supabase) throw Error('Inventory backend is not configured.');
-  const {data,error} = await supabase.rpc('alkhoyool_generate_reservation',{
+  const {data,error} = await supabase.rpc('app_generate_reservation',{
     p_request:request.requestId,p_unit:request.unitId,p_payload:request.payload,p_template:request.template,
   });
   if (error) {
@@ -20,7 +20,7 @@ export async function generateReservation(request: ReservationRequest): Promise<
   if (!doc) {
     // An agent drafting for an own client may not read the whole inventory
     // snapshot; the generated document itself is readable (Level Zero phase 5).
-    const read = await supabase.rpc('alkhoyool_reservation_document_read',{p_document:documentId});
+    const read = await supabase.rpc('app_reservation_document_read',{p_document:documentId});
     if (!read.error && read.data) doc = read.data as InventoryDocument;
   }
   if (!doc) throw Error('Reservation saved; reload inventory and retry this request to recover the document.');

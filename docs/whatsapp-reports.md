@@ -1,6 +1,6 @@
 # Sales WhatsApp reporting
 
-Target: Alkhoyool OS only, Supabase `bcarvwvdwybriatohjoz`, Vercel
+Target: Wassel for Developers only, Supabase `bcarvwvdwybriatohjoz`, Vercel
 `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`, ManyChat account `1569714`.
 Reports read the imported history without changing clients or messages.
 Installation and production verification are recorded on the shared session board.
@@ -116,10 +116,10 @@ period and count contacts rather than raw selections.
 
 ## Implementation, permissions and checks
 
-`20261007161502_alkhoyool_whatsapp_reporting.sql` supplies read-only message
+`20261007161502_whatsapp_reporting.sql` supplies read-only message
 helpers, legacy activity RPCs and a partial account/time index. Message parts
 share a stable contact/message identity; their text is concatenated in source
-part order for classification. `20261007164428_alkhoyool_whatsapp_client_insights.sql`
+part order for classification. `20261007164428_whatsapp_client_insights.sql`
 adds the classification/cohort helpers and the two client-insight RPCs used by
 the current UI. Neither
 introduces writable tables, triggers, providers, outboxes, schedules or workers.

@@ -100,10 +100,10 @@ const metaApi: MetaInsightsApi = {
 
 function Preview() {
   const [ar, setAr] = React.useState(true);
-  return <main className="alk-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '30px auto', padding: 24, fontFamily: 'Arial', background: '#f5f2ee' }}>
-    <div className="alk-header"><div><span className="alk-eyebrow">ALKHOYOOL · DEV QA</span><h1>Samma - IG1</h1>
+  return <main className="app-marketing" dir={ar ? 'rtl' : 'ltr'} style={{ maxWidth: 1100, margin: '30px auto', padding: 24, fontFamily: 'Arial', background: '#f5f2ee' }}>
+    <div className="app-header"><div><span className="app-eyebrow">APP · DEV QA</span><h1>Samma - IG1</h1>
       <p>{ar ? 'بيانات تجريبية — لا اتصال بالحساب' : 'Synthetic data — no account requests'}</p></div>
-      <button className="alk-btn" onClick={() => setAr(!ar)}>العربية / English</button></div>
+      <button className="app-btn" onClick={() => setAr(!ar)}>العربية / English</button></div>
     <MemoryRouter><AdLeadsPanel key={String(ar)} campaignId={CAMPAIGN} projectId="p" since={at(60 * 24 * 30)} ar={ar} api={api} metaApi={metaApi} /></MemoryRouter>
   </main>;
 }

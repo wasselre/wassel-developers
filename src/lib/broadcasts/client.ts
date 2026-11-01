@@ -70,7 +70,7 @@ export interface BroadcastRecipient {
 export interface CollectorHealth { state: 'ok' | 'stale' | 'degraded' | 'off'; heartbeat_at: string | null; last_cycle_at: string | null; last_source_read_at: string | null; error_code: string | null; backlog: number; scanning: boolean }
 export interface BroadcastCoverage { recipients: number; checked_since_send: number; never_checked: number; pending: number; oldest_check: string | null; newest_check: string | null }
 export interface BroadcastReport extends Broadcast { totals: BroadcastTotals; recipients: BroadcastRecipient[]; collector: CollectorHealth | null; coverage: BroadcastCoverage | null; generated_at: string }
-/** What a recipient did in the bot after the broadcast, and their call / reply tasks (alk_broadcast_followup). */
+/** What a recipient did in the bot after the broadcast, and their call / reply tasks (app_broadcast_followup). */
 export interface FollowUpTask {
   id: string; type: string; status: string; scheduled_at: string | null; result: string | null; reason: string | null; created_at: string; rep: string | null;
 }
@@ -103,30 +103,30 @@ async function tagsRoute<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export const broadcastsApi = {
-  list: () => rpc<Broadcast[]>('alk_broadcasts_list', {}),
+  list: () => rpc<Broadcast[]>('app_broadcasts_list', {}),
   /** The report over a window of days after each recipient's send time (default: the broadcast's own window). */
-  report: (id: string, days?: number | null) => rpc<BroadcastReport>('alk_broadcast_report', { p_id: id, p_days: days ?? null }),
+  report: (id: string, days?: number | null) => rpc<BroadcastReport>('app_broadcast_report', { p_id: id, p_days: days ?? null }),
   /** Saves the broadcast's default window (days). */
-  setWindow: (id: string, days: number) => rpc<Broadcast>('alk_broadcast_set_window', { p_id: id, p_days: days }),
+  setWindow: (id: string, days: number) => rpc<Broadcast>('app_broadcast_set_window', { p_id: id, p_days: days }),
   /** Asks the collector to read this broadcast's ManyChat totals on its next run. */
-  requestRefresh: (id: string) => rpc<Broadcast>('alk_broadcast_request_refresh', { p_id: id }),
+  requestRefresh: (id: string) => rpc<Broadcast>('app_broadcast_request_refresh', { p_id: id }),
   /** ManyChat's Sent / Delivered / Read typed in by a manager; null goes back to the numbers read from ManyChat. */
-  setStats: (id: string, stats: { sent: number; delivered: number; read: number } | null) => rpc<Broadcast>('alk_broadcast_set_stats',
+  setStats: (id: string, stats: { sent: number; delivered: number; read: number } | null) => rpc<Broadcast>('app_broadcast_set_stats',
     { p_id: id, p_sent: stats?.sent ?? null, p_delivered: stats?.delivered ?? null, p_read: stats?.read ?? null }),
   /** Per recipient: bot actions after the broadcast and the call / reply tasks they led to. */
-  followup: (id: string) => rpc<BroadcastFollowUp>('alk_broadcast_followup', { p_id: id }),
-  create: (b: NewBroadcast) => rpc<Broadcast>('alk_broadcast_create', {
+  followup: (id: string) => rpc<BroadcastFollowUp>('app_broadcast_followup', { p_id: id }),
+  create: (b: NewBroadcast) => rpc<Broadcast>('app_broadcast_create', {
     p_id: b.id, p_label: b.label, p_project: b.projectId, p_note: b.note || null, p_clients: b.clientIds, p_filter: b.filter, p_skip_days: b.skipRecentDays, p_max: b.maxRecipients ?? null,
   }),
   /** Splits a prepared audience into groups of this size, each with its own tag. */
-  split: (id: string, groupSize: number) => rpc<Broadcast[]>('alk_broadcast_split', { p_id: id, p_group_size: groupSize }),
-  remove: (id: string) => rpc<void>('alk_broadcast_delete', { p_id: id }),
+  split: (id: string, groupSize: number) => rpc<Broadcast[]>('app_broadcast_split', { p_id: id, p_group_size: groupSize }),
+  remove: (id: string) => rpc<void>('app_broadcast_delete', { p_id: id }),
   /** Records which of these clients no ManyChat WhatsApp contact reaches. */
-  recordMissing: (id: string, clientIds: string[]) => rpc<Broadcast>('alk_broadcast_missing_record', { p_id: id, p_clients: clientIds }),
+  recordMissing: (id: string, clientIds: string[]) => rpc<Broadcast>('app_broadcast_missing_record', { p_id: id, p_clients: clientIds }),
   /** Clients not added to ManyChat yet, with the reason. */
-  missingList: (id: string) => rpc<MissingClient[]>('alk_broadcast_missing_list', { p_id: id }),
+  missingList: (id: string) => rpc<MissingClient[]>('app_broadcast_missing_list', { p_id: id }),
   /** Re-reads the failed clients' numbers (after they are fixed) and queues them again. */
-  retryMissing: (id: string) => rpc<Broadcast>('alk_broadcast_missing_retry', { p_id: id }),
+  retryMissing: (id: string) => rpc<Broadcast>('app_broadcast_missing_retry', { p_id: id }),
   /** One server run (≈45 s) creating ManyChat contacts; repeat until none are pending. */
   createContacts: (id: string) => tagsRoute<{ created: number; failed: number; stopped: string | null; broadcast: Broadcast }>({ action: 'create_contacts', id }),
   /** One server run (≈45 s); repeat until `remaining` is 0. */

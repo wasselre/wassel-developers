@@ -22,6 +22,8 @@ function vercel(path, { method = 'GET', body } = {}) {
 }
 
 export async function deployHosting({ slug, ref, origin, anonKey, serviceRoleKey }) {
+  // The test company follows main; everyone else takes staged releases (scripts/fleet/rollout.mjs).
+  const releaseBranch = slug === 'test' ? 'main' : 'release';
   const projectName = `wd-${slug}`;
   const host = new URL(origin).hostname;
   let project;
@@ -45,12 +47,14 @@ export async function deployHosting({ slug, ref, origin, anonKey, serviceRoleKey
     plain('APP_PROJECT_REF', ref),
     plain('VITE_APP_PROJECT_REF', ref),
     plain('APP_ORIGIN', origin),
+    plain('APP_RELEASE_BRANCH', releaseBranch),
     plain('SUPABASE_URL', supabaseUrl),
     plain('VITE_SUPABASE_URL', supabaseUrl),
     plain('SUPABASE_ANON_KEY', anonKey),
     plain('VITE_SUPABASE_ANON_KEY', anonKey),
     secret('SUPABASE_SERVICE_ROLE_KEY', serviceRoleKey),
   ]) vercel(`/v10/projects/${project.id}/env?upsert=true`, { method: 'POST', body: variable });
+  if (releaseBranch !== 'main') vercel(`/v9/projects/${project.id}/branch`, { method: 'PATCH', body: { branch: releaseBranch } });
   let dns = null;
   try {
     vercel(`/v10/projects/${project.id}/domains`, { method: 'POST', body: { name: host } });

@@ -3,7 +3,7 @@
   "framework": "vite",
   "regions": ["bom1"],
   "buildCommand": "npm run build:deploy",
-  "ignoreCommand": "[ -n \"$VERCEL_GIT_COMMIT_REF\" ] && [ \"$VERCEL_GIT_COMMIT_REF\" != main ]",
+  "ignoreCommand": "[ -n \"$VERCEL_GIT_COMMIT_REF\" ] && [ \"$VERCEL_GIT_COMMIT_REF\" != \"${APP_RELEASE_BRANCH:-main}\" ]",
   "installCommand": "npm ci",
   "outputDirectory": "dist",
   "rewrites": [

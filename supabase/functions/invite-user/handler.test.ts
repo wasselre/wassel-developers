@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createInvitationHandler, type InvitationDependencies, type InvitationTarget } from './handler';
-import config from '../../../config/team-invitations.json';
+import reviewed from '../../../config/team-invitations.json';
 
+const config = { ...reviewed, supabaseProjectRef: 'faketestproject00000', appOrigin: 'https://app.invalid', allowedOrigins: ['https://app.invalid', 'https://alias.invalid'] };
 const projectUrl = `https://${config.supabaseProjectRef}.supabase.co`;
 const redirect = config.appOrigin + config.redirectPath;
 const url = `${projectUrl}/auth/v1/verify?token=synthetic&type=invite&redirect_to=${encodeURIComponent(redirect)}`;
@@ -44,9 +45,9 @@ describe('administrator invitation capability', () => {
   });
   it('lets the custom domain preflight with the SPA caller headers', async () => {
     const { handle } = fixture();
-    const res = await handle(new Request(config.appOrigin + '/invite', { method: 'OPTIONS', headers: { origin: 'https://demo.app.wassel.re' } }));
+    const res = await handle(new Request(config.appOrigin + '/invite', { method: 'OPTIONS', headers: { origin: 'https://alias.invalid' } }));
     expect(res.status).toBe(204);
-    expect(res.headers.get('access-control-allow-origin')).toBe('https://demo.app.wassel.re');
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://alias.invalid');
     const allowed = (res.headers.get('access-control-allow-headers') ?? '').split(',').map((h) => h.trim());
     for (const header of ['authorization', 'apikey', 'content-type', 'x-client-info', 'x-wassel-service', 'x-wassel-tab', 'x-wassel-build']) expect(allowed).toContain(header);
   });
@@ -111,11 +112,11 @@ describe('administrator invitation capability', () => {
     expect(f.deps.generateLink).not.toHaveBeenCalled();
   });
   it('supports the existing administrator alias while delivering to public production', async () => {
-    const f = fixture(); const origin = 'https://wassel-developers.vercel.app';
+    const f = fixture(); const origin = 'https://alias.invalid';
     const response = await f.handle(f.request({ email: target.email, delivery: 'copy_link', redirect_to: origin + config.redirectPath }, { origin }));
     expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBe(origin);
     expect(f.deps.generateLink).toHaveBeenCalledWith(target.email, target, redirect);
-    expect(new URL((await response.json()).invitation_url).searchParams.get('redirect_to')).toBe('https://demo.app.wassel.re/auth/reset-password');
+    expect(new URL((await response.json()).invitation_url).searchParams.get('redirect_to')).toBe('https://app.invalid/auth/reset-password');
   });
 });

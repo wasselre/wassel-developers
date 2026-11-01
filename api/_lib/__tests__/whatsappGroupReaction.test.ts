@@ -16,7 +16,7 @@ const TARGET = `false_${GROUP}_3AC000000000000000_100000000000001@lid`;
 
 function reaction(id: string, payload: Record<string, unknown>) {
   const body = JSON.stringify({ event: 'message.reaction', id, session: 'app_sales', payload: { from: GROUP, timestamp: 1792256893, ...payload } });
-  return new Request('https://wassel-developers.vercel.app/api/webhook/waha', { method: 'POST', body, headers: { 'x-webhook-hmac': createHmac('sha512', 'fixture-secret').update(body).digest('hex') } });
+  return new Request('https://app.invalid/api/webhook/waha', { method: 'POST', body, headers: { 'x-webhook-hmac': createHmac('sha512', 'fixture-secret').update(body).digest('hex') } });
 }
 
 describe('WAHA group reactions', () => {

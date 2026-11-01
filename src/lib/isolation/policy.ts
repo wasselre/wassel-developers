@@ -1,4 +1,5 @@
 import { isolation, maqsam } from '../../../config/runtimeBindings.js';
+import { deploymentProjectRef, deploymentSupabaseUrl, isFakeProjectRef } from './deployment.js';
 import { instagramPathEnabled } from './instagram.js';
 import { whatsappPathEnabled } from './whatsapp.js';
 import { metaPathEnabled } from '../metaConnection/policy.js';
@@ -6,16 +7,38 @@ import { manychatTagsPathEnabled } from './manychatTags.js';
 import { clientSummaryPathEnabled } from './clientSummary.js';
 import { reservationLinkPathEnabled } from './reservationLink.js';
 
-export const PROJECT_REF = isolation.supabaseProjectRef as string | null;
+export const PROJECT_REF = deploymentProjectRef();
 export const CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF ?? 'unconfigured'}:`;
 
+/** The origin of this deployment's own Supabase project. Throws for anything else, and when no project is bound. */
 export function assertProjectUrl(value: string): string {
-  if (!PROJECT_REF) throw new Error('Alkhoyool Supabase project has not been bound yet.');
+  const ref = deploymentProjectRef();
+  if (!ref) throw new Error('This deployment has no Supabase project: set APP_PROJECT_REF (server) and VITE_APP_PROJECT_REF (browser).');
   const url = new URL(value);
-  if (url.protocol !== 'https:' || url.hostname !== `${PROJECT_REF}.supabase.co` || url.port || url.username || url.password) {
-    throw new Error('Supabase URL does not match the approved Alkhoyool project.');
+  if (url.protocol !== 'https:' || url.hostname !== `${ref}.supabase.co` || url.port || url.username || url.password) {
+    throw new Error('Supabase URL does not match this deployment\'s project.');
   }
   return url.origin;
+}
+
+/** False unless this server names its project and its Supabase URL is that project's. */
+export function deploymentBound(): boolean {
+  const url = deploymentSupabaseUrl();
+  if (!url) return false;
+  try {
+    assertProjectUrl(url);
+    return true;
+  } catch { return false; /* Unbound or mismatched: the caller refuses the request. */ }
+}
+
+/** What an API route answers while its deployment is not bound to its own project. */
+export const UNBOUND_RESPONSE = { error: 'This deployment is not bound to its Supabase project.', code: 'DEPLOYMENT_NOT_BOUND' } as const;
+
+/** Previews and other non-production deployments never reach a real database with the service role. */
+export function assertServiceAccessAllowed(): void {
+  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production' && !isFakeProjectRef(deploymentProjectRef())) {
+    throw new Error('Production database access is prohibited outside production deployments.');
+  }
 }
 
 // Reviewed routes authenticate callers and enforce their own runtime activation.
@@ -29,8 +52,8 @@ export function externalActionsEnabled(): boolean {
 }
 
 export function requireAppUrl(value: string | undefined): string {
-  if (!value?.trim()) throw new Error('APP_URL is required.');
+  if (!value?.trim()) throw new Error('APP_ORIGIN is required.');
   const url = new URL(value);
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid APP_URL.');
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid APP_ORIGIN.');
   return url.origin;
 }

@@ -3757,7 +3757,7 @@ BEGIN
     SELECT u.id INTO v_default
     FROM users u JOIN profiles pr ON pr.id = u.profile_id
     WHERE pr.is_admin AND u.is_active
-    ORDER BY (u.email = 'r.abanumay@wassel.re') DESC, u.created_at ASC
+    ORDER BY u.created_at ASC
     LIMIT 1;
   END IF;
 
@@ -10721,7 +10721,7 @@ AS $function$
        FROM public.users u
        JOIN public.profiles pr ON pr.id = u.profile_id
       WHERE pr.is_admin AND u.is_active
-      ORDER BY (u.email = 'r.abanumay@wassel.re') DESC, u.created_at ASC
+      ORDER BY u.created_at ASC
       LIMIT 1)
   );
 $function$;

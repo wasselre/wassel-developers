@@ -3,6 +3,7 @@ import voiceConfig from '../../../config/maqsam-voice.json' with {type:'json'};
 import {createVoiceProvider} from './voice.ts';
 import webpush from 'npm:web-push@3.6.7';
 import {getServiceClient} from '../_shared/supabase.ts';
+import {deploymentBinding} from '../_shared/deployment.ts';
 import {createProvider} from '../maqsam-auto-import/provider.ts';
 import {createHandler,type Delivery} from './handler.ts';
 const client=()=>getServiceClient('edge:maqsam-incoming-alerts');
@@ -16,7 +17,7 @@ let callIdPath:string[]|undefined;
 try{const parsed=JSON.parse(Deno.env.get('MAQSAM_INCOMING_CALL_ID_PATH')??'null');if(Array.isArray(parsed))callIdPath=parsed;}catch{/* Missing/invalid mapping fails closed. */}
 // Independent webhook and scheduler secrets. Never use the provider key as webhook authentication.
 Deno.serve(createHandler({
- enabled:config.enabled&&Deno.env.get('MAQSAM_INCOMING_ENABLED')==='true',projectUrl:Deno.env.get('SUPABASE_URL')??'',
+ enabled:config.enabled&&Deno.env.get('MAQSAM_INCOMING_ENABLED')==='true',projectUrl:Deno.env.get('SUPABASE_URL')??'',projectRef:deploymentBinding().supabaseProjectRef,appOrigin:deploymentBinding().appOrigin,
  webhookSecret:Deno.env.get('MAQSAM_INCOMING_WEBHOOK_SECRET')??'',schedulerSecret:Deno.env.get('MAQSAM_INCOMING_SCHEDULER_SECRET')??'',publicKey:privateKey&&subject?publicKey:'',callIdPath,
  getCall:id=>provider().get(id),
  stage:call=>rpc('app_maqsam_incoming_stage',{p_id:String(call.id),p_started:new Date(call.timestamp*1000).toISOString(),p_direction:call.type,p_state:call.state,p_phone:call.callerNumber??null}),

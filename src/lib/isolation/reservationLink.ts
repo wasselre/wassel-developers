@@ -13,13 +13,11 @@
 // - SMS (optional backup): one POST to the configured provider's send endpoint,
 //   while APP_SMS_ENABLED is 'true'.
 // Nothing else is sent.
+import { deploymentOrigin } from './deployment.js';
 
 export const reservationLinkCapability = {
   enabled: true,
   apiPaths: ['/api/reservation-link'],
-  // Customers see this address; the approved WhatsApp templates link to <publicOrigin>/r/{{1}}.
-  // The app's own custom domain for now (owner, 2026-10-19: no access to app.com DNS yet).
-  publicOrigin: 'https://demo.app.wassel.re',
   whatsapp: { origin: 'https://graph.facebook.com', version: 'v26.0', enableEnvironmentVariable: 'APP_WA_TEMPLATES_ENABLED', phoneNumberIdEnvironmentVariable: 'APP_WA_PHONE_NUMBER_ID' },
   enableEnvironmentVariable: 'APP_SMS_ENABLED',
   providerEnvironmentVariable: 'APP_SMS_PROVIDER',
@@ -34,8 +32,14 @@ export type SmsProvider = keyof typeof reservationLinkCapability.smsProviders;
 
 type Capability = Pick<typeof reservationLinkCapability, 'enabled' | 'apiPaths' | 'smsProviders' | 'whatsapp'>;
 
-/** The customer's link: always on the public address the WhatsApp templates point to. */
-export const reservationLinkFor = (token: string, origin: string = reservationLinkCapability.publicOrigin) => `${origin}/r/${token}`;
+/**
+ * The customer's link, on the address the approved WhatsApp templates point to
+ * (<APP_ORIGIN>/r/{{1}}). The browser has no APP_ORIGIN and passes its own page's origin.
+ */
+export function reservationLinkFor(token: string, origin: string | null = deploymentOrigin()): string {
+  if (!origin) throw new Error('APP_ORIGIN is required to build a reservation link.');
+  return `${origin}/r/${token}`;
+}
 
 export function isSmsProvider(value: string | undefined): value is SmsProvider {
   return !!value && Object.prototype.hasOwnProperty.call(reservationLinkCapability.smsProviders, value);

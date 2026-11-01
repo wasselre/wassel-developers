@@ -1,12 +1,13 @@
 import { next } from '@vercel/functions';
-import { apiPathEnabled } from './src/lib/isolation/policy.js';
+import { apiPathEnabled, deploymentBound, UNBOUND_RESPONSE } from './src/lib/isolation/policy.js';
 
 export default function middleware(request: Request) {
   // Share the capability boundary with Node handlers using native ESM imports.
   // Enabled routes continue to their authenticated handlers; version stays public.
   const path = new URL(request.url).pathname;
+  if (path !== '/api/version' && !deploymentBound()) return Response.json(UNBOUND_RESPONSE, { status: 503 });
   if (!apiPathEnabled(path)) {
-    return Response.json({ error: 'This capability is disabled during Alkhoyool setup.', code: 'CAPABILITY_DISABLED' }, { status: 503 });
+    return Response.json({ error: 'This capability is disabled for this deployment.', code: 'CAPABILITY_DISABLED' }, { status: 503 });
   }
   if (path !== '/api/version') return next();
   const raw = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim();

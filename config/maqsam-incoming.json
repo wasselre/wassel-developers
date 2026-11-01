@@ -1,6 +1,5 @@
 {
   "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "functionName": "maqsam-incoming-alerts",
   "enabled": true,
   "ringSeconds": 90,

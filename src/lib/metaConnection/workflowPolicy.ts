@@ -1,4 +1,5 @@
-import { metaAds, isolation } from '../../../config/runtimeBindings.js';
+import { assertProjectUrl } from '../isolation/policy.js';
+import { metaAds } from '../isolation/deployment.js';
 import {creativeFeatureOptOut} from './workflow.js';
 const digits=(v:unknown)=>typeof v==='string'&&/^\d{1,30}$/.test(v);
 const keys=(o:Record<string,unknown>,allowed:string[])=>Object.keys(o).every(k=>allowed.includes(k));
@@ -30,7 +31,7 @@ export function validWorkflowPayload(edge:string,p:Record<string,unknown>):boole
   if(edge==='adimages')return keys(p,[...base,'bytes'])&&typeof p.bytes==='string'&&p.bytes.length>0&&p.bytes.length<=42*1024*1024&&/^[A-Za-z0-9+/=]+$/.test(p.bytes);
   if(edge==='advideos') {
     if(!keys(p,[...base,'file_url'])||typeof p.file_url!=='string')return false;
-    try {const u=new URL(p.file_url);return u.origin===`https://${isolation.supabaseProjectRef}.supabase.co`&&u.pathname.startsWith('/storage/v1/object/sign/')&&!u.username&&!u.password&&!u.hash;}catch{return false;}
+    try {const u=new URL(p.file_url);return u.origin===assertProjectUrl(u.origin)&&u.pathname.startsWith('/storage/v1/object/sign/')&&!u.username&&!u.password&&!u.hash;}catch{return false;}
   }
   if(edge!=='adcreatives'||!keys(p,[...base,'object_story_spec','degrees_of_freedom_spec','contextual_multi_ads'])||!object(p.object_story_spec))return false;
   const o=p.object_story_spec;
@@ -53,7 +54,7 @@ export function validWorkflowPayload(edge:string,p:Record<string,unknown>):boole
 function hash(v:unknown){return typeof v==='string'&&/^[a-zA-Z0-9_-]{8,100}$/.test(v);}
 function https(v:unknown){try{const u=new URL(String(v));return typeof v==='string'&&u.protocol==='https:'&&!u.username&&!u.password&&!u.port;}catch{return false;}}
 export function workflowEdge(url:URL,method:string):WorkflowEdge|null {
-  if(!metaAds.pausedWorkflowEnabled||method!=='POST'||url.origin!=='https://graph.facebook.com'||url.search||url.hash||url.username||url.password)return null;
+  if(!metaAds.pausedWorkflowEnabled||!metaAds.adAccountId||method!=='POST'||url.origin!=='https://graph.facebook.com'||url.search||url.hash||url.username||url.password)return null;
   const base=`/${metaAds.graphVersion}/act_${metaAds.adAccountId}/`;
   if(!url.pathname.startsWith(base))return null;
   const edge=url.pathname.slice(base.length);

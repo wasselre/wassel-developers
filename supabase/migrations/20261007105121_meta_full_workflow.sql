@@ -106,7 +106,7 @@ BEGIN
  IF expected='created' AND s.definition->>'kind'='ad' AND NOT EXISTS(
   SELECT 1 FROM public.app_meta_workflow_steps x WHERE x.campaign_id=cid AND x.definition->>'kind'='ad' AND x.definition->>'contentId'=s.definition->>'contentId' AND x.state<>'created') THEN
   UPDATE public.app_marketing_execution e SET status='succeeded',reason=NULL,external_id=s.provider_id,
-   external_url='https://adsmanager.facebook.com/adsmanager/manage/ads?act=1516717759052853&selected_ad_ids='||s.provider_id,published_at=NULL,updated_at=now()
+   external_url='https://adsmanager.facebook.com/adsmanager/manage/ads?act='||(p_payload->>'ad_account_id')||'&selected_ad_ids='||s.provider_id,published_at=NULL,updated_at=now()
    WHERE e.campaign_id=cid AND e.content_id=(s.definition->>'contentId')::uuid AND e.kind='meta_ad' AND e.revision=(SELECT (value->>'revision')::integer FROM jsonb_array_elements(p.plan->'content') WHERE value->>'id'=s.definition->>'contentId');
  END IF;
  RETURN to_jsonb(s);

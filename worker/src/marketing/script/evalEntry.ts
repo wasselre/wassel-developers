@@ -15,6 +15,7 @@
  * deliberately identical; only the persistence/notify steps are removed.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { assertProjectUrl } from '../../lib/isolationPolicy.js';
 import {
   callRole, createRoleLedger, embed, hasKindPrefix, ledgerToJson, recordRoleUse, resolveRoles,
   PROVIDER_KINDS, type AiContext, type ProviderKind, type RoleConfig, type RoleKey,
@@ -61,7 +62,7 @@ function serviceClient(): SupabaseClient {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('eval misconfigured: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in the environment');
-  return createClient(url, key);
+  return createClient(assertProjectUrl(url), key);
 }
 
 /** Validate + map role overrides into RoleConfigs for AiContext.roles. */

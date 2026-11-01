@@ -1,7 +1,7 @@
 import { request } from 'node:https';
-import { instagramBinding as binding } from '../../../src/lib/isolation/instagramConfig.js';
+import { instagramAccount as account } from '../../../src/lib/isolation/deployment.js';
+import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 
-export const INSTAGRAM = binding.accounts.instagram;
 export class ProviderError extends Error {
   constructor(readonly status: number) { super(`Instagram provider request failed (${status || 'network'}).`); }
 }
@@ -19,8 +19,8 @@ export interface Team {
  * Legacy/global fetch remains isolated; this does not activate inherited integrations. */
 export async function providerRequest<T>(method: 'GET'|'POST'|'DELETE', path: string, body?: unknown): Promise<T> {
   const key = process.env.BUNDLE_SOCIAL_API_KEY?.trim();
-  if (!key || process.env.BUNDLE_SOCIAL_TEAM_ID?.trim() !== binding.teamId) throw new Error('Instagram provider settings are missing or do not match Alkhoyool.');
-  const allowed = (method === 'GET' && path === `/team/${binding.teamId}`)
+  if (!key || !account.teamId) throw new Error('Instagram provider settings are missing for this deployment.');
+  const allowed = (method === 'GET' && path === `/team/${account.teamId}`)
     || (method === 'POST' && ['/post/','/upload/from-url'].includes(path))
     || (method === 'GET' && /^\/post\/reference-key\/app-ig-[a-f0-9-]{36}$/.test(path))
     || (['GET','DELETE'].includes(method) && /^\/post\/[a-f0-9-]{36}$/.test(path));
@@ -46,18 +46,18 @@ export async function providerRequest<T>(method: 'GET'|'POST'|'DELETE', path: st
   });
 }
 export function verifyTeam(team: Team): boolean {
-  if (team.id !== binding.teamId || team.organizationId !== binding.organizationId) throw new Error('Instagram team does not match Alkhoyool.');
+  if (!team.id || team.id !== account.teamId || team.organizationId !== account.organizationId) throw new Error('Instagram team does not match this deployment.');
   const accounts = team.socialAccounts.filter(a => a.type === 'INSTAGRAM' && !a.deletedAt && !a.deleteOn);
-  return accounts.length === 1 && accounts[0]?.id === INSTAGRAM.bundleAccountId && accounts[0]?.externalId === INSTAGRAM.externalId && accounts[0]?.username === INSTAGRAM.handle;
+  return accounts.length === 1 && !!account.bundleAccountId && accounts[0]?.id === account.bundleAccountId && accounts[0]?.externalId === account.externalId && accounts[0]?.username === account.handle;
 }
 export function verifyPost(post: ProviderPost, referenceKey: string): void {
-  if (post.teamId !== binding.teamId || post.organizationId !== binding.organizationId || post.referenceKey !== referenceKey
-    || post.socialAccounts?.length !== 1 || post.socialAccounts[0]?.socialAccountId !== INSTAGRAM.bundleAccountId
-    || (post.socialAccounts[0]?.socialAccount && post.socialAccounts[0].socialAccount.externalId !== INSTAGRAM.externalId)) {
-    throw new Error('Instagram post does not match the approved Alkhoyool destination.');
+  if (post.teamId !== account.teamId || post.organizationId !== account.organizationId || post.referenceKey !== referenceKey
+    || post.socialAccounts?.length !== 1 || post.socialAccounts[0]?.socialAccountId !== account.bundleAccountId
+    || (post.socialAccounts[0]?.socialAccount && post.socialAccounts[0].socialAccount.externalId !== account.externalId)) {
+    throw new Error('Instagram post does not match this deployment\'s approved destination.');
   }
 }
-export const getTeam = () => providerRequest<Team>('GET', `/team/${binding.teamId}`);
+export const getTeam = () => providerRequest<Team>('GET', `/team/${account.teamId}`);
 export async function findPost(referenceKey: string): Promise<ProviderPost | null> {
   try { const post = await providerRequest<ProviderPost>('GET', `/post/reference-key/${referenceKey}`); verifyPost(post, referenceKey); return post; }
   catch (e) { if (e instanceof ProviderError && e.status === 404) return null; throw e; }
@@ -67,14 +67,15 @@ export async function getPost(id: string, referenceKey: string): Promise<Provide
 }
 export async function upload(url: string): Promise<string> {
   const parsed = new URL(url);
-  if (parsed.origin !== `https://${binding.supabaseProjectRef}.supabase.co` || !parsed.pathname.startsWith('/storage/v1/')) throw new Error('Only approved Alkhoyool storage may be uploaded.');
-  const file = await providerRequest<{ id: string; teamId: string; organizationId: string }>('POST','/upload/from-url',{teamId:binding.teamId,url});
-  if (file.teamId !== binding.teamId || file.organizationId !== binding.organizationId || !file.id) throw new Error('Uploaded media is outside the Alkhoyool team.');
+  assertProjectUrl(parsed.origin);
+  if (!parsed.pathname.startsWith('/storage/v1/')) throw new Error('Only this deployment\'s own storage may be uploaded.');
+  const file = await providerRequest<{ id: string; teamId: string; organizationId: string }>('POST','/upload/from-url',{teamId:account.teamId,url});
+  if (file.teamId !== account.teamId || file.organizationId !== account.organizationId || !file.id) throw new Error('Uploaded media is outside this deployment\'s team.');
   return file.id;
 }
 export async function create(referenceKey: string, postDate: string, data: Record<string,unknown>): Promise<ProviderPost> {
   if (Object.keys(data).join() !== 'INSTAGRAM') throw new Error('Only Instagram publishing is enabled.');
-  const post = await providerRequest<ProviderPost>('POST','/post/',{teamId:binding.teamId,title:'Alkhoyool approved creative',referenceKey,postDate,status:'SCHEDULED',socialAccountTypes:['INSTAGRAM'],data});
+  const post = await providerRequest<ProviderPost>('POST','/post/',{teamId:account.teamId,title:'Approved creative',referenceKey,postDate,status:'SCHEDULED',socialAccountTypes:['INSTAGRAM'],data});
   verifyPost(post, referenceKey); return post;
 }
 export const remove = (id: string) => providerRequest('DELETE',`/post/${id}`);

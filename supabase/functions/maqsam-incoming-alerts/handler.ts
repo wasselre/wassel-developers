@@ -2,7 +2,7 @@ import { type ProviderCall } from '../maqsam-auto-import/provider.ts';
 import {VoiceError,type VoiceStatus} from './voice.ts';
 export type Delivery = {id:string;lease:string;endpoint:string;p256dh:string;auth:string;payload:Record<string,unknown>;expires_at:string};
 export interface Dependencies {
-  enabled:boolean;projectUrl:string;webhookSecret:string;schedulerSecret:string;publicKey:string;callIdPath?:string[];
+  enabled:boolean;projectUrl:string;projectRef:string;appOrigin:string;webhookSecret:string;schedulerSecret:string;publicKey:string;callIdPath?:string[];
   getCall(id:string):Promise<ProviderCall>;
   stage(call:ProviderCall):Promise<void>;
   refreshIds():Promise<string[]>;
@@ -19,7 +19,6 @@ export interface Dependencies {
   now?:()=>number;
 }
 const validId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
-const allowedOrigins=new Set(['https://demo.app.wassel.re','https://wassel-developers.vercel.app','https://wassel-developers.vercel.app']);
 /** Server-configured mapping, chosen only after observing the real account callback. */
 export function mappedCallId(body:Record<string,unknown>,path:string[]|undefined):string|null {
  if(!Array.isArray(path)||!path.length||path.length>5||path.some(key=>typeof key!=='string'||!/^[A-Za-z0-9_]{1,40}$/.test(key)||['__proto__','prototype','constructor'].includes(key)))return null;
@@ -29,6 +28,7 @@ export function mappedCallId(body:Record<string,unknown>,path:string[]|undefined
  return validId(value)?value:null;
 }
 export function createHandler(d:Dependencies) {
+ const allowedOrigins=new Set(d.appOrigin?[d.appOrigin]:[]);
  return async(req:Request)=>{
   const origin=req.headers.get('origin');
   const cors:Record<string,string>=origin&&allowedOrigins.has(origin)?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization, content-type','Access-Control-Max-Age':'600',Vary:'Origin'}:{};
@@ -36,7 +36,7 @@ export function createHandler(d:Dependencies) {
   if(origin&&!allowedOrigins.has(origin))return reply(403,{error:'Unapproved app origin'});
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
   if(req.method!=='POST')return reply(405,{error:'POST required'});
-  if(!d.enabled||d.projectUrl!=='https://bcarvwvdwybriatohjoz.supabase.co')return reply(503,{error:'Incoming call alerts are not activated'});
+  if(!d.enabled||!d.projectRef||d.projectUrl!==`https://${d.projectRef}.supabase.co`)return reply(503,{error:'Incoming call alerts are not activated'});
   if(Number(req.headers.get('content-length'))>4096)return reply(413,{error:'Request too large'});
   let body:Record<string,unknown>;
   try{const raw=await req.text();if(raw.length>4096)return reply(413,{error:'Request too large'});body=JSON.parse(raw);if(!body||typeof body!=='object'||Array.isArray(body))throw 0;}catch{return reply(400,{error:'Invalid request'});}

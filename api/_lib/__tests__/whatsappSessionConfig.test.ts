@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildWhatsAppSessionConfig } from '../whatsappSessionConfig';
-const app = 'https://wassel-developers.vercel.app';
-describe('Protected Alkhoyool webhook configuration', () => {
+const app = 'https://app.invalid';
+describe('Protected webhook configuration', () => {
   it('signs events and delivers through the existing protection header, without putting keys in URLs', () => {
     const config = buildWhatsAppSessionConfig(app, 'h'.repeat(64), 'b'.repeat(32));
     expect(config.webhooks[0]?.url).toBe(app + '/api/webhook/waha');
@@ -15,7 +15,7 @@ describe('Protected Alkhoyool webhook configuration', () => {
     expect(() => buildWhatsAppSessionConfig(app, 'short', 'b'.repeat(32))).toThrow('fresh webhook secret');
   });
   it('rejects foreign destinations and header injection', () => {
-    expect(() => buildWhatsAppSessionConfig('https://other.invalid', 'h'.repeat(64), 'b'.repeat(32))).toThrow('reviewed Alkhoyool');
+    expect(() => buildWhatsAppSessionConfig('https://other.invalid', 'h'.repeat(64), 'b'.repeat(32))).toThrow('own application address');
     expect(() => buildWhatsAppSessionConfig(app, 'h'.repeat(64), 'b'.repeat(32) + '\r\nExtra:value')).toThrow('server-side webhook access');
   });
 });

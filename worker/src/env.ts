@@ -171,7 +171,7 @@ export function loadEnv(): WorkerEnv {
     WATCHDOG_INTERVAL_MS: parseInt(process.env.WATCHDOG_INTERVAL_MS ?? '300000', 10),
     SOFFICE_BIN: process.env.SOFFICE_BIN ?? 'soffice',
     GS_BIN: process.env.GS_BIN ?? 'gs',
-    APP_URL: requireAppUrl(process.env.APP_URL),
+    APP_URL: requireAppUrl(process.env.APP_ORIGIN),
     WHATSAPP_AI_SECRET: process.env.WHATSAPP_AI_SECRET ?? null,
     WORKFLOW_RUNNER_SECRET: process.env.WORKFLOW_RUNNER_SECRET ?? null,
     WORKFLOW_PROOF_ONLY: process.env.WORKFLOW_PROOF_ONLY === '1',

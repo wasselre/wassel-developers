@@ -4,10 +4,10 @@ import {callData,createProvider,parseCall} from './provider';
 const call=(id=1)=>parseCall({id,timestamp:1791360000,type:'inbound',state:'serviced',handlingTime:30,ringingTime:4,waitingTime:0,duration:34,summary:{ar:'ملخص'},segments:[{speaker:'agent',content:'Hello',start_time:0,end_time:1}]});
 const secret='test-only-scheduler-secret-long-enough';
 function fixture(overrides:Partial<ImportDependencies>={}){
- const deps:ImportDependencies={projectUrl:'https://bcarvwvdwybriatohjoz.supabase.co',projectRef:'bcarvwvdwybriatohjoz',secret,enabled:true,maxBytes:25*1024*1024,
+ const deps:ImportDependencies={projectUrl:'https://faketestproject00000.supabase.co',projectRef:'faketestproject00000',secret,enabled:true,maxBytes:25*1024*1024,
  claim:vi.fn(async()=>({lease:'lease',start:10,end:20,page:1})),stage:vi.fn(async()=>{}),checkpoint:vi.fn(async()=>{}),retries:vi.fn(async()=>[]),retryDone:vi.fn(async()=>{}),archive:vi.fn(async()=>{}),
  provider:{list:vi.fn(async()=>[call()]),get:vi.fn(async()=>call()),recording:vi.fn(async()=>null)},...overrides};
- const handle=createImportHandler(deps),request=(token=secret)=>new Request('https://bcarvwvdwybriatohjoz.supabase.co/functions/v1/maqsam-auto-import',{method:'POST',headers:{authorization:`Bearer ${token}`},body:'{"phone":"ignored","account":"ignored"}'});
+ const handle=createImportHandler(deps),request=(token=secret)=>new Request('https://faketestproject00000.supabase.co/functions/v1/maqsam-auto-import',{method:'POST',headers:{authorization:`Bearer ${token}`},body:'{"phone":"ignored","account":"ignored"}'});
  return {deps,handle,request};
 }
 describe('Automatic Maqsam import',()=>{

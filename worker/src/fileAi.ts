@@ -16,7 +16,7 @@ const server = createServer((req, res) => {
   if (req.method !== 'GET' || req.url !== '/healthz') { res.writeHead(404).end(); return; }
   res.writeHead(busy || Date.now() - lastClaimOk < 180_000 ? 200 : 503, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ application: 'wassel-developers', capability: 'file-enrichment-only',
-    project: 'bcarvwvdwybriatohjoz', sha: process.env.RELEASE_SHA ?? 'local', busy }));
+    project: process.env.APP_PROJECT_REF, sha: process.env.RELEASE_SHA ?? 'local', busy }));
 });
 server.listen(Number(process.env.PORT ?? 8080), '0.0.0.0');
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopping = true; });

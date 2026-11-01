@@ -1,11 +1,12 @@
 import { getServiceClient } from '../_shared/supabase.ts';
+import { deploymentBinding } from '../_shared/deployment.ts';
 import { createInvitationHandler, InvitationEmailError } from './handler.ts';
 import config from '../../../config/team-invitations.json' with { type: 'json' };
 
 // Gateway verification is off; getUser validates each Bearer token below.
 Deno.serve(createInvitationHandler({
   projectUrl: Deno.env.get('SUPABASE_URL') ?? '',
-  config,
+  config: { ...config, ...deploymentBinding() },
   async authenticate(token) {
     const client = getServiceClient('edge:invite-user');
     const { data, error } = await client.auth.getUser(token);
@@ -15,15 +16,14 @@ Deno.serve(createInvitationHandler({
       if (claimsError || claims?.claims?.aal !== 'aal2') return 'member';
     }
     const { data: actor, error: actorError } = await client.from('users')
-      .select('id,profile_id').eq('auth_uid', data.user.id).eq('is_active', true).maybeSingle();
+      .select('id').eq('auth_uid', data.user.id).eq('is_active', true).maybeSingle();
     if (actorError) throw actorError;
     if (!actor) return 'member';
-    // System owners invite people (docs/workspaces-access.md); the approved
-    // profile is still honoured until every owner is recorded.
+    // System owners invite people (docs/workspaces-access.md).
     const { data: owner, error: ownerError } = await client.from('app_system_owners')
       .select('user_id').eq('user_id', actor.id).maybeSingle();
-    if (ownerError && ownerError.code !== '42P01') throw ownerError;
-    return owner || actor.profile_id === config.administratorProfileId ? 'administrator' : 'member';
+    if (ownerError) throw ownerError;
+    return owner ? 'administrator' : 'member';
   },
   async findTarget(email) {
     const { data, error } = await getServiceClient('edge:invite-user').from('users')
@@ -48,9 +48,8 @@ Deno.serve(createInvitationHandler({
     if (error || !data.properties?.action_link || !data.user?.id) throw new Error('Link creation failed');
     return { url: data.properties.action_link, authId: data.user.id };
   },
-  // Emails go out through Auth's custom SMTP (Resend, app@wassel.re) —
-  // the same path Wassel uses: an invitation for a new login, a password-reset
-  // email for a login that already exists.
+  // Emails go out through Auth's custom SMTP: an invitation for a new login,
+  // a password-reset email for a login that already exists.
   async sendEmail(email, target, redirectTo) {
     const client = getServiceClient('edge:invite-user');
     const failed = (error: { message?: string } | null) =>

@@ -1,5 +1,6 @@
 import config from '../../../config/maqsam-auto-import.json' with { type: 'json' };
 import { getServiceClient } from '../_shared/supabase.ts';
+import { deploymentBinding } from '../_shared/deployment.ts';
 import { createProvider } from './provider.ts';
 import { createImportHandler, type Claim, type Retry } from './handler.ts';
 
@@ -11,7 +12,7 @@ const provider=()=>createProvider(config.apiOrigin,Deno.env.get('MAQSAM_AUTO_IMP
 // Deploy this endpoint with custom Bearer authentication (verify_jwt=false).
 // The random scheduler token is stored in Vault and Edge secrets, never in a URL.
 Deno.serve(createImportHandler({
-  projectUrl:Deno.env.get('SUPABASE_URL')??'',projectRef:config.supabaseProjectRef,
+  projectUrl:Deno.env.get('SUPABASE_URL')??'',projectRef:deploymentBinding().supabaseProjectRef,
   secret:Deno.env.get('MAQSAM_AUTO_IMPORT_SYNC_SECRET')??'',
   enabled:config.enabled&&Deno.env.get('MAQSAM_AUTO_IMPORT_ENABLED')==='true',maxBytes:config.recordingMaxBytes,
   claim:()=>rpc<Claim|null>('app_maqsam_auto_claim'),

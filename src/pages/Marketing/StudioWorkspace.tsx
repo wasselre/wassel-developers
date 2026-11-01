@@ -158,7 +158,7 @@ export default function StudioWorkspace() {
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
   const [data, setData] = useState<WorkspaceData | null>(null);
-  const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:'app_ar'});
+  const [instagram,setInstagram]=useState<InstagramConnection>({ready:false,connected:false,handle:''});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);

@@ -16,7 +16,7 @@ export function createImportHandler(deps:ImportDependencies) {
     if(req.method!=='POST')return reply(405,{error:'POST required'});
     // No browser sessions, caller-selected URLs, account, filters, or target identifiers.
     if(deps.secret.length<32 || req.headers.get('authorization')!==`Bearer ${deps.secret}`)return reply(401,{error:'Scheduler authentication required'});
-    if(deps.projectRef!=='bcarvwvdwybriatohjoz'||deps.projectUrl!==`https://${deps.projectRef}.supabase.co`)return reply(503,{error:'Project binding mismatch'});
+    if(!deps.projectRef||deps.projectUrl!==`https://${deps.projectRef}.supabase.co`)return reply(503,{error:'Project binding mismatch'});
     if(!deps.enabled)return reply(503,{error:'Automatic import is disabled'});
     let claim:Claim|null=null, ingested=0,archived=0,retryErrors=0, step='claim';
     const now=deps.now??Date.now,deadline=now()+45_000;

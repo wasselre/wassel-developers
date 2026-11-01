@@ -1,16 +1,9 @@
 {
   "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "provider": "waha",
   "engine": "GOWS",
   "sessionPrefix": "app_",
   "salesSession": "app_sales",
-  "approvedSessions": [
-    "app_sales",
-    "app_rep_554435451"
-  ],
-  "gatewayOrigin": null,
-  "proxyOrigin": "https://app-34-18-30-200.sslip.io",
   "pairingEnabled": true,
   "inboundEnabled": true,
   "sendingEnabled": true,

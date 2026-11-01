@@ -6,7 +6,7 @@ import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnect
 /** Defense at the global server transport, including raw fetch and legacy callers. */
 export function guardMetaMutations(original: typeof fetch): typeof fetch {
   return async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), process.env.APP_URL);
+    const url = new URL(input instanceof Request ? input.url : String(input), process.env.APP_ORIGIN);
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     // The reservation code/link templates (src/lib/isolation/reservationLink.ts) are messages, not advertising changes.
     if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method)) {

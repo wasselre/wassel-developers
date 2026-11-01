@@ -1,4 +1,4 @@
-import { whatsapp as config, whatsappCloudPhone as phone } from '../../../config/runtimeBindings.js';
+import { whatsapp as config } from '../../../config/runtimeBindings.js';
 
 export const whatsappStructure = config;
 export type WhatsAppPurpose = 'sales' | 'operations';
@@ -9,12 +9,14 @@ export interface WhatsAppDraft {
   label_ar: string;
   label_en: string;
   pairing_enabled: boolean;
+  /** Set once the linked phone was confirmed: the line then takes part in messaging. */
+  inbound_enabled?: boolean;
   version: number;
   /** The salesperson a sales line belongs to (project sends from their tasks go out on it). */
   owner_user_id?: string | null;
 }
 export function emptySalesDraft(): WhatsAppDraft {
-  return { session_name: config.salesSession, expected_phone: phone.expectedPhone, purpose: 'sales', label_ar: 'مبيعات الخيول العربية', label_en: 'Alkhoyool Sales', pairing_enabled: false, version: 0 };
+  return { session_name: config.salesSession, expected_phone: null, purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales', pairing_enabled: false, version: 0 };
 }
 export function normalizeWhatsAppPhone(value: string): string | null {
   let phone = value.trim().replace(/[٠-٩]/g, n => String('٠١٢٣٤٥٦٧٨٩'.indexOf(n))).replace(/[\s()-]/g, '');

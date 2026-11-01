@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { whatsapp } from '../../../config/runtimeBindings';
-import { permitsWhatsAppPairing, whatsappPathEnabled } from './whatsapp';
+import { whatsapp } from './deployment';
+import { gatewaySession, permitsWhatsAppPairing, whatsappPathEnabled } from './whatsapp';
 import { guardedFetch } from './network';
 
-const origin = 'https://app-34-18-30-200.sslip.io';
+const origin = 'https://gateway.invalid';
 const paused = { ...whatsapp, inboundEnabled: false, sendingEnabled: false, mediaSendingEnabled: false };
 const textOnly = { ...whatsapp, mediaSendingEnabled: false };
-describe('reviewed Alkhoyool pairing and messaging capability', () => {
+describe('reviewed pairing and messaging capability', () => {
   it('opens the session handler, and messaging routes only once activated', () => {
     expect(whatsappPathEnabled('/api/whatsapp/session')).toBe(true);
     for (const path of ['/api/webhook/waha', '/api/haberchat/messages', '/api/haberchat/chats/966500000001%40c.us', '/api/haberchat/files/wf_app_sales%2Fa.jpg',
@@ -26,7 +26,10 @@ describe('reviewed Alkhoyool pairing and messaging capability', () => {
     }
     expect(whatsappPathEnabled('/api/webhook/waha', { ...whatsapp, pairingEnabled: false })).toBe(false);
     expect(whatsappPathEnabled('/api/whatsapp/session', { ...whatsapp, pairingEnabled: false })).toBe(false);
-    expect(whatsappPathEnabled('/api/whatsapp/session', { ...whatsapp, supabaseProjectRef: 'foreign' })).toBe(false);
+    vi.stubEnv('APP_PROJECT_REF', '');
+    expect(whatsappPathEnabled('/api/whatsapp/session')).toBe(false);
+    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sessions'), 'GET')).toBe(false);
+    vi.unstubAllEnvs();
   });
   it('allows the exact owned lifecycle and pairing paths', () => {
     for (const [method, path] of [
@@ -52,32 +55,41 @@ describe('reviewed Alkhoyool pairing and messaging capability', () => {
     expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sendImage'), 'POST', textOnly)).toBe(false);
     expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sendText'), 'POST', textOnly)).toBe(true);
   });
-  it('denies other send routes, deletion, other sessions, origins and credential tricks', () => {
+  it('denies other send routes, deletion, malformed sessions, origins and credential tricks', () => {
     for (const [method, url] of [
       ['POST', origin + '/waha/api/sendLocation'], ['POST', origin + '/waha/api/sendLinkPreview'], ['GET', origin + '/waha/api/sendImage'], ['GET', origin + '/waha/api/sendText'],
       ['POST', origin + '/waha/api/sendText?session=app_sales'],
-      ['GET', origin + '/waha/api/files/app_other/a.jpeg'], ['GET', origin + '/waha/api/app_other/lids/1%40lid'],
+      ['GET', origin + '/waha/api/files/other/a.jpeg'], ['GET', origin + '/waha/api/App_Other/lids/1%40lid'],
       ['GET', origin + '/waha/api/app_sales/chats/966500000001%40c.us/messages'],
       ['DELETE', origin + '/waha/api/sessions/app_sales'],
       ['POST', origin + '/waha/api/sessions/app_sales/logout'],
-      ['GET', origin + '/waha/api/sessions/app_other'],
+      ['GET', origin + '/waha/api/sessions/app_../other'],
       ['GET', 'https://foreign.example/waha/api/sessions'],
       ['GET', origin + '/waha/api/sessions?key=anything'],
       ['GET', origin + '/waha/api/app_sales/auth/qr?format=image&key=anything'],
       ['GET', origin.replace('https://', 'https://user:password@') + '/waha/api/sessions'],
     ]) expect(permitsWhatsAppPairing(new URL(url), method)).toBe(false);
   });
-  it('a second reviewed line gets the same routes; unlisted sessions stay denied', () => {
-    const two = { ...whatsapp, approvedSessions: ['app_sales', 'app_rep_ahmed'] };
+  it('names the line a route is for, so the registry can answer for it', () => {
+    for (const path of ['/sessions/app_rep_ahmed', '/sessions/app_rep_ahmed/start', '/app_rep_ahmed/auth/qr', '/app_rep_ahmed/lids/1%40lid', '/files/app_rep_ahmed/3EB0.jpeg'])
+      expect(gatewaySession(new URL(origin + '/waha/api' + path)), path).toBe('app_rep_ahmed');
+    for (const path of ['/sessions', '/sendText']) expect(gatewaySession(new URL(origin + '/waha/api' + path)), path).toBeNull();
+  });
+  it('gives every well-formed line the same routes and no others; the registry decides which lines exist', () => {
     for (const [method, path] of [
       ['GET', '/sessions/app_rep_ahmed'], ['PUT', '/sessions/app_rep_ahmed'], ['POST', '/sessions/app_rep_ahmed/start'],
       ['POST', '/sessions/app_rep_ahmed/restart'], ['POST', '/sessions/app_rep_ahmed/stop'], ['GET', '/app_rep_ahmed/auth/qr'],
       ['POST', '/app_rep_ahmed/auth/request-code'], ['GET', '/app_rep_ahmed/lids/1%40lid'], ['GET', '/files/app_rep_ahmed/3EB0.jpeg'],
-    ]) expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method, two), `${method} ${path}`).toBe(true);
-    for (const [method, path] of [['GET', '/sessions/app_other'], ['POST', '/app_other/auth/request-code'], ['DELETE', '/sessions/app_rep_ahmed'],
-      ['POST', '/sessions/app_rep_ahmed/logout'], ['GET', '/files/app_other/a.jpeg']])
-      expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method, two), `${method} ${path}`).toBe(false);
-    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sessions/app_rep_ahmed'), 'GET', { ...two, approvedSessions: ['Not_valid'] })).toBe(false);
+    ]) expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method), `${method} ${path}`).toBe(true);
+    for (const [method, path] of [['DELETE', '/sessions/app_rep_ahmed'], ['POST', '/sessions/app_rep_ahmed/logout']])
+      expect(permitsWhatsAppPairing(new URL(origin + '/waha/api' + path), method), `${method} ${path}`).toBe(false);
+  });
+  it('reaches no gateway but this deployment\'s own', () => {
+    vi.stubEnv('WAHA_PROXY_URL', 'https://another-gateway.invalid');
+    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sessions'), 'GET')).toBe(false);
+    vi.stubEnv('WAHA_PROXY_URL', '');
+    expect(permitsWhatsAppPairing(new URL(origin + '/waha/api/sessions'), 'GET')).toBe(false);
+    vi.unstubAllEnvs();
   });
   it('permits exact egress without enabling generic HTTP or redirects', async () => {
     const transport = vi.fn(async () => new Response('ok'));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { metaAds } from '../../../config/runtimeBindings';
+import { metaAds } from './deployment';
 import { metaInsightsPathEnabled, permitsMetaInsightsRead } from './metaInsights';
 import { apiPathEnabled } from './policy';
 

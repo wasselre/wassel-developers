@@ -1,7 +1,5 @@
 {
   "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
-  "sourceCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
   "enabled": false,
   "providerEnabled": false,
   "workerEnabled": false,

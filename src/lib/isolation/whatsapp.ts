@@ -1,26 +1,30 @@
-import { isolation, whatsapp } from '../../../config/runtimeBindings.js';
+import { deploymentProjectRef, whatsapp } from './deployment.js';
 
 type PairingBinding = {
-  application: string; supabaseProjectRef: string; proxyOrigin: string | null;
+  application: string; proxyOrigin: string | null;
   salesSession: string; pairingEnabled: boolean;
-  /** Reviewed WhatsApp lines (WAHA sessions); each is still bound to its registry row and phone. */
-  approvedSessions?: string[];
   inboundEnabled?: boolean; sendingEnabled?: boolean; mediaSendingEnabled?: boolean;
 };
 
 function approved(binding: PairingBinding): boolean {
   return binding.application === 'wassel-developers'
-    && binding.supabaseProjectRef === isolation.supabaseProjectRef
+    && !!deploymentProjectRef()
     && binding.salesSession === 'app_sales'
     && binding.pairingEnabled === true;
 }
 
 const SEGMENT = '[^/?#]+';
-const OWN_SESSION = /^app_[a-z0-9_]{1,48}$/;
+const SESSION = 'app_[a-z0-9_]{1,48}';
+const NAMED_SESSION = new RegExp(`^/waha/api/(?:sessions/|files/)?(${SESSION})(?:/|$)`);
 
-/** The operations line plus every reviewed line in config/whatsapp.json. */
-export function approvedSessions(binding: PairingBinding = whatsapp): string[] {
-  return [...new Set([binding.salesSession, ...(binding.approvedSessions ?? [])])].filter((s) => OWN_SESSION.test(s));
+/**
+ * The line a gateway URL names, or null for a route that names none (the session
+ * list, and the send routes, which carry it in the body). Approved lines live in
+ * this company's own app_whatsapp_connections registry, so whether this one is
+ * approved takes a database read: see permitsWhatsAppLine (api/_lib/networkIsolation.ts).
+ */
+export function gatewaySession(url: URL): string | null {
+  return url.pathname.match(NAMED_SESSION)?.[1] ?? null;
 }
 
 /**
@@ -45,30 +49,29 @@ export function whatsappPathEnabled(path: string, binding: PairingBinding = what
 }
 
 /**
- * Server egress may reach only the reviewed sessions (approvedSessions): their
- * lifecycle and pairing, and once activated, the exact messaging routes the webhook and
- * the send endpoint use. The relay re-checks that a send names an own session.
+ * The exact gateway routes server egress may use, on this deployment's own gateway
+ * and only for well-formed line names: their lifecycle and pairing, and once
+ * activated, the messaging routes the webhook and the send endpoint use. The relay
+ * re-checks that a send names an own session. This answers for the route alone; the
+ * guard then asks the registry about the line (gatewaySession).
  */
 export function permitsWhatsAppPairing(url: URL, method: string, binding: PairingBinding = whatsapp): boolean {
   if (!approved(binding) || !binding.proxyOrigin || url.origin !== binding.proxyOrigin
       || url.protocol !== 'https:' || url.username || url.password || url.hash) return false;
   const root = '/waha/api/sessions';
-  const sessions = approvedSessions(binding);
-  const own = (pattern: (session: string) => string) => sessions.some((s) => url.pathname === pattern(s));
-  if (method === 'GET' && own((s) => `/waha/api/${s}/auth/qr`))
+  const route = (pattern: string) => new RegExp(`^${pattern}$`).test(url.pathname);
+  if (method === 'GET' && route(`/waha/api/${SESSION}/auth/qr`))
     return ['', '?format=image', '?format=raw'].includes(url.search);
   if (url.pathname === root && method === 'GET') return ['', '?all=true'].includes(url.search);
   if (url.search) return false;
   if (url.pathname === root) return method === 'POST';
-  if (own((s) => `${root}/${s}`)) return method === 'GET' || method === 'PUT';
-  if (method === 'POST' && ['start', 'restart', 'stop'].some((action) => own((s) => `${root}/${s}/${action}`))) return true;
-  if (method === 'POST' && own((s) => `/waha/api/${s}/auth/request-code`)) return true;
+  if (route(`${root}/${SESSION}`)) return method === 'GET' || method === 'PUT';
+  if (method === 'POST' && route(`${root}/${SESSION}/(?:start|restart|stop)`)) return true;
+  if (method === 'POST' && route(`/waha/api/${SESSION}/auth/request-code`)) return true;
   if (binding.sendingEnabled === true && method === 'POST' && url.pathname === '/waha/api/sendText') return true;
   if (binding.sendingEnabled === true && binding.mediaSendingEnabled === true && method === 'POST'
       && /^\/waha\/api\/send(?:Image|File|Video|Voice)$/.test(url.pathname)) return true;
   // LID → phone, group names and transient media for inbound messages.
-  return binding.inboundEnabled === true && method === 'GET' && sessions.some((s) =>
-    new RegExp(`^/waha/api/${s}/(?:lids|groups)/${SEGMENT}$`).test(url.pathname)
-    || new RegExp(`^/waha/api/files/${s}/${SEGMENT}$`).test(url.pathname)
-  );
+  return binding.inboundEnabled === true && method === 'GET'
+    && (route(`/waha/api/${SESSION}/(?:lids|groups)/${SEGMENT}`) || route(`/waha/api/files/${SESSION}/${SEGMENT}`));
 }

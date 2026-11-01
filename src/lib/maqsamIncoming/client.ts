@@ -1,5 +1,6 @@
 import binding from '../../../config/maqsam-incoming.json';
 import {supabase} from '@/lib/supabase';
+import {PROJECT_REF} from '@/lib/isolation/policy';
 export interface IncomingCall {provider_id:string;recipient_id:string;caller_phone:string|null;state:'ringing'|'active'|'ended'|'expired';started_at:string;expires_at:string}
 export interface IncomingSettings {enabled:boolean;recipient_id:string|null}
 export interface Preview {settings():Promise<IncomingSettings|null>;save(value:IncomingSettings):Promise<void>;calls(user:string):Promise<IncomingCall[]>;device(action:string,endpoint?:string):Promise<Record<string,unknown>>}
@@ -31,6 +32,6 @@ export async function deviceRequest(action:'device-status'|'test',endpoint?:stri
  if(incomingPreview())return preview!.device(action,endpoint);
  if(!incomingEnabled()||!supabase)throw new Error('Call alerts not activated');
  const {data:{session}}=await supabase.auth.getSession();if(!session)throw new Error('Sign in again');
- const res=await fetch(`https://${binding.supabaseProjectRef}.supabase.co/functions/v1/${binding.functionName}`,{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({action,...(endpoint?{endpoint}:{})}),signal:AbortSignal.timeout(55000)});
+ const res=await fetch(`https://${PROJECT_REF}.supabase.co/functions/v1/${binding.functionName}`,{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({action,...(endpoint?{endpoint}:{})}),signal:AbortSignal.timeout(55000)});
  const result=await res.json();if(!res.ok)throw new Error(result.error??'Call alert request failed');return result;
 }

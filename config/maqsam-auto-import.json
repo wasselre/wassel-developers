@@ -1,7 +1,5 @@
 {
   "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
-  "account": "alkhyool",
   "apiOrigin": "https://api.mq.maqsam.com",
   "functionName": "maqsam-auto-import",
   "modelName": "phone_calls",

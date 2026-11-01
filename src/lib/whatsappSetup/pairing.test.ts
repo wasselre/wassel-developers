@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { pairingDecision, pairingPhone, safePairingCode } from './pairing';
 describe('Cloud-phone linking', () => {
   it('links only the number recorded by the server', () => {
-    expect(pairingPhone('+966539488231')).toBe('966539488231');
+    expect(pairingPhone('+966500000009')).toBe('966500000009');
     expect(() => pairingPhone(null)).toThrow();
-    expect(() => pairingPhone('966539488231')).toThrow();
+    expect(() => pairingPhone('966500000009')).toThrow();
   });
   it('keeps a successful link even when it completes at the deadline', () => {
     expect(pairingDecision('WORKING', 0, 120000)).toBe('connected');

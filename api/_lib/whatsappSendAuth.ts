@@ -24,6 +24,7 @@
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { assertProjectUrl } from '../../src/lib/isolation/policy.js';
 import { getServiceSupabase } from './supabaseServer.js';
 import { uuidV5FromWidSync } from './chatIngest.js';
 import { logServerActivity } from './activityLogger.js';
@@ -66,7 +67,7 @@ function callerClient(req: Request): SupabaseClient | null {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const anon = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !anon) return null;
-  return createClient(url, anon, {
+  return createClient(assertProjectUrl(url), anon, {
     auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

@@ -10,7 +10,7 @@
 // false; api/_lib/meta/transport.ts refuses every non-GET Graph request).
 // Who may start an import, and how often, is decided by the database
 // (app_meta_insights_claim, switched off until activated).
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds } from './deployment.js';
 
 export const metaInsightsCapability = {
   enabled: true,
@@ -34,7 +34,7 @@ export function metaInsightsPathEnabled(path: string, config: Capability = metaI
 export function permitsMetaInsightsRead(url: URL, method: string,
   enabled = typeof process !== 'undefined' && process.env?.APP_META_INSIGHTS_ENABLED === 'true',
   config: Capability = metaInsightsCapability, binding: Binding = metaAds): boolean {
-  if (!enabled || !config.enabled || binding.writesEnabled !== false || method !== 'GET') return false;
+  if (!enabled || !config.enabled || !binding.adAccountId || binding.writesEnabled !== false || method !== 'GET') return false;
   if (url.origin !== config.apiOrigin || url.username || url.password || url.hash) return false;
   const account = `/${binding.graphVersion}/act_${binding.adAccountId}`;
   if (!(config.edges as readonly string[]).some((edge) => url.pathname === (edge ? `${account}/${edge}` : account))) return false;

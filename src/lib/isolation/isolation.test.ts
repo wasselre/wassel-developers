@@ -7,7 +7,7 @@ import { isolatedHandler } from '../../../api/_lib/isolation';
 describe('independent foundation', () => {
   it('rejects database connections to any other project', () => {
     expect(() => assertProjectUrl('https://some-other-company.supabase.co')).toThrow();
-    expect(() => requireAppUrl(undefined)).toThrow('APP_URL');
+    expect(() => requireAppUrl(undefined)).toThrow('APP_ORIGIN');
   });
   it('accepts the bound project and keeps redirects blocked', async () => {
     const origin = `https://${PROJECT_REF}.supabase.co`;

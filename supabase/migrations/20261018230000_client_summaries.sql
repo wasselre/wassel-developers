@@ -264,19 +264,21 @@ REVOKE ALL ON FUNCTION public.app_client_summary(uuid, boolean), public.app_clie
 GRANT EXECUTE ON FUNCTION public.app_client_summary(uuid, boolean), public.app_client_summary_refresh(uuid) TO authenticated, service_role;
 
 -- ------------------------------------------------------------------ scheduler
--- Every minute, only while the queue has due work and the worker's secret is in
--- the vault (client_summary_worker_secret, set at release, never in Git).
+-- Every minute, only while the queue has due work and the vault holds the worker's
+-- secret (client_summary_worker_secret) and this company's address (app_origin). Both
+-- are set per company, never in Git; until they are, the job quietly does nothing.
 DO $cron$
 BEGIN
   PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'app-client-summary-worker';
   PERFORM cron.schedule('app-client-summary-worker', '* * * * *', $job$
   select net.http_post(
-    url:='https://wassel-developers.vercel.app/api/client-summary-worker',
+    url:=rtrim((select decrypted_secret from vault.decrypted_secrets where name='app_origin'),'/')||'/api/client-summary-worker',
     headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||
       (select decrypted_secret from vault.decrypted_secrets where name='client_summary_worker_secret')),
     body:='{}'::jsonb, timeout_milliseconds:=300000)
   where exists (select 1 from public.app_client_summary_queue where next_at <= now() and (claimed_at is null or claimed_at < now() - interval '10 minutes'))
-    and exists (select 1 from vault.decrypted_secrets where name='client_summary_worker_secret');
+    and exists (select 1 from vault.decrypted_secrets where name='client_summary_worker_secret')
+    and exists (select 1 from vault.decrypted_secrets where name='app_origin');
 $job$);
 END $cron$;
 

@@ -31,7 +31,7 @@ const run = () => authorizeWhatsappSend({ req: new Request('https://x', { header
 
 describe('authorizeWhatsappSend: starting a new conversation', () => {
   beforeEach(() => {
-    process.env.SUPABASE_URL = 'https://example.supabase.co'; process.env.SUPABASE_ANON_KEY = 'anon';
+    process.env.SUPABASE_ANON_KEY = 'anon';
     Object.assign(state, { legacyCreate: false, salesSend: 'none', chatExists: false });
     caller.rpc.mockClear();
   });

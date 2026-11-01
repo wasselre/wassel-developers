@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createDeleteUserHandler, type DeleteUserDependencies } from './handler';
-import config from '../../../config/team-invitations.json';
+import reviewed from '../../../config/team-invitations.json';
 
+const config = { ...reviewed, supabaseProjectRef: 'faketestproject00000', appOrigin: 'https://app.invalid', allowedOrigins: ['https://app.invalid'] };
 const projectUrl = `https://${config.supabaseProjectRef}.supabase.co`;
 const email = 'former@example.invalid';
 const identity = { id: '11111111-1111-4111-8111-111111111111', email };
@@ -26,9 +27,9 @@ function fixture(overrides: Partial<DeleteUserDependencies> = {}) {
 describe('administrator login deletion', () => {
   it('lets the custom domain preflight with the SPA caller headers', async () => {
     const { handle } = fixture();
-    const res = await handle(new Request(projectUrl, { method: 'OPTIONS', headers: { origin: 'https://demo.app.wassel.re' } }));
+    const res = await handle(new Request(projectUrl, { method: 'OPTIONS', headers: { origin: 'https://app.invalid' } }));
     expect(res.status).toBe(204);
-    expect(res.headers.get('access-control-allow-origin')).toBe('https://demo.app.wassel.re');
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://app.invalid');
     const allowed = (res.headers.get('access-control-allow-headers') ?? '').split(',').map((h) => h.trim());
     for (const header of ['authorization', 'apikey', 'content-type', 'x-client-info', 'x-wassel-service', 'x-wassel-tab', 'x-wassel-build']) expect(allowed).toContain(header);
   });

@@ -11,23 +11,23 @@ describe('Pairing transport',()=>{
   it('checks the session before issuing one code request for the registered phone',async()=>{
     transport.mockResolvedValueOnce(Response.json({name:'app_sales',status:'SCAN_QR_CODE'}));
     transport.mockResolvedValueOnce(Response.json({code:'ABCD-EFGH'}));
-    expect(await requestPairingCode('app_sales','+966539488231')).toEqual({code:'ABCD-EFGH'});
+    expect(await requestPairingCode('app_sales','+966500000009')).toEqual({code:'ABCD-EFGH'});
     expect(transport).toHaveBeenCalledTimes(2);
     const [url,options]=transport.mock.calls[1]!;
     expect(url).toBe('https://gateway-fixture.invalid/api/app_sales/auth/request-code');
-    expect(JSON.parse(options.body)).toEqual({phoneNumber:'966539488231'});
+    expect(JSON.parse(options.body)).toEqual({phoneNumber:'966500000009'});
   });
   it('never retries or requests a code for a working or failed session',async()=>{
     for(const status of ['WORKING','FAILED']) {
       transport.mockReset();transport.mockResolvedValueOnce(Response.json({status}));
-      await expect(requestPairingCode('app_sales','+966539488231')).rejects.toThrow('Wait for the linking screen');
+      await expect(requestPairingCode('app_sales','+966500000009')).rejects.toThrow('Wait for the linking screen');
       expect(transport).toHaveBeenCalledTimes(1);
     }
   });
   it('keeps provider authentication errors and invalid code material private',async()=>{
     transport.mockResolvedValueOnce(Response.json({status:'SCAN_QR_CODE'}));
     transport.mockResolvedValueOnce(Response.json({message:'private-link-material'}, {status:429}));
-    const error=await requestPairingCode('app_sales','+966539488231').catch(e=>e);
+    const error=await requestPairingCode('app_sales','+966500000009').catch(e=>e);
     expect(error.status).toBe(429);expect(error.message).not.toContain('private-link-material');expect(error.body).toBeUndefined();
     expect(transport).toHaveBeenCalledTimes(2);
   });

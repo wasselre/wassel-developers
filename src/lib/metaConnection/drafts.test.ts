@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pausedCampaignPayload } from './drafts';
-import { metaAds } from '../../../config/runtimeBindings';
+import { metaAds } from '../isolation/deployment';
 import { guardMetaMutations } from '../../../api/_lib/meta/transport';
 import { MetaMarketingClient, MetaApiError, loadMetaConfig } from '../../../api/_lib/marketing/metaMarketingApi';
 import { runPausedDraft, type DraftReceipt } from '../../../api/_lib/meta/campaigns';

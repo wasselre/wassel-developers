@@ -74,8 +74,8 @@ function harness(claim: Partial<Claim> = {}, meta: Partial<InsightsSource> = {})
     finish: vi.fn(async (_l, r) => { finished.push(r); }),
   };
   const source: InsightsSource = {
-    accountId: '1516717759052853',
-    account: vi.fn(async () => ({ id: 'act_1516717759052853', timezone_name: 'Asia/Riyadh', currency: 'SAR' })),
+    accountId: '100000000000002',
+    account: vi.fn(async () => ({ id: 'act_100000000000002', timezone_name: 'Asia/Riyadh', currency: 'SAR' })),
     objects: vi.fn(async (edge) => (edge === 'ads' ? [{ id: A, name: 'Ad1', campaign_id: C, adset_id: S, effective_status: 'ACTIVE' }] : [])),
     insights: vi.fn(async (p) => (p.breakdowns ? [row({ publisher_platform: 'instagram', platform_position: 'feed' })] : [row()])),
     ...meta,

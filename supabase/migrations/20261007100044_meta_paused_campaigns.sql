@@ -57,7 +57,7 @@ BEGIN
     UPDATE public.app_meta_campaign_drafts SET status='created',provider_id=p_payload->>'provider_id',reason=NULL,checked_at=now(),updated_at=now()
       WHERE campaign_id=campaign RETURNING * INTO j;
     UPDATE public.app_marketing_execution SET status='succeeded',reason='meta_campaign_paused',external_id=j.provider_id,
-      external_url='https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=1516717759052853&selected_campaign_ids='||j.provider_id,
+      external_url='https://adsmanager.facebook.com/adsmanager/manage/campaigns?act='||(p_payload->>'ad_account_id')||'&selected_campaign_ids='||j.provider_id,
       published_at=NULL,updated_at=now() WHERE campaign_id=campaign AND kind='meta_structure' AND destination='meta';
   ELSIF p_action IN ('uncertain','reject') THEN
     IF p_action='reject' AND (j.status NOT IN ('attempted','uncertain') OR j.provider_id IS NOT NULL) THEN RAISE EXCEPTION 'META:REJECTION_NOT_SAFE'; END IF;

@@ -16,6 +16,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { WorkerEnv } from '../env.js';
 import { makeServiceClient } from '../lib/serviceClient.js';
+import { assertProjectUrl } from '../lib/isolationPolicy.js';
 import { AQAR_ADAPTER_ID, AQAR_ADAPTER_VERSION, extractJsonLd, parseAqarListing } from './adapters/aqar.js';
 import type { AdapterResult } from './contract.js';
 
@@ -53,7 +54,7 @@ async function makeUploaderClient(env: WorkerEnv): Promise<SupabaseClient> {
   if (!email || !password || !anon) {
     throw new Error('market-raw uploader credentials absent (MARKET_RAW_UPLOADER_EMAIL/PASSWORD, anon key)');
   }
-  const c = createClient(env.SUPABASE_URL, anon, { auth: { persistSession: false, autoRefreshToken: false } });
+  const c = createClient(assertProjectUrl(env.SUPABASE_URL), anon, { auth: { persistSession: false, autoRefreshToken: false } });
   const { error } = await c.auth.signInWithPassword({ email, password });
   if (error) throw new Error(`uploader sign-in failed: ${error.message}`);
   return c;

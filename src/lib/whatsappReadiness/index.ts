@@ -1,13 +1,8 @@
-import phone from '../../../config/whatsapp-cloud-phone.json';
 import gateway from '../../../config/whatsapp.json';
 import agent from '../../../config/whatsapp-agent.json';
 
 export function whatsAppReadiness() {
   return {
-    phone: phone.expectedPhone,
-    primaryRegistered: phone.cloudPhone.status === 'primary_registered'
-      && phone.cloudPhone.registeredPhone === phone.expectedPhone,
-    gatewayConfigured: !!(gateway.gatewayOrigin || gateway.proxyOrigin),
     pairingEnabled: gateway.pairingEnabled,
     inboundEnabled: gateway.inboundEnabled,
     sendingEnabled: gateway.sendingEnabled,

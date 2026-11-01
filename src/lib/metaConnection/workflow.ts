@@ -1,4 +1,4 @@
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds } from '../isolation/deployment.js';
 export type Variant = 'feed' | 'vertical';
 export type Destination = 'website' | 'instant_form' | 'whatsapp';
 export interface WorkflowSettings {

@@ -24,7 +24,7 @@ if (!inactive) installMaqsamPreview(async(path,body)=>{
   if (path.startsWith('recording')) {
     if (path.includes('pending')) return {state:'pending'};
     if (path.includes('error')) return {state:'error'};
-    return {state:'ready',url:`https://bcarvwvdwybriatohjoz.supabase.co/storage/v1/object/sign/maqsam-recordings/${id}.mp3?token=synthetic`,expiresIn:300};
+    return {state:'ready',url:`https://fakelocalproject0000.supabase.co/storage/v1/object/sign/maqsam-recordings/${id}.mp3?token=synthetic`,expiresIn:300};
   }
   if(path==='sync-calls') return {ingested:3,complete:true,errors:[],pendingRecordings:1,recordingFailures:0};
   if(path==='settings') {

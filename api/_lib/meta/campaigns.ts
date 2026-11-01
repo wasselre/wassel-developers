@@ -3,7 +3,7 @@ import { AuthError } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
 import { loadMetaConfig, MetaApiError, MetaMarketingClient } from '../marketing/metaMarketingApi.js';
 import { checkMetaConnection } from './connection.js';
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { pausedCampaignPayload, type DraftSnapshot, type MetaCampaignDraft } from '../../../src/lib/metaConnection/drafts.js';
 
 export interface DraftReceipt {
@@ -67,7 +67,7 @@ export async function campaignRequest(userDb: SupabaseClient, campaignId: string
   if (action === 'status') return present(campaignId, await read());
   if (!metaAds.pausedCampaignCreationEnabled || process.env.APP_META_DRAFTS_ENABLED !== 'true') throw new AuthError(503, 'Paused Meta campaign creation is not configured.');
   let cfg;
-  try { cfg = loadMetaConfig(); } catch { throw new AuthError(503, 'Meta asset settings do not match Alkhoyool.'); }
+  try { cfg = loadMetaConfig(); } catch { throw new AuthError(503, 'Meta asset settings do not match this deployment.'); }
   if (!cfg) throw new AuthError(503, 'Meta connection credentials are missing.');
   if (action === 'create' || action === 'retry') {
     pausedCampaignPayload({ name: accessible.data.name, objective: accessible.data.objective });
@@ -76,7 +76,7 @@ export async function campaignRequest(userDb: SupabaseClient, campaignId: string
   const db = makeServiceClient('api:app-meta-paused-campaign');
   if (!db) throw new AuthError(503, 'Meta campaign server storage is not configured.');
   const store: DraftStore = { read, transition: async (operation, payload = {}) => {
-    const result = await db.rpc('app_meta_campaign_service', { p_action: operation, p_payload: { ...payload, campaign_id: campaignId } });
+    const result = await db.rpc('app_meta_campaign_service', { p_action: operation, p_payload: { ...payload, campaign_id: campaignId, ad_account_id: metaAds.adAccountId } });
     if (result.error) throw new AuthError(409, 'Campaign creation state changed or could not be saved. Recheck the campaign.');
     return result.data as DraftReceipt;
   } };

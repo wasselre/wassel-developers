@@ -35,7 +35,7 @@ DECLARE
 BEGIN
   IF p_action='account' THEN
     INSERT INTO public.mos_platform_accounts(platform,handle,label_ar,label_en,is_connected,can_publish,can_read_metrics,bundle_account_id,bundle_account_type,bundle_synced_at)
-    VALUES('instagram','app_ar','الخيول العربية','Alkhoyool',COALESCE((p_payload->>'connected')::boolean,false),COALESCE((p_payload->>'connected')::boolean,false),false,'a464979c-70b6-4948-9bb2-99a855a1d73c','INSTAGRAM',now())
+    VALUES('instagram',p_payload->>'handle',p_payload->>'handle',p_payload->>'handle',COALESCE((p_payload->>'connected')::boolean,false),COALESCE((p_payload->>'connected')::boolean,false),false,p_payload->>'bundle_account_id','INSTAGRAM',now())
     ON CONFLICT(platform,handle) DO UPDATE SET is_connected=EXCLUDED.is_connected,can_publish=EXCLUDED.can_publish,bundle_account_id=EXCLUDED.bundle_account_id,bundle_account_type='INSTAGRAM',bundle_synced_at=now(),archived_at=NULL
     RETURNING id INTO account_id;
     RETURN jsonb_build_object('account_id',account_id);
@@ -51,7 +51,7 @@ BEGIN
       OR EXISTS(SELECT 1 FROM public.workflow_role_tasks t WHERE t.status='open' AND ((t.subject_table='mos_content' AND t.subject_id=c.id) OR (t.subject_table='mos_content_rows' AND t.subject_id=c.row_id))) THEN
       RAISE EXCEPTION 'INSTAGRAM:FINAL_APPROVAL_REQUIRED';
     END IF;
-    IF e.snapshot->>'platform'<>'instagram' OR NOT EXISTS(SELECT 1 FROM public.mos_platform_accounts a WHERE a.id=(e.snapshot->>'account_id')::uuid AND a.platform='instagram' AND a.handle='app_ar' AND a.bundle_account_id='a464979c-70b6-4948-9bb2-99a855a1d73c' AND a.is_connected AND a.can_publish AND a.archived_at IS NULL) THEN
+    IF e.snapshot->>'platform'<>'instagram' OR NOT EXISTS(SELECT 1 FROM public.mos_platform_accounts a WHERE a.id=(e.snapshot->>'account_id')::uuid AND a.platform='instagram' AND a.handle=p_payload->>'handle' AND a.bundle_account_id=p_payload->>'bundle_account_id' AND a.is_connected AND a.can_publish AND a.archived_at IS NULL) THEN
       RAISE EXCEPTION 'INSTAGRAM:INVALID_ACCOUNT';
     END IF;
     IF (e.snapshot->>'scheduled_at')::timestamptz < now()+interval '2 minutes' THEN RAISE EXCEPTION 'INSTAGRAM:SCHEDULE_AT_LEAST_TWO_MINUTES_AHEAD'; END IF;

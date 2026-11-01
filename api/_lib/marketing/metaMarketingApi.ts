@@ -23,16 +23,16 @@
 // needs its own reviewed binding before activation. Workers remain disabled.
 // ============================================================================
 
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { pausedCampaignPayload, isPausedCampaignPayload, type DraftSnapshot } from '../../../src/lib/metaConnection/drafts.js';
 import { validWorkflowPayload, type WorkflowEdge } from '../../../src/lib/metaConnection/workflowPolicy.js';
 
 const DEFAULT_GRAPH_VERSION = metaAds.graphVersion;
 
 export function assertMetaBinding(cfg: MetaConfig): void {
-  if (cfg.appId !== metaAds.appId || cfg.adAccountId !== metaAds.adAccountId || cfg.pageId !== metaAds.pageId
-    || cfg.instagramId !== metaAds.instagramId || cfg.graphVersion !== metaAds.graphVersion) {
-    throw new Error('Meta settings do not match the approved Alkhoyool assets.');
+  if (!metaAds.adAccountId || cfg.appId !== metaAds.appId || cfg.adAccountId !== metaAds.adAccountId || (cfg.pageId ?? '') !== metaAds.pageId
+    || (cfg.instagramId ?? '') !== metaAds.instagramId || cfg.graphVersion !== metaAds.graphVersion) {
+    throw new Error('Meta settings do not match this deployment\'s approved assets.');
   }
 }
 

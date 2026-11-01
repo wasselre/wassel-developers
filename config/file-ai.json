@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "purpose": "Reviewed file-only worker capability; live deployment evidence is recorded separately",
   "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "credentials": {
     "policy": "owner-authorized-provider-reuse",
     "sharedProviderKeys": ["ANTHROPIC_API_KEY", "FAL_KEY"],
@@ -14,20 +13,11 @@
     "automaticBackfill": false,
     "scope": "file-enrichment-only"
   },
-  "sourceEvidence": {
-    "repository": "wasselre/wassell-claude-code",
-    "inspectedCommit": "165f74499656685df81ebf6118fbb958380ac860",
-    "auditedImportCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
-    "enrichmentBlob": "ac33cde90fac39c823d3333fe8f7c16fdc5ed5fb",
-    "path": "worker/src/runEnrichmentJob.ts",
-    "liveWasselModelOverridesInspected": false
-  },
   "analysis": {
     "provider": "anthropic",
     "model": "claude-haiku-4-5-20251001",
     "maxOutputTokens": 800,
     "outputLanguage": "ar",
-    "companyName": "الخيول العربية للتطوير العمراني",
     "tool": "propose_metadata",
     "readableKinds": ["image", "pdf", "video", "audio"],
     "fallbackOnlyKinds": ["document"],
@@ -47,7 +37,7 @@
       },
       "fields": ["has_text", "headline_space", "ocr_text", "scene_subjects"],
       "ocrCharacterLimit": 500,
-      "note": "Optional code path. This role is an Alkhoyool proposal, not a recovered live Wassel setting."
+      "note": "Optional code path. This role is a proposal."
     }
   },
   "transcription": {
@@ -84,7 +74,7 @@
       "production_state": ["raw", "edited", "final"]
     },
     "proposedSceneSubjects": ["exterior", "interior", "plan", "aerial", "lifestyle", "people", "amenity", "pool", "kitchen", "bedroom", "majlis", "facade", "garden", "street", "render", "logo", "text_card"],
-    "vocabularyNote": "Fresh proposed values from source code menus; reconcile with Alkhoyool tables, labels and kind constraints before seeding. Retain existing generic classifications."
+    "vocabularyNote": "Fresh proposed values from source code menus; reconcile with each company's tables, labels and kind constraints before seeding. Retain existing generic classifications."
   },
   "prerequisites": [
     "verified-owner-authorized-provider-credentials",

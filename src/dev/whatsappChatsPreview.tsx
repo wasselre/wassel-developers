@@ -39,7 +39,7 @@ const user = { id: id(1), name_ar: 'سلمان · نموذج', name_en: 'Salman 
 const profile = { id: id(10), label_ar: 'معاينة', label_en: 'Preview', is_admin: true, is_system: false, model_permissions: [], created_at: stamp(-90), updated_at: stamp(-90) } as Profile;
 useAppStore.setState({
   initialized: true, currentUserId: user.id, language: 'ar', users: [user], profiles: [profile], models: SEED_MODELS, records,
-  waDevices: opsPreview ? [{ device_id: 'app_sales', phone: '+966539488231', friendly_name_ar: 'عمليات الخيول العربية', friendly_name_en: 'Alkhoyool Operations', is_default: false, is_operations: true, is_active: true, provider: 'waha', session_name: 'app_sales', created_at: stamp(-90), updated_at: stamp(-90) }] : [],
+  waDevices: opsPreview ? [{ device_id: 'app_sales', phone: '+966500000009', friendly_name_ar: 'عمليات الخيول العربية', friendly_name_en: 'Alkhoyool Operations', is_default: false, is_operations: true, is_active: true, provider: 'waha', session_name: 'app_sales', created_at: stamp(-90), updated_at: stamp(-90) }] : [],
   waDevicesLive: [], waDevicesLoaded: true, chatMessages: messages,
   subscribeToAllChats: () => {}, unsubscribeFromAllChats: () => {}, markChatAsRead: () => {},
   loadChatsFromHaberchat: async () => {}, loadMessagesForChat: async () => ({ hasMore: false }),

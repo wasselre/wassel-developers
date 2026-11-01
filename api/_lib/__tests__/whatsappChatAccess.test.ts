@@ -34,9 +34,8 @@ const request = (headers: Record<string, string> = { Authorization: 'Bearer call
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const visible = '966500000001@c.us';
 beforeEach(() => {
-  vi.stubEnv('SUPABASE_URL', 'https://bcarvwvdwybriatohjoz.supabase.co');
   vi.stubEnv('SUPABASE_ANON_KEY', 'public-fixture-key');
-  fake.registered.mockReset().mockResolvedValue({ expected_phone: '+966539488231' });
+  fake.registered.mockReset().mockResolvedValue({ expected_phone: '+966500000009' });
   fake.pages = [[{ id: 'visible', data: { wid: visible } }]];
   fake.messages = []; fake.templates = []; fake.queries = []; fake.failRecords = false; fake.model = 'found'; fake.hold = null;
   fake.create.mockReset().mockImplementation(() => ({ from: (table: string) => {
@@ -152,7 +151,7 @@ describe('Media access in one round trip', () => {
   it('without a line, still refuses at the first message on an unapproved line', async () => {
     fake.registered.mockImplementation(async (session: string) => {
       if (session === 'source_sales') throw new WhatsAppSetupError(403, 'SESSION_NOT_APPROVED', 'unapproved');
-      return { expected_phone: '+966539488231' };
+      return { expected_phone: '+966500000009' };
     });
     fake.messages = [{ device_id: 'source_sales', chat_wid: visible }, { device_id: 'app_sales', chat_wid: visible }];
     await expect(assertWhatsAppMediaAccess(request(), 'attachment')).rejects.toMatchObject({ status: 403, message: 'unapproved' });

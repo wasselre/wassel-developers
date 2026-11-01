@@ -1,4 +1,5 @@
 import binding from '../../../config/maqsam-voice.json';
+import {PROJECT_REF} from '@/lib/isolation/policy';
 import {supabase} from '@/lib/supabase';
 export interface VoiceStatus {email:string;active:boolean;incomingEnabled:boolean;state:string}
 export interface VoiceSession {url:string;status:VoiceStatus;expiresIn:number}
@@ -14,8 +15,8 @@ export async function voiceRequest<T>(action:Action):Promise<T>{
  if(import.meta.env.DEV&&preview)return preview(action) as Promise<T>;
  if(!binding.enabled||!supabase)throw new Error('Voice receiving is not activated');
  const {data:{session}}=await supabase.auth.getSession();if(!session)throw new Error('Sign in again');
- // Run next to the database: unpinned, Supabase picks the region nearest the caller and each of the function's queries crosses to Sydney.
+ // Run next to the database: unpinned, Supabase picks the region nearest the caller and each of the function's queries may cross regions.
  // A query parameter rather than the x-region header, which the function's CORS allow-list would reject.
- const result=await fetch(`https://${binding.supabaseProjectRef}.supabase.co/functions/v1/${binding.functionName}?forceFunctionRegion=${binding.functionRegion}`,{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({action}),signal:AbortSignal.timeout(55000)});
+ const result=await fetch(`https://${PROJECT_REF}.supabase.co/functions/v1/${binding.functionName}?forceFunctionRegion=${binding.functionRegion}`,{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({action}),signal:AbortSignal.timeout(55000)});
  const body=await result.json();if(!result.ok)throw new Error(body.error??'Receiving phone unavailable');return body;
 }

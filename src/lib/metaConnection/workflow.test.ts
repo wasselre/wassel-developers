@@ -3,7 +3,7 @@ import {adSetPayload,creativePayload,adPayload,validateSettings,workflowSteps,pu
 import {mediaPreflight,probeMedia} from './media';
 import {validWorkflowPayload} from './workflowPolicy';
 import {guardMetaMutations} from '../../../api/_lib/meta/transport';
-import {metaAds} from '../../../config/runtimeBindings';
+import {metaAds} from '../isolation/deployment';
 import {runWorkflowStep,type WorkflowStore,verifyWorkflowObject} from '../../../api/_lib/meta/workflowRunner';
 import {metaHttp} from '../../../api/_lib/meta/http';
 import {AuthError} from '../../../api/_lib/auth';

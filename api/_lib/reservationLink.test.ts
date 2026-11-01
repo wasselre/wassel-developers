@@ -110,7 +110,7 @@ describe('official WhatsApp templates', () => {
 describe('the Meta advertising guard', () => {
   it('lets the reservation template through and still blocks every other Meta change', async () => {
     const before = { ...process.env };
-    Object.assign(process.env, { APP_WA_TEMPLATES_ENABLED: 'true', APP_WA_PHONE_NUMBER_ID: '123456789012345', APP_URL: 'https://app.example' });
+    Object.assign(process.env, { APP_WA_TEMPLATES_ENABLED: 'true', APP_WA_PHONE_NUMBER_ID: '123456789012345', APP_ORIGIN: 'https://app.example' });
     try {
       const guarded = guardMetaMutations((async () => new Response('{}')) as typeof fetch);
       await expect(guarded('https://graph.facebook.com/v26.0/123456789012345/messages', { method: 'POST', body: '{}' })).resolves.toBeInstanceOf(Response);
@@ -122,7 +122,10 @@ describe('the Meta advertising guard', () => {
 });
 
 describe('the customer address', () => {
-  it('always links to the address the WhatsApp templates point to', () => {
-    expect(reservationLinkFor('abc')).toBe('https://demo.app.wassel.re/r/abc');
+  it('links to this deployment\'s own address, which the WhatsApp templates point to', () => {
+    expect(reservationLinkFor('abc')).toBe('https://app.invalid/r/abc');
+  });
+  it('refuses to build a link without one', () => {
+    expect(() => reservationLinkFor('abc', null)).toThrow('APP_ORIGIN');
   });
 });

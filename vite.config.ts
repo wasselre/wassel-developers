@@ -1,8 +1,8 @@
+/// <reference types="vitest/config" />
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import isolation from './config/isolation.json';
-import { loadBalancerOrigin } from './src/lib/supabaseReadRouting';
+import { validateProjectEnv } from './scripts/validate-project-env.mjs';
 
 // Build version stamp — used by the in-app update detector.
 // On Vercel git deploys: `VERCEL_GIT_COMMIT_SHA` is set automatically per build.
@@ -53,7 +53,28 @@ function localApiPlugin(names: string[], env: Record<string, string>): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+// Tests run as a clearly fake company: the guards need a deployment to compare with.
+const FAKE_REF = 'faketestproject00000';
+const FAKE_DEPLOYMENT = {
+  APP_PROJECT_REF: FAKE_REF,
+  VITE_APP_PROJECT_REF: FAKE_REF,
+  APP_ORIGIN: 'https://app.invalid',
+  SUPABASE_URL: `https://${FAKE_REF}.supabase.co`,
+  VITE_SUPABASE_URL: `https://${FAKE_REF}.supabase.co`,
+  WAHA_PROXY_URL: 'https://gateway.invalid',
+  META_APP_ID: '100000000000001',
+  META_AD_ACCOUNT_ID: '100000000000002',
+  META_PAGE_ID: '100000000000003',
+  META_INSTAGRAM_ID: '100000000000004',
+  META_INSTAGRAM_HANDLE: 'fake_instagram',
+  BUNDLE_SOCIAL_ORGANIZATION_ID: '00000000-0000-4000-8000-000000000001',
+  BUNDLE_SOCIAL_TEAM_ID: '00000000-0000-4000-8000-000000000002',
+  BUNDLE_SOCIAL_INSTAGRAM_ACCOUNT_ID: '00000000-0000-4000-8000-000000000003',
+  BUNDLE_SOCIAL_INSTAGRAM_EXTERNAL_ID: '100000000000004',
+  BUNDLE_SOCIAL_INSTAGRAM_HANDLE: 'fake_instagram',
+};
+
+export default defineConfig(({ command, mode }) => {
   // `vite dev` serves the SPA only — the `/api/*` Vercel functions do not run
   // here, so every API-driven surface (the Marketing workspace, chats, decks…)
   // 404s locally. Opt-in escape hatch for live verification: set
@@ -63,25 +84,11 @@ export default defineConfig(({ mode }) => {
   // enters). Unset = unchanged behaviour. Never a default: it points a dev
   // tab at PRODUCTION data.
   const devEnv = loadEnv(mode, process.cwd(), '');
-  const deploymentEnvironment = process.env.VERCEL_ENV ?? process.env.APP_ENVIRONMENT ?? 'development';
-  for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL', 'VITE_SUPABASE_READ_URL']) {
-    const value = process.env[name] ?? devEnv[name];
-    if (value && ['bcarvwvdwybriatohjoz.supabase.co', 'bcarvwvdwybriatohjoz-all.supabase.co'].includes(new URL(value).hostname) && deploymentEnvironment !== 'production') {
-      throw new Error('Production database settings are prohibited in preview/development. Use synthetic fixtures.');
-    }
-  }
-  // The read-replica load balancer must be the bound project's own (see src/lib/supabaseReadRouting.ts).
-  const readUrl = process.env.VITE_SUPABASE_READ_URL ?? devEnv.VITE_SUPABASE_READ_URL;
-  if (readUrl && !loadBalancerOrigin(readUrl, isolation.supabaseProjectRef)) {
-    throw new Error('VITE_SUPABASE_READ_URL does not match the bound Alkhoyool project.');
-  }
-  for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
-    const value = process.env[name] ?? devEnv[name];
-    if (!value) continue;
-    const url = new URL(value);
-    if (!isolation.supabaseProjectRef || url.origin !== `https://${isolation.supabaseProjectRef}.supabase.co` || url.username || url.password || !['', '/'].includes(url.pathname) || url.search || url.hash) {
-      throw new Error(`${name} does not match the bound Alkhoyool project.`);
-    }
+  // A build is bound to one project and fails closed. The dev server and the tests
+  // may run with no project at all (offline), but never with a mismatched one.
+  const deployment = { ...devEnv, ...process.env };
+  if (command === 'build' || deployment.SUPABASE_URL || deployment.VITE_SUPABASE_URL || deployment.VITE_SUPABASE_READ_URL) {
+    validateProjectEnv(deployment);
   }
   const apiProxy = '';
   const localApis = (devEnv.WASSEL_DEV_LOCAL_API ?? '').split(',').map((s) => s.trim()).filter((s) => /^[a-z0-9/-]+$/i.test(s));
@@ -113,5 +120,6 @@ export default defineConfig(({ mode }) => {
   define: {
     __BUILD_VERSION__: JSON.stringify(buildVersion),
   },
+  test: { env: FAKE_DEPLOYMENT },
   };
 });

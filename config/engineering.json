@@ -1,10 +1,12 @@
 {
   "application": "wassel-developers",
   "repository": "wasselre/wassel-developers",
-  "productionSupabaseRef": "bcarvwvdwybriatohjoz",
-  "vercelProjectId": "prj_3JCxT3zGMQ1nKh955sobce5A2HAx",
-  "productionUrl": "https://demo.app.wassel.re",
-  "supportedNodeMajors": [22, 24],
+  "supportedNodeMajors": [
+    22,
+    24
+  ],
   "defaultDevelopment": "offline-synthetic",
-  "requiredChecks": ["checks"]
+  "requiredChecks": [
+    "checks"
+  ]
 }

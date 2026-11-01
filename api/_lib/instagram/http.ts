@@ -5,6 +5,7 @@ import { verifySupabaseJWT } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 import { instagramBinding as binding } from '../../../src/lib/isolation/instagramConfig.js';
+import { instagramAccount } from '../../../src/lib/isolation/deployment.js';
 import * as provider from './provider.js';
 import { drain, service, type Job } from './runner.js';
 import { hasAnyPermission } from '../workspaceAccess.js';
@@ -16,7 +17,7 @@ export function cronAuthorized(value: string | null, secret = process.env.CRON_S
 }
 export function runtimeReady(): boolean {
   return binding.automaticPublishingEnabled && process.env.APP_INSTAGRAM_ENABLED==='true' && !!process.env.BUNDLE_SOCIAL_API_KEY?.trim()
-    && process.env.BUNDLE_SOCIAL_TEAM_ID?.trim()===binding.teamId && !!process.env.SUPABASE_SERVICE_ROLE_KEY
+    && !!instagramAccount.teamId && !!instagramAccount.organizationId && !!process.env.SUPABASE_SERVICE_ROLE_KEY
     && (process.env.CRON_SECRET?.length ?? 0)>=32;
 }
 export async function instagramHttp(req: Request, cron = false): Promise<Response> {
@@ -30,26 +31,27 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       await verifySupabaseJWT(req);
       const url=process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
       const anon=process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
-      if (!url || !anon) throw new Error('Alkhoyool database settings are missing.');
+      if (!url || !anon) throw new Error('Database settings are missing.');
       userDb=createClient(assertProjectUrl(url),anon,{auth:{persistSession:false},global:{headers:{Authorization:req.headers.get('authorization')!}}});
       // Scheduling needs publishing.schedule; the connection status is also readable by Technical.
       const allowed=await hasAnyPermission(userDb,req.method==='GET'?[['marketing','publishing.schedule'],['technical','connections.view']]:[['marketing','publishing.schedule']]);
       if (!allowed) return reply({error:'Workspace permission required'},403);
       if (!['GET','POST'].includes(req.method)) return reply({error:'Method not allowed'},405);
     }
-    if (!runtimeReady()) return reply({ready:false,connected:false,handle:provider.INSTAGRAM.handle,error:'Instagram publishing has not been activated on this deployment.'},!cron && req.method==='GET'?200:503);
+    if (!runtimeReady()) return reply({ready:false,connected:false,handle:instagramAccount.handle,error:'Instagram publishing has not been activated on this deployment.'},!cron && req.method==='GET'?200:503);
     const db=makeServiceClient('api:app-instagram');
-    if (!db) throw new Error('Alkhoyool server database settings are missing.');
+    if (!db) throw new Error('Server database settings are missing.');
     if (cron) return reply({checked:await drain(db)});
     const connected=provider.verifyTeam(await provider.getTeam());
-    const account=await service<{account_id:string}>(db,'account',{connected});
-    if (req.method==='GET') return reply({ready:connected,connected,handle:provider.INSTAGRAM.handle,accountId:account.account_id});
+    const destination={handle:instagramAccount.handle,bundle_account_id:instagramAccount.bundleAccountId};
+    const account=await service<{account_id:string}>(db,'account',{connected,...destination});
+    if (req.method==='GET') return reply({ready:connected,connected,handle:instagramAccount.handle,accountId:account.account_id});
     const payload=await req.json() as Record<string,unknown>;
-    if (!connected) return reply({error:'Reconnect @app_ar before scheduling.'},409);
+    if (!connected) return reply({error:`Reconnect @${instagramAccount.handle} before scheduling.`},409);
     const action=payload.action;
     if (!['schedule','cancel','recheck'].includes(String(action))) return reply({error:'Unknown Instagram action'},400);
     if (action==='schedule') {
-      if (payload.platform!=='instagram' || payload.account_id!==account.account_id) return reply({error:'Only the connected Alkhoyool Instagram account is allowed.'},400);
+      if (payload.platform!=='instagram' || payload.account_id!==account.account_id) return reply({error:'Only the connected Instagram account is allowed.'},400);
       if (typeof payload.scheduled_at!=='string' || !Number.isFinite(Date.parse(payload.scheduled_at)) || Date.parse(payload.scheduled_at)<Date.now()+120_000) return reply({error:'Choose a publishing time at least two minutes ahead.'},400);
     }
     let publicationId=typeof payload.publication_id==='string' ? payload.publication_id : undefined;
@@ -83,7 +85,7 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       publicationId=result.data.id;
     }
     if (!publicationId) return reply({error:'Publication not found'},404);
-    const job=existing && action==='recheck' ? existing : await service<Job>(db,'enqueue',{publication_id:publicationId});
+    const job=existing && action==='recheck' ? existing : await service<Job>(db,'enqueue',{publication_id:publicationId,...destination});
     if (action==='recheck') await service(db,'recheck',{id:job.id});
     await drain(db,job.id,false,1);
     const outcome=await db.from('app_instagram_jobs').select('status,error,provider_status').eq('id',job.id).single();

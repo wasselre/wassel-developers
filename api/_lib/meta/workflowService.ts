@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../auth.js';
 import { makeServiceClient } from '../serviceClient.js';
+import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { MetaMarketingClient, loadMetaConfig } from '../marketing/metaMarketingApi.js';
 import { campaignRequest } from './campaigns.js';
 import { inspectContent, mediaUploadPayload } from './workflowMedia.js';
@@ -22,7 +23,7 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
   if(process.env.APP_META_WORKFLOW_ENABLED!=='true')throw new AuthError(503,'The full paused workflow is not configured.');
   const service=makeServiceClient('api:app-meta-workflow');if(!service)throw new AuthError(503,'Workflow server storage is unavailable.');
   const rpc=async(operation:string,values:Record<string,unknown>)=>{
-    const result=await service.rpc('app_meta_workflow_service',{p_action:operation,p_payload:{campaign_id:id,...values}});
+    const result=await service.rpc('app_meta_workflow_service',{p_action:operation,p_payload:{campaign_id:id,ad_account_id:metaAds.adAccountId,...values}});
     if(result.error)throw new AuthError(result.error.message.includes('META:RATE_LIMIT')?429:409,result.error.message.includes('META:RATE_LIMIT')?'Meta has temporarily rate-limited this check. Wait before rechecking the same request.':'The workflow or approval changed. Recheck it before continuing.');return result.data as Record<string,unknown>;
   };
   if(action==='prepare') {

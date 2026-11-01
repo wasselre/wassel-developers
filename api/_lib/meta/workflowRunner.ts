@@ -52,7 +52,7 @@ export function verifyWorkflowObject(plan:WorkflowPlan,step:WorkflowReceipt,rows
     ||!includesExpected(data.child_attachments??null,original.child_attachments??null))return null;
   return {caption:original.message,pageId:story.page_id,instagramId:story.instagram_user_id};
 }
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds } from '../../../src/lib/isolation/deployment.js';
 const planAccount=()=>metaAds.adAccountId;
 const sameSet=(a:unknown,b:unknown)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every(x=>b.includes(x));
 function includesExpected(actual:unknown,expected:unknown):boolean {

@@ -1,8 +1,7 @@
 {
   "application": "wassel-developers",
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
   "functionName": "maqsam-incoming-alerts",
-  "functionRegion": "ap-southeast-2",
+  "functionRegion": "ap-south-1",
   "portalOrigin": "https://portal.mq.maqsam.com",
   "apiOrigin": "https://api.mq.maqsam.com",
   "enabled": true

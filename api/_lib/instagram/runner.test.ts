@@ -1,6 +1,7 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import binding from '../../../config/bundle-social.json';
+import {instagramAccount as account} from '../../../src/lib/isolation/deployment';
 import * as provider from './provider';
 import {runJob,resultFor,verifyFile,type Job} from './runner';
 import {cronAuthorized,instagramHttp,runtimeReady} from './http';
@@ -8,17 +9,17 @@ import {instagramPathEnabled} from '../../../src/lib/isolation/instagram';
 const uuid=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const file={asset_id:uuid(2),file_id:uuid(3),bucket:'test',path:'approved.jpg',mime_type:'image/jpeg',size_bytes:100,etag:null};
 const job:Job={id:uuid(1),execution_id:uuid(4),content_id:uuid(5),publication_id:uuid(6),status:'publishing',lease_token:uuid(7),create_attempted_at:null,provider_id:null,snapshot:{platform:'instagram',scheduled_at:new Date(Date.now()+86400000).toISOString(),caption:'The approved caption',files:[file]}};
-const team:provider.Team={id:binding.teamId,organizationId:binding.organizationId,socialAccounts:[{id:binding.accounts.instagram.bundleAccountId,type:'INSTAGRAM',externalId:binding.accounts.instagram.externalId,username:binding.accounts.instagram.handle}]};
-const post:provider.ProviderPost={id:uuid(8),teamId:binding.teamId,organizationId:binding.organizationId,referenceKey:`app-ig-${job.id}`,status:'SCHEDULED',socialAccounts:[{socialAccountId:binding.accounts.instagram.bundleAccountId}]};
+const team:provider.Team={id:account.teamId,organizationId:account.organizationId,socialAccounts:[{id:account.bundleAccountId,type:'INSTAGRAM',externalId:account.externalId,username:account.handle}]};
+const post:provider.ProviderPost={id:uuid(8),teamId:account.teamId,organizationId:account.organizationId,referenceKey:`app-ig-${job.id}`,status:'SCHEDULED',socialAccounts:[{socialAccountId:account.bundleAccountId}]};
 function fixture() {
   const writes:{action:string;payload:Record<string,unknown>}[]=[];
   const db={rpc:vi.fn(async(_name:string,args:{p_action:string;p_payload:Record<string,unknown>})=>{writes.push({action:args.p_action,payload:args.p_payload});return {data:{},error:null};}),
     from:(name:string)=>({select:()=>({eq:()=>({single:async()=>({data:name==='files'?{id:file.file_id,storage_bucket:file.bucket,storage_path:file.path,mime_type:file.mime_type,size_bytes:file.size_bytes,content_etag:null}:{id:file.asset_id,file_id:file.file_id,kind:'design',mime_type:file.mime_type,size_bytes:100},error:null})})})}),
-    storage:{from:()=>({createSignedUrl:async()=>({data:{signedUrl:`https://${binding.supabaseProjectRef}.supabase.co/storage/v1/object/sign/test/approved.jpg?token=synthetic`},error:null})})}} as unknown as SupabaseClient;
+    storage:{from:()=>({createSignedUrl:async()=>({data:{signedUrl:`https://faketestproject00000.supabase.co/storage/v1/object/sign/test/approved.jpg?token=synthetic`},error:null})})}} as unknown as SupabaseClient;
   const fake={...provider,getTeam:vi.fn(async()=>team),findPost:vi.fn(async():Promise<provider.ProviderPost|null>=>null),getPost:vi.fn(async()=>post),upload:vi.fn(async()=>uuid(9)),create:vi.fn(async()=>post),remove:vi.fn(async()=>null)};
   return {db,writes,fake};
 }
-describe('Alkhoyool Instagram capability',()=>{
+describe('Instagram capability',()=>{
   afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks();});
   it('rejects a foreign team, account, or selected Instagram channel',()=>{
     expect(()=>provider.verifyTeam({...team,id:uuid(99)})).toThrow();
@@ -72,7 +73,6 @@ describe('Alkhoyool Instagram capability',()=>{
   it('keeps a fully configured inactive release inert, even with an accidentally enabled environment',async()=>{
     vi.stubEnv('APP_INSTAGRAM_ENABLED','true');
     vi.stubEnv('BUNDLE_SOCIAL_API_KEY','synthetic-provider-key');
-    vi.stubEnv('BUNDLE_SOCIAL_TEAM_ID',binding.teamId);
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','synthetic-own-key');
     vi.stubEnv('CRON_SECRET','x'.repeat(32));
     const outbound=vi.spyOn(globalThis,'fetch');

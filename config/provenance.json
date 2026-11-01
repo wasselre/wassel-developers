@@ -1,9 +1,6 @@
 {
-  "sourceRepository": "wasselre/wassell-claude-code",
-  "sourceCommit": "09ba2512e95a7e5caa9a95c2fde6b15a7f42c59f",
-  "observedProductionCommit": "82fee7ae785ac64d059df2db7302ae64fbebbe6a",
-  "sourceChoice": "Pinned audited source. Later production changes are not imported automatically.",
-  "copiedFiles": 1444,
+  "product": "wassel-developers",
+  "origin": "Forked from a single-company system. Company names are neutralised to app_/APP_, and each company supplies its own settings through its deployment environment.",
   "excludedCategories": [
     "source git history",
     "secrets and environment files",

@@ -1,11 +1,9 @@
 {
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
-  "verifiedAt": "2026-10-05",
   "settings": {
     "disable_signup": true,
-    "site_url": "https://wassel-developers.vercel.app",
-    "uri_allow_list": "https://wassel-developers.vercel.app/auth/reset-password,https://wassel-developers.vercel.app/auth/reset-password",
     "password_min_length": 12,
     "password_hibp_enabled": true
-  }
+  },
+  "redirectPath": "/auth/reset-password",
+  "siteUrlComesFrom": "APP_ORIGIN"
 }

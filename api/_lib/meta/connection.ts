@@ -1,4 +1,4 @@
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import { loadMetaConfig, MetaMarketingClient, type MetaConfig } from '../marketing/metaMarketingApi.js';
 import type { MetaConnectionStatus } from '../../../src/lib/metaConnection/types.js';
 

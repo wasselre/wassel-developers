@@ -2,28 +2,15 @@
 export const instagramBinding = {
   "application": "wassel-developers",
   "provider": "bundle.social",
-  "organizationId": "d9b58d2d-22c9-46bd-8899-67b3e32a3f64",
-  "teamId": "e8773247-17ee-425b-a131-50fb4e6cbfe2",
-  "teamName": "Alkhoyool",
-  "subscription": "existing-owner-organization",
   "credentialEnvironmentVariable": "BUNDLE_SOCIAL_API_KEY",
   "teamEnvironmentVariable": "BUNDLE_SOCIAL_TEAM_ID",
   "platforms": [
     "instagram"
   ],
-  "accounts": {
-    "instagram": {
-      "bundleAccountId": "a464979c-70b6-4948-9bb2-99a855a1d73c",
-      "externalId": "17841404329715151",
-      "handle": "app_ar"
-    }
-  },
   "deferredPlatforms": [
     "tiktok",
     "snapchat"
   ],
-  "supabaseProjectRef": "bcarvwvdwybriatohjoz",
-  "vercelProjectId": "prj_3JCxT3zGMQ1nKh955sobce5A2HAx",
   "automaticPublishingEnabled": false,
   "pending": [
     "Explicit owner authorization for separate Instagram activation",

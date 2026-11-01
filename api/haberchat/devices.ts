@@ -1,11 +1,11 @@
 import { requireChatSession } from '../_lib/whatsappChatAccess.js';
-import { pairedPhoneMatches } from '../../src/lib/whatsappSetup/config.js';
+import { pairedPhoneMatches, whatsappStructure } from '../../src/lib/whatsappSetup/config.js';
 import { isolatedHandler } from '../_lib/isolation.js';
-import { approvedSessions } from '../../src/lib/isolation/whatsapp.js';
+import { registeredSessions } from '../_lib/whatsappConnection.js';
 /**
  * GET /api/haberchat/devices
  *
- * Returns the reviewed Alkhoyool lines (approvedSessions) whose registry row is
+ * Returns this company's registered lines whose registry row is
  * approved for inbound, each only when its linked phone matches the registry.
  * Browser-initiated; requires a valid Supabase JWT in Authorization header.
  *
@@ -26,11 +26,12 @@ async function handler(req: Request): Promise<Response> {
   }
   return withAuth(req, async () => {
     const bindings = new Map<string, string | null>();
-    for (const session of approvedSessions()) {
+    const sessions = await registeredSessions();
+    for (const session of sessions) {
       try { bindings.set(session, (await requireChatSession(session)).expected_phone); }
       catch { /* Not approved for inbound yet: never listed. */ }
     }
-    if (!bindings.size) await requireChatSession(approvedSessions()[0] ?? ''); // the original error for the caller
+    if (!bindings.size) await requireChatSession(sessions[0] ?? whatsappStructure.salesSession); // the original error for the caller
     try {
       const devices = await listDevices();
       return jsonOk({ devices: devices.filter(d => bindings.has(d.id) && pairedPhoneMatches(bindings.get(d.id) ?? null, d.phone)) });

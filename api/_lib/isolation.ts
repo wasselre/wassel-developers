@@ -1,13 +1,14 @@
 import './networkIsolation.js';
-import { apiPathEnabled } from '../../src/lib/isolation/policy.js';
+import { apiPathEnabled, deploymentBound, UNBOUND_RESPONSE } from '../../src/lib/isolation/policy.js';
 
 /** Handles both Web Request/Response and Node serverless handlers. */
 export function isolatedHandler<T extends (...args: any[]) => any>(handler: T): T {
   return (async (...args: Parameters<T>) => {
     const req = args[0] as { url?: string };
     const pathname = new URL(req.url ?? '/', 'https://app.invalid').pathname;
-    if (!apiPathEnabled(pathname)) {
-      const payload = { error: 'This capability is disabled during Alkhoyool setup.', code: 'CAPABILITY_DISABLED' };
+    const payload = pathname !== '/api/version' && !deploymentBound() ? UNBOUND_RESPONSE
+      : !apiPathEnabled(pathname) ? { error: 'This capability is disabled for this deployment.', code: 'CAPABILITY_DISABLED' } : null;
+    if (payload) {
       const res = args[1] as { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void } | undefined;
       if (res) {
         res.statusCode = 503;

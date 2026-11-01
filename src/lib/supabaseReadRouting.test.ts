@@ -4,7 +4,7 @@ import {
   loadBalancerOrigin, makeReadRoutingFetch, permitsLoadBalancerReads, READ_YOUR_WRITES_MS, readRpcQuery,
 } from './supabaseReadRouting';
 
-const REF = 'bcarvwvdwybriatohjoz';
+const REF = 'faketestproject00000';
 const PRIMARY = `https://${REF}.supabase.co`;
 const BALANCER = `https://${REF}-all.supabase.co`;
 
@@ -322,7 +322,7 @@ describe('when the replica cannot answer', () => {
 // so every routed read passes through it. 2026-10-16: without the guard admitting
 // the load balancer, every table read in production failed until rolled back.
 describe('routed reads through the browser network guard', () => {
-  const OWN = 'https://demo.app.wassel.re';
+  const OWN = 'https://app.invalid';
 
   it('lets routed table and RPC reads reach the load balancer', async () => {
     const { calls, base } = recorder();

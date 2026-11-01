@@ -75,9 +75,8 @@ export async function reservationStaff<T = Record<string, unknown>>(action: stri
   return data as T;
 }
 
-/** Links always use the public address the WhatsApp templates point to; local QA stays on its own origin. */
-export const reservationLinkUrl = (token: string) =>
-  reservationLinkFor(token, ['localhost', '127.0.0.1'].includes(window.location.hostname) ? window.location.origin : undefined);
+/** Staff open this deployment at the same public address the WhatsApp templates point to. */
+export const reservationLinkUrl = (token: string) => reservationLinkFor(token, window.location.origin);
 /** wa.me opens the sender's own WhatsApp with the message ready; nothing is sent by the app. */
 export const whatsappShareUrl = (phone: string, text: string) => `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 export const linkMessage = (url: string) => `الخيول العربية: نموذج حجز الوحدة جاهز للمراجعة والتوقيع:\n${url}`;

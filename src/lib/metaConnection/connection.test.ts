@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { metaAds, isolation } from '../../../config/runtimeBindings';
+import { isolation } from '../../../config/runtimeBindings';
+import { metaAds } from '../isolation/deployment';
 import { permitsMetaRead } from './policy';
 import { apiPathEnabled } from '../isolation/policy';
 import { guardedFetch } from '../isolation/network';
@@ -16,11 +17,11 @@ const transport = (accountStatus = 1, ig = identity, valid = true) => vi.fn(asyn
   const path = new URL(String(input)).pathname;
   if (path.endsWith('/debug_token')) return Response.json({ data: { app_id: metaAds.appId, type: 'SYSTEM_USER', is_valid: valid, scopes: ['ads_read', 'ads_management'], expires_at: 0, data_access_expires_at: 0 } });
   if (path.endsWith('_accounts')) return Response.json({ data: [ig] });
-  return Response.json({ id: `act_${metaAds.adAccountId}`, name: 'Alkhoyool - 2', account_status: accountStatus });
+  return Response.json({ id: `act_${metaAds.adAccountId}`, name: 'Fake account', account_status: accountStatus });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('reviewed Alkhoyool Meta connection', () => {
+describe('reviewed Meta connection', () => {
   it('exposes only the connection route; advertising and worker capabilities stay off', () => {
     expect(apiPathEnabled('/api/meta')).toBe(true);
     expect(apiPathEnabled('/api/marketing-os')).toBe(false);
@@ -44,7 +45,7 @@ describe('reviewed Alkhoyool Meta connection', () => {
   });
   it('rejects constructor bypass and campaign writes even when credentials exist', async () => {
     const cfg = loadMetaConfig(env)!;
-    expect(() => new MetaMarketingClient({ ...cfg, adAccountId: 'other' })).toThrow('approved Alkhoyool');
+    expect(() => new MetaMarketingClient({ ...cfg, adAccountId: 'other' })).toThrow('approved assets');
     const raw = transport(); vi.stubGlobal('fetch', raw);
     await expect(new MetaMarketingClient(cfg).setStatus('123', 'ACTIVE')).rejects.toThrow('not activated');
     expect(raw).not.toHaveBeenCalled();

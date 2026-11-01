@@ -15,7 +15,7 @@ throw new Error('Alkhoyool agents are disabled during foundation setup.');
  *     answer the same customer.
  *
  * Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CLAUDE_CODE_OAUTH_TOKEN,
- *      WHATSAPP_AI_SECRET, APP_URL (default https://app.invalid).
+ *      WHATSAPP_AI_SECRET, APP_ORIGIN.
  */
 import { createClient } from '@supabase/supabase-js';
 import { spawn } from 'node:child_process';
@@ -26,7 +26,7 @@ import http from 'node:http';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const APP_URL      = process.env.APP_URL || (() => { throw new Error('APP_URL is required'); })();
+const APP_URL      = process.env.APP_ORIGIN || (() => { throw new Error('APP_ORIGIN is required'); })();
 const AI_SECRET    = process.env.WHATSAPP_AI_SECRET || '';
 const POLL_MS      = Number(process.env.POLL_INTERVAL_MS || 5000);
 const SESSION_TIMEOUT_MS = Number(process.env.SESSION_TIMEOUT_MS || 8 * 60_000);

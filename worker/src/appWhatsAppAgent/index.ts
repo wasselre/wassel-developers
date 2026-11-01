@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import agent from '../../../config/whatsapp-agent.json' with { type: 'json' };
 import isolation from '../../../config/isolation.json' with { type: 'json' };
-const APP = 'https://wassel-developers.vercel.app';
+import { requireAppUrl } from '../lib/isolationPolicy.js';
 export async function drainAlkhoyoolWhatsAppOnce(svc: SupabaseClient, lane: 'model' | 'delivery' | 'both' = 'both'): Promise<{
     ran: boolean;
     reason?: string;
@@ -14,7 +14,7 @@ export async function drainAlkhoyoolWhatsAppOnce(svc: SupabaseClient, lane: 'mod
     if (!secret || Buffer.byteLength(secret) < 32)
         throw new Error('Independent worker secret required');
     const invoke = async (body: Record<string, unknown>) => {
-        const response = await fetch(APP + '/api/whatsapp/agent-turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-app-agent-secret': secret }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(100000) });
+        const response = await fetch(requireAppUrl(process.env.APP_ORIGIN) + '/api/whatsapp/agent-turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-app-agent-secret': secret }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(100000) });
         if (!response.ok)
             throw new Error('Agent API failed');
         return response.json();

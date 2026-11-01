@@ -12,8 +12,6 @@ GRANT ALL ON public.app_maqsam_voice_agents TO service_role;
 -- Browser registration must never select an arbitrary provider identity.
 CREATE POLICY maqsam_voice_own_read ON public.app_maqsam_voice_agents FOR SELECT TO authenticated
  USING(user_id=(SELECT app_private.maqsam_incoming_actor()) OR (SELECT app_private.is_foundation_administrator()));
-INSERT INTO public.app_maqsam_voice_agents(user_id,provider_email)
- SELECT id,'r.abanumay@app.com' FROM public.users WHERE lower(email)='r.abanumay@wassel.re' AND is_active;
 
 CREATE FUNCTION public.app_maqsam_voice_context(p_user uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$

@@ -1,13 +1,14 @@
 import { getServiceClient } from '../_shared/supabase.ts';
+import { deploymentBinding } from '../_shared/deployment.ts';
 import { createDeleteUserHandler } from './handler.ts';
 import config from '../../../config/team-invitations.json' with { type: 'json' };
 
 // Gateway verification is off; getUser validates each Bearer token below.
-// Same caller rule as invite-user: a system owner, or the approved
-// administrator profile, at aal2 when the account has MFA enrolled.
+// Same caller rule as invite-user: a system owner, at aal2 when the account
+// has MFA enrolled.
 Deno.serve(createDeleteUserHandler({
   projectUrl: Deno.env.get('SUPABASE_URL') ?? '',
-  config,
+  config: { ...config, ...deploymentBinding() },
   async authenticate(token) {
     const client = getServiceClient('edge:delete-user');
     const { data, error } = await client.auth.getUser(token);
@@ -18,13 +19,13 @@ Deno.serve(createDeleteUserHandler({
       if (claimsError || claims?.claims?.aal !== 'aal2') return { authId, role: 'member' };
     }
     const { data: actor, error: actorError } = await client.from('users')
-      .select('id,profile_id').eq('auth_uid', authId).eq('is_active', true).maybeSingle();
+      .select('id').eq('auth_uid', authId).eq('is_active', true).maybeSingle();
     if (actorError) throw actorError;
     if (!actor) return { authId, role: 'member' };
     const { data: owner, error: ownerError } = await client.from('app_system_owners')
       .select('user_id').eq('user_id', actor.id).maybeSingle();
-    if (ownerError && ownerError.code !== '42P01') throw ownerError;
-    return { authId, role: owner || actor.profile_id === config.administratorProfileId ? 'administrator' : 'member' };
+    if (ownerError) throw ownerError;
+    return { authId, role: owner ? 'administrator' : 'member' };
   },
   async getIdentity(authId) {
     const { data, error } = await getServiceClient('edge:delete-user').auth.admin.getUserById(authId);

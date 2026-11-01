@@ -89,7 +89,7 @@ export async function inviteUser(
   redirectTo?: string,
 ): Promise<InvitationResult> {
   if (!supabase) return { error: NOT_CONFIGURED_ERR };
-  const target = redirectTo ?? invitationConfig.appOrigin + invitationConfig.redirectPath;
+  const target = redirectTo ?? window.location.origin + invitationConfig.redirectPath;
   // Get the active session so we can forward the JWT to the Edge Function.
   const session = await getSession();
   if (!session?.access_token) {

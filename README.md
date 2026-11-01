@@ -4,17 +4,15 @@ Independent application for الخيول العربية للتطوير العم�
 
 ## Foundation installed
 
-- Supabase: `bcarvwvdwybriatohjoz`, bound in `config/isolation.json`.
+- Each company has its own Supabase project and its own Vercel project built from this repository; its deployment environment says which (`.env.example`).
 - GitHub: https://github.com/wasselre/wassel-developers (private).
-- Vercel: `wassel-developers`, project `prj_3JCxT3zGMQ1nKh955sobce5A2HAx`.
-- Application URL: https://wassel-developers.vercel.app.
 - Reviewed baseline installed: 450 application tables, 79 views, inherited functions, constraints, triggers and indexes; all application tables have RLS.
 - Configuration only: 43 models, five model groups, seven roles, four profiles, five workflow groups and four marketing content types. Marketing content workflow references were cleared because business workflows are excluded.
 - Eleven private, empty storage buckets. No source users, records, conversations, files, credentials or historical migrations were imported.
-- A new administrator was deliberately provisioned for `r.abanumay@wassel.re`. The one-time setup endpoint is permanently closed. No first-user adoption is allowed.
+- Each company's first administrator is provisioned deliberately and recorded as its first system owner in the database. The one-time setup endpoint is permanently closed. No first-user adoption is allowed.
 - Supplied Alkhoyool logos, Arabic fonts and brand palette are applied.
 
-The successful migrations in `supabase/migrations` reproduce the reviewed architecture. PostGIS and pg_trgm live in `extensions`. Browser storage is scoped to the bound project. Runtime and deployment guards reject mismatched Supabase URLs.
+The successful migrations in `supabase/migrations` reproduce the reviewed architecture. PostGIS and pg_trgm live in `extensions`. Browser storage is scoped to the deployment's project. Runtime and deployment guards compare every Supabase URL with `APP_PROJECT_REF` and refuse a missing or different one.
 
 ## Initial access and capabilities
 
@@ -30,7 +28,7 @@ Capabilities have since been switched on one at a time, each by its own config a
 
 Claude and Codex sessions follow [AGENTS.md](AGENTS.md) and the [multi-session runbook](docs/session-process.md). Start a reserved sibling worktree with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>`; use `--agent claude` for Claude. Shared session state lives outside Git in `C:/Users/rayan/Claude/app-sessions`. Every release requires an explicit push/deploy request. Code-only changes ship with `node scripts/ship.mjs`; releases with migrations also take the project release lock. Run `node scripts/verify.mjs` for the fast checks, or add `--full` for everything CI runs. The worktree tool does not publish or deploy.
 
-Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Supply this project's public credentials in an ignored local environment file. Server credentials must be newly issued by this project and remain outside the browser.
+Run `npm ci`, and `npm ci --prefix worker` when working on `worker/`. Copy `.env.example` to `.env.local`: its clearly fake project is what local work and the checks run against. A real project is refused outside production, and server credentials stay outside the browser.
 
 Use Node 24 (`.nvmrc`; CI and Vercel run 24.x); Node 22.12+ within version 22 still works. `node scripts/verify.mjs --full` covers `npm run build`, the tests, both dependency audits, the isolation and service-client audits, and the worker typecheck; CI runs the same checks on every push to `main` and on pull requests. Vercel builds only `main`: the `ignoreCommand` in `vercel.json` skips other branches.
 
@@ -52,7 +50,7 @@ The two marketing migrations were applied only to the bound Alkhoyool project. `
 
 ## Later activation
 
-- Auth settings are applied and verified through the Management API: public sign-ups are disabled, the site URL and exact recovery redirects use the independent deployment, new passwords require 12 characters, and leaked-password protection is enabled. `config/auth-settings.json` records the non-secret settings. Existing administrator password sign-in still works. Two-step verification is optional, per the owner's preference; administrators who enroll must verify their second factor when entering administrator areas. The current password was not changed.
+- Auth settings are applied and verified through the Management API: public sign-ups are disabled, the site URL and exact recovery redirects use the independent deployment, new passwords require 12 characters, and leaked-password protection is enabled. `config/auth-settings.json` records the non-secret settings; the site URL and redirects follow `APP_ORIGIN`. Existing administrator password sign-in still works. Two-step verification is optional, per the owner's preference; administrators who enroll must verify their second factor when entering administrator areas. The current password was not changed.
 - Review and enable permissions for additional users and core API-backed features individually.
 - Configure WhatsApp, email, social, AI, mapping and background workers using independent accounts and secrets.
 - Dependency updates include Tiptap 3.31.4, jsPDF 4.2.1, official SheetJS 0.20.3, Vite 7.3.6, Vitest 5.0.3, React Router 7.18.4 and Tailwind 4.3.3. ExcelJS keeps version 4.4.0 with a tested UUID 11.1.1 override; only its UUID v4 API is used. Existing component CSS and the brand theme are preserved. Supabase packages are pinned. Both dependency audits report zero findings as of 2026-10-05.

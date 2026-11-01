@@ -1,3 +1,5 @@
+// A fake company: the plan is built from the deployment's own variables.
+Object.assign(process.env, { APP_PROJECT_REF: 'faketestproject00000', APP_VERCEL_PROJECT_ID: 'prj_fake', APP_GCP_PROJECT_ID: 'app-fake-whatsapp', APP_WHATSAPP_PHONE: '+966500000009' });
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGatewayPlan, validateDeploymentPlan } from './plan.mjs';
@@ -41,7 +43,7 @@ test('TLS hostname follows the Wassel mechanism with an independently assigned e
 });
 test('relay sends the gateway key only to the fixed private container', async () => {
   let observed;
-  const response = await proxyWaha(request('/waha/api/app_sales/auth/request-code', 'POST', {phoneNumber:'966539488231'}), {
+  const response = await proxyWaha(request('/waha/api/app_sales/auth/request-code', 'POST', {phoneNumber:'966500000009'}), {
     ...config, fetchImpl: async (url, options) => { observed = {url, options}; return Response.json({code:'ABCD-EFGH'}); },
   });
   assert.equal(response.status, 200);
@@ -52,7 +54,7 @@ test('relay sends the gateway key only to the fixed private container', async ()
 });
 test('relay denies unapproved HTTP hosts, foreign sessions and URL-based code requests before network access', async () => {
   let calls = 0; const fetchImpl = async () => { calls++; return Response.json({}); };
-  for (const path of ['/waha/api/sessions/sales','/waha/api/server','/waha/api/keys','/waha/api/app_sales/auth/request-code?phoneNumber=966539488231']) {
+  for (const path of ['/waha/api/sessions/sales','/waha/api/server','/waha/api/keys','/waha/api/app_sales/auth/request-code?phoneNumber=966500000009']) {
     const result = await proxyWaha(request(path), {...config, fetchImpl}); assert.ok(result.status >= 400);
   }
   const arbitrary = await proxyWaha(request('/waha/api/sessions'), {...config, gatewayOrigin:'http://169.254.169.254', fetchImpl});

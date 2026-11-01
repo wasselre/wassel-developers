@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
+import { deploymentBinding } from "../validate-project-env.mjs";
 const mode = process.argv[2];
 const args = Object.fromEntries(
   Array.from({ length: (process.argv.length - 3) / 2 }, (_, i) => [
@@ -14,14 +15,7 @@ const args = Object.fromEntries(
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
 }).trim();
-const config = JSON.parse(
-  readFileSync(resolve(root, "config/isolation.json"), "utf8"),
-);
-if (
-  config.application !== "wassel-developers" ||
-  config.supabaseProjectRef !== "bcarvwvdwybriatohjoz"
-)
-  throw Error("Wrong project binding");
+const config = deploymentBinding();
 const branch = execFileSync("git", ["branch", "--show-current"], {
   encoding: "utf8",
 }).trim();

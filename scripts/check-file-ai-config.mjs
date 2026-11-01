@@ -11,15 +11,12 @@ export function validateProfile(profile, isolation, enrichmentSource, mediaSourc
   assert.equal(profile.schemaVersion, 1);
   assert.equal(isolation.application, 'wassel-developers');
   assert.equal(profile.application, isolation.application);
-  assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
   assert.equal(profile.credentials.policy, 'owner-authorized-provider-reuse');
   assert.deepEqual(profile.credentials.sharedProviderKeys, ['ANTHROPIC_API_KEY', 'FAL_KEY']);
   assert.equal(profile.credentials.databaseAndStorage, 'independent-app');
   assert.equal(profile.activation.enabled, true, 'File-only capability must be explicitly reviewed');
   assert.equal(profile.activation.automaticBackfill, false);
   assert.equal(profile.activation.scope, 'file-enrichment-only');
-  assert.equal(profile.sourceEvidence.liveWasselModelOverridesInspected, false);
-  assert.equal(profile.analysis.companyName, 'الخيول العربية للتطوير العمراني');
   assert.ok(enrichmentSource.includes(`const ENRICH_MODEL = '${profile.analysis.model}'`));
   assert.ok(enrichmentSource.includes(`max_tokens: ${profile.analysis.maxOutputTokens}`));
   assert.equal(profile.analysis.limits.pdfBytes, 20 * 1024 * 1024);
@@ -52,6 +49,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     read('worker/src/runEnrichmentJob.ts'),
     read('worker/src/marketing/content/ffmpegMedia.ts'),
   );
-  console.log('PASS: file-only AI profile matches Alkhoyool binding and inspected source API defaults.');
+  console.log('PASS: file-only AI profile matches the application and inspected source API defaults.');
   console.log('This static check does not verify provider access, worker activation, migrations or deployment.');
 }

@@ -14,8 +14,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { context, run as session, samePath } from './session.mjs';
 
-// The public production alias; wassel-developers.vercel.app sits behind Vercel Authentication.
-const PRODUCTION = 'https://wassel-developers.vercel.app';
+// The deployment to wait for: each company has its own, named in this shell.
+const PRODUCTION = (process.env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '');
 const WAIT_MINUTES = 15;
 const PUSH_ATTEMPTS = 3;
 
@@ -60,6 +60,7 @@ function syncAndCheck(root) {
 }
 
 async function waitForProduction(root, head) {
+  if (!PRODUCTION) throw new Stop('Set APP_ORIGIN to the deployment to wait for, or pass --no-wait.');
   const deadline = Date.now() + WAIT_MINUTES * 60_000;
   let last = '';
   let failure = 'no response yet';

@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const options = process.argv.slice(2);
@@ -15,10 +16,8 @@ assert.match(args['--source-project'] ?? '', /^prj_[A-Za-z0-9]+$/);
 assert.match(args['--team'] ?? '', /^team_[A-Za-z0-9]+$/);
 assert.ok(existsSync(args['--vercel-cli'] ?? ''), 'Vercel CLI entrypoint missing');
 const profile = JSON.parse(readFileSync(resolve(root, 'config/file-ai.json'), 'utf8'));
-const isolation = JSON.parse(readFileSync(resolve(root, 'config/isolation.json'), 'utf8'));
+const isolation = deploymentBinding();
 assert.equal(isolation.application, 'wassel-developers');
-assert.equal(isolation.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
-assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
 assert.equal(profile.credentials.policy, 'owner-authorized-provider-reuse');
 assert.deepEqual(profile.credentials.sharedProviderKeys, ['ANTHROPIC_API_KEY', 'FAL_KEY']);
 assert.notEqual(args['--source-project'], isolation.vercelProjectId);
@@ -66,6 +65,7 @@ const keyOf = (name) => {
 };
 const anonKey = keyOf('anon');
 const local = {
+  APP_PROJECT_REF: isolation.supabaseProjectRef,
   SUPABASE_URL: `https://${isolation.supabaseProjectRef}.supabase.co`,
   SUPABASE_SERVICE_ROLE_KEY: keyOf('service_role'),
   ...providers,

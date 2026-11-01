@@ -5,19 +5,20 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { execFileSync } from 'node:child_process';
+import { deploymentBinding } from '../validate-project-env.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const options=process.argv.slice(2);
 assert.equal(options.length,6,'Supply --vercel-cli, --deployment and --sha');
 const args=Object.fromEntries(Array.from({length:3},(_,i)=>[options[i*2],options[i*2+1]]));
-assert.equal(args['--deployment'],'https://wassel-developers.vercel.app');
+const deployment=deploymentBinding();
+assert.equal(args['--deployment'],deployment.appOrigin);
 assert.match(args['--sha']??'',/^[a-f0-9]{40}$/);
 const binding=JSON.parse(readFileSync(resolve(root,'config/bundle-social.json'),'utf8'));
 assert.equal(binding.automaticPublishingEnabled,false);
-assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
 const pub=parseEnv(readFileSync(resolve(root,'.env.local'),'utf8'));
-assert.equal(pub.VITE_SUPABASE_URL,`https://${binding.supabaseProjectRef}.supabase.co`);
+assert.equal(pub.VITE_SUPABASE_URL,`https://${deployment.supabaseProjectRef}.supabase.co`);
 const admin=parseEnv(readFileSync(resolve(root,'../../wassel-developers/.env.foundation'),'utf8'));
-assert.equal(admin.APP_ADMIN_EMAIL,'r.abanumay@wassel.re');
+assert.ok(admin.APP_ADMIN_EMAIL,'The administrator account is required');
 const privateEnv=parseEnv(readFileSync(resolve(root,'.env.instagram-release.local'),'utf8'));
 assert.equal(privateEnv.APP_INSTAGRAM_ENABLED,'false');
 const curl=(path,authorization,method='GET',payload)=>{
@@ -44,7 +45,7 @@ const session=await auth.json();
 try {
   const status=curl('/api/instagram',session.access_token);
   assert.equal(status.status,200);assert.deepEqual({ready:status.body.ready,connected:status.body.connected},{ready:false,connected:false});
-  assert.equal(status.body.handle,'app_ar');
+  assert.equal(status.body.handle,process.env.BUNDLE_SOCIAL_INSTAGRAM_HANDLE);
   for(const action of ['schedule','cancel','recheck']) {
     const blocked=curl('/api/instagram',session.access_token,'POST',{action,platform:'instagram'});
     assert.equal(blocked.status,503);assert.equal(blocked.body.ready,false);

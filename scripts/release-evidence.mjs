@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { deploymentBinding } from './validate-project-env.mjs';
 
 const config = JSON.parse(readFileSync('config/engineering.json', 'utf8'));
+const binding = deploymentBinding();
 const arg = name => process.argv.find(v => v.startsWith(`--${name}=`))?.slice(name.length + 3);
 const sha = arg('sha');
 if (!sha || !/^[0-9a-f]{40}$/.test(sha)) throw new Error('Supply the exact full --sha=<commit>');
@@ -25,12 +27,12 @@ if (!process.argv.includes('--checks-only')) {
   const response = await fetch(`https://api.vercel.com/v13/deployments/${id}?teamId=team_3UCVfsGz7gmIizM7AsVfczzW`, { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(`Vercel metadata unavailable (${response.status})`);
   const deployment = await response.json();
-  if (deployment.projectId !== config.vercelProjectId || deployment.readyState !== 'READY' || deployment.target !== 'production' || deployment.meta?.githubCommitSha !== sha) {
+  if (!binding.vercelProjectId || deployment.projectId !== binding.vercelProjectId || deployment.readyState !== 'READY' || deployment.target !== 'production' || deployment.meta?.githubCommitSha !== sha) {
     throw new Error('Deployment identity, target, readiness or full SHA does not match');
   }
-  const host = new URL(config.productionUrl).hostname;
+  const host = new URL(binding.appOrigin).hostname;
   if (!(deployment.alias ?? []).includes(host)) throw new Error('Production alias is not attached to this deployment');
-  const versionResponse = await fetch(`${config.productionUrl}/api/version`, { cache: 'no-store' });
+  const versionResponse = await fetch(`${binding.appOrigin}/api/version`, { cache: 'no-store' });
   const version = await versionResponse.json();
   if (!versionResponse.ok || !(version.version ?? version.commit ?? version.sha ?? '').startsWith(sha.slice(0, 12))) throw new Error('Production version does not match');
   evidence.deployment = { id, projectId: deployment.projectId, sha: deployment.meta.githubCommitSha, readyState: deployment.readyState, url: deployment.url, alias: host, version };

@@ -6,7 +6,7 @@ begin
   if (select prosecdef from pg_proc where oid='public.try_jsonb(text)'::regprocedure) then raise exception 'JSON parser must remain SECURITY INVOKER'; end if;
   if has_function_privilege('anon','public.try_jsonb(text)','execute') then raise exception 'Anonymous parser access must remain disabled'; end if;
 end $$;
-select set_config('request.jwt.claims',(select jsonb_build_object('sub',auth_uid,'role','authenticated')::text from public.users where email='r.abanumay@wassel.re' and is_active),true);
+select set_config('request.jwt.claims',(select jsonb_build_object('sub',auth_uid,'role','authenticated')::text from public.users u join public.app_system_owners o on o.user_id=u.id where u.is_active order by o.granted_at limit 1),true);
 set local role authenticated;
 do $$
 begin

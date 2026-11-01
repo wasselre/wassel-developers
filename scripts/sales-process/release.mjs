@@ -5,15 +5,15 @@ import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const mode = process.argv[2];
 assert.ok(['--dry-run','--apply','--verify'].includes(mode));
 const git = (...args) => execFileSync('git',args,{encoding:'utf8'}).trim();
 const root = realpathSync(git('rev-parse','--show-toplevel'));
-const isolation = JSON.parse(readFileSync(resolve(root,'config/isolation.json'),'utf8'));
+const isolation = deploymentBinding();
 assert.equal(isolation.application,'wassel-developers');
-assert.equal(isolation.supabaseProjectRef,'bcarvwvdwybriatohjoz');
-assert.equal(isolation.vercelProjectId,'prj_3JCxT3zGMQ1nKh955sobce5A2HAx');
+assert.ok(isolation.vercelProjectId, 'Set APP_VERCEL_PROJECT_ID to this company\'s Vercel project.');
 assert.equal(isolation.externalActionsEnabled,false);
 assert.equal(isolation.workersEnabled,false);
 const owner = JSON.parse(readFileSync(resolve(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));

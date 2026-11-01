@@ -10,14 +10,14 @@ import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { runEnrichmentJob } from '../../worker/src/runEnrichmentJob.ts';
 import { transcribeAudioUrl } from '../../worker/src/marketing/content/falTranscribe.ts';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const profile = JSON.parse(readFileSync(resolve(root, 'config/file-ai.json'), 'utf8'));
-const isolation = JSON.parse(readFileSync(resolve(root, 'config/isolation.json'), 'utf8'));
+const isolation = deploymentBinding();
 const origin = `https://${isolation.supabaseProjectRef}.supabase.co`;
 assert.equal(isolation.application, 'wassel-developers');
 assert.equal(process.env.SUPABASE_URL, origin);
-assert.equal(profile.supabaseProjectRef, isolation.supabaseProjectRef);
 assert.equal(profile.analysis.model, 'claude-haiku-4-5-20251001');
 assert.equal(profile.transcription.model, 'fal-ai/wizper');
 assert.equal(process.env.FAL_BASE_URL, 'https://queue.fal.run');

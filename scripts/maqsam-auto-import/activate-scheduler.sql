@@ -15,12 +15,15 @@ begin
  if exists(select 1 from public.ai_automation_settings where call_result_ai) then
    raise exception 'Call import requires call-result workflows off';
  end if;
+ if (select count(*) from vault.decrypted_secrets where name='project_url')<>1 then
+   raise exception 'This company''s Supabase URL is required in Vault as project_url';
+ end if;
 end $$;
 -- Replace only our named job. Preserve every other job, token and setting.
 select cron.unschedule(jobid) from cron.job where jobname='app-maqsam-auto-import';
 select cron.schedule('app-maqsam-auto-import','* * * * *',$job$
   select net.http_post(
-    url:='https://bcarvwvdwybriatohjoz.supabase.co/functions/v1/maqsam-auto-import',
+    url:=(select decrypted_secret from vault.decrypted_secrets where name='project_url')||'/functions/v1/maqsam-auto-import',
     headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||
       (select decrypted_secret from vault.decrypted_secrets where name='maqsam_auto_import_sync_secret')),
     body:='{}'::jsonb,timeout_milliseconds:=55000

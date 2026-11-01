@@ -1,9 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 /** Identity-tagged scripts client, restricted to this independent project. */
 export function getIndependentServiceClient(url, serviceRoleKey, serviceName) {
-  const binding=JSON.parse(readFileSync(new URL('../../config/isolation.json',import.meta.url),'utf8'));
+  const binding = deploymentBinding();
   if(url !== `https://${binding.supabaseProjectRef}.supabase.co` || !serviceName?.startsWith('scripts:')) throw Error('Invalid independent service client binding');
   return createClient(url,serviceRoleKey,{
     auth:{persistSession:false,autoRefreshToken:false},

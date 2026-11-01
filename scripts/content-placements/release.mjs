@@ -11,13 +11,13 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const mode = process.argv[2];
 assert.ok(['--dry-run', '--apply', '--verify'].includes(mode), 'Use --dry-run, --apply or --verify');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
-const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
-assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
+const binding = deploymentBinding();
 assert.equal(binding.application, 'wassel-developers');
 assert.equal(binding.externalActionsEnabled, false); assert.equal(binding.workersEnabled, false);
 const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
@@ -41,7 +41,7 @@ const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/ap
 const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
 const client = new pg.Client({
-  host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
+  host: 'aws-0-ap-south-1.pooler.supabase.com', port: 5432, database: 'postgres',
   user: `postgres.${binding.supabaseProjectRef}`, password,
   ssl: { ca: readFileSync(caPath, 'utf8'), rejectUnauthorized: true },
   keepAlive: true, keepAliveInitialDelayMillis: 10000,

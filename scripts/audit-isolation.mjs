@@ -1,67 +1,143 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-const ignored = new Set(['node_modules','.git','dist','.vercel']);
+import { loadEnv } from 'vite';
+import { instagramConfigSource, runtimeBindingsSource } from './generate-runtime-bindings.mjs';
+import { isFakeProjectRef, validateProjectEnv } from './validate-project-env.mjs';
+
+// Rules, not one company's values. Every company is a deployment of this one
+// repository, so this fails when a deployment could reach another company's project:
+// its environment names two projects, the repository names any real one, or a
+// database client or guard stops being what enforces the boundary.
+
+// ---- This deployment's own environment.
+const env = { ...loadEnv('production', process.cwd(), ''), ...process.env };
+const { ref } = validateProjectEnv(env);
+const otherRef = ref === 'fakeothercompany0000' ? 'fakeanothercompany00' : 'fakeothercompany0000';
+for (const name of ['SUPABASE_URL', 'VITE_SUPABASE_URL']) {
+  let refused = false;
+  try { validateProjectEnv({ ...env, [name]: `https://${otherRef}.supabase.co` }); } catch { refused = true; }
+  if (!refused) throw new Error(`The environment rule no longer refuses another company's project in ${name}.`);
+}
 if (existsSync('.vercel/project.json')) {
   const linked = JSON.parse(readFileSync('.vercel/project.json', 'utf8'));
-  const isolation = JSON.parse(readFileSync('config/isolation.json', 'utf8'));
-  if (linked.projectId !== isolation.vercelProjectId) throw new Error('Vercel is linked to a different project.');
+  if (!env.APP_VERCEL_PROJECT_ID || linked.projectId !== env.APP_VERCEL_PROJECT_ID) throw new Error('Vercel is linked to a different project (APP_VERCEL_PROJECT_ID).');
 }
-const files=[];
+
+// ---- Nothing committed names a company.
+const ignored = new Set(['node_modules', '.git', 'dist', '.vercel', '.claude', '.fleet']);
+const files = [];
 function walk(dir) {
-  for (const item of readdirSync(dir,{withFileTypes:true})) {
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
     if (ignored.has(item.name)) continue;
-    const file=join(dir,item.name);
+    const file = join(dir, item.name);
     if (item.isDirectory()) walk(file); else files.push(file);
   }
 }
 walk('.');
-const forbiddenPatterns = [new RegExp('zhqqsx'+'wealdwqzrbpwyv'), new RegExp('app\\.'+'wassel\\.re'), new RegExp('wassel-'+'deck-worker|wassel-'+'claude-runner|wassel-'+'wa-agent')];
+const posix = file => file.replaceAll('\\', '/');
+// ManyChat is being removed by separate work and is left untouched here: its files still
+// name the old company. Delete this exemption when they are gone.
+const pendingRemoval = file => /manychat|broadcast/i.test(file);
+// Project history may be quoted in docs; everything that runs or deploys is held to the rule.
+const mayNameCompany = file => posix(file).startsWith('docs/') || pendingRemoval(file);
+// The system this repository was forked from: never reachable from any company.
+const sourceSystem = [new RegExp('zhqqsx' + 'wealdwqzrbpwyv'), new RegExp('(?<![a-z0-9-]\\.)app\\.' + 'wassel\\.re'), new RegExp('wassel-' + 'deck-worker|wassel-' + 'claude-runner|wassel-' + 'wa-agent')];
+const supabaseHost = /\b([a-z0-9]{20})(?:-all)?\.supabase\.co\b/g;
+const vercelProject = /\bprj_[A-Za-z0-9]{20,}\b/;
 for (const file of files) {
-  if (/\.(png|jpg|jpeg|otf|ttf|woff2?|tsbuildinfo)$/.test(file)) continue;
-  if (forbiddenPatterns.some(pattern=>pattern.test(readFileSync(file,'utf8')))) throw new Error(`Source connection found: ${file}`);
   if (/(^|[\\/])(?:secrets|\.vercel|\.env)([\\/]|$)/.test(file)) throw new Error(`Disallowed source artifact: ${file}`);
+  if (/\.(png|jpg|jpeg|otf|ttf|woff2?|tsbuildinfo)$/.test(file)) continue;
+  const text = readFileSync(file, 'utf8');
+  if (sourceSystem.some(pattern => pattern.test(text))) throw new Error(`Source connection found: ${file}`);
+  if (mayNameCompany(file)) continue;
+  for (const [, found] of text.matchAll(supabaseHost)) {
+    if (!isFakeProjectRef(found)) throw new Error(`A real Supabase project is committed in ${file}. It belongs in the deployment's environment.`);
+  }
+  if (vercelProject.test(text)) throw new Error(`A Vercel project id is committed in ${file}. It belongs in the deployment's environment.`);
 }
-const instagram=JSON.parse(readFileSync('config/instagram-capability.json','utf8'));
-const metaAds=JSON.parse(readFileSync('config/meta-ads.json','utf8'));
+
+// ---- config/ holds product defaults: capability switches, provider origins and limits.
+const companyKeys = new Set(['supabaseProjectRef', 'productionSupabaseRef', 'vercelProjectId', 'productionUrl', 'appOrigin', 'allowedOrigins', 'site_url', 'uri_allow_list',
+  'gatewayOrigin', 'proxyOrigin', 'approvedSessions', 'expectedPhone', 'registeredPhone', 'gcpProjectId', 'deviceId', 'purchase',
+  'email', 'profileId', 'administratorProfileId', 'companyName', 'accountName', 'account', 'accounts', 'appId', 'adAccountId', 'pageId', 'instagramId', 'instagramHandle', 'organizationId', 'teamId', 'teamName']);
+const companyValue = /^\+[1-9][0-9]{7,14}$|^[^\s@]+@[^\s@]+\.[^\s@]+$|\.vercel\.app|\.sslip\.io/;
+function assertDefaults(file, value, path = '') {
+  if (typeof value === 'string' && companyValue.test(value)) throw new Error(`Company value in ${file} at ${path}. It belongs in the deployment's environment or database.`);
+  if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (!Array.isArray(value) && companyKeys.has(key)) throw new Error(`Company field ${key} in ${file}. It belongs in the deployment's environment or database.`);
+      assertDefaults(file, item, `${path}/${key}`);
+    }
+  }
+}
+for (const name of readdirSync('config')) {
+  if (!name.endsWith('.json') || pendingRemoval(name)) continue;
+  assertDefaults(`config/${name}`, JSON.parse(readFileSync(`config/${name}`, 'utf8')));
+}
+
+// ---- Every Supabase client is bound to this deployment's project.
+const clientRuntime = file => /^(api|src|worker\/src)\//.test(posix(file)) && /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && !pendingRemoval(file);
+for (const file of files.filter(clientRuntime)) {
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!line.includes('createClient(') || /^\s*(\*|\/\/)/.test(line)) continue;
+    if (!/createClient\(\s*(assertProjectUrl\(|projectOrigin\b)/.test(line)) throw new Error(`Unguarded database client in ${file}: use assertProjectUrl.`);
+  }
+}
+
+// ---- The guards compare the deployment's identity, and stay in the request path.
+const guards = {
+  'src/lib/isolation/deployment.ts': ['process.env?.APP_PROJECT_REF', 'import.meta.env?.VITE_APP_PROJECT_REF', 'process.env?.APP_ORIGIN'],
+  'src/lib/isolation/policy.ts': ['deploymentProjectRef()', 'url.hostname !== `${ref}.supabase.co`', 'CACHE_NAMESPACE = `wassel-developers:${PROJECT_REF'],
+  'src/lib/isolation/network.ts': ['assertProjectUrl(url.origin)', "redirect: 'manual'"],
+  'src/lib/supabase.ts': ['assertProjectUrl(supabaseUrl)'],
+  'middleware.ts': ['apiPathEnabled(path)', 'deploymentBound()'],
+  'api/_lib/isolation.ts': ["import './networkIsolation.js';", 'apiPathEnabled(pathname)', 'deploymentBound()'],
+  'api/_lib/networkIsolation.ts': ['guardedFetch(', 'lineApproved'],
+  'api/_lib/serviceClient.ts': ['assertServiceAccessAllowed()', 'assertProjectUrl(url)'],
+  'worker/src/lib/isolationPolicy.ts': ['process.env.APP_PROJECT_REF', '`https://${ref}.supabase.co`'],
+  'worker/src/fileAi/capability.ts': ['env.APP_PROJECT_REF', 'claims.ref !== ref'],
+  'scripts/_lib/serviceClient.mjs': ['deploymentBinding()'],
+  'supabase/functions/invite-user/handler.ts': ['deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`'],
+  'supabase/functions/delete-user/handler.ts': ['deps.projectUrl !== `https://${deps.config.supabaseProjectRef}.supabase.co`'],
+  'supabase/functions/maqsam-auto-import/handler.ts': ['deps.projectUrl!==`https://${deps.projectRef}.supabase.co`'],
+  'supabase/functions/maqsam-incoming-alerts/handler.ts': ['d.projectUrl!==`https://${d.projectRef}.supabase.co`'],
+};
+for (const [file, required] of Object.entries(guards)) {
+  const source = readFileSync(file, 'utf8');
+  for (const text of required) if (!source.includes(text)) throw new Error(`Isolation guard missing from ${file}: ${text}`);
+}
+
+// ---- Capabilities stay as reviewed.
+const instagram = JSON.parse(readFileSync('config/instagram-capability.json', 'utf8'));
+const metaAds = JSON.parse(readFileSync('config/meta-ads.json', 'utf8'));
 if (metaAds.writesEnabled !== false) throw new Error('Meta advertising activation requires a separate review; paused campaign creation has its own scope.');
-const manychatTags=JSON.parse(readFileSync('config/manychat-tags.json','utf8'));
-if (manychatTags.accountId!=='1569714' || manychatTags.apiOrigin!=='https://api.manychat.com' || manychatTags.tagsPerSecond>10) throw new Error('Invalid ManyChat tags capability binding');
-const runtimeFiles=[['isolation','isolation'],['maqsam','maqsam'],['whatsapp','whatsapp'],['metaAds','meta-ads'],['whatsappCloudPhone','whatsapp-cloud-phone'],['manychatTags','manychat-tags']];
-const runtimeSource='// Generated by node scripts/generate-runtime-bindings.mjs. Do not edit by hand.\n'+runtimeFiles.map(([name,file])=>`export const ${name} = ${JSON.stringify(JSON.parse(readFileSync(`config/${file}.json`,'utf8')),null,2)};\n`).join('\n');
-if(readFileSync('config/runtimeBindings.ts','utf8').replaceAll('\r\n','\n')!==runtimeSource) throw new Error('Runtime bindings must match reviewed manifests');
-const inventory=[...JSON.parse(readFileSync('config/api-isolation-inventory.json','utf8')).wrappedEntryPoints,...instagram.wrappedEntryPoints,...metaAds.wrappedEntryPoints,...manychatTags.wrappedEntryPoints];
-const actual=files.filter(file=>file.replaceAll('\\','/').startsWith('api/')&&!file.replaceAll('\\','/').includes('/_lib/')&&file.endsWith('.ts'));
+const manychatTags = existsSync('config/manychat-tags.json') ? JSON.parse(readFileSync('config/manychat-tags.json', 'utf8')) : null;
+if (manychatTags && (manychatTags.apiOrigin !== 'https://api.manychat.com' || manychatTags.tagsPerSecond > 10)) throw new Error('Invalid ManyChat tags capability binding');
+if (readFileSync('config/runtimeBindings.ts', 'utf8').replaceAll('\r\n', '\n') !== runtimeBindingsSource()) throw new Error('Runtime bindings must match reviewed manifests');
+const inventory = [...JSON.parse(readFileSync('config/api-isolation-inventory.json', 'utf8')).wrappedEntryPoints, ...instagram.wrappedEntryPoints, ...metaAds.wrappedEntryPoints, ...(manychatTags?.wrappedEntryPoints ?? [])];
+const actual = files.filter(file => posix(file).startsWith('api/') && !posix(file).includes('/_lib/') && file.endsWith('.ts'));
 for (const file of actual) {
-  const source=readFileSync(file,'utf8');
-  if (/^export default /m.test(source)&&!source.includes('export default isolatedHandler(')) throw new Error(`Unguarded API: ${file}`);
+  const source = readFileSync(file, 'utf8');
+  if (/^export default /m.test(source) && !source.includes('export default isolatedHandler(')) throw new Error(`Unguarded API: ${file}`);
 }
 if (inventory.length !== actual.length) throw new Error('API isolation inventory is stale');
-const teamInvitations=JSON.parse(readFileSync('config/team-invitations.json','utf8'));
-const isolation=JSON.parse(readFileSync('config/isolation.json','utf8'));
-if (teamInvitations.supabaseProjectRef !== isolation.supabaseProjectRef
- || teamInvitations.appOrigin !== 'https://demo.app.wassel.re'
- || JSON.stringify(teamInvitations.allowedOrigins) !== JSON.stringify(['https://wassel-developers.vercel.app','https://wassel-developers.vercel.app','https://demo.app.wassel.re'])
- || teamInvitations.redirectPath !== '/auth/reset-password'
- || teamInvitations.administratorProfileId !== 'ed8349bc-e083-46cb-9bcb-34727fb7fb78'
- || teamInvitations.delivery !== 'email') throw new Error('Invalid invitation capability binding');
-const invitationSource=readFileSync('supabase/functions/invite-user/index.ts','utf8');
-if (!invitationSource.includes('Deno.serve(createInvitationHandler(')
- || !invitationSource.includes("import config from '../../../config/team-invitations.json'")) throw new Error('Unguarded invitations');
-const deleteUserSource=readFileSync('supabase/functions/delete-user/index.ts','utf8');
-if (!deleteUserSource.includes('Deno.serve(createDeleteUserHandler(')
- || !deleteUserSource.includes("import config from '../../../config/team-invitations.json'")) throw new Error('Unguarded user deletion');
+const teamInvitations = JSON.parse(readFileSync('config/team-invitations.json', 'utf8'));
+if (teamInvitations.redirectPath !== '/auth/reset-password' || teamInvitations.delivery !== 'email') throw new Error('Invalid invitation capability binding');
+for (const [name, entry, label] of [['invite-user', 'createInvitationHandler', 'invitations'], ['delete-user', 'createDeleteUserHandler', 'user deletion']]) {
+  const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
+  if (!source.includes(`Deno.serve(${entry}(`) || !source.includes("import config from '../../../config/team-invitations.json'") || !source.includes('...deploymentBinding()')) throw new Error(`Unguarded ${label}`);
+}
 for (const name of ['inbox', 'project-details-ai-v2']) {
   const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
   if (!source.includes('Deno.serve(setupOnlyHandler(')) throw new Error(`Unguarded Edge Function: ${name}`);
 }
-const binding=JSON.parse(readFileSync('config/bundle-social.json','utf8'));
-const nativeConfig='// Deployment-compatible configuration. audit-isolation checks exact JSON parity.\nexport const instagramBinding = '+JSON.stringify(binding,null,2)+';\nexport const instagramCapability = '+JSON.stringify(instagram,null,2)+';\n';
-if(readFileSync('src/lib/isolation/instagramConfig.ts','utf8').replaceAll('\r\n','\n')!==nativeConfig) {
- throw new Error('Instagram native configuration must exactly match the reviewed JSON manifests');
+const binding = JSON.parse(readFileSync('config/bundle-social.json', 'utf8'));
+if (readFileSync('src/lib/isolation/instagramConfig.ts', 'utf8').replaceAll('\r\n', '\n') !== instagramConfigSource()) {
+  throw new Error('Instagram native configuration must exactly match the reviewed JSON manifests');
 }
-const reviewedCrons=binding.automaticPublishingEnabled ? [instagram.activationCron] : [];
+const reviewedCrons = binding.automaticPublishingEnabled ? [instagram.activationCron] : [];
 if (JSON.stringify(instagram.crons) !== JSON.stringify(reviewedCrons)
- || JSON.stringify(JSON.parse(readFileSync('vercel.json','utf8')).crons) !== JSON.stringify(reviewedCrons)) {
- throw new Error('Instagram cron must match explicit activation; inactive releases schedule no cron');
+  || JSON.stringify(JSON.parse(readFileSync('vercel.json', 'utf8')).crons) !== JSON.stringify(reviewedCrons)) {
+  throw new Error('Instagram cron must match explicit activation; inactive releases schedule no cron');
 }
-console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, ${reviewedCrons.length} reviewed crons.`);
+console.log(`Source isolation audit passed: ${files.length} files, ${actual.length} guarded API entries, ${reviewedCrons.length} reviewed crons, project ${ref}.`);

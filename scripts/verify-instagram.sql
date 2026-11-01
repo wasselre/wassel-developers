@@ -7,8 +7,8 @@ DECLARE
   task uuid; asset uuid; publication uuid; account uuid; result jsonb; job jsonb; snapshot jsonb;
   model uuid; project uuid:=gen_random_uuid(); enrichment uuid;
 BEGIN
-  SELECT u.id,u.auth_uid INTO STRICT actor,caller FROM public.users u JOIN auth.users a ON a.id=u.auth_uid
-    WHERE a.email='r.abanumay@wassel.re' AND u.is_active;
+  SELECT u.id,u.auth_uid INTO STRICT actor,caller FROM public.users u JOIN public.app_system_owners o ON o.user_id=u.id
+    WHERE u.is_active ORDER BY o.granted_at LIMIT 1;
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',caller,'role','authenticated','aal','aal1')::text,true);
   PERFORM set_config('request.jwt.claim.sub',caller::text,true);
   IF NOT public.app_instagram_authorize() THEN RAISE EXCEPTION 'Administrator denied'; END IF;
@@ -41,7 +41,7 @@ BEGIN
   PERFORM set_config('request.jwt.claims','{}',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
   EXECUTE 'SET LOCAL ROLE service_role';
-  result:=public.app_instagram_service('account','{"connected":true}');
+  result:=public.app_instagram_service('account','{"connected":true,"handle":"fake_instagram","bundle_account_id":"00000000-0000-4000-8000-000000000003"}');
   account:=(result->>'account_id')::uuid;
   EXECUTE 'RESET ROLE';
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',caller,'role','authenticated','aal','aal1')::text,true);
@@ -57,8 +57,8 @@ BEGIN
   PERFORM set_config('request.jwt.claims','{}',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
   EXECUTE 'SET LOCAL ROLE service_role';
-  job:=public.app_instagram_service('enqueue',jsonb_build_object('publication_id',publication));
-  IF public.app_instagram_service('enqueue',jsonb_build_object('publication_id',publication))->>'id'<>job->>'id' THEN RAISE EXCEPTION 'Duplicate handoff'; END IF;
+  job:=public.app_instagram_service('enqueue',jsonb_build_object('publication_id',publication,'handle','fake_instagram','bundle_account_id','00000000-0000-4000-8000-000000000003'));
+  IF public.app_instagram_service('enqueue',jsonb_build_object('publication_id',publication,'handle','fake_instagram','bundle_account_id','00000000-0000-4000-8000-000000000003'))->>'id'<>job->>'id' THEN RAISE EXCEPTION 'Duplicate handoff'; END IF;
   job:=public.app_instagram_service('claim',jsonb_build_object('id',job->>'id'));
   IF job->>'lease_token' IS NULL OR public.app_instagram_service('claim',jsonb_build_object('id',job->>'id'))<>'null'::jsonb THEN RAISE EXCEPTION 'Lease is not exclusive'; END IF;
   BEGIN

@@ -5,14 +5,14 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const mode=process.argv[2];
 assert.ok(['--dry-run','--apply','--verify','--save-token'].includes(mode));
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const root=realpathSync(git('rev-parse','--show-toplevel'));
-const binding=JSON.parse(readFileSync(join(root,'config/isolation.json'),'utf8'));
-assert.equal(binding.application,'wassel-developers');assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
-const owner=JSON.parse(readFileSync(join(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));
+const binding = deploymentBinding();
+assert.equal(binding.application,'wassel-developers');const owner=JSON.parse(readFileSync(join(root,'../../app-sessions/.release.lock/owner.json'),'utf8'));
 assert.equal(realpathSync(owner.worktree).toLowerCase(),root.toLowerCase(),'Own release lock required');
 assert.equal(git('status','--porcelain'),'','Commit before releasing');
 const version='20261010145241',name='app_maqsam_auto_import';
@@ -24,7 +24,7 @@ const env=readFileSync('D:/Claude/wassel-developers/.env.foundation','utf8');
 const password=/^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g,'');
 assert.ok(password,'Independent database credential unavailable');
 const pg=createRequire(import.meta.url)('C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg');
-const client=new pg.Client({host:'aws-0-ap-southeast-2.pooler.supabase.com',port:5432,database:'postgres',user:`postgres.${binding.supabaseProjectRef}`,password,
+const client=new pg.Client({host:'aws-0-ap-south-1.pooler.supabase.com',port:5432,database:'postgres',user:`postgres.${binding.supabaseProjectRef}`,password,
  ssl:{ca:readFileSync('C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt','utf8'),rejectUnauthorized:true}});
 await client.connect();
 const query=async(text,args)=>(await client.query(text,args)).rows;

@@ -47,7 +47,8 @@ try {
     console.log('PASS native Node ESM API and middleware graphs; reviewed routes forward, auth boundaries hold, inactive cron makes no external request.');
   `);
   console.log(execFileSync(process.execPath,[runner],{encoding:'utf8',timeout:15000,env:{...process.env,
-    APP_INSTAGRAM_ENABLED:'true',BUNDLE_SOCIAL_API_KEY:'synthetic',BUNDLE_SOCIAL_TEAM_ID:'e8773247-17ee-425b-a131-50fb4e6cbfe2',
+    APP_PROJECT_REF:'faketestproject00000',SUPABASE_URL:'https://faketestproject00000.supabase.co',
+    APP_INSTAGRAM_ENABLED:'true',BUNDLE_SOCIAL_API_KEY:'synthetic',BUNDLE_SOCIAL_TEAM_ID:'00000000-0000-4000-8000-000000000002',BUNDLE_SOCIAL_ORGANIZATION_ID:'00000000-0000-4000-8000-000000000001',
     SUPABASE_SERVICE_ROLE_KEY:'synthetic',CRON_SECRET:'x'.repeat(32)}}).trim());
 } finally {
   assert.equal(dirname(resolve(temporary)),parent);

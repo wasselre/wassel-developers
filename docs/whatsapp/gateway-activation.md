@@ -122,7 +122,8 @@ If another session owns the lock, wait. Do not clear it by age alone.
    and billing accounts; never inspect Wassel's project. Confirm the selected
    billing account with the owner and check permissions/quota for Doha.
 2. Produce the plan with `node scripts/whatsapp-gateway/plan.mjs`. The committed
-   `infra/whatsapp/plan.json` intentionally has budget zero and no billing account.
+   `node scripts/whatsapp-gateway/plan.mjs` writes the plan from this company's own
+   environment (`.env.example`); it intentionally has budget zero and no billing account.
    Save the approval, verified quote, timestamp and billing selection in an
    ignored local plan. The validator rejects stale estimates, changed resource
    bindings, mutable images, over-budget plans and reuse of an existing host.

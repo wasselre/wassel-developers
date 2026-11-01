@@ -14,6 +14,13 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    # CI is no company: the isolation guards and the build run against a clearly fake project.
+    env:
+      APP_PROJECT_REF: fakelocalproject0000
+      VITE_APP_PROJECT_REF: fakelocalproject0000
+      APP_ORIGIN: https://app.invalid
+      SUPABASE_URL: https://fakelocalproject0000.supabase.co
+      VITE_SUPABASE_URL: https://fakelocalproject0000.supabase.co
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

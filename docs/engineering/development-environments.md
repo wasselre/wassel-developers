@@ -1,8 +1,9 @@
 # Development environments
 
-Production identity: `bcarvwvdwybriatohjoz`. This identity is prohibited in local development
-and Vercel preview builds. Vercel's environment scope takes precedence over
-`APP_ENVIRONMENT`; a preview cannot opt into production through that setting.
+A company's real project is prohibited in local development and Vercel preview
+builds: only a clearly fake ref passes there (`.env.example`). Vercel's environment
+scope takes precedence over `APP_ENVIRONMENT`; a preview cannot opt into production
+through that setting.
 
 On October 14, 2026, inherited production bindings and provider credentials were
 removed from preview/development. Production encrypted values were compared
@@ -12,8 +13,8 @@ Use a new deployment after these controls land.
 
 ## Free default
 
-Run `npm ci`, `node scripts/engineering-preflight.mjs`, and `npm run dev`
-without a production `.env` file. Existing synthetic UI previews and Vitest mocks
+Run `npm ci`, copy `.env.example` to `.env.local`, then run
+`node scripts/engineering-preflight.mjs` and `npm run dev`. No company's file is needed. Existing synthetic UI previews and Vitest mocks
 are the default. Postgres authorization fixtures use PGlite and synthetic rows;
 they never copy customer records or contact external providers.
 

@@ -9,8 +9,9 @@ CREATE TABLE public.users(id uuid PRIMARY KEY,auth_uid uuid,is_active boolean,em
 CREATE FUNCTION app_private.maqsam_incoming_actor() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$SELECT id FROM public.users WHERE auth_uid=auth.uid() AND is_active$$;
 CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql STABLE AS $$SELECT current_setting('test.admin',true)='yes'$$;
 GRANT USAGE ON SCHEMA public,auth,app_private TO authenticated,service_role;GRANT ALL ON public.users TO service_role;`);
-await q('insert into public.users values($1,$2,true,$3),($4,$5,true,$6)',[a,authA,'r.abanumay@wassel.re',b,authB,'other@example.test']);
+await q('insert into public.users values($1,$2,true,$3),($4,$5,true,$6)',[a,authA,'first.owner@example.test',b,authB,'other@example.test']);
 await db.exec(readFileSync('supabase/migrations/20261010175946_maqsam_voice_receiving.sql','utf8'));
+await q("insert into public.app_maqsam_voice_agents(user_id,provider_email) values($1,'first.owner@example.test')",[a]);
 ok((await q('select * from public.app_maqsam_voice_agents'))[0].enabled===false,'owner mapping starts disabled');
 await db.exec(`set role authenticated;set test.uid='${authA}';set test.admin='no';`);
 ok((await q('select user_id from public.app_maqsam_voice_agents')).length===1,'own mapping readable');
@@ -24,7 +25,7 @@ await db.exec('set role service_role');await fails(()=>q('select public.app_maqs
 await q('update public.app_maqsam_voice_agents set enabled=true where user_id=$1',[a]);
 await q('select public.app_maqsam_voice_claim_session($1)',[a]);checks++;
 await fails(()=>q('select public.app_maqsam_voice_claim_session($1)',[a]));
-ok((await q('select public.app_maqsam_voice_context($1) value',[a]))[0].value.email==='r.abanumay@app.com','trusted mapping email retained');
+ok((await q('select public.app_maqsam_voice_context($1) value',[a]))[0].value.email==='first.owner@example.test','trusted mapping email retained');
 await q('update public.users set is_active=false where id=$1',[a]);ok((await q('select public.app_maqsam_voice_context($1) value',[a]))[0].value===null,'inactive account cannot use mapping');
 await fails(()=>q('select public.app_maqsam_voice_claim_session($1)',[a]));
 await db.exec(`set role authenticated;set test.uid='${authA}';set test.admin='no';`);ok((await q('select * from public.app_maqsam_voice_agents')).length===0,'inactive account cannot read mapping');

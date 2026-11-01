@@ -3,13 +3,13 @@ import { readFileSync,readdirSync,realpathSync,writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { deploymentBinding } from '../validate-project-env.mjs';
 const mode=process.argv[2];
 assert.ok(['--inspect','--dry-run','--apply','--verify'].includes(mode));
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const root=realpathSync(git('rev-parse','--show-toplevel'));
-const binding=JSON.parse(readFileSync(resolve(root,'config/isolation.json'),'utf8'));
-assert.equal(binding.application,'wassel-developers');assert.equal(binding.supabaseProjectRef,'bcarvwvdwybriatohjoz');
-assert.equal(binding.vercelProjectId,'prj_3JCxT3zGMQ1nKh955sobce5A2HAx');
+const binding = deploymentBinding();
+assert.equal(binding.application,'wassel-developers');assert.ok(binding.vercelProjectId, 'Set APP_VERCEL_PROJECT_ID to this company\'s Vercel project.');
 assert.equal(binding.externalActionsEnabled,false);assert.equal(binding.workersEnabled,false);
 assert.equal(git('status','--porcelain'),'','Commit reviewed release files first');
 if(mode!=='--inspect'){

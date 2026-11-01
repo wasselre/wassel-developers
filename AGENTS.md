@@ -6,7 +6,7 @@ This is the product Wassel sells to real-estate developers. One codebase runs ev
 
 1. **Every feature has a permission.** However small, a feature ships with its own permission that roles control in that workspace's settings. See "Access comes from workspace roles" below. A feature without one is not done.
 2. **No company-specific code.** A company differs only through settings: marketing brand, workspaces, roles, workflows, fields, assistant and connections. A customer's request becomes a setting every customer can switch on. `scripts/product/check-neutral.mjs` fails on any company's facts in runtime files.
-3. **One company, one project.** Companies never share a database. A deployment talks only to its own project, and the guards fail closed when its environment disagrees. Never read or write another company's database or storage, and never copy credentials, business rows or files between companies.
+3. **One company, one project.** Companies never share a database. A deployment talks only to its own project: the ref in its environment (`APP_PROJECT_REF`, `VITE_APP_PROJECT_REF`) must match every Supabase URL, and the guards fail closed when it does not. Never read or write another company's database or storage, and never copy credentials, business rows or files between companies.
 4. **The app is Wassel's, the customer's view is the company's.** App screens carry the Wassel identity. Everything a company's customers see (designs, captions, assistant, reservation forms, documents) carries that company's identity from its company profile.
 5. **Migrations are the company chain.** `scripts/fleet/apply-chain.mjs` applies `supabase/migrations` to each company and records every file. Add new files only, never edit one a company has applied, keep them backward compatible, keep company data out of them, and keep the chain replayable on a blank database.
 6. **New companies come from one command.** `scripts/fleet/new-company.mjs` builds a company from nothing. If a step needs a person, fix the command.
@@ -14,6 +14,15 @@ This is the product Wassel sells to real-estate developers. One codebase runs ev
 8. **The source repository stays separate.** Alkhoyool OS is the source of this code. Changes taken from it pass through `scripts/product/neutralize.mjs` first, and each migration is checked by hand, because some carry that company's data.
 
 External actions are switched per capability, not globally: see "Capabilities as configured in code" below. Do not enable further integrations, crons, workers, webhooks or arbitrary HTTP actions without a reviewed capability change.
+
+## A deployment is one company (2026-11-01)
+
+Every company has its own Supabase project (Mumbai, `ap-south-1`) and its own Vercel project (`bom1`) built from this one repository, at its own address. `.env.example` lists every variable.
+
+- **Identity comes from the environment:** `src/lib/isolation/deployment.ts` reads `APP_PROJECT_REF` and `APP_ORIGIN` on the server and `VITE_APP_PROJECT_REF` in the browser. Edge Functions use `supabase/functions/_shared/deployment.ts`, the worker `worker/src/lib/isolationPolicy.ts`, scripts `deploymentBinding()` in `scripts/validate-project-env.mjs`.
+- **It fails closed:** `assertProjectUrl` refuses a Supabase URL that is not that ref's, and refuses everything when the ref is missing. `middleware.ts` and `isolatedHandler` answer 503 `DEPLOYMENT_NOT_BOUND`, and `check-isolation` and the build stop. A real project is refused outside production: local work, CI and tests use a clearly fake ref (`fake…`, ending in a digit).
+- **`config/` holds product defaults only:** capability switches, provider origins, limits. Phones, ad accounts, gateways, cloud projects and addresses come from the environment or the database. `scripts/audit-isolation.mjs` fails if a company value, a real Supabase host or a Vercel project id appears outside `docs/`, or if a database client skips `assertProjectUrl`.
+- **Approved WhatsApp lines are rows of `app_whatsapp_connections`:** holders of the Technical `connections.manage` permission open, pair and activate them in Settings → WhatsApp, with no deployment. The egress guard (`permitsWhatsAppLine`, `api/_lib/networkIsolation.ts`) asks that registry.
 
 ## Access comes from workspace roles (owner rule, 2026-10-29)
 
@@ -47,6 +56,7 @@ These are not access decisions and stay as they are: system owners pass every ch
 | ManyChat tags (broadcast tags, bot call requests) | `config/manychat-tags.json` `tagWritesEnabled`; env `APP_MANYCHAT_TAGS_ENABLED` | `manychatTagsPathEnabled`, `permitsManyChatTags` (`src/lib/isolation/manychatTags.ts`) | On in config; env not visible in the repository |
 | ManyChat collector | `config/manychat-collector.json` `collectorEnabled`; `MANYCHAT_MIRROR_*_ENABLED='true'` in `infra/manychat-collector/fly.toml` | `scripts/manychat-mirror/cloud-worker.mjs`; DB `app_manychat_collector.enabled` | On (Fly app `app-manychat-sync`, restart always) |
 | ManyChat replies | `config/manychat-replies.json` `senderEnabled`; `MANYCHAT_REPLY_SENDER_ENABLED='true'` in `infra/manychat-replies/fly.toml` | `scripts/manychat-replies/worker.mjs`; DB `app_manychat_reply_settings` | Off: migration `20261011093000` sets both DB switches false (config and Fly env on) |
+| WhatsApp lines | `app_whatsapp_connections`, from Settings → WhatsApp | `connections.manage` (`api/whatsapp/session.ts`, `app_whatsapp_pairing_set`); `permitsWhatsAppLine` | Per company |
 | Maqsam API (`/api/maqsam/*`) | `config/maqsam.json` `enabled` | `apiPathEnabled` (`policy.ts`), `api/_lib/networkIsolation.ts` | Off |
 | Maqsam incoming alerts and voice (Edge Function `maqsam-incoming-alerts`) | `config/maqsam-incoming.json`, `config/maqsam-voice.json` `enabled`; env `MAQSAM_INCOMING_ENABLED`, `MAQSAM_VOICE_ENABLED` | `supabase/functions/maqsam-incoming-alerts/index.ts`; DB `app_maqsam_incoming_settings.enabled` | On in config; env and DB flag not visible |
 | Maqsam auto-import (Edge Function `maqsam-auto-import`) | `config/maqsam-auto-import.json` `enabled`, schedule `* * * * *`; env `MAQSAM_AUTO_IMPORT_ENABLED` | `supabase/functions/maqsam-auto-import/index.ts`, `handler.ts`; scheduler only in `scripts/maqsam-auto-import/activate-scheduler.sql` | On in config; env, DB flag and scheduler not visible |
@@ -94,7 +104,7 @@ Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before 
 
 - One session per feature worktree and `claude/<topic>-<id>` or `codex/<topic>-<id>` branch. Never edit the main checkout, another session's files, or nested worktrees. The main checkout is for Git administration only.
 - Start with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>` (or `--agent claude`). It fetches and shows recent `origin/main`, reserves claims and a port, and creates a sibling worktree.
-- Run `npm ci` inside your worktree, and `npm ci --prefix worker` only when you change `worker/`. Supply only independently issued Alkhoyool settings; never copy environment files from another project. Dependencies and build outputs belong to each worktree.
+- Run `npm ci` inside your worktree, and `npm ci --prefix worker` only when you change `worker/`. Copy `.env.example` to `.env.local` for its fake project; never copy environment files from a real company. Dependencies and build outputs belong to each worktree.
 - Read `C:/Users/rayan/Claude/app-sessions/SESSIONS.md`. Use `scripts/session.mjs claim/status` to update it; do not hand-edit the generated board. Claim files, directories, database areas (`database/<schema>/<object>`), and exact migration filenames before editing. Overlapping reservations must be resolved with the owning session. The board is cooperative: it cannot prevent an editor or Git command from bypassing it.
 - Marketing already owns port 5183 and its listed files/migrations. Reserve another port and use `npm run dev -- --port <port> --strictPort`.
 

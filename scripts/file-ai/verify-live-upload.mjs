@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
 const branch=execFileSync('git',['branch','--show-current'],{encoding:'utf8'}).trim();
@@ -15,8 +16,7 @@ assert.equal(owner.branch,branch);assert.equal(resolve(owner.worktree).toLowerCa
 const require=createRequire(resolve(root,'worker/package.json'));
 const {createClient}=require('@supabase/supabase-js');
 const sharp=require('sharp');
-const config=JSON.parse(readFileSync(resolve(root,'config/isolation.json')));
-assert.equal(config.supabaseProjectRef,'bcarvwvdwybriatohjoz');
+const config = deploymentBinding();
 const env=parseEnv(readFileSync(resolve(root,'.env.file-ai.local'),'utf8'));
 const publicEnv=parseEnv(readFileSync(resolve(root,'.env.local'),'utf8'));
 const base=`https://${config.supabaseProjectRef}.supabase.co`;

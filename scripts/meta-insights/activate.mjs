@@ -21,20 +21,21 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { deploymentBinding } from '../validate-project-env.mjs';
 
 const mode = process.argv[2];
 assert.ok(['--on', '--off', '--status'].includes(mode), 'Use --on, --off or --status');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = realpathSync(git('rev-parse', '--show-toplevel'));
-const binding = JSON.parse(readFileSync(join(root, 'config/isolation.json'), 'utf8'));
+const binding = deploymentBinding();
 const meta = JSON.parse(readFileSync(join(root, 'config/meta-ads.json'), 'utf8'));
-assert.equal(binding.supabaseProjectRef, 'bcarvwvdwybriatohjoz');
 assert.equal(meta.writesEnabled, false, 'Meta writes must stay off');
 if (mode !== '--status') {
   const owner = JSON.parse(readFileSync(join(root, '../../app-sessions/.release.lock/owner.json'), 'utf8'));
   assert.equal(realpathSync(owner.worktree).toLowerCase(), root.toLowerCase(), 'Release lock is not owned by this worktree');
 }
-const APP = 'https://wassel-developers.vercel.app/api/meta-insights';
+assert.ok(binding.appOrigin, 'Set APP_ORIGIN to this company\'s address.');
+const APP = `${binding.appOrigin}/api/meta-insights`;
 
 const env = readFileSync('D:/Claude/wassel-developers/.env.foundation', 'utf8');
 const password = /^APP_DB_PASSWORD=(.*)$/m.exec(env)?.[1]?.trim().replace(/^"|"$/g, '');
@@ -42,7 +43,7 @@ assert.ok(password, 'Database password missing');
 const pgDir = process.env.APP_PG_MODULE ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/node_modules/pg';
 const caPath = process.env.APP_PG_CA ?? 'C:/Users/rayan/AppData/Local/Temp/app-sales-release/supabase-ca.crt';
 const pg = createRequire(import.meta.url)(pgDir);
-const client = new pg.Client({ host: 'aws-0-ap-southeast-2.pooler.supabase.com', port: 5432, database: 'postgres',
+const client = new pg.Client({ host: 'aws-0-ap-south-1.pooler.supabase.com', port: 5432, database: 'postgres',
   user: `postgres.${binding.supabaseProjectRef}`, password, ssl: { ca: readFileSync(caPath, 'utf8'), rejectUnauthorized: true } });
 await client.connect();
 const q = async (text, values) => (await client.query(text, values)).rows;

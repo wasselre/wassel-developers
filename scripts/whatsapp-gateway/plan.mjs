@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-const isolation = JSON.parse(readFileSync(new URL('../../config/isolation.json', import.meta.url)));
-export function buildGatewayPlan(projectId = 'app-whatsapp-261006') {
-  if (!/^app-[a-z0-9-]{1,20}$/.test(projectId)) throw new Error('An independent Alkhoyool project is required');
-  if (isolation.supabaseProjectRef !== 'bcarvwvdwybriatohjoz' || isolation.vercelProjectId !== 'prj_3JCxT3zGMQ1nKh955sobce5A2HAx') throw new Error('Application binding changed; review the target');
+import { deploymentBinding } from '../validate-project-env.mjs';
+export function buildGatewayPlan(projectId = process.env.APP_GCP_PROJECT_ID) {
+  if (!/^app-[a-z0-9-]{1,20}$/.test(projectId ?? '')) throw new Error('This company\'s own Google Cloud project is required (APP_GCP_PROJECT_ID)');
+  const isolation = deploymentBinding();
+  if (!isolation.vercelProjectId) throw new Error('Name this company\'s Vercel project (APP_VERCEL_PROJECT_ID)');
+  const expectedPhone = process.env.APP_WHATSAPP_PHONE?.trim();
+  if (!/^\+[1-9][0-9]{7,14}$/.test(expectedPhone ?? '')) throw new Error('This company\'s WhatsApp number is required (APP_WHATSAPP_PHONE)');
   return {
     application: 'wassel-developers', projectId, region: 'me-central1', zone: 'me-central1-a',
     instance: 'app-whatsapp', machineType: 'e2-medium', bootDiskGb: 30,
@@ -12,7 +15,7 @@ export function buildGatewayPlan(projectId = 'app-whatsapp-261006') {
     address: 'app-whatsapp', bundleSecret: 'app-whatsapp-bundle',
     serviceAccount: 'app-whatsapp-host', snapshotPolicy: 'app-whatsapp-daily',
     snapshotRetentionDays: 7, publicPorts: [80, 443], sshSources: ['35.235.240.0/20'],
-    session: 'app_sales', expectedPhone: '+966539488231', engine: 'GOWS',
+    session: 'app_sales', expectedPhone, engine: 'GOWS',
     supabaseProjectRef: isolation.supabaseProjectRef, vercelProjectId: isolation.vercelProjectId,
     images: JSON.parse(readFileSync(new URL('../../infra/whatsapp/images.json', import.meta.url))),
     approvedMonthlyUsd: 0, estimatedMonthlyUsd: null, estimateVerifiedOn: null,

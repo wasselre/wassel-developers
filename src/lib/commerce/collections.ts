@@ -19,7 +19,7 @@ export const INSTALMENT_STATUS_LABEL: Record<InstalmentStatus, [string, string]>
   closed: ['أُغلقت مع الحجز', 'Closed with the reservation'],
 };
 export const INSTALMENT_STATUS_TONE: Record<InstalmentStatus, string> = {
-  due: 'bg-[#f2eef9] text-[#4c3c70]',
+  due: 'bg-[#f2eef9] text-[#6B4226]',
   partly_paid: 'bg-amber-100 text-amber-800',
   paid: 'bg-emerald-100 text-emerald-800',
   overdue: 'bg-red-100 text-red-800',

@@ -46,7 +46,7 @@ export default function BrokersPage() {
     </div>
     {views.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('أقسام الوسطاء', 'Broker sections')}>
       {views.map((v) => <button key={v.key} type="button" role="tab" aria-selected={view === v.key} onClick={() => setPicked(v.key)}
-        className={`rounded-xl border px-3 py-2 text-xs ${view === v.key ? 'border-[#4c3c70] bg-[#4c3c70] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? v.ar : v.en}</button>)}
+        className={`rounded-xl border px-3 py-2 text-xs ${view === v.key ? 'border-[#6B4226] bg-[#6B4226] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? v.ar : v.en}</button>)}
     </div>}
     {view === 'directory' && <Directory isAr={isAr} />}
     {view === 'registrations' && <Registrations isAr={isAr} />}
@@ -95,7 +95,7 @@ function Directory({ isAr }: { isAr: boolean }) {
     <ul className="grid gap-2" aria-label={t('قائمة الوسطاء', 'Brokers list')}>
       {shown.map((b) => <li key={b.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3">
         <span className="min-w-[180px] flex-1">
-          <strong className="block text-sm text-[#4c3c70]">{b.name}</strong>
+          <strong className="block text-sm text-[#6B4226]">{b.name}</strong>
           <small className="block text-xs text-charcoal/60">{b.company ?? t('بدون شركة', 'No company')}</small>
         </span>
         <span className="text-xs text-charcoal/70"><bdi dir="ltr">{b.phone}</bdi>
@@ -191,7 +191,7 @@ function Registrations({ isAr }: { isAr: boolean }) {
       {rows.map((r) => <li key={r.id} className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="min-w-[180px] flex-1">
-            <strong className="block text-sm text-[#4c3c70]">{r.client.name ?? t('عميل', 'Client')}</strong>
+            <strong className="block text-sm text-[#6B4226]">{r.client.name ?? t('عميل', 'Client')}</strong>
             <small className="block text-xs text-charcoal/60">{[r.project.name, r.broker.name, r.broker.company].filter(Boolean).join(' · ')}</small>
           </span>
           <span className="text-xs text-charcoal/70">{t('سُجّل', 'Registered')}: {dayText(r.registered_at, isAr)}

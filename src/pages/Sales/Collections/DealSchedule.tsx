@@ -20,7 +20,7 @@ import PaymentForm from './PaymentForm';
 
 const field = 'form-input w-full text-xs';
 const small = 'inline-flex items-center gap-1 rounded-lg border border-sand px-2 py-1 text-xs text-copper disabled:opacity-40';
-const primary = 'inline-flex items-center gap-1 rounded-lg bg-[#4c3c70] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40';
+const primary = 'inline-flex items-center gap-1 rounded-lg bg-[#6B4226] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40';
 
 export default function DealSchedule({ reservationId, isAr, onChanged }: { reservationId: string; isAr: boolean; onChanged: () => void }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -40,7 +40,7 @@ export default function DealSchedule({ reservationId, isAr, onChanged }: { reser
   const closed = data?.reservation.status === 'cancelled' || data?.reservation.status === 'expired';
   const none = data && !data.schedule;
   return <section className="space-y-2 rounded-xl border border-sand/60 bg-white p-3" aria-label={t('جدول الدفعات', 'Instalment schedule')}>
-    <h3 className="flex items-center gap-2 text-sm font-bold text-[#4c3c70]"><CalendarRange size={15} />{t('جدول الدفعات', 'Instalment schedule')}</h3>
+    <h3 className="flex items-center gap-2 text-sm font-bold text-[#6B4226]"><CalendarRange size={15} />{t('جدول الدفعات', 'Instalment schedule')}</h3>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-2 text-red-700">{error}</p>}
     {!data && !error && <p className="flex items-center gap-2 text-charcoal/60"><Loader2 size={14} className="animate-spin" />{t('جارٍ التحميل…', 'Loading…')}</p>}
     {data && <>

@@ -99,7 +99,7 @@ await db.exec(`CREATE OR REPLACE TRIGGER zz_alk_capture_call AFTER INSERT OR UPD
 for (const suffix of ['_maqsam_incoming_alerts.sql', '_maqsam_voice_receiving.sql', '_sales_remove_offers_and_payment_followup.sql',
   '_sales_schedules_service_rules.sql', '_sales_duty_roster.sql']) await load(suffix);
 await db.exec(`INSERT INTO records(model_id, data) SELECT m.id, jsonb_build_object('project_name', n) FROM models m,
-  unnest(ARRAY['سما الخيول العربية','الخيول 58','سكينة','ديار الخيول','الخيول 70','الخيول 25','ابتاون لايت']) n WHERE m.name = 'all_projects'`);
+  unnest(ARRAY['سما الواحة العربية','الواحة 58','سكينة','ديار الواحة','الواحة 70','الواحة 25','ابتاون لايت']) n WHERE m.name = 'all_projects'`);
 await db.exec(`INSERT INTO app_manychat_reply_settings(account_id, requests_enabled, worker_enabled) VALUES ('1569714', true, true)
   ON CONFLICT (account_id) DO UPDATE SET requests_enabled = true, worker_enabled = true`);
 for (const suffix of ['_sales_settings_into_workspace.sql', '_manychat_signals.sql', '_go_live_task_scope.sql']) await load(suffix);
@@ -174,7 +174,7 @@ const tasksOf = async (cid) => q(`select r.id, r.data from records r join models
 const inv = async (user, action, unit, tx, payload = {}) => asUser(user, () => scalar('select public.app_inventory_action($1,$2,$3,$4)', [action, unit, tx ?? null, JSON.stringify(payload)]));
 const generate = async (user, unitId, clientId, extra = {}) => asUser(user, () => scalar('select public.app_generate_reservation($1,$2,$3,$4)', [crypto.randomUUID(), unitId, JSON.stringify({
   client_id: clientId, sales_rep: user, agreed_price: 1000000, reservation_amount: 999, reservation_days: 30, payment_status: 'pending',
-  document_fields: { client_id_number: '1000000001', client_phone: '0551234567', bank_iban: 'SA0000000000000000000000' }, ...extra }), JSON.stringify({ type: 'doc', content: [] })]));
+  document_fields: { client_id_number: '1000000001', client_phone: '0551234567', bank_iban: 'SA' + '0'.repeat(22) }, ...extra }), JSON.stringify({ type: 'doc', content: [] })]));
 const PNG = 'data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'A');
 const formGet = async (user) => asUser(user, () => scalar('select public.app_reservation_form_get()'));
 const formSave = async (user, form, base) => asUser(user, () => scalar('select public.app_reservation_form_save($1,$2)', [JSON.stringify(form), base]));

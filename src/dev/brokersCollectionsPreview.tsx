@@ -235,7 +235,7 @@ function Preview() {
     </div>
     <nav className="mb-4 flex flex-wrap gap-2" aria-label="Preview tabs">
       {TABS.map((t) => <button key={t.key} type="button" aria-current={tab === t.key ? 'page' : undefined} onClick={() => setTab(t.key)}
-        className={`rounded-xl border px-3 py-2 text-xs ${tab === t.key ? 'border-[#4c3c70] bg-[#4c3c70] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? t.ar : t.en}</button>)}
+        className={`rounded-xl border px-3 py-2 text-xs ${tab === t.key ? 'border-[#6B4226] bg-[#6B4226] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? t.ar : t.en}</button>)}
     </nav>
     <MemoryRouter initialEntries={['/sales-workspace/collections']}>
       <BrokersApiContext.Provider value={brokersApi}>

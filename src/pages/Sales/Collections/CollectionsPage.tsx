@@ -72,15 +72,15 @@ export default function CollectionsPage() {
     {canList && <>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label={t('الإجماليات', 'Totals')}>
         <Card label={t('متأخر', 'Overdue')} amount={sar(totals?.overdue_amount ?? 0, isAr)} note={instalmentsText(totals?.overdue_count ?? 0, isAr)} tone="text-red-700" />
-        <Card label={t('مستحق', 'Due')} amount={sar(totals?.due_amount ?? 0, isAr)} note={instalmentsText(totals?.due_count ?? 0, isAr)} tone="text-[#4c3c70]" />
-        <Card label={t('المتبقي', 'Outstanding')} amount={sar(totals?.outstanding ?? 0, isAr)} note={totals?.next_due_date ? `${t('الأقرب', 'Next')}: ${dayText(totals.next_due_date, isAr)}` : t('لا شيء مستحق', 'Nothing due')} tone="text-[#4c3c70]" />
+        <Card label={t('مستحق', 'Due')} amount={sar(totals?.due_amount ?? 0, isAr)} note={instalmentsText(totals?.due_count ?? 0, isAr)} tone="text-[#6B4226]" />
+        <Card label={t('المتبقي', 'Outstanding')} amount={sar(totals?.outstanding ?? 0, isAr)} note={totals?.next_due_date ? `${t('الأقرب', 'Next')}: ${dayText(totals.next_due_date, isAr)}` : t('لا شيء مستحق', 'Nothing due')} tone="text-[#6B4226]" />
         <Card label={t('المحصّل', 'Collected')} amount={sar(totals?.paid ?? 0, isAr)} note={`${t('من', 'of')} ${sar(totals?.scheduled ?? 0, isAr)}`} tone="text-emerald-700" />
       </div>
 
       <div className="app-toolbar flex-wrap">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('العرض', 'View')}>
           {WINDOWS.map((w) => <button key={w.key} type="button" role="tab" aria-selected={filters.window === w.key} onClick={() => set({ window: w.key })}
-            className={`rounded-xl border px-3 py-2 text-xs ${filters.window === w.key ? 'border-[#4c3c70] bg-[#4c3c70] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? w.ar : w.en}</button>)}
+            className={`rounded-xl border px-3 py-2 text-xs ${filters.window === w.key ? 'border-[#6B4226] bg-[#6B4226] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? w.ar : w.en}</button>)}
         </div>
         <select value={filters.project} onChange={(e) => set({ project: e.target.value })} aria-label={t('المشروع', 'Project')}>
           <option value="">{t('كل المشاريع', 'All projects')}</option>
@@ -121,7 +121,7 @@ function Row({ r, isAr, list, onChanged }: { r: CollectionRow; isAr: boolean; li
   return <li className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <span className="min-w-[180px] flex-1">
-        <strong className="block text-sm text-[#4c3c70]">{r.client.name ?? t('عميل', 'Client')}</strong>
+        <strong className="block text-sm text-[#6B4226]">{r.client.name ?? t('عميل', 'Client')}</strong>
         <small className="block text-xs text-charcoal/60">{[r.project.name, r.unit.number && t(`وحدة ${r.unit.number}`, `Unit ${r.unit.number}`)].filter(Boolean).join(' · ')}</small>
         {owner && <small className="block text-[11px] text-charcoal/50">{owner}</small>}
       </span>

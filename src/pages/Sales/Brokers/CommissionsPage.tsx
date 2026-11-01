@@ -18,7 +18,7 @@ import { riyadhDay } from '@/lib/deals/deals';
 import { ReasonForm } from './BrokersPage';
 
 const TONE: Record<CommissionStatus, string> = {
-  pending: 'bg-amber-100 text-amber-800', approved: 'bg-[#f2eef9] text-[#4c3c70]', paid: 'bg-emerald-100 text-emerald-800', cancelled: 'bg-slate-100 text-slate-700',
+  pending: 'bg-amber-100 text-amber-800', approved: 'bg-[#f2eef9] text-[#6B4226]', paid: 'bg-emerald-100 text-emerald-800', cancelled: 'bg-slate-100 text-slate-700',
 };
 
 export default function CommissionsPage() {
@@ -50,7 +50,7 @@ export default function CommissionsPage() {
 
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label={t('حالات العمولة', 'Commission statuses')}>
       {COMMISSION_STATUSES.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.status === s} onClick={() => set({ status: filters.status === s ? '' : s })}
-        className={`rounded-xl border p-3 text-start ${filters.status === s ? 'border-[#4c3c70] bg-[#4c3c70] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>
+        className={`rounded-xl border p-3 text-start ${filters.status === s ? 'border-[#6B4226] bg-[#6B4226] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>
         <small className="block text-[11px] opacity-80">{COMMISSION_STATUS_LABEL[s][isAr ? 0 : 1]} · {list?.totals[s]?.count ?? 0}</small>
         <strong className="block text-sm">{sar(list?.totals[s]?.amount ?? 0, isAr)}</strong>
       </button>)}
@@ -95,7 +95,7 @@ function Row({ c, isAr, onChanged }: { c: Commission; isAr: boolean; onChanged: 
   return <li className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <span className="min-w-[180px] flex-1">
-        <strong className="block text-sm text-[#4c3c70]">{c.broker.name}</strong>
+        <strong className="block text-sm text-[#6B4226]">{c.broker.name}</strong>
         <small className="block text-xs text-charcoal/60">{[c.client.name, c.project.name, c.unit.number && t(`وحدة ${c.unit.number}`, `Unit ${c.unit.number}`)].filter(Boolean).join(' · ')}</small>
       </span>
       <span className="text-xs text-charcoal/70">{sar(c.amount, isAr)}

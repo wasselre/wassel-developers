@@ -22,7 +22,7 @@ function Preview(){
       if(scenario==='error')throw Error('REPORT_UNAVAILABLE');
       if(scenario==='not-installed')throw Error('REPORT_NOT_INSTALLED');
       return {...sample,...query,history:{...sample.history,complete:scenario!=='incomplete'},
-        ...(scenario==='empty'?{clients:{total:0,new:0,returning:0,broadcast:0,organic:0,organic_new:0,organic_returning:0},topics:[],projects:[],
+        ...(scenario==='empty'?{clients:{total:0,new:0,returning:0},topics:[],projects:[],
           requests:{clients:0,answered:0,waiting:0,average_seconds:null,median_seconds:null}}:{})};
     },
     evidence:async(_query,filter,offset)=>{

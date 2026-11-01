@@ -238,7 +238,7 @@ const captureOff = async () => q(`update app_workspaces set settings = jsonb_set
 
 // The chain up to main (as the sales request checks), then this migration.
 for (const suffix of ['_whatsapp_button_taps.sql', '_call_duty_credit.sql', '_capture_queue.sql', '_call_capture_queue.sql',
-  '_flow_replies.sql', '_manychat_no_whatsapp_followups.sql', '_sales_request_close_on_reply.sql']) await load(suffix);
+  '20261012170000_flow_replies.sql', '_manychat_no_whatsapp_followups.sql', '_sales_request_close_on_reply.sql']) await load(suffix);
 await captureOn();
 const drain = async () => db.exec('CALL app_private.capture_drain()');
 const unit = await insert('units', { project_id: P.sama, unit_number: 'A-12' });

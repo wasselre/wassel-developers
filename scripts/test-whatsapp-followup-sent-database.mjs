@@ -279,7 +279,7 @@ await load('_call_capture_queue.sql');
 const queued = async () => scalar('select count(*)::int from app_capture_queue');
 const drain = async () => db.exec('CALL app_private.capture_drain()');
 const contacts = async (phone) => scalar(`select count(*)::int from app_contacts where customer_phone=$1`, [wa(phone)]);
-await load('_flow_replies.sql');
+await load('20261012170000_flow_replies.sql');
 await load('_manychat_no_whatsapp_followups.sql');
 const flowFromLiveChat = async (contact, local, who, flow = 'بيانات المشروع | الحملة الاعلانية (سما)') => {
   await sys(contact, local, 'seq_resume', { flow_ns: null, assigned_by: who });

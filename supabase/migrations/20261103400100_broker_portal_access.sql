@@ -277,6 +277,7 @@ END $$;
 --   overview                         → {broker, link, projects}
 --   project {project_id}             → {project, units, files, hosted_videos}
 --   library                          → {projects, files}   (no addresses: files open one at a time)
+--   allowed {file_ids}               → {file_ids}          (those of them the broker may open)
 --   file {file_id, variant}          → {bucket, path, name, kind}
 --   unit_link {project_id, unit_id, token} → {token}       (a customer page for one unit, sent_via broker)
 --   message {project_id, token}      → {project, sections, token}   (the broker's own message, its tracked links)
@@ -329,6 +330,15 @@ BEGIN
               FROM one o)
       INTO cards, files;
     RETURN jsonb_build_object('projects', cards, 'files', files, 'hosted_videos', '[]'::jsonb);
+  END IF;
+
+  IF p_action = 'allowed' THEN
+    -- Which of these files the broker may open (the library asks for the page it shows).
+    SELECT coalesce(jsonb_agg(DISTINCT q.id), '[]') INTO files
+      FROM public.app_broker_mandates m CROSS JOIN LATERAL app_private.bp_files(m.project_id) q
+     WHERE m.broker_id = l.broker_id AND m.status = 'active' AND app_private.broker_project_terms(l.broker_id, m.project_id) IS NOT NULL
+       AND q.id::text IN (SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(p_->'file_ids') = 'array' THEN p_->'file_ids' ELSE '[]' END));
+    RETURN jsonb_build_object('file_ids', files);
   END IF;
 
   IF p_action = 'file' THEN

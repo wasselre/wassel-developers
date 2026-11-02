@@ -526,6 +526,7 @@ await test('B01 scope: another project, its units and its files stay closed, eve
   assert.deepEqual(lib.projects.map((p) => p.id), [P1]);
   assert.ok(!lib.files.some((f) => f.id === p2Photo));
   assert.ok(lib.files.length === 4 && lib.files.every((f) => f.project_ids.length === 1 && f.project_ids[0] === P1));
+  assert.deepEqual((await portal(TOKEN, 'allowed', { file_ids: [photo1, p2Photo, photo2, 'nonsense'] })).file_ids, [photo1]);
   assert.equal(await scalar(`select count(*)::int from tracked_links where token like 'ScopeTok%'`), 0);
 });
 

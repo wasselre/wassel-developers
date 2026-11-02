@@ -21,3 +21,16 @@ export function trackedTokenIn(body: string | null | undefined): string | null {
   const m = body ? TRACKED_LINK_RE.exec(body) : null;
   return m?.[1] ?? null;
 }
+
+export type LinkSection = 'photos' | 'videos' | 'brochure' | 'units' | 'location';
+export const SECTION_ORDER: LinkSection[] = ['photos', 'videos', 'brochure', 'units', 'location'];
+
+const SECTION_LABEL: Record<'ar' | 'en', Record<LinkSection, string>> = {
+  ar: { photos: '📸 الصور', videos: '🎥 الفيديوهات', brochure: '📄 البروشور', units: '🏠 الوحدات المتاحة', location: '📍 الموقع' },
+  en: { photos: '📸 Photos', videos: '🎥 Videos', brochure: '📄 Brochure', units: '🏠 Available units', location: '📍 Location' },
+};
+
+/** The links block a project message carries, one line per section in the page's order. */
+export function linksBlock(urls: Partial<Record<LinkSection, string>>, lang: 'ar' | 'en'): string {
+  return SECTION_ORDER.filter((s) => urls[s]).map((s) => `${SECTION_LABEL[lang][s]}: ${urls[s]}`).join('\n');
+}

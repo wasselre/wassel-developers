@@ -196,8 +196,14 @@ async function callSend<T>(body: Record<string, unknown>): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (!res.ok) {
+    // The refusal's code (client_phone, rate, …) lets the page say it in its own language.
+    const err = new Error(json.error ?? `HTTP ${res.status}`) as Error & { code?: string; status?: number };
+    err.code = json.code;
+    err.status = res.status;
+    throw err;
+  }
   return json;
 }
 
@@ -221,4 +227,9 @@ export interface SendInput {
 
 export function sendProjectToClient(token: string, input: SendInput): Promise<{ ok: boolean; reason?: string; media_queued?: number }> {
   return callSend({ token, action: 'send', ...input });
+}
+
+/** A request for the company to register the broker's client; a person reviews it. */
+export function registerClient(token: string, input: { projectId: string; clientName: string; clientPhone: string; note: string }): Promise<{ ok: boolean; status: 'pending' }> {
+  return callSend({ token, action: 'register', ...input });
 }

@@ -66,10 +66,11 @@ async function post<T>(body: Record<string, unknown>): Promise<T> {
   return json;
 }
 
-export function fetchPage(token: string, section: string | undefined): Promise<LinkPage> {
-  return post<LinkPage>({ token, action: 'page', section: section ?? '' });
+/** The page's facts come back in the page's language (unit types, floors, place names). */
+export function fetchPage(token: string, section: string | undefined, lang: 'ar' | 'en' = 'ar'): Promise<LinkPage> {
+  return post<LinkPage>({ token, action: 'page', section: section ?? '', lang });
 }
 
-export function fetchUnit(token: string, unitId: string): Promise<{ unit: UnitDetail }> {
-  return post<{ unit: UnitDetail }>({ token, action: 'unit', unitId });
+export function fetchUnit(token: string, unitId: string, lang: 'ar' | 'en' = 'ar'): Promise<{ unit: UnitDetail }> {
+  return post<{ unit: UnitDetail }>({ token, action: 'unit', unitId, lang });
 }

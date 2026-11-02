@@ -1,9 +1,9 @@
 /**
- * Sales → «الوسطاء» (docs/sales/brokers-and-collections.md): the broker directory,
- * the clients registered for a broker and a project, and the rules. Staff enter
- * everything; there is no broker portal. Each part opens with its own permission
- * and the database enforces it (app_broker_directory, app_broker_registration_list,
- * app_broker_action).
+ * Sales → «الوسطاء» (docs/sales/brokers-and-collections.md, docs/sales/broker-portal.md): the
+ * broker directory, the clients registered for a broker and a project, the requests a person
+ * reviews, each broker's portal access, and the rules. Each part opens with its own
+ * permission and the database enforces it (app_broker_directory, app_broker_registration_list,
+ * app_broker_action, app_broker_review_list, app_broker_portal_admin).
  */
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Loader2, Pencil, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
@@ -17,8 +17,11 @@ import { commerceError } from '@/lib/commerce/errors';
 import { daysText, dayText, percent } from '@/lib/commerce/format';
 import { Button, Field, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { BrokerRulesPanel } from './RulesPanels';
+import { PortalPanel } from './PortalPanel';
+import { RequestsPanel } from './RequestsPanel';
+import { ReviewApiContext } from '@/lib/commerce/brokerPortal';
 
-type View = 'directory' | 'registrations' | 'rules';
+type View = 'directory' | 'registrations' | 'requests' | 'portal' | 'rules';
 const STATUS_TONE: Record<BrokerStatus, string> = { active: 'bg-emerald-100 text-emerald-800', suspended: 'bg-amber-100 text-amber-800', inactive: 'bg-slate-100 text-slate-700' };
 const STATE_TONE: Record<RegistrationState, string> = { active: 'bg-emerald-100 text-emerald-800', expired: 'bg-amber-100 text-amber-800', ended: 'bg-slate-100 text-slate-700' };
 
@@ -28,11 +31,15 @@ export default function BrokersPage() {
   const canDirectory = useHas('sales', 'brokers.view');
   const canRegistrations = useHas('sales', 'brokers.registrations.view');
   const canRules = useHas('sales', 'brokers.settings');
+  const canReview = useHas('sales', 'brokers.registrations.review');
+  const canPortal = useHas('sales', 'brokers.portal.view');
   const views = useMemo(() => [
     canDirectory && { key: 'directory' as const, ar: 'الدليل', en: 'Directory' },
     canRegistrations && { key: 'registrations' as const, ar: 'التسجيلات', en: 'Registrations' },
+    canReview && { key: 'requests' as const, ar: 'الطلبات', en: 'Requests' },
+    canPortal && { key: 'portal' as const, ar: 'البوابة', en: 'Portal' },
     canRules && { key: 'rules' as const, ar: 'القواعد', en: 'Rules' },
-  ].filter((v): v is { key: View; ar: string; en: string } => !!v), [canDirectory, canRegistrations, canRules]);
+  ].filter((v): v is { key: View; ar: string; en: string } => !!v), [canDirectory, canRegistrations, canReview, canPortal, canRules]);
   const [picked, setPicked] = useState<View | null>(null);
   const view = picked && views.some((v) => v.key === picked) ? picked : views[0]?.key;
 
@@ -41,7 +48,7 @@ export default function BrokersPage() {
       <div>
         <p className="app-eyebrow">{t('الوسطاء العقاريون', 'REAL-ESTATE BROKERS')}</p>
         <h2>{t('الوسطاء', 'Brokers')}</h2>
-        <p>{t('دليل الوسطاء، وتسجيل عملائهم لكل مشروع. يُدخل الموظفون التسجيلات.', 'The broker directory and the clients registered for each project. Staff enter the registrations.')}</p>
+        <p>{t('دليل الوسطاء، وتسجيل عملائهم لكل مشروع، وبوابتهم. لا يصبح طلب الوسيط تسجيلاً إلا باعتماد شخص.', 'The broker directory, the clients registered for each project, and their portal. A broker’s request becomes a registration only when a person approves it.')}</p>
       </div>
     </div>
     {views.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('أقسام الوسطاء', 'Broker sections')}>
@@ -50,6 +57,8 @@ export default function BrokersPage() {
     </div>}
     {view === 'directory' && <Directory isAr={isAr} />}
     {view === 'registrations' && <Registrations isAr={isAr} />}
+    {view === 'requests' && <RequestsPanel isAr={isAr} />}
+    {view === 'portal' && <PortalPanel isAr={isAr} />}
     {view === 'rules' && <BrokerRulesPanel />}
   </section>;
 }
@@ -220,6 +229,8 @@ function RegistrationForm({ isAr, list, onClose, onSaved }: { isAr: boolean; lis
   const [client, setClient] = useState<ClientHit | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const reviewApi = useContext(ReviewApiContext);
   useEffect(() => {
     if (client || query.trim().length < 2) { setHits([]); return; }
     let live = true;
@@ -228,14 +239,20 @@ function RegistrationForm({ isAr, list, onClose, onSaved }: { isAr: boolean; lis
   }, [api, client, query, isAr]);
   const submit = async () => {
     if (!client) { setError(t('اختر عميلاً موجوداً.', 'Choose an existing client.')); return; }
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setConflict(false);
     try { await api.register({ broker_id: broker, client_id: client.id, project_id: project, note }); onSaved(); }
-    catch (e) { setError(commerceError(e, isAr)); } finally { setBusy(false); }
+    catch (e) {
+      setError(commerceError(e, isAr));
+      setConflict(e instanceof Error && e.message.startsWith('client_has_broker'));
+    } finally { setBusy(false); }
   };
   const days = list.rules.registration_valid_days;
   return <form className="grid gap-3 rounded-xl border border-sand/60 bg-white p-4 sm:grid-cols-2" aria-label={t('تسجيل عميل لوسيط', 'Register a client for a broker')}
     onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700 sm:col-span-2">{error}</p>}
+    {conflict && client && <div className="sm:col-span-2"><ReasonForm isAr={isAr} label={t('إن كان للوسيطين حق، اكتب السبب وأرسل التعارض للمراجعة', 'If both brokers may have a claim, write why and send the conflict for review')}
+      action={t('إرسال للمراجعة', 'Send for review')} onClose={() => setConflict(false)}
+      onSubmit={async (reason) => { await reviewApi.requestAction('request_file', { broker_id: broker, client_id: client.id, project_id: project, reason }); onSaved(); }} /></div>}
     <Field label={t('الوسيط', 'Broker')}>
       <select className={inputClass} value={broker} required onChange={(e) => setBroker(e.target.value)}>
         <option value="">{t('اختر الوسيط', 'Choose the broker')}</option>

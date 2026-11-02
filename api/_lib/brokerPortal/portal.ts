@@ -28,16 +28,17 @@ const ROUTE = '/api/broker-portal';
 
 /** A refusal from the database ("code: words", SQLSTATE WS4xx) as the broker should see it. */
 export class PortalRefusal extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code: string) { super(message); }
 }
 
 export async function portalCall(db: PortalDb, token: string, action: string, p: Json = {}): Promise<Json> {
   const { data, error } = await db.rpc('app_broker_portal_public', { p_action: action, p: { token_hash: await sha256Hex(token), ...p } });
   if (error) {
     const code = (error as { code?: string }).code ?? '';
+    const reason = /^([a-z_]+):/.exec(error.message)?.[1] ?? 'refused';
     const words = error.message.replace(/^[a-z_]+:\s*/, '');
-    if (code === 'WS422') throw new PortalRefusal(422, words);
-    if (code === 'WS429') throw new PortalRefusal(429, words);
+    if (code === 'WS422') throw new PortalRefusal(422, words, reason);
+    if (code === 'WS429') throw new PortalRefusal(429, words, reason);
     throw new Error(`portal step failed: ${error.message}`);
   }
   return (data ?? {}) as Json;
@@ -218,7 +219,7 @@ export async function portalSend(db: PortalDb, body: Json, origin: string): Prom
 
 /** Turns a refusal into the answer the broker sees; anything else is a 500 that names no detail. */
 export function portalFailure(e: unknown, label: string): Response {
-  if (e instanceof PortalRefusal) return jsonError(e.status, e.message);
+  if (e instanceof PortalRefusal) return jsonOk({ error: e.message, code: e.code }, e.status);
   console.error(`[${label}] failed:`, (e as Error).message);
   return jsonError(500, 'temporarily unavailable');
 }

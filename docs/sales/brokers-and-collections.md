@@ -19,6 +19,9 @@ Each is in `app_permission_catalog`, with both labels, and is changed per role i
 | `commissions.approve` | | Approving | Manager |
 | `commissions.pay` | | Marking paid | Manager |
 | `commissions.cancel` | | Cancelling an unpaid commission by hand | Manager |
+| `commissions.review` | | Reviewing a commission's basis, which approving waits for (2026-11-02) | Roles holding `commissions.approve` |
+| `commissions.recovery` | | Deciding on a paid commission whose deal was cancelled (2026-11-02) | Roles holding `commissions.approve` |
+| `brokers.registrations.review` | | Approving or rejecting registration requests and conflicts (2026-11-02, [broker-portal.md](broker-portal.md)) | Roles holding `brokers.settings` |
 | `collections.view` | Yes | Collections and the schedule in the deal panel (page `sw_collections`) | Manager all, Agent own |
 | `collections.schedule` | | Generating or entering a schedule | Manager |
 | `collections.record` | | Recording a payment | Manager |
@@ -30,7 +33,7 @@ The rules panels open from their own tabs for holders of the settings keys, and 
 
 ## Brokers and registrations
 
-The directory holds name, company, phone, FAL licence number, status and a default commission percent (empty follows the workspace default). Phone and licence are unique. Staff enter everything; a broker-facing portal is out of scope.
+The directory holds name, company, phone, FAL licence number, status and a default commission percent (empty follows the workspace default). Phone and licence are unique. Staff enter registrations; since 2026-11-02 a broker can also ask for one from the broker portal, and a refused registration can be sent to review. Either way only a person holding `brokers.registrations.review` turns a request into a registration ([broker-portal.md](broker-portal.md)): a view, a click or a request alone never entitles a broker to anything.
 
 A registration ties a broker, a client and a project. Rules, in `app_workspaces.settings->'brokers'`:
 
@@ -64,6 +67,14 @@ The commission freezes the deal value (`agreed_price`), the percent and the amou
 - These steps stay off the deal's timeline, because a person can see a deal without holding `commissions.view`. They are in `app_commerce_log`.
 
 The Commissions tab's rows and totals come from one query (`app_commission_list`); filters narrow both.
+
+### The basis review and the recovery decision (2026-11-02)
+
+Migration `20261103400200_broker_review.sql`, Nuzul audit B02 and C02.
+
+- **Basis review.** A pending commission cannot be approved until someone holding `commissions.review` has reviewed its basis (`app_commission_basis` shows the evidence first; `app_commission_review_action('basis_confirm')` records it). The evidence: the registration and its dates, whether it came from a reviewed request, the reservation's number, date, agreed price and signing time, whether the client was registered after the reservation was requested, other brokers' live registrations, and the percent and where it comes from. A correction of the deal value or the percent needs a reason and keeps the original values (`original_deal_value`, `original_percent`); a warning in the evidence also needs a reason. What the reviewer saw is kept on the commission (`basis_review`).
+- **Approving and paying** stay separate permissions; who reviewed, who approved and who paid are recorded on the commission and in the log, and shown on each row.
+- **A paid commission whose deal is cancelled** stays paid and now waits for a decision by someone holding `commissions.recovery` (`recovery_status = 'needed'`): recover it from the broker, or keep it paid, with a reason. Nothing about the review, the approval or the payment is cleared, and the log keeps every step. The Commissions page shows a banner and a filter for those waiting.
 
 ## Instalments
 

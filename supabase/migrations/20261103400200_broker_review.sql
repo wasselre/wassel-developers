@@ -253,6 +253,20 @@ BEGIN
        FROM public.app_broker_registrations x WHERE x.client_id = c.client_id AND x.broker_id <> c.broker_id AND x.status = 'active' AND x.expires_at > now()), '[]'));
 END $$;
 
+-- What the reviewer reads before deciding: the same evidence the review then keeps.
+CREATE FUNCTION public.app_commission_basis(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE c public.app_commissions;
+BEGIN
+  PERFORM app_private.commerce_require('commissions.review');
+  SELECT * INTO c FROM public.app_commissions WHERE id = p_id;
+  IF c.id IS NULL OR NOT app_private.sales_client_scope(c.client_id, 'commissions.view') THEN
+    RAISE EXCEPTION 'commission_not_found: This commission no longer exists' USING ERRCODE = 'WS404';
+  END IF;
+  RETURN app_private.commission_basis(c.id) || jsonb_build_object('status', c.status, 'reviewed_at', c.basis_reviewed_at,
+    'broker', (SELECT jsonb_build_object('id', b.id, 'name', b.name, 'company', b.company) FROM public.app_brokers b WHERE b.id = c.broker_id));
+END $$;
+
 CREATE FUNCTION public.app_commission_review_action(p_action text, p_id uuid, p_payload jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE c public.app_commissions; p jsonb := coalesce(p_payload, '{}'::jsonb); actor uuid := app_private.sales_actor(); basis jsonb;
@@ -384,7 +398,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION app_private.broker_conflicts(uuid, uuid, uuid, text, timestamptz), app_private.commission_basis(uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.app_broker_review_list(text), public.app_broker_review_action(text, jsonb), public.app_commission_review_action(text, uuid, jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.app_broker_review_list(text), public.app_broker_review_action(text, jsonb), public.app_commission_review_action(text, uuid, jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.app_broker_review_list(text), public.app_broker_review_action(text, jsonb), public.app_commission_basis(uuid),
+  public.app_commission_review_action(text, uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_broker_review_list(text), public.app_broker_review_action(text, jsonb), public.app_commission_basis(uuid),
+  public.app_commission_review_action(text, uuid, jsonb) TO authenticated;
 
 COMMIT;

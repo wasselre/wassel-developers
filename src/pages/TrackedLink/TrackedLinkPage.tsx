@@ -42,7 +42,7 @@ export default function TrackedLinkPage() {
     let cancelled = false;
     setPage(null);
     setError(null);
-    fetchPage(token, section)
+    fetchPage(token, section, isAr ? 'ar' : 'en')
       .then((p) => { if (!cancelled) setPage(p); })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -51,7 +51,7 @@ export default function TrackedLinkPage() {
         setError(/not available/i.test(msg) ? 'missing' : 'failed');
       });
     return () => { cancelled = true; };
-  }, [token, section, reload]);
+  }, [token, section, reload, isAr]);
 
   // One tracker per page view (section), started once the page is known.
   const trackSection: TrackSection | null = page ? (page.kind === 'unit' ? 'unit' : page.section) : null;

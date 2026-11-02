@@ -140,8 +140,8 @@ export default function UnitsSection({
 
   return (
     <div className="space-y-4">
-      {/* Status chips */}
-      <div className="flex flex-wrap gap-2">
+      {/* Status chips: only when reserved or sold units are sent (the portal sends available units only) */}
+      {counts.reserved + counts.sold > 0 && <div className="flex flex-wrap gap-2">
         {(['available', 'reserved', 'sold', 'all'] as const).map((s) => (
           <button
             key={s}
@@ -154,7 +154,7 @@ export default function UnitsSection({
             {t(s)} <span className="opacity-60 ms-1">{counts[s]}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Filters */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2">

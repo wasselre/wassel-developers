@@ -804,6 +804,9 @@ await test('C02 the basis is reviewed before approval; a correction keeps the or
   assert.equal(before.status, 'pending');
   assert.equal(before.basis_reviewed_at, null);
   await refused(cAction(U.approver, 'approve', k.id), 'WS409', /basis_review_required/);
+  const preview = await asUser(U.reviewer, () => scalar('select public.app_commission_basis($1)', [k.id]));
+  assert.deepEqual([preview.status, preview.reviewed_at, preview.broker.id, Number(preview.percent), preview.registered_after_reservation_request], ['pending', null, B1, 2.5, false]);
+  await refused(asUser(U.approver, () => scalar('select public.app_commission_basis($1)', [k.id])), 'WS403', /commissions.review/);
   await refused(crAction(U.approver, 'basis_confirm', k.id), 'WS403', /commissions.review/);
   await refused(crAction(U.reviewer, 'basis_confirm', k.id, { percent: 2 }), 'WS422', /reason_required/);
   await refused(crAction(U.reviewer, 'basis_confirm', k.id, { percent: 101, reason: 'x' }), 'WS422', /basis_percent/);

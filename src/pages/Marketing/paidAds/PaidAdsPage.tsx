@@ -10,8 +10,9 @@ import type { ManagedAction } from "@/lib/metaConnection/management";
 import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
 import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
+import { CostPerReservation } from "./CostPerReservation";
 
-type Tab = "campaigns" | "adsets" | "ads" | "leads";
+type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
 
 interface Pending { object: PaidObject; action: ManagedAction }
@@ -29,6 +30,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   const canPush = useHas("marketing", "campaigns.push");
   const canActivate = useHas("marketing", "campaigns.activate");
   const canBudget = useHas("marketing", "campaigns.budget");
+  const canCost = useHas("marketing", "campaigns.cost_report");
   const [tab, setTab] = useState<Tab>("campaigns");
   const [days, setDays] = useState(30);
   const [ads, setAds] = useState<PaidAds | null>(null);
@@ -86,11 +88,12 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   }
   const recheck = (id: string) => void api.recheck(id).then(settled).catch((e) => setError(e instanceof Error ? e.message : String(e)));
 
-  const tabs: [Tab, string, number][] = [
+  const tabs: [Tab, string, number | null][] = [
     ["campaigns", s.text("الحملات", "Campaigns"), on.campaigns.length],
     ["adsets", s.text("المجموعات", "Ad sets"), on.adsets.length],
     ["ads", s.text("الإعلانات", "Ads"), on.ads.length],
     ["leads", s.text("العملاء حسب الإعلان", "Leads by ad"), on.ads.filter((a) => (a.leads ?? 0) > 0).length],
+    ...(canCost ? [["results", s.text("تكلفة الحجز", "Cost per reservation"), null] as [Tab, string, number | null]] : []),
   ];
   const management = connection?.management ?? false, spending = connection?.spending ?? false;
   const reasons: Record<string, [string, string]> = {
@@ -144,21 +147,22 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
       <div className="pa-bar">
         <div className="app-switch" role="tablist">
           {tabs.map(([key, label, n]) => (
-            <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label} <span className="app-muted">{n}</span></button>
+            <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}{n !== null && <> <span className="app-muted">{n}</span></>}</button>
           ))}
         </div>
         <div className="pa-filters">
           <select aria-label={s.text("الفترة", "Period")} value={days} onChange={(e) => setDays(Number(e.target.value))}>
             {PERIODS.map((d) => <option key={d} value={d}>{s.text(`آخر ${d} يوماً`, `Last ${d} days`)}</option>)}
           </select>
-          <select aria-label={s.text("الحملة", "Campaign")} value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+          {tab !== "results" && <select aria-label={s.text("الحملة", "Campaign")} value={campaign} onChange={(e) => setCampaign(e.target.value)}>
             <option value="">{s.text("كل الحملات", "All campaigns")}</option>
             {(ads?.campaigns ?? []).map((c) => <option key={c.meta_id} value={c.meta_id}>{c.name ?? c.meta_id}</option>)}
-          </select>
+          </select>}
         </div>
       </div>
       {!ads && !error && <div className="app-loading" role="status">{s.text("جارٍ تحميل الإعلانات…", "Loading ads…")}</div>}
-      {ads && tab !== "leads" && (
+      {tab === "results" && canCost && <CostPerReservation days={days} />}
+      {ads && tab !== "leads" && tab !== "results" && (
         on[tab].length ? (
           <ObjectTable rows={on[tab]} level={tab} ads={ads} f={f} canPush={canPush && management} canActivate={canActivate && spending} canBudget={canBudget && spending}
             onAct={(object, action) => setPending({ object, action })} onRecheck={recheck} />
@@ -194,7 +198,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
 type Fmt = ReturnType<typeof formats>;
 
 function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onAct, onRecheck }: {
-  rows: PaidObject[]; level: Exclude<Tab, "leads">; ads: PaidAds; f: Fmt; canPush: boolean; canActivate: boolean; canBudget: boolean;
+  rows: PaidObject[]; level: Exclude<Tab, "leads" | "results">; ads: PaidAds; f: Fmt; canPush: boolean; canActivate: boolean; canBudget: boolean;
   onAct: (o: PaidObject, action: ManagedAction) => void; onRecheck: (changeId: string) => void;
 }) {
   const s = useStudio();

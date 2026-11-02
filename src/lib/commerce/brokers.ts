@@ -94,14 +94,30 @@ export interface Commission {
   client: { id: string | null; name: string | null };
   project: { id: string | null; name: string | null };
   unit: { id: string | null; number: string | null };
+  /** The basis review (migration 20261103400200): approving waits for it. */
+  basis_reviewed_at?: string | null;
+  basis_reviewed_by?: string | null;
+  basis_review?: { reason?: string | null; corrected?: boolean } | null;
+  original_deal_value?: number | string | null;
+  original_percent?: number | string | null;
+  approved_by?: string | null;
+  paid_by?: string | null;
+  /** A paid commission whose deal was cancelled waits for a decision. */
+  recovery_status?: 'none' | 'needed' | 'resolved';
+  recovery_outcome?: 'recover_from_broker' | 'keep_paid' | null;
+  recovery_note?: string | null;
+  recovery_reviewed_at?: string | null;
+  recovery_reviewed_by?: string | null;
 }
 export interface CommissionList {
   totals: Record<CommissionStatus, { count: number; amount: number | string }>;
   projects: Array<{ id: string; name: string | null }>;
   brokers: Array<{ id: string; name: string }>;
   commissions: Commission[];
+  /** How many paid commissions on cancelled deals wait for a decision. */
+  recovery_needed?: number;
 }
-export interface CommissionFilters { status: '' | CommissionStatus; project: string; broker: string }
+export interface CommissionFilters { status: '' | CommissionStatus | 'recovery'; project: string; broker: string }
 export type CommissionAction = 'approve' | 'pay' | 'cancel';
 
 /** The reason the database stores when the reservation itself closes the commission. */

@@ -6,9 +6,10 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Building2, CalendarClock, CheckCircle2, Clock, FileText, Film, Images,
-  LayoutGrid, Library, MapPin, Maximize2, Send, ShieldCheck, Sparkles, Wallet,
+  LayoutGrid, Library, MapPin, Maximize2, Send, ShieldCheck, Sparkles, Wallet, UserPlus,
 } from 'lucide-react';
 import SendToClientModal from './SendToClientModal';
+import RegisterClientModal from './RegisterClientModal';
 import type { PortalFile, PortalProjectDetail, PortalUnit } from '../lib/api';
 import { bi, fmtDate, fmtMoney, fmtMoneyShort, fmtNum, fmtPct, fmtRange, makeT, type TKey } from '../lib/i18n';
 import { DocumentsSection, Lightbox, MediaGrid, VideosSection, fileToLightbox } from './Media';
@@ -33,6 +34,7 @@ export default function ProjectView({
   const [focusUnits, setFocusUnits] = useState<string[] | null>(null);
   const [heroIdx, setHeroIdx] = useState<number | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
 
   const by = useMemo(() => {
     const out: Record<'photos' | 'videos' | 'library' | 'documents' | 'plans', PortalFile[]> = {
@@ -106,6 +108,13 @@ export default function ProjectView({
             >
               <Send size={16} /> {t('sendToClient')}
             </button>
+            <button
+              type="button"
+              onClick={() => setRegisterOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm text-sm font-bold"
+            >
+              <UserPlus size={16} /> {t('registerClient')}
+            </button>
             {heroImages.length > 1 && (
               <button
                 type="button"
@@ -121,8 +130,8 @@ export default function ProjectView({
 
       {/* KPI strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi icon={CheckCircle2} label={t('available')} value={`${fmtNum(p.available_units)} / ${fmtNum(p.unit_count)}`} />
-        <Kpi icon={Wallet} label={t('priceRange')} value={priceRange ?? (p.unit_count > 0 && p.available_units === 0 ? t('soldOut') : '—')} />
+        <Kpi icon={CheckCircle2} label={t('available')} value={fmtNum(p.available_units)} />
+        <Kpi icon={Wallet} label={t('priceRange')} value={priceRange ?? (p.available_units > 0 ? t('pricesOnRequest') : '—')} />
         <Kpi icon={Maximize2} label={t('areaRange')} value={areaRange ?? '—'} />
         <Kpi icon={CalendarClock} label={t('handover')} value={fmtDate(p.handover_date, isAr) ?? bi(p.construction_status, isAr) ?? '—'} />
       </section>
@@ -175,6 +184,9 @@ export default function ProjectView({
         {tab === 'documents' && <DocumentsSection files={by.documents} externalLinks={externalLinks} isAr={isAr} />}
       </section>
 
+      {registerOpen && (
+        <RegisterClientModal token={token} projectId={p.id} projectName={p.name} isAr={isAr} onClose={() => setRegisterOpen(false)} />
+      )}
       {sendOpen && (
         <SendToClientModal
           token={token}

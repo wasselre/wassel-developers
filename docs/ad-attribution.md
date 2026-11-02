@@ -94,6 +94,10 @@ with the owner's go-ahead, `--off` to stop):
   period and the cost per client, booking, visit and reservation
   (`app_meta_spend`; «everyone who came from an ad» uses the whole account).
 
+## Cost per signed reservation (2026-11-02)
+
+Each visit and reservation now keeps the campaign, ad set, ad and version that touched the client before it, as known then (`app_attribution_stamps`), and Marketing → Paid ads → «تكلفة الحجز» shows each campaign's cost per signed reservation from the Meta spend above. Unknown spend stays unknown. Details: [campaign-results.md](campaign-results.md).
+
 ## Checks
 
 `node scripts/test-whatsapp-capture-database.mjs` (PGlite, synthetic data; the marketing

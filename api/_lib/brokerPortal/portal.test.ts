@@ -155,7 +155,7 @@ describe('what a broker does', () => {
     } catch (e) {
       const res = portalFailure(e, 'test');
       expect(res.status).toBe(422);
-      expect(await json(res)).toEqual({ error: 'Write a valid phone number' });
+      expect(await json(res)).toEqual({ error: 'Write a valid phone number', code: 'client_phone' });
     }
     const busy = fakeDb(() => ({ error: { message: 'rate: Too many requests today; try again tomorrow', code: 'WS429' } }));
     await expect(portalSend(busy.db, { token: TOKEN, action: 'register', projectId: P }, 'x')).rejects.toMatchObject({ status: 429 });

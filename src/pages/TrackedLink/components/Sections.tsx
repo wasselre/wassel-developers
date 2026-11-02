@@ -207,7 +207,7 @@ export function UnitsSection({ token, units, tracker, isAr }: { token: string; u
     setLoadingId(u.id);
     setError(null);
     try {
-      const r = await fetchUnit(token, u.id);
+      const r = await fetchUnit(token, u.id, isAr ? 'ar' : 'en');
       setDetails((d) => ({ ...d, [u.id]: r.unit }));
     } catch (e) {
       console.error('[tracked-link] unit load failed:', e);

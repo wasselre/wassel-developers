@@ -114,6 +114,23 @@ const DICT = {
   // ── Send / copy ──
   sendToClient: { ar: 'أرسل معلومات المشروع لعميلك', en: 'Send the project to your client' },
   sendShort: { ar: 'أرسل لعميلك', en: 'Send to client' },
+  registerClient: { ar: 'تسجيل عميل', en: 'Register a client' },
+  registerIntro: {
+    ar: 'اطلب من الشركة تسجيل عميلك لهذا المشروع. الطلب يراجعه شخص في الشركة، ولا يُحتسب التسجيل إلا بعد اعتماده.',
+    en: 'Ask the company to register your client for this project. A person at the company reviews the request; the registration counts only once they approve it.',
+  },
+  registerClientName: { ar: 'اسم العميل', en: 'Client name' },
+  registerNote: { ar: 'ملاحظة (اختيارية)', en: 'Note (optional)' },
+  registerSubmit: { ar: 'إرسال الطلب', en: 'Send the request' },
+  registerSentTitle: { ar: 'وصل طلبك', en: 'Request received' },
+  registerSentBody: { ar: 'ستراجعه الشركة. فتح الصفحات أو مشاركتها لا يُعدّ تسجيلاً.', en: 'The company will review it. Opening or sharing pages does not count as a registration.' },
+  registerAnother: { ar: 'تسجيل عميل آخر', en: 'Register another client' },
+  registerFailed: { ar: 'تعذّر إرسال الطلب. حاول مرة أخرى', en: 'The request could not be sent. Try again' },
+  registerErrName: { ar: 'اكتب اسم العميل', en: 'Write the client’s name' },
+  registerErrPhone: { ar: 'اكتب رقم جوال صحيحاً للعميل', en: 'Write a valid phone number for the client' },
+  registerErrRate: { ar: 'طلبات كثيرة اليوم؛ حاول غداً', en: 'Too many requests today; try again tomorrow' },
+  registerErrGone: { ar: 'لم يعد هذا الرابط أو المشروع متاحاً', en: 'This link or project is no longer available' },
+  pricesOnRequest: { ar: 'الأسعار عند الطلب', en: 'Prices on request' },
   sendIntro: {
     ar: 'نرسل لعميلك بطاقة المشروع وصورة الغلاف وروابط الصور والفيديوهات والبروشور والوحدات والموقع على واتساب من رقم الشركة، ونذكر اسمك فيها.',
     en: 'We send your client the project card, a cover photo and links to the photos, videos, brochure, units and location on WhatsApp from the company’s number, with your name on it.',

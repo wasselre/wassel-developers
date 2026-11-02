@@ -46,7 +46,10 @@ const call = async (user, fn, ...args) => {
   await as(user);
   try {
     const marks = args.map((_, i) => `$${i + 1}`).join(',');
-    const res = await db.query(`select public.${fn}(${marks}) as v`, args.map((a) => (a !== null && typeof a === 'object' ? JSON.stringify(a) : a)));
+    // A list of words is a Postgres text[]; any other object or list is jsonb.
+    const value = (a) => (Array.isArray(a) && a.length && a.every((x) => typeof x === 'string') ? `{${a.join(',')}}`
+      : a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
+    const res = await db.query(`select public.${fn}(${marks}) as v`, args.map(value));
     return res.rows[0]?.v;
   } finally { await reset(); }
 };
@@ -757,6 +760,134 @@ await check('PM11: a deposit at move-out: deductions with evidence, four eyes, a
   assert.equal(await ownerPayable(S.m1) - m1 + (await ownerPayable(S.m2) - m2), 250, 'the deduction went to the owners, split by share');
   const recon = await call(U.acct, 'app_pm_reconcile');
   assert.equal(recon.checks.find((c) => c.check === 'deposits').ok, true);
+});
+
+// ---------------------------------------------------------------- stages 5 and 6, and Today
+// The company profile the portals show (its own migration needs tables this chain leaves out).
+await db.exec(`CREATE TABLE IF NOT EXISTS public.app_company_profile(id boolean PRIMARY KEY DEFAULT true, display_name_ar text NOT NULL DEFAULT '',
+  display_name_en text NOT NULL DEFAULT '', logo_path text, stamp_path text, support_phone text NOT NULL DEFAULT '', version int NOT NULL DEFAULT 1,
+  updated_by uuid, updated_at timestamptz NOT NULL DEFAULT now());
+  INSERT INTO app_company_profile(id, display_name_ar, display_name_en) VALUES (true, 'شركة الاختبار', 'Test Developer') ON CONFLICT DO NOTHING;`);
+await load('_property_management_ejar_portals.sql');
+
+await check('PM13: an Ejar step whose outcome is unknown blocks a second submission until someone records what Ejar shows', async () => {
+  assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'register_contract', request_key: 'req-ejar-0001', mode: 'connector' }), 'ejar_connector_unavailable');
+  const op = await call(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'register_contract', request_key: 'req-ejar-0001' });
+  const again = await call(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'register_contract', request_key: 'req-ejar-0001' });
+  assert.equal(again.id, op.id); assert.equal(again.duplicate, true);
+  assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'register_contract', request_key: 'req-ejar-0002' }), 'ejar_operation_open');
+  await call(U.mgr1, 'app_pm_ejar_action', 'submitted', { id: op.id });
+  await call(U.mgr1, 'app_pm_ejar_action', 'unknown', { id: op.id, note: 'Ejar timed out after Send' });
+  assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'start', { lease_id: S.l10, operation: 'register_contract', request_key: 'req-ejar-0003' }), 'ejar_operation_open');
+  assert.equal(await refusal(U.mgr1, 'app_pm_ejar_action', 'resolve', { id: op.id, outcome: 'confirmed', external_id: '?' }), 'ejar_number');
+  S.ejarOp = op.id;
+});
+
+await check('PM14: a stale Ejar check is flagged, a fresh look clears it, and the confirmed number lands on the lease', async () => {
+  await db.query(`update app_pm_ejar_operations set last_checked_at = now() - interval '2 days', updated_at = now() - interval '2 days' where id = $1`, [S.ejarOp]);
+  let st = await scalar(`select app_private.pm_ejar_status($1)`, [S.l10]);
+  assert.equal(st.stale, true);
+  const today_ = await call(U.boss, 'app_pm_today');
+  assert.ok(today_.ejar.some((e) => e.lease_id === S.l10), 'Today shows the stale Ejar step');
+  await call(U.mgr1, 'app_pm_ejar_action', 'checked', { id: S.ejarOp, note: 'Still waiting for the tenant' });
+  st = await scalar(`select app_private.pm_ejar_status($1)`, [S.l10]);
+  assert.equal(st.stale, false);
+  await call(U.mgr1, 'app_pm_ejar_action', 'resolve', { id: S.ejarOp, outcome: 'confirmed', external_id: 'EJ-55501-B' });
+  const lease = await call(U.boss, 'app_pm_lease', S.l10);
+  assert.equal(lease.ejar.number, 'EJ-55501-B');
+  const ev = (await call(U.boss, 'app_pm_ejar')).operations.find((o) => o.id === S.ejarOp).events;
+  assert.deepEqual(ev.map((e) => e.to), ['requested', 'awaiting_parties', 'unknown', 'unknown', 'confirmed'], 'every step is in the history');
+  assert.equal(await refusal(U.boss, 'app_pm_ejar_action', 'capability_set', { operation: 'create_contract', status: 'supported' }), 'capability_source');
+  await call(U.boss, 'app_pm_ejar_action', 'capability_set', { operation: 'create_contract', status: 'awaiting_confirmation', note: 'Enquiry drafted' });
+});
+
+await check('portal sign-ins: never a staff member, and an outside person gets no other workspace\'s default role', async () => {
+  S.oa = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Portal Owner A', phone: '0577000001' })).id;
+  S.ob = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Portal Owner B', phone: '0577000002' })).id;
+  S.u8 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Portal 8', manager_user_id: U.mgr1 })).id;
+  S.u9 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Portal 9', manager_user_id: U.mgr1 })).id;
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.u8, party_id: S.oa, share: '100', effective_from: '2026-01-01' });
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.u9, party_id: S.ob, share: '100', effective_from: '2026-01-01' });
+  assert.equal(await refusal(U.mgr1, 'app_pm_portal_link', S.oa, U.ownerA, ['owner']), 'permission_required');
+  assert.equal(await refusal(U.boss, 'app_pm_portal_link', S.oa, U.mgr2, ['owner']), 'portal_staff');
+  // A new company's Sales default role lets everyone see their own clients (20261102100400).
+  const SALES = await scalar(`select id from app_workspaces where kind = 'sales'`);
+  const member = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar) values ($1, 'pm_test_member', 'Member', 'عضو')
+    on conflict (workspace_id, key) do update set name_en = excluded.name_en returning id`, [SALES]);
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'clients.view', 'own') on conflict do nothing`, [member]);
+  await db.query(`update app_workspaces set default_role_id = $1 where id = $2`, [member, SALES]);
+  // Before the link, Sales' default role reaches every active person.
+  await as(U.ownerA); const before = await scalar(`select app_private.can('sales', 'clients.view')`); await reset();
+  await call(U.boss, 'app_pm_portal_link', S.oa, U.ownerA, ['owner']);
+  await call(U.boss, 'app_pm_portal_link', S.ob, U.ownerB, ['owner']);
+  await call(U.boss, 'app_pm_portal_link', S.r1, U.tenantT, ['tenant']);
+  await call(U.boss, 'app_pm_portal_link', S.sup, U.contractorC, ['contractor']);
+  assert.equal(await refusal(U.boss, 'app_pm_portal_link', S.ob, U.ownerA, ['owner']), 'portal_linked');
+  await as(U.ownerA); const after = await scalar(`select app_private.can('sales', 'clients.view')`); await reset();
+  assert.notEqual(before, 'none', 'the default role applied before');
+  assert.equal(after, 'none', 'the outside owner holds nothing in Sales');
+  assert.equal(await refusal(U.ownerA, 'app_pm_portfolio', {}, 200, 0), 'permission_required', 'a portal account cannot open the staff screens');
+});
+
+await check('portals stay closed until switched on', async () => {
+  assert.equal(await refusal(U.ownerA, 'app_pm_portal'), 'portal_closed');
+  await call(U.boss, 'app_pm_settings_save', { portals: { owner: true, tenant: true, contractor: true } });
+  const mine = await call(U.ownerA, 'app_pm_portal');
+  assert.deepEqual(mine.owner.units.map((u) => u.label), ['Portal 8']);
+  assert.equal(mine.company.display_name_en, 'Test Developer', 'the company\'s identity, not Wassel\'s');
+  assert.equal(await refusal(U.outsider, 'app_pm_portal'), 'portal_closed');
+});
+
+await check('PM12: owner A cannot reach owner B\'s units, requests, quotes or statements, even by guessing ids', async () => {
+  const reqB = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.u9, title: 'Door lock', urgency: 'normal' })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: reqB, amount: '400', scope: 'New lock' });
+  const reqA = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.u8, title: 'Heater', urgency: 'normal' })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: reqA, amount: '700', scope: 'New heater' });
+  const a = await call(U.ownerA, 'app_pm_portal');
+  assert.deepEqual(a.owner.requests.map((r) => r.id), [reqA]);
+  assert.equal(a.owner.requests[0].quote.needs_owner, true, 'no agreement, so the owner decides any amount');
+  assert.equal(await refusal(U.ownerA, 'app_pm_portal_action', 'approve_quote', { request_id: reqB, version_no: 1 }), 'request_not_found');
+  assert.equal(await refusal(U.ownerA, 'app_pm_portal_action', 'approve_quote', { request_id: reqA, version_no: 2 }), 'quote_state', 'the owner approves the version they saw');
+  await call(U.ownerA, 'app_pm_portal_action', 'approve_quote', { request_id: reqA, version_no: 1 });
+  const q = (await call(U.boss, 'app_pm_request', reqA)).quotes[0];
+  assert.deepEqual([q.status, q.approval_route, q.owner], ['approved', 'owner', 'Portal Owner A']);
+  const b = await call(U.ownerB, 'app_pm_portal');
+  assert.ok(!JSON.stringify(b).includes('Portal 8') && !JSON.stringify(b).includes(reqA), 'nothing of owner A in owner B\'s portal');
+  assert.ok(b.owner.statement, 'with rent on, the owner sees their statement');
+  assert.equal(await refusal(U.ownerB, 'app_pm_owner_statement', S.oa, '2026-01-01', today), 'permission_required', 'the staff statement call refuses them');
+});
+
+await check('tenant and contractor portals: their own lease and work only', async () => {
+  const t = await call(U.tenantT, 'app_pm_portal');
+  assert.deepEqual(t.tenant.leases.map((l) => l.number).sort(), ['L-010', 'L-013']);
+  assert.ok(t.tenant.leases.find((l) => l.number === 'L-010').balance, 'with rent on, the tenant sees what is due');
+  assert.equal(t.owner, undefined, 'no owner portal for a tenant');
+  const rep = await call(U.tenantT, 'app_pm_portal_action', 'report_repair', { lease_id: S.l10, title: 'Kitchen tap drips', urgency: 'normal' });
+  assert.equal(await scalar(`select source from app_pm_requests where id = $1`, [rep.id]), 'portal');
+  assert.equal(await refusal(U.tenantT, 'app_pm_portal_action', 'report_repair', { lease_id: S.l13, title: 'After moving out' }), 'lease_not_found');
+  assert.equal(await refusal(U.tenantT, 'app_pm_portal_action', 'report_repair', { lease_id: S.l2, title: 'Not mine' }), 'lease_not_found');
+  const c = await call(U.contractorC, 'app_pm_portal');
+  assert.ok(c.contractor.requests.some((r) => r.id === S.req1));
+  assert.ok(c.contractor.requests.every((r) => !('owners' in r) && !('tenant' in r)), 'a contractor sees the work, not the people');
+  const sub = await call(U.contractorC, 'app_pm_portal_action', 'submit_quote', { request_id: S.req1, amount: '950', scope: 'Second look, new capacitor' });
+  assert.equal(sub.version_no, 3);
+  const other = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.u9, title: 'Not theirs' })).id;
+  assert.equal(await refusal(U.contractorC, 'app_pm_portal_action', 'submit_quote', { request_id: other, amount: '1', scope: 'x y' }), 'request_not_found');
+  await call(U.boss, 'app_pm_settings_save', { portals: { owner: true, tenant: false, contractor: true } });
+  assert.equal(await refusal(U.tenantT, 'app_pm_portal'), 'portal_closed');
+  await call(U.boss, 'app_pm_portal_unlink', S.ob, 'Sold the unit');
+  assert.equal(await refusal(U.ownerB, 'app_pm_portal'), 'portal_closed');
+});
+
+await check('Today: what needs a person now, in the caller\'s own scope', async () => {
+  const boss = await call(U.boss, 'app_pm_today');
+  assert.equal(boss.rent_enabled, true);
+  assert.ok(boss.repairs.length > 0);
+  assert.ok(typeof boss.units_unassigned === 'number' || typeof boss.units_unassigned === 'string');
+  assert.ok('receipts_to_verify' in boss && 'bills_to_post' in boss);
+  const mine = await call(U.mgr2, 'app_pm_today');
+  assert.ok(mine.repairs.every((r) => r.unit === null || r.unit === 'Villa 7'), 'a manager sees their own units\' repairs only');
+  assert.equal(await refusal(U.outsider, 'app_pm_today'), 'permission_required');
 });
 
 console.log(`\n${passed} checks passed`);

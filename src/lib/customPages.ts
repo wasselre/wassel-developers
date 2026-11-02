@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
-import { BarChart3, LineChart, UserCheck, ListChecks, Compass, Radar, Calculator, DatabaseZap, ClipboardList as ClipboardListIcon, MessageSquareText, Boxes, LayoutDashboard, Star, Building2, Users, RefreshCw, Wrench, Briefcase, Megaphone, Globe, Handshake } from 'lucide-react';
+import { BarChart3, LineChart, UserCheck, ListChecks, Compass, Radar, Calculator, DatabaseZap, ClipboardList as ClipboardListIcon, MessageSquareText, Boxes, LayoutDashboard, Star, Building2, Users, RefreshCw, Wrench, Briefcase, Megaphone, Globe, Handshake, KeyRound, DoorOpen } from 'lucide-react';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 
 /**
@@ -65,7 +65,22 @@ export type CustomPageId =
   | 'pi_market_registry'
   | 'pi_customer_demand'
   | 'pi_update_operations'
-  | 'pi_raw_admin';
+  | 'pi_raw_admin'
+  // Property management workspace (one visible sidebar row) + its sections, and the
+  // portal for owners, tenants and contractors (docs/property-management.md).
+  | 'property_management'
+  | 'pm_today'
+  | 'pm_properties'
+  | 'pm_people'
+  | 'pm_agreements'
+  | 'pm_leasing'
+  | 'pm_rent'
+  | 'pm_finance'
+  | 'pm_maintenance'
+  | 'pm_ejar'
+  | 'pm_imports'
+  | 'pm_settings'
+  | 'property_portal';
 
 export interface CustomPageDef {
   id: CustomPageId;
@@ -420,6 +435,122 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     // Reach to the raw supporting model tables (developers/marketers/units…).
     default_access: 'admin',
     hidden_from_sidebar: true,
+  },
+  // ── Property management — access comes from the workspace (PAGE_GRANTS pm_*) ──
+  {
+    id: 'property_management',
+    route: '/property-management',
+    label_ar: 'إدارة الأملاك',
+    label_en: 'Property management',
+    icon: KeyRound,
+    default_access: 'admin',
+  },
+  {
+    id: 'pm_today',
+    route: '/property-management/today',
+    label_ar: 'اليوم — إدارة الأملاك',
+    label_en: 'Today (Property management)',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_properties',
+    route: '/property-management/properties',
+    label_ar: 'الأملاك',
+    label_en: 'Properties',
+    icon: Building2,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_people',
+    route: '/property-management/people',
+    label_ar: 'الأشخاص — إدارة الأملاك',
+    label_en: 'People (Property management)',
+    icon: Users,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_agreements',
+    route: '/property-management/agreements',
+    label_ar: 'اتفاقيات الإدارة',
+    label_en: 'Management agreements',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_leasing',
+    route: '/property-management/leasing',
+    label_ar: 'التأجير والعقود',
+    label_en: 'Leasing and leases',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_rent',
+    route: '/property-management/rent',
+    label_ar: 'التحصيل — إدارة الأملاك',
+    label_en: 'Rent (Property management)',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_finance',
+    route: '/property-management/finance',
+    label_ar: 'المالية — إدارة الأملاك',
+    label_en: 'Finance (Property management)',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_maintenance',
+    route: '/property-management/maintenance',
+    label_ar: 'الصيانة — إدارة الأملاك',
+    label_en: 'Maintenance (Property management)',
+    icon: Wrench,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_ejar',
+    route: '/property-management/ejar',
+    label_ar: 'إيجار',
+    label_en: 'Ejar',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_imports',
+    route: '/property-management/imports',
+    label_ar: 'استيراد محفظة',
+    label_en: 'Import a portfolio',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_settings',
+    route: '/property-management/settings',
+    label_ar: 'إعدادات إدارة الأملاك',
+    label_en: 'Property management settings',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'property_portal',
+    route: '/property-portal',
+    label_ar: 'بوابتي',
+    label_en: 'My portal',
+    icon: DoorOpen,
+    default_access: 'admin',
   },
 ];
 

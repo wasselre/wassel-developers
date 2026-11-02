@@ -1,0 +1,168 @@
+/**
+ * Property management (docs/property-management.md). The database keeps every fact,
+ * works out every state and adds up every amount (migrations 20261103100000-100500);
+ * this module is the typed door to its functions and never computes money. Local QA
+ * injects a stand-in through PmApiContext.
+ */
+import { createContext } from 'react';
+import { signDownloadUrl, uploadFile } from '@/lib/files/client';
+import { supabase } from '@/lib/supabase';
+
+/** Rows come back as the database built them; screens read the fields they show. */
+export type Row = Record<string, unknown> & { id?: string };
+export interface Person { id: string; name: string | null; name_en?: string | null }
+
+export type Occupancy = 'vacant' | 'occupied' | 'unknown';
+export type LeaseState = 'none' | 'draft' | 'pending' | 'active' | 'ended';
+export type Readiness = 'inspection_required' | 'repair' | 'cleaning' | 'ready' | 'blocked';
+export type Marketing = 'not_authorised' | 'approved' | 'published' | 'paused' | 'withdrawn';
+export type KeysWith = 'office' | 'tenant' | 'owner' | 'unknown';
+
+export interface Unit extends Row {
+  id: string;
+  label: string;
+  unit_number: string | null;
+  floor: string | null;
+  area: number | null;
+  bedrooms: number | null;
+  unit_type: string | null;
+  building: { id: string; name: string | null; name_en: string | null; number: string | null } | null;
+  project: { id: string; name: string | null } | null;
+  inventory: { id: string; code: string | null; sales_status: string | null } | null;
+  occupancy: Occupancy;
+  lease_state: LeaseState;
+  readiness: Readiness;
+  marketing: Marketing;
+  keys_with: KeysWith;
+  manager: Person | null;
+  owners: Array<{ ownership_id: string; party_id: string; name: string | null; share: number; since: string; until: string | null }>;
+  agreement: { id: string; number: string; terms: Row | null } | null;
+  alerts: string[];
+  version: number;
+}
+export interface UnitDetail extends Unit {
+  ownership_history: Row[];
+  agreements: Row[];
+  blockers: { ready: string[]; approve: string[]; publish: string[] };
+  files: Row[];
+  can: Record<string, boolean>;
+}
+export interface Portfolio {
+  total: number;
+  units: Unit[];
+  counts: Record<'occupancy' | 'readiness' | 'marketing' | 'lease_state', Record<string, number>> & { total: number };
+  buildings: Row[];
+  can: Record<string, boolean>;
+}
+
+const client = () => { if (!supabase) throw new Error('Supabase is not configured'); return supabase; };
+async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await client().rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+/** A request key for writes a dropped connection may repeat (receipts, Ejar steps). */
+export function requestKey(): string {
+  return `pm-${crypto.randomUUID()}`;
+}
+
+export interface PmApi {
+  today: () => Promise<Row>;
+  settings: () => Promise<Row>;
+  saveSettings: (s: Row) => Promise<Row>;
+  portfolio: (filters: Row, offset?: number) => Promise<Portfolio>;
+  unit: (id: string) => Promise<UnitDetail>;
+  property: (action: string, payload: Row) => Promise<Row>;
+  staff: () => Promise<Person[]>;
+  inventorySearch: (q: string) => Promise<Row[]>;
+  parties: (filters: Row, offset?: number) => Promise<{ total: number; parties: Row[]; can: Record<string, boolean> }>;
+  party: (id: string) => Promise<Row>;
+  partyAction: (action: string, payload: Row) => Promise<Row>;
+  clientSearch: (q: string) => Promise<Row[]>;
+  portalLink: (party: string, user: string, audiences: string[]) => Promise<Row>;
+  portalUnlink: (party: string, reason: string) => Promise<Row>;
+  agreements: (filters: Row) => Promise<{ agreements: Row[]; can: Record<string, boolean> }>;
+  agreement: (id: string) => Promise<Row>;
+  agreementAction: (action: string, payload: Row) => Promise<Row>;
+  history: (entity: string, id: string) => Promise<Row[]>;
+  leasing: (filters: Row) => Promise<{ enquiries: Row[]; viewings: Row[]; applications: Row[]; leases: Row[]; can: Record<string, boolean> }>;
+  lease: (id: string) => Promise<Row>;
+  leasingAction: (action: string, payload: Row) => Promise<Row>;
+  inspection: (id: string) => Promise<Row>;
+  inspectionAction: (action: string, payload: Row) => Promise<Row>;
+  templates: () => Promise<Row[]>;
+  importPreview: (name: string, rows: Row[]) => Promise<Row>;
+  importApply: (id: string) => Promise<Row>;
+  importRevert: (id: string) => Promise<Row>;
+  imports: () => Promise<Row[]>;
+  rent: (filters: Row) => Promise<Row>;
+  reminders: () => Promise<Row>;
+  rentAction: (action: string, payload: Row) => Promise<Row>;
+  finance: (filters: Row) => Promise<Row>;
+  financeAction: (action: string, payload: Row) => Promise<Row>;
+  ownerStatement: (owner: string, from: string, to: string) => Promise<Row>;
+  reconcile: () => Promise<Row>;
+  maintenance: (filters: Row) => Promise<Row>;
+  request: (id: string) => Promise<Row>;
+  maintenanceAction: (action: string, payload: Row) => Promise<Row>;
+  deposits: () => Promise<Row[]>;
+  depositAction: (action: string, payload: Row) => Promise<Row>;
+  ejar: () => Promise<Row>;
+  ejarAction: (action: string, payload: Row) => Promise<Row>;
+  portal: () => Promise<Row>;
+  portalAction: (action: string, payload: Row) => Promise<Row>;
+  /** Uploads a photo or document and returns its file id. */
+  upload: (file: File) => Promise<string>;
+  openFile: (fileId: string) => Promise<void>;
+}
+
+export const supabasePmApi: PmApi = {
+  today: () => call('app_pm_today'),
+  settings: () => call('app_pm_settings'),
+  saveSettings: (s) => call('app_pm_settings_save', { p_settings: s }),
+  portfolio: (filters, offset = 0) => call('app_pm_portfolio', { p_filters: filters, p_limit: 200, p_offset: offset }),
+  unit: (id) => call('app_pm_unit', { p_id: id }),
+  property: (action, payload) => call('app_pm_property_action', { p_action: action, p_payload: payload }),
+  staff: () => call('app_pm_staff'),
+  inventorySearch: (q) => call('app_pm_inventory_search', { p_query: q }),
+  parties: (filters, offset = 0) => call('app_pm_parties', { p_filters: filters, p_limit: 200, p_offset: offset }),
+  party: (id) => call('app_pm_party', { p_id: id }),
+  partyAction: (action, payload) => call('app_pm_party_action', { p_action: action, p_payload: payload }),
+  clientSearch: (q) => call('app_pm_client_search', { p_query: q }),
+  portalLink: (party, user, audiences) => call('app_pm_portal_link', { p_party: party, p_user: user, p_audiences: audiences }),
+  portalUnlink: (party, reason) => call('app_pm_portal_unlink', { p_party: party, p_reason: reason }),
+  agreements: (filters) => call('app_pm_agreements', { p_filters: filters }),
+  agreement: (id) => call('app_pm_agreement', { p_id: id }),
+  agreementAction: (action, payload) => call('app_pm_agreement_action', { p_action: action, p_payload: payload }),
+  history: (entity, id) => call('app_pm_history', { p_entity: entity, p_id: id, p_limit: 100 }),
+  leasing: (filters) => call('app_pm_leasing', { p_filters: filters }),
+  lease: (id) => call('app_pm_lease', { p_id: id }),
+  leasingAction: (action, payload) => call('app_pm_leasing_action', { p_action: action, p_payload: payload }),
+  inspection: (id) => call('app_pm_inspection', { p_id: id }),
+  inspectionAction: (action, payload) => call('app_pm_inspection_action', { p_action: action, p_payload: payload }),
+  templates: () => call('app_pm_inspection_templates'),
+  importPreview: (name, rows) => call('app_pm_import_preview', { p_source_name: name, p_rows: rows }),
+  importApply: (id) => call('app_pm_import_apply', { p_id: id }),
+  importRevert: (id) => call('app_pm_import_revert', { p_id: id }),
+  imports: () => call('app_pm_imports'),
+  rent: (filters) => call('app_pm_rent', { p_filters: filters }),
+  reminders: () => call('app_pm_reminders'),
+  rentAction: (action, payload) => call('app_pm_rent_action', { p_action: action, p_payload: payload }),
+  finance: (filters) => call('app_pm_finance', { p_filters: filters }),
+  financeAction: (action, payload) => call('app_pm_finance_action', { p_action: action, p_payload: payload }),
+  ownerStatement: (owner, from, to) => call('app_pm_owner_statement', { p_owner: owner, p_from: from, p_to: to }),
+  reconcile: () => call('app_pm_reconcile'),
+  maintenance: (filters) => call('app_pm_maintenance', { p_filters: filters }),
+  request: (id) => call('app_pm_request', { p_id: id }),
+  maintenanceAction: (action, payload) => call('app_pm_maintenance_action', { p_action: action, p_payload: payload }),
+  deposits: () => call('app_pm_deposits'),
+  depositAction: (action, payload) => call('app_pm_deposit_action', { p_action: action, p_payload: payload }),
+  ejar: () => call('app_pm_ejar'),
+  ejarAction: (action, payload) => call('app_pm_ejar_action', { p_action: action, p_payload: payload }),
+  portal: () => call('app_pm_portal'),
+  portalAction: (action, payload) => call('app_pm_portal_action', { p_action: action, p_payload: payload }),
+  upload: async (file) => (await uploadFile(file, {})).id,
+  openFile: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
+};
+export const PmApiContext = createContext<PmApi>(supabasePmApi);

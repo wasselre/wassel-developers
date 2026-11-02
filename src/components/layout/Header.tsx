@@ -87,6 +87,8 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
     if (path.startsWith('/settings/whatsapp')) return isAr ? 'واتساب' : 'WhatsApp';
     if (path === '/m' || path.startsWith('/m/')) return isAr ? 'التسويق' : 'Marketing';
     if (path === '/sales-workspace' || path.startsWith('/sales-workspace/')) return isAr ? 'المبيعات' : 'Sales';
+    if (path === '/property-management' || path.startsWith('/property-management/')) return isAr ? 'إدارة الأملاك' : 'Property management';
+    if (path === '/property-portal') return isAr ? 'بوابتي' : 'My portal';
 
     if (path.startsWith('/model/')) {
       const modelName = params.modelName ?? path.split('/')[2];

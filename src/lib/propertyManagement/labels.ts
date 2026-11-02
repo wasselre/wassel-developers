@@ -1,0 +1,159 @@
+/**
+ * The words for every state, kind and refusal property management shows, in Arabic and
+ * English. A code with no entry is shown as it came, so nothing is hidden or reworded
+ * into something it is not.
+ */
+type Words = Record<string, [string, string]>;
+
+export const OCCUPANCY: Words = { vacant: ['شاغرة', 'Vacant'], occupied: ['مشغولة', 'Occupied'], unknown: ['غير معروف', 'Unknown'] };
+export const LEASE_STATE: Words = {
+  none: ['بلا عقد', 'No lease'], draft: ['مسودة عقد', 'Lease draft'], pending: ['عقد معتمد لم يبدأ', 'Approved, not started'],
+  active: ['مؤجرة', 'Let'], ended: ['انتهى العقد', 'Lease ended'],
+};
+export const READINESS: Words = {
+  inspection_required: ['تحتاج فحصاً', 'Needs inspection'], repair: ['تحتاج صيانة', 'Needs repair'], cleaning: ['تحتاج تنظيفاً', 'Needs cleaning'],
+  ready: ['جاهزة', 'Ready'], blocked: ['موقوفة', 'Blocked'],
+};
+export const MARKETING: Words = {
+  not_authorised: ['غير مصرح بتسويقها', 'Not authorised'], approved: ['معتمدة للتسويق', 'Approved'], published: ['منشورة', 'Published'],
+  paused: ['متوقفة مؤقتاً', 'Paused'], withdrawn: ['مسحوبة', 'Withdrawn'],
+};
+export const KEYS: Words = { office: ['لدى المكتب', 'With the office'], tenant: ['لدى المستأجر', 'With the tenant'], owner: ['لدى المالك', 'With the owner'], unknown: ['غير معروف', 'Unknown'] };
+export const ROLES: Words = {
+  owner: ['مالك', 'Owner'], tenant: ['مستأجر', 'Tenant'], guarantor: ['كفيل', 'Guarantor'], applicant: ['متقدم', 'Applicant'],
+  contractor: ['مقاول', 'Contractor'], buyer: ['مشترٍ', 'Buyer'],
+};
+export const LEASE_STATUS: Words = {
+  draft: ['مسودة', 'Draft'], approved: ['معتمد', 'Approved'], active: ['ساري', 'Running'], ended: ['منتهٍ', 'Ended'],
+  terminated: ['مفسوخ', 'Terminated'], cancelled: ['ملغى', 'Cancelled'],
+};
+export const VERSION_STATUS: Words = {
+  draft: ['مسودة', 'Draft'], submitted: ['بانتظار الاعتماد', 'Waiting for approval'], approved: ['معتمدة', 'Approved'],
+  rejected: ['مرفوضة', 'Rejected'], superseded: ['استُبدلت', 'Superseded'],
+};
+export const ENQUIRY_STATUS: Words = {
+  new: ['جديد', 'New'], contacted: ['تم التواصل', 'Contacted'], viewing: ['معاينة', 'Viewing'], applied: ['قدّم طلباً', 'Applied'],
+  won: ['تم التأجير', 'Won'], lost: ['لم يكتمل', 'Lost'],
+};
+export const SOURCES: Words = {
+  website: ['الموقع', 'Website'], whatsapp: ['واتساب', 'WhatsApp'], phone: ['اتصال', 'Phone'], walk_in: ['زيارة', 'Walk-in'],
+  referral: ['ترشيح', 'Referral'], sales: ['المبيعات', 'Sales'], other: ['أخرى', 'Other'],
+};
+export const CYCLES: Words = { monthly: ['شهري', 'Monthly'], quarterly: ['ربع سنوي', 'Quarterly'], semiannual: ['نصف سنوي', 'Every six months'], annual: ['سنوي', 'Yearly'] };
+export const AGREEMENT_STATUS: Words = { draft: ['مسودة', 'Draft'], active: ['سارية', 'Active'], ended: ['منتهية', 'Ended'], cancelled: ['ملغاة', 'Cancelled'] };
+export const FEE_BASIS: Words = {
+  percent_of_collected: ['نسبة من المحصّل', 'Percent of rent collected'], fixed_monthly: ['مبلغ شهري ثابت', 'Fixed monthly'], none: ['بلا أتعاب', 'No fee'],
+};
+export const REQUEST_STATUS: Words = {
+  new: ['جديد', 'New'], triaged: ['مُصنّف', 'Triaged'], quoting: ['بانتظار عرض سعر', 'Quoting'], awaiting_approval: ['بانتظار الاعتماد', 'Awaiting approval'],
+  approved: ['معتمد', 'Approved'], scheduled: ['مجدول', 'Scheduled'], in_progress: ['قيد التنفيذ', 'In progress'], completed: ['منجز', 'Completed'],
+  closed: ['مغلق', 'Closed'], cancelled: ['ملغى', 'Cancelled'],
+};
+export const URGENCY: Words = { emergency: ['طارئ', 'Emergency'], high: ['عاجل', 'High'], normal: ['عادي', 'Normal'], low: ['منخفض', 'Low'] };
+export const CATEGORY: Words = {
+  plumbing: ['سباكة', 'Plumbing'], electrical: ['كهرباء', 'Electrical'], ac: ['تكييف', 'Air conditioning'], carpentry: ['نجارة', 'Carpentry'],
+  painting: ['دهان', 'Painting'], cleaning: ['تنظيف', 'Cleaning'], appliance: ['أجهزة', 'Appliance'], structural: ['إنشائي', 'Structural'],
+  pest: ['مكافحة حشرات', 'Pest control'], other: ['أخرى', 'Other'],
+};
+export const QUOTE_ROUTE: Words = { office_limit: ['ضمن صلاحية المكتب', 'Within the office\'s limit'], owner: ['بموافقة المالك', 'Approved by the owner'], emergency: ['طارئ', 'Emergency'] };
+export const CONDITIONS: Words = { good: ['جيدة', 'Good'], fair: ['مقبولة', 'Fair'], damaged: ['متضررة', 'Damaged'], missing: ['مفقودة', 'Missing'], not_applicable: ['لا ينطبق', 'Not applicable'] };
+export const RECEIPT_STATUS: Words = { pending: ['بانتظار التحقق', 'Waiting for verification'], verified: ['متحقق منه', 'Verified'], rejected: ['مرفوض', 'Rejected'], reversed: ['معكوس', 'Reversed'] };
+export const METHODS: Words = {
+  bank_transfer: ['تحويل بنكي', 'Bank transfer'], cash: ['نقداً', 'Cash'], cheque: ['شيك', 'Cheque'], pos: ['نقاط بيع', 'Card terminal'],
+  sadad: ['سداد', 'SADAD'], ejar: ['عبر إيجار', 'Through Ejar'], owner_direct: ['استلمه المالك مباشرة', 'Received by the owner'], other: ['أخرى', 'Other'],
+};
+export const DUE_KIND: Words = { rent: ['إيجار', 'Rent'], service: ['خدمات', 'Service charge'], vat: ['ضريبة', 'VAT'], deposit: ['تأمين', 'Deposit'], opening: ['رصيد سابق', 'Carried over'] };
+export const EJAR_STATE: Words = {
+  none: ['لا خطوة', 'No step'], requested: ['جاهزة للإرسال', 'Ready to submit'], submitting: ['قيد الإرسال', 'Submitting'],
+  awaiting_parties: ['بانتظار الأطراف', 'Waiting for the parties'], confirmed: ['موثّق', 'Confirmed'], refused: ['مرفوض', 'Refused'],
+  failed: ['فشل', 'Failed'], unknown: ['النتيجة غير معروفة', 'Outcome unknown'],
+};
+export const EJAR_OPERATION: Words = {
+  register_contract: ['تسجيل العقد', 'Register the contract'], renew: ['تجديد', 'Renew'], amend: ['تعديل', 'Amend'], terminate: ['إنهاء', 'Terminate'],
+};
+export const CAPABILITY_STATUS: Words = { supported: ['مدعوم', 'Supported'], unsupported: ['غير مدعوم', 'Not supported'], awaiting_confirmation: ['بانتظار التأكيد', 'Awaiting confirmation'] };
+
+/** Every other status a list shows: quotes, viewings, applications, bills, settlements and the rest. */
+export const STATUS: Words = {
+  draft: ['مسودة', 'Draft'], submitted: ['مقدّم', 'Submitted'], approved: ['معتمد', 'Approved'], rejected: ['مرفوض', 'Rejected'],
+  superseded: ['استُبدل', 'Superseded'], withdrawn: ['مسحوب', 'Withdrawn'], booked: ['محجوزة', 'Booked'], done: ['تمت', 'Done'],
+  no_show: ['لم يحضر', 'No-show'], cancelled: ['ملغى', 'Cancelled'], proposed: ['مقترح', 'Proposed'], disputed: ['معترض عليه', 'Disputed'],
+  settled: ['مسوّى', 'Settled'], recorded: ['مسجّل', 'Recorded'], posted: ['مرحّل', 'Posted'], paid: ['مدفوع', 'Paid'], closed: ['مقفل', 'Closed'],
+  reopened: ['أعيد فتحه', 'Reopened'], open: ['مفتوح', 'Open'], kept: ['وفى', 'Kept'], broken: ['لم يفِ', 'Broken'], resolved: ['حُلّ', 'Resolved'],
+  signed_off: ['معتمد', 'Signed off'], previewed: ['معاينة فقط', 'Previewed'], applied: ['مطبّق', 'Applied'], reverted: ['تم التراجع', 'Undone'],
+  arrears: ['متأخرات مستأجر', 'Tenant arrears'], deposit: ['تأمين محتجز', 'Deposit held'], owner_balance: ['رصيد مالك', 'Owner balance'],
+};
+export const COST_BEARER: Words = { owner: ['المالك', 'The owner'], tenant: ['المستأجر', 'The tenant'], office: ['المكتب', 'The office'], warranty: ['الضمان', 'Warranty'] };
+
+/** What stops a state change (app_private.pm_state_blockers). */
+export const BLOCKERS: Words = {
+  not_vacant: ['الوحدة ليست شاغرة', 'The unit is not vacant'], keys_not_returned: ['المفاتيح لم تُسلّم للمكتب', 'The keys are not back'],
+  move_out_open: ['خروج المستأجر لم يُسجّل', 'The move-out is not recorded'], move_out_inspection_missing: ['فحص التسليم لم يكتمل', 'The move-out inspection is not done'],
+  repair_open: ['صيانة مفتوحة تمنع التأجير', 'An open repair blocks letting'], no_agreement: ['لا توجد اتفاقية إدارة سارية', 'No active management agreement'],
+  no_marketing_authority: ['الاتفاقية لا تجيز التسويق', 'The agreement does not allow marketing'], not_approved_for_marketing: ['لم تُعتمد للتسويق', 'Not approved for marketing'],
+  not_ready: ['الوحدة غير جاهزة', 'The unit is not ready'], lease_running: ['عليها عقد معتمد أو ساري', 'A lease holds it'], lease_active: ['عليها عقد ساري', 'A lease is running'],
+};
+export const ALERTS: Words = {
+  no_manager: ['بلا مسؤول', 'No manager'], no_owner: ['المالك غير مسجل', 'No owner recorded'], no_agreement: ['بلا اتفاقية', 'No agreement'],
+  occupancy_unknown: ['الإشغال غير معروف', 'Occupancy unknown'], move_out_open: ['خروج لم يكتمل', 'Move-out open'], lease_past_end: ['عقد تجاوز نهايته', 'Lease past its end'],
+  ejar_number_missing: ['رقم إيجار ناقص', 'Ejar number missing'], repair_open: ['صيانة مفتوحة', 'Open repair'],
+};
+
+const ERRORS: Words = {
+  sign_in_required: ['سجّل الدخول أولاً.', 'Sign in first.'],
+  permission_required: ['لا تملك صلاحية هذا الإجراء.', 'You do not have permission for this.'],
+  unknown_action: ['إجراء غير معروف.', 'Unknown action.'],
+  stale: ['غيّر شخص آخر هذه البيانات؛ حدّث الصفحة أولاً.', 'Someone else changed this; reload it first.'],
+  reason_required: ['اكتب السبب.', 'Write the reason.'],
+  date_order: ['تاريخ النهاية قبل البداية.', 'The end comes before the start.'],
+  date_future: ['لا يمكن أن يكون التاريخ في المستقبل.', 'The date cannot be in the future.'],
+  rent_off: ['الإيجارات وأموال الملاك متوقفة حتى يعتمد المحاسب القواعد.', 'Rent and owner money stay off until the accountant approves the rules.'],
+  rent_rules_required: ['اكتب من اعتمد قواعد القيد ومتى قبل التشغيل.', 'Write who approved the posting rules, and when, before rent goes on.'],
+  state_blocked: ['لا يمكن تغيير الحالة الآن.', 'This state cannot change yet.'],
+  party_duplicate: ['يوجد شخص آخر بهذا الجوال أو رقم الهوية.', 'Another person has this phone or identity number.'],
+  ownership_over: ['مجموع الحصص في يوم واحد يتجاوز ١٠٠٪.', 'Shares on one day would add up to more than 100 percent.'],
+  agreement_overlap: ['اتفاقية أخرى تغطي إحدى هذه الوحدات.', 'Another agreement covers one of these units.'],
+  agreement_no_terms: ['اعتمد الشروط التي تبدأ مع الاتفاقية أولاً.', 'Approve the terms that start with the agreement first.'],
+  terms_backdated: ['الشروط الجديدة تبدأ اليوم أو بعده.', 'New terms start today or later.'],
+  lease_overlap: ['عقد آخر يشغل الوحدة في بعض هذه الأيام.', 'Another lease holds this unit on some of these days.'],
+  no_lease_authority: ['لا توجد اتفاقية تجيز للمكتب توقيع العقود لهذه الوحدة.', 'No agreement lets the office sign leases for this unit.'],
+  ejar_number_required: ['أدخل رقم عقد إيجار أولاً.', 'Type the Ejar contract number first.'],
+  ejar_number: ['اكتب رقم العقد كما يظهر في إيجار.', 'Write the contract number as Ejar shows it.'],
+  move_in_inspection_required: ['أكمل فحص الاستلام أولاً.', 'Complete the move-in inspection first.'],
+  keys_required: ['سجّل الخروج عند استلام المفاتيح.', 'Record the move-out when the keys are back.'],
+  inspection_incomplete: ['الفحص ناقص.', 'The inspection is not complete.'],
+  completion_evidence: ['الإنجاز يحتاج صورة بعد العمل وملاحظة.', 'Completion needs an after photo and a note.'],
+  over_office_limit: ['المبلغ يتجاوز صلاحية المكتب؛ يعتمده المالك.', 'Above the office\'s limit: the owner approves it.'],
+  bill_over_approved: ['الفاتورة أكبر من عرض السعر المعتمد.', 'The bill is more than the approved quote.'],
+  four_eyes: ['يعتمد شخص آخر ما أدخلته أنت.', 'Someone else approves what you entered.'],
+  period_closed: ['هذا الشهر مقفل.', 'This month is closed.'],
+  reconciliation_failed: ['أصلح ما تظهره المطابقة قبل الإقفال.', 'Fix what the reconciliation shows before closing.'],
+  journal_unbalanced: ['المدين لا يساوي الدائن.', 'Debits and credits differ.'],
+  credit_short: ['رصيد المستأجر الدائن لا يكفي.', 'The tenant\'s credit is not enough.'],
+  payment_over: ['المبلغ أكبر من المتبقي.', 'The amount is more than what is left.'],
+  vat_not_set: ['شروط الاتفاقية لا تحدد ضريبة الأتعاب.', 'The agreement\'s terms do not set the VAT on the fee.'],
+  no_collection_authority: ['لا توجد اتفاقية تجيز للمكتب التحصيل.', 'No agreement lets the office collect rent.'],
+  portal_closed: ['لا توجد بوابة لهذا الحساب.', 'There is no portal for this sign-in.'],
+  portal_staff: ['هذا الحساب لموظف في الشركة.', 'This sign-in belongs to a staff member.'],
+  ejar_operation_open: ['هذه الخطوة مفتوحة أو نتيجتها غير معروفة؛ سوّها أولاً.', 'This Ejar step is open or its outcome unknown; settle it first.'],
+  ejar_connector_unavailable: ['لا يوجد ربط مع إيجار بعد؛ سجّل خطواتك على موقع إيجار.', 'There is no Ejar connection yet; record the steps you take on Ejar\'s site.'],
+  import_errors: ['في الملف صفوف بها أخطاء.', 'The file has rows with errors.'],
+  import_touched: ['تغيّرت بيانات منذ الاستيراد؛ لا يمكن التراجع.', 'Data changed since the import, so it cannot be undone.'],
+};
+
+export function word(words: Words, code: string | null | undefined, isAr: boolean): string {
+  if (!code) return '—';
+  return words[code]?.[isAr ? 0 : 1] ?? code;
+}
+
+/** A database refusal in the person's words; codes after the colon (blockers, missing items) are named too. */
+export function pmError(e: unknown, isAr: boolean): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  const code = raw.split(':')[0]?.trim() ?? '';
+  const rest = raw.slice(raw.indexOf(':') + 1).trim();
+  const known = ERRORS[code];
+  if (!known) return raw;
+  if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;
+  if (code === 'inspection_incomplete' || code === 'completion_evidence') return `${known[isAr ? 0 : 1]} ${rest}`;
+  return known[isAr ? 0 : 1];
+}

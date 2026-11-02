@@ -1,0 +1,181 @@
+/**
+ * Disposable local QA for property management (dev only): every section and the portal on
+ * synthetic data, with no backend. The rules themselves are checked against the real
+ * migrations in scripts/test-property-management-database.mjs; this page is for how the
+ * screens look and behave in both languages and at phone width.
+ * Open /property-management-preview.html?section=properties&lang=en&rent=1
+ */
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
+import type { GrantScope, MyAccess } from '@/lib/access/types';
+import { PmApiContext, type PmApi, type Row, type Unit, type UnitDetail } from '@/lib/propertyManagement/api';
+import PropertyWorkspace from '@/pages/PropertyManagement/PropertyWorkspace';
+import PortalPage from '@/pages/PropertyManagement/PortalPage';
+import '@/index.css';
+
+const params = new URLSearchParams(window.location.search);
+const ME = 'qa-user';
+let rentOn = params.get('rent') === '1';
+const today = new Date().toISOString().slice(0, 10);
+const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const log: string[] = [];
+
+const unit = (id: string, label: string, s: Partial<Unit>): Unit => ({
+  id, label, unit_number: id.slice(-2), floor: '2', area: 120, bedrooms: 3, unit_type: 'Apartment',
+  building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' }, project: { id: 'p1', name: 'Narjis Towers' },
+  inventory: id === 'u2' ? { id: 'inv2', code: 'NT-101', sales_status: 'sold' } : null,
+  occupancy: 'vacant', lease_state: 'none', readiness: 'ready', marketing: 'published', keys_with: 'office',
+  manager: { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }, owners: [{ ownership_id: 'o1', party_id: 'pa', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
+  agreement: { id: 'a1', number: 'MA-001', terms: { fee_percent: 7 } }, alerts: [], version: 1, ...s,
+});
+const UNITS: Unit[] = [
+  unit('u1', 'Apartment 12', { occupancy: 'occupied', lease_state: 'ended', readiness: 'inspection_required', marketing: 'withdrawn', keys_with: 'tenant', alerts: ['move_out_open'] }),
+  unit('u2', 'NT-101', { occupancy: 'occupied', lease_state: 'active', readiness: 'inspection_required', marketing: 'withdrawn', keys_with: 'tenant' }),
+  unit('u3', 'Villa 7', { building: null, project: null, occupancy: 'unknown', readiness: 'inspection_required', marketing: 'not_authorised', keys_with: 'unknown', owners: [], agreement: null, manager: null, alerts: ['no_manager', 'no_owner', 'no_agreement', 'occupancy_unknown'] }),
+  unit('u4', 'Court 5', {}),
+];
+const lease = (id: string, number: string, status: string, extra: Row = {}): Row => ({
+  id, number, status, starts_on: day(-200), ends_on: day(165), pm_unit_id: 'u2', unit: 'NT-101',
+  tenants: [{ id: 'pt', name: 'مستأجر ت', role: 'tenant', phone: '966561112222' }],
+  current: { id: `${id}v`, version_no: 1, annual_rent: 60000, payment_cycle: 'quarterly', deposit: 5000, status: 'approved', starts_on: day(-200), ends_on: day(165) },
+  ejar: status === 'draft' ? null : { number: '20261103001', source: 'typed', entered_by: { id: ME, name: 'مدير الأملاك' }, entered_at: new Date().toISOString() },
+  moved_in_at: status === 'active' ? day(-199) : null, moved_out_at: null, keys_returned: false, imported: false, version: 1, ...extra,
+});
+const LEASES = [lease('l1', 'L-001', 'ended', { pm_unit_id: 'u1', unit: 'Apartment 12', moved_in_at: day(-300) }), lease('l2', 'L-003', 'active'), lease('l3', 'L-004', 'draft', { pm_unit_id: 'u4', unit: 'Court 5' })];
+
+const ok = async (name: string, payload?: unknown): Promise<Row> => { log.push(`${name} ${JSON.stringify(payload ?? {})}`); console.info('[preview]', name, payload); return { ok: true, id: 'new' }; };
+const off = async <T,>(v: T): Promise<T> => { if (!rentOn) throw new Error('rent_off: Rent and owner money stay off until the accountant approves the rules'); return v; };
+
+const api: PmApi = {
+  today: async () => ({ as_of: new Date().toISOString(), rent_enabled: rentOn,
+    leases_ending: [{ id: 'l2', number: 'L-003', ends_on: day(40), unit: 'NT-101' }],
+    move_outs_open: [{ id: 'l1', number: 'L-001', ended_on: day(-3), moved_out: false, unit: 'Apartment 12' }],
+    ejar: [{ lease_id: 'l3', number: 'L-004', missing_number: true, status: { state: 'unknown', stale: true } }],
+    agreements_ending: [], units_unassigned: 1, enquiries_due: [{ id: 'e1' }], viewings_today: [],
+    repairs: [{ id: 'r1', title: 'Water leak', status: 'awaiting_approval', urgency: 'emergency', assigned: false, unit: 'NT-101' }],
+    ...(rentOn ? { receipts_to_verify: 2, promises_due: [], disputes_open: 1, arrears: 1, bills_to_post: 1, bills_to_pay: 0, settlements_to_approve: 1, openings_to_sign: 0, deposits_open: 1 } : {}) }),
+  settings: async () => ({ rent_enabled: rentOn, rent_rules_note: rentOn ? 'Approved by the accountant (QA)' : '', portals: { owner: true, tenant: false, contractor: false }, lease_notice_days: 60, agreement_notice_days: 60, can_change: true }),
+  saveSettings: async (s) => { await ok('saveSettings', s); return s; },
+  portfolio: async () => ({ total: UNITS.length, units: UNITS, buildings: [{ id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1', units: 3 }],
+    counts: { total: 4, occupancy: { vacant: 1, occupied: 2, unknown: 1 }, readiness: { ready: 1, inspection_required: 3 }, marketing: { published: 1, withdrawn: 2, not_authorised: 1 }, lease_state: { none: 2, active: 1, ended: 1 } },
+    can: { manage: true, states: true, marketing: true, ownership: true, history: true } }),
+  unit: async (id) => ({ ...(UNITS.find((u) => u.id === id) ?? UNITS[0]!), ownership_history: [{ id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }],
+    agreements: [], files: [], blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] : [], approve: [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
+    can: { manage: true, states: true, marketing: true, ownership: true, history: true } } as UnitDetail),
+  property: ok.bind(null, 'property') as PmApi['property'],
+  staff: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }],
+  inventorySearch: async () => [{ id: 'inv9', code: 'NT-109', number: '109', project: 'Narjis Towers', sales_status: 'sold', managed: false }],
+  parties: async () => ({ total: 3, can: { manage: true, identity: false }, parties: [
+    { id: 'pa', name: 'مالك أ', phone: '966501234567', roles: ['owner'], has_portal: true },
+    { id: 'pt', name: 'مستأجر ت', phone: '966561112222', roles: ['tenant', 'buyer'], has_portal: false },
+    { id: 'pc', name: 'Cool Air Co', phone: '966544000004', roles: ['contractor'], has_portal: false, is_contractor: true }] }),
+  party: async (id) => ({ id, name: 'مالك أ', id_type: 'national_id', id_number: '••••78', roles: ['owner'], has_portal: id === 'pa', client: null,
+    ownership: [{ id: 'o1', unit: 'Apartment 12', share: 100, until: null }], can: { manage: true, identity: false } }),
+  partyAction: ok.bind(null, 'partyAction') as PmApi['partyAction'],
+  clientSearch: async () => [{ id: 'c1', name: 'Buyer Person', phone: '0551112233' }],
+  portalLink: async () => ok('portalLink'), portalUnlink: async () => ok('portalUnlink'),
+  agreements: async () => ({ can: { manage: true, approve: true }, agreements: [{ id: 'a1', number: 'MA-001', status: 'active', starts_on: '2026-01-01', ends_on: null, owner: { id: 'pa', name: 'مالك أ' }, units: 2, pending_terms: 1 }] }),
+  agreement: async () => ({ id: 'a1', number: 'MA-001', status: 'active', units: [{ id: 'u1', label: 'Apartment 12', owners: [{ name: 'مالك أ', share: 100 }] }],
+    terms: [{ id: 't2', effective_from: day(10), fee_basis: 'percent_of_collected', fee_percent: 8, vat_percent: 15, repair_limit: 1000, status: 'draft' },
+      { id: 't1', effective_from: '2026-01-01', fee_basis: 'percent_of_collected', fee_percent: 7, vat_percent: null, repair_limit: 500, status: 'approved' }], can: { manage: true, approve: true } }),
+  agreementAction: ok.bind(null, 'agreementAction') as PmApi['agreementAction'],
+  history: async () => [{ id: 'h1', at: new Date().toISOString(), action: 'occupancy_changed', actor: { id: ME, name: 'مدير الأملاك' }, reason: 'Checked on site', source: 'app' }],
+  leasing: async () => ({ can: { manage: true, approve: true, ejar: true, inspect: true },
+    enquiries: [{ id: 'e1', name: 'Tenant T', phone: '966561112222', source: 'website', status: 'viewing', unit: 'Court 5', pm_unit_id: 'u4' }],
+    viewings: [{ id: 'v1', name: 'Tenant T', unit: 'Court 5', at: new Date(Date.now() + 86400000).toISOString(), status: 'booked' }],
+    applications: [{ id: 'ap1', party: { id: 'pt', name: 'Tenant T' }, unit: 'Court 5', annual_rent: 50000, payment_cycle: 'quarterly', starts_on: day(5), months: 12, status: 'approved', lease_id: null }],
+    leases: LEASES }),
+  lease: async (id) => ({ ...(LEASES.find((l) => l.id === id) ?? LEASES[0]!), versions: [{ id: 'v1', version_no: 1, starts_on: day(-200), ends_on: day(165), annual_rent: 60000, payment_cycle: 'quarterly', status: 'approved' }],
+    inspections: [{ id: 'i1', kind: 'move_in', status: 'completed', started_at: day(-200) }], files: [], unit_states: { occupancy: 'occupied', readiness: 'inspection_required', marketing: 'withdrawn', keys_with: 'tenant' },
+    can: { manage: true, approve: true, ejar: true, inspect: true } }),
+  leasingAction: ok.bind(null, 'leasingAction') as PmApi['leasingAction'],
+  inspection: async () => ({ id: 'i2', kind: 'move_out', status: 'open', unit: 'Apartment 12', template_version: 1, can_edit: true, results: { entrance: { condition: 'good' } },
+    items: [{ key: 'entrance', label_ar: 'المدخل والباب', label_en: 'Entrance and door', photo_required: true, reading: false },
+      { key: 'kitchen', label_ar: 'المطبخ', label_en: 'Kitchen', photo_required: true, reading: false },
+      { key: 'electricity_meter', label_ar: 'عداد الكهرباء', label_en: 'Electricity meter', photo_required: true, reading: true }],
+    photos: [{ id: 'f1', item_key: 'entrance' }], missing: ['photo:kitchen', 'reading:electricity_meter', 'result:kitchen'] }),
+  inspectionAction: ok.bind(null, 'inspectionAction') as PmApi['inspectionAction'],
+  templates: async () => [{ id: 't1', kind: 'move_in', version_no: 1, name_ar: 'فحص الاستلام', name_en: 'Move-in inspection', items: [{ key: 'entrance', label_ar: 'المدخل', label_en: 'Entrance', photo_required: true, reading: false }] }],
+  importPreview: async (name, rows) => ({ id: 'imp1', source_name: name, errors: rows.length > 1 ? 1 : 0, warnings: 1,
+    rows: rows.map((r, i) => ({ index: i + 1, key: String(r.key ?? `row${i}`), unit: { action: 'create', label: String(r.unit_label ?? r.unit_ref ?? '') }, owner: r.owner_name ? { name: r.owner_name, share: 100 } : null, lease: null,
+      errors: i === 1 ? ['unit_missing'] : [], warnings: ['ejar_number_missing'] })) }),
+  importApply: async () => ok('importApply'), importRevert: async () => ok('importRevert'),
+  imports: async () => [{ id: 'imp0', source_name: 'portfolio.csv', status: 'applied', row_count: 12, result: { units: 10, parties: 14, ownership: 10, leases: 8 }, created_at: new Date().toISOString() }],
+  rent: async () => off({ can: { record: true, verify: true },
+    leases: [{ id: 'l2', number: 'L-003', status: 'active', unit: 'NT-101', tenant: 'مستأجر ت', has_schedule: true, balance: { due_now: 18000, overdue: 18000, credit: 0, disputed: 0, promised: 0, pending_receipts: 2000 } }],
+    dues: [{ id: 'd1', kind: 'rent', due_on: day(-70), amount: 15000, allocated: 15000, left: 0 }, { id: 'd2', kind: 'rent', due_on: day(-10), amount: 15000, allocated: 0, left: 15000 }],
+    receipts: [{ id: 'rc1', amount: 15000, received_on: day(-69), method: 'bank_transfer', reference: 'TRX-1', status: 'verified', fee: { percent: 7, fee: 1050, vat: 157.5 } },
+      { id: 'rc2', amount: 2000, received_on: today, method: 'cash', status: 'pending' }], promises: [], disputes: [] }),
+  reminders: async () => off({ as_of: new Date().toISOString(), reminders: [{ lease_id: 'l2', number: 'L-003', unit: 'NT-101', tenant: { name: 'مستأجر ت', phone: '966561112222' }, balance: { overdue: 15000 }, oldest_due: day(-10) }] }),
+  rentAction: ok.bind(null, 'rentAction') as PmApi['rentAction'],
+  finance: async () => off({ can: { manage: true, settle: true },
+    balances: [{ account: 'office_cash', code: '1110', name_ar: 'أموال العملاء في البنك', name_en: 'Client money at the bank', debit: 17000, credit: 300 },
+      { account: 'owner_payable', code: '2100', name_ar: 'مستحق للملاك', name_en: 'Owed to owners', debit: 1350, credit: 15000 }],
+    owners: [{ id: 'pa', name: 'مالك أ', position: { payable: 13650, uncollected: 0, reserve: 500, settlements_pending: 0, available: 13150 } }],
+    bills: [{ id: 'bl1', description: 'AC filter', supplier: 'Cool Air Co', amount: 300, paid: 0, bill_date: today, basis: 'unit', status: 'posted', parts: [{ amount: 300 }] }],
+    settlements: [], openings: [], periods: [{ period: '2026-10', status: 'closed' }],
+    journals: [{ id: 'j1', posted_on: today, source: 'receipt', memo: 'Receipt TRX-1', lines: [{ account: 'office_cash', debit: 15000, credit: 0 }, { account: 'tenant_receivable', debit: 0, credit: 15000 }] }] }),
+  financeAction: ok.bind(null, 'financeAction') as PmApi['financeAction'],
+  ownerStatement: async () => off({ opening: 0, rent_accrued: 15000, fees: -1207.5, expenses: -300, settlements: 0, closing: 13492.5, position: { available: 12992.5 }, lines: [] }),
+  reconcile: async () => off({ ok: true, checks: [{ check: 'journals_balance', expected: 12, processed: 12, ok: true }, { check: 'tenant_ledger', expected: 3, processed: 3, ok: true }] }),
+  maintenance: async () => ({ can: { manage: true, approve: true }, contractors: [{ id: 'pc', name: 'Cool Air Co', trade: 'AC' }],
+    requests: [{ id: 'r1', title: 'Water leak', unit: 'NT-101', urgency: 'emergency', status: 'awaiting_approval', quote: { amount: 5000, version_no: 2 }, blocks_letting: false },
+      { id: 'r2', title: 'Broken window', unit: 'Apartment 12', urgency: 'high', status: 'triaged', blocks_letting: true }] }),
+  request: async (id) => ({ id, title: 'Water leak', description: 'Under the kitchen sink', status: 'awaiting_approval', urgency: 'emergency', office_limit: 1000, cost_bearer: 'owner',
+    contractor: { id: 'pc', name: 'Cool Air Co' }, owners: [{ party_id: 'pa', name: 'مالك أ', share: 100 }], photos: [], reopened: 0,
+    quotes: [{ id: 'q2', version_no: 2, amount: 5000, scope: 'Replace the pipe', status: 'submitted' }, { id: 'q1', version_no: 1, amount: 800, scope: 'Seal', status: 'superseded' }],
+    can: { manage: true, approve: true } }),
+  maintenanceAction: ok.bind(null, 'maintenanceAction') as PmApi['maintenanceAction'],
+  deposits: async () => off([{ id: 'ds1', lease: 'L-001', unit: 'Apartment 12', held: 3000, refund: 2750, status: 'disputed', deductions: [{ reason: 'Broken door, half', amount: 250 }], dispute_reason: 'Door was broken at move-in' }]),
+  depositAction: ok.bind(null, 'depositAction') as PmApi['depositAction'],
+  ejar: async () => ({ mode: 'manual', can: { record: true, settings: true },
+    operations: [{ id: 'op1', lease: 'L-004', unit: 'Court 5', operation: 'register_contract', state: 'unknown', status: { state: 'unknown', stale: true }, external_id: null }],
+    capabilities: [{ operation: 'create_contract', label_ar: 'إنشاء العقد وتوثيقه', label_en: 'Create and document a contract', status: 'awaiting_confirmation' },
+      { operation: 'hosting_rules', label_ar: 'شروط الاستضافة والبيانات', label_en: 'Hosting and data rules', status: 'awaiting_confirmation' }] }),
+  ejarAction: ok.bind(null, 'ejarAction') as PmApi['ejarAction'],
+  portal: async () => ({ me: { name: 'مالك أ' }, company: { display_name_ar: 'شركة الاختبار', display_name_en: 'Test Developer' },
+    owner: { units: [{ id: 'u1', label: 'Apartment 12', share: 100, occupancy: 'occupied', lease_state: 'active', lease: { tenant: 'مستأجر ت', annual_rent: 60000, ends_on: day(165) } }],
+      requests: [{ id: 'r9', unit: 'Apartment 12', title: 'Heater', status: 'awaiting_approval', quote: { version_no: 1, amount: 700, scope: 'New heater', status: 'submitted', needs_owner: true } }],
+      statement: rentOn ? { closing: 13492.5, rent_accrued: 15000, fees: -1207.5, expenses: -300, settlements: 0, position: { available: 12992.5 } } : null, statements: [] } }),
+  portalAction: ok.bind(null, 'portalAction') as PmApi['portalAction'],
+  upload: async (file) => `qa-file-${file.name}`,
+  openFile: async () => { window.alert('Synthetic file'); },
+};
+
+const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm.states.manage', 'pm.marketing.approve', 'pm.parties.view', 'pm.parties.manage', 'pm.ownership.manage',
+  'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
+  'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
+  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings'];
+const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
+  member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
+useAccessStore.setState({ me: access, status: 'ready', error: '' });
+useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
+  users: [{ id: ME, name_ar: 'مدير الأملاك (تجربة)', name_en: 'Property manager (QA)', profile_id: 'qa', is_active: true }],
+  profiles: [{ id: 'qa', name: 'QA', is_admin: true, permissions: {} }] } as never);
+
+function Preview() {
+  const isAr = useAppStore((s) => s.language) === 'ar';
+  const [rent, setRent] = useState(rentOn);
+  const [k, setK] = useState(0);
+  const start = params.get('section') === 'portal' ? '/property-portal' : `/property-management/${params.get('section') ?? 'today'}`;
+  return <div dir={isAr ? 'rtl' : 'ltr'} className="p-3">
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-charcoal/60">
+      <span>Disposable local QA · synthetic data · no backend</span>
+      <button className="app-secondary" onClick={() => useAppStore.setState({ language: isAr ? 'en' : 'ar' } as never)}>{isAr ? 'English' : 'العربية'}</button>
+      <label className="flex items-center gap-1"><input type="checkbox" checked={rent} onChange={(e) => { rentOn = e.target.checked; setRent(e.target.checked); setK((x) => x + 1); }} />rent on</label>
+    </div>
+    <PmApiContext.Provider value={api}>
+      <MemoryRouter initialEntries={[start]}>
+        <div key={k}><Routes>
+          <Route path="/property-management/:section" element={<PropertyWorkspace />} />
+          <Route path="/property-management" element={<PropertyWorkspace />} />
+          <Route path="/property-portal" element={<PortalPage />} />
+        </Routes></div>
+      </MemoryRouter>
+    </PmApiContext.Provider>
+  </div>;
+}
+createRoot(document.getElementById('root')!).render(<Preview />);

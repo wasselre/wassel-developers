@@ -1,22 +1,45 @@
 /**
- * Sending on an official line: what the inbox's send route and automated sends call
- * when the line is Meta's (`api/_lib/whatsappGateway.ts`). It answers in the gateway's
- * shape, `{ wid, status, reference }`, so the route records the message as it does any
+ * Sending on an official line: what the inbox's send route, the template and flow senders and
+ * broadcasts call when the line is Meta's (`api/_lib/whatsappGateway.ts`). It answers in the
+ * gateway's shape, `{ wid, status, reference }`, so callers record the message as they do any
  * other, and Meta's receipts then move its ack through the webhook.
  */
 
+import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';
 import { getServiceSupabase } from '../supabaseServer.js';
+import { resolveMediaFile } from '../waha.js';
 import { observeLine } from '../whatsappLine.js';
 import { HaberchatError } from '../whatsappTypes.js';
-import { classifyGraphError, GraphInputError, sentMessageId, textRequest, type GraphError } from './graph.js';
+import {
+  buttonsRequest,
+  classifyGraphError,
+  GraphInputError,
+  listRequest,
+  mediaRequest,
+  sentMessageId,
+  templateRequest,
+  textRequest,
+  type GraphAuth,
+  type GraphError,
+  type GraphRequest,
+  type MediaKind,
+} from './graph.js';
 import type { CloudLineRecord } from './lines.js';
 
 export interface CloudSendInput {
   phone?: string;
   body?: string;
   mediaFileId?: string;
+  mediaFileName?: string;
+  mediaCaption?: string;
   quotedWid?: string;
   reference?: string;
+}
+
+export interface CloudSent {
+  wid: string;
+  status: string;
+  reference: string | null;
 }
 
 /** What a person reads when Meta refuses, and the HTTP status the inbox gets. */
@@ -51,18 +74,21 @@ async function reportState(line: CloudLineRecord, status: 'WORKING' | 'FAILED'):
   await observeLine(getServiceSupabase(), line.session, status, 'meta');
 }
 
-export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInput, token: string | undefined = process.env.APP_WA_CLOUD_TOKEN): Promise<{ wid: string; status: string; reference: string | null }> {
+/**
+ * Sends one request built for this line. A refusal throws a HaberchatError with the person's
+ * reason, the code and Meta's own code; a refusal of the line itself also marks it down.
+ */
+export async function sendCloudMessage(
+  line: CloudLineRecord,
+  build: (auth: GraphAuth) => GraphRequest,
+  reference: string | null,
+  token: string | undefined = process.env.APP_WA_CLOUD_TOKEN,
+): Promise<CloudSent> {
   if (!line.active) throw new HaberchatError(409, 'This official line is not active yet. Check it in Settings → WhatsApp.');
-  if (input.mediaFileId) throw new HaberchatError(422, 'Files cannot be sent on an official line yet.');
-  if (!input.phone) throw new HaberchatError(400, 'An official line sends to one customer\'s phone.');
-  if (!input.body?.trim()) throw new HaberchatError(400, 'The message is empty.');
   if (!token) throw new HaberchatError(503, 'This deployment has no token for its official line.');
-
-  let request;
+  let request: GraphRequest;
   try {
-    // Meta can quote only its own message ids; a gateway-era id would be refused.
-    const replyTo = input.quotedWid?.startsWith('wamid.') ? input.quotedWid : undefined;
-    request = textRequest({ token }, line.phoneNumberId, input.phone, input.body, { replyTo });
+    request = build({ token });
   } catch (err) {
     if (err instanceof GraphInputError) throw new HaberchatError(400, err.message);
     throw err;
@@ -74,10 +100,79 @@ export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInp
     const error = classifyGraphError(response.status, body);
     if (error.pauseLine) await reportState(line, 'FAILED');
     const refusal = refusalFor(error);
-    throw new HaberchatError(refusal.status, refusal.message, { code: refusal.code, meta_code: error.code });
+    throw new HaberchatError(refusal.status, refusal.message, { code: refusal.code, meta_code: error.code, retryable: error.retryable });
   }
   const wid = sentMessageId(body);
   if (!wid) throw new HaberchatError(502, 'Meta accepted the message but returned no id, so it cannot be tracked.');
   await reportState(line, 'WORKING');
-  return { wid, status: 'sent', reference: input.reference ?? null };
+  return { wid, status: 'sent', reference };
+}
+
+/** Meta's media types: JPEG and PNG pictures, MP4 and 3GP video, its audio formats; anything else goes as a file. */
+export function cloudMediaKind(mime: string | undefined, filename: string | undefined): MediaKind {
+  const type = (mime ?? '').toLowerCase();
+  const ext = (filename ?? '').toLowerCase().split('.').pop() ?? '';
+  if (type === 'image/jpeg' || type === 'image/png' || ['jpg', 'jpeg', 'png'].includes(ext)) return 'image';
+  if (type === 'video/mp4' || type === 'video/3gpp' || ['mp4', '3gp'].includes(ext)) return 'video';
+  if (['audio/aac', 'audio/amr', 'audio/mpeg', 'audio/mp4', 'audio/ogg'].includes(type) || ['aac', 'amr', 'mp3', 'm4a', 'ogg', 'opus'].includes(ext)) return 'audio';
+  return 'document';
+}
+
+export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInput, token: string | undefined = process.env.APP_WA_CLOUD_TOKEN): Promise<CloudSent> {
+  if (!input.phone) throw new HaberchatError(400, 'An official line sends to one customer\'s phone.');
+  const phone = input.phone;
+  const reference = input.reference ?? null;
+  // Meta can quote only its own message ids; a gateway-era id would be refused.
+  const replyTo = input.quotedWid?.startsWith('wamid.') ? input.quotedWid : undefined;
+
+  if (input.mediaFileId) {
+    if (!whatsappCloudCapability.mediaEnabled) throw new HaberchatError(422, 'Files cannot be sent on an official line until files are switched on for it.');
+    // Meta fetches the file from a short-lived signed link, as the gateway does.
+    const file = await resolveMediaFile(input.mediaFileId);
+    const filename = input.mediaFileName?.trim() || file.filename;
+    const kind = cloudMediaKind(file.mimetype, filename);
+    const caption = (input.mediaCaption ?? input.body)?.trim() || undefined;
+    return sendCloudMessage(line, (auth) => mediaRequest(auth, line.phoneNumberId, phone, kind, { link: file.url, caption, filename }), reference, token);
+  }
+  if (!input.body?.trim()) throw new HaberchatError(400, 'The message is empty.');
+  const body = input.body;
+  return sendCloudMessage(line, (auth) => textRequest(auth, line.phoneNumberId, phone, body, { replyTo }), reference, token);
+}
+
+/** An approved template; the only kind of message that can open a conversation or go after 24 hours. */
+export function sendCloudTemplate(
+  line: CloudLineRecord,
+  phone: string,
+  template: { name: string; language: string; bodyParams: string[] },
+  reference: string | null,
+  token?: string,
+): Promise<CloudSent> {
+  if (!whatsappCloudCapability.templateSendingEnabled) throw new HaberchatError(422, 'Templates cannot be sent on an official line until template sending is switched on.');
+  const components = template.bodyParams.length > 0
+    ? [{ type: 'body', parameters: template.bodyParams.map((text) => ({ type: 'text', text: text.trim() === '' ? '-' : text.slice(0, 1024) })) }]
+    : [];
+  return sendCloudMessage(line, (auth) => templateRequest(auth, line.phoneNumberId, phone, { name: template.name, language: template.language, components }), reference, token);
+}
+
+export function sendCloudButtons(
+  line: CloudLineRecord,
+  phone: string,
+  parts: { body: string; header: string | null; footer: string | null },
+  buttons: Array<{ id: string; title: string }>,
+  reference: string | null,
+  token?: string,
+): Promise<CloudSent> {
+  return sendCloudMessage(line, (auth) => buttonsRequest(auth, line.phoneNumberId, phone, parts, buttons), reference, token);
+}
+
+export function sendCloudList(
+  line: CloudLineRecord,
+  phone: string,
+  parts: { body: string; header: string | null; footer: string | null },
+  button: string,
+  rows: Array<{ id: string; title: string; description: string | null }>,
+  reference: string | null,
+  token?: string,
+): Promise<CloudSent> {
+  return sendCloudMessage(line, (auth) => listRequest(auth, line.phoneNumberId, phone, parts, button, rows), reference, token);
 }

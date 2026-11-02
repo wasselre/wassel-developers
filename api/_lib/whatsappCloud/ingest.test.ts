@@ -44,10 +44,10 @@ describe('inboundRow', () => {
     });
   });
 
-  it('keeps a received file\'s details for saving later, and its caption', () => {
+  it('names a received file so the inbox can fetch it, and keeps its caption', () => {
     const media = { id: '880011', mimeType: 'application/pdf', sha256: 'abc', caption: 'Plan', filename: 'plan.pdf', voice: false };
     const row = inboundRow({ ...base, type: 'document', text: 'Plan', media }, line, '966500000001@c.us', 'x', null);
-    expect(row).toMatchObject({ kind: 'document', media_file_id: null, media_mime: 'application/pdf', media_caption: 'Plan', body: 'Plan' });
+    expect(row).toMatchObject({ kind: 'document', media_file_id: 'wc_880011', media_mime: 'application/pdf', media_caption: 'Plan', body: 'Plan' });
     expect(row.meta).toEqual({ provider: 'meta_cloud', cloud_media: media, media_filename: 'plan.pdf' });
   });
 

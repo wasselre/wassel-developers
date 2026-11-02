@@ -1,0 +1,248 @@
+// Templates, tags, flows and broadcasts for official WhatsApp lines: the browser's reads go
+// through each table's row security, and changes through the database functions and routes
+// that check the person's permission (migrations 20261102810000 and 20261102820000).
+
+import { supabase } from '@/lib/supabase';
+import type { FlowGraph, FlowTrigger } from '@/lib/whatsappFlows/types';
+import { cloudFetch } from './client';
+
+function db() {
+  if (!supabase) throw new Error('The database is not configured.');
+  return supabase;
+}
+
+async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await db().rpc(name, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+// ---------------------------------------------------------------- templates
+
+export interface CloudTemplate {
+  template_id: string;
+  waba_id: string;
+  name: string;
+  language: string;
+  category: string;
+  status: string;
+  components: Array<{ type?: string; text?: string; format?: string; buttons?: Array<{ type?: string; text?: string }> }>;
+  quality_score: string | null;
+  rejected_reason: string | null;
+  synced_at: string;
+}
+
+export async function loadTemplates(): Promise<CloudTemplate[]> {
+  const { data, error } = await db().from('app_whatsapp_templates').select('*').order('name').order('language');
+  if (error) throw new Error(error.message);
+  return data as CloudTemplate[];
+}
+
+export function refreshTemplates(): Promise<{ count: number }> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'sync' } });
+}
+
+export function createTemplate(wabaId: string, draft: { name: string; language: string; category: string; components: unknown[] }): Promise<CloudTemplate> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'create', waba_id: wabaId, draft } });
+}
+
+export function deleteTemplate(template: CloudTemplate): Promise<{ deleted: boolean }> {
+  return cloudFetch('/api/whatsapp/cloud-templates', { body: { action: 'delete', waba_id: template.waba_id, name: template.name, template_id: template.template_id } });
+}
+
+/** The body's text, and how many {{n}} values it takes. */
+export function templateBody(template: CloudTemplate): { text: string; params: number } {
+  const body = template.components.find((c) => (c.type ?? '').toUpperCase() === 'BODY')?.text ?? '';
+  const numbers = [...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
+  return { text: body, params: numbers.length > 0 ? Math.max(...numbers) : 0 };
+}
+
+export function sendTemplate(args: { session: string; phone: string; name: string; language: string; params: string[]; reference: string }) {
+  return cloudFetch<{ wid: string }>('/api/whatsapp/cloud-send', {
+    body: { session: args.session, phone: args.phone, reference: args.reference, template: { name: args.name, language: args.language, params: args.params } },
+  });
+}
+
+export function markRead(session: string, phone: string) {
+  return cloudFetch<{ read: boolean }>('/api/whatsapp/cloud-read', { body: { session, phone } });
+}
+
+// ---------------------------------------------------------------- tags
+
+export interface CloudTag {
+  id: string;
+  key: string;
+  label_ar: string;
+  label_en: string;
+  color: string;
+  version: number;
+}
+
+export async function loadTags(): Promise<CloudTag[]> {
+  const { data, error } = await db().from('app_whatsapp_tags').select('id, key, label_ar, label_en, color, version').order('label_en');
+  if (error) throw new Error(error.message);
+  return data as CloudTag[];
+}
+
+export function saveTag(tag: Partial<CloudTag> & Pick<CloudTag, 'label_ar' | 'label_en' | 'color'>): Promise<CloudTag> {
+  return rpc('app_whatsapp_tag_save', { p_tag: tag });
+}
+
+export function deleteTag(id: string): Promise<void> {
+  return rpc('app_whatsapp_tag_delete', { p_id: id });
+}
+
+/** Tags on the conversations this person can open, by conversation record. */
+export async function loadChatTags(): Promise<Map<string, string[]>> {
+  const { data, error } = await db().from('app_whatsapp_chat_tags').select('chat_record_id, tag_id');
+  if (error) throw new Error(error.message);
+  const byChat = new Map<string, string[]>();
+  for (const row of data as Array<{ chat_record_id: string; tag_id: string }>) byChat.set(row.chat_record_id, [...(byChat.get(row.chat_record_id) ?? []), row.tag_id]);
+  return byChat;
+}
+
+export function setChatTag(chatRecordId: string, tagId: string, on: boolean): Promise<string[]> {
+  return rpc('app_whatsapp_chat_tag_set', { p_chat: chatRecordId, p_tag: tagId, p_on: on });
+}
+
+// ---------------------------------------------------------------- flows
+
+export interface CloudFlow {
+  id: string;
+  name_ar: string;
+  name_en: string;
+  status: 'draft' | 'active' | 'paused';
+  sessions: string[];
+  triggers: FlowTrigger[];
+  graph: FlowGraph;
+  published_version: number | null;
+  published_at: string | null;
+  position: number;
+  version: number;
+  updated_at: string;
+}
+
+export interface FlowStats {
+  started: number;
+  live: number;
+  done: number;
+  handed_off: number;
+  failed: number;
+  last_error: string | null;
+}
+
+export interface FlowRun {
+  id: string;
+  flow_id: string;
+  session_name: string;
+  status: string;
+  trigger: string;
+  started_at: string;
+  last_error: string | null;
+}
+
+export async function loadFlows(): Promise<CloudFlow[]> {
+  const { data, error } = await db().from('app_whatsapp_flows').select('*').order('position').order('created_at');
+  if (error) throw new Error(error.message);
+  return data as CloudFlow[];
+}
+
+export function saveFlow(flow: Partial<CloudFlow>): Promise<CloudFlow> {
+  const { id, name_ar, name_en, sessions, triggers, graph, position, version } = flow;
+  return rpc('app_whatsapp_flow_save', { p_flow: { id, name_ar, name_en, sessions, triggers, graph, position, version } });
+}
+
+export function publishFlow(id: string, version: number): Promise<CloudFlow> {
+  return cloudFetch('/api/whatsapp/cloud-flow', { body: { action: 'publish', id, version } });
+}
+
+export function setFlowStatus(id: string, status: 'active' | 'paused'): Promise<CloudFlow> {
+  return rpc('app_whatsapp_flow_set_status', { p_id: id, p_status: status });
+}
+
+export function deleteFlow(id: string): Promise<void> {
+  return rpc('app_whatsapp_flow_delete', { p_id: id });
+}
+
+export function loadFlowStats(): Promise<Record<string, FlowStats>> {
+  return rpc('app_whatsapp_flow_stats');
+}
+
+/** The flow running in one conversation, if any. */
+export async function liveFlowRun(chatRecordId: string): Promise<FlowRun | null> {
+  const { data, error } = await db().from('app_whatsapp_flow_runs')
+    .select('id, flow_id, session_name, status, trigger, started_at, last_error')
+    .eq('chat_record_id', chatRecordId).in('status', ['running', 'waiting_reply', 'waiting_timer'])
+    .order('started_at', { ascending: false }).limit(1);
+  if (error) throw new Error(error.message);
+  return (data as FlowRun[])[0] ?? null;
+}
+
+export function stopFlowRun(runId: string): Promise<void> {
+  return rpc('app_whatsapp_flow_run_stop', { p_run: runId });
+}
+
+export function startFlow(flowId: string, session: string, phone: string) {
+  return cloudFetch<{ run_id: string }>('/api/whatsapp/cloud-flow', { body: { action: 'start', flow_id: flowId, session, phone } });
+}
+
+// ---------------------------------------------------------------- broadcasts
+
+export interface Audience {
+  include_tags: string[];
+  exclude_tags: string[];
+  wrote_within_days: number | null;
+}
+
+export interface CloudBroadcast {
+  id: string;
+  name: string;
+  session_name: string;
+  template_name: string;
+  template_language: string;
+  params: string[];
+  audience: Audience;
+  status: 'draft' | 'scheduled' | 'sending' | 'done' | 'cancelled';
+  scheduled_at: string | null;
+  total: number;
+  version: number;
+  created_at: string;
+  finished_at: string | null;
+  last_error: string | null;
+}
+
+export async function loadBroadcasts(): Promise<CloudBroadcast[]> {
+  const { data, error } = await db().from('app_whatsapp_broadcasts').select('*').order('created_at', { ascending: false }).limit(200);
+  if (error) throw new Error(error.message);
+  return data as CloudBroadcast[];
+}
+
+/** Recipients by status, for the broadcasts this person can see. */
+export async function broadcastResults(id: string): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  const page = 1000;
+  for (let from = 0; ; from += page) {
+    const { data, error } = await db().from('app_whatsapp_broadcast_recipients').select('status').eq('broadcast_id', id).order('chat_wid').range(from, from + page - 1);
+    if (error) throw new Error(error.message);
+    for (const row of data as Array<{ status: string }>) counts[row.status] = (counts[row.status] ?? 0) + 1;
+    if ((data ?? []).length < page) break;
+  }
+  return counts;
+}
+
+export function saveBroadcast(b: Partial<CloudBroadcast>): Promise<CloudBroadcast> {
+  const { id, name, session_name, template_name, template_language, params, audience, version } = b;
+  return rpc('app_whatsapp_broadcast_save', { p_broadcast: { id, name, session_name, template_name, template_language, params, audience, version } });
+}
+
+export function audienceCount(audience: Audience): Promise<{ count: number; opted_out: number }> {
+  return rpc('app_whatsapp_broadcast_audience', { p_audience: audience });
+}
+
+export function scheduleBroadcast(id: string, at: string | null, version: number): Promise<CloudBroadcast> {
+  return rpc('app_whatsapp_broadcast_schedule', { p_id: id, p_at: at, p_version: version });
+}
+
+export function cancelBroadcast(id: string): Promise<CloudBroadcast> {
+  return rpc('app_whatsapp_broadcast_cancel', { p_id: id });
+}

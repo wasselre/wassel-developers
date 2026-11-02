@@ -14,6 +14,8 @@ export interface WhatsAppDraft {
   version: number;
   /** The salesperson a sales line belongs to (project sends from their tasks go out on it). */
   owner_user_id?: string | null;
+  /** `meta_cloud` for an official line on Meta's platform; those have their own panel. */
+  provider?: 'waha' | 'meta_cloud';
 }
 export function emptySalesDraft(): WhatsAppDraft {
   return { session_name: config.salesSession, expected_phone: null, purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales', pairing_enabled: false, version: 0 };

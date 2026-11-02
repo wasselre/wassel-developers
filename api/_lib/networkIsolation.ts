@@ -8,8 +8,8 @@ import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
-import { cloudPhoneNumberId, permitsWhatsAppCloud } from '../../src/lib/isolation/whatsappCloud.js';
-import { cloudNumberApproved } from './whatsappCloud/lines.js';
+import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud } from '../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 
 export function permitsMaqsam(url: URL, method: string): boolean {
@@ -24,9 +24,19 @@ export async function permitsWhatsAppLine(url: URL, method: string, approved: (s
   return session === null || approved(session);
 }
 
-/** A reviewed Meta route for an official line and, when it sends, a number this company's registry has open. */
-export async function permitsWhatsAppCloudLine(url: URL, method: string, approved: (phoneNumberId: string) => Promise<boolean> = cloudNumberApproved): Promise<boolean> {
+/**
+ * A reviewed Meta route for an official line and, when it sends, a number this company's
+ * registry has open; for templates, an account one of its open lines uses.
+ */
+export async function permitsWhatsAppCloudLine(
+  url: URL,
+  method: string,
+  approved: (phoneNumberId: string) => Promise<boolean> = cloudNumberApproved,
+  accountApproved: (wabaId: string) => Promise<boolean> = cloudAccountApproved,
+): Promise<boolean> {
   if (!permitsWhatsAppCloud(url, method)) return false;
+  const account = cloudAccountId(url);
+  if (account !== null) return accountApproved(account);
   const number = cloudPhoneNumberId(url);
   return number === null || approved(number);
 }

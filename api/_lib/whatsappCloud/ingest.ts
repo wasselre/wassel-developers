@@ -66,9 +66,9 @@ export function cloudKind(message: CloudInboundMessage): { kind: string; subtype
 }
 
 /**
- * The `chat_messages` row for a customer's message. Received files are described in
- * `meta.cloud_media` and keep `media_file_id` empty until they are saved: Meta's file
- * needs this line's token to download, so the gateway's file route cannot serve it.
+ * The `chat_messages` row for a customer's message. A received file is described in
+ * `meta.cloud_media` and named `wc_<Meta's media id>`: Meta's file needs this line's token,
+ * so /api/whatsapp/cloud-media serves it rather than the gateway's file route.
  */
 export function inboundRow(message: CloudInboundMessage, line: CloudLine, chatWid: string, receivedAt: string, ad: Record<string, unknown> | null): ChatMessageRow {
   const { kind, subtype } = cloudKind(message);
@@ -94,7 +94,7 @@ export function inboundRow(message: CloudInboundMessage, line: CloudLine, chatWi
     to_phone: null,
     ack: null,
     date: message.sentAt ?? receivedAt,
-    media_file_id: null,
+    media_file_id: message.media?.id ? `wc_${message.media.id}` : null,
     media_mime: message.media?.mimeType ?? null,
     media_size: null,
     media_caption: message.media?.caption ?? null,

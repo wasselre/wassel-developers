@@ -46,9 +46,9 @@ export function registryPhone(display: unknown): string | null {
   return /^[1-9][0-9]{7,14}$/.test(digits) ? `+${digits}` : null;
 }
 
-/** Cloud API recipients are international digits without `+`. */
+/** Cloud API recipients are international digits without `+`; a chat id's suffix is dropped. */
 export function recipientDigits(value: string): string {
-  const digits = value.replace(/^\+/, '').replace(/[\s-]/g, '');
+  const digits = value.replace(/@(c\.us|s\.whatsapp\.net)$/, '').replace(/^\+/, '').replace(/[\s-]/g, '');
   if (!/^[1-9][0-9]{6,14}$/.test(digits)) throw new GraphInputError('The recipient is not an international phone number.');
   return digits;
 }
@@ -121,6 +121,78 @@ export function mediaRequest(
   });
 }
 
+export interface InteractiveParts {
+  body: string;
+  header?: string | null;
+  footer?: string | null;
+}
+
+function interactiveFrame(parts: InteractiveParts, bodyMax: number): Record<string, unknown> {
+  const body = parts.body.trim();
+  if (body === '' || body.length > bodyMax) throw new GraphInputError('The message text is empty or too long.');
+  const header = parts.header?.trim();
+  const footer = parts.footer?.trim();
+  if ((header?.length ?? 0) > 60 || (footer?.length ?? 0) > 60) throw new GraphInputError('A header or footer is longer than 60 characters.');
+  return {
+    ...(header ? { header: { type: 'text', text: header } } : {}),
+    body: { text: body },
+    ...(footer ? { footer: { text: footer } } : {}),
+  };
+}
+
+const CHOICE_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+
+/** Up to three reply buttons; the customer's tap comes back as a `button_reply` with the id. */
+export function buttonsRequest(auth: GraphAuth, phoneNumberId: string, to: string, parts: InteractiveParts, buttons: Array<{ id: string; title: string }>): GraphRequest {
+  if (buttons.length < 1 || buttons.length > 3) throw new GraphInputError('A message takes one to three buttons.');
+  for (const b of buttons) {
+    if (!CHOICE_ID.test(b.id) || b.title.trim() === '' || b.title.length > 20) throw new GraphInputError('A button needs an id and a title of up to 20 characters.');
+  }
+  return post(auth, messagePath(phoneNumberId), {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: recipientDigits(to),
+    type: 'interactive',
+    interactive: {
+      type: 'button',
+      ...interactiveFrame(parts, 1024),
+      action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title } })) },
+    },
+  });
+}
+
+/** A menu of up to ten rows behind one button; the choice comes back as a `list_reply`. */
+export function listRequest(
+  auth: GraphAuth,
+  phoneNumberId: string,
+  to: string,
+  parts: InteractiveParts,
+  button: string,
+  rows: Array<{ id: string; title: string; description?: string | null }>,
+): GraphRequest {
+  if (button.trim() === '' || button.length > 20) throw new GraphInputError('The list button needs a label of up to 20 characters.');
+  if (rows.length < 1 || rows.length > 10) throw new GraphInputError('A list takes one to ten rows.');
+  for (const r of rows) {
+    if (!CHOICE_ID.test(r.id) || r.title.trim() === '' || r.title.length > 24 || (r.description?.length ?? 0) > 72) {
+      throw new GraphInputError('A row needs an id, a title of up to 24 characters and a description of up to 72.');
+    }
+  }
+  return post(auth, messagePath(phoneNumberId), {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: recipientDigits(to),
+    type: 'interactive',
+    interactive: {
+      type: 'list',
+      ...interactiveFrame(parts, 4096),
+      action: {
+        button,
+        sections: [{ rows: rows.map((r) => ({ id: r.id, title: r.title, ...(r.description ? { description: r.description } : {}) })) }],
+      },
+    },
+  });
+}
+
 /** Marks a customer's message as read, which also shows them the blue ticks. */
 export function markReadRequest(auth: GraphAuth, phoneNumberId: string, messageId: string): GraphRequest {
   return post(auth, messagePath(phoneNumberId), { messaging_product: 'whatsapp', status: 'read', message_id: messageId });
@@ -131,6 +203,66 @@ export function mediaInfoRequest(auth: GraphAuth, mediaId: string): GraphRequest
   return {
     url: graphUrl(graphId(mediaId, 'The media id'), auth.version),
     init: { method: 'GET', headers: { Authorization: `Bearer ${auth.token}` } },
+  };
+}
+
+/** Downloads a received file from the URL Meta's media answer gave, which only Meta's file host serves. */
+export function mediaDownloadRequest(auth: GraphAuth, url: unknown): GraphRequest {
+  let parsed: URL;
+  try {
+    parsed = new URL(typeof url === 'string' ? url : '');
+  } catch {
+    // Meta's answer had no usable link; nothing can be downloaded.
+    throw new GraphInputError('Meta gave no download link for this file.');
+  }
+  if (parsed.origin !== 'https://lookaside.fbsbx.com' || !parsed.pathname.startsWith('/whatsapp_business/attachments/')) {
+    throw new GraphInputError('The download link is not on Meta\'s file host.');
+  }
+  return { url: parsed.toString(), init: { method: 'GET', headers: { Authorization: `Bearer ${auth.token}` } } };
+}
+
+export const TEMPLATE_FIELDS = 'id,name,language,status,category,components,quality_score,rejected_reason';
+
+/** One page of the account's templates, newest first as Meta returns them. */
+export function listTemplatesRequest(auth: GraphAuth, wabaId: string, after: string | null = null): GraphRequest {
+  if (after !== null && !/^[A-Za-z0-9_=-]{1,500}$/.test(after)) throw new GraphInputError('The page cursor is not valid.');
+  const path = `${graphId(wabaId, 'The WhatsApp account id')}/message_templates`;
+  return {
+    url: `${graphUrl(path, auth.version)}?fields=${TEMPLATE_FIELDS}&limit=100${after ? `&after=${after}` : ''}`,
+    init: { method: 'GET', headers: { Authorization: `Bearer ${auth.token}` } },
+  };
+}
+
+export type TemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
+
+export interface TemplateDraft {
+  name: string;
+  language: string;
+  category: TemplateCategory;
+  components: unknown[];
+}
+
+/** Submits a new template for Meta's review; its status comes back by polling the list. */
+export function createTemplateRequest(auth: GraphAuth, wabaId: string, draft: TemplateDraft): GraphRequest {
+  if (!/^[a-z0-9_]{1,512}$/.test(draft.name)) throw new GraphInputError('A template name takes small English letters, digits and underscores.');
+  if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(draft.language)) throw new GraphInputError('The language code is not valid.');
+  if (!['MARKETING', 'UTILITY', 'AUTHENTICATION'].includes(draft.category)) throw new GraphInputError('The category is not valid.');
+  if (!Array.isArray(draft.components) || draft.components.length === 0) throw new GraphInputError('A template needs a body.');
+  return post(auth, `${graphId(wabaId, 'The WhatsApp account id')}/message_templates`, {
+    name: draft.name,
+    language: draft.language,
+    category: draft.category,
+    components: draft.components,
+  });
+}
+
+/** Deletes one language of a template by its id, or every language when no id is given. */
+export function deleteTemplateRequest(auth: GraphAuth, wabaId: string, name: string, templateId: string | null = null): GraphRequest {
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) throw new GraphInputError('The template name is not valid.');
+  const query = `name=${name}${templateId ? `&hsm_id=${graphId(templateId, 'The template id')}` : ''}`;
+  return {
+    url: `${graphUrl(`${graphId(wabaId, 'The WhatsApp account id')}/message_templates`, auth.version)}?${query}`,
+    init: { method: 'DELETE', headers: { Authorization: `Bearer ${auth.token}` } },
   };
 }
 

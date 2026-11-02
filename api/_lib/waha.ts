@@ -978,8 +978,8 @@ function mimeFromRef(ref: string): string | undefined {
   return EXT_MIME[clean.slice(dot + 1).toLowerCase()];
 }
 
-/** Resolve a mediaFileId to a WAHA `file` payload ({url} or passthrough). */
-async function resolveMediaFile(mediaFileId: string): Promise<{ url: string; mimetype?: string; filename?: string }> {
+/** Resolve a mediaFileId to a WAHA `file` payload ({url} or passthrough). Official lines hand the same signed link to Meta. */
+export async function resolveMediaFile(mediaFileId: string): Promise<{ url: string; mimetype?: string; filename?: string }> {
   if (mediaFileId.startsWith('http://') || mediaFileId.startsWith('https://')) {
     return { url: mediaFileId, mimetype: mimeFromRef(mediaFileId) };
   }

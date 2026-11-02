@@ -27,7 +27,9 @@ export default function WhatsAppSetupPanel({ services = liveServices }: { servic
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { let alive = true; setNotice(null); setError(null); setReady(false); void services.load().then(rows => {
+  useEffect(() => { let alive = true; setNotice(null); setError(null); setReady(false); void services.load().then(all => {
+    // Official lines are Meta's and have their own tab; pairing one here would be meaningless.
+    const rows = all.filter(row => row.provider !== 'meta_cloud');
     if (alive) { setDrafts(rows.length ? rows : [emptySalesDraft()]); setReady(true); }
   }).catch(() => { if (alive) { setDrafts([emptySalesDraft()]); setError(ar ? 'تجهيز قاعدة بيانات واتساب لم يُثبّت بعد، أو أن حسابك لا يملك صلاحية الإدارة. لا يمكن حفظ الإعدادات حالياً.' : 'WhatsApp database setup is not installed yet, or this account cannot manage it. Settings cannot be saved yet.'); } });
     return () => { alive = false; };

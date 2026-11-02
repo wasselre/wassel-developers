@@ -100,3 +100,27 @@ export async function cloudNumberApproved(phoneNumberId: string): Promise<boolea
   approvedNumbers.set(phoneNumberId, Date.now() + LINE_MEMORY_MS);
   return true;
 }
+
+const approvedAccounts = new Map<string, number>();
+
+/** The same question for a templates call: does an open line of this company use this account? */
+export async function cloudAccountApproved(wabaId: string): Promise<boolean> {
+  if ((approvedAccounts.get(wabaId) ?? 0) > Date.now()) return true;
+  try {
+    const { data, error } = await getServiceSupabase().from('app_whatsapp_cloud_lines').select(SELECT).eq('waba_id', wabaId);
+    if (error) throw new Error(error.message);
+    if (!(data as unknown as Row[]).some((row) => record(row)?.open === true)) return false;
+  } catch (err) {
+    console.error(`[whatsapp-cloud] registry check failed for account ${wabaId}:`, err instanceof Error ? err.message : String(err));
+    return false;
+  }
+  approvedAccounts.set(wabaId, Date.now() + LINE_MEMORY_MS);
+  return true;
+}
+
+/** Every official line, for the timer and the screens that list them. Throws when the registry can't be read. */
+export async function cloudLines(): Promise<CloudLineRecord[]> {
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_cloud_lines').select(SELECT).order('session_name');
+  if (error) throw new Error(`Official line registry: ${error.message}`);
+  return (data as unknown as Row[]).map(record).filter((line): line is CloudLineRecord => line !== null);
+}

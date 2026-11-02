@@ -1,14 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { cloudPhoneNumberId, permitsWhatsAppCloud, whatsappCloudCapability as cloud, whatsappCloudPathEnabled, type CloudBinding } from './whatsappCloud';
+import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud, whatsappCloudCapability as cloud, whatsappCloudPathEnabled, type CloudBinding } from './whatsappCloud';
 
-const off: CloudBinding = { application: 'wassel-developers', graphVersion: 'v26.0', inboundEnabled: false, sendingEnabled: false, templateSendingEnabled: false, mediaEnabled: false };
-const on: CloudBinding = { ...off, inboundEnabled: true, sendingEnabled: true, templateSendingEnabled: true, mediaEnabled: true };
+const off: CloudBinding = {
+  application: 'wassel-developers',
+  graphVersion: 'v26.0',
+  inboundEnabled: false,
+  sendingEnabled: false,
+  templateSendingEnabled: false,
+  mediaEnabled: false,
+  templateManagementEnabled: false,
+  flowsEnabled: false,
+  broadcastsEnabled: false,
+};
+const on: CloudBinding = { ...off, inboundEnabled: true, sendingEnabled: true, templateSendingEnabled: true, mediaEnabled: true, templateManagementEnabled: true, flowsEnabled: true, broadcastsEnabled: true };
+const WABA_ID = '1444133197851144';
 const url = (s: string) => new URL(s);
 const PHONE_ID = '1417581324770534';
 
 describe('the shipped switches', () => {
   it('keep every part off until a reviewed change', () => {
-    expect(cloud).toMatchObject({ inboundEnabled: false, sendingEnabled: false, templateSendingEnabled: false, mediaEnabled: false });
+    expect(cloud).toMatchObject({ ...off, application: cloud.application, graphVersion: cloud.graphVersion });
+    for (const path of ['/api/whatsapp/cloud-send', '/api/whatsapp/cloud-media', '/api/whatsapp/cloud-templates', '/api/whatsapp/cloud-flow', '/api/whatsapp/cloud-tick']) {
+      expect(whatsappCloudPathEnabled(path)).toBe(false);
+    }
     expect(whatsappCloudPathEnabled('/api/webhook/whatsapp-cloud')).toBe(false);
     expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/${cloud.graphVersion}/${PHONE_ID}/messages`), 'POST')).toBe(false);
   });
@@ -21,6 +35,17 @@ describe('whatsappCloudPathEnabled', () => {
     expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-line', { ...off, sendingEnabled: true })).toBe(true);
     expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-line', off)).toBe(false);
     expect(whatsappCloudPathEnabled('/api/webhook/waha', on)).toBe(false);
+  });
+
+  it('opens each later part with its own switch', () => {
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-send', { ...off, sendingEnabled: true })).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-read', { ...off, inboundEnabled: true })).toBe(false);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-media', { ...off, mediaEnabled: true })).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-templates', { ...off, templateSendingEnabled: true })).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-flow', { ...off, flowsEnabled: true })).toBe(false);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-flow', { ...off, flowsEnabled: true, sendingEnabled: true })).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-tick', { ...off, broadcastsEnabled: true })).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-tick', { ...off, sendingEnabled: true })).toBe(false);
   });
 
   it('stays closed for another application or a malformed version', () => {
@@ -49,6 +74,29 @@ describe('permitsWhatsAppCloud', () => {
     expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/v26.0/${PHONE_ID}?fields=access_token&debug=all`), 'GET', on)).toBe(false);
     expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/v26.0/${PHONE_ID}/message_templates`), 'GET', on)).toBe(false);
     expect(permitsWhatsAppCloud(url('https://graph.facebook.com/v26.0/me?fields=id'), 'GET', on)).toBe(false);
+  });
+
+  it("allows an account's templates only while template management is on", () => {
+    const list = url(`https://graph.facebook.com/v26.0/${WABA_ID}/message_templates?fields=id,name,status&limit=100&after=QVFIUm`);
+    expect(permitsWhatsAppCloud(list, 'GET', { ...off, templateManagementEnabled: true })).toBe(true);
+    expect(permitsWhatsAppCloud(list, 'GET', { ...off, templateSendingEnabled: true })).toBe(true);
+    expect(permitsWhatsAppCloud(list, 'GET', { ...off, sendingEnabled: true })).toBe(false);
+    const create = url(`https://graph.facebook.com/v26.0/${WABA_ID}/message_templates`);
+    expect(permitsWhatsAppCloud(create, 'POST', { ...off, templateManagementEnabled: true })).toBe(true);
+    expect(permitsWhatsAppCloud(create, 'POST', { ...off, templateSendingEnabled: true, sendingEnabled: true })).toBe(false);
+    expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/v26.0/${WABA_ID}/message_templates?name=visit_reminder&hsm_id=123456`), 'DELETE', on)).toBe(true);
+    expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/v26.0/${WABA_ID}/message_templates?name=x&access_token=y`), 'DELETE', on)).toBe(false);
+    expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/v26.0/${WABA_ID}/message_templates?fields=id&fields=name`), 'GET', on)).toBe(false);
+    expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/v26.0/${WABA_ID}/phone_numbers`), 'GET', on)).toBe(false);
+    expect(cloudAccountId(create, on)).toBe(WABA_ID);
+  });
+
+  it("downloads a received file from Meta's file host only while media is on", () => {
+    const file = url('https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&ext=2&hash=abc');
+    expect(permitsWhatsAppCloud(file, 'GET', { ...off, mediaEnabled: true })).toBe(true);
+    expect(permitsWhatsAppCloud(file, 'GET', { ...off, inboundEnabled: true })).toBe(false);
+    expect(permitsWhatsAppCloud(file, 'POST', on)).toBe(false);
+    expect(permitsWhatsAppCloud(url('https://lookaside.fbsbx.com/other/'), 'GET', on)).toBe(false);
   });
 
   it('names the number a send is for', () => {

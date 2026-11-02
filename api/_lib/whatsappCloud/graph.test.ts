@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buttonsRequest,
   classifyGraphError,
+  createTemplateRequest,
+  deleteTemplateRequest,
+  listRequest,
+  listTemplatesRequest,
+  mediaDownloadRequest,
   GraphInputError,
   markReadRequest,
   mediaInfoRequest,
@@ -113,5 +119,64 @@ describe('serviceWindowOpen', () => {
     expect(serviceWindowOpen('2026-11-01T12:00:00Z', now)).toBe(false);
     expect(serviceWindowOpen(null, now)).toBe(false);
     expect(serviceWindowOpen('not a date', now)).toBe(false);
+  });
+});
+
+describe('interactive requests', () => {
+  it('builds reply buttons with an optional header and footer', () => {
+    const req = buttonsRequest(auth, PHONE_ID, '+966500000000', { body: 'Pick one', header: 'Hi', footer: null }, [{ id: 'yes', title: 'Yes' }, { id: 'no', title: 'No' }]);
+    expect(req.url).toBe(`https://graph.facebook.com/v26.0/${PHONE_ID}/messages`);
+    expect(body(req.init)).toEqual({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: '966500000000',
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        header: { type: 'text', text: 'Hi' },
+        body: { text: 'Pick one' },
+        action: { buttons: [{ type: 'reply', reply: { id: 'yes', title: 'Yes' } }, { type: 'reply', reply: { id: 'no', title: 'No' } }] },
+      },
+    });
+  });
+
+  it('refuses what Meta would refuse', () => {
+    const four = [1, 2, 3, 4].map((n) => ({ id: `b${n}`, title: 'x' }));
+    expect(() => buttonsRequest(auth, PHONE_ID, '966500000000', { body: 'x' }, four)).toThrow(GraphInputError);
+    expect(() => buttonsRequest(auth, PHONE_ID, '966500000000', { body: 'x' }, [{ id: 'a', title: 'A title that is far too long' }])).toThrow(GraphInputError);
+    expect(() => buttonsRequest(auth, PHONE_ID, '966500000000', { body: ' ' }, [{ id: 'a', title: 'A' }])).toThrow(GraphInputError);
+    expect(() => listRequest(auth, PHONE_ID, '966500000000', { body: 'x' }, 'Open the menu now please', [{ id: 'a', title: 'A' }])).toThrow(GraphInputError);
+  });
+
+  it('builds a one-section list', () => {
+    const req = listRequest(auth, PHONE_ID, '966500000000', { body: 'Choose a project' }, 'Projects', [{ id: 'p1', title: 'North', description: '3 bedrooms' }, { id: 'p2', title: 'South' }]);
+    expect((body(req.init).interactive as Record<string, unknown>).action).toEqual({
+      button: 'Projects',
+      sections: [{ rows: [{ id: 'p1', title: 'North', description: '3 bedrooms' }, { id: 'p2', title: 'South' }] }],
+    });
+  });
+});
+
+describe('template management and file requests', () => {
+  const WABA = '1444133197851144';
+
+  it("lists, creates and deletes an account's templates", () => {
+    expect(listTemplatesRequest(auth, WABA).url).toBe(`https://graph.facebook.com/v26.0/${WABA}/message_templates?fields=id,name,language,status,category,components,quality_score,rejected_reason&limit=100`);
+    expect(listTemplatesRequest(auth, WABA, 'QVFIUm').url).toContain('&after=QVFIUm');
+    expect(() => listTemplatesRequest(auth, WABA, 'a&b=c')).toThrow(GraphInputError);
+    const create = createTemplateRequest(auth, WABA, { name: 'visit_reminder', language: 'ar', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}' }] });
+    expect(create.init.method).toBe('POST');
+    expect(body(create.init)).toEqual({ name: 'visit_reminder', language: 'ar', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}' }] });
+    expect(() => createTemplateRequest(auth, WABA, { name: 'Visit Reminder', language: 'ar', category: 'UTILITY', components: [{}] })).toThrow(GraphInputError);
+    const del = deleteTemplateRequest(auth, WABA, 'visit_reminder', '123456789');
+    expect(del.url).toBe(`https://graph.facebook.com/v26.0/${WABA}/message_templates?name=visit_reminder&hsm_id=123456789`);
+    expect(del.init.method).toBe('DELETE');
+  });
+
+  it("downloads only from Meta's file host", () => {
+    const ok = mediaDownloadRequest(auth, 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&ext=2&hash=x');
+    expect(ok.init.headers).toEqual({ Authorization: 'Bearer test-token' });
+    expect(() => mediaDownloadRequest(auth, 'https://evil.example/whatsapp_business/attachments/')).toThrow(GraphInputError);
+    expect(() => mediaDownloadRequest(auth, null)).toThrow(GraphInputError);
   });
 });

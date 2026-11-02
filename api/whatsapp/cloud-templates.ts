@@ -1,0 +1,66 @@
+import { isolatedHandler } from '../_lib/isolation.js';
+/**
+ * POST /api/whatsapp/cloud-templates
+ *   { action: 'sync' }                                   re-read every official account's templates
+ *   { action: 'create', waba_id, draft }                 submit a template for Meta's review
+ *   { action: 'delete', waba_id, name, template_id? }    delete one language, or every one
+ *
+ * Reading templates needs no route: the inbox and Settings read app_whatsapp_templates through
+ * its row security. Creating and deleting need the Sales templates.manage permission; a
+ * refresh also serves people who send templates (messages, broadcasts, flows).
+ */
+
+import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
+import { holdsAny, requirePermission } from '../_lib/workspaceAccess.js';
+import { scopedClient } from '../_lib/whatsappChatAccess.js';
+import { HaberchatError } from '../_lib/whatsappTypes.js';
+import { createTemplate, deleteTemplate, syncTemplates } from '../_lib/whatsappCloud/templates.js';
+import type { TemplateCategory } from '../_lib/whatsappCloud/graph.js';
+
+export const config = {
+  runtime: 'edge',
+  regions: ['bom1'], // next to the Mumbai database; see docs/database-region.md
+};
+
+const CATEGORIES: TemplateCategory[] = ['MARKETING', 'UTILITY', 'AUTHENTICATION'];
+
+async function handler(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
+  return withAuth(req, async (user) => {
+    const input = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const action = input?.action;
+    try {
+      if (action === 'sync') {
+        const allowed = await holdsAny(scopedClient(req), [['sales', 'templates.manage'], ['sales', 'conversations.send'], ['sales', 'broadcasts.send'], ['sales', 'automations.manage']]);
+        if (!allowed) return jsonError(403, 'Templates are refreshed by people who send or manage them');
+        return jsonOk({ count: await syncTemplates() });
+      }
+      await requirePermission(req, [['sales', 'templates.manage']]);
+      const wabaId = typeof input?.waba_id === 'string' ? input.waba_id : '';
+      if (action === 'create') {
+        const draft = input?.draft as Record<string, unknown> | undefined;
+        const category = draft?.category as TemplateCategory;
+        if (!draft || typeof draft.name !== 'string' || typeof draft.language !== 'string' || !CATEGORIES.includes(category) || !Array.isArray(draft.components)) {
+          return jsonError(400, 'A template needs a name, a language, a category and its parts');
+        }
+        const row = await createTemplate(wabaId, { name: draft.name, language: draft.language, category, components: draft.components }, user.userId);
+        return jsonOk(row, 201);
+      }
+      if (action === 'delete') {
+        const name = typeof input?.name === 'string' ? input.name : '';
+        const templateId = typeof input?.template_id === 'string' ? input.template_id : null;
+        await deleteTemplate(wabaId, name, templateId);
+        return jsonOk({ deleted: true });
+      }
+      return jsonError(400, 'Unknown action');
+    } catch (err) {
+      if (err instanceof HaberchatError) {
+        const body = err.body as { code?: string } | undefined;
+        return Response.json({ error: err.message, code: body?.code ?? null }, { status: err.status });
+      }
+      throw err;
+    }
+  });
+}
+
+export default isolatedHandler(handler);

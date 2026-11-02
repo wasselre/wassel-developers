@@ -22,6 +22,7 @@ import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { logWebhookReceipt } from '../_lib/activityLogger.js';
 import { observeLine } from '../_lib/whatsappLine.js';
 import { classifyGraphError } from '../_lib/whatsappCloud/graph.js';
+import { afterInbound, afterStatus } from '../_lib/whatsappCloud/automation.js';
 import { ingestInbound, ingestStatus } from '../_lib/whatsappCloud/ingest.js';
 import { cloudLineByNumber, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
 import { parseWebhook, subscriptionAnswer, verifySignature, type CloudEvent } from '../_lib/whatsappCloud/webhook.js';
@@ -59,6 +60,7 @@ async function heartbeat(line: CloudLineRecord, at: string | null): Promise<void
 async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void> {
   if (event.kind === 'status') {
     await ingestStatus(event);
+    await afterStatus(event);
     return;
   }
   if (event.kind === 'change') {
@@ -92,6 +94,8 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     return;
   }
   await heartbeat(line, event.sentAt);
+  // Opt-out words and flows answer only a message seen for the first time, never Meta's retry of it.
+  if (result.isNew) await afterInbound(line, event, result.chatWid);
 }
 
 async function handler(req: Request): Promise<Response> {

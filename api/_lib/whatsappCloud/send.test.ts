@@ -80,3 +80,25 @@ describe('refusalFor', () => {
     expect(of(418, 999999)).toMatchObject({ status: 502, code: 'META_ERROR' });
   });
 });
+
+describe('cloudMediaKind', () => {
+  it('sends only what Meta plays as media, everything else as a file', async () => {
+    const { cloudMediaKind } = await import('./send');
+    expect(cloudMediaKind('image/jpeg', 'a.jpg')).toBe('image');
+    expect(cloudMediaKind(undefined, 'plan.PNG')).toBe('image');
+    expect(cloudMediaKind('image/webp', 'sticker.webp')).toBe('document');
+    expect(cloudMediaKind('video/mp4', undefined)).toBe('video');
+    expect(cloudMediaKind(undefined, 'note.ogg')).toBe('audio');
+    expect(cloudMediaKind('application/pdf', 'brochure.pdf')).toBe('document');
+  });
+});
+
+describe('sendCloudButtons', () => {
+  it('sends reply buttons through the same refusal handling', async () => {
+    const { sendCloudButtons } = await import('./send');
+    answer(400, { error: { code: 131047, message: 'Re-engagement message' } });
+    await expect(sendCloudButtons(line, '+966500000001', { body: 'Pick', header: null, footer: null }, [{ id: 'a', title: 'A' }], 'ref-b', 'test-token'))
+      .rejects.toMatchObject({ status: 409, body: { code: 'WINDOW_CLOSED', retryable: false } });
+    expect(calls[0].body).toMatchObject({ type: 'interactive', interactive: { type: 'button' } });
+  });
+});

@@ -662,4 +662,101 @@ await check('PM17: balanced journals with a missing tenant line fail reconciliat
   assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'period_close', { period: lastMonth.toISOString().slice(0, 7) }), 'reconciliation_failed');
 });
 
+// ---------------------------------------------------------------- stage 4: maintenance and deposits
+await load('_property_management_maintenance.sql');
+
+await check('PM09: the office approves up to its limit; a changed quote needs a new approval, from the owner above the limit', async () => {
+  const req = await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.u4, title: 'AC not cooling', category: 'ac', urgency: 'normal', source: 'tenant' });
+  S.req1 = req.id;
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: S.req1, contractor_party_id: S.sup, cost_bearer: 'owner', assigned_to: U.maint });
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: S.req1, amount: '800', scope: 'Recharge gas' });
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1 }), 'permission_required', 'a coordinator records quotes but does not approve');
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1 });
+  // The contractor comes back with a bigger job: a new version, and the old approval does not carry over.
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: S.req1, amount: '1200', scope: 'Replace the compressor' });
+  const r = await call(U.boss, 'app_pm_request', S.req1);
+  assert.deepEqual(r.quotes.map((x) => [x.version_no, x.status]), [[2, 'submitted'], [1, 'superseded']]);
+  assert.equal(r.status, 'awaiting_approval');
+  assert.equal(money(r.office_limit), 1000);
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1 }), 'over_office_limit');
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1, route: 'owner', owner_party_id: S.m2, evidence: 'Call' }), 'owner_not_owner');
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1, route: 'owner', owner_party_id: S.m1 }), 'approval_evidence');
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1, route: 'emergency', reason: 'Hot' }), 'not_emergency');
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: S.req1, route: 'owner', owner_party_id: S.m1, evidence: 'Owner agreed on WhatsApp, 3 Nov 10:40' });
+  const approved = (await call(U.boss, 'app_pm_request', S.req1)).quotes[0];
+  assert.deepEqual([approved.status, approved.approval_route, approved.owner], ['approved', 'owner', 'Money Owner One']);
+  // The bill can never be more than what was approved.
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: S.req1, amount: '1300' }), 'bill_over_approved');
+  const bill = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: S.req1 });
+  assert.equal(money(await scalar(`select amount from app_pm_bills where id = $1`, [bill.bill_id])), 1200);
+});
+
+await check('completion needs an after photo and a note, and completing is not paying', async () => {
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'complete', { id: S.req1 }), 'completion_evidence');
+  const msg = await (async () => { try { await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: S.req1 }); return ''; } catch (e) { return e.message; } })();
+  assert.match(msg, /photo:after/); assert.match(msg, /note/);
+  await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: S.req1, item_key: 'after', file_id: await file() });
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: S.req1, note: 'Compressor replaced, cooling to 21 degrees' });
+  assert.equal(await scalar(`select status from app_pm_bills where request_id = $1`, [S.req1]), 'draft', 'the bill is still to be posted and paid');
+  await call(U.maint, 'app_pm_maintenance_action', 'close', { id: S.req1 });
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'reopen', { id: S.req1 }), 'reason_required');
+  await call(U.maint, 'app_pm_maintenance_action', 'reopen', { id: S.req1, reason: 'Warm again after two days' });
+  const r = await call(U.maint, 'app_pm_request', S.req1);
+  assert.equal(r.reopened, 1);
+  assert.equal(r.photos.length, 1, 'the earlier evidence stays');
+});
+
+await check('an emergency may pass the limit only with a written reason', async () => {
+  const req = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.u4, title: 'Water leak', category: 'plumbing', urgency: 'emergency', source: 'tenant' })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: req, amount: '5000', scope: 'Stop the leak, replace the pipe', contractor_party_id: S.sup });
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: req, route: 'emergency' }), 'reason_required');
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: req, route: 'emergency', reason: 'Water reaching the flat below; owner unreachable' });
+  assert.equal((await call(U.boss, 'app_pm_request', req)).quotes[0].approval_route, 'emergency');
+});
+
+await check('an open repair that blocks letting stops the unit going back on the market', async () => {
+  await call(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'paused', reason: 'Repairs first' });
+  const req = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.u1, title: 'Broken window', urgency: 'high', blocks_letting: true })).id;
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'published' }), 'state_blocked');
+  assert.ok((await call(U.boss, 'app_pm_unit', S.u1)).blockers.publish.includes('repair_open'));
+  await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: req, item_key: 'after', file_id: await file() });
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: req, note: 'Glass replaced' });
+  await call(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'published' });
+});
+
+await check('PM11: a deposit at move-out: deductions with evidence, four eyes, a dispute keeps it held, nothing forfeited by itself', async () => {
+  S.l13 = (await call(U.boss, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u7, party_id: S.r1, number: 'L-013', starts_on: day(-200), ends_on: day(165),
+    annual_rent: '36000', payment_cycle: 'annual', deposit: '3000' })).id;
+  await call(U.boss, 'app_pm_leasing_action', 'version_submit', { lease_id: S.l13 });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: S.l13 });
+  await call(U.boss, 'app_pm_leasing_action', 'ejar_record', { lease_id: S.l13, ejar_number: 'EJ-55513' });
+  await call(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.l13 });
+  await call(U.acct, 'app_pm_rent_action', 'schedule', { lease_id: S.l13 });
+  const dep = (await call(U.acct, 'app_pm_rent', { lease: S.l13 })).dues.find((d) => d.kind === 'deposit');
+  const rec = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l13, amount: '3000', received_on: day(-200), method: 'bank_transfer' });
+  await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec.id, allocations: [{ due_id: dep.id, amount: '3000' }] });
+  assert.equal(await refusal(U.acct, 'app_pm_deposit_action', 'propose', { lease_id: S.l13 }), 'move_out_open');
+  await call(U.boss, 'app_pm_leasing_action', 'end', { lease_id: S.l13, reason: 'Left early by agreement' });
+  await call(U.boss, 'app_pm_leasing_action', 'move_out', { lease_id: S.l13, keys_returned: true });
+  assert.equal(await refusal(U.acct, 'app_pm_deposit_action', 'propose', { lease_id: S.l13, deductions: [{ reason: 'Broken door', amount: '500' }] }), 'deduction_evidence');
+  assert.equal(await refusal(U.acct, 'app_pm_deposit_action', 'propose', { lease_id: S.l13, deductions: [{ reason: 'All of it', amount: '3001', evidence: ['x'] }] }), 'deduction_over');
+  const heldBefore = money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where lease_id = $1 and account = 'deposits_held'`, [S.l13]));
+  const first = await call(U.acct, 'app_pm_deposit_action', 'propose', { lease_id: S.l13, deductions: [{ reason: 'Broken door', amount: '500', evidence: [await file()] }] });
+  assert.equal(money(first.refund), 2500);
+  await call(U.acct, 'app_pm_deposit_action', 'dispute', { id: first.id, reason: 'Tenant says the door was broken at move-in' });
+  assert.equal(money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where lease_id = $1 and account = 'deposits_held'`, [S.l13])), heldBefore, 'disputed: all still held');
+  assert.equal(await refusal(U.boss, 'app_pm_deposit_action', 'settle', { id: first.id, reference: 'X' }), 'deposit_state');
+  await call(U.boss, 'app_pm_deposit_action', 'cancel', { id: first.id, reason: 'Agreed a smaller deduction' });
+  const second = await call(U.acct, 'app_pm_deposit_action', 'propose', { lease_id: S.l13, deductions: [{ reason: 'Broken door, half', amount: '250', evidence: [await file()] }] });
+  assert.equal(await refusal(U.acct, 'app_pm_deposit_action', 'approve', { id: second.id }), 'four_eyes');
+  await call(U.boss, 'app_pm_deposit_action', 'approve', { id: second.id });
+  assert.equal(await refusal(U.boss, 'app_pm_deposit_action', 'settle', { id: second.id }), 'payment_reference');
+  const m1 = await ownerPayable(S.m1), m2 = await ownerPayable(S.m2);
+  await call(U.boss, 'app_pm_deposit_action', 'settle', { id: second.id, reference: 'REFUND-13' });
+  assert.equal(money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where lease_id = $1 and account = 'deposits_held'`, [S.l13])), 0);
+  assert.equal(await ownerPayable(S.m1) - m1 + (await ownerPayable(S.m2) - m2), 250, 'the deduction went to the owners, split by share');
+  const recon = await call(U.acct, 'app_pm_reconcile');
+  assert.equal(recon.checks.find((c) => c.check === 'deposits').ok, true);
+});
+
 console.log(`\n${passed} checks passed`);

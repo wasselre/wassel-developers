@@ -28,6 +28,8 @@ import { HaberchatError } from './whatsappTypes.js';
 import { WahaError } from './waha.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
 import { observeLine, readDownLine, refusedLineStatus, WhatsAppLineDownError, type DownLine } from './whatsappLine.js';
+import { cloudLineForSend } from './whatsappCloud/lines.js';
+import { sendOnCloudLine } from './whatsappCloud/send.js';
 
 // The rest of the connection: line lifecycle and what the inbound webhook reads.
 export {
@@ -375,6 +377,9 @@ export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0])
   assertSendingEnabled();
   const deviceId = await sendDeviceId(input.deviceId);
   const next = (deviceId === input.deviceId ? input : { ...input, deviceId }) as Parameters<typeof waha.sendMessage>[0];
+  // An official line sends through Meta, whose answer is that line's state (docs/whatsapp/official-platform.md).
+  const cloudLine = await cloudLineForSend(next.deviceId);
+  if (cloudLine) return sendOnCloudLine(cloudLine, next);
   await assertLineUp(next.deviceId);
   try {
     return await sendThrough(next);
@@ -395,6 +400,8 @@ export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0])
 export async function sendOnLine(input: { deviceId: string; phone: string; body?: string; mediaFileId?: string; reference: string }): ReturnType<typeof waha.sendMessage> {
   if (!input.phone || input.phone.endsWith('@g.us')) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   assertSendingEnabled();
+  const cloudLine = await cloudLineForSend(input.deviceId);
+  if (cloudLine) return sendOnCloudLine(cloudLine, input);
   return sendThrough(input);
 }
 

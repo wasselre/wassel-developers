@@ -1,0 +1,102 @@
+/**
+ * Official lines in this company's line registry: a row of `app_whatsapp_connections` with
+ * provider `meta_cloud`, and its Meta number in `app_whatsapp_cloud_lines`
+ * (migration 20261102800000_whatsapp_official_lines.sql).
+ */
+
+import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';
+import { getServiceSupabase } from '../supabaseServer.js';
+
+export interface CloudLineRecord {
+  /** The line's session name, which is also `device_id` on its messages. */
+  session: string;
+  phoneNumberId: string;
+  wabaId: string;
+  purpose: 'sales' | 'operations';
+  expectedPhone: string | null;
+  /** Opened in Settings: approved for Meta calls. */
+  open: boolean;
+  /** Meta confirmed the registered number: messages flow. */
+  active: boolean;
+}
+
+interface Row {
+  session_name: string;
+  phone_number_id: string;
+  waba_id: string;
+  connection: { purpose: 'sales' | 'operations'; expected_phone: string | null; pairing_enabled: boolean; inbound_enabled: boolean; provider: string } | null;
+}
+
+const SELECT = 'session_name, phone_number_id, waba_id, connection:app_whatsapp_connections!inner(purpose, expected_phone, pairing_enabled, inbound_enabled, provider)';
+
+function record(row: Row | null): CloudLineRecord | null {
+  if (!row?.connection || row.connection.provider !== 'meta_cloud') return null;
+  return {
+    session: row.session_name,
+    phoneNumberId: row.phone_number_id,
+    wabaId: row.waba_id,
+    purpose: row.connection.purpose,
+    expectedPhone: row.connection.expected_phone,
+    open: row.connection.pairing_enabled === true,
+    active: row.connection.inbound_enabled === true,
+  };
+}
+
+async function readLine(column: 'session_name' | 'phone_number_id', value: string): Promise<CloudLineRecord | null> {
+  const { data, error } = await getServiceSupabase().from('app_whatsapp_cloud_lines').select(SELECT).eq(column, value).maybeSingle();
+  if (error) throw new Error(`Official line registry: ${error.message}`);
+  return record(data as unknown as Row | null);
+}
+
+/** The official line a webhook names by Meta's phone number id; throws when the registry can't be read. */
+export function cloudLineByNumber(phoneNumberId: string): Promise<CloudLineRecord | null> {
+  return readLine('phone_number_id', phoneNumberId);
+}
+
+/** The official line behind a session name; throws when the registry can't be read. */
+export function cloudLineBySession(session: string): Promise<CloudLineRecord | null> {
+  return readLine('session_name', session);
+}
+
+const LINE_MEMORY_MS = 60_000;
+const sendLines = new Map<string, { line: CloudLineRecord | null; until: number }>();
+
+/**
+ * Whether a send on this session goes to Meta. While official sending is off this answers
+ * without a database read, so the gateway's sends cost nothing extra. A registry that can't
+ * be read answers "not official": the send then goes to the gateway, which refuses a session
+ * it does not hold, instead of a gateway send failing because this read did.
+ */
+export async function cloudLineForSend(session: string, enabled: boolean = whatsappCloudCapability.sendingEnabled): Promise<CloudLineRecord | null> {
+  if (!enabled || !session) return null;
+  const known = sendLines.get(session);
+  if (known && known.until > Date.now()) return known.line;
+  try {
+    const line = await cloudLineBySession(session);
+    sendLines.set(session, { line, until: Date.now() + LINE_MEMORY_MS });
+    return line;
+  } catch (err) {
+    console.error(`[whatsapp-cloud] registry read failed for ${session}:`, err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+const approvedNumbers = new Map<string, number>();
+
+/**
+ * The egress guard's question for a send: is this Meta number an open line of this company?
+ * Only a yes is remembered, so a line closed in Settings stops within a minute and any doubt
+ * refuses the call.
+ */
+export async function cloudNumberApproved(phoneNumberId: string): Promise<boolean> {
+  if ((approvedNumbers.get(phoneNumberId) ?? 0) > Date.now()) return true;
+  try {
+    const line = await cloudLineByNumber(phoneNumberId);
+    if (!line?.open) return false;
+  } catch (err) {
+    console.error(`[whatsapp-cloud] registry check failed for number ${phoneNumberId}:`, err instanceof Error ? err.message : String(err));
+    return false;
+  }
+  approvedNumbers.set(phoneNumberId, Date.now() + LINE_MEMORY_MS);
+  return true;
+}

@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifyGraphError,
+  GraphInputError,
+  markReadRequest,
+  mediaInfoRequest,
+  mediaRequest,
+  phoneNumberInfoRequest,
+  recipientDigits,
+  sentMessageId,
+  serviceWindowOpen,
+  templateRequest,
+  textRequest,
+} from './graph';
+
+const auth = { token: 'test-token', version: 'v26.0' };
+const PHONE_ID = '1417581324770534';
+
+function body(init: RequestInit): Record<string, unknown> {
+  return JSON.parse(String(init.body)) as Record<string, unknown>;
+}
+
+describe('message requests', () => {
+  it('builds a text message to the number\'s messages endpoint', () => {
+    const { url, init } = textRequest(auth, PHONE_ID, '+966 500-000-001', 'Hello', { replyTo: 'wamid.IN1' });
+    expect(url).toBe(`https://graph.facebook.com/v26.0/${PHONE_ID}/messages`);
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ Authorization: 'Bearer test-token', 'Content-Type': 'application/json' });
+    expect(body(init)).toEqual({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: '966500000001',
+      context: { message_id: 'wamid.IN1' },
+      type: 'text',
+      text: { body: 'Hello', preview_url: false },
+    });
+  });
+
+  it('uses the configured Graph version when none is given', () => {
+    expect(textRequest({ token: 't' }, PHONE_ID, '966500000001', 'Hi').url).toMatch(/^https:\/\/graph\.facebook\.com\/v\d+\.\d+\//);
+  });
+
+  it('refuses a bad phone number id, recipient or empty text', () => {
+    expect(() => textRequest(auth, '../me', '966500000001', 'Hi')).toThrow(GraphInputError);
+    expect(() => textRequest(auth, PHONE_ID, '0500000001', 'Hi')).toThrow(GraphInputError);
+    expect(() => textRequest(auth, PHONE_ID, 'SA.123', 'Hi')).toThrow(GraphInputError);
+    expect(() => textRequest(auth, PHONE_ID, '966500000001', '  ')).toThrow(GraphInputError);
+    expect(recipientDigits('966500000001')).toBe('966500000001');
+  });
+
+  it('builds an approved template with its language and variables', () => {
+    const components = [{ type: 'body', parameters: [{ type: 'text', text: 'Sara' }] }];
+    const { init } = templateRequest(auth, PHONE_ID, '966500000001', { name: 'visit_reminder', language: 'ar', components });
+    expect(body(init)).toMatchObject({ type: 'template', template: { name: 'visit_reminder', language: { code: 'ar' }, components } });
+    expect(body(templateRequest(auth, PHONE_ID, '966500000001', { name: 'hello_world', language: 'en_US' }).init).template).toEqual({ name: 'hello_world', language: { code: 'en_US' } });
+    expect(() => templateRequest(auth, PHONE_ID, '966500000001', { name: 'Bad Name', language: 'ar' })).toThrow(GraphInputError);
+  });
+
+  it('keeps captions and file names only where Meta allows them', () => {
+    expect(body(mediaRequest(auth, PHONE_ID, '966500000001', 'image', { id: '880011', caption: 'Plan', filename: 'x.jpg' }).init).image).toEqual({ id: '880011', caption: 'Plan' });
+    expect(body(mediaRequest(auth, PHONE_ID, '966500000001', 'audio', { id: '880012', caption: 'ignored' }).init).audio).toEqual({ id: '880012' });
+    expect(body(mediaRequest(auth, PHONE_ID, '966500000001', 'document', { link: 'https://files.example/brochure.pdf', caption: 'Brochure', filename: 'brochure.pdf' }).init).document)
+      .toEqual({ link: 'https://files.example/brochure.pdf', caption: 'Brochure', filename: 'brochure.pdf' });
+    expect(() => mediaRequest(auth, PHONE_ID, '966500000001', 'image', {})).toThrow(GraphInputError);
+    expect(() => mediaRequest(auth, PHONE_ID, '966500000001', 'image', { link: 'http://insecure/x.jpg' })).toThrow(GraphInputError);
+  });
+
+  it('builds the read receipt, media lookup and number check', () => {
+    expect(body(markReadRequest(auth, PHONE_ID, 'wamid.IN1').init)).toEqual({ messaging_product: 'whatsapp', status: 'read', message_id: 'wamid.IN1' });
+    const media = mediaInfoRequest(auth, '880011');
+    expect(media.url).toBe('https://graph.facebook.com/v26.0/880011');
+    expect(media.init.method).toBe('GET');
+    expect(phoneNumberInfoRequest(auth, PHONE_ID).url).toContain(`${PHONE_ID}?fields=display_phone_number,verified_name,`);
+  });
+
+  it('reads the id Meta gives a sent message', () => {
+    expect(sentMessageId({ messaging_product: 'whatsapp', contacts: [{ input: '966500000001', wa_id: '966500000001' }], messages: [{ id: 'wamid.OUT9' }] })).toBe('wamid.OUT9');
+    expect(sentMessageId({})).toBeNull();
+    expect(sentMessageId(null)).toBeNull();
+  });
+});
+
+describe('classifyGraphError', () => {
+  const meta = (code: number, details?: string) => ({ error: { message: `(#${code}) message`, type: 'OAuthException', code, ...(details ? { error_data: { details } } : {}) } });
+
+  it('tells a closed 24-hour window from a broken line', () => {
+    expect(classifyGraphError(400, meta(131047, 'More than 24 hours have passed.'))).toEqual({
+      kind: 'window_closed', code: 131047, subcode: null, message: 'More than 24 hours have passed.', retryable: false, pauseLine: false,
+    });
+    expect(classifyGraphError(401, meta(190))).toMatchObject({ kind: 'line', pauseLine: true, retryable: false });
+    expect(classifyGraphError(403, meta(200))).toMatchObject({ kind: 'line', pauseLine: true });
+    expect(classifyGraphError(400, meta(131042))).toMatchObject({ kind: 'line', pauseLine: true });
+    expect(classifyGraphError(400, meta(368))).toMatchObject({ kind: 'line', pauseLine: true });
+  });
+
+  it('retries only what can succeed later', () => {
+    expect(classifyGraphError(429, meta(130429))).toMatchObject({ kind: 'rate_limited', retryable: true, pauseLine: false });
+    expect(classifyGraphError(400, meta(131056))).toMatchObject({ kind: 'rate_limited', retryable: true });
+    expect(classifyGraphError(500, meta(131000))).toMatchObject({ kind: 'temporary', retryable: true });
+    expect(classifyGraphError(503, null)).toMatchObject({ kind: 'temporary', retryable: true, message: 'Meta answered HTTP 503.' });
+    expect(classifyGraphError(400, meta(131026))).toMatchObject({ kind: 'recipient', retryable: false });
+    expect(classifyGraphError(400, meta(131050))).toMatchObject({ kind: 'recipient', retryable: false });
+    expect(classifyGraphError(400, meta(132001))).toMatchObject({ kind: 'template', retryable: false });
+    expect(classifyGraphError(400, meta(100))).toMatchObject({ kind: 'invalid', retryable: false });
+    expect(classifyGraphError(418, {})).toMatchObject({ kind: 'unknown', retryable: false, pauseLine: false });
+  });
+});
+
+describe('serviceWindowOpen', () => {
+  const now = Date.parse('2026-11-02T12:00:00Z');
+  it('is open for 24 hours after the customer\'s last message', () => {
+    expect(serviceWindowOpen('2026-11-01T12:00:01Z', now)).toBe(true);
+    expect(serviceWindowOpen('2026-11-01T12:00:00Z', now)).toBe(false);
+    expect(serviceWindowOpen(null, now)).toBe(false);
+    expect(serviceWindowOpen('not a date', now)).toBe(false);
+  });
+});

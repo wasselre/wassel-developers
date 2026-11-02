@@ -8,6 +8,8 @@ import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
+import { cloudPhoneNumberId, permitsWhatsAppCloud } from '../../src/lib/isolation/whatsappCloud.js';
+import { cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 
 export function permitsMaqsam(url: URL, method: string): boolean {
@@ -22,6 +24,18 @@ export async function permitsWhatsAppLine(url: URL, method: string, approved: (s
   return session === null || approved(session);
 }
 
+/** A reviewed Meta route for an official line and, when it sends, a number this company's registry has open. */
+export async function permitsWhatsAppCloudLine(url: URL, method: string, approved: (phoneNumberId: string) => Promise<boolean> = cloudNumberApproved): Promise<boolean> {
+  if (!permitsWhatsAppCloud(url, method)) return false;
+  const number = cloudPhoneNumberId(url);
+  return number === null || approved(number);
+}
+
+/** Both kinds of WhatsApp line. Each answer may need the registry, so they are awaited in turn. */
+async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean> {
+  return (await permitsWhatsAppLine(url, method)) || (await permitsWhatsAppCloudLine(url, method));
+}
+
 const marker = Symbol.for('app.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
@@ -30,6 +44,6 @@ if (!state[marker]) {
       || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
       || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url,method))
       || !!managedNode(url, method)
-      || permitsWhatsAppLine(url, method)));
+      || permitsAnyWhatsAppLine(url, method)));
   state[marker] = true;
 }

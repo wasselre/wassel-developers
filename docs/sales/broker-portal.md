@@ -59,7 +59,7 @@ When no client has the request's number yet, the reviewer adds the client in Cli
 
 ## What waits on others
 
-- `src/lib/isolation/policy.ts` and `config/api-isolation-inventory.json` (reserved by the official WhatsApp session) must allow and list the four routes; `scripts/product/check-access.mjs` (reserved by the dead-service session) must list the three public ones. These one-line additions are in this branch's last commit, for the owner to approve at release.
+- `src/lib/isolation/policy.ts` and `config/api-isolation-inventory.json` (reserved by the official WhatsApp session) must allow and list the four routes; `scripts/product/check-access.mjs` (reserved by the dead-service session) must list the three public ones. These one-line additions are kept in their own commit, «Dependency for release: allow and list the four new routes», for the owner to approve at release.
 - The broker portal route is hidden by the dead-service session's guard until `/api/broker-portal` is allowed.
 
 ## Checks

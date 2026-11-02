@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dealFlags, dealStage, filterDeals, stageCounts, DEFAULT_FILTERS, type DealRow } from './deals';
+import { dealError } from './errors';
 
 const NOW = new Date('2026-10-25T09:00:00Z');
 const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000).toISOString();
@@ -31,9 +32,15 @@ describe('deal stage', () => {
 });
 
 describe('what a deal waits for', () => {
+  const requestedUnit = { id: 'u1', number: '11', status: 'requested_reservation' };
   it('flags requests that need sending, confirming or are about to expire', () => {
-    expect(dealFlags(row({ status: 'draft', sent_at: null, receipt_at: null, expires_at: at(1) }), NOW)).toEqual(['not_sent', 'expiring']);
-    expect(dealFlags(row({ status: 'draft', receipt_at: at(-1), expires_at: at(-1) }), NOW)).toEqual(['awaiting_confirmation']);
+    expect(dealFlags(row({ status: 'draft', sent_at: null, receipt_at: null, expires_at: at(1), unit: requestedUnit }), NOW)).toEqual(['not_sent', 'expiring']);
+    expect(dealFlags(row({ status: 'draft', receipt_at: at(-1), expires_at: at(-1), unit: requestedUnit }), NOW)).toEqual(['awaiting_confirmation']);
+  });
+  it('flags a request whose unit another reservation won, first', () => {
+    expect(dealFlags(row({ status: 'draft', receipt_at: at(-1), unit: { ...requestedUnit, status: 'reserved' } }), NOW)).toEqual(['unit_taken', 'awaiting_confirmation']);
+    expect(dealFlags(row({ status: 'draft', receipt_at: at(-1), unit: { ...requestedUnit, status: 'sold' } }), NOW)[0]).toBe('unit_taken');
+    expect(dealFlags(row({ unit: { ...requestedUnit, status: 'reserved' } }), NOW)).not.toContain('unit_taken');
   });
   it('flags a confirmed hold ending, a missing method and stale or refused financing', () => {
     expect(dealFlags(row({ expires_at: at(2) }), NOW)).toEqual(['expiring', 'choose_method']);
@@ -67,5 +74,33 @@ describe('filters and counts', () => {
   it('counts each stage once', () => {
     const c = stageCounts(rows, NOW);
     expect([c.requested, c.transfer, c.closed, c.completed, c.open, c.needs_action]).toEqual([1, 1, 1, 1, 2, 1]);
+  });
+  it('with filters, every count is exactly the list its chip opens', () => {
+    const filters = [DEFAULT_FILTERS, { ...DEFAULT_FILTERS, project: 'p2' }, { ...DEFAULT_FILTERS, stage: 'all' as const, search: 'سارة' },
+      { ...DEFAULT_FILTERS, needsAction: true }, { ...DEFAULT_FILTERS, method: 'cash' as const }];
+    for (const f of filters) {
+      const c = stageCounts(rows, NOW, f);
+      for (const s of ['requested', 'confirmed', 'financing', 'transfer', 'handover', 'completed', 'refund', 'closed', 'open'] as const) {
+        expect(c[s], `${JSON.stringify(f)} ${s}`).toBe(filterDeals(rows, { ...f, stage: s }, NOW).length);
+      }
+      expect(c.needs_action).toBe(filterDeals(rows, { ...f, needsAction: true }, NOW).length);
+    }
+    expect(stageCounts(rows, NOW, { ...DEFAULT_FILTERS, project: 'p2' }).open).toBe(1);
+  });
+});
+
+describe('refusals in the person\'s language', () => {
+  it('names the reservation that holds the unit, in Arabic and English', () => {
+    const e = new Error('unit_taken: This unit is already reserved for another client (reservation 2026-11-03-ABCD1234). This request cannot be confirmed: cancel it, or reserve another unit for the client.');
+    expect(dealError(e, false)).toMatch(/^This unit is already reserved .*2026-11-03-ABCD1234/);
+    expect(dealError(e, true)).toContain('الحجز 2026-11-03-ABCD1234');
+    expect(dealError(e, true)).toContain('محجوزة');
+  });
+  it('words the reasons and evidence the database asks for, and shows anything else as it came', () => {
+    expect(dealError(new Error('reason_required: Write why the reservation is cancelled'), true)).toBe('اكتب سبب إلغاء الحجز.');
+    expect(dealError(new Error('reason_required: Write why the reservation is cancelled'), false)).toBe('Write why the reservation is cancelled');
+    expect(dealError(new Error('evidence_required: Write the deed or sale contract number, or attach the transfer document'), true)).toContain('رقم الصك');
+    expect(dealError(new Error('The reservation hold has ended; a sales manager extends it first'), true)).toContain('انتهت مدة الحجز');
+    expect(dealError(new Error('Something new: unexpected'), true)).toBe('Something new: unexpected');
   });
 });

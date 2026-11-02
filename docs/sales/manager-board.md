@@ -38,6 +38,8 @@ Seeded: every zone with **all** to roles that held `workspace.reports.view`, and
 
 Conversion shows for periods of 28 days or more. Tasks count as on time when done by the end of their due day. Attendance is attended ÷ (attended + no-show), with those still awaiting a result shown beside it.
 
+**Every number opens its rows** (migration `20261103300400`, Nuzul audit R01): a stage opens its unique clients (`board_stage_rows`, which `board_pipeline` also adds up), its "reached the next stage" and "where they are now" figures open theirs, a rate opens its denominator with each row's result, each part of a figure opens its own list, every salesperson's cell opens that person's rows, and the previous period opens the previous period's rows. The list states its period and scope, and says so if it ever disagrees with its figure. Details: [lead-to-keys.md](lead-to-keys.md).
+
 ## Alarms
 
 The rule that opens an alarm checks it again at every sweep. When the problem is gone the alarm closes itself and records what fixed it. There is no "resolved" button.
@@ -95,5 +97,6 @@ Left out. Wassel's AI briefing needs a model call on a schedule, and this produc
 ## Checks
 
 - `node scripts/test-sales-board-database.mjs` (PGlite, 11 checks), also run by `npx vitest run` through `scripts/sales-board-database.test.mjs`.
+- `node scripts/test-lead-to-keys-database.mjs`: every figure on "How sales is going" equals the rows its list opens, for a manager, a person picked by the manager and an agent.
 - `src/lib/salesBoard/labels.test.ts`: wording against the migrations, "Nothing needs you", "No data", links, the period.
 - `manager-board-preview.html` (DEV, no backend): busy, quiet and empty days, manager or agent, Arabic or English.

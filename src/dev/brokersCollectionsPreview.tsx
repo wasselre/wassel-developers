@@ -192,7 +192,13 @@ const collectionsApi: CollectionsApi = {
   },
   rules: async () => structuredClone(collectionRules),
   saveRules: async (rules) => { collectionRules = structuredClone(rules); return structuredClone(rules); },
-  runReminders: async () => {},
+  // The stand-in's tick is not switched on: two reminders wait for it.
+  reminderStatus: async () => ({
+    now: new Date().toISOString(), reminders_enabled: true, type_in_catalog: true,
+    tick: { pg_cron_installed: true, scheduled: false, schedule: null, error: null, last_job: null },
+    step: { last_run_at: null, runs: 0, last_result: null, last_created_at: null, last_error: null, last_error_at: null, freshness: 'never' },
+    waiting: 2, source: { schedules_changed_at: new Date(Date.now() - 3_600_000).toISOString(), payments_changed_at: null },
+  }),
   uploadReceipt: async (file) => `qa-file-${file.name}`,
   openReceipt: async () => { window.alert('Synthetic receipt'); },
 };

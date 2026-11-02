@@ -92,11 +92,41 @@ installBoardPreviewRpc((name, args) => {
     case 'app_sales_board_attention': return attention();
     case 'app_sales_board_performance': return performance((args.p_person as string | null) ?? null);
     case 'app_sales_alarm_board': return alarms();
-    case 'app_sales_board_drill': return { key: String(args.p_key), total: 2, offset: 0, page_size: 50, rows: [{ metric: 'visit', id: 'v1', client_id: 'c1', client_name: 'عميل نموذج ١', at: ago(30), status: null, person: fahad }, { metric: 'visit', id: 'v2', client_id: 'c2', client_name: 'عميل نموذج ٢', at: ago(50), status: null, person: hind }] } satisfies DrillPage;
+    case 'app_sales_board_drill': {
+      // As many synthetic rows as the figure the list was opened from, as the database answers.
+      const total = figureOf(String(args.p_key), (args.p_person as string | null) ?? null, String(args.p_from));
+      const parts = String(args.p_key).split(':');
+      const status = parts[0] === 'stage' ? (parts[3] ?? 'new') : parts[1] ?? null;
+      const rows = Array.from({ length: Math.min(total, 50) }, (_, i) => ({ metric: String(args.p_key), id: `r${i}`, client_id: `c${i}`, client_name: `عميل نموذج ${i + 1}`,
+        at: ago(30 + i * 7), status: status === 'decided' ? (i % 3 ? 'attended' : 'no_show') : status === 'counted' ? (i % 4 ? 'on_time' : 'late') : status, person: i % 2 ? hind : fahad }));
+      return { key: String(args.p_key), total, offset: 0, page_size: 50, rows } satisfies DrillPage;
+    }
     case 'app_sales_board_settings': case 'app_sales_board_settings_save': return settings;
     default: return alarm('1', 'task_overdue', 'today');
   }
 });
+/** The synthetic figure a list key stands for, from the same performance payload. */
+function figureOf(key: string, person: string | null, from: string): number {
+  const p = performance(person);
+  // The stand-in's dates are made at each call: the previous period is the one that starts before this one.
+  const before = Date.parse(from) < Date.parse(p.from) - 60_000;
+  const row = person ? performance(null).people.find((x) => x.user.id === person) : null;
+  const [metric, a, b, c] = key.split(':');
+  if (metric === 'stage') {
+    const s = p.pipeline.find((x) => x.key === a);
+    return !s ? 0 : b === 'moved' ? s.moved_on : b === 'now' ? s.where_now[c!] ?? 0 : s.clients;
+  }
+  const o = before ? p.previous_outcomes : p.outcomes;
+  const byPerson: Record<string, number | null | undefined> = row ? { new_lead: row.new_leads.value, appointment: row.appointments.value, visit: row.visits.value,
+    reservation: row.reservations.value, sale: row.sales.value } : {};
+  if (row && metric! in byPerson) return Number(byPerson[metric!] ?? 0);
+  const plain: Record<string, number> = { new_lead: o.new_leads, lead_called: o.leads_called, appointment: o.appointments, visit: o.visits, reservation_requested: o.reservations_requested,
+    reservation: o.reservations, sale: o.sales, appointments_ahead: p.open_work.appointments_ahead, unassigned_tasks: p.open_work.unassigned_tasks };
+  if (metric === 'appointment' && a === 'cancelled') return o.appointments_cancelled;
+  if (metric === 'attendance') return a === 'decided' ? o.attendance.decided : a ? Number((o.attendance as Record<string, unknown>)[a] ?? 0) : o.attendance.due;
+  if (metric === 'task_due') return a === 'counted' ? o.tasks.counted : a ? Number((o.tasks as Record<string, unknown>)[a] ?? 0) : o.tasks.due;
+  return plain[metric!] ?? 0;
+}
 const dealsApi: DealsApi = { list: async () => ({ can_manage: true, can_extend: true, deals: [] }), state: async () => { throw new Error('No deals in this preview'); }, action: async () => undefined };
 
 function Preview() {

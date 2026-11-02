@@ -64,6 +64,8 @@ export type StaffSigningState = ReservationSigningState & {
   signed_copy: { file_id: string; created_at: string } | null;
   company_signature_ready: boolean;
   held: boolean;
+  /** A request whose unit another reservation holds (20261103300000): that reservation. */
+  unit_taken?: { id: string; status: string; number: string; at: string | null } | null;
   /** The reservation record and its frozen document, read under the caller's access. */
   data: Record<string, unknown> | null;
   document: { id: string; template_json: Record<string, unknown>; snapshot: Record<string, unknown>; file_id: string | null } | null;

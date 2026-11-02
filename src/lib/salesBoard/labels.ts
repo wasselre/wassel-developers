@@ -56,6 +56,22 @@ export const STAGE_TITLE: Record<StageKey, Pair> = {
 };
 /** What each stage's list is called in board_events. */
 export const STAGE_METRIC: Record<StageKey, string> = { new_leads: 'new_lead', qualified: 'qualified', visit: 'visit', reservation: 'reservation', sale: 'sale' };
+/**
+ * The list behind a pipeline figure, in unique clients as the figure counts them (migration
+ * 20261103300400): the stage, the clients who reached the next stage, or those now in one bucket.
+ */
+export const stageDrill = (stage: StageKey, part?: { moved: true } | { now: string }) =>
+  `stage:${stage}${part ? ('moved' in part ? ':moved' : `:now:${part.now}`) : ''}`;
+
+/** The status a list row carries: an appointment's attendance, a task's timing, a client's place now. */
+const ROW_STATUS: Record<string, Pair> = {
+  attended: ['Attended', 'حضر'], no_show: ['No-show', 'لم يحضر'], awaiting: ['Awaiting the result', 'بانتظار النتيجة'],
+  on_time: ['Done on its day', 'أُنجزت في يومها'], late: ['Done late', 'أُنجزت متأخرة'], not_done: ['Not done', 'لم تُنجز'], pending: ['Still due today', 'مستحقة اليوم'],
+  scheduled: ['Scheduled', 'مجدول'], confirmed: ['Confirmed', 'مؤكد'], rescheduled: ['Rescheduled', 'أُعيدت جدولته'], completed: ['Completed', 'مكتمل'],
+  cancelled: ['Cancelled', 'ملغي'], draft: ['Requested', 'طلب حجز'], sold: ['Sold', 'مباع'], expired: ['Expired', 'منتهي'],
+  open: ['Open', 'مفتوحة'], in_progress: ['In progress', 'قيد التنفيذ'],
+};
+export const rowStatusLabel = (s: string | null, isAr: boolean) => (!s ? '' : ROW_STATUS[s] ? pick(ROW_STATUS[s]!, isAr) : BUCKET[s] ? pick(BUCKET[s]!, isAr) : s);
 
 const BUCKET: Record<string, Pair> = {
   won: ['Sold', 'تم البيع'], transfer: ['Title transfer', 'الإفراغ'], financing: ['Financing', 'تمويل'], reservation: ['Reservation', 'حجز'],

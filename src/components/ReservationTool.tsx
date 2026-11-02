@@ -23,6 +23,9 @@ export interface ReservationToolProps {
   /** Level Zero: opened from a follow-up ("Requested reservation"). The draft
    *  reservation completes that task (docs/level-zero.md, Phase 4). */
   followupId?: string;
+  /** Opened on a reservation request from the company website (app_reservation_requests): the draft
+   *  carries it, which marks the request started and links the two (docs/sales/lead-to-keys.md). */
+  requestId?: string;
   /** Explicit dependency injection for disposable local QA; production uses real RPCs. */
   actions?: {generate:(r:ReservationRequest)=>Promise<InventoryDocument>;preserve:(d:InventoryDocument)=>Promise<InventoryDocument>};
 }
@@ -33,7 +36,7 @@ function fitPreview(frame:HTMLIFrameElement){
   body.style.setProperty('zoom',String(frame.clientWidth/794));
   frame.style.height=`${Math.ceil(body.firstElementChild?.getBoundingClientRect().height??1123)}px`;
 }
-export default function ReservationTool({unitId: initialUnitId,clientId:initialClientId,onClose,actions:propActions,followupId}:ReservationToolProps) {
+export default function ReservationTool({unitId: initialUnitId,clientId:initialClientId,onClose,actions:propActions,followupId,requestId}:ReservationToolProps) {
   const contextActions=useContext(ReservationActionsContext);
   const actions=propActions??contextActions;
   const store = useAppStore(); const isAr=store.language==='ar';
@@ -51,7 +54,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
   const client=clients.find(c=>c.id===clientId),unit=units.find(u=>u.id===unitId);
   // Level Zero: from a follow-up, an agent may request a reservation for a client they own
   // (the database checks ownership; confirming stays with permission holders).
-  const ownClient=!!followupId && !!client && linkedId(client.data.client_owner)===store.currentUserId;
+  const ownClient=(!!followupId || !!requestId) && !!client && linkedId(client.data.client_owner)===store.currentUserId;
   const canCreate=canManage||ownClient;
   const project=projectForUnit(unit,projects);
   const projectId=chosenProjectId??project?.id??'';
@@ -109,7 +112,7 @@ export default function ReservationTool({unitId: initialUnitId,clientId:initialC
       if(!doc){
         const document_fields=Object.fromEntries(['client_id_number','client_email','client_phone'].map(k=>[k,(fields[k]??'').trim()]));
         // Keep the same immutable request after an ambiguous RPC/network failure.
-        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,...(paymentMethod?{payment_method:paymentMethod}:{}),...(followupId?{source_followup_id:followupId}:{})},template};
+        pendingRequest.current??={requestId:crypto.randomUUID(),unitId,payload:{client_id:clientId,sales_rep:store.currentUserId,agreed_price:Number(price),reservation_amount:Number(amount),payment_status:'pending',reservation_date:riyadhToday(),reservation_days:Number(days),document_fields,...(paymentMethod?{payment_method:paymentMethod}:{}),...(followupId?{source_followup_id:followupId}:{}),...(requestId?{source_request_id:requestId}:{})},template};
         doc=await (actions?.generate??generateReservation)(pendingRequest.current);setCreated(doc);
       }
       try{

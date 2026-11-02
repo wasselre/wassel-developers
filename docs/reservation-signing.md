@@ -99,6 +99,10 @@ Vercel Production variables, set by the owner:
 
 `APP_URL` must be the production origin (links in texts). The provider request shapes are in `api/_lib/sms.ts`; confirm them against the provider's current documentation with the real account before switching on, and send one test code to a staff phone.
 
+## Since 2026-11-03 (wave 4)
+
+[docs/sales/lead-to-keys.md](sales/lead-to-keys.md): when another reservation of the unit is confirmed, this request's link says the unit is no longer available and takes no signature or receipt (`unit_taken`), and no new link can be sent for it. Withdrawing a link needs a reason. A request without a receipt expires on its date as the system, with its reason; a confirmed reservation whose hold ends waits for a manager instead of expiring.
+
 ## Release
 
 Migration release under the release lock (AGENTS.md): `node scripts/verify.mjs --full`, `node scripts/test-reservation-signing-database.mjs`, apply `20261020090000` (built from the live bodies of `inventory_action`, `reservation_document`, `inventory_own_draft`, `inventory_reconcile` and `sales_effects` checked by md5 on 2026-10-19 — re-check them before applying; `scripts/reservation-signing/generate-migration.py` rebuilds it), then push. After release: a sales manager sets the signatory, signature and stamp in settings. `20261025140000` (link without a code) is additive (one new function) and goes through the same script: `--history`, `--dry-run`, `--apply`, `--verify`.

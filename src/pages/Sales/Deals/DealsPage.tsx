@@ -2,18 +2,22 @@
  * Sales → «الصفقات» (docs/sales/deals.md): every reservation from the request
  * to the keys handover, grouped by stage, with what each one waits for. Agents
  * see their own clients' deals; whoever manages reservations sees all
- * (app_deals). A row opens the deal panel; ?deal=<id> opens it from a link.
+ * (app_deals). A row opens the deal panel; ?deal=<id> opens it from a link. Each stage's count is
+ * exactly the list its chip shows under the other filters. Reservation requests from the company
+ * website sit above, for whoever holds reservation_requests.view (docs/sales/lead-to-keys.md).
  */
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Handshake, Loader2, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useHas } from '@/lib/access/useAccess';
 import { signDownloadUrl, uploadFile } from '@/lib/files/client';
 import {
   arabicDays, DealsApiContext, dealFlags, dealStage, daysSince, DEFAULT_FILTERS, FLAG_LABEL, filterDeals, lastMoveAt, money, stageCounts, STAGE_LABEL,
   type DealFilters, type DealRow, type DealsList, type DealStage,
 } from '@/lib/deals/deals';
 import DealPanel, { type DealFiles } from './DealPanel';
+import ReservationRequests from './ReservationRequests';
 
 const defaultFiles: DealFiles = {
   upload: async (file, reservation) => (await uploadFile(file, { modelId: reservation.model_id, recordId: reservation.id })).id,
@@ -31,17 +35,19 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
   const [filters, setFilters] = useState<DealFilters>(DEFAULT_FILTERS);
   const [params, setParams] = useSearchParams();
   const openId = params.get('deal');
+  const seesRequests = useHas('sales', 'reservation_requests.view');
+  const [version, setVersion] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setList(await api.list()); setError(null); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { setList(await api.list()); setError(null); setVersion((v) => v + 1); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
   }, [api]);
   useEffect(() => { void load(); }, [load]);
 
   const rows = list?.deals ?? [];
   const now = new Date();
-  const counts = useMemo(() => stageCounts(rows), [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const counts = useMemo(() => stageCounts(rows, new Date(), filters), [rows, filters]);
   const shown = useMemo(() => filterDeals(rows, filters), [rows, filters]);
   const projects = useMemo(() => uniq(rows.map((d) => [d.project.id, d.project.name] as const)), [rows]);
   const agents = useMemo(() => uniq(rows.map((d) => [d.sales_rep.id, isAr ? d.sales_rep.name_ar : d.sales_rep.name_en ?? d.sales_rep.name_ar] as const)), [rows, isAr]);
@@ -60,6 +66,8 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
         <button type="button" className="app-secondary" onClick={() => void load()} disabled={loading}>
           {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>
       </div>
+
+      {seesRequests && <ReservationRequests isAr={isAr} version={version} onOpenDeal={(id) => setOpen(id)} onChanged={() => void load()} />}
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('مراحل الصفقات', 'Deal stages')}>
         {SHOWN.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.stage === s}

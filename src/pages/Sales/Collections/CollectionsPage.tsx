@@ -2,7 +2,8 @@
  * Sales → «التحصيل» (docs/sales/brokers-and-collections.md): everything due and overdue
  * in the caller's scope, by project and owner. The rows, statuses and totals all come
  * from one SQL implementation (app_collection_list); this page adds nothing up.
- * Opening it also creates the reminder tasks that have come due.
+ * Opening it creates nothing: reminders come only from the minute tick, and TickStatus says
+ * whether that tick and the data behind this list are fresh (docs/sales/lead-to-keys.md).
  */
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -18,6 +19,7 @@ import { commerceError } from '@/lib/commerce/errors';
 import { dayText, daysText, instalmentsText, sar } from '@/lib/commerce/format';
 import { CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
 import PaymentForm from './PaymentForm';
+import TickStatus from './TickStatus';
 
 const WINDOWS: Array<{ key: CollectionWindow; ar: string; en: string }> = [
   { key: 'open', ar: 'كل المستحق', en: 'All due' },
@@ -37,21 +39,18 @@ export default function CollectionsPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [version, setVersion] = useState(0);
 
   const load = useCallback(async (offset = 0) => {
     setLoading(true);
     try {
       const next = await api.list(filters, offset);
       setList(next); setRows((old) => (offset ? [...old, ...next.rows] : next.rows)); setError('');
+      if (!offset) setVersion((v) => v + 1);
     } catch (e) { setError(commerceError(e, isAr)); }
     finally { setLoading(false); }
   }, [api, filters, isAr]);
   useEffect(() => { if (canList) void load(); }, [load, canList]);
-  // Reminders run with the ops tick where it is scheduled; opening this page runs the same
-  // idempotent step, so tasks do not wait for a schedule. A failure only delays them.
-  useEffect(() => {
-    if (canList) api.runReminders().catch((e: unknown) => { console.error('Collection reminders did not run', e); });
-  }, [api, canList]);
   const set = (patch: Partial<CollectionFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const totals = list?.totals;
 
@@ -70,6 +69,7 @@ export default function CollectionsPage() {
     {showRules && <CollectionRulesPanel />}
 
     {canList && <>
+      <TickStatus isAr={isAr} version={version} />
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label={t('الإجماليات', 'Totals')}>
         <Card label={t('متأخر', 'Overdue')} amount={sar(totals?.overdue_amount ?? 0, isAr)} note={instalmentsText(totals?.overdue_count ?? 0, isAr)} tone="text-red-700" />
         <Card label={t('مستحق', 'Due')} amount={sar(totals?.due_amount ?? 0, isAr)} note={instalmentsText(totals?.due_count ?? 0, isAr)} tone="text-[#6B4226]" />

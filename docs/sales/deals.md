@@ -41,14 +41,14 @@ Migration `20261025200000_deals.sql` is additive: `app_deals()`, `app_deal_actio
 | Action | Rules |
 | --- | --- |
 | `set_method` | Cash or financing; a confirmed or sold deal; locked once the transfer is done |
-| `financing_step` | Financing chosen. Steps: documents, submitted to the bank, valuation, approval, cheques, contract, completed. A refusal or a valuation below the price is recorded as a step. Kept in the deal's `financing` record (`reservation_id`), with steps, bank, amount, submitted and approval dates |
-| `transfer_step` | Cash, or financing completed. Steps: form issued, scheduled, completed, with date and deed number. Kept in the deal's `ownership_transfer` record. **Completed records the sale:** the reservation becomes `sold` and the unit `sold`, as the unit drawer's «تسجيل البيع» does |
+| `financing_step` | Financing chosen. Steps: documents, submitted to the bank, valuation, approval, cheques, contract, completed. A refusal or a valuation below the price is recorded as a step. Kept in the deal's `financing` record (`reservation_id`), with steps, bank, amount, submitted and approval dates. **Completed needs the bank's name and its approval or contract reference, or the bank's letter** (since 2026-11-03, [lead-to-keys.md](lead-to-keys.md)) |
+| `transfer_step` | Cash, or financing completed. Steps: form issued, scheduled, completed, with date and deed number. Kept in the deal's `ownership_transfer` record. **Completed records the sale:** the reservation becomes `sold` and the unit `sold`, through the same function as the unit drawer's «تسجيل البيع» (`reservation_sale_complete`). It needs the deed or sale-contract number, or the transfer document uploaded to the deal, kept as `sale_evidence` |
 | `handover` | After the transfer. Planned date, inspection and snag notes, and an optional signed report (a file uploaded to the reservation). Keys handed, with who received them and the date, completes the deal |
 | `extend_hold` | Holders of «تأكيد الحجوزات» (`reservations.confirm`) only. Sets a confirmed reservation's end to the end of a chosen day (after today, within a year), with a reason |
 | `note` | Any deal; a line on the timeline |
 | `state` | One deal with its financing, transfer, handover and timeline |
 
-A confirmed reservation still ends on its reservation date (from settings) unless it is sold. While the hold has ended, no step can be recorded until a manager extends it. Every step is a row in `app_inventory_events` (`deal_<action>`), shown on the deal's timeline with who and when.
+A confirmed reservation's hold ends on its reservation date (from settings) unless it is sold. While the hold has ended, no step and no sale can be recorded until a manager extends it, or it is cancelled with a reason. Since 2026-11-03 it no longer expires by itself: before, whoever next opened the inventory page expired it, which closed its schedule and cancelled its commission ([lead-to-keys.md](lead-to-keys.md)). Every step is a row in `app_inventory_events` (`deal_<action>`), shown on the deal's timeline with who and when.
 
 The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `sales_rep` and `reservation_id`, so the existing sales automation runs unchanged:
 - Client stages move تمويل → الإفراغ → مغلق ناجح, with their follow-up tasks (`docs/sales/process.md`).
@@ -57,7 +57,8 @@ The financing and transfer records carry `client_id`, `project_id`, `unit_id`, `
 ## Screens
 
 - **The tab** (`src/pages/Sales/Deals/DealsPage.tsx`):
-  - A row of stages with counts.
+  - A row of stages with counts. Each count is exactly what its chip shows under the other filters.
+  - Reservation requests from the company website above it, for holders of `reservation_requests.view` ([lead-to-keys.md](lead-to-keys.md)).
   - Filters: search by client, phone, project or unit; project; agent (managers); payment method; needs action.
   - One card per deal: client, project and unit, stage, days in the stage, price, method and bank, flags.
   - The tab uses page id `sw_deals` (`deals.view`). It is hidden in the phone simple view, like Clients.

@@ -16,7 +16,9 @@ import { customerCall, uploadReceipt, type CustomerView } from '@/lib/reservatio
 import { companyLogoUrl, useCompanyProfile } from '@/lib/companyProfile/client';
 import { companyDisplayName, companyThemeVars, companyWebsiteLabel, documentFontFaces, type PublicCompanyProfile } from '@/lib/companyProfile/format';
 
-type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired'; phone_masked?: string; title?: string; code_channel?: 'whatsapp' | 'sms' | null; signed_in?: boolean };
+type Opened = { state: 'active' | 'gone' | 'cancelled' | 'expired' | 'unit_taken'; phone_masked?: string; title?: string; code_channel?: 'whatsapp' | 'sms' | null; signed_in?: boolean };
+/** Another reservation won the unit (docs/sales/lead-to-keys.md): the customer is told, kindly, what happens next. */
+const UNIT_TAKEN = 'هذه الوحدة لم تعد متاحة: حُجزت لعميل آخر. سيتواصل معك موظف المبيعات ليعرض عليك وحدة أخرى، أو لترتيب استرداد ما دفعته.';
 const FONTS = documentFontFaces();
 const money = (v: unknown) => Number(v).toLocaleString('ar-SA-u-nu-latn', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
@@ -33,7 +35,7 @@ export default function ReservationLinkPage() {
   const loadView = useCallback(async () => {
     const v = await customerCall<CustomerView>(token, 'view');
     if (v.error === 'session') { setView(null); return false; }
-    if (v.error) { setError(v.error === 'cancelled' ? 'تم إلغاء هذا الحجز.' : v.error === 'expired' ? 'انتهت مدة هذا الحجز.' : 'تعذر تحميل النموذج. حاول مرة أخرى.'); return false; }
+    if (v.error) { setError(v.error === 'cancelled' ? 'تم إلغاء هذا الحجز.' : v.error === 'expired' ? 'انتهت مدة هذا الحجز.' : v.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر تحميل النموذج. حاول مرة أخرى.'); return false; }
     setView(v); return true;
   }, [token]);
 
@@ -61,6 +63,7 @@ export default function ReservationLinkPage() {
           : opened.state === 'gone' ? <Notice tone="error" title="هذا الرابط لم يعد صالحاً" body="ربما أُرسل لك رابط أحدث. تواصل مع موظف المبيعات للحصول على الرابط الصحيح." />
           : opened.state === 'cancelled' ? <Notice tone="error" title="تم إلغاء هذا الحجز" />
           : opened.state === 'expired' ? <Notice tone="error" title="انتهت مدة هذا الحجز" body="تواصل مع موظف المبيعات إذا كنت ما زلت ترغب بالحجز." />
+          : opened.state === 'unit_taken' ? <Notice tone="error" title="الوحدة لم تعد متاحة" body={UNIT_TAKEN} />
           : !view ? <Verify token={token} opened={opened} onVerified={loadView} companyName={companyName} />
           : <Reservation token={token} view={view} reload={loadView} company={company} />}
       </main>
@@ -185,7 +188,7 @@ function Sign({ token, view, reload }: { token: string; view: CustomerView; relo
     if (r.ok) { await reload(); setBusy(false); return; }
     setBusy(false);
     setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'name' ? 'اكتب اسمك الكامل.' : r.error === 'signature' ? 'ارسم توقيعك في المساحة المخصصة.'
-      : r.error === 'document_changed' ? 'تغيّر النموذج. أعد تحميل الصفحة.' : r.error === 'already_signed' ? 'تم توقيع النموذج مسبقاً.' : 'تعذر حفظ التوقيع. حاول مرة أخرى.');
+      : r.error === 'document_changed' ? 'تغيّر النموذج. أعد تحميل الصفحة.' : r.error === 'already_signed' ? 'تم توقيع النموذج مسبقاً.' : r.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر حفظ التوقيع. حاول مرة أخرى.');
     if (r.error === 'session' || r.error === 'already_signed') window.location.reload();
   };
   return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
@@ -216,7 +219,7 @@ function Receipt({ token, view, reload }: { token: string; view: CustomerView; r
     const r = await uploadReceipt(token, file);
     if (r.ok) { await reload(); setBusy(false); return; }
     setBusy(false);
-    setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'type' ? 'ارفع صورة أو ملف PDF.' : r.error === 'size' ? 'الحد الأقصى لحجم الملف 10 ميجابايت.' : 'تعذر رفع الإيصال. حاول مرة أخرى.');
+    setMsg(r.error === 'session' ? 'انتهت الجلسة. أعد فتح الرابط وأدخل رمزاً جديداً.' : r.error === 'type' ? 'ارفع صورة أو ملف PDF.' : r.error === 'size' ? 'الحد الأقصى لحجم الملف 10 ميجابايت.' : r.error === 'unit_taken' ? UNIT_TAKEN : 'تعذر رفع الإيصال. حاول مرة أخرى.');
   };
   return <section className="rounded-2xl bg-white border border-sand/60 p-5 space-y-4">
     <div className="flex items-center gap-2 text-emerald-700 text-sm font-semibold"><CheckCircle2 size={18} />تم توقيع النموذج</div>

@@ -127,6 +127,35 @@ export interface CollectionList {
   owners: Array<{ id: string; name_ar: string | null; name_en: string | null }>;
 }
 export interface CollectionFilters { project: string; owner: string; window: CollectionWindow }
+/**
+ * Whether the reminders are running (migration 20261103300300). Reminders are made only by the
+ * minute tick (app-ops-tick); this says whether that tick is scheduled, when the reminder step last
+ * ran and what it did, how many reminders wait for it, and when the data last changed.
+ */
+export interface ReminderStatus {
+  now: string;
+  reminders_enabled: boolean;
+  type_in_catalog: boolean;
+  tick: {
+    pg_cron_installed: boolean; scheduled: boolean; schedule: string | null; error: string | null;
+    last_job: { started_at: string | null; finished_at: string | null; status: string | null; message: string | null } | null;
+  };
+  step: {
+    last_run_at: string | null; runs: number | string; last_result: Record<string, unknown> | null; last_created_at: string | null;
+    last_error: string | null; last_error_at: string | null; freshness: 'fresh' | 'stale' | 'never';
+  };
+  waiting: number;
+  source: { schedules_changed_at: string | null; payments_changed_at: string | null };
+}
+export type ReminderHealth = 'running' | 'stale' | 'tick_off' | 'reminders_off' | 'failing';
+/** One reading of the status, in the order that matters to the reader: off, failing, then late. */
+export function reminderHealth(s: ReminderStatus): ReminderHealth {
+  if (!s.reminders_enabled || !s.type_in_catalog) return 'reminders_off';
+  if (s.step.last_error && (!s.step.last_run_at || (s.step.last_error_at ?? '') >= s.step.last_run_at)) return 'failing';
+  if (!s.tick.scheduled && s.step.freshness !== 'fresh') return 'tick_off';
+  if (s.step.freshness !== 'fresh') return 'stale';
+  return 'running';
+}
 export type CollectionAction = 'schedule_save' | 'payment_record' | 'payment_void' | 'waive' | 'unwaive';
 
 export const methodLabel = (rules: CollectionRules | null, value: string, isAr: boolean) => {
@@ -149,8 +178,8 @@ export interface CollectionsApi {
   action: (action: CollectionAction, reservation: string, payload: Record<string, unknown>) => Promise<void>;
   rules: () => Promise<CollectionRules>;
   saveRules: (rules: CollectionRules) => Promise<CollectionRules>;
-  /** Creates the reminder tasks that have come due (they go to the clients' owners). */
-  runReminders: () => Promise<void>;
+  /** Whether the reminders are running. Reading it creates nothing: only the minute tick makes reminders. */
+  reminderStatus: () => Promise<ReminderStatus>;
   uploadReceipt: (file: File, reservation: string) => Promise<string>;
   openReceipt: (fileId: string) => Promise<void>;
 }
@@ -161,7 +190,7 @@ export const supabaseCollectionsApi: CollectionsApi = {
   action: async (action, reservation, payload) => { await call('app_collection_action', { p_action: action, p_reservation: reservation, p_payload: payload }); },
   rules: () => call('app_collection_rules'),
   saveRules: (rules) => call('app_collection_rules_save', { p_rules: rules }),
-  runReminders: async () => { await call('app_collection_reminders_run'); },
+  reminderStatus: () => call('app_collection_reminder_status'),
   uploadReceipt: async (file, reservation) => {
     const modelId = useAppStore.getState().models.find((m) => m.name === 'reservations')?.id ?? null;
     return (await uploadFile(file, { modelId, recordId: reservation })).id;

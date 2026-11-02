@@ -3,10 +3,12 @@
  * progress card, then payment method and bank financing, the title transfer
  * (الإفراغ, which records the sale) and the handover, with the hold, notes and
  * the full timeline. Every rule is enforced in the database (app_deal_action);
- * this panel only offers the next steps.
+ * this panel only offers the next steps. Each step carries its own evidence: the
+ * bank's reference for financing, the deed or sale-contract number (or the
+ * document) for the transfer, who received the keys (docs/sales/lead-to-keys.md).
  */
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Banknote, CalendarClock, History, XCircle, CheckCircle2, CircleDashed, FileText, KeyRound, Landmark, Loader2, NotebookPen, Upload, X } from 'lucide-react';
+import { AlertTriangle, Banknote, CalendarClock, Globe2, History, XCircle, CheckCircle2, CircleDashed, FileText, KeyRound, Landmark, Loader2, NotebookPen, Upload, X } from 'lucide-react';
 import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { modelByName } from '@/lib/projects/projectView';
@@ -17,6 +19,7 @@ import {
   CLIENT_EVENTS, DealsApiContext, dealFlags, dealStage, eventLabel, FINANCING_LABEL, FINANCING_STEPS, FLAG_LABEL, money, riyadhDay, STAGE_LABEL, TRANSFER_LABEL, TRANSFER_STEPS,
   type DealAction, type DealRow, type DealStage, type DealState, type FinancingStatus,
 } from '@/lib/deals/deals';
+import { dealError } from '@/lib/deals/errors';
 import DealSchedule from '@/pages/Sales/Collections/DealSchedule';
 
 /** Uploading and opening files; local QA injects stand-ins. */
@@ -44,8 +47,8 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(async () => {
-    try { setState(await api.state(row.id)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  }, [api, row.id]);
+    try { setState(await api.state(row.id)); } catch (e) { setError(dealError(e, isAr)); }
+  }, [api, row.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setState(null); setError(null); setDone(null); void reload(); }, [reload]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -56,7 +59,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   const run = async (action: DealAction, payload: Record<string, unknown>, ok: string) => {
     setBusy(true); setError(null); setDone(null);
     try { await api.action(action, row.id, payload); setDone(ok); await reload(); onChanged(); return true; }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+    catch (e) { setError(dealError(e, isAr)); return false; }
     finally { setBusy(false); }
   };
 
@@ -81,7 +84,10 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
   const active = live.status === 'confirmed' || sold;
   const holdEnded = live.status === 'confirmed' && !!live.expires_at && new Date(live.expires_at).getTime() <= Date.now();
   const stepsDisabled = busy || !canWrite || holdEnded;
+  // A request whose unit another reservation won (Nuzul audit I02).
+  const unitTaken = live.status === 'draft' && (state?.unit_status === 'reserved' || state?.unit_status === 'sold');
   const reservation: AppRecord = stored ?? ({ id: row.id, model_id: rmId, data: r, created_at: row.created_at, updated_at: row.updated_at, version: 1 } as unknown as AppRecord);
+  const upload = async (file: File) => files.upload(file, reservation);
   const when = (v: unknown, time = true) => (v ? new Date(String(v)).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', time ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }) : '');
   const day = (v: unknown) => (v ? when(`${String(v).slice(0, 10)}T12:00:00+03:00`, false) : '');
   // The progress card's actions refresh this deal too (local QA injects its own).
@@ -112,6 +118,7 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
             <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 font-semibold text-[#6b4226]">{STAGE_LABEL[stage][isAr ? 0 : 1]}</span>
             <span>{t('السعر', 'Price')}: <b>{money(row.agreed_price, isAr)}</b></span>
             <span>{t('العربون', 'Deposit')}: <b>{money(row.reservation_amount, isAr)}</b></span>
+            {r.source_request_id ? <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-sky-800"><Globe2 size={11} />{t('طُلب من الموقع', 'Requested on the website')}</span> : null}
           </div>
           {flags.length > 0 && <div className="flex flex-wrap gap-1">{flags.map((f) => <span key={f} className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">{FLAG_LABEL[f][isAr ? 0 : 1]}</span>)}</div>}
           {stage !== 'refund' && stage !== 'closed' && <ol className="flex flex-wrap items-center gap-1 text-[11px]" aria-label={t('مراحل الصفقة', 'Deal journey')}>
@@ -127,6 +134,9 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
           {!state && !error && <p className="flex items-center gap-2 text-charcoal/60"><Loader2 size={14} className="animate-spin" />{t('جارٍ التحميل…', 'Loading…')}</p>}
 
           {state && <Section icon={<FileText size={15} />} title={t('الحجز', 'Reservation')}>
+            {unitTaken && <p role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 p-2 text-red-800"><AlertTriangle size={14} className="mt-0.5 shrink-0" />
+              {t('حُجزت هذه الوحدة لعميل آخر، فلا يمكن تأكيد هذا الطلب. ألغه مع ذكر السبب، واطلب الاسترداد إن كان العميل قد دفع، أو احجز له وحدة أخرى.',
+                'This unit was reserved for another client, so this request cannot be confirmed. Cancel it with a reason, request the refund if the client paid, or reserve another unit for them.')}</p>}
             <ReservationGateActionsContext.Provider value={gateActions}>
               <ReservationGates reservation={reservation} isAr={isAr} canAct={canWrite} canConfirm={holdsConfirm} busy={busy} run={runInventory} />
             </ReservationGateActionsContext.Provider>
@@ -136,8 +146,8 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
             {(live.status === 'draft' || live.status === 'confirmed') && (holdsManage || editsInventory) &&
               <CancelDeal t={t} busy={busy} onCancel={async (reason) => {
                 setBusy(true); setError(null); setDone(null);
-                try { await runInventory('cancel_reservation', row.id, { notes: reason }); setDone(t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.')); return true; }
-                catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+                try { await runInventory('cancel_reservation', row.id, { reason, notes: reason }); setDone(t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.')); return true; }
+                catch (e) { setError(dealError(e, isAr)); return false; }
                 finally { setBusy(false); }
               }} />}
           </Section>}
@@ -158,22 +168,25 @@ export default function DealPanel({ row, isAr, files, onClose, onChanged }: {
           {state && active && (live.payment_method === 'financing' || state.financing) && <Section icon={<Landmark size={15} />} title={t('التمويل البنكي', 'Bank financing')}>
             <Steps isAr={isAr} steps={state.financing?.steps} label={(s) => FINANCING_LABEL[s as FinancingStatus]?.[isAr ? 0 : 1] ?? s} day={day} />
             {state.financing?.bank_name ? <p>{t('البنك', 'Bank')}: <b>{String(state.financing.bank_name)}</b>{state.financing.requested_amount ? <> · {t('مبلغ التمويل', 'Amount')}: <b>{money(state.financing.requested_amount, isAr)}</b></> : null}</p> : null}
+            {state.financing?.completion_reference ? <p>{t('مرجع موافقة البنك', 'Bank approval reference')}: <b dir="ltr">{String(state.financing.completion_reference)}</b></p> : null}
+            {state.financing?.completion_file_id ? <button type="button" className={small} onClick={() => void files.open(String(state.financing?.completion_file_id)).catch((e) => setError(dealError(e, isAr)))}><FileText size={12} />{t('خطاب البنك', 'The bank letter')}</button> : null}
             {live.payment_method === 'financing' && live.financing?.status !== 'completed' && <FinancingForm isAr={isAr} t={t} disabled={stepsDisabled} current={live.financing?.status}
-              bank={String(state.financing?.bank_name ?? '')}
+              bank={String(state.financing?.bank_name ?? '')} upload={upload}
               onSave={(p) => run('financing_step', p, t('سُجّلت خطوة التمويل.', 'Financing step recorded.'))} />}
           </Section>}
 
           {state && active && (live.payment_method === 'cash' || live.financing?.status === 'completed' || state.transfer) && <Section icon={<FileText size={15} />} title={t('الإفراغ', 'Title transfer (الإفراغ)')}>
             <Steps isAr={isAr} steps={state.transfer?.steps} label={(s) => TRANSFER_LABEL[s as keyof typeof TRANSFER_LABEL]?.[isAr ? 0 : 1] ?? s} day={day} />
-            {state.transfer?.deed_number ? <p>{t('رقم الصك', 'Deed number')}: <b dir="ltr">{String(state.transfer.deed_number)}</b></p> : null}
-            {live.transfer?.status !== 'completed' && <TransferForm isAr={isAr} t={t} disabled={stepsDisabled} current={live.transfer?.status}
+            {state.transfer?.deed_number ? <p>{t('رقم الصك أو عقد البيع', 'Deed or sale contract number')}: <b dir="ltr">{String(state.transfer.deed_number)}</b></p> : null}
+            {state.transfer?.transfer_file_id ? <button type="button" className={small} onClick={() => void files.open(String(state.transfer?.transfer_file_id)).catch((e) => setError(dealError(e, isAr)))}><FileText size={12} />{t('مستند الإفراغ', 'Transfer document')}</button> : null}
+            {live.transfer?.status !== 'completed' && <TransferForm isAr={isAr} t={t} disabled={stepsDisabled} current={live.transfer?.status} upload={upload}
               onSave={(p) => run('transfer_step', p, p.status === 'completed' ? t('تم الإفراغ وسُجّل البيع.', 'Title transferred and the sale recorded.') : t('سُجّلت خطوة الإفراغ.', 'Transfer step recorded.'))} />}
           </Section>}
 
           {state && live.transfer?.status === 'completed' && <Section icon={<KeyRound size={15} />} title={t('التسليم', 'Handover')}>
             <Handover isAr={isAr} t={t} r={r} disabled={busy || !canWrite} day={day} when={when}
               onSave={(p, ok) => run('handover', p, ok)}
-              upload={async (file) => files.upload(file, reservation)} open={(id) => void files.open(id).catch((e) => setError(e instanceof Error ? e.message : String(e)))} />
+              upload={upload} open={(id) => void files.open(id).catch((e) => setError(dealError(e, isAr)))} />
           </Section>}
 
           {state && <Section icon={<NotebookPen size={15} />} title={t('ملاحظات فريق المبيعات', 'Sales team notes')}>
@@ -207,16 +220,21 @@ function Section({ icon, title, children }: { icon: ReactNode; title: string; ch
   return <section className="space-y-2 rounded-xl border border-sand/60 bg-white p-3"><h3 className="flex items-center gap-2 text-sm font-bold text-[#6b4226]">{icon}{title}</h3>{children}</section>;
 }
 
-function Steps({ steps, label, day, isAr }: { steps?: Array<{ status: string; date: string; note?: string }>; label: (s: string) => string; day: (v: unknown) => string; isAr: boolean }) {
+function Steps({ steps, label, day, isAr }: { steps?: Array<{ status: string; date: string; note?: string; reference?: string; deed_number?: string; file_id?: string }>; label: (s: string) => string; day: (v: unknown) => string; isAr: boolean }) {
   if (!steps?.length) return <p className="text-charcoal/50">{isAr ? 'لم تُسجّل خطوات بعد.' : 'No steps recorded yet.'}</p>;
-  return <ol className="space-y-1">{steps.map((s, i) => <li key={i} className="flex flex-wrap gap-x-2"><CheckCircle2 size={13} className="mt-0.5 text-[#10B981]" /><b>{label(s.status)}</b><span className="text-charcoal/50">{day(s.date)}</span>{s.note && <span className="w-full ps-5 text-charcoal/70">{s.note}</span>}</li>)}</ol>;
+  // Each step's own evidence (Nuzul audit D03).
+  const evidence = (s: { reference?: string; deed_number?: string; file_id?: string }) => [
+    s.reference && `${isAr ? 'مرجع' : 'reference'} ${s.reference}`, s.deed_number && `${isAr ? 'صك أو عقد' : 'deed or contract'} ${s.deed_number}`,
+    s.file_id && (isAr ? 'مستند مرفق' : 'document attached')].filter(Boolean).join(' · ');
+  return <ol className="space-y-1">{steps.map((s, i) => <li key={i} className="flex flex-wrap gap-x-2"><CheckCircle2 size={13} className="mt-0.5 text-[#10B981]" /><b>{label(s.status)}</b><span className="text-charcoal/50">{day(s.date)}</span>
+    {evidence(s) && <span className="text-charcoal/60" dir="auto">{evidence(s)}</span>}{s.note && <span className="w-full ps-5 text-charcoal/70">{s.note}</span>}</li>)}</ol>;
 }
 
 const today = () => riyadhDay(new Date());
 
-function FinancingForm({ isAr, t, disabled, current, bank, onSave }: {
+function FinancingForm({ isAr, t, disabled, current, bank, upload, onSave }: {
   isAr: boolean; t: (a: string, e: string) => string; disabled: boolean; current?: FinancingStatus; bank: string;
-  onSave: (p: Record<string, unknown>) => Promise<boolean>;
+  upload: (file: File) => Promise<string>; onSave: (p: Record<string, unknown>) => Promise<boolean>;
 }) {
   // The step after the current one (a refused or low valuation restarts at the bank).
   const at = current ? FINANCING_STEPS.indexOf(current) : -1;
@@ -226,8 +244,21 @@ function FinancingForm({ isAr, t, disabled, current, bank, onSave }: {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(today());
   const [note, setNote] = useState('');
+  const [reference, setReference] = useState('');
+  const [letter, setLetter] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState('');
   useEffect(() => { setStatus(next); }, [next]);
-  return <form className="grid grid-cols-2 gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void onSave({ status, bank_name: bankName, requested_amount: amount || undefined, date, note }).then((ok) => { if (ok) { setNote(''); setAmount(''); } }); }}>
+  const submit = async () => {
+    setSending(true); setFailed('');
+    try {
+      let file_id: string | undefined;
+      try { file_id = letter ? await upload(letter) : undefined; }
+      catch (e) { console.error('The bank letter did not upload', e); setFailed(dealError(e, isAr)); return; }
+      if (await onSave({ status, bank_name: bankName, requested_amount: amount || undefined, date, note, reference: reference || undefined, file_id })) { setNote(''); setAmount(''); setReference(''); setLetter(null); }
+    } finally { setSending(false); }
+  };
+  return <form className="grid grid-cols-2 gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     <label className="col-span-2 grid gap-1">{t('الخطوة', 'Step')}
       <select className={field} value={status} onChange={(e) => setStatus(e.target.value as FinancingStatus)}>
         {[...FINANCING_STEPS, 'rejected', 'valuation_below_price'].map((s) => <option key={s} value={s}>{FINANCING_LABEL[s as FinancingStatus][isAr ? 0 : 1]}</option>)}
@@ -236,30 +267,54 @@ function FinancingForm({ isAr, t, disabled, current, bank, onSave }: {
     <label className="grid gap-1">{t('مبلغ التمويل (اختياري)', 'Amount (optional)')}<input className={field} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} /></label>
     <label className="grid gap-1">{t('التاريخ', 'Date')}<input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
     <label className="grid gap-1">{t('ملاحظة', 'Note')}<input className={field} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></label>
+    {status === 'completed' && <>
+      <label className="grid gap-1">{t('مرجع موافقة البنك أو العقد', "The bank's approval or contract reference")}
+        <input className={field} dir="ltr" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={120} required={!letter} /></label>
+      <label className={`${small} cursor-pointer self-end`}><Upload size={12} />{letter ? letter.name : t('أو أرفق خطاب البنك', "Or attach the bank's letter")}
+        <input type="file" className="hidden" accept="application/pdf,image/*" onChange={(e) => setLetter(e.target.files?.[0] ?? null)} /></label>
+      <p className="col-span-2 text-[#6b4226]">{t('اكتمال التمويل يحتاج اسم البنك ومرجع موافقته أو خطابه.', "Financing is completed with the bank's name and its approval reference or letter.")}</p>
+    </>}
+    {failed && <p role="alert" className="col-span-2 text-red-700">{failed}</p>}
     {(status === 'rejected' || status === 'valuation_below_price') && <p className="col-span-2 text-amber-800">{t('بعدها: بنك آخر، أو التحويل للدفع نقداً، أو إلغاء الحجز.', 'Next: another bank, switch to cash, or cancel the reservation.')}</p>}
-    <div className="col-span-2"><button type="submit" disabled={disabled} className={primary}>{t('تسجيل الخطوة', 'Record step')}</button></div>
+    <div className="col-span-2"><button type="submit" disabled={disabled || sending} className={primary}>{t('تسجيل الخطوة', 'Record step')}</button></div>
   </form>;
 }
 
-function TransferForm({ isAr, t, disabled, current, onSave }: {
-  isAr: boolean; t: (a: string, e: string) => string; disabled: boolean; current?: string; onSave: (p: Record<string, unknown>) => Promise<boolean>;
+function TransferForm({ isAr, t, disabled, current, upload, onSave }: {
+  isAr: boolean; t: (a: string, e: string) => string; disabled: boolean; current?: string; upload: (file: File) => Promise<string>; onSave: (p: Record<string, unknown>) => Promise<boolean>;
 }) {
   const idx = current ? TRANSFER_STEPS.indexOf(current as never) : -1;
   const [status, setStatus] = useState<string>(TRANSFER_STEPS[Math.min(idx + 1, 2)]!);
   const [date, setDate] = useState(today());
   const [deed, setDeed] = useState('');
   const [note, setNote] = useState('');
+  const [doc, setDoc] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState('');
   useEffect(() => { setStatus(TRANSFER_STEPS[Math.min(idx + 1, 2)]!); }, [idx]);
-  return <form className="grid grid-cols-2 gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void onSave({ status, date, deed_number: deed, note }).then((ok) => { if (ok) setNote(''); }); }}>
+  const submit = async () => {
+    setSending(true); setFailed('');
+    try {
+      let file_id: string | undefined;
+      try { file_id = status === 'completed' && doc ? await upload(doc) : undefined; }
+      catch (e) { console.error('The transfer document did not upload', e); setFailed(dealError(e, isAr)); return; }
+      if (await onSave({ status, date, deed_number: deed, note, file_id })) { setNote(''); setDoc(null); }
+    } finally { setSending(false); }
+  };
+  return <form className="grid grid-cols-2 gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     <label className="col-span-2 grid gap-1">{t('الخطوة', 'Step')}
       <select className={field} value={status} onChange={(e) => setStatus(e.target.value)}>
         {TRANSFER_STEPS.map((s) => <option key={s} value={s}>{TRANSFER_LABEL[s][isAr ? 0 : 1]}</option>)}
       </select></label>
     <label className="grid gap-1">{status === 'scheduled' ? t('موعد الإفراغ', 'Transfer date') : t('التاريخ', 'Date')}<input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-    <label className="grid gap-1">{t('رقم الصك (اختياري)', 'Deed number (optional)')}<input className={field} dir="ltr" value={deed} onChange={(e) => setDeed(e.target.value)} maxLength={60} /></label>
+    <label className="grid gap-1">{status === 'completed' ? t('رقم الصك أو عقد البيع', 'Deed or sale contract number') : t('رقم الصك (اختياري)', 'Deed number (optional)')}
+      <input className={field} dir="ltr" value={deed} onChange={(e) => setDeed(e.target.value)} maxLength={60} required={status === 'completed' && !doc} /></label>
+    {status === 'completed' && <label className={`${small} col-span-2 cursor-pointer justify-self-start`}><Upload size={12} />{doc ? doc.name : t('أو أرفق مستند الإفراغ', 'Or attach the transfer document')}
+      <input type="file" className="hidden" accept="application/pdf,image/*" onChange={(e) => setDoc(e.target.files?.[0] ?? null)} /></label>}
     <label className="col-span-2 grid gap-1">{t('ملاحظة', 'Note')}<input className={field} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></label>
-    {status === 'completed' && <p className="col-span-2 text-[#6b4226]">{t('تسجيل الإفراغ يسجّل البيع: يصبح الحجز «مباع» والوحدة «مباعة».', 'Recording the transfer records the sale: the reservation and the unit become sold.')}</p>}
-    <div className="col-span-2"><button type="submit" disabled={disabled} className={primary}>{t('تسجيل الخطوة', 'Record step')}</button></div>
+    {failed && <p role="alert" className="col-span-2 text-red-700">{failed}</p>}
+    {status === 'completed' && <p className="col-span-2 text-[#6b4226]">{t('تسجيل الإفراغ يسجّل البيع: يصبح الحجز «مباع» والوحدة «مباعة». يحتاج رقم الصك أو عقد البيع، أو المستند.', 'Recording the transfer records the sale: the reservation and the unit become sold. It needs the deed or sale contract number, or the document.')}</p>}
+    <div className="col-span-2"><button type="submit" disabled={disabled || sending} className={primary}>{t('تسجيل الخطوة', 'Record step')}</button></div>
   </form>;
 }
 
@@ -366,6 +421,11 @@ function eventDetail(d: Record<string, unknown> | null, isAr: boolean): string {
   if (typeof d.planned_date === 'string') parts.push(`${isAr ? 'موعد التسليم' : 'handover on'} ${d.planned_date}`);
   if (d.keys_handed) parts.push(`${isAr ? 'سُلّمت المفاتيح إلى' : 'keys to'} ${String(d.received_by ?? '')}`);
   if (typeof d.until === 'string') parts.push(`${isAr ? 'حتى' : 'until'} ${riyadhDay(d.until as string)}`);
+  if (typeof d.reference === 'string') parts.push(`${isAr ? 'مرجع' : 'reference'} ${d.reference}`);
+  if (typeof d.file_id === 'string') parts.push(isAr ? 'مستند مرفق' : 'document attached');
+  if (d.reason === 'request_expired') parts.push(isAr ? 'انتهت مدة الطلب دون إيصال' : 'the request ran out with no receipt');
+  else if (d.reason === 'another_reservation_confirmed') parts.push(isAr ? 'أُكّد حجز آخر للوحدة' : 'another reservation of the unit was confirmed');
+  else if (typeof d.reason === 'string' && d.reason !== d.notes) parts.push(d.reason);
   if (typeof d.note === 'string') parts.push(d.note);
   if (typeof d.notes === 'string' && d.notes) parts.push(d.notes);
   return parts.filter(Boolean).join(' · ');

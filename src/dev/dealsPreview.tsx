@@ -1,15 +1,20 @@
 // Disposable local QA for the Deals tab (docs/sales/deals.md): the list, the
 // filters and the deal panel, driven by an in-memory stand-in for app_deals /
-// app_deal_action that follows the same rules. DEV only, no backend, synthetic
-// clients; nothing is saved or sent.
+// app_deal_action that follows the same rules, and the reservation requests from
+// the website (docs/sales/lead-to-keys.md). DEV only, no backend, synthetic
+// clients; nothing is saved or sent. Starting a request opens the real
+// reservation tool, which needs a backend: here it only shows that it opens.
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
+import type { MyAccess } from '@/lib/access/types';
 import { supabase } from '@/lib/supabase';
 import { ReservationGateActionsContext, type ReservationGateActions } from '@/pages/ProjectsInventory/ReservationGates';
 import DealsPage from '@/pages/Sales/Deals/DealsPage';
 import { DealsApiContext, riyadhDay, type DealAction, type DealEvent, type DealRow, type DealsApi, type DealState, type DealStep } from '@/lib/deals/deals';
+import { ReservationRequestsApiContext, type ReservationRequestRow, type ReservationRequestsApi } from '@/lib/reservations/requests';
 import '@/index.css';
 import '@/pages/Sales/sales.css';
 if (!import.meta.env.DEV || supabase) throw Error('Synthetic deals QA requires DEV with no database configured');
@@ -46,6 +51,8 @@ const deals: Deal[] = [
   deal('سارة القحطاني', '966550000101', '12', 'draft', { sent_at: null, client_signed_at: null, receipt_at: null, expires_at: ahead(1) }),
   deal('فهد العتيبي', '966550000102', '7', 'draft', { expires_at: ago(1), project: 1, rep: 1 }),
   deal('نورة الشهري', '966550000103', '21', 'confirmed', { expires_at: ahead(2) }),
+  // A second request for unit 21, which the confirmation above won: one clear conflict.
+  deal('بدر الغامدي', '966550000110', '21', 'draft', { unit: { id: 'u3', number: '21', status: 'reserved' }, rep: 1 }),
   (() => { const d = deal('خالد الدوسري', '966550000104', '3', 'confirmed', { payment_method: 'financing', expires_at: ahead(25) });
     d.financing = { id: 'f4', financing_status: 'valuation', bank_name: 'مصرف الراجحي', requested_amount: 900_000, last_step_at: ago(9), steps: [step('documents_required', 15), step('bank_submitted', 12, 'الملف كامل'), step('valuation', 9)] };
     d.row.financing = { id: 'f4', status: 'valuation', bank_name: 'مصرف الراجحي', last_step_at: ago(9) }; d.data.payment_method = 'financing'; return d; })(),
@@ -94,6 +101,7 @@ const api: DealsApi = {
       d.data.payment_method = p.payment_method; event(d, 'deal_set_method', { payment_method: p.payment_method });
     } else if (action === 'financing_step') {
       if (method !== 'financing') throw Error('Choose bank financing as the payment method first');
+      if (p.status === 'completed' && !p.reference && !p.file_id) throw Error("evidence_required: Write the bank's approval or contract reference, or attach the bank's letter");
       const s = { status: String(p.status), date, at: now(), by: ME, note };
       d.financing = { ...(d.financing ?? { id: `f-${id}`, steps: [] }), financing_status: p.status, last_step_at: now(), ...(p.bank_name ? { bank_name: p.bank_name } : {}),
         ...(p.requested_amount ? { requested_amount: Number(p.requested_amount) } : {}) } as Deal['financing'];
@@ -102,9 +110,10 @@ const api: DealsApi = {
     } else if (action === 'transfer_step') {
       if (!method) throw Error('Choose the payment method first');
       if (method === 'financing' && d.financing?.financing_status !== 'completed') throw Error('Finish the bank financing first (financing completed)');
+      if (p.status === 'completed' && !p.deed_number && !p.file_id) throw Error('evidence_required: Write the deed or sale contract number, or attach the transfer document');
       d.transfer = { ...(d.transfer ?? { id: `t-${id}`, steps: [] }), transfer_status: p.status, last_step_at: now(), ...(p.status !== 'form_issued' ? { transfer_date: date } : {}),
         ...(p.deed_number ? { deed_number: p.deed_number } : {}) } as Deal['transfer'];
-      d.transfer!.steps = [...d.transfer!.steps, { status: String(p.status), date, at: now(), by: ME, note }];
+      d.transfer!.steps = [...d.transfer!.steps, { status: String(p.status), date, at: now(), by: ME, note, ...(p.status === 'completed' ? { deed_number: (p.deed_number as string) || undefined, file_id: (p.file_id as string) || undefined } : {}) } as DealStep];
       if (p.status === 'completed' && st === 'confirmed') { d.data.reservation_status = 'sold'; d.data.sold_at = now(); d.row.unit.status = 'sold'; }
       event(d, 'deal_transfer_step', { status: p.status, deed_number: p.deed_number || undefined, note });
     } else if (action === 'handover') {
@@ -148,9 +157,30 @@ const gates: ReservationGateActions = {
     else if (action === 'confirm_reservation') {
       if (!d.data.sent_at || !d.data.payment_evidence_file_id) throw Error('The reservation cannot be confirmed yet');
       Object.assign(d.data, { reservation_status: 'confirmed', confirmed_at: now() });
-    } else if (action === 'cancel_reservation') Object.assign(d.data, { reservation_status: 'cancelled', cancelled_at: now() });
+    } else if (action === 'cancel_reservation') {
+      if (!String(payload.reason ?? payload.notes ?? '').trim()) throw Error('reason_required: Write why the reservation is cancelled');
+      Object.assign(d.data, { reservation_status: 'cancelled', cancelled_at: now(), cancel_reason: payload.reason ?? payload.notes });
+    }
     event(d, action, payload);
     sync(d);
+  },
+};
+// Two requests from the website: one for an open unit, one whose unit was sold meanwhile.
+const siteRequest = (id: string, name: string, phone: string, unit: string, status: ReservationRequestRow['status'], unitStatus: string, message?: string): ReservationRequestRow => ({
+  id, status, source: 'website', requested_at: ago(0.2), submitted: { name, phone, message, lang: 'ar' }, task_id: `task-${id}`, task_error: null,
+  started_at: null, declined_at: null, decline_reason: null, client: { id: `c-${id}`, name, phone }, unit: { id: `u-${id}`, number: unit, status: unitStatus },
+  project: projects[0]!, owner: { id: ME, name_ar: reps[0]!.name_ar, name_en: reps[0]!.name_en }, reservation: null });
+const requests: ReservationRequestRow[] = [
+  siteRequest('r1', 'منيرة السالم', '966550000201', '44', 'new', 'available', 'أرغب بحجز الوحدة ٤٤ ودفع العربون اليوم'),
+  siteRequest('r2', 'تركي العنزي', '966550000202', '9', 'unit_unavailable', 'sold'),
+];
+const requestsApi: ReservationRequestsApi = {
+  list: async (status = 'open') => ({ can_manage: manager, requests: structuredClone(requests.filter((r) => status === 'all' || r.status === 'new' || r.status === 'unit_unavailable')) }),
+  decline: async (id, reason) => {
+    const r = requests.find((x) => x.id === id);
+    if (!r) throw Error('request_not_found: This request is not available');
+    if (!reason.trim()) throw Error('reason_required: Write why the request is declined');
+    Object.assign(r, { status: 'declined', declined_at: now(), decline_reason: reason });
   },
 };
 // The QA user is a synthetic administrator, so the manager-only controls (cancel, extend) show.
@@ -161,7 +191,13 @@ function Preview() {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const [key, setKey] = useState(0);
   const [asManager, setAsManager] = useState(true);
-  useEffect(() => { manager = asManager; setKey((k) => k + 1); }, [asManager]);
+  useEffect(() => {
+    manager = asManager;
+    // The manager is a system owner; the agent holds the Sales keys an agent role is seeded with.
+    useAccessStore.setState({ status: 'ready', load: async () => {}, me: { user_id: ME, is_owner: asManager, workspaces: asManager ? [] : [{ id: 'w', kind: 'sales', name_en: 'Sales',
+      name_ar: 'المبيعات', member: true, can_configure: false, permissions: { 'deals.view': 'own', 'reservation_requests.view': 'own', 'reservation_requests.manage': 'all' } }] } as unknown as MyAccess });
+    setKey((k) => k + 1);
+  }, [asManager]);
   return <div className="app-sales" dir={isAr ? 'rtl' : 'ltr'}>
     <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-charcoal/60">
       <span>Disposable local QA · synthetic deals · no backend</span>
@@ -170,9 +206,11 @@ function Preview() {
     </div>
     <MemoryRouter initialEntries={['/sales-workspace/deals']}>
       <DealsApiContext.Provider value={api}>
-        <ReservationGateActionsContext.Provider value={gates}>
-          <DealsPage key={key} files={{ upload: async (file) => `qa-file-${file.name}`, open: async () => { window.alert('Synthetic file'); } }} />
-        </ReservationGateActionsContext.Provider>
+        <ReservationRequestsApiContext.Provider value={requestsApi}>
+          <ReservationGateActionsContext.Provider value={gates}>
+            <DealsPage key={key} files={{ upload: async (file) => `qa-file-${file.name}`, open: async () => { window.alert('Synthetic file'); } }} />
+          </ReservationGateActionsContext.Provider>
+        </ReservationRequestsApiContext.Provider>
       </DealsApiContext.Provider>
     </MemoryRouter>
   </div>;

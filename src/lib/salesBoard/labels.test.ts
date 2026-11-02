@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Attention } from './client';
-import { alarmLink, attentionCount, attentionState, BUCKET_ORDER, METRIC_LABEL, rateText, RULES, ruleTitle, STAGE_METRIC, STAGE_TITLE } from './labels';
+import { alarmLink, attentionCount, attentionState, BUCKET_ORDER, METRIC_LABEL, rateText, rowStatusLabel, RULES, ruleTitle, stageDrill, STAGE_METRIC, STAGE_TITLE } from './labels';
 import { rangeFor } from '@/lib/levelZero/report';
 
 const NOW = Date.parse('2026-11-02T09:00:00Z');
@@ -62,6 +62,31 @@ describe('Wording follows the database', () => {
     const block = reads.slice(reads.indexOf('board_client_bucket(p_data jsonb)'), reads.indexOf('board_events(p_ws uuid'));
     for (const [, b] of block.matchAll(/THEN '([a-z_]+)'/g)) expect(BUCKET_ORDER, b).toContain(b);
     expect(Object.keys(STAGE_TITLE).sort()).toEqual(Object.keys(STAGE_METRIC).sort());
+  });
+});
+
+describe('Every figure opens a list the database knows (Nuzul audit R01)', () => {
+  const drill = readFileSync('supabase/migrations/20261103300400_board_rows.sql', 'utf8');
+  it('names the pipeline lists as the drill reads them', () => {
+    expect(stageDrill('visit')).toBe('stage:visit');
+    expect(stageDrill('visit', { moved: true })).toBe('stage:visit:moved');
+    expect(stageDrill('sale', { now: 'won' })).toBe('stage:sale:now:won');
+    for (const k of Object.keys(STAGE_TITLE)) expect(drill, k).toContain(`'${k}'`);
+  });
+  it('opens a rate on its denominator', () => {
+    expect(drill).toContain("status_key = 'decided' THEN ARRAY['attended', 'no_show']");
+    expect(drill).toContain("status_key = 'counted' THEN ARRAY['on_time', 'late', 'not_done']");
+  });
+  it('labels every status a list row carries, and shows a new one as it is', () => {
+    const events = readFileSync('supabase/migrations/20261102250300_sales_board_reads.sql', 'utf8');
+    for (const s of ['attended', 'no_show', 'awaiting', 'on_time', 'late', 'not_done', 'pending']) {
+      expect(events, s).toContain(`'${s}'`);
+      expect(rowStatusLabel(s, false)).not.toBe(s);
+      expect(rowStatusLabel(s, true)).not.toBe(s);
+    }
+    expect(rowStatusLabel('won', false)).toBe('Sold');
+    expect(rowStatusLabel('something_new', false)).toBe('something_new');
+    expect(rowStatusLabel(null, true)).toBe('');
   });
 });
 

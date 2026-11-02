@@ -29,6 +29,8 @@ Forward migration `20261010033907_level_zero_monitoring.sql` (not applied):
 - **Switch to cash.** A financing outcome with `financing_next_step = switch_to_cash` sets the client's open reservation to `payment_method = cash` (inventory event `set_payment_method`).
 - QA: `node scripts/test-level-zero-report-database.mjs` (agent own-client drafts and refusals, document generation, non-owner manager drafts with the real `record_save`, switch to cash).
 
+Since 2026-11-03 ([docs/sales/lead-to-keys.md](sales/lead-to-keys.md)): cancelling asks for the reason; a price below the list price needs its reason (in Notes) and keeps who approved it and when; approving an offer's discount asks why; «تسجيل البيع» asks for the deed or sale-contract number and records the title transfer with the sale; a second confirmation on a unit is refused with `unit_taken`, naming the reservation that holds it.
+
 ## Verification and release
 
 - `node scripts/reservation-qa/test-database.mjs`: 45 synthetic embedded Postgres checks covering both records' stages/statuses, cancellation, draft/confirmed expiry, management holds, open inventory totals, snapshots, request reuse, permissions, immutability and the rollback-only release fixture.

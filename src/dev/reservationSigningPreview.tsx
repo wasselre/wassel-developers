@@ -79,6 +79,8 @@ const actions: ReservationGateActions = {
   saveSignedCopy: async (_r, pdf) => { db.copyUrl = URL.createObjectURL(pdf); changed(); return 'signed-copy-file'; },
 };
 let setLink: (t: string) => void = () => undefined;
+// Another client's reservation of this unit was confirmed (docs/sales/lead-to-keys.md): the link says so.
+let takenByOther = false;
 
 // The customer's API, answered in memory.
 receiptStorage.upload = async () => true;
@@ -90,12 +92,13 @@ window.fetch = async (input, init) => {
   if (!db.link || body.token !== db.link.token) return ok({ state: 'gone' });
   const status = String(db.data.reservation_status);
   switch (body.action) {
-    case 'open': return ok({ state: 'active', phone_masked: '055•••••67', title: formRow.form.title, code_channel: 'whatsapp', signed_in: db.session });
+    case 'open': return ok({ state: takenByOther ? 'unit_taken' : 'active', phone_masked: '055•••••67', title: formRow.form.title, code_channel: 'whatsapp', signed_in: db.session });
     case 'send_code': event('code_sent'); return ok({ ok: true });
     case 'verify': if (body.code !== '123456') { event('code_wrong'); return ok({ error: 'wrong', remaining: 3 }); }
       db.session = true; event('phone_verified'); if (!db.data.opened_at) patch({ opened_at: now() }); return ok({ ok: true });
   }
   if (!db.session) return ok({ error: 'session' });
+  if (takenByOther && body.action !== 'copy') return ok({ error: 'unit_taken' });
   const client = db.signatures.find((s) => s.party === 'client'), company = db.signatures.find((s) => s.party === 'company');
   switch (body.action) {
     case 'view': return ok({ template_json: doc.template_json, snapshot, document_hash: HASH, status, expires_at: db.data.expires_at, held: held(), paper_signed: !!db.data.signed_document_file_id,
@@ -123,7 +126,8 @@ function Preview() {
   return <div dir="rtl" className="p-4 max-w-5xl mx-auto">
     <p className="text-xs text-charcoal/60 mb-2">Disposable local QA · synthetic data · no backend · code 123456</p>
     <div className="flex gap-2 mb-4">{(['settings', 'agent', 'customer'] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`px-3 py-1.5 rounded-lg border ${tab === t ? 'bg-copper text-white' : 'bg-white'}`}>{t}</button>)}
-      {db.copyUrl && <a href={db.copyUrl} download="qa-signed-copy.pdf" className="px-3 py-1.5 rounded-lg border bg-white text-copper">QA signed PDF</a>}</div>
+      {db.copyUrl && <a href={db.copyUrl} download="qa-signed-copy.pdf" className="px-3 py-1.5 rounded-lg border bg-white text-copper">QA signed PDF</a>}
+      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={takenByOther} onChange={(e) => { takenByOther = e.target.checked; force((n) => n + 1); }} />unit taken by another reservation</label></div>
     {tab === 'settings' && <ReservationFormSection {...({} as SectionProps)} api={formApi} />}
     {tab === 'agent' && <div className="max-w-md text-xs"><ReservationGateActionsContext.Provider value={actions}>
       <ReservationGates reservation={reservation} isAr canAct={false} canConfirm={false} busy={false} run={actions.run} />

@@ -35,6 +35,7 @@ import RecordFilesPanel from "@/pages/Records/components/RecordFilesPanel";
 import ReservationTool from "@/components/ReservationTool";
 import ReservationGates from "./ReservationGates";
 import { useHas } from "@/lib/access/useAccess";
+import { dealError } from "@/lib/deals/errors";
 
 export default function CommercialPanel({
   unit,
@@ -50,6 +51,10 @@ export default function CommercialPanel({
   const [draftId, setDraftId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Actions that need their reason or evidence first (docs/sales/lead-to-keys.md): cancelling,
+  // approving a discount (a reason) and recording the sale (the deed or sale contract number).
+  const [ask, setAsk] = useState<{ action: string; id: string; field: "reason" | "deed_number" } | null>(null);
+  const [askValue, setAskValue] = useState("");
   const [templates, setTemplates] = useState<DocumentTemplateBinding[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [reservationTool, setReservationTool] = useState(false);
@@ -258,8 +263,10 @@ export default function CommercialPanel({
         ))
         await preserveInventoryPdf(doc);
       setForm(null);
+      return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(dealError(e, isAr));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -280,6 +287,51 @@ export default function CommercialPanel({
       />
     </label>
   );
+  const askBtn = (label: string, action: string, id: string, field: "reason" | "deed_number") => (
+    <button
+      type="button"
+      disabled={busy || !inventory.ready}
+      onClick={() => { setAsk({ action, id, field }); setAskValue(""); }}
+      className="rounded-lg border border-sand px-2 py-1 text-xs text-copper disabled:opacity-40"
+    >
+      {label}
+    </button>
+  );
+  const askForm = (id: string) =>
+    ask && ask.id === id && (
+      <form
+        className="mt-2 flex flex-wrap items-end gap-2 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const value = askValue.trim();
+          // Closed only when it worked: a refusal stays beside what it refused.
+          void run(ask.action, id, { [ask.field]: value, ...(ask.field === "reason" ? { notes: value } : {}) }).then((ok) => { if (ok) setAsk(null); });
+        }}
+      >
+        <label className="grid flex-1 gap-1">
+          {ask.field === "deed_number"
+            ? txt("رقم الصك أو عقد البيع (يُسجَّل الإفراغ والبيع معاً)", "Deed or sale contract number (records the transfer and the sale together)")
+            : ask.action === "approve_offer"
+              ? txt("سبب اعتماد الخصم", "Why the discount is approved")
+              : txt("سبب إلغاء الحجز", "Why the reservation is cancelled")}
+          <input
+            className="form-input w-full"
+            dir={ask.field === "deed_number" ? "ltr" : undefined}
+            value={askValue}
+            onChange={(e) => setAskValue(e.target.value)}
+            maxLength={ask.field === "deed_number" ? 60 : 500}
+            required
+            autoFocus
+          />
+        </label>
+        <button type="submit" disabled={busy || !askValue.trim()} className="rounded-lg bg-copper px-2 py-1 text-white disabled:opacity-40">
+          {txt("تأكيد", "Confirm")}
+        </button>
+        <button type="button" className="rounded-lg border border-sand px-2 py-1 text-copper" onClick={() => setAsk(null)}>
+          {txt("تراجع", "Back")}
+        </button>
+      </form>
+    );
   const btn = (
     label: string,
     action: string,
@@ -388,6 +440,16 @@ export default function CommercialPanel({
             {txt("حد الخصم دون اعتماد", "Discount approval threshold")}:{" "}
             {inventory.discountLimit}%
           </p>
+          {form === "reservation" &&
+            Number(values.agreed_price) > 0 &&
+            Number(values.agreed_price) < Number(unit.data.total_price) && (
+              <p className="text-xs text-amber-800">
+                {txt(
+                  "سعر أقل من سعر القائمة: اكتب سببه في الملاحظات، ويُحفظ مع من اعتمده ومتى.",
+                  "A price below the list price: write its reason in Notes; it is kept with who approved it and when.",
+                )}
+              </p>
+            )}
           {form === "reservation" && (
             <>
               {input(
@@ -555,10 +617,11 @@ export default function CommercialPanel({
                 )}
                 {o.data.offer_status === "pending_approval" &&
                   holdsConfirm &&
-                  btn(
+                  askBtn(
                     txt("اعتماد وإصدار", "Approve & Issue"),
                     "approve_offer",
                     o.id,
+                    "reason",
                   )}
                 {o.data.offer_status === "sent" &&
                   btn(
@@ -572,6 +635,7 @@ export default function CommercialPanel({
                   btn(txt("رفض العرض", "Reject Offer"), "reject_offer", o.id)}
               </div>
             )}
+            {askForm(o.id)}
             <button
               className="text-copper"
               onClick={() =>
@@ -630,23 +694,25 @@ export default function CommercialPanel({
                   String(r.data.reservation_status),
                 ) &&
                   canUnit &&
-                  btn(
+                  askBtn(
                     txt("إلغاء الحجز", "Cancel Reservation"),
                     "cancel_reservation",
                     r.id,
+                    "reason",
                   )}
                 {r.data.reservation_status === "confirmed" &&
                   canUnit &&
-                  btn(txt("تسجيل البيع", "Mark as Sold"), "sell", r.id)}
+                  askBtn(txt("تسجيل البيع", "Mark as Sold"), "sell", r.id, "deed_number")}
               </div>
             )}
+            {askForm(r.id)}
             <ReservationGates
               reservation={r}
               isAr={isAr}
               canAct={can(rm, "edit") && canUnit && inventory.ready}
               canConfirm={holdsConfirm}
               busy={busy}
-              run={(action, id, payload) => run(action, id, payload)}
+              run={async (action, id, payload) => { await run(action, id, payload); }}
             />
             <RecordFilesPanel modelId={r.model_id} recordId={r.id} />
           </article>

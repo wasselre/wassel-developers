@@ -9,7 +9,7 @@
  * Cancelled or expired reservations with payment evidence keep the refund path.
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Banknote, CheckCircle2, CircleDashed, Copy, Download, FileCheck2, MessageCircle, MessageSquare, Paperclip, Send, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Banknote, CheckCircle2, CircleDashed, Copy, Download, FileCheck2, Link2Off, MessageCircle, MessageSquare, Paperclip, Send, ShieldCheck } from 'lucide-react';
 import type { JSONContent } from '@tiptap/core';
 import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
@@ -22,6 +22,7 @@ import { refreshInventory } from '@/lib/inventory/client';
 import { buildSignedReservationPdf, type ReservationSignatures } from '@/lib/reservations/pdf';
 import { companyProfileNow } from '@/lib/companyProfile/client';
 import { copyMessage, linkMessage, reservationLinkUrl, reservationStaff, sendReservationSms, SmsDisabledError, whatsappShareUrl, type StaffSigningState } from '@/lib/reservations/signing';
+import { dealError } from '@/lib/deals/errors';
 
 export interface ReservationFile { id: string; name: string; mime?: string }
 export interface ReservationGateActions {
@@ -82,6 +83,9 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [shownLink, setShownLink] = useState<string | null>(null);
+  // Withdrawing the customer link needs a reason, kept with who and when (Nuzul audit D02).
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawReason, setWithdrawReason] = useState('');
   const busy = busyProp || working;
   const active = ['draft', 'confirmed', 'sold'].includes(status);
 
@@ -109,7 +113,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
         : /not a Saudi mobile number/.test(message)
           ? t(`رقم جوال العميل في نموذج الحجز${phone ? ` (⁦${phone}⁩)` : ''} ليس جوالاً سعودياً صحيحاً، فلا يمكن إرسال الرابط أو رمز التحقق. صحّح رقم العميل ثم ألغِ الحجز وأنشئه من جديد، أو حمّل PDF وأرسله بنفسك.`,
               `The client phone on the reservation form${phone ? ` (${phone})` : ''} is not a valid Saudi mobile, so the link and code cannot be sent. Correct the client's phone, then cancel and create the reservation again, or download the PDF and send it yourself.`)
-          : message });
+          : dealError(e, isAr) });
     } finally { setWorking(false); }
   };
   const openFile = (id: unknown) => void attempt(async () => { window.open((await signDownloadUrl(String(id))).url, '_blank', 'noopener'); });
@@ -187,21 +191,35 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
     const gaps = confirmationGaps(d, canConfirm, state?.company_signature_ready ?? true);
     const clientSig = state?.signatures.find((s) => s.party === 'client');
     const link = state?.link;
+    // Another reservation won this unit: nothing more can be sent, signed or confirmed (Nuzul audit I02).
+    const taken = state?.unit_taken ?? null;
     const sendButtons = <div className="mt-1 flex flex-wrap items-center gap-1">
-      {canAct && <button type="button" disabled={disabled} onClick={() => void sendSms('link')} className={small}><MessageSquare size={12} />{t('إرسال الرابط للعميل', 'Send the link')}</button>}
-      {canAct && <button type="button" disabled={disabled} onClick={() => void whatsapp('link')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>}
-      {canAct && <button type="button" disabled={disabled} onClick={() => void copyLink()} className={small}><Copy size={12} />{t('نسخ الرابط', 'Copy link')}</button>}
+      {canAct && <button type="button" disabled={disabled || !!taken} onClick={() => void sendSms('link')} className={small}><MessageSquare size={12} />{t('إرسال الرابط للعميل', 'Send the link')}</button>}
+      {canAct && <button type="button" disabled={disabled || !!taken} onClick={() => void whatsapp('link')} className={small}><MessageCircle size={12} />{t('من واتسابي', 'From my WhatsApp')}</button>}
+      {canAct && <button type="button" disabled={disabled || !!taken} onClick={() => void copyLink()} className={small}><Copy size={12} />{t('نسخ الرابط', 'Copy link')}</button>}
+      {canAct && link && !withdrawing && <button type="button" disabled={disabled} onClick={() => setWithdrawing(true)} className={small}><Link2Off size={12} />{t('سحب الرابط', 'Withdraw the link')}</button>}
       <button type="button" disabled={busy || !state?.document?.file_id} onClick={() => void documentPdf()} className={small}><Download size={12} />PDF</button>
       {!d.sent_at && canAct && <button type="button" disabled={disabled} onClick={() => void attempt(() => act('mark_reservation_sent', reservation.id, { channel: 'other' }))} className={small}><Send size={12} />{t('أرسلته يدوياً', 'I sent it myself')}</button>}
     </div>;
+    const withdrawForm = withdrawing && <form className="mt-1 flex flex-wrap items-end gap-1" onSubmit={(e) => {
+      e.preventDefault();
+      void attempt(async () => { await staff('revoke_link', reservation.id, { reason: withdrawReason.trim() }); setWithdrawing(false); setWithdrawReason(''); return t('سُحب الرابط ولم يعد يعمل.', 'The link was withdrawn and no longer works.'); });
+    }}>
+      <label className="grid flex-1 gap-1 text-[11px]">{t('سبب سحب الرابط', 'Why the link is withdrawn')}
+        <input className="form-input w-full text-xs" value={withdrawReason} onChange={(e) => setWithdrawReason(e.target.value)} maxLength={500} required autoFocus /></label>
+      <button type="submit" disabled={disabled || !withdrawReason.trim()} className={small}>{t('سحب', 'Withdraw')}</button>
+      <button type="button" className={small} onClick={() => setWithdrawing(false)}>{t('تراجع', 'Back')}</button>
+    </form>;
     return (
       <div className="rounded-lg border border-sand/70 bg-cream/40 p-2.5 space-y-2" data-testid="reservation-gates">
+        {taken && <p role="alert" className="flex items-start gap-1 rounded bg-red-50 p-2 text-red-800"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
+          {t(`حُجزت هذه الوحدة لعميل آخر (الحجز ${taken.number})، فلا يمكن إرسال هذا الطلب أو تأكيده.`, `This unit is held by another reservation (${taken.number}), so this request cannot be sent or confirmed.`)}</p>}
         <p className="font-semibold text-chocolate">{t('مراحل الحجز', 'Reservation progress')}{state?.held && <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-normal text-amber-800">{t('محجوز مؤقتاً بانتظار التأكيد — لا ينتهي تلقائياً', 'Held for confirmation — does not expire')}</span>}</p>
         <ol className="space-y-2">
           {step(true, t('طلب الحجز', 'Reservation requested'), <span className="text-charcoal/60">{t('الوحدة «طلب حجز» ومتاحة للبيع حتى التأكيد.', 'The unit shows “Requested reservation” and stays open for sale until confirmed.')}</span>, d.reservation_date)}
           {step(!!d.sent_at, t('إرسال النموذج للعميل', 'Form sent to the client'), <>
             {!!d.sent_at && <span className="text-charcoal/60">{t('عبر ', 'by ')}{(CHANNEL[String(d.sent_channel)] ?? CHANNEL.other!)[isAr ? 0 : 1]}{link && <>{t(' · رابط نشط للجوال ', ' · active link for ')}<bdi dir="ltr">{link.phone_masked}</bdi></>}</span>}
-            {sendButtons}</>, d.sent_at)}
+            {sendButtons}{withdrawForm}</>, d.sent_at)}
           {step(!!d.opened_at, link?.verified_at ? t('فتح العميل النموذج وتحقق من جواله', 'Client opened it and verified the phone') : t('فتح العميل النموذج', 'Client opened it'), link?.last_code_at && !d.opened_at ? <span className="text-charcoal/60">{t('أُرسل رمز التحقق ', 'Code sent ')}{when(link.last_code_at)}</span> : undefined, d.opened_at)}
           {step(!!(d.client_signed_at || d.signed_document_file_id), t('توقيع العميل', 'Client signed'), clientSig
             ? <div className="mt-1 flex items-center gap-2 text-charcoal/60"><img src={clientSig.image} alt="" className="h-8 rounded bg-white px-1" />{clientSig.signer_name} · {t('عبر الرابط', 'on the link')}</div>
@@ -224,7 +242,7 @@ export default function ReservationGates({ reservation, isAr, canAct: canActProp
           ))}
         </ol>
         {canAct && <div className="flex flex-wrap items-center gap-2 border-t border-sand/50 pt-2">
-          <button type="button" disabled={busy || gaps.length > 0} onClick={() => void confirm()}
+          <button type="button" disabled={busy || gaps.length > 0 || !!taken} onClick={() => void confirm()}
             className="inline-flex items-center gap-1 rounded-lg bg-copper px-3 py-1.5 font-semibold text-white disabled:opacity-40" data-testid="confirm-reservation">
             <ShieldCheck size={13} />{working ? t('جارٍ التأكيد والتوقيع…', 'Confirming and signing…') : t('تأكيد استلام الدفعة', 'Confirm payment received')}
           </button>

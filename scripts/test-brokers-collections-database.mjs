@@ -178,7 +178,9 @@ const generate = async (user, unitId, clientId, extra = {}) => asUser(user, () =
 const PNG = 'data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'A');
 const formGet = async (user) => asUser(user, () => scalar('select public.app_reservation_form_get()'));
 const formSave = async (user, form, base) => asUser(user, () => scalar('select public.app_reservation_form_save($1,$2)', [JSON.stringify(form), base]));
-{ const f = await formGet(U.manager); await formSave(U.manager, { ...f.form, signatory: { name: 'Synthetic Signatory', title: 'المدير' }, signature_image: PNG }, f.version); }
+// The seeded form is blank on purpose (each company writes its own), so the check fills in its terms and bank.
+{ const f = await formGet(U.manager); await formSave(U.manager, { ...f.form, terms: ['Synthetic term'], bank: { name: 'Synthetic bank', account_name: 'Synthetic developer', iban: 'SA' + '0'.repeat(22) },
+  fee: 20000, signatory: { name: 'Synthetic Signatory', title: 'المدير' }, signature_image: PNG }, f.version); }
 const PJ = await insert('all_projects', { project_name: 'Synthetic project one' });
 const P2 = await insert('all_projects', { project_name: 'Synthetic project two' });
 let unitSeq = 0;

@@ -131,9 +131,10 @@ export const TRANSFER_LABEL: Record<TransferStatus, [string, string]> = {
 };
 
 // ---------------------------------------------------------------- what a deal waits for
-export type DealFlag = 'expiring' | 'hold_ended' | 'not_sent' | 'awaiting_confirmation' | 'choose_method' | 'financing_stale' | 'financing_decision'
+export type DealFlag = 'unit_taken' | 'expiring' | 'hold_ended' | 'not_sent' | 'awaiting_confirmation' | 'choose_method' | 'financing_stale' | 'financing_decision'
   | 'transfer_overdue' | 'handover_unplanned' | 'handover_overdue' | 'refund_pending';
 export const FLAG_LABEL: Record<DealFlag, [string, string]> = {
+  unit_taken: ['الوحدة محجوزة لعميل آخر', 'The unit is reserved for another client'],
   expiring: ['ينتهي الحجز خلال ٣ أيام', 'Hold ends within 3 days'],
   hold_ended: ['انتهت مدة الحجز', 'The hold has ended'],
   not_sent: ['لم يُرسل النموذج للعميل', 'Form not sent to the client'],
@@ -158,6 +159,8 @@ export function dealFlags(d: DealRow, now: Date = new Date()): DealFlag[] {
   const expires = d.expires_at ? new Date(d.expires_at).getTime() : null;
   const today = riyadhDay(now);
   if (stage === 'requested') {
+    // A request never holds its unit as reserved or sold: another reservation won it (Nuzul audit I02).
+    if (d.unit.status === 'reserved' || d.unit.status === 'sold') flags.push('unit_taken');
     if (!d.sent_at) flags.push('not_sent');
     if (d.receipt_at) flags.push('awaiting_confirmation');
     else if (expires !== null && expires - t <= 3 * DAY) flags.push('expiring');
@@ -230,9 +233,18 @@ export function filterDeals(rows: DealRow[], f: DealFilters, now: Date = new Dat
   }).sort((a, b) => lastMoveAt(b).localeCompare(lastMoveAt(a)));
 }
 
-/** How many deals each stage holds (and how many need action), for the stage row. */
-export function stageCounts(rows: DealRow[], now: Date = new Date()): Record<DealStage | 'open' | 'needs_action', number> {
+/**
+ * How many deals each stage holds (and how many need action), for the stage row. Given the other
+ * filters, each count is exactly what its chip shows when picked (the board's counts match their
+ * rows, Nuzul audit R01); without them, it counts every deal.
+ */
+export function stageCounts(rows: DealRow[], now: Date = new Date(), f?: DealFilters): Record<DealStage | 'open' | 'needs_action', number> {
   const counts = Object.fromEntries([...DEAL_STAGES, 'open', 'needs_action'].map((k) => [k, 0])) as Record<DealStage | 'open' | 'needs_action', number>;
+  if (f) {
+    for (const s of [...DEAL_STAGES, 'open'] as const) counts[s] = filterDeals(rows, { ...f, stage: s }, now).length;
+    counts.needs_action = filterDeals(rows, { ...f, needsAction: true }, now).length;
+    return counts;
+  }
   for (const d of rows) {
     const s = dealStage(d);
     counts[s]++;
@@ -258,6 +270,7 @@ export const EVENT_LABEL: Record<string, [string, string]> = {
   confirm_reservation: ['تأكيد الحجز واستلام الدفعة', 'Reservation and payment confirmed'],
   cancel_reservation: ['إلغاء الحجز', 'Reservation cancelled'],
   expired: ['انتهت مدة الحجز', 'Reservation expired'],
+  unit_taken: ['حُجزت الوحدة لعميل آخر', 'The unit was reserved for another client'],
   sell: ['تسجيل البيع', 'Sale recorded'],
   draft_offer: ['مسودة عرض سعر', 'Price offer drafted'],
   issue_offer: ['إصدار عرض سعر', 'Price offer issued'],

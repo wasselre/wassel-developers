@@ -88,6 +88,22 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_document_templates: { kind: 'technical', key: 'document_templates.manage' },
   // The Website workspace (docs/website.md); each tab and action checks its own key.
   settings_website: { kind: 'website', key: 'website.view' },
+  // Property management (docs/property-management.md): the workspace opens for whoever holds
+  // one of its sections' keys (its default role holds none, so a portal account never sees it).
+  // Ejar follows the leasing key; the portal any portal key.
+  property_management: { kind: 'property', key: 'pm.today.view', or: [['property', 'pm.properties.view'], ['property', 'pm.parties.view'], ['property', 'pm.agreements.view'], ['property', 'pm.leasing.view'], ['property', 'pm.rent.view'], ['property', 'pm.finance.view'], ['property', 'pm.maintenance.view'], ['property', 'pm.import'], ['property', 'pm.settings']] },
+  pm_today: { kind: 'property', key: 'pm.today.view' },
+  pm_properties: { kind: 'property', key: 'pm.properties.view' },
+  pm_people: { kind: 'property', key: 'pm.parties.view' },
+  pm_agreements: { kind: 'property', key: 'pm.agreements.view' },
+  pm_leasing: { kind: 'property', key: 'pm.leasing.view' },
+  pm_rent: { kind: 'property', key: 'pm.rent.view' },
+  pm_finance: { kind: 'property', key: 'pm.finance.view' },
+  pm_maintenance: { kind: 'property', key: 'pm.maintenance.view' },
+  pm_ejar: { kind: 'property', key: 'pm.leasing.view' },
+  pm_imports: { kind: 'property', key: 'pm.import' },
+  pm_settings: { kind: 'property', key: 'pm.settings' },
+  property_portal: { kind: 'property', key: 'pm.portal.owner', or: [['property', 'pm.portal.tenant'], ['property', 'pm.portal.contractor']] },
 };
 
 /** Every app page decided by workspace permissions. */

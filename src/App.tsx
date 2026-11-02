@@ -55,6 +55,8 @@ const ClientDetailPage = lazy(() => import('@/pages/Clients/ClientDetailPage'));
 const OurProjectsPortfolioPage = lazy(() => import('@/pages/Projects/OurProjectsPortfolioPage'));
 const ProjectsInventoryWorkspace = lazy(() => import('@/pages/ProjectsInventory/ProjectsInventoryWorkspace'));
 const SalesWorkspace = lazy(() => import('@/pages/Sales/SalesWorkspace'));
+const PropertyWorkspace = lazy(() => import('@/pages/PropertyManagement/PropertyWorkspace'));
+const PropertyPortalPage = lazy(() => import('@/pages/PropertyManagement/PortalPage'));
 const MyClientsPage = lazy(() => import('@/pages/Sales/MyClientsPage'));
 const MyTasksPage = lazy(() => import('@/pages/Sales/MyTasksPage'));
 const SalesManagerPage = lazy(() => import('@/pages/Sales/SalesManagerPage'));
@@ -424,6 +426,10 @@ export default function App() {
           <Route path="/sales-workspace" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/:section" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/whatsapp/:recordId" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
+          {/* Property management (docs/property-management.md): sections open by their own keys inside. */}
+          <Route path="/property-management" element={<RequirePageAccess pageId="property_management"><PropertyWorkspace /></RequirePageAccess>} />
+          <Route path="/property-management/:section" element={<RequirePageAccess pageId="property_management"><PropertyWorkspace /></RequirePageAccess>} />
+          <Route path="/property-portal" element={<RequirePageAccess pageId="property_portal"><PropertyPortalPage /></RequirePageAccess>} />
           {/* The old in-Sales marketing page is gone. Anyone with a bookmark
               (or a profile whose sidebar still points here) lands in the new
               workspace instead of on a blank route. */}

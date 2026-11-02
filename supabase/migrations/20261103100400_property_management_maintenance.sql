@@ -13,8 +13,9 @@
 --
 -- Deposits at move-out (PM11): deductions each name their reason and evidence, a second
 -- person approves, a disputed deposit stays held, and nothing is forfeited by a timer.
--- Settling records the refund the company paid and moves the deductions to the owners;
--- that part needs rent and owner money switched on.
+-- Settling records the refund the company paid and moves the deductions to the owners.
+-- Deposits belong to rent and owner money: the amount held comes from the rent ledger, so
+-- listing them and every deposit step need that switched on.
 --
 -- Additive and backward compatible.
 BEGIN;

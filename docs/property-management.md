@@ -130,7 +130,7 @@ npx vitest run src/lib/propertyManagement            # labels, refusals, CSV par
 node scripts/verify.mjs --full
 ```
 
-On 2026-11-03 the 48 database checks and every repo check passed except `npm audit`, which reports a moderate `minimatch` advisory through `exceljs` that predates this branch. Every section was walked at 375 px in Arabic and English with money on and off: no overflow, no raw codes.
+On 2026-11-03 the 48 database checks and every repo check passed except `npm audit`, which reports a moderate `minimatch` advisory through `exceljs` that predates this branch. Every section was walked at 375 px in Arabic and English with money on and off: no overflow, no raw codes. A read-only check the same day on the test company (`wd-test`) and Mena (`wd-mena`): the two functions the leasing migration patches (`wa_agent_block`, `wa_agent_followup_tick`) are byte-identical there to the test chain's (same `pg_get_functiondef` md5), each patch text occurs exactly once, the access helpers exist, and no `property` kind, `app_pm_*` object or `pm.*` key exists yet. The migrations were not run there, not even in a rolled-back transaction.
 
 ## Known follow-ups
 

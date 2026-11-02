@@ -24,6 +24,7 @@ import type { FinderMatch } from '@/lib/matching/projectFinder';
 import MessageThread from './MessageThread';
 import type { MessageProjectActions } from './MessageBubble';
 import Composer, { OfflineChatDraft } from './Composer';
+import OfficialChatBar from '@/pages/WhatsAppCloud/OfficialChatBar';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import ClientAgentReview from '@/lib/whatsappAgent/ClientAgentReview';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
@@ -709,6 +710,9 @@ export default function ChatDetail({ recordId, line = null }: {
           would be rejected on the way out (see conversationIdentity.ts).
           Edge-to-edge and pinned at the bottom on mobile; inset on desktop. */}
       <div className="px-0 pb-0 md:px-3 md:pb-3 shrink-0 safe-bottom md:pb-3">
+        {identity.status === 'ready' && waDevices.find((d) => d.device_id === identity.deviceId)?.provider === 'meta_cloud' && (
+          <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
+        )}
         {identity.status === 'ready' ? <Composer identity={identity} /> : !whatsappReadiness.sendingEnabled && chatWid && kind === 'user' ? <OfflineChatDraft key={chatWid} chatWid={chatWid} isAr={isAr} /> : (
           <div className="flex items-center justify-center gap-2 p-4 text-xs text-charcoal/60 border-t border-sand/20 md:border md:rounded-2xl md:mt-3">
             {identity.status === 'loading' && (

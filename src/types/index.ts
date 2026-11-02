@@ -2212,7 +2212,7 @@ export interface WhatsAppNumber {
   created_at: string;
   updated_at: string;
   /** Gateway backing this number. Rows created before the WAHA migration may omit both. */
-  provider?: 'haberchat' | 'waha' | null;
+  provider?: 'haberchat' | 'waha' | 'meta_cloud' | null;
   /** WAHA session name (e.g. 'wassel_main') when provider === 'waha'. */
   session_name?: string | null;
 }
@@ -2283,6 +2283,8 @@ export interface ChatMessage {
    *  .media_filename). Absent when it has none, and on rows stored before
    *  2026-10-18. */
   media_filename?: string | null;
+  /** Why Meta refused a message on an official line (`meta.send_error`); absent on gateway lines. */
+  send_error?: { code: number | null; title: string | null; details: string | null } | null;
   reference: string | null;
   quoted: { wid: string; body: string | null; kind: string } | null;
   /** Voice-note transcription (inbound audio, fal wizper via the Fly worker).

@@ -245,7 +245,11 @@ export async function uploadFile(
  *  header, keeping the phone-based id out of URLs and request logs. */
 export async function fetchFileBlob(fileId: string, deviceId?: string, chatWid?: string): Promise<Blob> {
   const qs = deviceId ? `?${new URLSearchParams({ deviceId }).toString()}` : '';
-  const res = await fetch(`/api/haberchat/files/${encodeURIComponent(fileId)}${qs}`, {
+  // A file received on an official line (`wc_<Meta's id>`) comes through Meta: api/whatsapp/cloud-media.ts.
+  const url = fileId.startsWith('wc_')
+    ? `/api/whatsapp/cloud-media?${new URLSearchParams({ id: fileId }).toString()}`
+    : `/api/haberchat/files/${encodeURIComponent(fileId)}${qs}`;
+  const res = await fetch(url, {
     headers: { ...(await authHeader()), ...(chatWid ? { 'X-Chat-Wid': chatWid } : {}) },
   });
   if (!res.ok) {

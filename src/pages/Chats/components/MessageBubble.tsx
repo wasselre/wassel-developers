@@ -118,6 +118,7 @@ export default function MessageBubble({
         {failed && (
           <div className="mt-1.5 flex items-center gap-2 border-t border-red-200 pt-1.5 text-[11px] text-red-700">
             <span className="font-medium">{isAr ? 'لم تُرسل' : 'Not sent'}</span>
+            {message.send_error && <span>{sendErrorText(message.send_error, isAr)}</span>}
             {onRetry && (
               <button
                 onClick={onRetry}
@@ -684,5 +685,21 @@ function formatTime(iso: string, isAr: boolean): string {
     }).format(d);
   } catch {
     return '';
+  }
+}
+
+/** Meta's reason for refusing a message on an official line, in the person's words. */
+function sendErrorText(error: NonNullable<ChatMessage['send_error']>, isAr: boolean): string {
+  switch (error.code) {
+    case 131047:
+      return isAr ? 'مضى أكثر من ٢٤ ساعة على آخر رسالة من العميل؛ أرسل قالباً معتمداً.' : 'More than 24 hours since the customer wrote; send an approved template.';
+    case 131026:
+      return isAr ? 'تعذر توصيل الرسالة لهذا الرقم.' : 'WhatsApp could not deliver to this number.';
+    case 131049:
+      return isAr ? 'حجبت ميتا رسالة التسويق هذه للحفاظ على تفاعل العملاء.' : 'Meta held this marketing message back to keep customers engaged.';
+    case 131050:
+      return isAr ? 'أوقف العميل رسائل التسويق.' : 'The customer stopped marketing messages.';
+    default:
+      return error.details ?? error.title ?? (error.code !== null ? `Meta ${error.code}` : '');
   }
 }

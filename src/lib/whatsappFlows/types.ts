@@ -87,6 +87,8 @@ export interface FlowGraph {
   version: 1;
   start: NodeId | null;
   nodes: FlowNode[];
+  /** Where the builder draws each step; the runner ignores it. */
+  positions?: Record<NodeId, { x: number; y: number }>;
 }
 
 export type FlowTrigger =

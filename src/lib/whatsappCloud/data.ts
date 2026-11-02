@@ -246,3 +246,17 @@ export function scheduleBroadcast(id: string, at: string | null, version: number
 export function cancelBroadcast(id: string): Promise<CloudBroadcast> {
   return rpc('app_whatsapp_broadcast_cancel', { p_id: id });
 }
+
+// ---------------------------------------------------------------- official lines, as senders see them
+
+export interface OfficialLine {
+  session_name: string;
+  waba_id: string;
+  verified_name: string | null;
+}
+
+export async function loadOfficialLines(): Promise<OfficialLine[]> {
+  const { data, error } = await db().from('app_whatsapp_cloud_lines').select('session_name, waba_id, verified_name').order('session_name');
+  if (error) throw new Error(error.message);
+  return data as OfficialLine[];
+}

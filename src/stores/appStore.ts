@@ -1632,6 +1632,13 @@ interface DbChatMessageRow {
 
 /** Map a `chat_messages` table row to the store's ChatMessage shape. Shared
  *  by the Realtime merge and the mirror-fallback read in loadMessagesForChat. */
+/** Meta's reason on a failed official-line message, if the row carries one. */
+function sendErrorOf(value: unknown): ChatMessage['send_error'] {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as { code?: unknown; title?: unknown; details?: unknown };
+  return { code: typeof v.code === 'number' ? v.code : null, title: typeof v.title === 'string' ? v.title : null, details: typeof v.details === 'string' ? v.details : null };
+}
+
 function dbRowToChatMessage(row: DbChatMessageRow): ChatMessage {
   return {
     id: row.id,
@@ -1650,6 +1657,7 @@ function dbRowToChatMessage(row: DbChatMessageRow): ChatMessage {
     media_size: row.media_size,
     media_caption: row.media_caption,
     media_filename: typeof row.meta?.media_filename === 'string' ? row.meta.media_filename : null,
+    send_error: sendErrorOf(row.meta?.send_error),
     reference: row.reference,
     quoted: row.quoted,
     transcript: row.transcript ?? null,

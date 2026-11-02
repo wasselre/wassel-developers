@@ -33,10 +33,10 @@ SELECT pg_temp.fn_patch('public.app_whatsapp_line_activate(text,text)',
   $p$  IF NOT FOUND OR NOT c.pairing_enabled THEN RAISE EXCEPTION 'This line is not open for pairing'; END IF;
   IF c.provider = 'meta_cloud' THEN RAISE EXCEPTION 'Meta activates an official line'; END IF;$p$);
 
--- People who send messages, broadcast or build flows need to know which lines are official.
+-- People who send messages, broadcast, build flows or manage templates need to know which lines are official.
 DROP POLICY IF EXISTS app_whatsapp_cloud_lines_senders_read ON public.app_whatsapp_cloud_lines;
 CREATE POLICY app_whatsapp_cloud_lines_senders_read ON public.app_whatsapp_cloud_lines FOR SELECT TO authenticated
-  USING ((SELECT app_private.has('sales', 'conversations.send') OR app_private.has('sales', 'broadcasts.send') OR app_private.has('sales', 'automations.manage')));
+  USING ((SELECT app_private.has('sales', 'conversations.send') OR app_private.has('sales', 'broadcasts.send') OR app_private.has('sales', 'automations.manage') OR app_private.has('sales', 'templates.manage')));
 
 -- ---------------------------------------------------------------- permissions
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES

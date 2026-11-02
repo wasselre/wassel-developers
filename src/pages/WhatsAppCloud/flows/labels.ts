@@ -1,0 +1,106 @@
+// The builder's words, in both languages.
+import type { FlowNode, FlowNodeType, FlowTriggerType } from '@/lib/whatsappFlows/types';
+import type { FlowProblemCode } from '@/lib/whatsappFlows/validate';
+import type { Slot } from '@/lib/whatsappFlows/edit';
+
+type Pair = [en: string, ar: string];
+const pick = (pair: Pair, ar: boolean) => (ar ? pair[1] : pair[0]);
+
+const NODE: Record<FlowNodeType, Pair> = {
+  text: ['Message', 'رسالة'],
+  buttons: ['Buttons', 'أزرار'],
+  list: ['Menu list', 'قائمة خيارات'],
+  question: ['Question', 'سؤال'],
+  media: ['Picture or file', 'صورة أو ملف'],
+  condition: ['Condition', 'شرط'],
+  tag: ['Tag', 'وسم'],
+  assign: ['Assign', 'إسناد'],
+  handoff: ['Hand to a person', 'تحويل لموظف'],
+  wait: ['Wait', 'انتظار'],
+  template: ['Template', 'قالب'],
+  set: ['Remember a value', 'حفظ قيمة'],
+  end: ['End', 'نهاية'],
+};
+
+const TRIGGER: Record<FlowTriggerType, Pair> = {
+  keyword: ['Keyword', 'كلمة مفتاحية'],
+  first_message: ['First message', 'أول رسالة'],
+  any_message: ['Default reply', 'الرد الافتراضي'],
+  ad: ['From an ad', 'من إعلان'],
+  button: ['Template button', 'زر في قالب'],
+  manual: ['Started by a person', 'يبدأه موظف'],
+};
+
+const PROBLEM: Record<FlowProblemCode, Pair> = {
+  no_start: ['The flow has no first step.', 'لا توجد خطوة أولى للمسار.'],
+  start_missing: ['The first step was removed.', 'حُذفت الخطوة الأولى.'],
+  too_many_nodes: ['A flow takes up to 200 steps.', 'يتسع المسار لـ٢٠٠ خطوة.'],
+  duplicate_node: ['Two steps share a name.', 'خطوتان بالاسم نفسه.'],
+  missing_next: ['A link points to a step that no longer exists.', 'رابط يشير إلى خطوة لم تعد موجودة.'],
+  empty_text: ['A message is empty.', 'رسالة فارغة.'],
+  text_too_long: ['A message is too long.', 'رسالة أطول من المسموح.'],
+  header_too_long: ['A title is longer than 60 characters.', 'عنوان أطول من ٦٠ حرفاً.'],
+  footer_too_long: ['A footer is longer than 60 characters.', 'تذييل أطول من ٦٠ حرفاً.'],
+  no_choices: ['Add at least one choice.', 'أضف خياراً واحداً على الأقل.'],
+  too_many_choices: ['Up to 3 buttons, or 10 menu rows.', 'حتى ٣ أزرار أو ١٠ خيارات في القائمة.'],
+  choice_title: ['A choice needs a title: up to 20 characters on a button, 24 in a menu.', 'كل خيار يحتاج عنواناً: حتى ٢٠ حرفاً للزر و٢٤ للقائمة.'],
+  choice_description: ['A menu row\'s description is longer than 72 characters.', 'وصف خيار في القائمة أطول من ٧٢ حرفاً.'],
+  choice_id: ['A choice has an invalid id.', 'معرّف خيار غير صالح.'],
+  duplicate_choice: ['Two choices have the same title.', 'خياران بالعنوان نفسه.'],
+  list_button: ['The menu button needs a label of up to 20 characters.', 'زر القائمة يحتاج اسماً حتى ٢٠ حرفاً.'],
+  bad_link: ['A file link must start with https://.', 'رابط الملف يجب أن يبدأ بـ https://.'],
+  caption_too_long: ['A caption is longer than 1,024 characters.', 'تعليق أطول من ١٬٠٢٤ حرفاً.'],
+  bad_variable: ['A value name takes small English letters, digits and underscores.', 'اسم القيمة من حروف إنجليزية صغيرة وأرقام وشرطة سفلية.'],
+  unknown_variable: ['A message uses a value no step saves.', 'رسالة تستخدم قيمة لا تحفظها أي خطوة.'],
+  bad_minutes: ['A wait or a time limit is out of range.', 'مدة انتظار أو مهلة خارج المسموح.'],
+  bad_template: ['Choose an approved template.', 'اختر قالباً معتمداً.'],
+  bad_hours: ['Working hours need a start and an end.', 'ساعات العمل تحتاج بداية ونهاية.'],
+  bad_weekday: ['Choose at least one day.', 'اختر يوماً واحداً على الأقل.'],
+  no_rules: ['A condition needs a rule.', 'الشرط يحتاج قاعدة.'],
+  no_user: ['Choose a person.', 'اختر موظفاً.'],
+  empty_tag_step: ['A tag step needs a tag.', 'خطوة الوسم تحتاج وسماً.'],
+  loop_without_wait: ['Steps loop back without ever waiting for the customer.', 'خطوات تعود على نفسها دون انتظار العميل.'],
+  unreachable: ['Nothing leads to this step.', 'لا شيء يؤدي إلى هذه الخطوة.'],
+  no_trigger: ['Choose what starts the flow.', 'اختر ما يبدأ المسار.'],
+  bad_trigger: ['A trigger is incomplete.', 'محفّز غير مكتمل.'],
+};
+
+export const nodeLabel = (type: FlowNodeType, ar: boolean) => pick(NODE[type], ar);
+export const triggerLabel = (type: FlowTriggerType, ar: boolean) => pick(TRIGGER[type], ar);
+export const problemLabel = (code: FlowProblemCode, ar: boolean) => pick(PROBLEM[code], ar);
+
+/** What a link is called on the canvas and in the step editor. */
+export function slotLabel(node: FlowNode, slot: Slot, ar: boolean): string {
+  if (slot === 'next') return ar ? 'التالي' : 'Next';
+  if (slot === 'otherwise') return node.type === 'condition' ? (ar ? 'غير ذلك' : 'Otherwise') : (ar ? 'إجابة أخرى' : 'Other answer');
+  if (slot === 'timeout') return ar ? 'بلا رد' : 'No reply';
+  if (slot.startsWith('rule:')) return `${ar ? 'قاعدة' : 'Rule'} ${Number(slot.slice(5)) + 1}`;
+  const id = slot.slice('choice:'.length);
+  const choices = node.type === 'buttons' ? node.buttons : node.type === 'list' ? node.rows : [];
+  return choices.find((c) => c.id === id)?.title || (ar ? 'خيار' : 'Choice');
+}
+
+/** A step's first words, for the canvas card and the link pickers. */
+export function nodeSummary(node: FlowNode, ar: boolean): string {
+  switch (node.type) {
+    case 'text':
+    case 'buttons':
+    case 'list':
+    case 'question':
+      return node.text.slice(0, 80);
+    case 'media':
+      return node.caption || node.link;
+    case 'tag':
+      return [...node.add.map((k) => `+${k}`), ...node.remove.map((k) => `−${k}`)].join(' ');
+    case 'wait':
+      return node.minutes % 1440 === 0 ? `${node.minutes / 1440} ${ar ? 'يوم' : 'd'}` : node.minutes % 60 === 0 ? `${node.minutes / 60} ${ar ? 'ساعة' : 'h'}` : `${node.minutes} ${ar ? 'دقيقة' : 'min'}`;
+    case 'template':
+      return node.name;
+    case 'set':
+      return `${node.name} = ${node.value}`;
+    case 'handoff':
+      return node.note ?? '';
+    default:
+      return '';
+  }
+}

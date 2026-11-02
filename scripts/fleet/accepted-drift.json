@@ -1,0 +1,294 @@
+{
+  "about": "Reviewed differences between what one company applied and the file in the code today. A release stops on any other difference. An entry counts only for its company and its exact pair of hashes: a further edit to the file stops the release again. Remove an entry to make that company stop again. Never add one without checking the database itself (scripts/fleet/lib/fingerprint.mjs) and saying what was checked.",
+  "reviewed": "2026-11-02",
+  "entries": [
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005154631_foundation_01.sql",
+      "applied": "f338b86d2acb3a4e11791a53363a33502b17a3a1ab4ca1fb6511f3e804d0c953",
+      "current": "ab08a896e86ebe75e144d55e4b0c598c40c5602d5cb109529d5f58954c3ee6b6",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005154822_foundation_02.sql",
+      "applied": "843c86399d33bb9b76c63659ec00d295c12cedee43b91e8ab6452cd96a79ee5d",
+      "current": "25a5332e2d71fed2b0b75ca4e1bdbfc442b17de4d60a1057fe5c802ea8c5ffed",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005154852_foundation_03.sql",
+      "applied": "5ed80651ab49f28257efe795c69750068f5122a410077f611651ec1a2693a6c6",
+      "current": "27bdc2703a99edf87d167fe33f4d255abc607aec3f43a149aed0084ed40eaa8d",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005154902_foundation_04.sql",
+      "applied": "c10c7ab58fd95f64f81683075bb88ebdba1a41db362fef21366392b9bd02da53",
+      "current": "81d43edb80eed54e3a7775b0d7b81853e85fdfe9e3d19ade57fe5b0b1c10fe61",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155043_foundation_05.sql",
+      "applied": "fd39cfcc32a4eb7908b420562b9d07524bf927f4694a06c364cbfe7dbec69ccf",
+      "current": "27ee33fb2b825e8f5e93eb0eb26494c50d647bb71bd7be29d7dec917b116b36f",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155112_foundation_06.sql",
+      "applied": "9587f5a9b7a314d83e6365788318d9eb34b569dd85a9349d54dee13d1faab907",
+      "current": "6eda8d2abf87bdef6c4c5f94a65cc8883d23d441ea56f1ed4f06c46a6ec87c40",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155118_foundation_07.sql",
+      "applied": "cc0a62c5e951966f2c384ffa51ae63bba4ff2c67d7547ca29aae80302048df4a",
+      "current": "d5c2b7eb0f864ccc59abe47b54b50449e484d18e00f8f84ce56da4c3743f02b7",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155125_foundation_08.sql",
+      "applied": "5522102aaa9d724f7f0f78989d5c7a092106c0be3d25ec74c9b46b108ba224e6",
+      "current": "98461e805ec916af6459ed5acb3bcf49bb49d0c1a4b47a81c01ce27b5d6f3343",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155146_foundation_09.sql",
+      "applied": "5ddbaca798158be7ec52d767e196c8a339bf01820a879a932e8bcd219c4c290e",
+      "current": "538914f5c1cc8acc3f9105313937777bdbb5cc1fed90676e1e9ec4ffa938fb30",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155154_foundation_10.sql",
+      "applied": "eb3162c3c342ac9139b1c71af758eaf0e633c578ebaac9b0ce9c600ab090165f",
+      "current": "53f5154dcc718fc0661010daea5ef85fa635a15fdc1d5e7d3f39becafa6d276c",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155206_foundation_11.sql",
+      "applied": "e3b6d6fde203f3b61fee1dbde10b92e33433d395bd36ae543d329a69719553ea",
+      "current": "09e980033b3ae44d7c87209dfa5a71bcbb7230be8ad7b8e53a5abcea1db814b5",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155245_foundation_12.sql",
+      "applied": "41d2e5adabc44fbe20231a9928766d84501fb6077aaa2657f632f769a6d6e6ab",
+      "current": "79968e4cf2728d1a71c75be2d69e56ee214269dae3fa86bd89e97b9929d58ab6",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155253_foundation_13.sql",
+      "applied": "4c12ce0ed73b97ea99cc75004016db4baac0ff0c24cba59689eb137066496038",
+      "current": "4c5a5b3a0060f33f4aca2207376dae23a008de0f08f896c515e4c2f6c997ba2d",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155259_foundation_14.sql",
+      "applied": "e1d7030c60f114c80c5959606160f13a4f8ea3cb72106612d7675cf1c4d7d202",
+      "current": "c81b44e7c6d421a4fd9146dd358689de2673d9371beda8c07004edcdab7f2a89",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005155648_foundation_15.sql",
+      "applied": "505fb1153cccc079c031c54a9f939d956b067dda1151b36867b4704c4c51646c",
+      "current": "08e573acbc55573f2fe304f4385817a1a43a93824e98f7f8b5da967faad578b5",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005161532_security_boundaries.sql",
+      "applied": "d0d10963844aa2a23e89c30db107a25c5e61e2b08ab2556937bd6a12ad1eb27b",
+      "current": "69801f5c7687549e1d64761ffc8756ff72e0f018e6fd7569fa9d9a713129b25d",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005173928_manual_file_access.sql",
+      "applied": "fb9fbcbf427bade90b3de541becdee99a7426c9a1a0f27a31c676fae87c4f265",
+      "current": "63df8afbffebfe3713f7504c566c51d76dfd41cd47be58ba952815c62c206979",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261005203731_marketing_workspace.sql",
+      "applied": "5fbcf60093303b1b980b7b6e71ae9365b7c921a046dff5d76a41e6808011a635",
+      "current": "e61159f1904f6608961cfd7f1231c47ff3bdf6d86e1715764c06ddda22961511",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261006071240_file_ai_autolink.sql",
+      "applied": "6e1f283fcae92beaece1bf0b4bcd4560a8a64a2e7e212ac23db773e96ff92c7c",
+      "current": "4ebf450505b429f076bb3db261b050c0e416964a0536776c7702d3f4a64e2b95",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261006082135_instagram_publishing.sql",
+      "applied": "d7783b5c7ed42d4062a1b280595ab907f61b3c7e2d8ecf90aeb7fc2947f93973",
+      "current": "a032c8d65b5e30cdfb5464c8da121289733ec199fd0a4784ece3d8676e53f4b8",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261006084359_whatsapp_connection_structure.sql",
+      "applied": "460460efeb747abd8c478250d793095cd063a049bfa943c4ad249a60405b1832",
+      "current": "df3243eee496a387fb900025a929fb0702fa9b6f56eeb585ac46d436cad5e01c",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261007100044_meta_paused_campaigns.sql",
+      "applied": "b9bce83d55d431bd09f8cea4555af1bf0e071cffbfe78b0fa2dc5e17989e9828",
+      "current": "9e1fc4533b617bdadb591e56328b6e79dc7eb0ac8b247b6a6fd42e3028c0525a",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261007105121_meta_full_workflow.sql",
+      "applied": "c087f3fae77bf16f44f73ec16ab2f873c11b33310fceba02ff4527d6bd0cb1a2",
+      "current": "62d5cbc5eba334d67635f35e5f114f1c45fb84b1b96c30b3bbf24a206b6c38ce",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261007164428_whatsapp_client_insights.sql",
+      "applied": "de6bb091d8d452e5095c5e11493415ecef084881bdbd36bb0422ed73d1b5251d",
+      "current": "922fa9b45489534cd2383f3b417550a0cdd0cb50abeb79ed063e47fcc6d63735",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261007173954_whatsapp_report_memory.sql",
+      "applied": "6465d3ebc926533072c22a3db08f23d11444369046c41384d5e624beec898989",
+      "current": "fae13df41cfba9ba1c440c3962a70370565d3eaf78ad3cf32ff5a1c9dcd5b046",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261010005256_level_zero_coverage.sql",
+      "applied": "608eb01be8954df2d249de570d688bd53e19bd0f88de759717709a4ab9446bd1",
+      "current": "69c545d05f6bae982b6dae6f9cefb23d7afd10f55fe83e2003591d76f896d72a",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261010023419_level_zero_journey.sql",
+      "applied": "4630ce232f6dc23bdea40491ec715260ea014c8a09c6ecf8182c686a7e022a89",
+      "current": "c998a75b18e94a4fad1b2645ec523cf39245fbefaaf1963b69f5e785b837f831",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261010175946_maqsam_voice_receiving.sql",
+      "applied": "3307002d4b985c983594f549d12445a0d860af311a8c95dfa71733bfa9ea3490",
+      "current": "bf034756a202801ea01960fdf99b99e9698cce953e50f8b970086208b1b53704",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261010200100_sales_schedules_service_rules.sql",
+      "applied": "6b779a0c3f49fc62cca6915f47101542cf42fb5f7bd413065e9755404c42f317",
+      "current": "9e53141b6780523987fcb76a509705e6a2abd60bd0c5164633292f4e1d4d7ce9",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261010200200_sales_duty_roster.sql",
+      "applied": "c65d4589d65c51d940059ef035309b1c74c02ec289effab31d20c9e500268288",
+      "current": "73546c01859228b95522a2daca1729e16ffc704de189d2417018215dae026794",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261011120000_project_lookups_all_projects.sql",
+      "applied": "f49353dc7a979681002f2594c068a7c19b5e09aa3be427ec64004a9222e7e2dc",
+      "current": "6ea89e7ad9c1b5e538c2243db72abaf940cd793c00640028d4c02889d1f9010a",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261011140000_sales_lines_project_send.sql",
+      "applied": "1dfaa7407ca5cbcf1085a771f14adfc918bf493696939f47761a2301421aab40",
+      "current": "90342f428aecc218878862beb638f462c92435af17612a6b386dfffbf60bd37a",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261013160000_sales_auto_ids.sql",
+      "applied": "cefc8d79a921cda62812859e4478b62e3350673006a7ec8719fde86f8a4c79c9",
+      "current": "8d8b357166ea0f1bd711cceb8352e992028161cbdb9e03a1815d36325acfe5bb",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261018230000_client_summaries.sql",
+      "applied": "24c7ef2c7abe7cc93f295fe20bcef1d9bacc31c9922e6586a61b962478ea9b0d",
+      "current": "8f47f7dd972daa4511d3e3073f3ee7ac4184b458e98e6e347a3b543abe8f7111",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261019180000_ad_leads.sql",
+      "applied": "6bdf027f5a1bc035c9036a68af3597d3c1f4b15e1563d65ade6b546e51aa57c0",
+      "current": "e299b972e24e28574dbd51d0226b1fb385a9fcff6416a85b9bd7c4948224a450",
+      "reason": "applied from commit 039c41c; only whole-line comments changed since"
+    },
+    {
+      "ref": "rcuynkyurmclemfbccvj",
+      "company": "test",
+      "file": "20261020090000_reservation_signing.sql",
+      "applied": "7cd749032b0a0f6c22c2d1e786338358cbaa30d86e4960ead8972dba1dabf934",
+      "current": "eef05e079f748dc0a57df4b5d4286a4d58c9668f804b4a3e6462b4b067f32378",
+      "reason": "applied from commit 039c41c, edited afterwards; the schema fingerprint matched Mena everywhere except three objects, which 20261103200100_drift_repair.sql restates"
+    }
+  ]
+}

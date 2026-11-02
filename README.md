@@ -9,13 +9,16 @@ One codebase runs every company. Each company has its own Supabase project (Mumb
 | Job | Command |
 | --- | --- |
 | Create a company from nothing | `node scripts/fleet/new-company.mjs --slug mena --name-en "Mena" --name-ar "..." --owner-email ... --owner-name ...` |
+| Check one company's migrations, read-only | `node scripts/fleet/apply-chain.mjs --ref <project ref> --check` |
 | Apply migrations to one company | `node scripts/fleet/apply-chain.mjs --ref <project ref>` |
-| Release to every company | `node scripts/fleet/rollout.mjs` |
+| Release to every company | `node scripts/fleet/rollout.mjs`, then `--continue` once the test company is checked |
+| Check one company's roles, read-only | `node scripts/fleet/check-roles.mjs --ref <project ref>` |
+| Export a company and rehearse its restore | `node scripts/fleet/backup-restore.mjs --company <slug>` |
 | Bring a change from the source repository | `node scripts/product/neutralize.mjs --patch <in> <out>`, then check each migration by hand |
 
 Fleet commands need `SUPABASE_ACCESS_TOKEN` and a signed-in Vercel CLI. A new company still needs one DNS record at Hostinger: `CNAME <slug>.app -> cname.vercel-dns.com`.
 
-**Releases.** The test company follows `main`. Every other company follows `release`, which only `rollout.mjs` moves: it checks the test company serves the commit, migrates each company in order, stops at the first failure, then moves `release`.
+**Releases.** The test company follows `main`. Every other company follows `release`, which only `rollout.mjs` moves. It checks every company read-only first: a migration file changed after a company applied it, a record the code does not explain or a database without its record stops it before anything changes. It migrates the test company, reads it back and pauses for a person; `--continue` then migrates each other company, stops at the first one whose database does not match the test company's or whose role checks fail, and finally moves `release` and reads back each company's version. An interrupted run resumes without applying any file twice, and every release is recorded with its decisions. Details: [docs/fleet/releases.md](docs/fleet/releases.md).
 
 **What a company connects itself.** WhatsApp lines (cloud phone and WAHA gateway), Meta assets, bundle.social and its AI keys are per-company values, listed in `.env.example`. Until they are set, each feature says so on screen and stays off.
 

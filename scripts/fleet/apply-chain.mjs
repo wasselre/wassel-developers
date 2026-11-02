@@ -2,78 +2,59 @@
 /**
  * Applies supabase/migrations to one company database, in order, and records each file.
  *
- *   node scripts/fleet/apply-chain.mjs --ref <project ref> [--dry-run]
+ *   node scripts/fleet/apply-chain.mjs --ref <project ref>          check, then apply what is pending
+ *   node scripts/fleet/apply-chain.mjs --ref <project ref> --check  read-only: what is pending and why it would stop
+ *   (--dry-run is the same as --check; --json prints the result as one JSON line; --release <id> names the run)
  *
- * Stops at the first failure, so a company is never left past a broken step. Files already
- * recorded in fleet.applied are skipped, which makes a rerun or a later release safe.
+ * Before anything is applied it compares the company's record with the code (lib/chain.mjs). A
+ * recorded file whose hash differs from today's file, a recorded file the code does not have, a
+ * database with tables but no record, or a new shared version stops it with nothing applied. A
+ * difference reviewed for one company is listed, with its reason, in scripts/fleet/accepted-drift.json.
+ *
+ * Each file runs in one transaction with its own record, behind a lock and a guard that it is not
+ * recorded yet, so an interrupted run (a dropped connection, a lost answer, a closed laptop) is
+ * rerun with the same command and resumes at the next file without applying any file twice.
  */
-import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { runSql, stripOuterTransaction } from './lib/supabase.mjs';
+import { execFileSync } from 'node:child_process';
+import { readAcceptedDrift, readChain } from './lib/chain.mjs';
+import { applyChain, checkCompany } from './lib/apply.mjs';
+import { runSql } from './lib/supabase.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
 const ref = flag('ref');
-const dryRun = args.includes('--dry-run');
+const checkOnly = args.includes('--check') || args.includes('--dry-run');
+const json = args.includes('--json');
 if (!ref) { console.error('Pass --ref <project ref>.'); process.exit(2); }
 
-const DIR = 'supabase/migrations';
-const LEDGER = `
-  CREATE SCHEMA IF NOT EXISTS fleet;
-  REVOKE ALL ON SCHEMA fleet FROM PUBLIC, anon, authenticated;
-  CREATE TABLE IF NOT EXISTS fleet.applied (
-    file text PRIMARY KEY,
-    sha256 text NOT NULL,
-    applied_at timestamptz NOT NULL DEFAULT now()
-  );`;
+const head = () => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
+const say = (line) => { if (!json) console.log(line); };
 
-const quote = (value) => `'${value.replaceAll("'", "''")}'`;
-
-/** The API refuses large bodies, so a big file travels in parts and runs as one statement. */
-const MAX_REQUEST_BYTES = 900_000;
-const PART_CHARS = 350_000;
-
-async function runLarge(sql) {
-  await runSql(ref, `
-    CREATE TABLE IF NOT EXISTS fleet.payload (part integer PRIMARY KEY, fragment text NOT NULL);
-    TRUNCATE fleet.payload;`);
-  let part = 0;
-  for (let at = 0; at < sql.length; at += PART_CHARS) {
-    part += 1;
-    const fragment = sql.slice(at, at + PART_CHARS);
-    await runSql(ref, `INSERT INTO fleet.payload VALUES (${part}, $fleetpart$${fragment}$fleetpart$)`);
-  }
-  await runSql(ref, `DO $fleetrun$ BEGIN
-    EXECUTE (SELECT string_agg(fragment, '' ORDER BY part) FROM fleet.payload);
-  END $fleetrun$;`);
-  await runSql(ref, 'DROP TABLE fleet.payload');
+function report(result) {
+  say(`${result.applied} recorded (${result.matching} match the code), ${result.pending.length} pending`);
+  for (const item of result.drift) say(`${item.accepted ? 'accepted' : 'CHANGED '} ${item.file}${item.accepted ? `: ${item.accepted}` : ''}`);
+  for (const warning of result.warnings.filter((w) => !w.includes('applied in an earlier form'))) say(`warning: ${warning}`);
+  for (const stop of result.stops) say(`STOP: ${stop}`);
 }
 
-const apply = (sql) => (Buffer.byteLength(sql) > MAX_REQUEST_BYTES ? runLarge(sql) : runSql(ref, sql));
-
 async function main() {
-  const files = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
-  await runSql(ref, LEDGER);
-  const rows = await runSql(ref, 'SELECT file FROM fleet.applied');
-  const done = new Set(rows.map((row) => row.file));
-  const pending = files.filter((f) => !done.has(f));
-  console.log(`${files.length} files, ${done.size} applied, ${pending.length} pending`);
-  if (dryRun) { pending.forEach((f) => console.log(`would apply ${f}`)); return; }
-  for (const [index, file] of pending.entries()) {
-    const sql = readFileSync(join(DIR, file), 'utf8');
-    const hash = createHash('sha256').update(sql).digest('hex');
-    const started = Date.now();
-    try {
-      await apply(stripOuterTransaction(sql));
-      await runSql(ref, `INSERT INTO fleet.applied(file, sha256) VALUES (${quote(file)}, ${quote(hash)})`);
-    } catch (error) {
-      console.error(`FAILED ${file} (${index + 1}/${pending.length})\n${error.message}`);
-      process.exit(1);
-    }
-    console.log(`ok ${file} ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  const chain = readChain();
+  const accepted = readAcceptedDrift();
+  const run = (sql) => runSql(ref, sql);
+  if (checkOnly) {
+    const result = await checkCompany({ run, chain, accepted, ref });
+    report(result);
+    result.pending.forEach((file) => say(`would apply ${file}`));
+    if (json) console.log(JSON.stringify({ ref, ...result }));
+    process.exit(result.stops.length ? 1 : 0);
   }
-  console.log('chain complete');
+  const release = flag('release') ?? `manual-${new Date().toISOString()}`;
+  const result = await applyChain({ run, chain, accepted, ref, release, sha: head(), log: say });
+  report(result);
+  if (result.result === 'failed') say(`FAILED ${result.failed.file} (${result.failed.position}/${result.pending.length})\n${result.failed.error}`);
+  if (result.result === 'applied') say(`chain complete; schema ${result.fingerprint.digest.slice(0, 16)}`);
+  if (json) console.log(JSON.stringify({ ref, ...result, fingerprint: result.fingerprint && { digest: result.fingerprint.digest, counts: result.fingerprint.counts } }));
+  process.exit(result.result === 'applied' ? 0 : 1);
 }
 
 main().catch((error) => { console.error(error.message); process.exit(1); });

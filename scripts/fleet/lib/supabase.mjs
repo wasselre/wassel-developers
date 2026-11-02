@@ -40,21 +40,23 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-/** Runs one SQL text as one implicit transaction. */
-export async function runSql(ref, query) {
+/**
+ * Sends again after a gateway error. Such an error can arrive after the statement ran; chain
+ * files are sent behind a guard (lib/apply.mjs), so a retry finds them recorded instead of
+ * applying them twice.
+ */
+export async function retrying(send, { attempts = 4, delayMs = (attempt) => attempt * 5000 } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await api(`/projects/${ref}/database/query`, { method: 'POST', body: { query } });
+      return await send();
     } catch (error) {
-      // Gateway errors arrive before the statement reaches Postgres; a statement that did run
-      // fails loudly on the retry, because migrations are not repeatable.
-      if (!(error.status >= 500) || attempt === 4) throw error;
-      await new Promise((resolve) => setTimeout(resolve, attempt * 5000));
+      if (!(error.status >= 500) || attempt === attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs(attempt)));
     }
   }
 }
 
-/** Outer BEGIN/COMMIT would fight the API's own transaction. */
-export const stripOuterTransaction = (sql) => sql
-  .replace(/^\s*(?:--[^\n]*\n|\s)*BEGIN\s*;/i, (match) => match.replace(/BEGIN\s*;/i, ''))
-  .replace(/COMMIT\s*;\s*(?:--[^\n]*\s*)*$/i, '');
+/** Runs one SQL text as one implicit transaction. */
+export const runSql = (ref, query) => retrying(() => api(`/projects/${ref}/database/query`, { method: 'POST', body: { query } }));
+
+export { stripOuterTransaction } from './chain.mjs';

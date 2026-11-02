@@ -3,6 +3,19 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { validateProjectEnv } from './scripts/validate-project-env.mjs';
+import { readAcceptedDrift, readChain } from './scripts/fleet/lib/chain.mjs';
+import { codeSwitches } from './scripts/fleet/lib/release.mjs';
+
+// What this build expects of its company's database, for the health page (src/lib/health): every
+// migration file with the start of its hash, the reviewed differences of this company only, and the
+// code's on/off switches.
+const releaseFacts = (ownRef: string | undefined) => ({
+  migrations: readChain(path.resolve(__dirname, 'supabase/migrations')).map((m: { file: string; sha256: string }) => [m.file, m.sha256.slice(0, 16)]),
+  accepted: readAcceptedDrift(path.resolve(__dirname, 'scripts/fleet/accepted-drift.json'))
+    .filter((d: { ref: string }) => d.ref === ownRef)
+    .map((d: { ref: string; file: string; applied: string }) => [d.ref, d.file, d.applied.slice(0, 16)]),
+  switches: codeSwitches(path.resolve(__dirname, 'config')),
+});
 
 // Build version stamp — used by the in-app update detector.
 // On Vercel git deploys: `VERCEL_GIT_COMMIT_SHA` is set automatically per build.
@@ -119,6 +132,7 @@ export default defineConfig(({ command, mode }) => {
   // reload, instead of asking real users to clear their browser cache.
   define: {
     __BUILD_VERSION__: JSON.stringify(buildVersion),
+    __RELEASE_FACTS__: JSON.stringify(releaseFacts(deployment.VITE_APP_PROJECT_REF?.trim())),
   },
   test: { env: FAKE_DEPLOYMENT },
   };

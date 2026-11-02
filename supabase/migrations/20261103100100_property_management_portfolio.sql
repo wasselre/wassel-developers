@@ -384,7 +384,7 @@ DECLARE ws uuid := app_private.pm_ws(); actor uuid := app_private.pm_actor(); ri
   idt text := nullif(p->>'id_type', ''); idn text := app_private.pm_text(p->>'id_number', 40); ver numeric := app_private.pm_num(p->>'expected_version');
 BEGIN
   IF ar IS NULL AND en IS NULL THEN RAISE EXCEPTION 'party_name: Write the name in Arabic or English' USING ERRCODE = 'WS422'; END IF;
-  IF kind_ NOT IN ('person', 'organisation') THEN RAISE EXCEPTION 'party_kind: Choose a person or an organisation' USING ERRCODE = 'WS422'; END IF;
+  IF coalesce(kind_, '') NOT IN ('person', 'organisation') THEN RAISE EXCEPTION 'party_kind: Choose a person or an organisation' USING ERRCODE = 'WS422'; END IF;
   IF nullif(btrim(coalesce(p->>'phone', '')), '') IS NOT NULL AND (phone_ IS NULL OR phone_ !~ '^[0-9]{8,16}$') THEN
     RAISE EXCEPTION 'party_phone: Write a valid phone number' USING ERRCODE = 'WS422';
   END IF;
@@ -582,11 +582,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE u public.app_pm_units; blockers text[]; before text;
 BEGIN
   SELECT * INTO u FROM public.app_pm_units WHERE id = p_unit FOR UPDATE;
-  IF p_field = 'occupancy' AND p_value NOT IN ('vacant', 'occupied', 'unknown')
-     OR p_field = 'readiness' AND p_value NOT IN ('inspection_required', 'repair', 'cleaning', 'ready', 'blocked')
-     OR p_field = 'keys_with' AND p_value NOT IN ('office', 'tenant', 'owner', 'unknown')
-     OR p_field = 'marketing' AND p_value NOT IN ('not_authorised', 'approved', 'published', 'paused', 'withdrawn')
-     OR p_field NOT IN ('occupancy', 'readiness', 'keys_with', 'marketing') THEN
+  IF p_field = 'occupancy' AND coalesce(p_value, '') NOT IN ('vacant', 'occupied', 'unknown')
+     OR p_field = 'readiness' AND coalesce(p_value, '') NOT IN ('inspection_required', 'repair', 'cleaning', 'ready', 'blocked')
+     OR p_field = 'keys_with' AND coalesce(p_value, '') NOT IN ('office', 'tenant', 'owner', 'unknown')
+     OR p_field = 'marketing' AND coalesce(p_value, '') NOT IN ('not_authorised', 'approved', 'published', 'paused', 'withdrawn')
+     OR coalesce(p_field, '') NOT IN ('occupancy', 'readiness', 'keys_with', 'marketing') THEN
     RAISE EXCEPTION 'state_value: Unknown state' USING ERRCODE = 'WS422';
   END IF;
   blockers := app_private.pm_state_blockers(p_unit, p_field, p_value);
@@ -652,13 +652,13 @@ BEGIN
     PERFORM app_private.pm_require('pm.states.manage');
     IF why IS NULL THEN RAISE EXCEPTION 'reason_required: Write the reason' USING ERRCODE = 'WS422'; END IF;
     target := p->>'field';
-    IF target NOT IN ('occupancy', 'readiness', 'keys_with') THEN RAISE EXCEPTION 'state_value: Unknown state' USING ERRCODE = 'WS422'; END IF;
+    IF coalesce(target, '') NOT IN ('occupancy', 'readiness', 'keys_with') THEN RAISE EXCEPTION 'state_value: Unknown state' USING ERRCODE = 'WS422'; END IF;
     PERFORM app_private.pm_state_change(u.id, target, p->>'value', why);
 
   ELSIF p_action = 'marketing_set' THEN
     PERFORM app_private.pm_require('pm.marketing.approve');
     target := p->>'value';
-    IF target NOT IN ('approved', 'published', 'paused', 'withdrawn') THEN RAISE EXCEPTION 'state_value: Unknown state' USING ERRCODE = 'WS422'; END IF;
+    IF coalesce(target, '') NOT IN ('approved', 'published', 'paused', 'withdrawn') THEN RAISE EXCEPTION 'state_value: Unknown state' USING ERRCODE = 'WS422'; END IF;
     IF target = 'paused' AND u.marketing <> 'published' THEN RAISE EXCEPTION 'marketing_state: Only a published unit can be paused' USING ERRCODE = 'WS409'; END IF;
     IF target = 'withdrawn' AND u.marketing = 'not_authorised' THEN RAISE EXCEPTION 'marketing_state: This unit is not on the market' USING ERRCODE = 'WS409'; END IF;
     IF target IN ('paused', 'withdrawn') AND why IS NULL THEN RAISE EXCEPTION 'reason_required: Write the reason' USING ERRCODE = 'WS422'; END IF;

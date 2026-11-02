@@ -226,4 +226,207 @@ await check('settings: rent stays off until the accountant\'s rules are written 
   assert.equal(saved.lease_notice_days, 45);
 });
 
+// ---------------------------------------------------------------- stage 2: leasing
+await load('_property_management_leasing.sql');
+let fileNo = 3000;
+const file = async () => { const id = uuid(fileNo++); await db.query(`insert into files(id, original_name, mime_type) values ($1, $2, 'image/jpeg')`, [id, `photo-${fileNo}.jpg`]); return id; };
+/** Fills a whole inspection: every item good, every reading, every required photo. */
+const passInspection = async (user, inspectionId) => {
+  const i = await call(user, 'app_pm_inspection', inspectionId);
+  const results = Object.fromEntries(i.items.map((it) => [it.key, { condition: 'good', reading: it.reading ? '12345' : '' }]));
+  await call(user, 'app_pm_inspection_action', 'save', { id: inspectionId, results, keys_count: 3 });
+  for (const it of i.items.filter((x) => x.photo_required)) await call(user, 'app_pm_inspection_action', 'photo_link', { id: inspectionId, item_key: it.key, file_id: await file() });
+};
+
+await check('templates: every company starts with move-in, move-out and routine checklists', async () => {
+  const t = await call(U.boss, 'app_pm_inspection_templates');
+  assert.deepEqual(t.map((x) => x.kind).sort(), ['move_in', 'move_out', 'routine']);
+});
+
+await check('from enquiry to an approved lease without typing the unit or the person twice', async () => {
+  S.e1 = (await call(U.leasing, 'app_pm_leasing_action', 'enquiry_save', { name: 'Tenant T', phone: '0561112222', source: 'website', pm_unit_id: S.u1 })).id;
+  S.v1 = (await call(U.leasing, 'app_pm_leasing_action', 'viewing_book', { enquiry_id: S.e1, at: new Date(Date.now() + 86400000).toISOString() })).id;
+  await call(U.leasing, 'app_pm_leasing_action', 'viewing_result', { id: S.v1, status: 'done', outcome: 'Liked it' });
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'viewing_result', { id: S.v1, status: 'done' }), 'viewing_state');
+  const app = await call(U.leasing, 'app_pm_leasing_action', 'application_save', { enquiry_id: S.e1, pm_unit_id: S.u1, annual_rent: '60000', payment_cycle: 'quarterly', starts_on: today, months: '12' });
+  S.app1 = app.id; S.pT = app.party_id;
+  assert.ok(S.pT, 'the enquirer became one person record');
+  assert.equal(await scalar('select name_ar from app_pm_parties where id = $1', [S.pT]), 'Tenant T');
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'application_decide', { id: S.app1, decision: 'approved' }), 'permission_required');
+  await call(U.boss, 'app_pm_leasing_action', 'application_decide', { id: S.app1, decision: 'approved' });
+  S.l1 = (await call(U.leasing, 'app_pm_leasing_action', 'lease_draft', { application_id: S.app1, number: 'L-001', deposit: '5000' })).id;
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'lease_draft', { application_id: S.app1, number: 'L-009' }), 'application_used');
+  const draft = await call(U.leasing, 'app_pm_lease', S.l1);
+  assert.equal(draft.current.annual_rent, 60000, 'the rent came from the application');
+  assert.equal(draft.tenants[0].id, S.pT, 'the tenant came from the application');
+  assert.equal(draft.unit, 'Apartment 12');
+  assert.equal((await call(U.boss, 'app_pm_unit', S.u1)).lease_state, 'draft');
+  await call(U.leasing, 'app_pm_leasing_action', 'version_submit', { lease_id: S.l1 });
+  // The agreement lets the office market, not sign: approval waits for that authority.
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: S.l1 }), 'no_lease_authority');
+  const terms = (await call(U.mgr1, 'app_pm_agreement_action', 'terms_add', { id: S.a1, effective_from: today, fee_basis: 'percent_of_collected', fee_percent: '7',
+    can_market: true, can_sign_leases: true, can_collect_rent: true, repair_limit: '500' })).id;
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a1, terms_id: terms });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: S.l1 });
+  const approved = await call(U.boss, 'app_pm_lease', S.l1);
+  assert.equal(approved.status, 'approved');
+  assert.equal((await call(U.boss, 'app_pm_unit', S.u1)).lease_state, 'pending');
+  const enquiry = (await call(U.boss, 'app_pm_leasing', { closed: 'true' })).enquiries.find((e) => e.id === S.e1);
+  assert.equal(enquiry.status, 'won');
+});
+
+await check('two leases never hold one unit on the same day', async () => {
+  const other = (await call(U.leasing, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u1, party_id: S.pC, number: 'L-002',
+    starts_on: day(100), ends_on: day(400), annual_rent: '50000', payment_cycle: 'annual' })).id;
+  await call(U.leasing, 'app_pm_leasing_action', 'version_submit', { lease_id: other });
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: other }), 'lease_overlap');
+  await call(U.boss, 'app_pm_leasing_action', 'cancel', { lease_id: other, reason: 'Overlaps L-001' });
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u1, party_id: S.pC, number: 'l-001',
+    starts_on: day(500), ends_on: day(800), annual_rent: '1', payment_cycle: 'annual' }), 'lease_duplicate');
+});
+
+await check('the Ejar number is typed by a named person and the lease starts; the unit leaves the market', async () => {
+  assert.equal(await refusal(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.l1 }), 'ejar_number_required');
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'ejar_record', { lease_id: S.l1, ejar_number: '20261103001' }), 'permission_required');
+  assert.equal(await refusal(U.mgr1, 'app_pm_leasing_action', 'ejar_record', { lease_id: S.l1, ejar_number: 'x' }), 'ejar_number');
+  await call(U.mgr1, 'app_pm_leasing_action', 'ejar_record', { lease_id: S.l1, ejar_number: '20261103001' });
+  const l = await call(U.boss, 'app_pm_lease', S.l1);
+  assert.equal(l.ejar.source, 'typed', 'the number is labelled as typed, not confirmed');
+  assert.equal(l.ejar.entered_by.id, U.mgr1);
+  await call(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.l1 });
+  const u1 = await call(U.boss, 'app_pm_unit', S.u1);
+  assert.equal(u1.lease_state, 'active');
+  assert.equal(u1.marketing, 'withdrawn', 'a let unit is withdrawn from the market');
+});
+
+await check('PM10: move-in needs its inspection, and an inspection needs every required photo', async () => {
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'move_in', { lease_id: S.l1 }), 'move_in_inspection_required');
+  S.i1 = (await call(U.leasing, 'app_pm_inspection_action', 'start', { pm_unit_id: S.u1, lease_id: S.l1, kind: 'move_in' })).id;
+  assert.equal(await refusal(U.leasing, 'app_pm_inspection_action', 'start', { pm_unit_id: S.u1, lease_id: S.l1, kind: 'move_in' }), 'inspection_exists');
+  assert.equal(await refusal(U.leasing, 'app_pm_inspection_action', 'complete', { id: S.i1 }), 'inspection_incomplete');
+  const i = await call(U.leasing, 'app_pm_inspection', S.i1);
+  const results = Object.fromEntries(i.items.map((it) => [it.key, { condition: 'good', reading: it.reading ? '4512' : '' }]));
+  await call(U.leasing, 'app_pm_inspection_action', 'save', { id: S.i1, results });
+  let left = await call(U.leasing, 'app_pm_inspection', S.i1);
+  assert.ok(left.missing.every((m) => m.startsWith('photo:')), 'only the photos are missing now');
+  assert.equal(left.missing.length, 7);
+  // The same refusal names the missing photo whatever the path (PM10).
+  const msg = await (async () => { try { await call(U.leasing, 'app_pm_inspection_action', 'complete', { id: S.i1 }); return ''; } catch (e) { return e.message; } })();
+  assert.match(msg, /photo:kitchen/);
+  await passInspection(U.leasing, S.i1);
+  await call(U.leasing, 'app_pm_inspection_action', 'complete', { id: S.i1 });
+  assert.equal(await refusal(U.leasing, 'app_pm_inspection_action', 'save', { id: S.i1, results: {} }), 'inspection_state');
+  await call(U.leasing, 'app_pm_leasing_action', 'move_in', { lease_id: S.l1 });
+  const u1 = await call(U.boss, 'app_pm_unit', S.u1);
+  assert.deepEqual([u1.occupancy, u1.keys_with, u1.readiness], ['occupied', 'tenant', 'inspection_required']);
+});
+
+await check('PM15: a tenant\'s WhatsApp never starts the buyer assistant; others are unaffected', async () => {
+  await db.exec(`UPDATE app_wa_agent_policy SET runtime_enabled = true, config = config || '{"mode":"on"}'::jsonb`);
+  await db.query(`INSERT INTO app_wa_agent_conversations(session, chat_wid, client_id, last_inbound, status) VALUES ('app_sales', '966561112222@c.us', $1, now(), 'active'),
+    ('app_sales', '966500000001@c.us', $1, now(), 'active')`, [CLIENT]);
+  assert.equal(await scalar(`select app_private.wa_agent_block('app_sales', '966561112222@c.us')`), 'property_contact');
+  // The buyer chat is linked to a client who is no tenant, owner or applicant: any other reason, never this one.
+  await db.query(`UPDATE app_pm_parties SET client_id = NULL WHERE id = $1`, [S.pBuyer]);
+  const other = await scalar(`select app_private.wa_agent_block('app_sales', '966500000001@c.us')`);
+  assert.notEqual(other, 'property_contact');
+  // Linked again, as the same person who owns a share of a unit: theirs too.
+  await db.query(`UPDATE app_pm_parties SET client_id = $2 WHERE id = $1`, [S.pBuyer, CLIENT]);
+  assert.equal(await scalar(`select app_private.wa_agent_block('app_sales', '966500000001@c.us')`), 'property_contact');
+  const body = await scalar(`select pg_get_functiondef('app_private.wa_agent_followup_tick(integer)'::regprocedure)`);
+  assert.match(body, /'reply_cap','property_contact'/, 'their follow-ups end at once');
+});
+
+await check('PM22: an ended lease with keys and inspection outstanding never makes the unit vacant, ready or published', async () => {
+  await call(U.boss, 'app_pm_leasing_action', 'end', { lease_id: S.l1, reason: 'Tenant gave notice' });
+  let u1 = await call(U.boss, 'app_pm_unit', S.u1);
+  assert.equal(u1.lease_state, 'ended');
+  assert.deepEqual([u1.occupancy, u1.keys_with, u1.readiness], ['occupied', 'tenant', 'inspection_required'], 'ending the contract changed nothing else');
+  assert.ok(u1.alerts.includes('move_out_open'));
+  assert.deepEqual(u1.blockers.ready.sort(), ['keys_not_returned', 'move_out_inspection_missing', 'move_out_open', 'not_vacant']);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'state_set', { pm_unit_id: S.u1, field: 'readiness', value: 'ready', reason: 'Looks fine' }), 'state_blocked');
+  await call(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'approved' });
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'published' }), 'state_blocked');
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'move_out', { lease_id: S.l1 }), 'keys_required');
+  await call(U.leasing, 'app_pm_leasing_action', 'move_out', { lease_id: S.l1, keys_returned: true });
+  u1 = await call(U.boss, 'app_pm_unit', S.u1);
+  assert.deepEqual([u1.occupancy, u1.keys_with, u1.readiness], ['vacant', 'office', 'inspection_required']);
+  assert.deepEqual(u1.blockers.ready, ['move_out_inspection_missing'], 'still not ready without the move-out inspection');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'published' }), 'state_blocked');
+  S.i2 = (await call(U.leasing, 'app_pm_inspection_action', 'start', { pm_unit_id: S.u1, lease_id: S.l1, kind: 'move_out' })).id;
+  await passInspection(U.leasing, S.i2);
+  assert.equal(await refusal(U.leasing, 'app_pm_inspection_action', 'complete', { id: S.i2 }), 'inspection_outcome');
+  await call(U.leasing, 'app_pm_inspection_action', 'complete', { id: S.i2, outcome: 'ready' });
+  u1 = await call(U.boss, 'app_pm_unit', S.u1);
+  assert.equal(u1.readiness, 'ready');
+  await call(U.boss, 'app_pm_property_action', 'marketing_set', { pm_unit_id: S.u1, value: 'published' });
+  assert.equal((await call(U.boss, 'app_pm_unit', S.u1)).marketing, 'published');
+});
+
+await check('an amendment is a new version; the agreed one is kept and superseded', async () => {
+  const l2 = (await call(U.leasing, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u2, party_id: S.pC, number: 'L-003',
+    starts_on: today, ends_on: day(365), annual_rent: '80000', payment_cycle: 'monthly' })).id;
+  await call(U.leasing, 'app_pm_leasing_action', 'version_submit', { lease_id: l2 });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: l2 });
+  assert.equal(await refusal(U.leasing, 'app_pm_leasing_action', 'version_save', { lease_id: l2, starts_on: today, ends_on: day(365), annual_rent: '85000', payment_cycle: 'monthly' }), 'reason_required');
+  await call(U.leasing, 'app_pm_leasing_action', 'version_save', { lease_id: l2, starts_on: today, ends_on: day(365), annual_rent: '85000', payment_cycle: 'monthly', reason: 'Parking added' });
+  await call(U.leasing, 'app_pm_leasing_action', 'version_submit', { lease_id: l2 });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: l2 });
+  const l = await call(U.boss, 'app_pm_lease', l2);
+  assert.equal(l.current.annual_rent, 85000);
+  assert.deepEqual(l.versions.map((v) => [v.version_no, v.status]), [[2, 'approved'], [1, 'superseded']]);
+  S.l2 = l2;
+});
+
+await check('a checklist change is a new version; a running inspection keeps the one it started with', async () => {
+  const running = (await call(U.leasing, 'app_pm_inspection_action', 'start', { pm_unit_id: S.u3, kind: 'routine' })).id;
+  assert.equal(await refusal(U.leasing, 'app_pm_inspection_action', 'template_save', { kind: 'routine', items: [] }), 'permission_required');
+  const saved = await call(U.boss, 'app_pm_inspection_action', 'template_save', { kind: 'routine', name_ar: 'فحص دوري', name_en: 'Routine',
+    items: [{ key: 'roof', label_ar: 'السطح', label_en: 'Roof', photo_required: true }] });
+  assert.equal(saved.version_no, 2);
+  const i = await call(U.boss, 'app_pm_inspection', running);
+  assert.deepEqual(i.items.map((x) => x.key), ['general', 'safety'], 'the running inspection kept version 1');
+  assert.equal(i.template_version, 1);
+});
+
+await check('the import: preview first, refused with errors, repeated without duplicates, undone only if untouched (PM18, I04)', async () => {
+  const rows = [
+    { key: 'r1', building: 'Olaya House', unit_label: 'Olaya 1', owner_name: 'Imported Owner', owner_phone: '0533000001', owner_since: '2025-01-01',
+      tenant_name: 'Imported Tenant', tenant_phone: '0533000002', lease_start: day(-100), lease_end: day(265), annual_rent: '40000', payment_cycle: 'semiannual',
+      deposit: '2000', ejar_number: '1122334455' },
+    { key: 'r2', unit_ref: 'NT-102', owner_name: 'Imported Owner', owner_phone: '0533000001', owner_since: '2025-01-01' },
+    { key: 'r2', unit_label: 'Copy' },
+    { key: 'r4', unit_label: 'Bad dates', tenant_name: 'X', lease_start: '2026-05-01', lease_end: '2026-01-01', annual_rent: '100' },
+  ];
+  assert.equal(await refusal(U.mgr1, 'app_pm_import_preview', 'portfolio.csv', rows), 'permission_required');
+  const bad = await call(U.boss, 'app_pm_import_preview', 'portfolio.csv', rows);
+  assert.equal(bad.errors, 2);
+  assert.deepEqual(bad.rows[2].errors, ['duplicate_row']);
+  assert.ok(bad.rows[3].errors.includes('lease_dates_invalid'));
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where label = 'Olaya 1'`), 0, 'the preview wrote nothing');
+  assert.equal(await refusal(U.boss, 'app_pm_import_apply', bad.id), 'import_errors');
+  const good = await call(U.boss, 'app_pm_import_preview', 'portfolio.csv', rows.slice(0, 2));
+  assert.equal(good.errors, 0);
+  const made = await call(U.boss, 'app_pm_import_apply', good.id);
+  assert.deepEqual(made, { units: 2, parties: 2, ownership: 2, leases: 1, skipped: 0 });
+  const olaya = await scalar(`select id from app_pm_units where label = 'Olaya 1'`);
+  const unit = await call(U.boss, 'app_pm_unit', olaya);
+  assert.deepEqual([unit.occupancy, unit.lease_state], ['occupied', 'active']);
+  const lease = (await call(U.boss, 'app_pm_leasing', { unit: olaya })).leases[0];
+  assert.equal(lease.ejar.source, 'imported', 'an imported Ejar number says so');
+  // The same file again: nothing twice.
+  const again = await call(U.boss, 'app_pm_import_preview', 'portfolio.csv', rows.slice(0, 2));
+  assert.deepEqual(again.rows.map((r) => r.unit.action), ['existing', 'existing']);
+  const second = await call(U.boss, 'app_pm_import_apply', again.id);
+  assert.deepEqual(second, { units: 0, parties: 0, ownership: 0, leases: 0, skipped: 2 });
+  assert.equal(await scalar(`select count(*)::int from app_pm_leases where pm_unit_id = $1`, [olaya]), 1);
+  // A later edit stops the undo; it never erases a person's change.
+  await call(U.boss, 'app_pm_property_action', 'state_set', { pm_unit_id: olaya, field: 'keys_with', value: 'office', reason: 'Spare set in the office' });
+  assert.equal(await refusal(U.boss, 'app_pm_import_revert', good.id), 'import_touched');
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where label = 'Olaya 1'`), 1);
+  const list = await call(U.boss, 'app_pm_imports');
+  assert.equal(list.length, 3);
+  S.olaya = olaya;
+});
+
 console.log(`\n${passed} checks passed`);

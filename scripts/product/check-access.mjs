@@ -56,6 +56,9 @@ export const TAB_SOURCES = [
 export const API_WITHOUT_PERMISSION = {
   'api/version.ts': 'public: the deployed commit and nothing else',
   'api/reservation-link.ts': 'public: a customer acts on a secret link, with no account',
+  'api/broker-portal.ts': 'public: an outside broker opens a secret link; app_broker_portal_public checks the link, broker and mandates',
+  'api/broker-portal-send.ts': 'public: the same secret link; app_broker_portal_public checks it',
+  'api/tracked-link.ts': 'public: a customer opens a tracked link; app_tracked_link_public decides what shows',
   'api/webhook/waha.ts': 'webhook: signed by the gateway (WAHA_WEBHOOK_SECRET)',
   'api/webhook/whatsapp-cloud.ts': 'webhook: signed by Meta (APP_WA_CLOUD_APP_SECRET)',
   'api/webhook/maqsam-call.ts': 'webhook: switched off, always answers 503',

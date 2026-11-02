@@ -57,6 +57,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/version.ts': 'public: the deployed commit and nothing else',
   'api/reservation-link.ts': 'public: a customer acts on a secret link, with no account',
   'api/webhook/waha.ts': 'webhook: signed by the gateway (WAHA_WEBHOOK_SECRET)',
+  'api/webhook/whatsapp-cloud.ts': 'webhook: signed by Meta (APP_WA_CLOUD_APP_SECRET)',
   'api/webhook/maqsam-call.ts': 'webhook: switched off, always answers 503',
   'api/sales/intake.ts': 'service: bearer APP_SALES_INTAKE_SECRET',
   'api/sales/sweep.ts': 'service: bearer CRON_SECRET',

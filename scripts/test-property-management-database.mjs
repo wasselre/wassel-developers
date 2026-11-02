@@ -429,4 +429,237 @@ await check('the import: preview first, refused with errors, repeated without du
   S.olaya = olaya;
 });
 
+// ---------------------------------------------------------------- stage 3: rent and owner money
+await load('_property_management_money.sql');
+const money = (v) => Number(v);
+const ownerPayable = async (party) => money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where account = 'owner_payable' and party_id = $1`, [party]));
+
+await check('rent and owner money stay off until the accountant\'s rules are written down', async () => {
+  assert.equal(await refusal(U.acct, 'app_pm_rent', {}), 'rent_off');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', {}), 'rent_off');
+  await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved by the accountant on 2026-11-02 (fixture)' });
+  assert.equal((await call(U.acct, 'app_pm_rent', {})).can.verify, true);
+});
+
+// A unit with one owner, an agreement at 7 percent (VAT on the fee 0 in this fixture) and a monthly lease.
+await check('money fixture: units, owners, an agreement and a monthly lease', async () => {
+  S.m1 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Money Owner One', phone: '0544000001' })).id;
+  S.m2 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Money Owner Two', phone: '0544000002' })).id;
+  S.r1 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Rent Tenant', phone: '0544000003' })).id;
+  S.sup = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Cool Air Co', phone: '0544000004', is_contractor: true, trade: 'AC' })).id;
+  S.b2 = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Shared Court', manager_user_id: U.mgr1 })).id;
+  S.u4 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Money 4', manager_user_id: U.mgr1 })).id;
+  S.u5 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Court 5', building_id: S.b2, area: '100' })).id;
+  S.u6 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Court 6', building_id: S.b2, area: '100' })).id;
+  S.u7 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Court 7', building_id: S.b2, area: '50' })).id;
+  for (const [unit, party, share] of [[S.u4, S.m1, '100'], [S.u5, S.m1, '100'], [S.u6, S.m2, '100'], [S.u7, S.m1, '50'], [S.u7, S.m2, '50']]) {
+    await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: party, share, effective_from: '2026-01-01' });
+  }
+  S.a10 = (await call(U.boss, 'app_pm_agreement_action', 'save', { number: 'MA-010', owner_party_id: S.m1, starts_on: '2026-01-01', units: [S.u4, S.u5, S.u6, S.u7],
+    terms: { fee_basis: 'percent_of_collected', fee_percent: '7', vat_percent: '0', can_collect_rent: true, can_sign_leases: true, repair_limit: '1000' } })).id;
+  const a = await call(U.boss, 'app_pm_agreement', S.a10);
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a10, terms_id: a.terms[0].id });
+  await call(U.boss, 'app_pm_agreement_action', 'activate', { id: S.a10 });
+  S.l10 = (await call(U.boss, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u4, party_id: S.r1, number: 'L-010', starts_on: day(-70),
+    ends_on: day(294), annual_rent: '120000', payment_cycle: 'monthly' })).id;
+  await call(U.boss, 'app_pm_leasing_action', 'version_submit', { lease_id: S.l10 });
+  await call(U.boss, 'app_pm_leasing_action', 'version_approve', { lease_id: S.l10 });
+  await call(U.boss, 'app_pm_leasing_action', 'ejar_record', { lease_id: S.l10, ejar_number: 'EJ-55501' });
+  await call(U.boss, 'app_pm_leasing_action', 'activate', { lease_id: S.l10 });
+  const made = await call(U.acct, 'app_pm_rent_action', 'schedule', { lease_id: S.l10 });
+  assert.equal(made.made, 12);
+  const dues = (await call(U.acct, 'app_pm_rent', { lease: S.l10 })).dues;
+  assert.equal(dues.reduce((n, d) => n + money(d.amount), 0), 120000);
+  S.dues10 = dues;
+});
+
+await check('PM01: SAR 10,000 received at 7 percent and a SAR 300 expense leave SAR 700 fee and SAR 9,000 owed to the owner', async () => {
+  const rec = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '10000', received_on: day(-1), method: 'bank_transfer', reference: 'TRX-1' });
+  assert.equal(await ownerPayable(S.m1), 0, 'a receipt is evidence until verified');
+  const v = await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec.id });
+  assert.equal(money(v.fee), 700);
+  S.rec1 = rec.id;
+  const bill = await call(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: S.sup, amount: '300', bill_date: today, basis: 'unit', units: [S.u4], description: 'AC filter' });
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: bill.id });
+  S.bill300 = bill.id;
+  assert.equal(await ownerPayable(S.m1), 9000);
+  assert.equal(money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where account = 'fee_income'`)), 700);
+  const fee = (await q(`select percent, base, fee from app_pm_fees where receipt_id = $1`, [rec.id]))[0];
+  assert.deepEqual([money(fee.percent), money(fee.base), money(fee.fee)], [7, 10000, 700], 'the fee links to its receipt and terms');
+});
+
+await check('PM19 and PM03: a retried request and the same bank payment twice make one receipt', async () => {
+  const first = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '2000', received_on: today, method: 'bank_transfer', request_id: 'device-req-0001', external_key: 'BANK-777' });
+  const retry = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '2000', received_on: today, method: 'bank_transfer', request_id: 'device-req-0001' });
+  const bank = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '2000', received_on: today, method: 'bank_transfer', external_key: 'BANK-777' });
+  assert.equal(retry.id, first.id); assert.equal(retry.duplicate, true);
+  assert.equal(bank.id, first.id); assert.equal(bank.duplicate, true);
+  assert.equal(await scalar(`select count(*)::int from app_pm_receipts where external_key = 'BANK-777' or request_id = 'device-req-0001'`), 1);
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'receipt_duplicate_ignored'`, [first.id]), 2, 'each duplicate is recorded');
+  S.rec2 = first.id;
+});
+
+await check('PM02: SAR 10,000 due and SAR 2,000 paid leaves SAR 8,000, and reminders use what is left', async () => {
+  await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: S.rec2 });
+  const dues = (await call(U.acct, 'app_pm_rent', { lease: S.l10 })).dues.filter((d) => !d.cancelled);
+  assert.equal(money(dues[1].left), 8000);
+  const rem = (await call(U.acct, 'app_pm_reminders')).reminders.find((r) => r.lease_id === S.l10);
+  assert.equal(money(rem.balance.overdue), 8000 + 10000, 'the second due\'s rest and the third due');
+});
+
+await check('PM04: the tenant\'s credit is applied once; a second try finds nothing left', async () => {
+  const third = S.dues10[2];
+  const rec = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '25000', received_on: today, method: 'cash' });
+  await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec.id, allocations: [{ due_id: third.id, amount: '10000' }] });
+  let bal = (await call(U.acct, 'app_pm_rent', { lease: S.l10 })).leases[0].balance;
+  assert.equal(money(bal.credit), 15000);
+  const applied = await call(U.acct, 'app_pm_rent_action', 'credit_apply', { lease_id: S.l10 });
+  assert.equal(money(applied.applied), 15000);
+  assert.equal(await refusal(U.acct, 'app_pm_rent_action', 'credit_apply', { lease_id: S.l10 }), 'credit_short');
+  bal = (await call(U.acct, 'app_pm_rent', { lease: S.l10 })).leases[0].balance;
+  assert.equal(money(bal.credit), 0);
+  // The database's own ceiling: no allocation can push a receipt past its amount.
+  const due = S.dues10[5];
+  const err = await (async () => { try { await db.query(`insert into app_pm_allocations(receipt_id, due_id, amount) values ($1, $2, 99999)`, [rec.id, due.id]); return ''; } catch (e) { return e.message; } })();
+  assert.match(err, /over_allocated/);
+  S.rec3 = rec.id;
+});
+
+await check('PM05: a receipt keeps the 7 percent it was charged after the fee moves to 8 percent', async () => {
+  const t = (await call(U.boss, 'app_pm_agreement_action', 'terms_add', { id: S.a10, effective_from: today, fee_basis: 'percent_of_collected', fee_percent: '8',
+    vat_percent: '15', can_collect_rent: true, can_sign_leases: true, repair_limit: '1000' })).id;
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: S.a10, terms_id: t });
+  const rec = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '5000', received_on: today, method: 'cash' });
+  const v = await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec.id });
+  assert.equal(money(v.fee), 400, '8 percent of 5,000');
+  assert.equal(money(v.vat), 60, 'VAT at 15 percent on the fee');
+  assert.equal(money(await scalar(`select percent from app_pm_fees where receipt_id = $1`, [S.rec1])), 7, 'the first receipt still shows 7 percent');
+});
+
+await check('PM21: rent the owner took in their own bank moves the balances with no cash at the office', async () => {
+  const cashBefore = money(await scalar(`select coalesce(sum(debit - credit), 0) from app_pm_journal_lines where account = 'office_cash'`));
+  const ownerBefore = await ownerPayable(S.m1);
+  const rec = await call(U.acct, 'app_pm_rent_action', 'receipt_record', { lease_id: S.l10, amount: '1000', received_on: today, method: 'owner_direct', reference: 'Owner told us' });
+  const v = await call(U.acct, 'app_pm_rent_action', 'receipt_verify', { id: rec.id });
+  assert.equal(money(await scalar(`select coalesce(sum(debit - credit), 0) from app_pm_journal_lines where account = 'office_cash'`)), cashBefore, 'no office cash was made up');
+  assert.equal(await ownerPayable(S.m1), ownerBefore - 1000 - money(v.fee) - money(v.vat), 'the owner holds the 1,000 and owes the fee');
+});
+
+await check('PM06: a supplier bill is owed once and its payment settles it without counting the expense twice', async () => {
+  const before = await ownerPayable(S.m1);
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_pay', { id: S.bill300, amount: '301' }), 'payment_over');
+  await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: S.bill300, amount: '300', reference: 'TRF-9' });
+  assert.equal(await ownerPayable(S.m1), before, 'paying the bill does not charge the owner again');
+  assert.equal(money(await scalar(`select coalesce(sum(credit - debit), 0) from app_pm_journal_lines where account = 'supplier_payable' and party_id = $1`, [S.sup])), 0);
+  assert.equal(await scalar(`select status from app_pm_bills where id = $1`, [S.bill300]), 'paid');
+});
+
+await check('PM07 and PM08: SAR 100 over three units adds up exactly, and the split keeps its shares after ownership changes', async () => {
+  const b = await call(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: S.sup, amount: '100', bill_date: today, basis: 'equal', units: [S.u5, S.u6, S.u7], description: 'Lobby cleaning' });
+  const parts = b.parts.map((p) => money(p.amount));
+  assert.equal(parts.reduce((n, x) => n + x, 0), 100);
+  assert.deepEqual(parts.slice().sort(), [33.33, 33.33, 33.34]);
+  assert.ok(b.parts.every((p) => money(p.denominator) === 3), 'the denominator is kept');
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: b.id });
+  const lines = await q(`select party_id, debit, basis from app_pm_journal_lines l join app_pm_journals j on j.id = l.journal_id where j.source = 'bill' and j.source_id = $1 and l.account = 'owner_payable'`, [b.id]);
+  assert.equal(lines.reduce((n, l) => n + money(l.debit), 0), 100);
+  // A new owner for Court 5 later on: the posted split does not move.
+  const before = JSON.stringify(lines);
+  const own = (await call(U.boss, 'app_pm_unit', S.u5)).owners[0];
+  await call(U.boss, 'app_pm_property_action', 'ownership_end', { pm_unit_id: S.u5, ownership_id: own.ownership_id, effective_to: today, reason: 'Sold to Owner Two' });
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.u5, party_id: S.m2, share: '100', effective_from: day(1) });
+  const after = await q(`select party_id, debit, basis from app_pm_journal_lines l join app_pm_journals j on j.id = l.journal_id where j.source = 'bill' and j.source_id = $1 and l.account = 'owner_payable'`, [b.id]);
+  assert.equal(JSON.stringify(after), before);
+  // By area: 100, 100 and 50 square metres.
+  const byArea = await call(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: S.sup, amount: '250', bill_date: today, basis: 'shares', units: [S.u5, S.u6, S.u7], description: 'Painting' });
+  assert.deepEqual(byArea.parts.map((p) => money(p.amount)).sort((x, y) => x - y), [50, 100, 100]);
+});
+
+await check('PM20: a closed month refuses entries dated in it until reopened with a reason', async () => {
+  await call(U.acct, 'app_pm_finance_action', 'accrue_dues', {});
+  const lastMonth = new Date(Date.parse(today + 'T00:00:00Z')); lastMonth.setUTCDate(1); lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+  const per = lastMonth.toISOString().slice(0, 7);
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'period_close', { period: today.slice(0, 7) }), 'period_not_over');
+  await call(U.acct, 'app_pm_finance_action', 'period_close', { period: per });
+  const inClosed = `${per}-15`;
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'adjust', { reason: 'Late correction', posted_on: inClosed,
+    lines: [{ account: 'office_cash', debit: '10' }, { account: 'owner_payable', party_id: S.m1, credit: '10' }] }), 'period_closed');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'period_reopen', { period: per }), 'reason_required');
+  await call(U.acct, 'app_pm_finance_action', 'period_reopen', { period: per, reason: 'Bank statement arrived late' });
+  await call(U.acct, 'app_pm_finance_action', 'adjust', { reason: 'Late correction', posted_on: inClosed,
+    lines: [{ account: 'office_cash', debit: '10' }, { account: 'owner_payable', party_id: S.m1, credit: '10' }] });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'adjust', { reason: 'Bad', lines: [{ account: 'office_cash', debit: '10' }, { account: 'owner_payable', party_id: S.m1, credit: '9' }] }), 'journal_unbalanced');
+});
+
+await check('PM18: a correction after posting is a reversing entry; nothing posted changes', async () => {
+  const journal = await scalar(`select journal_id from app_pm_receipts where id = $1`, [S.rec2]);
+  const err = await (async () => { try { await db.query(`update app_pm_journal_lines set debit = 1 where journal_id = $1`, [journal]); return ''; } catch (e) { return e.message; } })();
+  assert.match(err, /journal_immutable/);
+  await call(U.acct, 'app_pm_rent_action', 'receipt_reverse', { id: S.rec2, reason: 'Transfer returned by the bank' });
+  assert.equal(await scalar(`select count(*)::int from app_pm_journals where reverses_id = $1`, [journal]), 1);
+  assert.equal(await scalar(`select status from app_pm_receipts where id = $1`, [S.rec2]), 'reversed');
+  assert.equal(await refusal(U.acct, 'app_pm_rent_action', 'receipt_reverse', { id: S.rec2, reason: 'Again' }), 'receipt_state');
+});
+
+await check('owner statement, settlement with four eyes, and opening balances signed off by someone else', async () => {
+  const st = await call(U.acct, 'app_pm_owner_statement', S.m1, '2026-01-01', today);
+  assert.equal(money(st.closing), await ownerPayable(S.m1), 'the statement and the books agree');
+  assert.ok(st.lines.every((l) => l.journal_id && l.source), 'every line names its journal and source');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'settlement_propose', { owner_party_id: S.m1, amount: '99999999' }), 'settlement_over');
+  const avail = money(st.position.available);
+  assert.ok(avail > 0);
+  const s = await call(U.acct, 'app_pm_finance_action', 'settlement_propose', { owner_party_id: S.m1, amount: String(Math.min(1000, avail)) });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'settlement_approve', { id: s.id }), 'four_eyes');
+  await call(U.boss, 'app_pm_finance_action', 'settlement_approve', { id: s.id });
+  assert.equal(await refusal(U.boss, 'app_pm_finance_action', 'settlement_record', { id: s.id }), 'payment_reference');
+  const beforeOwner = await ownerPayable(S.m1);
+  await call(U.boss, 'app_pm_finance_action', 'settlement_record', { id: s.id, reference: 'IBAN-TRF-42' });
+  assert.equal(await ownerPayable(S.m1), beforeOwner - Math.min(1000, avail));
+  const issued = await call(U.acct, 'app_pm_finance_action', 'statement_issue', { owner_party_id: S.m1, from: '2026-01-01', to: today });
+  const again = await call(U.acct, 'app_pm_finance_action', 'statement_issue', { owner_party_id: S.m1, from: '2026-01-01', to: today });
+  assert.deepEqual((await q(`select version_no from app_pm_statements where owner_party_id = $1 order by version_no`, [S.m1])).map((r) => r.version_no), [1, 2], 'a reissue is a new version');
+  assert.ok(issued.id && again.id);
+  const op = await call(U.acct, 'app_pm_finance_action', 'opening_add', { kind: 'arrears', lease_id: S.l10, amount: '1500', as_of: day(-5), note: 'Owed before the system' });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'opening_signoff', { id: op.id }), 'four_eyes');
+  await call(U.boss, 'app_pm_finance_action', 'opening_signoff', { id: op.id });
+  assert.equal(await scalar(`select status from app_pm_openings where id = $1`, [op.id]), 'signed_off');
+});
+
+await check('PM16: thousands of entries are all processed, and the journal pages never cut rows', async () => {
+  // 2,100 small opening dues on their own lease, all booked.
+  const l12 = (await call(U.boss, 'app_pm_leasing_action', 'lease_draft', { pm_unit_id: S.u6, party_id: S.r1, number: 'L-012', starts_on: day(-30), ends_on: day(335), annual_rent: '12000', payment_cycle: 'annual' })).id;
+  await db.query(`insert into app_pm_dues(workspace_id, lease_id, kind, due_on, amount) select $1, $2, 'opening', $3::date, 1 from generate_series(1, 2100)`, [PM, l12, day(-3)]);
+  await call(U.acct, 'app_pm_finance_action', 'accrue_dues', {});
+  const total = await scalar(`select count(*)::int from app_pm_journals`);
+  assert.ok(total > 2100);
+  const rec = await call(U.acct, 'app_pm_reconcile');
+  assert.equal(rec.ok, true, JSON.stringify(rec.checks.filter((c) => !c.ok)));
+  const jb = rec.checks.find((c) => c.check === 'journals_balance');
+  assert.equal(jb.processed, total); assert.equal(jb.expected, total);
+  let seen = 0; let after = null;
+  for (let page = 0; page < 100; page += 1) {
+    const f = await call(U.acct, 'app_pm_finance', after ? { after } : {});
+    if (f.journals.length === 0) break;
+    seen += f.journals.length; after = f.journals.at(-1).cursor;
+  }
+  assert.equal(seen, total, 'every journal reached through the pages');
+});
+
+await check('PM17: balanced journals with a missing tenant line fail reconciliation, and the month cannot close', async () => {
+  // A booking that balances but skips the tenant ledger, written behind the functions' back.
+  const due = await scalar(`select id from app_pm_dues where lease_id = $1 and posted_journal_id is null and cancelled_at is null order by due_on limit 1`, [S.l10]);
+  await db.query(`begin`);
+  const j = await scalar(`insert into app_pm_journals(workspace_id, posted_on, source, source_id, memo) values ($1, $2, 'due', $3, 'bad') returning id`, [PM, today, due]);
+  await db.query(`insert into app_pm_journal_lines(journal_id, account, debit) values ($1, 'office_cash', 10000)`, [j]);
+  await db.query(`insert into app_pm_journal_lines(journal_id, account, party_id, credit) values ($1, 'owner_payable', $2, 10000)`, [j, S.m1]);
+  await db.query(`update app_pm_dues set posted_journal_id = $1 where id = $2`, [j, due]);
+  await db.query(`commit`);
+  const rec = await call(U.acct, 'app_pm_reconcile');
+  assert.equal(rec.ok, false);
+  assert.equal(rec.checks.find((c) => c.check === 'journals_balance').ok, true, 'every journal balances');
+  assert.equal(rec.checks.find((c) => c.check === 'tenant_ledger').ok, false, 'yet the tenant ledger does not agree');
+  const lastMonth = new Date(Date.parse(today + 'T00:00:00Z')); lastMonth.setUTCDate(1); lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'period_close', { period: lastMonth.toISOString().slice(0, 7) }), 'reconciliation_failed');
+});
+
 console.log(`\n${passed} checks passed`);

@@ -18,4 +18,3 @@ export const PM_SECTIONS: readonly PmSection[] = [
   { key: 'imports', page: 'pm_imports', icon: FileUp, ar: 'الاستيراد', en: 'Import' },
   { key: 'settings', page: 'pm_settings', icon: Settings2, ar: 'الإعدادات', en: 'Settings' },
 ];
-

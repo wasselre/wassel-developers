@@ -3,7 +3,8 @@
  * security (designer.view). Writes go to /api/marketing-studio, which checks each
  * action's own permission. AI work is a job the endpoint queues: the screens follow
  * the rows through Realtime, so nothing waits on a request. Drawn pictures are
- * private and shown through short signed links (`design_urls`).
+ * private and shown through short signed links (`design_urls`). Nothing here
+ * reads a cost: people see AI use on Settings > AI use (docs/ai-billing.md).
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -11,13 +12,13 @@ import { writerApi } from '@/lib/studioWriter/client';
 import type { DesignSettings, FormatKey, Issue } from './core';
 
 export interface DesignerSetup {
-  enabled: boolean; reader_model: string; builder_model: string; picture_edits_enabled: boolean;
+  enabled: boolean; picture_edits_enabled: boolean;
   brand_named: boolean; logo_set: boolean; colors: number; examples: number; approved_words: number; approved_profiles: number;
 }
 export interface DesignExample { id: string; file_id: string; source: 'upload' | 'content'; platform: string | null; published_on: string | null; note: string; created_at: string }
 export type RunStatus = 'queued' | 'reading' | 'types_ready' | 'failed' | 'cancelled';
 export interface DesignRun {
-  id: string; status: RunStatus; stage: string | null; progress: { examples?: number; read?: number; failed?: number; types?: number }; cost_usd: number | null; error: string | null; created_at: string; finished_at: string | null;
+  id: string; status: RunStatus; stage: string | null; progress: { examples?: number; read?: number; failed?: number; types?: number }; error: string | null; created_at: string; finished_at: string | null;
 }
 export interface DesignType {
   id: string; run_id: string; key: string; name_ar: string; name_en: string; definition_ar: string; definition_en: string; how_to_tell: string; typical_layout: string;
@@ -39,10 +40,9 @@ export interface DesignProfileVersion {
 export type DesignStep = 'brief' | 'drawing' | 'review' | 'approved';
 export interface DesignRow {
   id: string; card_id: string | null; project_id: string; profile_id: string; profile_version: number; purpose: 'paid' | 'organic'; formats: FormatKey[]; step: DesignStep;
-  words: { headline: string; sub: string; benefits: string[]; caption: string } | null; renders: DrawnPicture[]; attention: string | null; ai_cost_usd: number | null;
+  words: { headline: string; sub: string; benefits: string[]; caption: string } | null; renders: DrawnPicture[]; attention: string | null;
   content_id: string | null; approved_at: string | null; created_at: string; updated_at: string;
 }
-export interface DesignerJob { id: string; kind: string; status: string; design_id: string | null; stage: string | null; error: string | null; input: Record<string, unknown>; created_at: string }
 
 const db = () => {
   if (!supabase) throw new Error('Backend is not configured.');
@@ -85,7 +85,6 @@ export const designerApi = {
   },
   designs: () => pages<DesignRow>((a, b) => db().from('mos_designs').select('*').is('archived_at', null).order('updated_at', { ascending: false }).order('id').range(a, b)),
   design: async (id: string) => must(await db().from('mos_designs').select('*').eq('id', id).is('archived_at', null).maybeSingle()) as DesignRow | null,
-  jobs: async () => must(await db().from('mos_design_jobs').select('id, kind, status, design_id, stage, error, input, created_at').in('status', ['queued', 'running']).order('created_at', { ascending: false }).limit(200)) as DesignerJob[],
   /** The same endpoint and refusal shape as the writer's. */
   act: <T = Record<string, unknown>>(action: string, payload: Record<string, unknown> = {}) => writerApi.act<T>(action, payload),
   urls: async (paths: string[], exampleFileIds: string[] = []): Promise<Record<string, string>> => {

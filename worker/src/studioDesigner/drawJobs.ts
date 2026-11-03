@@ -136,7 +136,7 @@ export async function runDesignMake(ctx: JobCtx): Promise<Record<string, unknown
   const words_drawn = { headline: copy.headline, sub: copy.sub ?? '', benefits: copy.benefits ?? [], caption: copy.caption, project: copy.project, price: copy.price ?? null };
   // Only a design still drawing takes the result: a person who moved it on meanwhile wins.
   const u = await sb.from('mos_designs').update({
-    step: 'review', renders, words: words_drawn, attention: null, ai_cost_usd: spentUsd(ctx.spend), updated_at: new Date().toISOString(),
+    step: 'review', renders, words: words_drawn, attention: null, updated_at: new Date().toISOString(),
   }).eq('id', design.id).eq('step', 'drawing').select('id');
   if (u.error) throw new Error(`design write failed: ${u.error.message}`);
   return { renders: renders.length, written: (u.data ?? []).length, cost_usd: spentUsd(ctx.spend) };

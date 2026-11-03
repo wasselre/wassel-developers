@@ -165,3 +165,27 @@ describe('the picture edit', () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe('the AI budget', () => {
+  it('puts a refused job back to wait, never fails it', async () => {
+    const { AiBudgetRefusal } = await import('../lib/aiUsage.js');
+    const { runOne } = await import('./runner.js');
+    const calls: [string, Record<string, unknown>][] = [];
+    const job = { id: 'job-1', kind: 'design_read', design_id: null, input: { run_id: 'run-1' }, attempts: 1, max_attempts: 3, requested_by_user_id: null };
+    const sb = {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        calls.push([name, args]);
+        return name === 'mos_design_job_claim' ? { data: [job], error: null } : { data: name === 'mos_design_job_wait' ? 'waiting' : true, error: null };
+      },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => { throw new AiBudgetRefusal('budget_reached', 'image_design', '2026-12-01T00:00:00Z'); } }) }) }),
+    };
+    expect(await runOne({ sb: sb as never, workerId: 'w1' })).toBe(true);
+    expect(calls.map(([n]) => n)).toEqual(['mos_design_job_claim', 'mos_design_job_wait']);
+    expect(calls[1]![1]).toMatchObject({ p_job_id: 'job-1', p_reason: 'budget_reached', p_until: '2026-12-01T00:00:00Z' });
+  });
+
+  it('names image design on every AI call', () => {
+    expect(readFileSync(join(here, 'context.ts'), 'utf8')).toMatch(/trackFeature: 'image_design'/);
+    expect(readFileSync(join(here, 'fal.ts'), 'utf8')).toMatch(/feature: 'image_design'/);
+  });
+});

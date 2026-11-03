@@ -62,7 +62,8 @@ export async function ask<T>(ctx: Pick<JobCtx, 'ai' | 'spend'>, a: Ask): Promise
   const res = await callRole<T>(
     { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, ...(a.effort ? { effort: a.effort } : {}) } },
     { system: a.system, user: a.user, schema: a.schema, ...(a.images?.length ? { images: a.images } : {}) },
-    { ...ctx.ai, trackAs: `designer_${a.operation}`, trackArea: 'marketing' },
+    // Every call is the company's image design use: held, capped and billed under that feature (docs/ai-billing.md).
+    { ...ctx.ai, trackAs: `designer_${a.operation}`, trackArea: 'marketing', trackFeature: 'image_design' },
   );
   if (typeof res.cost_usd === 'number') ctx.spend.usd += res.cost_usd;
   else ctx.spend.unknown += 1;

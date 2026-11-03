@@ -30,7 +30,6 @@ const pgCode = (e: unknown) => (e as { code?: string }).code;
 const now = () => new Date().toISOString();
 
 export const DESIGNER_BUCKET = 'studio-designer';
-export const DESIGNER_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
 
 async function designerSwitch(svc: SupabaseClient): Promise<{ is_enabled: boolean }> {
   const r = await svc.from('mos_design_settings').select('is_enabled').eq('id', true).maybeSingle();
@@ -436,9 +435,6 @@ async function designerSwitchSave({ svc, body, actor }: StudioCtx): Promise<Stud
   const patch: Record<string, unknown> = { updated_by: actor, updated_at: now() };
   if (typeof body.is_enabled === 'boolean') patch.is_enabled = body.is_enabled;
   if (typeof body.picture_edits_enabled === 'boolean') patch.picture_edits_enabled = body.picture_edits_enabled;
-  for (const k of ['reader_model', 'builder_model'] as const) {
-    if ((DESIGNER_MODELS as readonly unknown[]).includes(body[k])) patch[k] = body[k];
-  }
   const u = await svc.from('mos_design_settings').update(patch).eq('id', true);
   if (u.error) throw fail('designer settings save', u.error);
   return ok({ saved: true });

@@ -5,7 +5,8 @@ import { useHas } from "@/lib/access/useAccess";
 import { uploadFile } from "@/lib/files/client";
 import { useDesignerApi, useDesignerLive, useSignedUrls, type DesignType, type RunStatus } from "@/lib/studioDesigner/client";
 import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
-import { useAct, useLoad, usd } from "../common";
+import { useAiCostConfirm } from "@/components/AiCostConfirm";
+import { useAct, useLoad } from "../common";
 import { DesignerNav } from "./common";
 
 const STAGES: { key: string; ar: string; en: string }[] = [
@@ -37,8 +38,13 @@ export function DesignLearnPage() {
     const r = await api.latestRun();
     return r?.status === "types_ready" ? api.types(r.id) : [];
   });
-  useDesignerLive(["mos_design_learn_runs", "mos_design_jobs"], () => { void run.reload(); void types.reload(); });
+  const setup = useLoad(() => api.setup());
+  useDesignerLive(["mos_design_learn_runs"], () => { void run.reload(); void types.reload(); });
   const { busy, run: act } = useAct();
+  // Before a big AI job the person sees what it is likely to cost in riyals (docs/ai-billing.md).
+  const { confirmCost, costDialog } = useAiCostConfirm();
+  const off = setup.data?.enabled === false;
+  const offText = s.text("المصمم غير مفعّل لهذه الشركة بعد. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات.", "The designer is not switched on for this company yet. An AI manager switches it on in Settings.");
   const [project, setProject] = useState(s.project || "");
   const [merge, setMerge] = useState<string[]>([]);
   const thumbs = useSignedUrls([], useMemo(() => (examples.data ?? []).slice(0, 60).map((e) => e.file_id), [examples.data]));
@@ -73,6 +79,7 @@ export function DesignLearnPage() {
       </div>
       <DesignerNav />
       <ErrorNotice error={examples.error ?? run.error ?? types.error ?? thumbs.error} />
+      {off && <div className="app-notice" role="status"><span>{offText}</span></div>}
       <section className="app-card">
         <div className="app-card-top">
           <h3 className="app-panel-title">{s.text("تصاميم الشركة", "The company's designs")}</h3>
@@ -98,7 +105,13 @@ export function DesignLearnPage() {
           ))}
         </div>
         {canMake && (
-          <button className="app-btn primary" disabled={busy || reading || (examples.data?.length ?? 0) < 3} onClick={() => void act(async () => { await api.act("design_run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."))}>
+          <button className="app-btn primary" disabled={busy || reading || off || (examples.data?.length ?? 0) < 3} title={off ? offText : undefined}
+            onClick={() => void (async () => {
+              // One reading call per design, and one to find the types.
+              const n = (examples.data?.length ?? 0) + 1;
+              if (!(await confirmCost({ feature: "image_design", units: n, what: { ar: "قراءة تصاميم الشركة وإيجاد أنواعها.", en: "Reading the company's designs and finding their types." } }))) return;
+              await act(async () => { await api.act("design_run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."));
+            })()}>
             {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}
           </button>
         )}
@@ -109,7 +122,7 @@ export function DesignLearnPage() {
             <h3 className="app-panel-title">{s.text("آخر قراءة", "The latest reading")}</h3>
             <Status tone={r.status === "failed" ? "danger" : r.status === "types_ready" ? "success" : "purple"}>{statusText[r.status]}</Status>
           </div>
-          <p className="app-sidebar-note">{dateText(r.created_at, s.ar, true)} · {usd(r.cost_usd, s.ar)}</p>
+          <p className="app-sidebar-note">{dateText(r.created_at, s.ar, true)}</p>
           {r.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{r.error}</span></div>}
           {reading && (
             <ol className="sec-stages">
@@ -145,7 +158,12 @@ export function DesignLearnPage() {
                     <option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>
                     {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
                   </select>
-                  <button className="app-btn primary" disabled={busy || !selected || !project} onClick={() => void act(async () => { await api.act("design_profiles_build", { run_id: r.id, project_id: project }); }, s.text("بدأ بناء الملفات. تجدها في «تنتظر موافقتك».", "The profiles are being drafted. Find them in Waiting for you."))}>
+                  <button className="app-btn primary" disabled={busy || !selected || !project || off} title={off ? offText : undefined}
+                    onClick={() => void (async () => {
+                      // Per profile: the draft, reading the project's pictures, and drawing and checking the samples.
+                      if (!(await confirmCost({ feature: "image_design", units: selected * 20, what: { ar: "إنشاء ملفات التصميم المحددة ورسم عيناتها.", en: "Drafting the ticked design profiles and drawing their samples." } }))) return;
+                      await act(async () => { await api.act("design_profiles_build", { run_id: r.id, project_id: project }); }, s.text("بدأ بناء الملفات. تجدها في «تنتظر موافقتك».", "The profiles are being drafted. Find them in Waiting for you."));
+                    })()}>
                     {s.text(`أنشئ الملفات (${selected})`, `Draft ${selected} profiles`)}
                   </button>
                 </div>
@@ -154,6 +172,7 @@ export function DesignLearnPage() {
           )}
         </section>
       )}
+      {costDialog}
     </>
   );
 }

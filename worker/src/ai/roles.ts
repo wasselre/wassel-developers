@@ -21,7 +21,7 @@ import { sumCosts, round6 } from './pricing.js';
 import { createAnthropicProvider } from './providers/anthropic.js';
 import { createModalEmbedProvider } from './providers/modalEmbed.js';
 import { createGeminiEmbedProvider, TEXT_DIM, VISUAL_DIM } from './providers/geminiEmbed.js';
-import { recordAiUsage, reserveAiBudget, withHold, type AiArea } from '../lib/aiUsage.js';
+import { recordAiUsage, reserveAiBudget, withHold, type AiArea, type AiFeature } from '../lib/aiUsage.js';
 import {
   EMBEDDING_PROVIDER_KINDS,
   PROVIDER_KINDS,
@@ -228,6 +228,8 @@ export interface AiContext {
   trackAs?: string;
   /** Override the business area inferred from the role key. */
   trackArea?: AiArea;
+  /** The feature a company sees this call under on its AI usage page; without it the database derives one from the call site. */
+  trackFeature?: AiFeature;
 }
 
 const defaultsWarned = new Set<RoleKey>();
@@ -304,13 +306,14 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
   const { key, cfg } = await resolveOne(role, ctx);
   if (isEmbeddingProvider(cfg.provider)) throw providerError(cfg.provider, `role '${key ?? cfg.model}' is an embedding role — use embed()`);
   const provider = llmFor(cfg.provider, ctx);
-  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx) });
+  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx), ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}) });
   const started = Date.now();
   try {
     const res = await provider.call<T>(cfg, req);
     await recordAiUsage({
       area: trackArea(key, ctx),
       callSite: trackSite(key, cfg, ctx),
+      ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
       provider: cfg.provider === 'anthropic' ? 'anthropic' : 'deepseek',
       model: res.model ?? cfg.model,
       status: 'ok',
@@ -329,6 +332,7 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
     await recordAiUsage({
       area: trackArea(key, ctx),
       callSite: trackSite(key, cfg, ctx),
+      ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
       provider: cfg.provider === 'anthropic' ? 'anthropic' : 'deepseek',
       model: cfg.model,
       status: 'error',

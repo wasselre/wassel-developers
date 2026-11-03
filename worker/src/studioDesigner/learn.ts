@@ -15,7 +15,7 @@ import { cleanDesignSettings } from './core/index.js';
 import {
   draftProfile, groupExamples, PART_KEYS, readExample, readSettingsJson, READ_KEYS, type ExampleRead, type GroupedType,
 } from './ai.js';
-import { downloadFile, loadDesignerBrand, loadSettings, spentUsd, type JobCtx } from './context.js';
+import { downloadFile, loadDesignerBrand, loadSettings, type JobCtx } from './context.js';
 import { smallJpeg } from './img.js';
 
 /** A quota, credit, rate-limit or refused-key error: one more call only burns the next attempt. */
@@ -87,7 +87,7 @@ export async function runDesignRead(ctx: JobCtx): Promise<Record<string, unknown
   const company = companyLabel(brand);
   const report = async (stage: string, progress: Record<string, unknown>) => {
     await ctx.step(`design:${stage}`);
-    await patchRun(sb, runId, { status: 'reading', stage, progress, cost_usd: spentUsd(ctx.spend) });
+    await patchRun(sb, runId, { status: 'reading', stage, progress });
   };
 
   await report('gather', {});
@@ -159,7 +159,7 @@ export async function runDesignRead(ctx: JobCtx): Promise<Record<string, unknown
   const ins = await sb.from('mos_design_types').insert(rows);
   if (ins.error) throw new Error(`types write failed: ${ins.error.message}`);
   await patchRun(sb, runId, {
-    status: 'types_ready', stage: 'done', finished_at: new Date().toISOString(), cost_usd: spentUsd(ctx.spend),
+    status: 'types_ready', stage: 'done', finished_at: new Date().toISOString(),
     progress: { examples: examples.length, read, failed, types: rows.length },
   });
   return { types: rows.length, read, failed };

@@ -7,7 +7,7 @@ import { useWriterApi } from "@/lib/studioWriter/client";
 import type { FormatKey } from "@/lib/studioDesigner/core";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
-import { useAct, useLoad, usd } from "../common";
+import { useAct, useLoad } from "../common";
 import { DESIGN_STEP, DesignerNav, FORMAT_LABEL } from "./common";
 
 type Section = "work" | "approved";
@@ -135,7 +135,7 @@ export function DesignerHome() {
             {x.attention && <p className="dz-attention">{x.attention}</p>}
             <div className="app-card-footer">
               <span>{x.formats.map((f) => (s.ar ? FORMAT_LABEL[f]?.ar : FORMAT_LABEL[f]?.en)).join(" · ")}</span>
-              <span>{dateText(x.updated_at, s.ar, true)} · {usd(x.ai_cost_usd, s.ar)}</span>
+              <span>{dateText(x.updated_at, s.ar, true)}</span>
             </div>
           </Link>
         ))}

@@ -58,9 +58,9 @@ const shell: StudioShellApi = {
 const drawn = (path: string, format: FormatKey, verdict: DrawnPicture['verdict'], extra: Partial<DrawnPicture> = {}): DrawnPicture => ({
   format, path, width: 1080, height: format === '9x16' ? 1920 : 1350, picture_file_id: uuid(70), verdict, repairs: [], issues: [], ...extra,
 });
-const setup: DesignerSetup = { enabled: true, reader_model: 'claude-sonnet-5-5', builder_model: 'claude-opus-5-5', picture_edits_enabled: false, brand_named: true, logo_set: false, colors: 3, examples: 6, approved_words: 1, approved_profiles: 1 };
+const setup: DesignerSetup = { enabled: true, picture_edits_enabled: false, brand_named: true, logo_set: false, colors: 3, examples: 6, approved_words: 1, approved_profiles: 1 };
 const examples: DesignExample[] = Array.from({ length: 6 }, (_, i) => ({ id: uuid(100 + i), file_id: uuid(200 + i), source: 'upload', platform: 'instagram', published_on: null, note: '', created_at: now }));
-let run: DesignRun | null = { id: uuid(300), status: 'types_ready', stage: 'done', progress: { examples: 6, read: 6, failed: 0, types: 3 }, cost_usd: 0.42, error: null, created_at: now, finished_at: now };
+let run: DesignRun | null = { id: uuid(300), status: 'types_ready', stage: 'done', progress: { examples: 6, read: 6, failed: 0, types: 3 }, error: null, created_at: now, finished_at: now };
 const types: DesignType[] = [
   { id: uuid(310), run_id: uuid(300), key: 'sky_words', name_ar: 'كلام في السماء فوق المبنى', name_en: 'Words in the sky above the building', definition_ar: 'صورة المبنى كاملة والكلام في السماء فوقه.', definition_en: 'The whole building with the words in the sky above it.', how_to_tell: '', typical_layout: '', use_tag: 'drawable', example_ids: [uuid(100), uuid(101), uuid(102)], examples: 3, selected: true, merged_into: null, sort: 0 },
   { id: uuid(311), run_id: uuid(300), key: 'interior', name_ar: 'لقطة داخلية بشريط سفلي', name_en: 'Interior with a bottom band', definition_ar: 'صورة داخلية وكلام على شريط داكن أسفلها.', definition_en: 'An interior picture with words on a dark band below.', how_to_tell: '', typical_layout: '', use_tag: 'drawable', example_ids: [uuid(103), uuid(104)], examples: 2, selected: false, merged_into: null, sort: 1 },
@@ -91,7 +91,7 @@ const designs: DesignRow[] = [
   { id: uuid(500), card_id: uuid(600), project_id: PROJECT, profile_id: uuid(400), profile_version: 1, purpose: 'organic', formats: ['4x5', '9x16'], step: 'review',
     words: { headline: 'سكنك القادم بين الخضرة والهدوء', sub: 'شقق عائلية بتشطيب كامل', benefits: [], caption: 'اكتشف مشروع النخيل في حي الياسمين.' },
     renders: [drawn(`designs/${uuid(500)}/a-4x5.jpg`, '4x5', 'pass'), drawn(`designs/${uuid(500)}/a-9x16.jpg`, '9x16', 'warn', { issues: [{ code: 'logo_not_set', severity: 'warning', message_ar: 'لم يُرفع شعار الشركة في صفحة الهوية، فمكانه فارغ.', message_en: 'The company has no logo in Brand yet, so its place is empty.' }] })],
-    attention: null, ai_cost_usd: 0.06, content_id: null, approved_at: null, created_at: now, updated_at: now },
+    attention: null, content_id: null, approved_at: null, created_at: now, updated_at: now },
 ];
 
 const listeners = new Set<() => void>();
@@ -107,7 +107,6 @@ const designer: DesignerApi = {
   currentVersions: async (rows) => structuredClone(versions.filter((v) => rows.some((p) => p.id === v.profile_id && p.current_version === v.version))),
   designs: async () => structuredClone(designs),
   design: async (id) => structuredClone(designs.find((d) => d.id === id) ?? null),
-  jobs: async () => [],
   urls: async (paths, files = []) => Object.fromEntries([
     ...paths.map((p) => [p, picture(p.includes('9x16') ? '9:16' : '4:5', 1080, p.includes('9x16') ? 1920 : 1350, p.includes('3-') ? 20 : 200)]),
     ...files.map((f, i) => [`file:${f}`, picture(`#${i + 1}`, 1080, 1350, 30 + i * 40)]),
@@ -118,7 +117,7 @@ const designer: DesignerApi = {
       const d = p.design_id ? designs.find((x) => x.id === p.design_id) : null;
       if (action === 'design_create') {
         const id = uuid(500 + designs.length);
-        designs.unshift({ ...structuredClone(designs[designs.length - 1]!), id, step: 'brief', renders: [], words: null, formats: p.formats as FormatKey[], ai_cost_usd: null });
+        designs.unshift({ ...structuredClone(designs[designs.length - 1]!), id, step: 'brief', renders: [], words: null, formats: p.formats as FormatKey[] });
         return { id };
       }
       if (action === 'design_draw') { Object.assign(d!, { step: 'drawing' }); later(() => Object.assign(d!, { step: 'review', renders: d!.formats.map((f) => drawn(`designs/${d!.id}/b-${f}.jpg`, f, 'pass')), words: designs[designs.length - 1]!.words })); }

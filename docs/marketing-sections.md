@@ -92,6 +92,8 @@ Review, then fix: a design is drawn, checked (text that overflows, collides or i
 
 The company's identity is its own: colours are roles (light, soft, accent, dark, shade) filled from Brand's colours (`paletteFromBrand`), the logo is Brand's logo file at its own shape, the footer shows the company's website. The fonts are the product's two (Amiri, Tajawal). Nothing reads competitor tables, and the old `mos_design_examples` table is not this one.
 
+AI use is the company's (`docs/ai-billing.md`): every model call and every picture edit takes a hold under the feature **image design** (`trackFeature: 'image_design'` on the worker's calls), the queue takes nothing while that budget is closed (`app_private.ai_budget_closed`, marked in `waiting_for`), and a job refused mid-way waits with its attempt given back (`mos_design_job_wait`). Before reading the designs or drafting profiles the screen shows the likely cost in riyals (`useAiCostConfirm`). No table a person reads holds a cost or a model: the job queue, which records each job's cost, is the service role's alone, and people see AI use only on Settings > AI use.
+
 Drawn pictures stay in the private bucket `studio-designer`; the screens show them through ten-minute signed links (`design_urls`), and sending to content copies them into Files.
 
 ### Running it

@@ -5,7 +5,7 @@ import { useHas } from "@/lib/access/useAccess";
 import { useDesignerApi, useDesignerLive, useSignedUrls } from "@/lib/studioDesigner/client";
 import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
-import { useAct, useLoad, usd } from "../common";
+import { useAct, useLoad } from "../common";
 import { DESIGN_STEP, DesignerNav, DrawnTile } from "./common";
 
 /** One design: its sizes as drawn and checked, and the decision. Redrawing keeps the words and the profile version. */
@@ -21,6 +21,8 @@ export function DesignPage() {
   const { busy, run } = useAct();
   const [contentId, setContentId] = useState("");
   const d = q.data;
+  const setup = useLoad(() => api.setup());
+  const off = setup.data?.enabled === false;
   const pics = useSignedUrls(useMemo(() => (d?.renders ?? []).map((r) => r.path), [d?.renders]));
   const profile = (profiles.data ?? []).find((p) => p.id === d?.profile_id);
   const content = useMemo(() => s.data.content.filter((c) => !d || !c.project_id || c.project_id === d.project_id), [s.data.content, d]);
@@ -39,14 +41,14 @@ export function DesignPage() {
             <div>
               <span className="app-eyebrow">{s.projectName(d.project_id)} · {profile ? `${profile.profile_no} · ${s.ar ? profile.name_ar : profile.name_en}` : "—"} · v{d.profile_version}</span>
               <h2>{d.words?.headline ?? s.text("تصميم لم يُرسم بعد", "A design not drawn yet")}</h2>
-              <p>{dateText(d.updated_at, s.ar, true)} · {s.text("التكلفة", "Cost")} {usd(d.ai_cost_usd, s.ar)}</p>
+              <p>{dateText(d.updated_at, s.ar, true)}</p>
             </div>
             <Status tone={DESIGN_STEP[d.step].tone}>{s.ar ? DESIGN_STEP[d.step].ar : DESIGN_STEP[d.step].en}</Status>
           </div>
           {d.attention && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{d.attention}</span></div>}
           <div className="app-meta-row">
             {canMake && (d.step === "brief" || d.step === "review") && (
-              <button className="app-btn primary" disabled={busy} onClick={() => void act("design_draw", {}, s.text("بدأ الرسم.", "Drawing started."))}>
+              <button className="app-btn primary" disabled={busy || off} title={off ? s.text("المصمم غير مفعّل لهذه الشركة بعد.", "The designer is not switched on for this company yet.") : undefined} onClick={() => void act("design_draw", {}, s.text("بدأ الرسم.", "Drawing started."))}>
                 {d.renders.length ? s.text("ارسمه من جديد", "Draw it again") : s.text("ارسم التصميم", "Draw the design")}
               </button>
             )}

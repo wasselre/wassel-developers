@@ -96,6 +96,8 @@ export function DesignProfilePage() {
   const current = q.data?.versions.find((v) => v.version === profile?.current_version) ?? null;
   useEffect(() => { setProject(profile?.sample_project_id ?? ""); }, [profile?.sample_project_id]);
   const pics = useSignedUrls(useMemo(() => (current?.samples ?? []).map((x) => x.path), [current?.samples]));
+  const setup = useLoad(() => api.setup());
+  const off = setup.data?.enabled === false;
   const drawing = current?.samples_status === "queued" || current?.samples_status === "running";
   const act = (action: string, payload: Record<string, unknown>, done?: string) => run(async () => { await api.act(action, { profile_id: profileId, ...payload }); await q.reload(); }, done);
   const tabs: [Tab, string][] = [["samples", s.text("العينات", "Samples")], ["settings", s.text("الإعدادات", "Settings")], ["directions", s.text("الوصف", "Directions")], ["versions", s.text("النسخ", "Versions")]];
@@ -131,7 +133,7 @@ export function DesignProfilePage() {
                   {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
                 </select>
                 {canMake && (
-                  <button className="app-btn" disabled={busy || drawing || !project} onClick={() => void act("design_profile_samples", { version: current.version, project_id: project }, s.text("بدأ رسم العينات.", "Drawing the samples."))}>
+                  <button className="app-btn" disabled={busy || drawing || !project || off} title={off ? s.text("المصمم غير مفعّل لهذه الشركة بعد.", "The designer is not switched on for this company yet.") : undefined} onClick={() => void act("design_profile_samples", { version: current.version, project_id: project }, s.text("بدأ رسم العينات.", "Drawing the samples."))}>
                     {s.text("ارسم العينات من جديد", "Draw the samples again")}
                   </button>
                 )}

@@ -23,6 +23,12 @@
 -- version or design here, in the same transaction. designer.view reads; only the
 -- service role writes. Drawn pictures live in the private bucket studio-designer
 -- and are shown through short signed links the endpoint makes.
+--
+-- AI use is the company's (docs/ai-billing.md): every call takes a hold under the
+-- feature image_design, the queue takes nothing while that budget is closed, and a
+-- job the budget refuses mid-way waits with its attempt given back. No table a
+-- person reads holds a cost: people see AI use only on Settings > AI use. The job
+-- queue, which records each job's cost, is the service role's alone.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -87,8 +93,6 @@ CREATE TABLE public.mos_design_learn_runs (
   stage text,
   -- Counts the page shows while it reads: examples, described, types.
   progress jsonb NOT NULL DEFAULT '{}'::jsonb,
-  -- NULL until a price is known: unknown is never zero.
-  cost_usd numeric,
   error text,
   requested_by_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -207,8 +211,6 @@ CREATE TABLE public.mos_designs (
   renders jsonb NOT NULL DEFAULT '[]'::jsonb,
   -- Why a person is needed: the last failure, in words.
   attention text,
-  -- NULL until a price is known: unknown is never zero.
-  ai_cost_usd numeric,
   content_id uuid REFERENCES public.mos_content(id) ON DELETE SET NULL,
   created_by_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
   approved_by_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
@@ -229,11 +231,14 @@ CREATE TABLE public.mos_design_jobs (
   error text,
   error_kind text,
   stage text,
+  -- Why a queued job is not taken: the AI budget's reason (docs/ai-billing.md); NULL when it may run.
+  waiting_for text,
   attempts integer NOT NULL DEFAULT 0,
   max_attempts integer NOT NULL DEFAULT 3,
   worker_id text,
   heartbeat_at timestamptz,
   run_after timestamptz NOT NULL DEFAULT now(),
+  -- Wassel's cost of the job, NULL while unknown; the service role's alone.
   cost_usd numeric,
   requested_by_user_id uuid REFERENCES public.users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -256,8 +261,10 @@ BEGIN
     'mos_design_profiles', 'mos_design_profile_versions', 'mos_design_picture_reads', 'mos_designs', 'mos_design_jobs'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
-    EXECUTE format('GRANT SELECT ON public.%I TO authenticated', t);
     EXECUTE format('GRANT ALL ON public.%I TO service_role', t);
+    -- The queue records each job's cost: nobody signed in reads it.
+    CONTINUE WHEN t = 'mos_design_jobs';
+    EXECUTE format('GRANT SELECT ON public.%I TO authenticated', t);
     EXECUTE format($p$CREATE POLICY app_read ON public.%I FOR SELECT TO authenticated USING ((SELECT app_private.has('marketing', 'designer.view')))$p$, t);
   END LOOP;
 END $tables$;
@@ -269,7 +276,7 @@ DO $publication$
 DECLARE t text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN RETURN; END IF;
-  FOREACH t IN ARRAY ARRAY['mos_design_jobs', 'mos_design_learn_runs', 'mos_design_profiles', 'mos_design_profile_versions', 'mos_designs'] LOOP
+  FOREACH t IN ARRAY ARRAY['mos_design_learn_runs', 'mos_design_profiles', 'mos_design_profile_versions', 'mos_designs'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t) THEN
       EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
     END IF;
@@ -286,12 +293,19 @@ BEGIN
 END $bucket$;
 
 -- ---------------------------------------------------------------- the queue
--- Nothing is claimed while the company's switch is off.
+-- Nothing is claimed while the company's switch is off, nor while its AI budget for image
+-- design is closed: queued work is marked as waiting and resumes by itself.
 CREATE FUNCTION public.mos_design_job_claim(p_worker_id text, p_kinds text[]) RETURNS SETOF public.mos_design_jobs
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE job_id uuid;
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE job_id uuid; closed text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.mos_design_settings WHERE id AND is_enabled) THEN RETURN; END IF;
+  closed := app_private.ai_budget_closed('image_design');
+  IF closed IS NOT NULL THEN
+    UPDATE public.mos_design_jobs SET waiting_for = closed WHERE status = 'queued' AND kind = ANY (p_kinds) AND waiting_for IS DISTINCT FROM closed;
+    RETURN;
+  END IF;
+  UPDATE public.mos_design_jobs SET waiting_for = NULL WHERE status = 'queued' AND waiting_for IS NOT NULL AND run_after <= now();
   SELECT id INTO job_id FROM public.mos_design_jobs
    WHERE status = 'queued' AND run_after <= now() AND kind = ANY (p_kinds)
    ORDER BY run_after, created_at, id
@@ -299,8 +313,23 @@ BEGIN
   IF job_id IS NULL THEN RETURN; END IF;
   RETURN QUERY UPDATE public.mos_design_jobs
      SET status = 'running', worker_id = p_worker_id, attempts = attempts + 1, stage = NULL, heartbeat_at = now(),
-         started_at = coalesce(started_at, now()), updated_at = now()
+         started_at = coalesce(started_at, now()), updated_at = now(), waiting_for = NULL
    WHERE id = job_id RETURNING *;
+END $$;
+
+-- A job the AI budget refused mid-way goes back to the queue with its attempt given back.
+CREATE FUNCTION public.mos_design_job_wait(p_job_id uuid, p_worker_id text, p_reason text, p_until timestamptz DEFAULT NULL) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE j public.mos_design_jobs;
+BEGIN
+  SELECT * INTO j FROM public.mos_design_jobs WHERE id = p_job_id FOR UPDATE;
+  IF j.id IS NULL OR j.status <> 'running' OR j.worker_id IS DISTINCT FROM p_worker_id THEN RETURN 'ignored'; END IF;
+  UPDATE public.mos_design_jobs
+     SET status = 'queued', worker_id = NULL, heartbeat_at = NULL, stage = NULL, attempts = greatest(0, attempts - 1),
+         waiting_for = coalesce(p_reason, 'budget_reached'), run_after = greatest(coalesce(p_until, now() + interval '10 minutes'), now() + interval '1 minute'),
+         updated_at = now()
+   WHERE id = j.id;
+  RETURN 'waiting';
 END $$;
 
 -- The heartbeat. False tells the job to stop: it was cancelled or swept.
@@ -382,16 +411,17 @@ BEGIN
   RETURN n;
 END $$;
 
-REVOKE ALL ON FUNCTION public.mos_design_job_claim(text, text[]), public.mos_design_job_stage(uuid, text, text),
+REVOKE ALL ON FUNCTION public.mos_design_job_claim(text, text[]), public.mos_design_job_wait(uuid, text, text, timestamptz), public.mos_design_job_stage(uuid, text, text),
   public.mos_design_job_complete(uuid, text, jsonb, numeric), public.mos_design_job_fail(uuid, text, text, text, boolean),
   public.mos_design_jobs_watchdog(interval), app_private.design_job_gave_up(public.mos_design_jobs, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mos_design_job_claim(text, text[]), public.mos_design_job_stage(uuid, text, text),
+GRANT EXECUTE ON FUNCTION public.mos_design_job_claim(text, text[]), public.mos_design_job_wait(uuid, text, text, timestamptz), public.mos_design_job_stage(uuid, text, text),
   public.mos_design_job_complete(uuid, text, jsonb, numeric), public.mos_design_job_fail(uuid, text, text, text, boolean),
   public.mos_design_jobs_watchdog(interval) TO service_role;
 
 -- ---------------------------------------------------------------- the price of a picture edit
--- More sky is painted by fal's Bria Expand; every call is metered into ai_usage
--- with unit_kind 'image', and without this row its cost would be unknown.
+-- More sky is painted by fal's Bria Expand; every call takes a hold and is metered into
+-- ai_usage as one image under image_design. Without this row its cost would be unknown,
+-- and an unknown cost is never billed.
 INSERT INTO public.ai_price_book(provider, model, unit_price, unit_kind, source)
 VALUES ('fal', 'fal-ai/bria/expand', 0.04, 'image',
   'fal pricing API https://api.fal.ai/v1/models/pricing?endpoint_id=fal-ai/bria/expand, read 2026-11-03: unit_price 0.04 USD per generation.')
@@ -414,7 +444,7 @@ BEGIN
   SELECT count(*) INTO words FROM public.mos_writing_cards WHERE step = 'approved' AND archived_at IS NULL;
   SELECT count(*) INTO approved FROM public.mos_design_profiles WHERE status = 'approved' AND approved_version IS NOT NULL;
   RETURN jsonb_build_object(
-    'enabled', coalesce(s.is_enabled, false), 'reader_model', s.reader_model, 'builder_model', s.builder_model,
+    'enabled', coalesce(s.is_enabled, false),
     'picture_edits_enabled', coalesce(s.picture_edits_enabled, false),
     'brand_named', coalesce(nullif(b.name_ar, ''), nullif(b.name_en, ''), nullif(company->>'display_name_ar', ''), nullif(company->>'display_name_en', '')) IS NOT NULL,
     'logo_set', b.logo_file_id IS NOT NULL,

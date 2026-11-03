@@ -19,7 +19,7 @@ A hold that never reports back expires after 30 minutes and frees its share. A l
 | `billable` | a successful call with a known cost | yes |
 | `failed` | the provider returned an error | no |
 | `unknown` | no price for the model yet | no, until the price is added and `app_ai_reprice_unknown` runs; in an open month it then counts |
-| `wassel` | Wassel's own work: a repair window, a Wassel staff account, or `meta.wassel_own` | no, counted at cost |
+| `wassel` | Wassel's own work: a repair window, a Wassel staff account, or `meta.wassel_own` (operator scripts set it, `scripts/lib/aiUsage.mjs`) | no, counted at cost |
 | `blocked` | the runner (a Claude subscription) | no, and a system alert `ai_runner_blocked` |
 
 ## The price list

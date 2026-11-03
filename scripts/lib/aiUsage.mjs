@@ -90,8 +90,9 @@ export async function recordAiUsage(input) {
     entity_id: input.entityId ?? null,
     request_id: input.requestId ?? null,
     // Operator-run work is marked so the page can separate "the product spent
-    // this" from "a person ran a batch" — they are different decisions.
-    meta: { run_kind: 'operator_script', ...(input.meta ?? {}) },
+    // this" from "a person ran a batch" — they are different decisions. It is
+    // Wassel's own work, so a company is never billed for it (docs/ai-billing.md).
+    meta: { run_kind: 'operator_script', wassel_own: 'true', ...(input.meta ?? {}) },
     ...(typeof input.costUsd === 'number' && Number.isFinite(input.costUsd)
       ? { cost_usd: input.costUsd, cost_known: true }
       : {}),

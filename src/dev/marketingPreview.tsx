@@ -64,8 +64,13 @@ const object = (level: PaidObject['level'], meta_id: string, name: string, statu
   meta_id, level, name, status, effective_status: status, objective: null, optimization_goal: null, daily_budget: null, lifetime_budget: null, budget_remaining: null,
   campaign_meta_id: null, adset_meta_id: null, issues: [], app_campaign_id: null, open_change: null, spend: 0, impressions: 0, link_clicks: 0, conversations: 0, first_replies: 0, leads: 0, new_clients: 0, ...patch,
 });
+// ?coverage=never | partial (default: covered) shows what the cards say about Meta's numbers.
+const previewCoverage = new URLSearchParams(window.location.search).get('coverage');
 const ads: PaidAds = {
-  enabled: true, currency: 'SAR', timezone: 'Asia/Riyadh', updated_at: now, from: '2026-10-03', to: '2026-11-01', results: true,
+  enabled: true, currency: 'SAR', timezone: 'Asia/Riyadh', updated_at: previewCoverage === 'never' ? null : now, from: '2026-10-03', to: '2026-11-01', results: true,
+  coverage: previewCoverage === 'never' ? { state: 'never_imported', covered_from: null, covered_to: null }
+    : previewCoverage === 'partial' ? { state: 'outside_import', covered_from: '2026-10-20', covered_to: '2026-11-01' }
+      : { state: 'covered', covered_from: '2026-08-04', covered_to: '2026-11-01' },
   campaigns: [
     object('campaign', '700001', 'حملة مشروع الواحة', 'ACTIVE', { daily_budget: 300, spend: 4120.5, conversations: 186, leads: 42, new_clients: 31, app_campaign_id: uuid(20) }),
     object('campaign', '700002', 'حملة مشروع النخيل', 'PAUSED', { daily_budget: 150, spend: 980, conversations: 44, leads: 9, new_clients: 7 }),
@@ -77,8 +82,11 @@ const ads: PaidAds = {
     object('ad', '720002', 'الموقع والقرب', 'PAUSED', { campaign_meta_id: '700001', adset_meta_id: '710001', spend: 700, leads: 7, new_clients: 5, conversations: 30, issues: [{ summary: 'Ad text was rejected', message: null }] }),
   ],
 };
+// Never imported: the server has no Meta numbers to add, so each object's spend and conversations read 0.
+const unimported = (o: PaidObject): PaidObject => ({ ...o, spend: 0, impressions: 0, link_clicks: 0, conversations: 0, first_replies: 0 });
 const paidApi: PaidAdsApi = {
-  load: async () => ads,
+  load: async () => (previewCoverage === 'never'
+    ? { ...ads, campaigns: ads.campaigns.map(unimported), adsets: ads.adsets.map(unimported), ads: ads.ads.map(unimported) } : ads),
   connection: async () => ({ configured: true, connected: true, advertisingEnabled: false, management: true, spending: true, adAccount: { id: 'act_1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' }),
   change: async () => ({ id: uuid(41), status: 'confirmed' }),
   recheck: async () => ({ id: uuid(40), status: 'confirmed' }),

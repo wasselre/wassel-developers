@@ -40,6 +40,8 @@ Each change is one `app_meta_changes` row, recorded before the request goes out.
 
 `app_marketing_ad_settings` holds the company's placements, WhatsApp destination, currency, smallest budget, Saved Audience and fallback link. A plan copies them when it is prepared. `META_*` stay per company in the environment.
 
+Spend and conversations are Meta's numbers, so the totals and table cells say how much of the chosen period Meta's import covers (`coverage` from `app_paid_ads`, worked out by `app_private.meta_import_coverage`, the same rule as the cost per reservation report). Never imported: "Unknown" in the cards and a dash in the cells. A period reaching beyond the import: "at least" the known amount, with a note naming the imported days. Covered: the totals. Cost per lead shows only for a covered period. Leads are the app's own records and are always counted. Preview each state with `marketing-preview.html?coverage=never` or `?coverage=partial`.
+
 ## Social
 
 `BUNDLE_SOCIAL_API_KEY`, `BUNDLE_SOCIAL_TEAM_ID` and `BUNDLE_SOCIAL_ORGANIZATION_ID` name the company's own team. The channel of each platform is read from that team, and only `BUNDLE_SOCIAL_INSTAGRAM_*` is pinned. `/m/social` shows each platform's state and tells the person what to do when one is not connected. Publishing stays off until `automaticPublishingEnabled` and `APP_INSTAGRAM_ENABLED` are on (`docs/instagram-publishing.md`).

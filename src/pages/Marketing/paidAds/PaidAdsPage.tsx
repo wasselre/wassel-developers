@@ -5,6 +5,7 @@ import { useHas } from "@/lib/access/useAccess";
 import { useAppStore } from "@/stores/appStore";
 import { accountDay, deliveryLabel, deliveryTone, metaInsightsApi, refreshLabel } from "@/lib/metaInsights/client";
 import { costPerLead, belongsTo, isRunning, paidAdsApi, type ChangeOutcome, type PaidAds, type PaidAdsApi, type PaidObject } from "@/lib/paidAds/client";
+import { coverageNotice, metaNumbers, metaTotalText } from "@/lib/paidAds/coverage";
 import type { MetaConnectionStatus } from "@/lib/metaConnection/types";
 import type { ManagedAction } from "@/lib/metaConnection/management";
 import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
@@ -68,6 +69,9 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   const f = formats(s.ar, ads?.currency ?? null);
   const sum = (key: "spend" | "conversations" | "leads") => on.campaigns.reduce((t, c) => t + (c[key] ?? 0), 0);
   const spend = sum("spend"), leads = sum("leads");
+  // Spend and conversations are Meta's numbers: unknown until imported, partial beyond the import.
+  const numbers = ads ? metaNumbers(ads) : "unknown";
+  const coverageNote = ads?.results ? coverageNotice(ads, s.ar) : null;
 
   async function refreshNumbers() {
     setRefreshing(true);
@@ -136,12 +140,18 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
             : s.text("تغيير الإعلانات في ميتا غير مفعّل لهذه الشركة بعد. يبقى العرض متاحاً، وتُنشأ الحملات متوقفة.", "Changing ads at Meta is not switched on for this company yet. You can still see everything, and campaigns are created paused.")}</span>
         </div>
       )}
+      {coverageNote && tab !== "results" && (
+        <div className="app-notice" role="status">
+          <AlertCircle size={17} />
+          <span>{coverageNote}</span>
+        </div>
+      )}
       {ads?.results && (
         <div className="app-kpis">
-          <div className="app-kpi"><label>{s.text("الإنفاق", "Spend")}</label><strong>{f.money(spend)}</strong></div>
-          <div className="app-kpi"><label>{s.text("المحادثات", "Conversations")}</label><strong>{f.n(sum("conversations"))}</strong></div>
+          <div className="app-kpi"><label>{s.text("الإنفاق", "Spend")}</label><strong>{metaTotalText(f.money(spend), numbers, s.ar)}</strong></div>
+          <div className="app-kpi"><label>{s.text("المحادثات", "Conversations")}</label><strong>{metaTotalText(f.n(sum("conversations")), numbers, s.ar)}</strong></div>
           <div className="app-kpi"><label>{s.text("العملاء", "Leads")}</label><strong>{f.n(leads)}</strong></div>
-          <div className="app-kpi"><label>{s.text("تكلفة العميل", "Cost per lead")}</label><strong>{f.money(leads ? spend / leads : null)}</strong></div>
+          <div className="app-kpi"><label>{s.text("تكلفة العميل", "Cost per lead")}</label><strong>{f.money(numbers === "known" && leads ? spend / leads : null)}</strong></div>
         </div>
       )}
       <div className="pa-bar">
@@ -202,6 +212,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
   onAct: (o: PaidObject, action: ManagedAction) => void; onRecheck: (changeId: string) => void;
 }) {
   const s = useStudio();
+  const unknown = metaNumbers(ads) === "unknown";
   const parent = (o: PaidObject) => (level === "ads"
     ? ads.adsets.find((x) => x.meta_id === o.adset_meta_id)?.name
     : level === "adsets" ? ads.campaigns.find((x) => x.meta_id === o.campaign_meta_id)?.name : null);
@@ -223,8 +234,8 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
               </td>
               <td data-label={head[1]}><Status tone={deliveryTone(o.effective_status)}>{deliveryLabel(o.effective_status, s.ar)}</Status></td>
               <td data-label={head[2]}>{budget(o)}</td>
-              {ads.results && <td data-label={head[3]}>{f.money(o.spend)}</td>}
-              {ads.results && <td data-label={head[4]}>{f.n(o.conversations)}</td>}
+              {ads.results && <td data-label={head[3]}>{f.money(unknown ? null : o.spend)}</td>}
+              {ads.results && <td data-label={head[4]}>{f.n(unknown ? null : o.conversations)}</td>}
               {ads.results && <td data-label={head[5]}>{f.n(o.leads)}</td>}
               <td data-label={head[head.length - 1]}>
                 {o.open_change ? (
@@ -252,6 +263,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
 function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt }) {
   const s = useStudio();
   if (!ads.results) return <div className="app-notice">{s.text("عرض النتائج يتطلب صلاحية النتائج في دورك.", "Seeing results needs the results permission in your role.")}</div>;
+  const numbers = metaNumbers(ads);
   const sorted = [...rows].filter((a) => (a.leads ?? 0) > 0 || (a.spend ?? 0) > 0).sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0));
   if (!sorted.length) return <StudioEmpty icon="campaign" title={s.text("لا عملاء من الإعلانات في هذه الفترة", "No leads from ads in this period")} description={s.text("يظهر هنا كل إعلان والعملاء الذين جاؤوا منه.", "Each ad appears here with the people who came from it.")} />;
   const head = [s.text("الإعلان", "Ad"), s.text("العملاء", "Leads"), s.text("جدد", "New"), s.text("المحادثات", "Conversations"), s.text("الإنفاق", "Spend"), s.text("تكلفة العميل", "Cost per lead")];
@@ -265,9 +277,9 @@ function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt 
               <td className="app-title-cell" data-label={head[0]}><strong>{a.name ?? a.meta_id}</strong><span className="app-muted">{ads.campaigns.find((c) => c.meta_id === a.campaign_meta_id)?.name}</span></td>
               <td data-label={head[1]}>{f.n(a.leads)}</td>
               <td data-label={head[2]}>{f.n(a.new_clients)}</td>
-              <td data-label={head[3]}>{f.n(a.conversations)}</td>
-              <td data-label={head[4]}>{f.money(a.spend)}</td>
-              <td data-label={head[5]}>{f.money(costPerLead(a))}</td>
+              <td data-label={head[3]}>{f.n(numbers === "unknown" ? null : a.conversations)}</td>
+              <td data-label={head[4]}>{f.money(numbers === "unknown" ? null : a.spend)}</td>
+              <td data-label={head[5]}>{f.money(numbers === "known" ? costPerLead(a) : null)}</td>
             </tr>
           ))}
         </tbody>

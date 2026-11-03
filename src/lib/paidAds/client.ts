@@ -7,6 +7,7 @@ import { DEFAULT_AD_SETTINGS, type PaidAdSettings } from '@/lib/metaConnection/a
 import { metaChange, metaChangeRecheck, savedAudiences, loadMetaConnection } from '@/lib/metaConnection/client';
 import type { ManagedChange, ManagedLevel } from '@/lib/metaConnection/management';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
+import type { CoverageState } from '@/lib/campaignResults/client';
 
 export interface PaidObject {
   meta_id: string;
@@ -43,6 +44,11 @@ export interface PaidAds {
   to: string;
   /** The person may see results (performance.view). */
   results: boolean;
+  /**
+   * How much of [from, to] Meta's import covers (app_private.meta_import_coverage, migration
+   * 20261103400400). Absent from a server older than that migration.
+   */
+  coverage?: { state: CoverageState; covered_from: string | null; covered_to: string | null };
   campaigns: PaidObject[];
   adsets: PaidObject[];
   ads: PaidObject[];

@@ -1,9 +1,23 @@
 import { permitsReservationWhatsApp } from '../../../src/lib/isolation/reservationLink.js';
-import { permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud } from '../../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountApproved, cloudNumberApproved } from '../whatsappCloud/lines.js';
 import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.js';
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
 import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode, spendingOn, spendsMoney, validManagementPayload } from '../../../src/lib/metaConnection/management.js';
+
+/**
+ * An official line's message or template change, only for a number or account of a registered,
+ * open line: the shape alone would let any number through once the switches are on. The registry
+ * checks fail closed and log when the database cannot be read.
+ */
+async function permitsOfficialLine(url: URL, method: string): Promise<boolean> {
+  if (!permitsWhatsAppCloud(url, method)) return false;
+  const account = cloudAccountId(url);
+  if (account !== null) return cloudAccountApproved(account);
+  const number = cloudPhoneNumberId(url);
+  return number !== null && cloudNumberApproved(number);
+}
 
 /** Defense at the global server transport, including raw fetch and legacy callers. */
 export function guardMetaMutations(original: typeof fetch): typeof fetch {
@@ -12,7 +26,7 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     // The reservation code/link templates (src/lib/isolation/reservationLink.ts) and an official
     // line's messages (src/lib/isolation/whatsappCloud.ts) are messages, not advertising changes.
-    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method) && !permitsWhatsAppCloud(url, method)) {
+    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method) && !(await permitsOfficialLine(url, method))) {
       if (managedNode(url,method)) {
         if (!(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
         const change: Record<string, unknown> = {};

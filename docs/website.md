@@ -10,6 +10,7 @@ Migrations (add-only, in this order):
 | `20261102900100_website_reads.sql` | What the public site may read (`app_site_public`), visit times, visit counts, requests into Sales |
 | `20261102900200_website_admin.sql` | Everything staff do (`app_site_admin`): drafts, releases, settings, media, links, requests, results |
 | `20261102900300_website_owners.sql` | The owners' area: codes, sessions, what an owner sees, owners' requests |
+| `20261103500000_website_reservation_requests.sql` | Reservation requests also join lead to keys' list of reservation requests, once that is installed |
 
 ## What a visitor gets
 
@@ -81,7 +82,7 @@ After a request the page reports it to the company's tags: `generate_lead` (Tag 
 
 - **Visit hours** (Settings): on or off, length of a visit, how many visits at the same time, notice needed, how many days ahead, opening hours per weekday, closed dates, and where visits happen. Times are Riyadh time.
 - **Open times** are the visit hours less what is already booked: visit requests from the site and the Sales appointments (`site_slots`). A Sales appointment made for the same client within two hours of their site request counts once. The visitor picks a day and a time, gets a confirmation and an "add to calendar" file; Sales gets the request with the chosen time and confirms it by phone. A visitor may also ask for a visit without choosing a time.
-- **Reservation requests** (on or off in Settings): a "request to reserve" form on each available unit. It becomes a high-priority Sales task on that unit; the agent confirms the details and sends the existing reservation link from the client's record. The site itself never reserves a unit or takes a payment.
+- **Reservation requests** (on or off in Settings): a "request to reserve" form on each available unit. It becomes a high-priority Sales task on that unit. Once lead to keys is installed (`20261103300500_reservation_requests.sql`, `docs/sales/lead-to-keys.md`), it is also a row of Sales' list of reservation requests (`app_private.reservation_request_create`, source `website`, reference `website:<request id>`), where the agent starts the reservation tool from it. A unit taken in the meantime keeps the request as "unit unavailable". The client still has one task: the call task is made first, and lead to keys adds one only when none is open, so a call task a person had set to scheduled is opened when it is brought forward. If the list refuses it, Sales still has the call task and Website → Requests shows the reason. Until lead to keys is installed, the agent sends the existing reservation link from the client's record. The site itself never reserves a unit or takes a payment.
 
 ## The owners' area
 
@@ -153,7 +154,7 @@ The permissions belong to the workspace kind `website` and are edited per role i
 
 ## Checks
 
-- `node scripts/test-website-database.mjs` (also in `npm test`): 37 checks on the real migration chain in PGlite: the workspace and its roles, every permission, what the public read returns and hides, prices and availability, drafts, releases, scheduling, roll back and undo, redirects, requests into Sales and their tasks, limits, review and retry, scope, visit times, campaign links, visit counts, and the owners' area (codes, limits, sessions, documents, requests).
+- `node scripts/test-website-database.mjs` (also in `npm test`): 38 checks on the real migration chain in PGlite: the workspace and its roles, every permission, what the public read returns and hides, prices and availability, drafts, releases, scheduling, roll back and undo, redirects, requests into Sales and their tasks, limits, review and retry, scope, visit times, campaign links, visit counts, the owners' area (codes, limits, sessions, documents, requests), and the hand-over to lead to keys' list of reservation requests (with a stand-in, since that migration is not in this chain).
 - `api/_lib/site/__tests__/render.test.ts`: hosts, holding page, every section in both languages, escaping, templates, tags and consent, old addresses, sitemap, preview links, the request path, owners' sign-in, and the calculators' digits. `src/lib/site/*.test.ts`: the shared rules and the middleware's routing. `src/lib/website/qr.test.ts`: the QR encoder against published test vectors and a read-back.
 - `website-preview.html` (dev only): the real workspace and builder on an in-memory stand-in, and the real renderer for every page. Options in the address: `?view=site&path=/ar/projects/sample-52&width=390`, `?tab=design`, `?project=<id>` (opens the builder), `&role=editor|viewer`, `&lang=en`.
 
@@ -162,4 +163,3 @@ The permissions belong to the workspace kind `website` and are edited per role i
 - Page texts drafted by the AI writer: it needs a reviewed outbound capability first.
 - Reporting visits and reservations back to the ad platforms from the server: also a capability review.
 - Adding a domain to Vercel from the workspace (step 2 above is by hand).
-- Linking site reservation requests to the reservation flow being built separately, once that lands; until then the agent sends the reservation link by hand.

@@ -1,9 +1,9 @@
-// Local PGlite checks for the company website migrations (20261102900000…900300): the Website
-// workspace and its thirteen permissions, drafts and releases (publish, schedule, roll back,
-// restore), what the public site may read, prices and availability from the unit rows, visit
-// slots, requests reaching Sales (or waiting for review, never lost), visitor counts, short
-// links, media, and the owners' area. Synthetic data only: no environment files, remote
-// database or provider calls.
+// Local PGlite checks for the company website migrations (20261102900000…900300 and 20261103500000):
+// the Website workspace and its thirteen permissions, drafts and releases (publish, schedule, roll
+// back, restore), what the public site may read, prices and availability from the unit rows, visit
+// slots, requests reaching Sales (or waiting for review, never lost), the hand-over to lead to keys'
+// list of reservation requests, visitor counts, short links, media, and the owners' area. Synthetic
+// data only: no environment files, remote database or provider calls.
 // Run with: node scripts/test-website-database.mjs
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -87,6 +87,7 @@ await load('_company_website.sql');
 await load('_website_reads.sql');
 await load('_website_admin.sql');
 await load('_website_owners.sql');
+await load('_website_reservation_requests.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -458,6 +459,61 @@ await check('when Sales refuses a request it waits for review, then goes through
   await refused(() => admin(OWNER, 'lead_retry', { id: r.id }), /already_in_sales/);
   assert.equal((await admin(OWNER, 'lead_spam', { id: r.id, spam: true })).status, 'spam');
   assert.equal((await admin(OWNER, 'lead_spam', { id: r.id, spam: false })).status, 'in_sales');
+});
+
+// ---------------------------------------------------------------- lead to keys' list
+// With lead to keys installed (20261103300500_reservation_requests.sql) a reservation request is also a
+// row of its list. This chain lacks that migration, so a stand-in with its signature and its task rule
+// (a task only when the client has none open or in progress) records the hand-over.
+await check('lead to keys\' list: a reservation joins it once, and the client keeps one task', async () => {
+  await db.exec(`CREATE TABLE public.test_reservation_requests(p jsonb NOT NULL);
+    CREATE FUNCTION app_private.reservation_request_create(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
+    BEGIN
+      IF p->>'name' = 'Refused Here' THEN RAISE EXCEPTION 'request_ref: refused by the stand-in' USING ERRCODE = 'WS422'; END IF;
+      INSERT INTO public.test_reservation_requests VALUES (p);
+      IF NOT EXISTS (SELECT 1 FROM public.records t JOIN public.models m ON m.id = t.model_id AND m.name = 'followups'
+          WHERE t.data->>'client_id' = p->>'client_id' AND coalesce(t.data->>'followup_status', 'open') IN ('open', 'in_progress')) THEN
+        INSERT INTO public.records(model_id, data) SELECT id, jsonb_build_object('client_id', p->>'client_id', 'followup_type', 'sales_request',
+          'followup_status', 'open') FROM public.models WHERE name = 'followups';
+      END IF;
+      RETURN jsonb_build_object('request_id', gen_random_uuid(), 'status', 'new');
+    END $f$;`);
+  const tasksOf = async (client) => q(`select r.data->>'followup_status' as status, r.data->'followup_type' as type from records r
+    join models m on m.id=r.model_id where m.name='followups' and r.data->>'client_id'=$1`, [client]);
+  try {
+    const r = await pub('lead', lead({ kind: 'reservation', name: 'Hana Test', phone: '0551110011', message: 'Is it still free?', ip_hash: '3'.repeat(64) }));
+    assert.equal(r.status, 'in_sales');
+    const row = (await q('select client_id, error, created_at from app_site_leads where id=$1', [r.id]))[0];
+    const calls = (await q('select p from test_reservation_requests')).map((x) => x.p);
+    assert.equal(calls.length, 1);
+    const { requested_at, ...sent } = calls[0];
+    assert.deepEqual(sent, { client_id: row.client_id, unit_id: uuid(1001), source: 'website', source_ref: `website:${r.id}`,
+      name: 'Hana Test', phone: '966551110011', message: 'Is it still free?', lang: 'ar' });
+    assert.equal(new Date(requested_at).getTime(), new Date(row.created_at).getTime());
+    assert.equal(row.error, null);
+    assert.deepEqual((await tasksOf(row.client_id)).map((t) => [t.status, t.type]), [['open', ['appointment_booking_call']]], 'the call task is the one task');
+
+    // Other requests stay out of the list.
+    const call = await pub('lead', lead({ kind: 'callback', unit: '', phone: '0551110012', ip_hash: '4'.repeat(64) }));
+    assert.equal((await q('select p from test_reservation_requests')).length, 1);
+
+    // A call task a person set to scheduled is brought forward and opened, so no second task is added.
+    const client = (await q('select client_id from app_site_leads where id=$1', [call.id]))[0].client_id;
+    await db.query(`UPDATE records SET data = data || '{"followup_status":"scheduled"}' WHERE data->>'website_request_id' = $1`, [call.id]);
+    assert.equal((await pub('lead', lead({ kind: 'reservation', phone: '0551110012', ip_hash: '4'.repeat(64) }))).status, 'in_sales');
+    assert.equal((await q('select p from test_reservation_requests')).length, 2);
+    assert.deepEqual((await tasksOf(client)).map((t) => t.status), ['open']);
+
+    // A refusal there never loses the request: Sales has it, and the request keeps the reason.
+    const refusedHere = await pub('lead', lead({ kind: 'reservation', name: 'Refused Here', phone: '0551110013', ip_hash: '5'.repeat(64) }));
+    assert.equal(refusedHere.status, 'in_sales');
+    const kept = (await q('select status, error, task_id from app_site_leads where id=$1', [refusedHere.id]))[0];
+    assert.equal(kept.status, 'in_sales');
+    assert.ok(kept.task_id);
+    assert.match(kept.error, /^Not added to the reservation requests: request_ref: refused by the stand-in/);
+  } finally {
+    await db.exec(`DROP FUNCTION app_private.reservation_request_create(jsonb); DROP TABLE public.test_reservation_requests;`);
+  }
 });
 
 await check('requests follow the scope: own sees the clients they own', async () => {

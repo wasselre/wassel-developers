@@ -381,9 +381,10 @@ window.fetch = async (input, init) => {
 // ---------------------------------------------------------------- the app around the screens
 
 const switchesOn = { ...whatsappCloudCapability, inboundEnabled: true, sendingEnabled: true, templateSendingEnabled: true, mediaEnabled: true, templateManagementEnabled: true, flowsEnabled: true, broadcastsEnabled: true };
+const switchesOff = { ...whatsappCloudCapability, inboundEnabled: false, sendingEnabled: false, templateSendingEnabled: false, mediaEnabled: false, templateManagementEnabled: false, flowsEnabled: false, broadcastsEnabled: false };
 const params = new URLSearchParams(location.search);
 let switches = params.get('switches') !== 'off';
-setPreviewBackend({ database, capability: switches ? switchesOn : whatsappCloudCapability });
+setPreviewBackend({ database, capability: switches ? switchesOn : switchesOff });
 
 const manager: MyAccess = { user_id: id(1), is_owner: true, kinds: [], model_grants: [], workspaces: [] };
 const viewer: MyAccess = {
@@ -453,7 +454,7 @@ function Shell() {
           <span className="font-semibold">LOCAL PREVIEW · SAMPLE DATA · NO LIVE ACTIONS</span>
           <span className="ms-auto flex gap-2">
             <button type="button" className={chip} onClick={() => { const next = ar ? 'en' : 'ar'; useAppStore.setState({ language: next }); void i18n.changeLanguage(next); setMount((n) => n + 1); }}>العربية / English</button>
-            <button type="button" className={chip} onClick={() => { switches = !switches; setPreviewBackend({ database, capability: switches ? switchesOn : whatsappCloudCapability }); setMount((n) => n + 1); }}>{switches ? 'Switches: on' : 'Switches: off'}</button>
+            <button type="button" className={chip} onClick={() => { switches = !switches; setPreviewBackend({ database, capability: switches ? switchesOn : switchesOff }); setMount((n) => n + 1); }}>{switches ? 'Switches: on' : 'Switches: off'}</button>
             <button type="button" className={chip} onClick={() => { useAccessStore.setState({ me: role === 'manager' ? viewer : manager }); setMount((n) => n + 1); }}>{role === 'manager' ? 'Role: manager' : 'Role: view only'}</button>
           </span>
         </div>

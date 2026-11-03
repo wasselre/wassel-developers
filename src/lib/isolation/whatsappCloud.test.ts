@@ -18,13 +18,17 @@ const url = (s: string) => new URL(s);
 const PHONE_ID = '1417581324770534';
 
 describe('the shipped switches', () => {
-  it('keep every part off until a reviewed change', () => {
-    expect(cloud).toMatchObject({ ...off, application: cloud.application, graphVersion: cloud.graphVersion });
+  // The owner switched every part on on 2026-11-03 to test on the test company; a company
+  // without its own values and a registered line stays inert (permitsWhatsAppCloudLine).
+  it('are the reviewed state: every part on', () => {
+    expect(cloud).toMatchObject({ ...on, application: cloud.application, graphVersion: cloud.graphVersion });
     for (const path of ['/api/whatsapp/cloud-send', '/api/whatsapp/cloud-media', '/api/whatsapp/cloud-templates', '/api/whatsapp/cloud-flow', '/api/whatsapp/cloud-tick']) {
-      expect(whatsappCloudPathEnabled(path)).toBe(false);
+      expect(whatsappCloudPathEnabled(path)).toBe(true);
     }
-    expect(whatsappCloudPathEnabled('/api/webhook/whatsapp-cloud')).toBe(false);
-    expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/${cloud.graphVersion}/${PHONE_ID}/messages`), 'POST')).toBe(false);
+    expect(whatsappCloudPathEnabled('/api/webhook/whatsapp-cloud')).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/webhook/waha')).toBe(false);
+    expect(permitsWhatsAppCloud(url(`https://graph.facebook.com/${cloud.graphVersion}/${PHONE_ID}/messages`), 'POST')).toBe(true);
+    expect(permitsWhatsAppCloud(url('https://graph.facebook.com/v26.0/me/accounts'), 'GET')).toBe(false);
   });
 });
 

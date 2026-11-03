@@ -56,7 +56,8 @@ describe('sendOnCloudLine', () => {
   it('refuses before calling Meta when the line or message is not ready', async () => {
     answer(200, {});
     await expect(sendOnCloudLine({ ...line, active: false }, { phone: '+966500000001', body: 'Hi' }, 'test-token')).rejects.toMatchObject({ status: 409 });
-    await expect(sendOnCloudLine(line, { phone: '+966500000001', body: 'Hi', mediaFileId: 'wt_x' }, 'test-token')).rejects.toMatchObject({ status: 422 });
+    // A file reaches Meta only as the signed link whatsappGateway.ts makes; a bare id is refused.
+    await expect(sendOnCloudLine(line, { phone: '+966500000001', body: 'Hi', mediaFileId: 'wt_x' }, 'test-token')).rejects.toMatchObject({ status: 500 });
     await expect(sendOnCloudLine(line, { phone: '+966500000001', body: '  ' }, 'test-token')).rejects.toMatchObject({ status: 400 });
     await expect(sendOnCloudLine(line, { phone: '0500000001', body: 'Hi' }, 'test-token')).rejects.toMatchObject({ status: 400 });
     await expect(sendOnCloudLine(line, { phone: '+966500000001', body: 'Hi' }, undefined)).rejects.toMatchObject({ status: 503 });

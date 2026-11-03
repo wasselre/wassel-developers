@@ -7,7 +7,7 @@ Started 2026-11-02, when the owner moved it ahead of the pilot. It replaces the 
 - **Wassel's `sales` and `wassel_ops` numbers never go on the official platform**, and neither does any number linked to a gateway today. Moving one unlinks the gateway. Official lines use new numbers only (owner, 2026-11-01).
 - **One company, one project.** A company's official number, token, messages and webhooks live in that company's own deployment and database, like everything else (`AGENTS.md`, rule 3).
 - **Nobody types a token into chat or code.** Tokens and the app secret are server environment values, set by the owner in that company's Vercel project.
-- **Ships dark.** Every switch in `whatsappCloudCapability` (`src/lib/isolation/whatsappCloud.ts`) starts off. Turning one on is a reviewed capability change, as for every other integration. The switches sit in code rather than `config/` because the middleware loads that module natively.
+- **Switched on by a reviewed change, inert without a company's own values.** The switches in `whatsappCloudCapability` (`src/lib/isolation/whatsappCloud.ts`) shipped off; the owner switched every part on on 2026-11-03 to test on the test company. A company without its four values (below) and a registered, active official line cannot reach Meta at all: the routes fail closed and the egress guard allows only registered lines' numbers and accounts. The switches sit in code rather than `config/` because the middleware loads that module natively.
 - **Every part has its own permission**, editable per role (below).
 
 ## What Meta holds and what it needs
@@ -108,10 +108,12 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 - Assigning a conversation from a flow: the engine knows the step, the builder does not offer it, and the runner skips it.
 - The AI assistant does not answer on an official line: the webhook never queues it.
 
-## Release, when the owner asks
+## Release to the test company (2026-11-03)
 
-1. Apply migrations `20261103210000`, `20261103210100` and `20261103210200` to the test company under the release lock.
-2. Set the four variables in the test company's Vercel project, and `app_origin` and `whatsapp_cloud_tick_secret` in its vault.
-3. A reviewed change turns on the switches to test.
+1. Done: migrations `20261103210000`, `20261103210100` and `20261103210200` applied to the test company under the release lock (release `20261103-official-whatsapp-532ad36`).
+2. Done: the four variables in the test company's Vercel project (the app secret and token set by the owner, marked Sensitive) and `whatsapp_cloud_tick_secret` in its vault, next to `app_origin`.
+3. Done: a reviewed change switched every part on.
 4. Point Meta's app (or the test account's override) at `https://wd-test-wassel1.vercel.app/api/webhook/whatsapp-cloud` with the verify token, and subscribe to `messages`.
 5. Add the test number in Settings → WhatsApp → Official lines, open it, and check it with Meta.
+
+Another company follows the same steps once it has its own WhatsApp account and number. Until then its official-line screens show, but nothing can reach Meta for it.

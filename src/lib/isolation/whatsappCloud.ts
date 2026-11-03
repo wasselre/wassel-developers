@@ -1,9 +1,11 @@
 // WhatsApp on Meta's official platform (docs/whatsapp/official-platform.md).
 //
 // The capability's switches live here, as the reservation templates' do, because the
-// middleware loads this module natively and a plain JSON import fails there. Every switch
-// starts off; turning one on is a reviewed change. Routes and server egress open only while
-// their own switch is on. Egress is Meta's Graph API at this version and nothing else: a
+// middleware loads this module natively and a plain JSON import fails there. Turning a switch
+// on or off is a reviewed change; the owner switched every part on on 2026-11-03 to test on the
+// test company. A company without its own four values (APP_WA_CLOUD_*) and a registered,
+// active official line stays inert: nothing can reach Meta for it. Routes and server egress
+// open only while their own switch is on. Egress is Meta's Graph API at this version and nothing else: a
 // registered number's messages edge, reading a number or a received file, downloading that
 // file from Meta's file host, and a registered account's templates. Which numbers and
 // accounts are registered takes a database read: see permitsWhatsAppCloudLine
@@ -28,13 +30,13 @@ export type CloudBinding = {
 export const whatsappCloudCapability: CloudBinding = {
   application: 'wassel-developers',
   graphVersion: 'v26.0',
-  inboundEnabled: false,
-  sendingEnabled: false,
-  templateSendingEnabled: false,
-  mediaEnabled: false,
-  templateManagementEnabled: false,
-  flowsEnabled: false,
-  broadcastsEnabled: false,
+  inboundEnabled: true,
+  sendingEnabled: true,
+  templateSendingEnabled: true,
+  mediaEnabled: true,
+  templateManagementEnabled: true,
+  flowsEnabled: true,
+  broadcastsEnabled: true,
 };
 
 export const GRAPH_ORIGIN = 'https://graph.facebook.com';

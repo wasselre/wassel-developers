@@ -89,8 +89,14 @@ node scripts/fleet/backup-restore.mjs --company mena
 
 Settings → Company health (`src/pages/Health/HealthPage.tsx`), opened by the Technical permission `health.view` (seeded to the Technical roles that already see connection status or job logs) and read through `public.app_health`, which checks that permission. It shows the version this screen was built from, the version the server serves and the database's last release; the database's record of its migrations against the files this build expects; every on/off switch in the code and in the database; the WhatsApp lines and channels; the scheduled jobs with their last runs; and anything blocked. Preview with synthetic data: `/health-preview.html` on the dev server.
 
+## Scheduler history clean-up
+
+pg_cron keeps a row for every run of every job and never deletes them: the test company held 18,257 runs after two days, about 9,000 a day. `20261103200200_cron_history_trim.sql` schedules `app-cron-history-trim` every hour at minute 41, as `SELECT app_private.cron_history_trim()`. It deletes the finished runs (succeeded or failed) older than 7 days, but keeps each job's newest 10 runs, so the health page still shows a last run for a job that runs rarely; runs under way and runs without a time stay. It runs hourly rather than daily because the health page reports a job as silent when its last run is more than a day old. The function is closed to everyone signed in or not, and it touches only `cron.job_run_details`. Approved by the owner on 2026-11-03 and listed with the database crons in `AGENTS.md`.
+
+**Proof (2026-11-03, before any release):** `src/lib/health/cronHistory.database.test.ts` checks the rules on a stand-in run table (7 tests, and two deliberately broken versions of the rule each fail 3 of them). Tried on the test company in a transaction that rolled back: the job was scheduled to run as `postgres`, like every other job there; the 7-day window found nothing, as the company is two days old; a one-day window removed 9,270 of the 18,257 runs, exactly the finished ones older than a day, while every job kept its newest 10 and every run from the last day; `plpgsql_check` found nothing. A read-only check afterwards found no job, no function and all 18,257 runs. It runs on a company only once a release applies the migration.
+
 ## Known limits
 
 - The schema comparison covers the company's own schemas (`public`, `app_private`), storage policies and buckets, and scheduled jobs. Supabase's own schemas and server environment variables are not compared.
-- The scheduler keeps every run and indexes only the run id, so the health page reads the newest 20,000 runs (about two days); a job that ran earlier than that shows no last run. The run history grows by about 9,000 rows a day per company with no clean-up.
+- The scheduler keeps every run and indexes only the run id, so the health page reads the newest 20,000 runs (about two days); a job that ran earlier than that shows no last run. Until a release applies the clean-up above, the run history keeps growing by about 9,000 rows a day per company.
 - Code switches set in a server's environment do not show on the health page.

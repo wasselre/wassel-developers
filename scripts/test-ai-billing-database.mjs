@@ -1,0 +1,472 @@
+// Local PGlite checks for client AI billing (migration 20261103800000_ai_billing_core): the budget
+// hold before a call, pricing at cost plus the margin, what is never billed, the ceiling and its
+// alerts, the feature breaker and hourly cap, month close with prepaid credit and VAT, card
+// payments, what clients may read, and the runner refused. Synthetic data only: no environment
+// files, remote database or provider calls. Run with: node scripts/test-ai-billing-database.mjs
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { bootAssistantDatabase, PEOPLE, uuid } from './lib/assistant-database.mjs';
+
+const db = await bootAssistantDatabase();
+const load = async (suffix) => {
+  const name = readdirSync('supabase/migrations').find((n) => n.endsWith(suffix));
+  if (!name) throw new Error(`No migration ${suffix}`);
+  const sql = readFileSync('supabase/migrations/' + name, 'utf8');
+  try { await db.exec(sql); }
+  catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+};
+
+// The ledger, price list and cost trigger as production has them (foundation_02, security_boundaries),
+// the policies the migration removes, one carried-over price function and the runner's queue.
+await db.exec(`
+CREATE TABLE public.ai_price_book (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), provider text NOT NULL, model text NOT NULL,
+  input_per_m numeric(12,6), output_per_m numeric(12,6), cache_read_per_m numeric(12,6), cache_write_per_m numeric(12,6),
+  unit_price numeric(12,6), unit_kind text, effective_from timestamptz NOT NULL DEFAULT '-infinity', source text, notes text,
+  updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid, UNIQUE (provider, model, effective_from));
+CREATE TABLE public.ai_usage (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
+  area text NOT NULL, call_site text NOT NULL, operation text, provider text NOT NULL, model text NOT NULL, status text NOT NULL DEFAULT 'ok',
+  error text, is_fallback boolean NOT NULL DEFAULT false, fallback_from text, input_tokens integer NOT NULL DEFAULT 0,
+  output_tokens integer NOT NULL DEFAULT 0, cache_read_tokens integer NOT NULL DEFAULT 0, cache_write_tokens integer NOT NULL DEFAULT 0,
+  units numeric(14,4), unit_kind text, cost_usd numeric(14,6), cost_known boolean NOT NULL DEFAULT false, latency_ms integer,
+  user_id uuid, entity_kind text, entity_id text, request_id text, meta jsonb NOT NULL DEFAULT '{}');
+ALTER TABLE ai_usage ENABLE ROW LEVEL SECURITY; ALTER TABLE ai_price_book ENABLE ROW LEVEL SECURITY;
+GRANT ALL ON ai_usage, ai_price_book TO authenticated;
+CREATE POLICY app_permission_read ON ai_usage FOR SELECT TO authenticated USING (true);
+CREATE POLICY app_foundation_administrator ON ai_usage FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE POLICY app_permission_read ON ai_price_book FOR SELECT TO authenticated USING (true);
+CREATE POLICY app_foundation_administrator ON ai_price_book FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE FUNCTION public.ai_price_for(p_provider text, p_model text, p_at timestamptz DEFAULT now()) RETURNS ai_price_book
+LANGUAGE sql STABLE AS $$
+  SELECT * FROM public.ai_price_book b WHERE b.provider = p_provider AND b.effective_from <= p_at
+     AND (b.model = p_model OR p_model LIKE b.model || '%')
+   ORDER BY (b.model = p_model) DESC, length(b.model) DESC, b.effective_from DESC LIMIT 1 $$;
+CREATE FUNCTION public.ai_usage_cost(u ai_usage) RETURNS numeric LANGUAGE plpgsql STABLE AS $$
+DECLARE p public.ai_price_book; total numeric := 0; saw_price boolean := false;
+BEGIN
+  p := public.ai_price_for(u.provider, u.model, u.created_at);
+  IF p.id IS NULL THEN RETURN NULL; END IF;
+  IF u.units IS NOT NULL AND u.units > 0 THEN IF p.unit_price IS NULL THEN RETURN NULL; END IF; total := total + u.units * p.unit_price; saw_price := true; END IF;
+  IF u.input_tokens > 0 THEN IF p.input_per_m IS NULL THEN RETURN NULL; END IF; total := total + u.input_tokens::numeric / 1000000 * p.input_per_m; saw_price := true; END IF;
+  IF u.output_tokens > 0 THEN IF p.output_per_m IS NULL THEN RETURN NULL; END IF; total := total + u.output_tokens::numeric / 1000000 * p.output_per_m; saw_price := true; END IF;
+  IF u.cache_read_tokens > 0 THEN IF p.cache_read_per_m IS NULL THEN RETURN NULL; END IF; total := total + u.cache_read_tokens::numeric / 1000000 * p.cache_read_per_m; saw_price := true; END IF;
+  IF u.cache_write_tokens > 0 THEN IF p.cache_write_per_m IS NULL THEN RETURN NULL; END IF; total := total + u.cache_write_tokens::numeric / 1000000 * p.cache_write_per_m; saw_price := true; END IF;
+  IF NOT saw_price THEN IF p.input_per_m IS NOT NULL OR p.unit_price IS NOT NULL THEN RETURN 0; END IF; RETURN NULL; END IF;
+  RETURN round(total, 6);
+END $$;
+CREATE FUNCTION public.tg_ai_usage_cost() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE c numeric;
+BEGIN
+  IF NEW.cost_usd IS NOT NULL AND NEW.cost_known THEN RETURN NEW; END IF;
+  c := public.ai_usage_cost(NEW); NEW.cost_usd := c; NEW.cost_known := (c IS NOT NULL); RETURN NEW;
+END $$;
+CREATE TRIGGER ai_usage_cost_fill BEFORE INSERT ON public.ai_usage FOR EACH ROW EXECUTE FUNCTION tg_ai_usage_cost();
+CREATE FUNCTION public.ai_price_set(p_provider text, p_model text) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+  IF NOT (auth.uid() IS NULL OR app_private.has('technical', 'ai.usage_manage')) THEN RAISE EXCEPTION 'ai_price_set: admin only' USING ERRCODE = 'WS403'; END IF;
+  RETURN 1;
+END $$;
+GRANT EXECUTE ON FUNCTION public.ai_price_set(text, text) TO authenticated;
+CREATE TABLE public.claude_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text, payload jsonb);
+GRANT INSERT ON claude_jobs TO authenticated;
+`);
+await load('_ai_billing_core.sql');
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const one = async (sql, args = []) => (await q(sql, args))[0];
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+let passed = 0, failed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { failed += 1; console.error('FAIL', name, '\n ', e.message); process.exitCode = 1; }
+};
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const value = (a) => (Array.isArray(a) ? `{${a.join(',')}}` : a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
+const call = async (user, fn, ...args) => {
+  await as(user);
+  try { return (await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`, args.map(value))).rows[0]?.v; }
+  finally { await reset(); }
+};
+const refusal = async (user, fn, ...args) => {
+  try { await call(user, fn, ...args); return null; } catch (e) { return String(e.message); }
+};
+/** The server: service role, no signed-in person. */
+const server = async (fn, ...args) => (await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`, args.map(value))).rows[0]?.v;
+const serverRefusal = async (fn, ...args) => { try { await server(fn, ...args); return null; } catch (e) { return String(e.message); } };
+
+const month = await scalar(`select app_private.ai_month_of(now())::text`);
+const monthRow = () => one(`select * from app_ai_months where month = $1`, [month]);
+/** One AI call as the server records it; the triggers price and classify it. */
+const record = (row) => q(`insert into ai_usage(area, call_site, provider, model, status, error, input_tokens, output_tokens, user_id, meta, created_at)
+  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, coalesce($11::timestamptz, now())) returning *`,
+  [row.area ?? 'sales', row.callSite ?? 'api/_lib/appAgent', row.provider ?? 'anthropic', row.model ?? 'claude-opus-5-5', row.status ?? 'ok',
+   row.error ?? null, row.input ?? 0, row.output ?? 0, row.user ?? null, JSON.stringify(row.meta ?? {}), row.at ?? null]).then((r) => r[0]);
+const notices = (key) => q(`select * from notifications where kind = 'ai_billing' and dedupe_key like $1`, [key + '%']);
+const near = (a, b, eps = 0.0001) => assert.ok(Math.abs(Number(a) - Number(b)) <= eps, `${a} is not ${b}`);
+const resetMonth = async () => {
+  await db.exec(`DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_credit; DELETE FROM app_ai_payments; DELETE FROM app_ai_invoices;
+    DELETE FROM app_ai_months; DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM system_alerts WHERE kind = 'ai_runner_blocked';
+    UPDATE app_ai_billing_settings SET ceiling_sar = NULL, alert_pcts = '{50,80,100}', alert_user_ids = '{}', repair_until = NULL, staff_user_ids = '{}';
+    UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL, probe_until = NULL,
+      failures = 0, hour_start = NULL, hour_calls = 0, hourly_cap = 600, failure_limit = 5;`);
+};
+
+// ---------------------------------------------------------------- prices and the old door
+await check('prices are seeded with sources, and a dated snapshot prices by prefix', async () => {
+  const opus = await one(`select * from ai_price_book where provider = 'anthropic' and model = 'claude-opus-5-5'`);
+  assert.equal(Number(opus.input_per_m), 4); assert.equal(Number(opus.output_per_m), 20); assert.ok(opus.source.includes('claude-api'));
+  assert.equal(await scalar(`select count(*)::int from ai_price_book where source is null or source = ''`), 0);
+  const row = await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-4-5-20251001', input: 1_000_000, output: 100_000 });
+  near(row.cost_usd, 1 + 0.5);
+  assert.equal(row.feature, 'file_tagging');
+  await resetMonth();
+});
+
+await check('the carried-over price functions no longer open to ai.usage_manage', async () => {
+  assert.match(await refusal(PEOPLE.owner, 'ai_price_set', 'anthropic', 'x') ?? '', /admin only/);
+  assert.equal(await server('ai_price_set', 'anthropic', 'x'), 1);
+});
+
+await check('nobody signed in reads the raw ledger or price list, system owners included', async () => {
+  await record({ input: 1000 });
+  await as(PEOPLE.owner);
+  try { assert.equal((await db.query('select * from ai_usage')).rows.length, 0); assert.equal((await db.query('select * from ai_price_book')).rows.length, 0); }
+  finally { await reset(); }
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- the hold and the price
+await check('a call takes a hold, and its ledger row settles it at cost plus the margin', async () => {
+  const hold = await server('app_ai_reserve', 'whatsapp_assistant', 'api/_lib/appAgent', PEOPLE.agent, null, {});
+  assert.equal(hold.ok, true); assert.equal(hold.feature, 'whatsapp_assistant');
+  near((await monthRow()).held_sar, 0.10 * 3.75 * 1.3);
+  const row = await record({ input: 100_000, output: 10_000, user: PEOPLE.agent, meta: { ai_hold_id: hold.hold_id } });
+  // 0.1M x $4 + 0.01M x $20 = $0.60; x 3.75 x 1.30 = SAR 2.925
+  near(row.cost_usd, 0.6); near(row.billed_sar, 2.925); assert.equal(row.bill_class, 'billable'); assert.equal(row.hold_id, hold.hold_id);
+  const m = await monthRow();
+  near(m.used_sar, 2.925); near(m.held_sar, 0); assert.equal(m.billable_calls, 1);
+  assert.equal((await one(`select outcome from app_ai_holds where id = $1`, [hold.hold_id])).outcome, 'settled');
+});
+
+await check('failed calls, unknown costs and Wassel\'s own calls are counted but never billed', async () => {
+  const before = Number((await monthRow()).used_sar);
+  const failedRow = await record({ status: 'error', error: '500 overloaded' });
+  const unknown = await record({ provider: 'moonshot', model: 'kimi-k9', input: 5000 });
+  await q(`update app_ai_billing_settings set staff_user_ids = $1`, [`{${PEOPLE.manager}}`]);
+  const staff = await record({ input: 100_000, user: PEOPLE.manager });
+  const test = await record({ input: 100_000, meta: { wassel_test: 'true' } });
+  assert.deepEqual([failedRow.bill_class, unknown.bill_class, staff.bill_class, test.bill_class], ['failed', 'unknown', 'wassel', 'wassel']);
+  assert.equal(failedRow.billed_sar, null); assert.equal(unknown.billed_sar, null);
+  const m = await monthRow();
+  near(m.used_sar, before); assert.equal(m.failed_calls, 1); assert.equal(m.unknown_calls, 1); assert.equal(m.wassel_calls, 2);
+  near(m.wassel_cost_usd, 0.8);
+});
+
+await check('a price added later reprices an unknown call into the open month', async () => {
+  const before = Number((await monthRow()).used_sar);
+  await q(`insert into ai_price_book(provider, model, input_per_m, output_per_m, source) values ('moonshot','kimi-k9', 2, 8, 'test')`);
+  assert.equal(await server('app_ai_reprice_unknown'), 1);
+  const row = await one(`select * from ai_usage where model = 'kimi-k9'`);
+  assert.equal(row.bill_class, 'billable'); near(row.billed_sar, 5000 / 1e6 * 2 * 3.75 * 1.3);
+  const m = await monthRow();
+  near(m.used_sar, before + Number(row.billed_sar)); assert.equal(m.unknown_calls, 0); assert.equal(m.billable_calls, 2);
+  await resetMonth();
+});
+
+await check('only the server takes or gives back a hold', async () => {
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_reserve', 'other', 'x', null, null, {}) ?? '', /permission denied|Only the server/);
+  const hold = await server('app_ai_reserve', 'other', 'x', null, null, {});
+  await server('app_ai_release', hold.hold_id);
+  near((await monthRow()).held_sar, 0);
+  assert.equal((await one(`select outcome from app_ai_holds where id = $1`, [hold.hold_id])).outcome, 'released');
+  await resetMonth();
+});
+
+await check('a hold that never reports back expires and frees its share', async () => {
+  const hold = await server('app_ai_reserve', 'studio_writer', 'role:writer_card', null, 2, {});
+  near((await monthRow()).held_sar, 2 * 3.75 * 1.3);
+  await q(`update app_ai_holds set expires_at = now() - interval '1 minute' where id = $1`, [hold.hold_id]);
+  await server('app_ai_reserve', 'other', 'x', null, 0.001, {});
+  const row = await one(`select outcome from app_ai_holds where id = $1`, [hold.hold_id]);
+  assert.equal(row.outcome, 'expired'); near((await monthRow()).held_sar, 0.001 * 3.75 * 1.3);
+  // A late report still counts, without freeing the share twice.
+  const late = await record({ input: 100_000, meta: { ai_hold_id: hold.hold_id } });
+  assert.equal(late.bill_class, 'billable'); near((await monthRow()).held_sar, 0.001 * 3.75 * 1.3);
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- the ceiling and its alerts
+await check('the ceiling is the allowance until the admins choose one, and refuses with one alert', async () => {
+  // SAR 300 allowance: $60 at 3.75 x 1.3 = SAR 292.5
+  await record({ input: 15_000_000 });
+  near((await monthRow()).used_sar, 292.5);
+  const alerts50 = await notices('ai_budget:' + month + ':80');
+  assert.equal(alerts50.length, 1, 'the highest share crossed is announced once');
+  assert.equal((await notices('ai_budget:' + month + ':50')).length, 0, 'one alert for the shares crossed at once');
+  const refused = await server('app_ai_reserve', 'whatsapp_assistant', 'api/_lib/appAgent', null, 2, {});
+  assert.equal(refused.ok, false); assert.equal(refused.reason, 'budget_reached');
+  await server('app_ai_reserve', 'whatsapp_assistant', 'api/_lib/appAgent', null, 2, {});
+  const m = await monthRow();
+  assert.equal(m.refused_calls, 2); assert.ok(m.reached_at);
+  assert.equal((await notices('ai_budget:' + month + ':100')).length, 1, 'reaching the ceiling tells each person once');
+  // A small call still fits.
+  assert.equal((await server('app_ai_reserve', 'translation', 'worker/translateProvider', null, 0.01, {})).ok, true);
+});
+
+await check('Wassel\'s repair window works at the ceiling and bills nothing', async () => {
+  await q(`update app_ai_billing_settings set repair_until = now() + interval '1 hour'`);
+  const hold = await server('app_ai_reserve', 'whatsapp_assistant', 'api/_lib/appAgent', null, 5, {});
+  assert.equal(hold.ok, true); assert.equal(hold.wassel, true);
+  const row = await record({ input: 100_000, meta: { ai_hold_id: hold.hold_id } });
+  assert.equal(row.bill_class, 'wassel');
+  await q(`update app_ai_billing_settings set repair_until = null`);
+});
+
+await check('an admin raises the ceiling and AI goes on; others cannot', async () => {
+  const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
+  assert.equal(usage.ceiling_is_allowance, true);
+  assert.match(await refusal(PEOPLE.other, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version) ?? '', /Permission required/);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version + 5) ?? '', /version_mismatch/);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_settings_save', 600, [0, 120], [], usage.settings.version) ?? '', /alert shares/);
+  const saved = await call(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version);
+  near(saved.ceiling_sar, 600);
+  assert.equal((await server('app_ai_reserve', 'whatsapp_assistant', 'api/_lib/appAgent', null, 2, {})).ok, true);
+  assert.equal(await scalar(`select count(*)::int from app_access_audit where action = 'ai_billing_settings_save'`), 1);
+});
+
+await check('above the allowance the admins hear once that extra use has started', async () => {
+  await record({ input: 1_000_000 });
+  assert.equal((await notices('ai_allowance:' + month)).length, 1);
+  await record({ input: 1000 });
+  assert.equal((await notices('ai_allowance:' + month)).length, 1);
+  await resetMonth();
+});
+
+await check('alerts go to the people chosen, else to those who may set the ceiling', async () => {
+  await record({ input: 8_000_000 }); // SAR 156: past 50%
+  const told = await q(`select user_id from notifications where kind = 'ai_billing' and dedupe_key like 'ai_budget:%'`);
+  assert.deepEqual(told.map((r) => r.user_id), [PEOPLE.owner]);
+  await resetMonth();
+  await q(`update app_ai_billing_settings set alert_user_ids = $1`, [`{${PEOPLE.manager}}`]);
+  await record({ input: 8_000_000 });
+  const chosen = await q(`select user_id from notifications where kind = 'ai_billing' and dedupe_key like 'ai_budget:%'`);
+  assert.deepEqual(chosen.map((r) => r.user_id), [PEOPLE.manager]);
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- the breaker and the hourly cap
+await check('a rejected key pauses the feature at once with one alert, then lets one call try', async () => {
+  const hold = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error',
+    error: '401 {"error":{"type":"authentication_error","message":"invalid x-api-key"}}', meta: { ai_hold_id: hold.hold_id } });
+  let f = await one(`select * from app_ai_features where key = 'client_summary'`);
+  assert.equal(f.state, 'paused'); assert.equal(f.paused_reason, 'rejected_key');
+  assert.equal((await notices('ai_paused:client_summary')).length, 1);
+  const refused = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
+  assert.equal(refused.reason, 'feature_paused');
+  await q(`update app_ai_features set retry_at = now() - interval '1 second' where key = 'client_summary'`);
+  const probe = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
+  assert.equal(probe.ok, true); assert.equal(probe.probe, true);
+  assert.equal((await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {})).reason, 'feature_paused', 'one call at a time tries');
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: '401 invalid x-api-key', meta: { ai_hold_id: probe.hold_id } });
+  f = await one(`select * from app_ai_features where key = 'client_summary'`);
+  assert.equal(f.state, 'paused'); assert.ok(new Date(f.retry_at) > new Date());
+  assert.equal((await notices('ai_paused:client_summary')).length, 1, 'a failed try sends no second alert');
+  await q(`update app_ai_features set retry_at = now() - interval '1 second' where key = 'client_summary'`);
+  const second = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', input: 1000, meta: { ai_hold_id: second.hold_id } });
+  f = await one(`select * from app_ai_features where key = 'client_summary'`);
+  assert.equal(f.state, 'on'); assert.equal(f.failures, 0);
+  assert.equal((await q(`select * from notifications where dedupe_key like 'ai_paused:client_summary%' and read_at is null`)).length, 0, 'the notice closes itself');
+  await resetMonth();
+});
+
+await check('repeated failures pause after the limit; quota and per-day limits pause at once', async () => {
+  for (let i = 0; i < 4; i += 1) await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-4-5', status: 'error', error: '529 overloaded' });
+  assert.equal((await one(`select state from app_ai_features where key = 'file_tagging'`)).state, 'on');
+  await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-4-5', status: 'error', error: '529 overloaded' });
+  const f = await one(`select * from app_ai_features where key = 'file_tagging'`);
+  assert.equal(f.state, 'paused'); assert.equal(f.paused_reason, 'failures');
+  await record({ callSite: 'worker/runChatOutcomeJob', provider: 'deepseek', model: 'deepseek-v4-pro', status: 'error', error: 'HTTP 402 Insufficient Balance' });
+  assert.equal((await one(`select paused_reason from app_ai_features where key = 'conversation_reading'`)).paused_reason, 'quota');
+  assert.deepEqual(
+    await q(`select app_private.ai_error_kind(e) as k from unnest(array['429 Too many requests', '429 quota exceeded for requests per day', 'Request timed out after 401 ms', 'HTTP 403 Forbidden', 'Your credit balance is too low']) e`).then((r) => r.map((x) => x.k)),
+    ['other', 'quota', 'other', 'rejected_key', 'quota']);
+  await resetMonth();
+});
+
+await check('an admin resumes or pauses a feature; the hourly cap refuses with one alert per hour', async () => {
+  await call(PEOPLE.owner, 'app_ai_feature_set', 'translation', false);
+  assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).reason, 'feature_paused');
+  await q(`update app_ai_features set retry_at = now() - interval '1 hour' where key = 'translation'`);
+  assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).reason, 'feature_paused', 'a feature paused by hand is never tried');
+  await call(PEOPLE.owner, 'app_ai_feature_set', 'translation', true);
+  assert.match(await refusal(PEOPLE.other, 'app_ai_feature_set', 'translation', false) ?? '', /Permission required/);
+  await q(`update app_ai_features set hourly_cap = 2 where key = 'translation'`);
+  assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).ok, true);
+  assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).ok, true);
+  assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).reason, 'hourly_cap');
+  assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).reason, 'hourly_cap');
+  assert.equal((await notices('ai_hourly:translation')).length, 1);
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- what people see
+await check('the usage page shows features, people and days, never suppliers, models or cost', async () => {
+  await record({ input: 100_000, user: PEOPLE.agent });
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', input: 10_000, user: PEOPLE.manager });
+  const u = await call(PEOPLE.owner, 'app_ai_usage', null);
+  assert.deepEqual(u.features.map((f) => f.key).sort(), ['client_summary', 'whatsapp_assistant']);
+  assert.equal(u.people.length, 2); assert.equal(u.days.length, 1); near(u.allowance_sar, 300);
+  const text = JSON.stringify(u);
+  for (const word of ['anthropic', 'moonshot', 'claude', 'kimi', 'cost_usd', 'margin', 'usd']) assert.ok(!text.includes(word), `the page names ${word}`);
+  const actions = await call(PEOPLE.owner, 'app_ai_usage_actions', null, null, null, null, null, 1);
+  assert.equal(actions.length, 1);
+  const next = await call(PEOPLE.owner, 'app_ai_usage_actions', null, null, null, actions[0].at, actions[0].id, 5);
+  assert.equal(next.length, 1); assert.notEqual(next[0].id, actions[0].id);
+  assert.ok(!JSON.stringify(actions).includes('claude'));
+  assert.match(await refusal(PEOPLE.other, 'app_ai_usage', null) ?? '', /Permission required/);
+  assert.match(await refusal(PEOPLE.other, 'app_ai_usage_actions', null, null, null, null, null, 5) ?? '', /Permission required/);
+  // Settings only for those who may change them.
+  assert.ok(u.settings && u.can_manage);
+});
+
+await check('a big job\'s estimate comes from history, or from its per-call limit before there is any', async () => {
+  const fresh = await call(PEOPLE.agent, 'app_ai_estimate', 'document_reader', 20);
+  assert.equal(fresh.basis, 'limit'); near(fresh.estimate_sar, 20 * 0.30 * 3.75 * 1.3, 0.01); assert.equal(fresh.remaining_sar, null);
+  for (let i = 0; i < 5; i += 1) await record({ callSite: 'x', meta: { feature: 'document_reader' }, input: 50_000 });
+  const seen = await call(PEOPLE.owner, 'app_ai_estimate', 'document_reader', 10);
+  assert.equal(seen.basis, 'history'); near(seen.per_unit_sar, 50_000 / 1e6 * 4 * 3.75 * 1.3, 0.001); assert.ok(seen.remaining_sar !== null);
+  await resetMonth();
+});
+
+await check('notices: each person reads and closes their own', async () => {
+  await record({ input: 8_000_000 });
+  const mine = await call(PEOPLE.owner, 'app_ai_notices');
+  assert.equal(mine.length, 1);
+  assert.equal((await call(PEOPLE.agent, 'app_ai_notices')).length, 0);
+  await call(PEOPLE.agent, 'app_ai_notice_read', mine[0].id);
+  assert.equal((await call(PEOPLE.owner, 'app_ai_notices')).length, 1, 'someone else cannot close it');
+  await call(PEOPLE.owner, 'app_ai_notice_read', mine[0].id);
+  assert.equal((await call(PEOPLE.owner, 'app_ai_notices')).length, 0);
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- top-ups, month close, invoices
+const lastMonth = await scalar(`select (date_trunc('month', now() at time zone app_private.ai_zone()) - interval '1 month')::date::text`);
+const inLastMonth = await scalar(`select (app_private.ai_month_start($1::date) + interval '3 days')::text`, [lastMonth]);
+
+await check('a card top-up raises the ceiling at once; the amount must match to the halala', async () => {
+  const before = (await call(PEOPLE.owner, 'app_ai_usage', null)).ceiling_sar;
+  assert.match(await serverRefusal('app_ai_payment_start', 'topup', 10, null, PEOPLE.owner) ?? '', /A top-up is/);
+  const pay = await server('app_ai_payment_start', 'topup', 100, null, PEOPLE.owner);
+  assert.equal(Number(pay.total_sar), 115); assert.equal(Number(pay.amount_halalas), 11500);
+  await server('app_ai_payment_link', pay.id, 'moyasar-inv-1', 'https://checkout.example/x');
+  assert.equal((await server('app_ai_payment_lookup', 'moyasar-inv-1')).id, pay.id);
+  assert.match(await serverRefusal('app_ai_payment_paid', pay.id, 'pay-1', 11400) ?? '', /amount_mismatch/);
+  assert.equal((await server('app_ai_payment_paid', pay.id, 'pay-1', 11500)).already, false);
+  assert.equal((await server('app_ai_payment_paid', pay.id, 'pay-1', 11500)).already, true);
+  const after = await call(PEOPLE.owner, 'app_ai_usage', null);
+  near(after.ceiling_sar, Number(before) + 100); near(after.prepaid_sar, 100);
+  assert.equal((await notices('ai_topup:' + pay.id)).length, 1);
+  assert.equal((await call(PEOPLE.owner, 'app_ai_payment_status', pay.id)).status, 'paid');
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_payment_paid', pay.id, 'pay-1', 11500) ?? '', /permission denied|Only the server/);
+  await resetMonth();
+});
+
+await check('closing a month bills use beyond the allowance from prepaid credit first, then by invoice with VAT', async () => {
+  const pay = await server('app_ai_payment_start', 'topup', 100, null, PEOPLE.owner);
+  await server('app_ai_payment_paid', pay.id, 'pay-2', 11500);
+  await q(`update app_ai_billing_settings set invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel"}', buyer = '{"name_en":"Test Developer"}'`);
+  // $92.3077 x 3.75 x 1.3 = SAR 450: 150 beyond the allowance, 100 from credit, 50 invoiced.
+  await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','api/_lib/appAgent','anthropic','claude-opus-5-5', 92.307692, true, $1)`, [inLastMonth]);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_month_close', lastMonth, true) ?? '', /permission denied|Only Wassel/);
+  assert.match(await serverRefusal('app_ai_month_close', month, true) ?? '', /not over/);
+  const fig = await server('app_ai_month_close', lastMonth, true);
+  near(fig.used_sar, 450, 0.01); near(fig.over_sar, 150, 0.01); near(fig.prepaid_sar, 100, 0.01); near(fig.extra_sar, 50, 0.01);
+  near(fig.vat_sar, 7.5, 0.01); near(fig.total_sar, 57.5, 0.01);
+  const inv = await one(`select * from app_ai_invoices where month = $1`, [lastMonth]);
+  assert.equal(inv.number, 'WD-TEST-' + lastMonth.slice(0, 7).replace('-', ''));
+  near(inv.total_sar, 57.5, 0.01); assert.equal(inv.connector_status, 'not_connected');
+  assert.equal(Number(await scalar(`select sum(amount_sar) from app_ai_credit`)), 0, 'the credit is used up');
+  assert.equal((await notices('ai_invoice:' + lastMonth)).length, 1);
+  // Idempotent, and a closed month is never rewritten.
+  assert.equal((await server('app_ai_month_close', lastMonth, true)).already_closed, true);
+  const late = await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 1, true, $1) returning bill_month::text`, [inLastMonth]);
+  assert.equal(late[0].bill_month, month, 'a late call counts in the open month');
+  // What the client sees of it.
+  const doc = await call(PEOPLE.owner, 'app_ai_invoice', inv.id);
+  assert.equal(doc.number, inv.number); assert.ok(!JSON.stringify(doc.statement).includes('cost_usd')); assert.ok(!JSON.stringify(doc.statement).includes('by_supplier'));
+  const exported = await server('app_ai_invoice_export', inv.id);
+  assert.equal(exported.schema, 'wassel.ai_invoice.v1'); near(exported.gross_total, 57.5, 0.01);
+  await server('app_ai_invoice_connector_set', inv.id, 'file', 'sent', 'ref-1', null, null);
+  // Paying the invoice by card.
+  const invPay = await server('app_ai_payment_start', 'invoice', null, inv.id, PEOPLE.owner);
+  near(invPay.total_sar, 57.5, 0.01);
+  await server('app_ai_payment_paid', invPay.id, 'pay-3', Number(invPay.amount_halalas));
+  const paid = await one(`select * from app_ai_invoices where id = $1`, [inv.id]);
+  assert.equal(paid.status, 'paid'); assert.equal(paid.paid_method, 'card');
+  assert.match(await serverRefusal('app_ai_payment_start', 'invoice', null, inv.id, PEOPLE.owner) ?? '', /not open/);
+  await resetMonth();
+});
+
+await check('a month within its allowance closes with a statement and no invoice; months close in order', async () => {
+  const twoBack = await scalar(`select ($1::date - interval '1 month')::date::text`, [lastMonth]);
+  await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 1, true, app_private.ai_month_start($1::date) + interval '1 day')`, [twoBack]);
+  await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 1, true, $1)`, [inLastMonth]);
+  assert.match(await serverRefusal('app_ai_month_close', lastMonth, true) ?? '', /earlier months first/);
+  const fig = await server('app_ai_month_close', twoBack, true);
+  near(fig.extra_sar, 0); assert.equal(await scalar(`select count(*)::int from app_ai_invoices`), 0);
+  assert.ok((await one(`select closed_at from app_ai_months where month = $1`, [twoBack])).closed_at);
+  await resetMonth();
+});
+
+await check('Wassel tunes plans, settings and features through the fleet only', async () => {
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_billing_configure', { margin_pct: 0 }) ?? '', /permission denied|Only Wassel/);
+  assert.match(await serverRefusal('app_ai_billing_configure', { nonsense: 1 }) ?? '', /Unknown AI billing setting/);
+  await server('app_ai_plan_set', 'growth', 'باقة النمو', 'Growth plan', 1000, true, 20);
+  const s = await server('app_ai_billing_configure', { plan_key: 'growth', margin_pct: 25 });
+  assert.equal(s.plan_key, 'growth');
+  const u = await call(PEOPLE.owner, 'app_ai_usage', null);
+  near(u.allowance_sar, 1000); assert.equal(u.plan.key, 'growth');
+  await server('app_ai_billing_configure', { plan_key: 'base', margin_pct: 30 });
+  assert.equal((await server('app_ai_feature_configure', 'translation', 0.02, 900, 3)).hourly_cap, 900);
+  const pos = await server('app_ai_fleet_position');
+  assert.equal(pos.month, month); assert.ok(Array.isArray(pos.paused));
+  await resetMonth();
+});
+
+await check('a recount rebuilds the month from its ledger rows', async () => {
+  await record({ input: 100_000 });
+  await q(`update app_ai_months set used_sar = 0, billable_calls = 0 where month = $1`, [month]);
+  const m = await server('app_ai_month_recount', month);
+  near(m.used_sar, 100_000 / 1e6 * 4 * 3.75 * 1.3); assert.equal(m.billable_calls, 1);
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- the runner
+await check('the runner\'s queue takes nothing, and a runner call is flagged, never billed', async () => {
+  try { await q(`insert into claude_jobs(kind) values ('client_study')`); assert.fail('a runner job was queued'); }
+  catch (e) { assert.match(String(e.message), /runner_blocked/); }
+  const row = await record({ provider: 'runner', model: 'claude-runner', callSite: 'runner:mkt_visual_design_slide' });
+  assert.equal(row.bill_class, 'blocked');
+  assert.equal(await scalar(`select count(*)::int from system_alerts where kind = 'ai_runner_blocked' and resolved_at is null`), 1);
+  await resetMonth();
+});
+
+await check('a fault in the bookkeeping never fails the ledger write', async () => {
+  await db.exec(`ALTER TABLE app_ai_months RENAME TO app_ai_months_gone`);
+  try {
+    const row = await record({ input: 1000 });
+    assert.equal(row.bill_class, null); assert.ok(row.id);
+  } finally { await db.exec(`ALTER TABLE app_ai_months_gone RENAME TO app_ai_months`); }
+  await resetMonth();
+});
+
+await check('the permission catalogue offers the new payment key and the clearer labels', async () => {
+  const keys = await q(`select key, label_en from app_permission_catalog where key like 'ai.%' order by key`);
+  assert.ok(keys.some((k) => k.key === 'ai.billing_pay'));
+});
+
+console.log(`${passed} AI billing checks passed, ${failed} failed`);
+await db.close();

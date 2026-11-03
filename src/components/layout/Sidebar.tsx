@@ -54,6 +54,7 @@ import { isRetiredModel, isWorkspaceHiddenModel } from '@/lib/featureFlags';
 import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { isPortalAccount } from '@/lib/propertyManagement/portalAccount';
 
 const ICON_MAP: Record<string, ComponentType<LucideProps>> = {
   users: Users,
@@ -118,7 +119,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const profiles = useAppStore((s) => s.profiles);
   const previewProfileId = useAppStore((s) => s.previewProfileId);
   // Workspace roles also open pages; re-render once they load.
-  useAccessStore((s) => s.me);
+  const accessMe = useAccessStore((s) => s.me);
   const loadAccess = useAccessStore((s) => s.load);
   useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
   const currentUser = users.find((u) => u.id === currentUserId);
@@ -295,7 +296,9 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               profile in Settings → Profiles. Entries flagged
               `hidden_from_sidebar` keep their route + access rules but get no
               nav link. */}
-          {CUSTOM_PAGES.filter((pg) => !pg.hidden_from_sidebar && !pg.archived && canPage(pg.id)).map((pg) => {
+          {CUSTOM_PAGES.filter((pg) => !pg.hidden_from_sidebar && !pg.archived && canPage(pg.id)
+            // "My portal" is for the outside people a portal was opened to, not for staff or owners.
+            && (pg.id !== 'property_portal' || isPortalAccount(accessMe))).map((pg) => {
             const Icon = pg.icon;
             const label = isAr ? pg.label_ar : pg.label_en;
             return (

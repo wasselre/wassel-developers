@@ -5,6 +5,8 @@ import { CUSTOM_PAGES } from '@/lib/customPages';
 import { PM_SECTIONS } from '@/pages/PropertyManagement/sections';
 import { IMPORT_COLUMNS, parseCsv } from './csv';
 import { BLOCKERS, MARKETING, OCCUPANCY, pmError, READINESS, word } from './labels';
+import { isPortalAccount } from './portalAccount';
+import type { MyAccess } from '@/lib/access/types';
 
 const catalog = (): Map<string, string> => {
   const keys = new Map<string, string>();
@@ -66,5 +68,18 @@ describe('the words', () => {
     expect(pmError(new Error('state_blocked: not_vacant,keys_not_returned'), false)).toBe(`This state cannot change yet. ${BLOCKERS.not_vacant?.[1]}, ${BLOCKERS.keys_not_returned?.[1]}`);
     expect(pmError(new Error('rent_off: Rent and owner money stay off'), true)).toContain('المحاسب');
     expect(pmError(new Error('a message with no code'), false)).toBe('a message with no code');
+  });
+});
+
+describe('the My portal menu row', () => {
+  const person = (isOwner: boolean, permissions: MyAccess['workspaces'][number]['permissions']): MyAccess => ({ user_id: 'u', is_owner: isOwner, kinds: [], model_grants: [],
+    workspaces: [{ id: 'w', kind: 'property', name_en: 'Property', name_ar: 'الأملاك', member: true, can_configure: false, permissions }] });
+  it('shows for a person who holds a portal through their own roles', () => {
+    expect(isPortalAccount(person(false, { 'pm.portal.tenant': 'own' }))).toBe(true);
+  });
+  it('stays hidden for owners, staff and anyone not loaded yet', () => {
+    expect(isPortalAccount(person(true, {}))).toBe(false);
+    expect(isPortalAccount(person(false, { 'pm.today.view': 'all', 'pm.properties.view': 'own' }))).toBe(false);
+    expect(isPortalAccount(null)).toBe(false);
   });
 });

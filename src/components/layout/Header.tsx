@@ -85,6 +85,9 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
     if (path.startsWith('/settings/profiles')) return isAr ? 'مستوى الوصول' : 'Access level';
     if (path.startsWith('/settings/roles')) return isAr ? 'وظيفة المبيعات' : 'Sales job';
     if (path.startsWith('/settings/whatsapp')) return isAr ? 'واتساب' : 'WhatsApp';
+    if (path.startsWith('/settings/health')) return isAr ? 'حالة النظام' : 'Company health';
+    // Any other Settings page is under Settings, never "Home".
+    if (path.startsWith('/settings/')) return isAr ? 'الإعدادات' : 'Settings';
     if (path === '/m' || path.startsWith('/m/')) return isAr ? 'التسويق' : 'Marketing';
     if (path === '/sales-workspace' || path.startsWith('/sales-workspace/')) return isAr ? 'المبيعات' : 'Sales';
     if (path === '/property-management' || path.startsWith('/property-management/')) return isAr ? 'إدارة الأملاك' : 'Property management';

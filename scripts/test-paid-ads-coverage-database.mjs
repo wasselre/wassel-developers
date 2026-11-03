@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261103400400 (owner, 2026-11-03): the Paid ads screen learns how much
+// Local PGlite checks for 20261103600100 (owner, 2026-11-03): the Paid ads screen learns how much
 // of the chosen period Meta's numbers cover, so a company whose numbers were never imported no
 // longer reads a made-up "0.00" spend. Runs the real Meta numbers and Paid ads migrations; the
 // access check, ad leads and marketing tables are minimal stand-ins of production's. Checks that
@@ -73,7 +73,7 @@ await q(`INSERT INTO public.app_ad_leads(meta_ad_id, client_id, new_client, even
 await setState({ last_success_at: '2026-11-03T07:00:00Z', backfilled_from: '2026-08-06', timezone: 'Asia/Riyadh' });
 const before = await paidAds('2026-10-05', '2026-11-03');
 
-await migration('20261103400400_paid_ads_coverage.sql');
+await migration('20261103600100_paid_ads_coverage.sql');
 
 await test('app_paid_ads answers exactly as before, plus the coverage key', async () => {
   const after = await paidAds('2026-10-05', '2026-11-03');

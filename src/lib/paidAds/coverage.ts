@@ -3,13 +3,13 @@
  * conversations come from Meta's import, so they are unknown until an import has filled the
  * period, and only partly there when the period reaches beyond it. Leads are the app's own
  * records and are always counted. The rule itself is app_private.meta_import_coverage
- * (migration 20261103400400); this module only words it.
+ * (migration 20261103600100); this module only words it.
  */
 import type { PaidAds } from './client';
 
 export type MetaNumbers = 'unknown' | 'partial' | 'known';
 
-/** A server older than 20261103400400 sends no coverage: then only "never imported" can be told. */
+/** A server older than 20261103600100 sends no coverage: then only "never imported" can be told. */
 export function metaNumbers(ads: Pick<PaidAds, 'coverage' | 'updated_at'>): MetaNumbers {
   const state = ads.coverage?.state;
   if (state === 'never_imported') return 'unknown';

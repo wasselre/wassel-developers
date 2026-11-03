@@ -46,7 +46,7 @@ export interface PaidAds {
   results: boolean;
   /**
    * How much of [from, to] Meta's import covers (app_private.meta_import_coverage, migration
-   * 20261103400400). Absent from a server older than that migration.
+   * 20261103600100). Absent from a server older than that migration.
    */
   coverage?: { state: CoverageState; covered_from: string | null; covered_to: string | null };
   campaigns: PaidObject[];

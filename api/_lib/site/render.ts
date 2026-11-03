@@ -102,13 +102,29 @@ async function loadProject(env: SiteEnv, slug: string, preview: boolean): Promis
 
 const requestHost = (req: Request, url: URL) => hostOf(req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? url.host);
 
+/**
+ * Which page a request asks for. The middleware sends each page here with its path in __site
+ * (and __base for a staff preview), but after a middleware rewrite Vercel can hand the function
+ * the visitor's own address instead, so without those parameters the path is read from there.
+ */
+export function siteRequest(url: URL, host: string, appOrigin: string | null): { rawPath: string; preview: boolean; query: URLSearchParams } {
+  const query = new URLSearchParams(url.searchParams);
+  query.delete(SITE_PATH_PARAM);
+  query.delete(SITE_BASE_PARAM);
+  if (url.searchParams.has(SITE_PATH_PARAM) || url.pathname === '/api/site') {
+    return { rawPath: url.searchParams.get(SITE_PATH_PARAM) || '/', preview: url.searchParams.get(SITE_BASE_PARAM) === PREVIEW_BASE, query };
+  }
+  const preview = isAppHost(host, appOrigin) && (url.pathname === PREVIEW_BASE || url.pathname.startsWith(`${PREVIEW_BASE}/`));
+  return { rawPath: (preview ? url.pathname.slice(PREVIEW_BASE.length) : url.pathname) || '/', preview, query };
+}
+
 export async function handleSite(req: Request, env: SiteEnv): Promise<Response> {
   const url = new URL(req.url);
   const host = requestHost(req, url);
   try {
     if (req.method === 'POST') return await handlePost(req, host, env);
     if (req.method !== 'GET' && req.method !== 'HEAD') return text(405, 'Method not allowed');
-    if (!url.searchParams.has(SITE_PATH_PARAM) && url.searchParams.get('action') === 'slots') return await slots(host, env);
+    if (url.pathname === '/api/site' && !url.searchParams.has(SITE_PATH_PARAM) && url.searchParams.get('action') === 'slots') return await slots(host, env);
     return await handlePage(req, url, host, env);
   } catch (error) {
     console.error('[site] request failed', error);
@@ -133,12 +149,8 @@ function context(env: SiteEnv, site: SiteData, o: { lang: SiteLang; base: string
 }
 
 async function handlePage(req: Request, url: URL, host: string, env: SiteEnv): Promise<Response> {
-  const preview = url.searchParams.get(SITE_BASE_PARAM) === PREVIEW_BASE;
   const appHost = isAppHost(host, env.appOrigin);
-  const query = new URLSearchParams(url.searchParams);
-  query.delete(SITE_PATH_PARAM);
-  query.delete(SITE_BASE_PARAM);
-  const rawPath = url.searchParams.get(SITE_PATH_PARAM) ?? '/';
+  const { rawPath, preview, query } = siteRequest(url, host, env.appOrigin);
   const route = parseRoute(rawPath);
   const routeLang: SiteLang | null = 'lang' in route ? route.lang : null;
 

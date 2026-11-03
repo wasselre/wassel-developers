@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import middleware, { config } from '../../../middleware';
+import { isolatedHandler } from '../../../api/_lib/isolation';
 
 // The test deployment's APP_ORIGIN is https://app.invalid (vite.config.ts FAKE_DEPLOYMENT).
 const rewriteOf = (res: Response) => {
@@ -40,6 +41,19 @@ describe('company website routing', () => {
     expect(middleware(new Request('https://app.invalid/sales-workspace')).headers.get('x-middleware-next')).toBe('1');
     expect(middleware(new Request('https://app.invalid/sitemap')).headers.get('x-middleware-next')).toBe('1');
     expect(middleware(new Request('https://wd-test-wassel1.vercel.app/m')).headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('the site endpoint passes its gate under the visitor\'s address; a closed route answers 503 on Edge', async () => {
+    // On Vercel a rewritten page reaches /api/site with its original address, and an Edge
+    // handler's second argument is its context, not a Node response.
+    const edge = { waitUntil: () => undefined };
+    const site = isolatedHandler(async () => new Response('page'), '/api/site');
+    expect(await (await site(new Request('https://example.sa/ar/projects/tower-52'), edge)).text()).toBe('page');
+    expect(await (await site(new Request('https://app.invalid/site/ar'), edge)).text()).toBe('page');
+    const closed = isolatedHandler(async () => new Response('page'));
+    const refused = await closed(new Request('https://example.sa/ar/projects/tower-52'), edge);
+    expect(refused.status).toBe(503);
+    expect(((await refused.json()) as { code: string }).code).toBe('CAPABILITY_DISABLED');
   });
 
   it('runs on every path but the app\'s built files and the fonts', () => {

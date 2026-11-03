@@ -7,7 +7,7 @@ import { contextDraft, type PageContext } from '../layout';
 import { richText } from '../markdown';
 import { blockPage, projectPage, unitPage } from '../pages';
 import { signPreview } from '../preview';
-import { forgetSiteMemory, handleSite, type SiteEnv } from '../render';
+import { forgetSiteMemory, handleSite, siteRequest, type SiteEnv } from '../render';
 import { parseRoute, pathFor } from '../routes';
 import { SITE_SCRIPT } from '../script';
 import { renderBlocks } from '../sections';
@@ -234,6 +234,16 @@ describe('the site on its domain', () => {
     expect((await handleSite(page(HOST, '/ar/no-such-page'), e)).status).toBe(404);
   });
 
+  it('reads the page from the visitor\'s own address when a rewrite drops the parameters', async () => {
+    const { env: e } = env();
+    expect(await (await handleSite(new Request(`https://${HOST}/ar/projects/sample-52?utm_source=meta`), e)).text()).toContain('مشروع النموذج 52');
+    expect((await handleSite(new Request(`https://${HOST}/ar/no-such-page`), e)).status).toBe(404);
+    expect((await handleSite(new Request(`https://${HOST}/site/ar?__base=/site`), e)).status).toBe(404);
+    expect(siteRequest(new URL(`https://${HOST}/en/investors?x=1`), HOST, null)).toMatchObject({ rawPath: '/en/investors', preview: false });
+    expect(siteRequest(new URL('https://app.example.test/site'), 'app.example.test', 'https://app.example.test')).toMatchObject({ rawPath: '/', preview: true });
+    expect(siteRequest(new URL('https://app.example.test/site/en/projects'), 'app.example.test', 'https://app.example.test').rawPath).toBe('/en/projects');
+  });
+
   it('a short link opens its page with the campaign tags and counts the opening', async () => {
     const { env: e, calls } = env();
     const res = await handleSite(page(HOST, '/go/board-1'), e);
@@ -335,5 +345,11 @@ describe('staff preview', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('noindex');
     expect(calls.some((c) => c.action === 'site' && c.p.preview === true)).toBe(true);
+  });
+
+  it('asks staff to sign in under the app\'s /site address too', async () => {
+    const { env: e } = env();
+    expect((await handleSite(new Request('https://app.example.test/site/ar'), e)).status).toBe(401);
+    expect((await handleSite(new Request('https://app.example.test/api/site'), e)).status).toBe(404);
   });
 });

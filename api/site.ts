@@ -56,4 +56,5 @@ async function handler(req: Request): Promise<Response> {
   });
 }
 
-export default isolatedHandler(handler);
+// Pages reach this handler through the middleware's rewrite, under the visitor's own address.
+export default isolatedHandler(handler, '/api/site');

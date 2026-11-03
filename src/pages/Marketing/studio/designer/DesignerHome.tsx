@@ -1,0 +1,145 @@
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Check, Circle } from "lucide-react";
+import { useHas } from "@/lib/access/useAccess";
+import { useDesignerApi, useDesignerLive, type DesignStep } from "@/lib/studioDesigner/client";
+import { useWriterApi } from "@/lib/studioWriter/client";
+import type { FormatKey } from "@/lib/studioDesigner/core";
+import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../../StudioWorkspace";
+import { Field } from "../../StudioForms";
+import { useAct, useLoad, usd } from "../common";
+import { DESIGN_STEP, DesignerNav, FORMAT_LABEL } from "./common";
+
+type Section = "work" | "approved";
+const SECTION_OF: Record<DesignStep, Section> = { brief: "work", drawing: "work", review: "work", approved: "approved" };
+
+/**
+ * The designer: designs made from the writer's approved words and an approved
+ * design profile, on the project's own pictures. Each is drawn, checked and fixed,
+ * then a person approves it and sends it to a content item.
+ */
+export function DesignerHome() {
+  const s = useStudio();
+  const api = useDesignerApi();
+  const writer = useWriterApi();
+  const navigate = useNavigate();
+  const canMake = useHas("marketing", "designer.make");
+  const setup = useLoad(() => api.setup());
+  const designs = useLoad(() => api.designs());
+  const profiles = useLoad(() => api.profiles());
+  const cards = useLoad(() => writer.cards());
+  useDesignerLive(["mos_designs", "mos_design_profiles"], () => { void designs.reload(); void profiles.reload(); });
+  const { busy, run } = useAct();
+  const [asked, setAsked] = useState<Section | null>(null);
+  const [cardId, setCardId] = useState("");
+  const [profileId, setProfileId] = useState("");
+  const [formats, setFormats] = useState<FormatKey[]>(["4x5", "9x16"]);
+  const approvedCards = useMemo(() => (cards.data ?? []).filter((c) => c.step === "approved" && c.draft), [cards.data]);
+  const approvedProfiles = useMemo(() => (profiles.data ?? []).filter((p) => p.status === "approved"), [profiles.data]);
+  const list = designs.data ?? [];
+  const inSection = (k: Section) => list.filter((d) => SECTION_OF[d.step] === k);
+  const section: Section = asked ?? (inSection("work").length ? "work" : "approved");
+  const d = setup.data;
+  const checks: [boolean, string, string | null][] = d ? [
+    [d.brand_named, s.text("اسم الشركة في الهوية", "The company's name in Brand"), "/m/studio/brand"],
+    [d.logo_set, s.text("شعار الشركة في الهوية", "The company's logo in Brand"), "/m/studio/brand"],
+    [d.colors > 0, s.text("ألوان الشركة في الهوية", "The company's colours in Brand"), "/m/studio/brand"],
+    [d.approved_profiles > 0, s.text("ملف تصميم معتمد", "An approved design profile"), "/m/studio/designer/profiles"],
+    [d.approved_words > 0, s.text("كلمات معتمدة من الكاتب", "Words approved in the writer"), "/m/studio"],
+    [d.enabled, s.text("تشغيل المصمم (مسؤول الذكاء الاصطناعي)", "The designer switched on (an AI manager)"), null],
+  ] : [];
+  const cardLabel = (id: string | null) => {
+    const c = (cards.data ?? []).find((x) => x.id === id);
+    return c?.draft?.headline || s.text("كلمات محذوفة", "Words removed");
+  };
+  const profileLabel = (id: string) => {
+    const p = (profiles.data ?? []).find((x) => x.id === id);
+    return p ? `${p.profile_no} · ${s.ar ? p.name_ar : p.name_en}` : "—";
+  };
+  return (
+    <>
+      <div className="app-section-head">
+        <div>
+          <h2>{s.text("المصمم", "The designer")}</h2>
+          <p>{s.text("يرسم التصميم من كلمات معتمدة وملف تصميم معتمد وصور المشروع نفسه، ثم يفحصه ويصلح ما يحتاج، ولا يُنشر شيء قبل موافقة شخص.", "It draws a design from approved words, an approved design profile and the project's own pictures, then checks it and fixes what needs it. Nothing goes out before a person approves it.")}</p>
+        </div>
+      </div>
+      <DesignerNav />
+      <ErrorNotice error={setup.error ?? designs.error ?? profiles.error ?? cards.error} />
+      {d && checks.some(([done]) => !done) && (
+        <section className="app-card">
+          <h3 className="app-panel-title">{s.text("قبل أول تصميم", "Before the first design")}</h3>
+          <ul className="dz-checklist">
+            {checks.map(([done, label, to]) => (
+              <li key={label} className={done ? "done" : ""}>
+                {done ? <Check size={15} /> : <Circle size={15} />}
+                {to && !done ? <Link to={to}>{label}</Link> : <span>{label}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {canMake && (
+        <section className="app-card">
+          <h3 className="app-panel-title">{s.text("تصميم جديد", "A new design")}</h3>
+          <div className="app-fields">
+            <Field full label={s.text("الكلمات المعتمدة", "The approved words")}>
+              <select value={cardId} onChange={(e) => setCardId(e.target.value)}>
+                <option value="">{approvedCards.length ? s.text("اختر كلمات معتمدة", "Choose approved words") : s.text("لا كلمات معتمدة بعد", "No approved words yet")}</option>
+                {approvedCards.map((c) => <option key={c.id} value={c.id}>{s.projectName(c.project_id)} · {c.draft?.headline}</option>)}
+              </select>
+            </Field>
+            <Field full label={s.text("ملف التصميم", "The design profile")}>
+              <select value={profileId} onChange={(e) => setProfileId(e.target.value)}>
+                <option value="">{approvedProfiles.length ? s.text("اختر ملفًا معتمدًا", "Choose an approved profile") : s.text("لا ملفات معتمدة بعد", "No approved profiles yet")}</option>
+                {approvedProfiles.map((p) => <option key={p.id} value={p.id}>{p.profile_no} · {s.ar ? p.name_ar : p.name_en}</option>)}
+              </select>
+            </Field>
+            <Field full label={s.text("المقاسات", "The sizes")}>
+              <div className="dz-choices">
+                {(["4x5", "9x16", "16x19"] as FormatKey[]).map((f) => (
+                  <button key={f} type="button" className={formats.includes(f) ? "on" : ""}
+                    onClick={() => setFormats((cur) => (cur.includes(f) ? (cur.length > 1 ? cur.filter((x) => x !== f) : cur) : [...cur, f]))}>
+                    {s.ar ? FORMAT_LABEL[f]!.ar : FORMAT_LABEL[f]!.en}
+                  </button>
+                ))}
+              </div>
+            </Field>
+          </div>
+          <button className="app-btn primary" disabled={busy || !cardId || !profileId}
+            onClick={() => void run(async () => {
+              const r = await api.act<{ id: string }>("design_create", { card_id: cardId, profile_id: profileId, formats });
+              navigate(`/m/studio/designer/designs/${r.id}`);
+            })}>
+            {s.text("أنشئ التصميم", "Create the design")}
+          </button>
+        </section>
+      )}
+      <div className="sec-pills">
+        {(["work", "approved"] as Section[]).map((k) => (
+          <button key={k} className={section === k ? "on" : ""} onClick={() => setAsked(k)}>
+            {k === "work" ? s.text("قيد العمل", "In progress") : s.text("معتمدة", "Approved")} <span>{inSection(k).length}</span>
+          </button>
+        ))}
+      </div>
+      {designs.data && !inSection(section).length && <StudioEmpty title={s.text("لا تصاميم هنا", "No designs here")} description={s.text("اختر كلمات معتمدة وملف تصميم معتمدًا لتبدأ.", "Choose approved words and an approved design profile to start.")} />}
+      <div className="app-grid cards">
+        {inSection(section).map((x) => (
+          <Link key={x.id} className="app-card clickable" to={`/m/studio/designer/designs/${x.id}`}>
+            <div className="app-card-top">
+              <span className="app-ref">{s.projectName(x.project_id)}</span>
+              <Status tone={DESIGN_STEP[x.step].tone}>{s.ar ? DESIGN_STEP[x.step].ar : DESIGN_STEP[x.step].en}</Status>
+            </div>
+            <strong className="app-card-title">{x.words?.headline ?? cardLabel(x.card_id)}</strong>
+            <p className="app-muted">{profileLabel(x.profile_id)} · v{x.profile_version}</p>
+            {x.attention && <p className="dz-attention">{x.attention}</p>}
+            <div className="app-card-footer">
+              <span>{x.formats.map((f) => (s.ar ? FORMAT_LABEL[f]?.ar : FORMAT_LABEL[f]?.en)).join(" · ")}</span>
+              <span>{dateText(x.updated_at, s.ar, true)} · {usd(x.ai_cost_usd, s.ar)}</span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,54 @@
+/* The Studio designer: tiles of drawn pictures, the settings editor and its lists. */
+.dz-nav { margin-top: -6px; }
+.dz-nav a { padding: 6px 12px; min-height: 36px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--app-earth); background: #fff; border: 1px solid var(--app-line); display: inline-flex; align-items: center; text-decoration: none; }
+.dz-nav a.on { background: var(--app-earth); border-color: var(--app-earth); color: #fff; }
+
+.dz-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 12px 0 16px; align-items: start; }
+.dz-tile { margin: 0; display: grid; gap: 6px; background: #fff; border: 1px solid var(--app-line); border-radius: 12px; padding: 8px; min-width: 0; }
+.dz-frame { width: 100%; border-radius: 8px; overflow: hidden; background: var(--app-cream); display: grid; place-items: center; }
+.dz-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.dz-tile figcaption { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.dz-verdict { display: inline-flex; gap: 4px; align-items: center; font-weight: 700; }
+.dz-verdict.pass { color: #2f7d4f; }
+.dz-verdict.warn { color: #9a6a12; }
+.dz-verdict.fail { color: #b3261e; }
+.dz-issues { margin: 0; padding-inline-start: 18px; font-size: 12px; display: grid; gap: 3px; }
+.dz-issues li.error { color: #b3261e; }
+.dz-issues li.warning { color: #7a5a14; }
+.dz-repairs { font-size: 12px; }
+.dz-repairs ul { margin: 4px 0 0; padding-inline-start: 18px; color: var(--app-ink); opacity: .8; }
+
+.dz-cover { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; margin: 6px 0; }
+.dz-attention { color: #b3261e; font-size: 12.5px; margin: 4px 0 0; }
+.dz-caption { white-space: pre-wrap; }
+
+.dz-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dz-checklist li { display: flex; gap: 8px; align-items: center; color: var(--app-ink); }
+.dz-checklist li.done { opacity: .6; }
+
+.dz-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 12px 0; }
+.dz-examples > div { position: relative; aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; background: var(--app-cream); display: grid; place-items: center; }
+.dz-examples img { width: 100%; height: 100%; object-fit: cover; }
+.dz-examples .app-btn.icon { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; background: #fff; }
+.dz-merge { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
+
+.dz-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.dz-group { border: 1px solid var(--app-line); border-radius: 12px; padding: 12px; min-width: 0; }
+.dz-group h4 { margin: 0 0 4px; font-size: 14px; color: var(--app-earth); }
+.dz-group p { margin: 0 0 8px; font-size: 12.5px; }
+.dz-row { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--app-line); font-size: 13px; }
+.dz-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.dz-choices button { padding: 5px 10px; min-height: 32px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--app-earth); background: #fff; border: 1px solid var(--app-line); }
+.dz-choices button.on { background: var(--app-earth); border-color: var(--app-earth); color: #fff; }
+.dz-choices button:disabled { opacity: .55; }
+.dz-range { display: flex; gap: 10px; align-items: center; }
+.dz-range input { flex: 1; min-width: 0; }
+.dz-range b { min-width: 46px; text-align: end; font-size: 12.5px; }
+.dz-savebar { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--app-line); }
+.dz-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dz-versions li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+@media (max-width: 640px) {
+  .dz-tiles { grid-template-columns: 1fr; }
+  .dz-groups { grid-template-columns: 1fr; }
+}

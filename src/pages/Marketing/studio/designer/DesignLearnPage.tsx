@@ -1,0 +1,159 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { AlertCircle, ArrowLeft, ArrowRight, Trash2, Upload } from "lucide-react";
+import { useHas } from "@/lib/access/useAccess";
+import { uploadFile } from "@/lib/files/client";
+import { useDesignerApi, useDesignerLive, useSignedUrls, type DesignType, type RunStatus } from "@/lib/studioDesigner/client";
+import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
+import { useAct, useLoad, usd } from "../common";
+import { DesignerNav } from "./common";
+
+const STAGES: { key: string; ar: string; en: string }[] = [
+  { key: "gather", ar: "جمع التصاميم", en: "Gathering the designs" },
+  { key: "read", ar: "قراءة كل تصميم", en: "Reading every design" },
+  { key: "group", ar: "إيجاد الأنواع", en: "Finding the types" },
+  { key: "save", ar: "الحفظ", en: "Saving" },
+];
+const TAG: Record<DesignType["use_tag"], [string, string]> = {
+  drawable: ["يُرسم من صور المشروع", "Drawn from project pictures"],
+  needs_offer: ["يحتاج عرضاً", "Needs an offer"],
+  company_news: ["أخبار الشركة", "Company news"],
+  other: ["أخرى", "Other"],
+};
+
+/**
+ * Learning from the company's own designs: images of its past posts, uploaded here
+ * or taken from its approved content. The AI reads every one and finds the design
+ * types itself; a person ticks which become a profile, and each is drafted with
+ * samples drawn on a project's pictures. Nothing here reads competitors.
+ */
+export function DesignLearnPage() {
+  const s = useStudio();
+  const api = useDesignerApi();
+  const canMake = useHas("marketing", "designer.make");
+  const examples = useLoad(() => api.examples());
+  const run = useLoad(() => api.latestRun());
+  const types = useLoad(async () => {
+    const r = await api.latestRun();
+    return r?.status === "types_ready" ? api.types(r.id) : [];
+  });
+  useDesignerLive(["mos_design_learn_runs", "mos_design_jobs"], () => { void run.reload(); void types.reload(); });
+  const { busy, run: act } = useAct();
+  const [project, setProject] = useState(s.project || "");
+  const [merge, setMerge] = useState<string[]>([]);
+  const thumbs = useSignedUrls([], useMemo(() => (examples.data ?? []).slice(0, 60).map((e) => e.file_id), [examples.data]));
+  const r = run.data;
+  const reading = r?.status === "queued" || r?.status === "reading";
+  const selected = (types.data ?? []).filter((t) => t.selected).length;
+  const stageAt = STAGES.findIndex((x) => x.key === r?.stage);
+  const statusText: Record<RunStatus, string> = {
+    queued: s.text("في الانتظار", "Queued"), reading: s.text("تُقرأ الآن", "Being read"), types_ready: s.text("الأنواع جاهزة", "The types are ready"),
+    failed: s.text("تعثرت القراءة", "The reading failed"), cancelled: s.text("أُلغيت", "Cancelled"),
+  };
+  const upload = (files: FileList | null) => {
+    const list = [...(files ?? [])].filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type));
+    if (!list.length) return;
+    void act(async () => {
+      const ids: string[] = [];
+      for (const f of list) ids.push((await uploadFile(f)).id);
+      await api.act("design_examples_add", { file_ids: ids });
+      await examples.reload();
+    }, s.text("أُضيفت التصاميم.", "Designs added."));
+  };
+  return (
+    <>
+      <Link className="app-back" to="/m/studio/designer/profiles">
+        {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل ملفات التصميم", "All design profiles")}
+      </Link>
+      <div className="app-section-head">
+        <div>
+          <h2>{s.text("تعلّم من تصاميمنا", "Learn from our designs")}</h2>
+          <p>{s.text("أضف صور تصاميم الشركة السابقة، ثم اطلب القراءة. يجد الذكاء الاصطناعي أنواعها بنفسه، وتختار أنت ما يصبح ملفاً.", "Add images of the company's past designs, then ask for a reading. The AI finds their types itself, and you pick which become a profile.")}</p>
+        </div>
+      </div>
+      <DesignerNav />
+      <ErrorNotice error={examples.error ?? run.error ?? types.error ?? thumbs.error} />
+      <section className="app-card">
+        <div className="app-card-top">
+          <h3 className="app-panel-title">{s.text("تصاميم الشركة", "The company's designs")}</h3>
+          <span className="app-muted">{examples.data?.length ?? "—"}</span>
+        </div>
+        {canMake && (
+          <div className="app-meta-row">
+            <label className={`app-btn primary ${busy ? "disabled" : ""}`}>
+              <Upload size={15} />{s.text("ارفع صور تصاميم", "Upload design images")}
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+            </label>
+            <button className="app-btn" disabled={busy} onClick={() => void act(async () => { const n = await api.act<{ added: number }>("design_examples_import"); await examples.reload(); if (!n.added) throw new Error(s.text("لا ملفات نهائية جديدة في المحتوى.", "No new final files in content.")); }, s.text("أُضيفت ملفات المحتوى النهائية.", "Content's final files added."))}>
+              {s.text("من الملفات النهائية للمحتوى", "From content's final files")}
+            </button>
+          </div>
+        )}
+        <div className="dz-examples">
+          {(examples.data ?? []).slice(0, 60).map((e) => (
+            <div key={e.id}>
+              {thumbs.urls[`file:${e.file_id}`] ? <img src={thumbs.urls[`file:${e.file_id}`]} alt={e.note || s.text("تصميم", "A design")} loading="lazy" /> : <span className="app-muted">…</span>}
+              {canMake && <button className="app-btn icon" aria-label={s.text("إزالة", "Remove")} disabled={busy} onClick={() => void act(async () => { await api.act("design_example_delete", { id: e.id }); await examples.reload(); })}><Trash2 size={14} /></button>}
+            </div>
+          ))}
+        </div>
+        {canMake && (
+          <button className="app-btn primary" disabled={busy || reading || (examples.data?.length ?? 0) < 3} onClick={() => void act(async () => { await api.act("design_run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."))}>
+            {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}
+          </button>
+        )}
+      </section>
+      {r && (
+        <section className="app-card">
+          <div className="app-card-top">
+            <h3 className="app-panel-title">{s.text("آخر قراءة", "The latest reading")}</h3>
+            <Status tone={r.status === "failed" ? "danger" : r.status === "types_ready" ? "success" : "purple"}>{statusText[r.status]}</Status>
+          </div>
+          <p className="app-sidebar-note">{dateText(r.created_at, s.ar, true)} · {usd(r.cost_usd, s.ar)}</p>
+          {r.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{r.error}</span></div>}
+          {reading && (
+            <ol className="sec-stages">
+              {STAGES.map((x, i) => <li key={x.key} className={i === stageAt ? "on" : i < stageAt ? "done" : ""}>{s.ar ? x.ar : x.en}{x.key === "read" && r.progress.examples ? ` (${r.progress.read ?? 0}/${r.progress.examples})` : ""}</li>)}
+            </ol>
+          )}
+          {reading && canMake && <button className="app-btn" disabled={busy} onClick={() => void act(async () => { await api.act("design_run_cancel", { run_id: r.id }); await run.reload(); })}>{s.text("إلغاء", "Cancel")}</button>}
+          {r.status === "types_ready" && (
+            <>
+              <div className="sec-types">
+                {(types.data ?? []).map((t) => (
+                  <div key={t.id} className={`sec-type ${t.selected ? "on" : ""}`}>
+                    <input type="checkbox" aria-label={s.text("حدد", "Tick")} disabled={!canMake || busy} checked={t.selected} onChange={(e) => void act(async () => { await api.act("design_type_update", { id: t.id, selected: e.target.checked }); await types.reload(); })} />
+                    <span>
+                      <strong>{s.ar ? t.name_ar : t.name_en}</strong>
+                      <span className="app-muted">{s.ar ? t.definition_ar : t.definition_en}</span>
+                      <span className="sec-chips"><span>{s.text(`التصاميم: ${t.examples}`, `${t.examples} designs`)}</span><span>{TAG[t.use_tag][s.ar ? 0 : 1]}</span></span>
+                    </span>
+                    {canMake && (
+                      <label className="dz-merge"><input type="checkbox" checked={merge.includes(t.id)} onChange={(e) => setMerge((cur) => (e.target.checked ? [...cur, t.id] : cur.filter((x) => x !== t.id)))} />{s.text("للدمج", "To merge")}</label>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {canMake && (
+                <div className="app-meta-row">
+                  {merge.length >= 2 && (
+                    <button className="app-btn" disabled={busy} onClick={() => void act(async () => { await api.act("design_type_merge", { ids: merge }); setMerge([]); await types.reload(); }, s.text("دُمجت الأنواع.", "Types merged."))}>
+                      {s.text(`ادمج الأنواع المحددة (${merge.length})`, `Merge the ${merge.length} types`)}
+                    </button>
+                  )}
+                  <select aria-label={s.text("مشروع العينات", "Sample project")} value={project} onChange={(e) => setProject(e.target.value)}>
+                    <option value="">{s.text("اختر مشروع العينات", "Choose the samples' project")}</option>
+                    {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
+                  </select>
+                  <button className="app-btn primary" disabled={busy || !selected || !project} onClick={() => void act(async () => { await api.act("design_profiles_build", { run_id: r.id, project_id: project }); }, s.text("بدأ بناء الملفات. تجدها في «تنتظر موافقتك».", "The profiles are being drafted. Find them in Waiting for you."))}>
+                    {s.text(`أنشئ الملفات (${selected})`, `Draft ${selected} profiles`)}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </>
+  );
+}

@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Paid ads | `/m/campaigns` | `campaigns.view` | Campaigns, ad sets and ads with budget and results, leads by ad, create paused, pause, resume, rename and budget |
 | Social | `/m/social` | `content.view` or `publishing.schedule` | Connected accounts, calendar, posts and results, through one publishing path |
-| Studio | `/m/studio` | `studio.view` | The writer, writing profiles, Brand, and an empty place for the designer |
+| Studio | `/m/studio` | `studio.view` | The writer, writing profiles and Brand; the designer and design profiles at `/m/studio/designer` (`designer.view`) |
 | Settings gear | `/m/settings` | each block's own key | Paid ad settings, team and roles, connections, the writer's switch |
 
 ## Permissions
@@ -25,6 +25,9 @@
 | `studio.make` | Learn from posts, draft profiles, write cards |
 | `studio.approve` | Approve a profile or a card's words |
 | `studio.brand` | Change Brand and the default profile |
+| `designer.view` | See the designer: design profiles and designs |
+| `designer.make` | Learn from designs, draft design profiles, draw designs, send them to content |
+| `designer.approve` | Approve a design profile or a finished design |
 | `assets.library` | The asset library |
 
 The server enforces every key: `app_authorize` in `api/_lib/studio/actions.ts`, `api/_lib/meta/http.ts` and `api/_lib/instagram/http.ts`, `app_private.has` in the database functions.
@@ -57,7 +60,7 @@ A writing profile is one way of writing, learned from one company's posts of one
 5. A brief picks a project, goals and an approved profile. The profile writes the design's words and the caption, and a checker compares every claim with the project's facts.
 6. A person approves the words and sends them to a content item.
 
-The designer is not built. `/m/studio/designer` is a labelled empty place, and approved words go to production as text.
+Approved words go to a content item as text, or to the designer.
 
 The prompts name no company: they read the name and facts from Brand (`app_marketing_brand`), then the company profile (`app_company_profile_public()`). The model has no way to write under a guessed name: without a name, a job fails with a message that says so.
 
@@ -74,3 +77,29 @@ To switch it on for a company, in order:
 The default models are `claude-opus-5-5` to write and `claude-sonnet-5-5` to read and check. `ai.manage` can change them in the settings gear.
 
 The worker cannot import `src/`: `node scripts/sync-writer-core.mjs` copies `src/lib/studioWriter/core` to `worker/src/studioWriter/core`, and a test fails when the two differ.
+
+## The designer
+
+A design profile is one way of designing, learned from one company's own designs of one type. It is a set of settings a person edits on screen: where the words sit, the headline (a selling line, or the project's name big), the lines and the price, how details are drawn (sentences, or icon pieces in a row, grid, card, band, big numbers or pills), the logo's place, the shading, which of the project's pictures suit it and where the building goes, and what happens when words land on the building. `src/lib/studioDesigner/core/designProfile.ts` turns the settings into the layout the composer draws.
+
+1. A person uploads images of the company's past designs, or takes the final files of its content (`mos_design_learn_examples`).
+2. A reading job (`design_read`) describes every design and finds the design types itself.
+3. A person ticks or merges types and picks a project. A build job (`design_build`) drafts each profile's settings from the type's examples, and a samples job (`design_samples`) draws three samples (the first also as 9:16) on that project's own pictures.
+4. A person changes settings (every save is a new version with new samples) and approves a version. Approval needs drawn samples.
+5. A design takes words approved in the writer and an approved profile. `design_make` picks the project's best picture for the profile, draws each size, checks it and fixes it, then a person approves it and sends it to a content item as its final files.
+
+Review, then fix: a design is drawn, checked (text that overflows, collides or is too faint, the safe areas, words on the building), and the one thing wrong is fixed: shorter lines, a soft band behind faint words, and, when the main words sit on the building, more sky (the shown part of the picture moves down and shrinks, fal's Bria Expand paints only the new sky, the original pixels are put back). More sky is a paid picture edit (about $0.04, recorded in `ai_usage`) and runs only with the company's picture-edit switch on and `FAL_KEY` set; otherwise the words stay flagged for a person.
+
+The company's identity is its own: colours are roles (light, soft, accent, dark, shade) filled from Brand's colours (`paletteFromBrand`), the logo is Brand's logo file at its own shape, the footer shows the company's website. The fonts are the product's two (Amiri, Tajawal). Nothing reads competitor tables, and the old `mos_design_examples` table is not this one.
+
+Drawn pictures stay in the private bucket `studio-designer`; the screens show them through ten-minute signed links (`design_urls`), and sending to content copies them into Files.
+
+### Running it
+
+The worker is `worker/src/studioDesigner.ts` with its own capability, `config/studio-designer.json`; it renders with Chromium and needs a 2 GB machine (`infra/studio-designer`). To switch it on for a company, in order:
+
+1. Deploy the worker from `infra/studio-designer` to that company's own Fly app, with `APP_PROJECT_REF`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, and `FAL_KEY` when picture edits are wanted.
+2. Set `activation.enabled` in `config/studio-designer.json` and run `node scripts/generate-runtime-bindings.mjs`.
+3. Someone with `ai.manage` turns on the designer, and if wanted its picture edits, in the settings gear.
+
+The default models are `claude-sonnet-5-5` to read designs and pictures and `claude-opus-5-5` to draft profiles. The worker cannot import `src/`: `node scripts/sync-designer-core.mjs` copies `src/lib/studioDesigner/core` (with the fonts) to `worker/src/studioDesigner/core`, and a test fails when they differ. `designer-preview.html` shows every screen with sample data.

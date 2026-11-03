@@ -21,7 +21,6 @@ import { CardPage } from '../pages/Marketing/studio/CardPage';
 import { ProfilePage, ProfilesPage } from '../pages/Marketing/studio/ProfilesPage';
 import { LearnPage } from '../pages/Marketing/studio/LearnPage';
 import { BrandPage } from '../pages/Marketing/studio/BrandPage';
-import { DesignerPlace } from '../pages/Marketing/studio/DesignerPlace';
 
 // A DEV-only exercise of the real marketing pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -228,7 +227,6 @@ function Preview() {
               <Route path="/m/studio/profiles/:profileId" element={<ProfilePage />} />
               <Route path="/m/studio/learn" element={<LearnPage />} />
               <Route path="/m/studio/brand" element={<BrandPage />} />
-              <Route path="/m/studio/designer" element={<DesignerPlace />} />
               <Route path="/m/settings" element={<MarketingStudioSettings adsApi={paidApi} />} />
             </Route>
             <Route path="*" element={<Navigate to="/m" replace />} />

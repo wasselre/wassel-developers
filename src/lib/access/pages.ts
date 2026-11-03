@@ -26,6 +26,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_campaign: { kind: 'marketing', key: 'content.view', or: [['marketing', 'campaigns.view']] },
   marketing_social: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
   marketing_studio: { kind: 'marketing', key: 'studio.view' },
+  marketing_designer: { kind: 'marketing', key: 'designer.view' },
   marketing_library: { kind: 'marketing', key: 'assets.library' },
   marketing_results: { kind: 'marketing', key: 'performance.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },

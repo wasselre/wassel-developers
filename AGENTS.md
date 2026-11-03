@@ -66,6 +66,7 @@ These are not access decisions and stay as they are: system owners pass every ch
 | Maqsam auto-import (Edge Function `maqsam-auto-import`) | `config/maqsam-auto-import.json` `enabled`, schedule `* * * * *`; env `MAQSAM_AUTO_IMPORT_ENABLED` | `supabase/functions/maqsam-auto-import/index.ts`, `handler.ts`; scheduler only in `scripts/maqsam-auto-import/activate-scheduler.sql` | On in config; env, DB flag and scheduler not visible |
 | File AI worker | `config/file-ai.json` `activation.enabled` (`automaticBackfill` false) | `worker/src/fileAi/capability.ts` with its own egress allowlist; DB `file_enrichment_settings.is_enabled` | On (Fly app `app-file-ai`, one machine always running) |
 | Studio writer worker | `config/studio-writer.json` `activation.enabled` | `worker/src/studioWriter/capability.ts` with its own egress allowlist; `/api/marketing-studio` refuses to queue AI work while off (`api/_lib/studio/actions.ts`); DB `mos_writing_settings.is_enabled` | Off (`infra/studio-writer`, no Fly app yet, `docs/marketing-sections.md`) |
+| Studio designer worker | `config/studio-designer.json` `activation.enabled`; picture edits also need the company's `mos_design_settings.picture_edits_enabled` and `FAL_KEY` | `worker/src/studioDesigner/capability.ts` with its own egress allowlist (this project, `api.anthropic.com`, `queue.fal.run`, `*.fal.media`); `/api/marketing-studio` refuses to queue design work while off (`api/_lib/studio/designActions.ts`); DB `mos_design_settings.is_enabled` | Off (`infra/studio-designer`, no Fly app yet, `docs/marketing-sections.md`) |
 | Model and workflow builders (Model Builder, Menu Arrangement, Workflow Builder, its logs and webhooks) | `config/builders.json` `modelBuilderEnabled`, `workflowBuilderEnabled` | `builderPageClosed` (`src/lib/isolation/builders.ts`, read by `canAccessPage`, so system owners are refused too); Roles hides their keys (`builderKeyClosed`); DB triggers `aa_app_building_closed` refuse a signed-in person adding or deleting a row. Reopening is the switch plus a migration dropping those triggers | Off |
 | Team invites and user deletion | `config/team-invitations.json` `enabled` | `supabase/functions/invite-user`, `delete-user` handlers | On |
 | File and folder deletion | `src/lib/isolation/files.ts` `enabled` | `/api/files/delete`, `/api/files/delete-folder`: per file and folder by `wassell_can_access_file` and `wassell_can_access_folder`, as the `/files` routes are; the guards on `files` refuse issued documents | On |
@@ -87,7 +88,7 @@ These are not access decisions and stay as they are: system owners pass every ch
 
 Live status on Fly/Supabase not verified by this table.
 
-The Marketing workspace's three sections and the writer are described in `docs/marketing-sections.md`.
+The Marketing workspace's three sections, the writer and the designer are described in `docs/marketing-sections.md`.
 
 ## Read replica (2026-10-16)
 

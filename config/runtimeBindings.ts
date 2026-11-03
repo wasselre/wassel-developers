@@ -104,6 +104,40 @@ export const studioWriter = {
   ]
 };
 
+export const studioDesigner = {
+  "application": "wassel-developers",
+  "purpose": "The Studio's designer: design profiles learned from the company's own designs, and designs drawn from approved words. Reviewed as its own capability; the generic worker stays off.",
+  "apiPaths": [
+    "/api/marketing-studio"
+  ],
+  "activation": {
+    "enabled": false,
+    "scope": "designer-only"
+  },
+  "credentials": {
+    "providerKey": "ANTHROPIC_API_KEY",
+    "pictureEditKey": "FAL_KEY"
+  },
+  "models": {
+    "reader": "claude-sonnet-5-5",
+    "builder": "claude-opus-5-5"
+  },
+  "queue": {
+    "table": "mos_design_jobs",
+    "settingsTable": "mos_design_settings",
+    "pollIntervalMs": 4000,
+    "idleIntervalMs": 30000,
+    "watchdogIntervalMs": 300000,
+    "workerConcurrency": 1,
+    "requireEnableCheckAtClaim": true
+  },
+  "egress": [
+    "https://api.anthropic.com",
+    "https://queue.fal.run",
+    "https://*.fal.media"
+  ]
+};
+
 export const builders = {
   "application": "wassel-developers",
   "purpose": "The screens that let a company change the app itself: the Model Builder with Menu Arrangement, and the Workflow Builder with its logs and webhooks. Closed for every company, owners included, for now (owner, 2026-11-01). Reopening also needs a migration that drops the aa_app_building_closed triggers.",

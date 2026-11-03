@@ -13,6 +13,8 @@
     "dev:file-ai": "tsx src/fileAi.ts",
     "start:studio-writer": "node dist/studioWriter.js",
     "dev:studio-writer": "tsx src/studioWriter.ts",
+    "start:studio-designer": "node dist/studioDesigner.js",
+    "dev:studio-designer": "tsx src/studioDesigner.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

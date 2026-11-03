@@ -1,0 +1,100 @@
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { AlertCircle, ArrowLeft, ArrowRight } from "lucide-react";
+import { useHas } from "@/lib/access/useAccess";
+import { useDesignerApi, useDesignerLive, useSignedUrls } from "@/lib/studioDesigner/client";
+import { ErrorNotice, Status, dateText, useStudio } from "../../StudioWorkspace";
+import { Field } from "../../StudioForms";
+import { useAct, useLoad, usd } from "../common";
+import { DESIGN_STEP, DesignerNav, DrawnTile } from "./common";
+
+/** One design: its sizes as drawn and checked, and the decision. Redrawing keeps the words and the profile version. */
+export function DesignPage() {
+  const s = useStudio();
+  const api = useDesignerApi();
+  const { designId = "" } = useParams();
+  const q = useLoad(() => api.design(designId), [designId]);
+  const profiles = useLoad(() => api.profiles());
+  useDesignerLive(["mos_designs"], () => void q.reload());
+  const canMake = useHas("marketing", "designer.make");
+  const canApprove = useHas("marketing", "designer.approve");
+  const { busy, run } = useAct();
+  const [contentId, setContentId] = useState("");
+  const d = q.data;
+  const pics = useSignedUrls(useMemo(() => (d?.renders ?? []).map((r) => r.path), [d?.renders]));
+  const profile = (profiles.data ?? []).find((p) => p.id === d?.profile_id);
+  const content = useMemo(() => s.data.content.filter((c) => !d || !c.project_id || c.project_id === d.project_id), [s.data.content, d]);
+  const act = (action: string, extra: Record<string, unknown> = {}, done?: string) => run(async () => { await api.act(action, { design_id: designId, ...extra }); await q.reload(); }, done);
+  return (
+    <>
+      <Link className="app-back" to="/m/studio/designer">
+        {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />} {s.text("كل التصاميم", "All designs")}
+      </Link>
+      <DesignerNav />
+      <ErrorNotice error={q.error ?? pics.error} />
+      {q.data === null && <p className="app-muted">{s.text("التصميم غير موجود.", "That design was not found.")}</p>}
+      {d && (
+        <>
+          <div className="app-section-head">
+            <div>
+              <span className="app-eyebrow">{s.projectName(d.project_id)} · {profile ? `${profile.profile_no} · ${s.ar ? profile.name_ar : profile.name_en}` : "—"} · v{d.profile_version}</span>
+              <h2>{d.words?.headline ?? s.text("تصميم لم يُرسم بعد", "A design not drawn yet")}</h2>
+              <p>{dateText(d.updated_at, s.ar, true)} · {s.text("التكلفة", "Cost")} {usd(d.ai_cost_usd, s.ar)}</p>
+            </div>
+            <Status tone={DESIGN_STEP[d.step].tone}>{s.ar ? DESIGN_STEP[d.step].ar : DESIGN_STEP[d.step].en}</Status>
+          </div>
+          {d.attention && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{d.attention}</span></div>}
+          <div className="app-meta-row">
+            {canMake && (d.step === "brief" || d.step === "review") && (
+              <button className="app-btn primary" disabled={busy} onClick={() => void act("design_draw", {}, s.text("بدأ الرسم.", "Drawing started."))}>
+                {d.renders.length ? s.text("ارسمه من جديد", "Draw it again") : s.text("ارسم التصميم", "Draw the design")}
+              </button>
+            )}
+            {canApprove && d.step === "review" && d.renders.length > 0 && (
+              <button className="app-btn primary" disabled={busy} onClick={() => void act("design_approve", {}, s.text("اعتُمد التصميم.", "Design approved."))}>{s.text("اعتمد التصميم", "Approve the design")}</button>
+            )}
+            {canApprove && d.step === "approved" && (
+              <button className="app-btn" disabled={busy} onClick={() => void act("design_reopen")}>{s.text("أعده للمراجعة", "Back to review")}</button>
+            )}
+            {canMake && d.step !== "drawing" && (
+              <button className="app-btn" disabled={busy} onClick={() => void act("design_archive", {}, s.text("أُرشف.", "Archived."))}>{s.text("أرشفة", "Archive")}</button>
+            )}
+          </div>
+          {d.step === "drawing" && <p className="app-muted">{s.text("يُرسم الآن ويُفحص. تظهر المقاسات هنا حين تنتهي.", "Being drawn and checked. The sizes show here when they are done.")}</p>}
+          {d.renders.length > 0 && (
+            <div className="dz-tiles">
+              {d.renders.map((r) => <DrawnTile key={r.path} d={r} url={pics.urls[r.path]} />)}
+            </div>
+          )}
+          {d.words && (
+            <section className="app-card">
+              <h3 className="app-panel-title">{s.text("الكلمات المرسومة", "The words drawn")}</h3>
+              <p><strong>{d.words.headline}</strong></p>
+              {d.words.sub && <p>{d.words.sub}</p>}
+              {d.words.benefits.length > 0 && <ul>{d.words.benefits.map((b) => <li key={b}>{b}</li>)}</ul>}
+              {d.words.caption && <p className="app-muted dz-caption">{d.words.caption}</p>}
+            </section>
+          )}
+          {canMake && d.step === "approved" && (
+            <section className="app-card">
+              <h3 className="app-panel-title">{s.text("أرسله إلى المحتوى", "Send it to content")}</h3>
+              <p className="app-sidebar-note">{s.text("تُضاف المقاسات ملفاتٍ نهائية لعنصر المحتوى، وتطبّق قاعدة البيانات قواعدها: يجب أن يكون العنصر في خطوة التصميم.", "The sizes are added as the content item's final files, and the database applies its rules: the item must be at its design step.")}</p>
+              {d.content_id && <p>{s.text("أُرسل إلى:", "Sent to:")} <Link to={`/m/content/${d.content_id}`}>{s.data.content.find((c) => c.id === d.content_id)?.title ?? d.content_id}</Link></p>}
+              <div className="app-fields">
+                <Field full label={s.text("عنصر المحتوى", "The content item")}>
+                  <select value={contentId} onChange={(e) => setContentId(e.target.value)}>
+                    <option value="">{s.text("اختر عنصر محتوى", "Choose a content item")}</option>
+                    {content.map((c) => <option key={c.id} value={c.id}>{c.ref} · {c.title}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <button className="app-btn primary" disabled={busy || !contentId} onClick={() => void act("design_send", { content_id: contentId }, s.text("أُرسلت المقاسات إلى المحتوى.", "The sizes went to the content item."))}>
+                {s.text("أرسل", "Send")}
+              </button>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}

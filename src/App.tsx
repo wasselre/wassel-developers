@@ -87,7 +87,11 @@ const WritingProfilesPage = lazy(() => import('@/pages/Marketing/studio/Profiles
 const WritingProfilePage = lazy(() => import('@/pages/Marketing/studio/ProfilesPage').then((m) => ({ default: m.ProfilePage })));
 const WriterLearnPage = lazy(() => import('@/pages/Marketing/studio/LearnPage').then((m) => ({ default: m.LearnPage })));
 const StudioBrandPage = lazy(() => import('@/pages/Marketing/studio/BrandPage').then((m) => ({ default: m.BrandPage })));
-const DesignerPlace = lazy(() => import('@/pages/Marketing/studio/DesignerPlace').then((m) => ({ default: m.DesignerPlace })));
+const DesignerHome = lazy(() => import('@/pages/Marketing/studio/designer/DesignerHome').then((m) => ({ default: m.DesignerHome })));
+const DesignPage = lazy(() => import('@/pages/Marketing/studio/designer/DesignPage').then((m) => ({ default: m.DesignPage })));
+const DesignProfilesPage = lazy(() => import('@/pages/Marketing/studio/designer/DesignProfilesPage').then((m) => ({ default: m.DesignProfilesPage })));
+const DesignProfilePage = lazy(() => import('@/pages/Marketing/studio/designer/DesignProfilesPage').then((m) => ({ default: m.DesignProfilePage })));
+const DesignLearnPage = lazy(() => import('@/pages/Marketing/studio/designer/DesignLearnPage').then((m) => ({ default: m.DesignLearnPage })));
 const ProjectFinderPage = lazy(() => import('@/pages/ProjectFinder/ProjectFinderPage'));
 const GeoReviewPage = lazy(() => import('@/pages/GeoReview/GeoReviewPage'));
 const FinancingPage = lazy(() => import('@/pages/Financing/FinancingPage'));
@@ -546,7 +550,13 @@ export default function App() {
               <Route path="/m/studio/profiles/:profileId" element={<WritingProfilePage />} />
               <Route path="/m/studio/learn" element={<WriterLearnPage />} />
               <Route path="/m/studio/brand" element={<StudioBrandPage />} />
-              <Route path="/m/studio/designer" element={<DesignerPlace />} />
+            </Route>
+            <Route element={<RequirePageAccess pageId="marketing_designer"><Outlet /></RequirePageAccess>}>
+              <Route path="/m/studio/designer" element={<DesignerHome />} />
+              <Route path="/m/studio/designer/designs/:designId" element={<DesignPage />} />
+              <Route path="/m/studio/designer/profiles" element={<DesignProfilesPage />} />
+              <Route path="/m/studio/designer/profiles/:profileId" element={<DesignProfilePage />} />
+              <Route path="/m/studio/designer/learn" element={<DesignLearnPage />} />
             </Route>
             {/* Each block inside the settings gear opens with its own permission. */}
             <Route path="/m/settings" element={<MarketingStudioSettings />} />

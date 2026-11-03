@@ -5,15 +5,16 @@ import { writerErrorText } from "@/lib/studioWriter/client";
 import { useAppStore } from "@/stores/appStore";
 import { useStudio } from "../StudioWorkspace";
 
-/** The Studio's views. Each opens with what the person holds; the designer's place is labelled and empty. */
+/** The Studio's views. Each opens with what the person holds. */
 export function StudioNav() {
   const s = useStudio();
   const canLibrary = useHas("marketing", "assets.library");
+  const canDesigner = useHas("marketing", "designer.view");
   const items: [string, string][] = [
     ["/m/studio", s.text("الكاتب", "Writer")],
     ["/m/studio/profiles", s.text("ملفات الكتابة", "Writing profiles")],
     ["/m/studio/brand", s.text("الهوية", "Brand")],
-    ["/m/studio/designer", s.text("المصمم", "Designer")],
+    ...(canDesigner ? [["/m/studio/designer", s.text("المصمم", "Designer")] as [string, string]] : []),
   ];
   return (
     <nav className="sec-nav" aria-label={s.text("أقسام الاستوديو", "Studio sections")}>

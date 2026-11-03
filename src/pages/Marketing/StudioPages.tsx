@@ -8,6 +8,7 @@ import { SocialNav } from "./social/SocialPage";
 import { AdSettingsCard } from "./paidAds/AdSettingsCard";
 import type { PaidAdsApi } from "@/lib/paidAds/client";
 import { WriterSettingsCard } from "./studio/WriterSettingsCard";
+import { DesignerSettingsCard } from "./studio/designer/DesignerSettingsCard";
 import { useHas } from "@/lib/access/useAccess";
 import WorkspacesSettings from "@/pages/Settings/Workspaces/WorkspacesSettings";
 import { BatchPlanner } from "./BatchPlanner";
@@ -661,6 +662,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
     ...(canConfigure ? [["team", s.text("الفريق والأدوار", "Team and roles")]] : []),
     ...(canConnect || canSeeConnections ? [["connections", s.text("الربط", "Connections")]] : []),
     ...(canAi || canBrand ? [["writer", s.text("الكاتب", "The writer")]] : []),
+    ...(canAi ? [["designer", s.text("المصمم", "The designer")]] : []),
   ] as [string, string][];
   const asked = params.get("tab");
   const view = views.some(([key]) => key === asked) ? asked : views[0]?.[0];
@@ -755,6 +757,7 @@ export function MarketingStudioSettings({ adsApi }: { adsApi?: PaidAdsApi }) {
         </div>
       )}
       {view === "writer" && <WriterSettingsCard />}
+      {view === "designer" && <DesignerSettingsCard />}
       {editing !== undefined && (
         <PresetEditor
           preset={editing ?? undefined}

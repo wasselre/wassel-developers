@@ -3,7 +3,7 @@
  *
  * The caller's session is verified, then the action's own permission is checked
  * with that session through app_authorize; only then does anything run. See
- * ./actions.ts. Nothing here calls a model: AI work is a job the writer's worker runs.
+ * ./actions.ts and ./designActions.ts. Nothing here calls a model: AI work is a job the writer's or the designer's worker runs.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -13,6 +13,7 @@ import { hasAnyPermission, type Need } from '../workspaceAccess.js';
 import { PayloadTooLargeError, readNodeBodyLimited, sendPayloadTooLarge } from '../httpBody.js';
 import { assertProjectUrl } from '../../../src/lib/isolation/policy.js';
 import { Refused, STUDIO_ACTIONS, type StudioCtx, type StudioReply } from './actions.js';
+import { DESIGN_ACTIONS } from './designActions.js';
 
 const BODY_LIMIT = 512 * 1024;
 
@@ -43,7 +44,7 @@ const defaults: StudioDeps = {
     if (r.error) throw new Error(`user read failed: ${r.error.message}`);
     return (r.data as { id: string } | null)?.id ?? null;
   },
-  actions: STUDIO_ACTIONS,
+  actions: { ...STUDIO_ACTIONS, ...DESIGN_ACTIONS },
 };
 
 export async function studioHttp(req: Request, dependencies: Partial<StudioDeps> = {}): Promise<Response> {

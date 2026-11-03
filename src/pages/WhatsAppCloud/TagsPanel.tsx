@@ -57,14 +57,16 @@ export default function TagsPanel() {
           <div className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-sand/70 p-4 md:grid-cols-3">
             <Field label={t('Arabic name', 'الاسم بالعربية')}><input className={inputClass} maxLength={60} value={draft.label_ar} onChange={(e) => setDraft({ ...draft, label_ar: e.target.value })} /></Field>
             <Field label={t('English name', 'الاسم بالإنجليزية')}><input className={inputClass} maxLength={60} value={draft.label_en} onChange={(e) => setDraft({ ...draft, label_en: e.target.value })} /></Field>
-            <Field label={t('Colour', 'اللون')}>
+            {/* Not a Field: its <label> would pass a click on the caption to the first colour. */}
+            <div className="grid gap-1.5 text-xs font-semibold text-charcoal/70">
+              <span aria-hidden="true">{t('Colour', 'اللون')}</span>
               <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('Colour', 'اللون')}>
                 {COLORS.map((color) => (
                   <button key={color} type="button" role="radio" aria-checked={draft.color === color} aria-label={color} onClick={() => setDraft({ ...draft, color })}
                     className={`h-7 w-7 rounded-full border-2 ${draft.color === color ? 'border-chocolate' : 'border-transparent'}`} style={{ background: color }} />
                 ))}
               </div>
-            </Field>
+            </div>
             <div className="flex gap-2 md:col-span-3">
               <Button disabled={busy || !draft.label_ar.trim() || !draft.label_en.trim()} onClick={() => void submit()}><Save size={15} />{t('Save', 'حفظ')}</Button>
               <Button tone="secondary" onClick={() => setDraft(null)}>{t('Cancel', 'إلغاء')}</Button>

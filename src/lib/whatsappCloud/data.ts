@@ -2,13 +2,13 @@
 // through each table's row security, and changes through the database functions and routes
 // that check the person's permission (migrations 20261102810000 and 20261102820000).
 
-import { supabase } from '@/lib/supabase';
 import type { FlowGraph, FlowTrigger } from '@/lib/whatsappFlows/types';
-import { cloudFetch } from './client';
+import { cloudDatabase, cloudFetch } from './client';
 
 function db() {
-  if (!supabase) throw new Error('The database is not configured.');
-  return supabase;
+  const client = cloudDatabase();
+  if (!client) throw new Error('The database is not configured.');
+  return client;
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {

@@ -2,7 +2,7 @@
 // button, or a person in the inbox.
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { cloudDatabase } from '@/lib/whatsappCloud/client';
 import type { FlowTrigger, FlowTriggerType } from '@/lib/whatsappFlows/types';
 import { Button, Field, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { triggerLabel } from './labels';
@@ -26,8 +26,9 @@ const split = (value: string) => value.split(/[,،\n]/).map((v) => v.trim()).fil
 function useKnownAds(): Array<{ id: string; name: string }> {
   const [ads, setAds] = useState<Array<{ id: string; name: string }>>([]);
   useEffect(() => {
-    if (!supabase) return;
-    void supabase.from('app_meta_objects').select('meta_id, name').eq('level', 'ad').order('name').limit(500)
+    const client = cloudDatabase();
+    if (!client) return;
+    void client.from('app_meta_objects').select('meta_id, name').eq('level', 'ad').order('name').limit(500)
       .then(({ data, error }) => {
         // No access or no ads yet: ids can still be typed.
         if (error) { console.warn('[flows] ads list unavailable:', error.message); return; }

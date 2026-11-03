@@ -2,9 +2,24 @@
 // rows, Meta's facts about each number, and the routes that ask Meta. The switches in
 // src/lib/isolation/whatsappCloud.ts decide whether those routes answer at all.
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
-import { whatsappCloudCapability } from '@/lib/isolation/whatsappCloud';
+import { whatsappCloudCapability, type CloudBinding } from '@/lib/isolation/whatsappCloud';
 import type { WhatsAppDraft } from '@/lib/whatsappSetup/config';
+
+// A local preview (src/dev/) has no database and every switch off, so it hands in an
+// in-memory stand-in and the switches it shows. Development only; the app never sets it.
+let preview: { database: SupabaseClient; capability: CloudBinding } | null = null;
+
+export function setPreviewBackend(next: { database: SupabaseClient; capability: CloudBinding }): void {
+  if (!import.meta.env.DEV) throw new Error('A stand-in backend is for local previews only.');
+  preview = next;
+}
+
+/** The database the screens read: the configured one, or a local preview's stand-in. */
+export function cloudDatabase(): SupabaseClient | null {
+  return preview?.database ?? supabase;
+}
 
 export interface CloudLineFacts {
   session_name: string;
@@ -30,8 +45,9 @@ export class CloudRequestError extends Error {
 }
 
 function db() {
-  if (!supabase) throw new Error('The database is not configured.');
-  return supabase;
+  const client = cloudDatabase();
+  if (!client) throw new Error('The database is not configured.');
+  return client;
 }
 
 /** Official lines only: gateway lines live in their own panel. */
@@ -107,6 +123,6 @@ export async function checkCloudLine(session: string): Promise<CloudLineDraft> {
 }
 
 /** Whether the deployment can reach Meta at all; the screens say so instead of failing on a click. */
-export function cloudCapability() {
-  return whatsappCloudCapability;
+export function cloudCapability(): CloudBinding {
+  return preview?.capability ?? whatsappCloudCapability;
 }

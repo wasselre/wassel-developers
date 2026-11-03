@@ -66,6 +66,10 @@ A Click-to-WhatsApp message keeps its ad in `meta.ad` and creates the lead as on
 
 `app-whatsapp-cloud-tick` (migration `20261102820000`) calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages or template reviews are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`.
 
+### Seeing the screens without a database
+
+`whatsapp-official-preview.html` (`src/dev/whatsappOfficialPreview.tsx`) draws every screen above with sample data: run `npm run dev` and open `/whatsapp-official-preview.html`. It hands the screens an in-memory stand-in for the database and answers the `/api/whatsapp/cloud-*` routes itself (`setPreviewBackend` in `src/lib/whatsappCloud/client.ts`, development only). `?lang=en`, `?role=viewer` and `?switches=off` show the other states. Nothing it does reaches Meta or a database.
+
 ## Permissions
 
 | Key (Sales) | What it allows | Seeded to |

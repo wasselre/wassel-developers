@@ -3,15 +3,15 @@
 // and the flow running in it (docs/whatsapp/official-platform.md, step 2).
 import { useEffect, useMemo, useState } from 'react';
 import { Clock, FileText, Play, Plus, Square, Tag, X } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
-import { cloudCapability } from '@/lib/whatsappCloud/client';
+import { cloudCapability, cloudDatabase } from '@/lib/whatsappCloud/client';
 import {
   liveFlowRun, loadChatTags, loadFlows, loadOfficialLines, loadTags, loadTemplates, markRead, sendTemplate, setChatTag, startFlow, stopFlowRun, templateBody,
   type CloudFlow, type CloudTag, type CloudTemplate, type FlowRun,
 } from '@/lib/whatsappCloud/data';
 import Modal from '@/components/ui/Modal';
+import { count } from './format';
 
 export interface OfficialChat {
   recordId: string;
@@ -26,9 +26,10 @@ const readMarked = new Set<string>();
 function useLastInbound(chat: OfficialChat, lastMessageAt: string | null): string | null {
   const [at, setAt] = useState<string | null>(null);
   useEffect(() => {
-    if (!supabase) return;
+    const client = cloudDatabase();
+    if (!client) return;
     let alive = true;
-    void supabase.from('chat_messages').select('date').eq('chat_wid', chat.chatWid).eq('device_id', chat.deviceId).eq('flow', 'in')
+    void client.from('chat_messages').select('date').eq('chat_wid', chat.chatWid).eq('device_id', chat.deviceId).eq('flow', 'in')
       .order('date', { ascending: false }).limit(1)
       .then(({ data, error }) => {
         if (error) { console.error('[official-chat] last customer message:', error.message); return; }
@@ -93,7 +94,7 @@ export default function OfficialChatBar({ chat, lastMessageAt }: { chat: Officia
       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 ${open ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>
         <Clock size={13} />
         {open
-          ? t(`Free replies for ${hours} h ${minutes} min`, `الرد الحر متاح ${hours} س ${minutes} د`)
+          ? t(`Free replies for ${hours} h ${minutes} min`, `الرد الحر متاح ${count(hours, true)} س ${count(minutes, true)} د`)
           : t('24 hours passed: templates only', 'مضت ٢٤ ساعة: القوالب فقط')}
       </span>
       {canSend && capability.templateSendingEnabled && (

@@ -18,6 +18,7 @@ import FlowCanvas from './FlowCanvas';
 import NodeEditor from './NodeEditor';
 import TriggersEditor from './TriggersEditor';
 import { nodeLabel, problemLabel, triggerLabel } from './labels';
+import { count } from '../format';
 
 const STATUS: Record<CloudFlow['status'], [string, string, string]> = {
   draft: ['Draft', 'مسودة', 'bg-stone-100 text-charcoal/70'],
@@ -82,8 +83,8 @@ export default function FlowsPage() {
                   <span className={`rounded-full px-2 py-0.5 text-xs ${style}`}>{ar ? arLabel : en}</span>
                   {s && (
                     <span className="text-xs text-charcoal/70">
-                      {t(`${s.started} started · ${s.live} now · ${s.done} finished · ${s.handed_off} to a person · ${s.failed} failed (30 days)`,
-                        `${s.started} بدأ · ${s.live} الآن · ${s.done} اكتمل · ${s.handed_off} لموظف · ${s.failed} تعثر (٣٠ يوماً)`)}
+                      {t(`${count(s.started, false)} started · ${count(s.live, false)} now · ${count(s.done, false)} finished · ${count(s.handed_off, false)} to a person · ${count(s.failed, false)} failed (30 days)`,
+                        `${count(s.started, true)} بدأ · ${count(s.live, true)} الآن · ${count(s.done, true)} اكتمل · ${count(s.handed_off, true)} لموظف · ${count(s.failed, true)} تعثر (٣٠ يوماً)`)}
                     </span>
                   )}
                   <span className="ms-auto"><Button tone="secondary" onClick={() => setOpen(flow)}>{canManage ? t('Edit', 'تعديل') : t('View', 'عرض')}</Button></span>

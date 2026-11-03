@@ -8,6 +8,7 @@ import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import { createTemplate, deleteTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { rejectionLabel } from './format';
 
 const STATUS_STYLE: Record<string, string> = {
   APPROVED: 'bg-green-100 text-green-800',
@@ -171,7 +172,7 @@ export default function TemplatesPanel() {
                   )}
                 </div>
                 <p className="mt-1 whitespace-pre-wrap text-sm text-charcoal/80" dir="auto">{templateBody(tpl).text}</p>
-                {tpl.rejected_reason && <p className="mt-1 text-xs text-red-700">{t('Meta\'s reason', 'سبب ميتا')}: {tpl.rejected_reason}</p>}
+                {tpl.rejected_reason && <p className="mt-1 text-xs text-red-700">{t('Meta\'s reason', 'سبب ميتا')}: {rejectionLabel(tpl.rejected_reason, ar)}</p>}
               </li>
             ))}
           </ul>

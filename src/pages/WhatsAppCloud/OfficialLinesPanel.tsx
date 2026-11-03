@@ -9,6 +9,7 @@ import { setWhatsAppPairing } from '@/lib/whatsappSetup/client';
 import { normalizeWhatsAppPhone, validOwnSession } from '@/lib/whatsappSetup/config';
 import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type CloudLineDraft } from '@/lib/whatsappCloud/client';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
 
 function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {
   const taken = new Set(existing.map((l) => l.session_name));
@@ -112,9 +113,9 @@ export default function OfficialLinesPanel() {
                 </div>
                 {line.cloud?.checked_at && (
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-charcoal/70 md:grid-cols-4">
-                    <div><dt className="font-semibold">{t('Name review', 'مراجعة الاسم')}</dt><dd dir="ltr">{line.cloud.name_status ?? '—'}</dd></div>
-                    <div><dt className="font-semibold">{t('Quality', 'الجودة')}</dt><dd dir="ltr">{line.cloud.quality_rating ?? '—'}</dd></div>
-                    <div><dt className="font-semibold">{t('Daily limit', 'الحد اليومي')}</dt><dd dir="ltr">{line.cloud.messaging_limit ?? '—'}</dd></div>
+                    <div><dt className="font-semibold">{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div>
+                    <div><dt className="font-semibold">{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div>
+                    <div><dt className="font-semibold">{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div>
                     <div><dt className="font-semibold">{t('Checked', 'آخر تحقق')}</dt><dd>{new Date(line.cloud.checked_at).toLocaleString(ar ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</dd></div>
                   </dl>
                 )}

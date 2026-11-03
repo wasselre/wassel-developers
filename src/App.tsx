@@ -26,6 +26,7 @@ const TeamAccessPage = lazy(() => import('@/pages/Settings/TeamAccessPage'));
 const AuditLogPage = lazy(() => import('@/pages/Settings/AuditLogPage'));
 const CompanyProfilePage = lazy(() => import('@/pages/Settings/CompanyProfilePage'));
 const AiUsagePage = lazy(() => import('@/pages/Settings/AiUsagePage'));
+const HealthPage = lazy(() => import('@/pages/Health/HealthPage'));
 const GeoElementsPage = lazy(() => import('@/pages/Settings/GeoElementsPage'));
 const GeoZonesPage = lazy(() => import('@/pages/Settings/GeoZonesPage'));
 const GeoLabelingPage = lazy(() => import('@/pages/GeoLabeling/GeoLabelingPage'));
@@ -488,6 +489,7 @@ export default function App() {
           <Route path="/settings/roles/:roleId" element={<RequireConfigAccess pageId="settings_team"><RolesPage /></RequireConfigAccess>} />
           <Route path="/settings/audit-log" element={<RequireConfigAccess pageId="settings_audit_log"><AuditLogPage /></RequireConfigAccess>} />
           <Route path="/settings/ai-usage" element={<RequireConfigAccess pageId="settings_ai_usage"><AiUsagePage /></RequireConfigAccess>} />
+          <Route path="/settings/health" element={<RequireConfigAccess pageId="settings_health"><HealthPage /></RequireConfigAccess>} />
           <Route path="/settings/geo-elements" element={<RequireConfigAccess pageId="settings_geo_elements"><GeoElementsPage /></RequireConfigAccess>} />
           <Route path="/settings/geo-zones" element={<RequireConfigAccess pageId="settings_geo_zones"><GeoZonesPage /></RequireConfigAccess>} />
           <Route path="/settings/marketing-ops" element={<RequireConfigAccess pageId="settings_marketing_ops"><MarketingOpsPage /></RequireConfigAccess>} />

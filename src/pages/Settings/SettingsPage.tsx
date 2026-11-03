@@ -8,7 +8,7 @@ import {
   Hammer, Zap, Languages, Megaphone,
   Building2, Users, ChevronRight,
   Settings, ScrollText, ListOrdered, MessageCircle,
-  Globe, FileText, MapPin, Activity, Film, Wallet, Compass,
+  Globe, FileText, MapPin, Activity, Film, Wallet, Compass, HeartPulse,
 } from 'lucide-react';
 
 // Settings sections (architecture cleanup D40 System Administration area).
@@ -160,6 +160,18 @@ const CARDS: SettingsCard[] = [
     bg: '#0F766E14',
     route: '/settings/ai-usage',
     page: 'settings_ai_usage',
+    section: 'system_admin',
+  },
+  {
+    titleAr: 'حالة النظام',
+    titleEn: 'Company Health',
+    descAr: 'الإصدار وتحديثات قاعدة البيانات والمفاتيح وخطوط واتساب والمهام المجدولة',
+    descEn: 'Version, database updates, switches, WhatsApp lines and scheduled jobs',
+    icon: HeartPulse,
+    color: '#0F766E',
+    bg: '#0F766E14',
+    route: '/settings/health',
+    page: 'settings_health',
     section: 'system_admin',
   },
   {

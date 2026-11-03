@@ -29,7 +29,14 @@ import { WahaError } from './waha.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
 import { observeLine, readDownLine, refusedLineStatus, WhatsAppLineDownError, type DownLine } from './whatsappLine.js';
 import { cloudLineForSend } from './whatsappCloud/lines.js';
-import { sendOnCloudLine } from './whatsappCloud/send.js';
+import { sendOnCloudLine, type CloudSendInput } from './whatsappCloud/send.js';
+import { whatsappCloudCapability } from '../../src/lib/isolation/whatsappCloud.js';
+
+/** Meta fetches a file from the same short-lived signed link the gateway sends; it is made here, the one door to waha.ts. */
+async function withCloudMedia<T extends CloudSendInput>(input: T): Promise<T> {
+  if (!input.mediaFileId || !whatsappCloudCapability.mediaEnabled) return input;
+  return { ...input, media: await waha.resolveMediaFile(input.mediaFileId) };
+}
 
 // The rest of the connection: line lifecycle and what the inbound webhook reads.
 export {
@@ -379,7 +386,7 @@ export async function sendMessage(input: Parameters<typeof waha.sendMessage>[0])
   const next = (deviceId === input.deviceId ? input : { ...input, deviceId }) as Parameters<typeof waha.sendMessage>[0];
   // An official line sends through Meta, whose answer is that line's state (docs/whatsapp/official-platform.md).
   const cloudLine = await cloudLineForSend(next.deviceId);
-  if (cloudLine) return sendOnCloudLine(cloudLine, next);
+  if (cloudLine) return sendOnCloudLine(cloudLine, await withCloudMedia(next));
   await assertLineUp(next.deviceId);
   try {
     return await sendThrough(next);
@@ -401,7 +408,7 @@ export async function sendOnLine(input: { deviceId: string; phone: string; body?
   if (!input.phone || input.phone.endsWith('@g.us')) throw new HaberchatError(400, 'Sales WhatsApp supports direct client conversations only');
   assertSendingEnabled();
   const cloudLine = await cloudLineForSend(input.deviceId);
-  if (cloudLine) return sendOnCloudLine(cloudLine, input);
+  if (cloudLine) return sendOnCloudLine(cloudLine, await withCloudMedia(input));
   return sendThrough(input);
 }
 

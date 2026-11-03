@@ -7,7 +7,6 @@
 
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';
 import { getServiceSupabase } from '../supabaseServer.js';
-import { resolveMediaFile } from '../waha.js';
 import { observeLine } from '../whatsappLine.js';
 import { HaberchatError } from '../whatsappTypes.js';
 import {
@@ -26,10 +25,19 @@ import {
 } from './graph.js';
 import type { CloudLineRecord } from './lines.js';
 
+/** A stored file as Meta fetches it: a short-lived signed link, as the gateway sends it. */
+export interface CloudMedia {
+  url: string;
+  mimetype?: string;
+  filename?: string;
+}
+
 export interface CloudSendInput {
   phone?: string;
   body?: string;
   mediaFileId?: string;
+  /** The file behind mediaFileId, resolved by whatsappGateway.ts, the API's one door to the gateway module. */
+  media?: CloudMedia;
   mediaFileName?: string;
   mediaCaption?: string;
   quotedWid?: string;
@@ -125,10 +133,10 @@ export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInp
   // Meta can quote only its own message ids; a gateway-era id would be refused.
   const replyTo = input.quotedWid?.startsWith('wamid.') ? input.quotedWid : undefined;
 
-  if (input.mediaFileId) {
+  if (input.mediaFileId || input.media) {
     if (!whatsappCloudCapability.mediaEnabled) throw new HaberchatError(422, 'Files cannot be sent on an official line until files are switched on for it.');
-    // Meta fetches the file from a short-lived signed link, as the gateway does.
-    const file = await resolveMediaFile(input.mediaFileId);
+    const file = input.media;
+    if (!file) throw new HaberchatError(500, 'A file for an official line must be resolved by the gateway before it is sent.');
     const filename = input.mediaFileName?.trim() || file.filename;
     const kind = cloudMediaKind(file.mimetype, filename);
     const caption = (input.mediaCaption ?? input.body)?.trim() || undefined;

@@ -79,6 +79,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_translations: { kind: 'technical', key: 'translations.manage' },
   settings_audit_log: { kind: 'technical', key: 'audit.view' },
   settings_ai_usage: { kind: 'technical', key: 'ai.usage_view', or: [['technical', 'ai.usage_manage']] },
+  settings_ai_invoice: { kind: 'technical', key: 'ai.usage_view', or: [['technical', 'ai.usage_manage']] },
   settings_health: { kind: 'technical', key: 'health.view' },
   settings_geo_elements: { kind: 'inventory', key: 'geo.manage' },
   settings_geo_zones: { kind: 'inventory', key: 'geo.manage' },

@@ -6,8 +6,6 @@
  * back is deleting its line here.
  */
 const RETIRED = new Map<string, readonly string[]>([
-  // Wassel's own AI cost page: it names a supplier and promises balance readings nothing here takes.
-  ['settings_ai_usage', ['ai.usage_view', 'ai.usage_manage']],
   // Its review panel fails with a permission error, and its rename tool rewrites internal names
   // across the company, which the closed Model Builder no longer allows either.
   ['settings_translations', ['translations.manage']],

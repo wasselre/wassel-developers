@@ -56,6 +56,11 @@
  * instalment_lines, collection_totals, ws_tz) only read; the write RPCs and
  * app_collection_reminders_run are not listed.
  *
+ * The AI use page's reads (20261103800000, STABLE, 2026-11-03): app_ai_usage, app_ai_usage_actions,
+ * app_ai_invoice, app_ai_estimate, app_ai_notices and app_ai_payment_status; their helpers (ai_month_view,
+ * ai_ceiling, ai_prepaid_available, ai_waiting, ai_client_statement, has) only read. The month's row is
+ * made by the server's budget hold, never by these.
+ *
  * app_company_profile_public and app_company_profile_get (2026-11-01) are STABLE,
  * read one row and call only app_user_id and has, which read.
  *
@@ -66,6 +71,12 @@
 const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_access_me: [],
   app_access_workspace: [],
+  app_ai_estimate: [],
+  app_ai_invoice: [],
+  app_ai_notices: [],
+  app_ai_payment_status: [],
+  app_ai_usage: ['p_month'],
+  app_ai_usage_actions: ['p_month', 'p_feature', 'p_user_id', 'p_before', 'p_before_id'],
   app_broker_client_search: [],
   app_broker_directory: [],
   app_broker_registration_list: ['p_broker', 'p_project', 'p_state'],

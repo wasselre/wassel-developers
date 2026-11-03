@@ -62,6 +62,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/webhook/waha.ts': 'webhook: signed by the gateway (WAHA_WEBHOOK_SECRET)',
   'api/webhook/whatsapp-cloud.ts': 'webhook: signed by Meta (APP_WA_CLOUD_APP_SECRET)',
   'api/webhook/maqsam-call.ts': 'webhook: switched off, always answers 503',
+  'api/ai-billing/moyasar-webhook.ts': 'webhook: only a trigger; the payment is read back from Moyasar with the secret key before anything is credited (switched off)',
   'api/sales/intake.ts': 'service: bearer APP_SALES_INTAKE_SECRET',
   'api/sales/sweep.ts': 'service: bearer CRON_SECRET',
   'api/client-summary-worker.ts': 'service: bearer CLIENT_SUMMARY_WORKER_SECRET',

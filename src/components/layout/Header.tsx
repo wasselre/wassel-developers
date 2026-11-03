@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import { isAuthAvailable } from '@/lib/auth';
 import WhatsAppOwnerBell from '@/components/WhatsAppOwnerBell';
 import WhatsAppLineNotices from '@/components/WhatsAppLineNotices';
+import AiBillingNotices from '@/components/AiBillingNotices';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
 
 interface HeaderProps {
@@ -207,6 +208,9 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
 
           {/* ── A dead WhatsApp line, for the people chosen in Settings ── */}
           <WhatsAppLineNotices />
+
+          {/* ── AI ceiling, paused features and invoices, for the people AI alerts reach ── */}
+          <AiBillingNotices />
 
           {/* ── Clients-waiting bell (owner WhatsApp inbox) ───────── */}
           <WhatsAppOwnerBell />

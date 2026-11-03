@@ -5,6 +5,7 @@ import { whatsappPathEnabled } from './whatsapp.js';
 import { whatsappCloudPathEnabled } from './whatsappCloud.js';
 import { metaPathEnabled } from '../metaConnection/policy.js';
 import { clientSummaryPathEnabled } from './clientSummary.js';
+import { aiBillingPathEnabled } from './aiBilling.js';
 import { reservationLinkPathEnabled } from './reservationLink.js';
 import { studioWriterPathEnabled } from './studioWriter.js';
 import { websitePathEnabled } from './website.js';
@@ -49,7 +50,7 @@ export function assertServiceAccessAllowed(): void {
 // Reviewed routes authenticate callers and enforce their own runtime activation.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fileActionsPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || aiBillingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fileActionsPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

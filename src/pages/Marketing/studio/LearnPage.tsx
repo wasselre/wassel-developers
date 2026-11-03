@@ -7,6 +7,7 @@ import { splitPastedPosts } from "@/lib/studioWriter/core";
 import { ErrorNotice, Status, dateText, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
 import { StudioNav, useAct, useLoad, usd } from "./common";
+import { useAiCostConfirm } from "@/components/AiCostConfirm";
 
 const STAGES: { key: string; ar: string; en: string }[] = [
   { key: "gather", ar: "جمع المنشورات", en: "Gathering the posts" },
@@ -38,6 +39,14 @@ export function LearnPage() {
   });
   useWriterLive(["mos_writing_learn_runs", "mos_writing_jobs"], () => { void run.reload(); void types.reload(); });
   const { busy, run: act } = useAct();
+  // Reading every post is a big AI job: its likely cost is shown first (docs/ai-billing.md).
+  const { confirmCost, costDialog } = useAiCostConfirm();
+  const startReading = async () => {
+    const n = posts.data?.length ?? 0;
+    const go = await confirmCost({ feature: "studio_writer", units: n + 1,
+      what: { ar: `قراءة ${n} من المنشورات وإيجاد أنواعها`, en: `Reading ${n} posts and finding their types` } });
+    if (go) await act(async () => { await api.act("run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."));
+  };
   const [text, setText] = useState("");
   const [project, setProject] = useState(s.project || "");
   const r = run.data;
@@ -89,8 +98,9 @@ export function LearnPage() {
               </div>
             ))}
           </div>
+          {costDialog}
           {canMake && (
-            <button className="app-btn primary" disabled={busy || reading || !posts.data?.length} onClick={() => void act(async () => { await api.act("run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."))}>
+            <button className="app-btn primary" disabled={busy || reading || !posts.data?.length} onClick={() => void startReading()}>
               {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}
             </button>
           )}

@@ -1,6 +1,6 @@
 // Templates, tags, flows and broadcasts for official WhatsApp lines: the browser's reads go
 // through each table's row security, and changes through the database functions and routes
-// that check the person's permission (migrations 20261103050100 and 20261103050200).
+// that check the person's permission (migrations 20261103210100 and 20261103210200).
 
 import type { FlowGraph, FlowTrigger } from '@/lib/whatsappFlows/types';
 import { cloudDatabase, cloudFetch } from './client';

@@ -33,7 +33,7 @@ One Meta app serves every company, and the app has one default callback URL. Met
 
 ### Step 1: the connection
 
-- **Registry.** An official line is a row of `app_whatsapp_connections` with `provider = 'meta_cloud'`, and its Meta number is a row of `app_whatsapp_cloud_lines` (migration `20261103050000_whatsapp_official_lines.sql`). `app_whatsapp_cloud_line_save` adds or edits one (Technical `connections.manage`). It is opened with `app_whatsapp_pairing_set`, like any line. `POST /api/whatsapp/cloud-line` then asks Meta about the number with the company's token and, only when Meta's number is the registered phone, calls `app_whatsapp_cloud_line_activate`. The gateway's own draft save and activation refuse an official line (migration `20261103050100`), and its Settings panel lists gateway lines only.
+- **Registry.** An official line is a row of `app_whatsapp_connections` with `provider = 'meta_cloud'`, and its Meta number is a row of `app_whatsapp_cloud_lines` (migration `20261103210000_whatsapp_official_lines.sql`). `app_whatsapp_cloud_line_save` adds or edits one (Technical `connections.manage`). It is opened with `app_whatsapp_pairing_set`, like any line. `POST /api/whatsapp/cloud-line` then asks Meta about the number with the company's token and, only when Meta's number is the registered phone, calls `app_whatsapp_cloud_line_activate`. The gateway's own draft save and activation refuse an official line (migration `20261103210100`), and its Settings panel lists gateway lines only.
 - **Receiving.** `/api/webhook/whatsapp-cloud` answers Meta's subscription check, verifies `X-Hub-Signature-256` over the raw body, and files each message through the gateway's own ingest (`chat_messages`, the conversation record, ad attribution, the sales intake). Receipts move the ack forward; a failure keeps Meta's reason in `meta.send_error`. What cannot be filed goes to `haberchat_webhook_dlq` with a reason, and a failed write answers 503 so Meta retries. A message seen for the first time then goes to opt-out words and flows (`api/_lib/whatsappCloud/automation.ts`); neither can fail the filing.
 - **Sending.** `sendMessage` and `sendOnLine` (`api/_lib/whatsappGateway.ts`) hand an official line's sends to `api/_lib/whatsappCloud/send.ts`: text, files (Meta fetches the same short-lived signed link the gateway uses), templates, reply buttons and lists. Meta's refusals become plain answers (the 24-hour window closed, the customer can't receive, slow down, the line itself refused), and a line refusal marks the line down.
 - **Guards.** `whatsappCloudPathEnabled` opens each route with its own switch. `permitsWhatsAppCloud` allows only a number's messages edge, reads of one Meta object, a received file from Meta's file host (`lookaside.fbsbx.com`), and an account's templates; the egress guard also asks the registry that the number or account belongs to an open line (`permitsWhatsAppCloudLine`); the Meta write guard (`api/_lib/meta/transport.ts`) lets these through. The access check (`scripts/product/check-access.mjs`) lists the webhook as signed by Meta, and the timer's route as a service that needs its own secret.
@@ -64,7 +64,7 @@ A Click-to-WhatsApp message keeps its ad in `meta.ad` and creates the lead as on
 
 ### The timer
 
-`app-whatsapp-cloud-tick` (migration `20261103050200`) calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages or template reviews are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`.
+`app-whatsapp-cloud-tick` (migration `20261103210200`) calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages or template reviews are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`.
 
 ### Seeing the screens without a database
 
@@ -110,7 +110,7 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 
 ## Release, when the owner asks
 
-1. Apply migrations `20261103050000`, `20261103050100` and `20261103050200` to the test company under the release lock.
+1. Apply migrations `20261103210000`, `20261103210100` and `20261103210200` to the test company under the release lock.
 2. Set the four variables in the test company's Vercel project, and `app_origin` and `whatsapp_cloud_tick_secret` in its vault.
 3. A reviewed change turns on the switches to test.
 4. Point Meta's app (or the test account's override) at `https://wd-test-wassel1.vercel.app/api/webhook/whatsapp-cloud` with the verify token, and subscribe to `messages`.

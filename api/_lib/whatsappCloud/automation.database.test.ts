@@ -32,7 +32,7 @@ beforeAll(async () => {
     is_default boolean NOT NULL DEFAULT false, is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
     provider text NOT NULL DEFAULT 'haberchat', session_name text, is_operations boolean NOT NULL DEFAULT false,
     CONSTRAINT whatsapp_numbers_provider_check CHECK (provider = ANY (ARRAY['haberchat'::text, 'waha'::text])));`);
-  for (const file of ['20261101120000_whatsapp_lines_from_settings.sql', '20261102800000_whatsapp_official_lines.sql']) {
+  for (const file of ['20261101120000_whatsapp_lines_from_settings.sql', '20261103050000_whatsapp_official_lines.sql']) {
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   }
   // The Sales manager assigns lines, as in a company's real roles, so the new parts' seeding
@@ -42,7 +42,7 @@ beforeAll(async () => {
     INSERT INTO app_workspace_role_permissions(role_id, permission_key, scope)
       SELECT r.id, 'lines.assign', 'all' FROM app_workspace_roles r JOIN app_workspaces w ON w.id = r.workspace_id WHERE w.kind = 'sales' AND r.key = 'manager'
       ON CONFLICT DO NOTHING;`);
-  for (const file of ['20261102810000_whatsapp_official_inbox.sql', '20261102820000_whatsapp_broadcasts_flows.sql']) {
+  for (const file of ['20261103050100_whatsapp_official_inbox.sql', '20261103050200_whatsapp_broadcasts_flows.sql']) {
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   }
   // Which conversations each person can open is the records table's business; here a

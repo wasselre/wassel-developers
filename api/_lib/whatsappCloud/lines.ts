@@ -1,7 +1,7 @@
 /**
  * Official lines in this company's line registry: a row of `app_whatsapp_connections` with
  * provider `meta_cloud`, and its Meta number in `app_whatsapp_cloud_lines`
- * (migration 20261102800000_whatsapp_official_lines.sql).
+ * (migration 20261103050000_whatsapp_official_lines.sql).
  */
 
 import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud.js';

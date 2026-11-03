@@ -38,7 +38,7 @@ beforeAll(async () => {
     provider text NOT NULL DEFAULT 'haberchat', session_name text, is_operations boolean NOT NULL DEFAULT false,
     CONSTRAINT whatsapp_numbers_provider_check CHECK (provider = ANY (ARRAY['haberchat'::text, 'waha'::text])));`);
   await db.exec(readFileSync('supabase/migrations/20261101120000_whatsapp_lines_from_settings.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261102800000_whatsapp_official_lines.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261103050000_whatsapp_official_lines.sql', 'utf8'));
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,pairing_enabled,paired_phone,inbound_enabled)
     VALUES ('app_sales','+966500000000','sales',true,'+966500000000',true);`);
   const role = (kind: string, key: string) => scalar<string>('select r.id from app_workspace_roles r join app_workspaces w on w.id=r.workspace_id where w.kind=$1 and r.key=$2', [kind, key]);

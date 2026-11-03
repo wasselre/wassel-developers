@@ -3,7 +3,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
  * POST /api/whatsapp/cloud-tick   (Authorization: Bearer APP_WA_CLOUD_TICK_SECRET)
  *
  * The official lines' timer. The database schedules it every minute while there is due work
- * (app-whatsapp-cloud-tick, migration 20261102820000) and this company's vault holds the same
+ * (app-whatsapp-cloud-tick, migration 20261103050200) and this company's vault holds the same
  * secret. One round: flow steps that are due, then broadcast messages, then templates still
  * under Meta's review. Each part stops at its own time budget and leaves the rest for the
  * next minute.

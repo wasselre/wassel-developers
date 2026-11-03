@@ -3,6 +3,7 @@ import { Loader2, Sparkles, Image as ImageIcon, Upload, X } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import { useAppStore } from '@/stores/appStore';
 import { supabase } from '@/lib/supabase';
+import { serviceOn } from '@/lib/services';
 import {
   FEATURE_ICONS,
   LANDMARK_ICONS,
@@ -134,12 +135,14 @@ export default function IconPickerModal({ open, onClose, selected, onSelect }: I
           icon={<ImageIcon size={14} />}
           label={t('المكتبة', 'Library')}
         />
-        <TabButton
-          active={tab === 'generate'}
-          onClick={() => setTab('generate')}
-          icon={<Sparkles size={14} />}
-          label={t('إنشاء بالذكاء الاصطناعي', 'Generate with AI')}
-        />
+        {serviceOn('/api/icons/generate') && (
+          <TabButton
+            active={tab === 'generate'}
+            onClick={() => setTab('generate')}
+            icon={<Sparkles size={14} />}
+            label={t('إنشاء بالذكاء الاصطناعي', 'Generate with AI')}
+          />
+        )}
       </div>
 
       {tab === 'library' && (

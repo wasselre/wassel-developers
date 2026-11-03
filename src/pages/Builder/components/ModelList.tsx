@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import { getIconComponent } from '@/components/layout/Sidebar';
 import { Plus, Folder, Lock, Wand2 } from 'lucide-react';
 import CreateModelModal from './CreateModelModal';
@@ -37,14 +38,16 @@ export default function ModelList({ selectedModelId, onSelect }: ModelListProps)
           <Plus size={16} />
           {t('builder.new_model')}
         </button>
-        <button
-          onClick={() => navigate('/builder/agent')}
-          className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-linear-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
-          title={isAr ? 'ابنِ نموذجًا بمحادثة طبيعية' : 'Build a model by chatting in natural language'}
-        >
-          <Wand2 size={14} />
-          {isAr ? 'مساعد ذكي' : 'AI Builder'}
-        </button>
+        {serviceOn('/api/builder-agent') && (
+          <button
+            onClick={() => navigate('/builder/agent')}
+            className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-linear-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
+            title={isAr ? 'ابنِ نموذجًا بمحادثة طبيعية' : 'Build a model by chatting in natural language'}
+          >
+            <Wand2 size={14} />
+            {isAr ? 'مساعد ذكي' : 'AI Builder'}
+          </button>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-2 space-y-0.5">

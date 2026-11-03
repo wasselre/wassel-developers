@@ -836,7 +836,8 @@ export async function deleteFolder(folderId: string): Promise<{ folders: number;
     error?: string;
   };
   if (!res.ok || !body.ok) {
-    throw surfaceError('delete folder', new Error(body.error ?? `HTTP ${res.status}`));
+    const isAr = useAppStore.getState().language === 'ar';
+    throw surfaceError(isAr ? 'تعذّر حذف المجلد' : 'Could not delete the folder', new Error(body.error ?? `HTTP ${res.status}`));
   }
   return { folders: body.folders_deleted ?? 1, files: body.files_deleted ?? 0 };
 }
@@ -878,7 +879,8 @@ export async function deleteFile(fileId: string): Promise<void> {
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw surfaceError('delete file', new Error(body.error ?? `HTTP ${res.status}`));
+    const isAr = useAppStore.getState().language === 'ar';
+    throw surfaceError(isAr ? 'تعذّر حذف الملف' : 'Could not delete the file', new Error(body.error ?? `HTTP ${res.status}`));
   }
 }
 

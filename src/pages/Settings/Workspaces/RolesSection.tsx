@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Trash2, ExternalLink } from 'lucide-react';
 import type { CatalogEntry, GrantScope, RolePermission, Scope } from '@/lib/access/types';
 import { scopeRank } from '@/lib/access/types';
+import { builderKeyClosed } from '@/lib/isolation/builders';
+import { keyRetired } from '@/lib/access/retired';
 import { Button, Field, Panel, ScopePicker, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import { RoleSchedulePanel } from './SchedulePanels';
 
@@ -24,8 +26,9 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
   }, [selected, config.roles]);
 
   const groups = useMemo(() => {
-    const ws = config.catalog.filter((c) => c.workspace_kind === 'any');
-    const own = config.catalog.filter((c) => c.workspace_kind === config.workspace.kind);
+    const offered = config.catalog.filter((c) => !builderKeyClosed(c.key) && !keyRetired(c.key));
+    const ws = offered.filter((c) => c.workspace_kind === 'any');
+    const own = offered.filter((c) => c.workspace_kind === config.workspace.kind);
     return [
       { title: isAr ? 'هذه المساحة' : config.workspace.name_en, rows: own },
       { title: isAr ? 'إدارة المساحة' : 'Workspace administration', rows: ws },
@@ -95,10 +98,10 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
                     <label className="flex items-center gap-2.5 text-sm text-charcoal min-w-0">
                       <input type="checkbox" className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
                         checked={Boolean(held)} disabled={!canManage || (!grantable && !held)} onChange={(e) => toggle(c, e.target.checked)} />
-                      <span className="min-w-0">
+                      {/* The permission's code stays out of sight: support can still find it on hover. */}
+                      <span className="min-w-0" title={c.key}>
                         {isAr ? c.label_ar : c.label_en}
                         {c.external && <ExternalLink size={12} className="inline ms-1.5 text-terracotta" aria-label={isAr ? 'إجراء خارج النظام' : 'Acts outside the app'} />}
-                        <code className="block text-[10px] text-charcoal/35">{c.key}</code>
                       </span>
                     </label>
                     {c.scoped && held && (

@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import { Plus, Trash2, Play, UserCheck, ChevronDown, ChevronUp, Phone, Upload, Loader2, AlertTriangle } from 'lucide-react';
 import FieldValueInput from './FieldValueInput';
 import PaseetQueryConfig from './PaseetQueryConfig';
@@ -339,7 +340,9 @@ export default function ActionList({ actions, triggerFields, triggerModelId, onC
                     <option value="send_notification">{isAr ? ACTION_STYLE.send_notification.label_ar : ACTION_STYLE.send_notification.label_en}</option>
                     <option value="assign_user">{isAr ? ACTION_STYLE.assign_user.label_ar : ACTION_STYLE.assign_user.label_en}</option>
                     <option value="http_request">{isAr ? ACTION_STYLE.http_request.label_ar : ACTION_STYLE.http_request.label_en}</option>
-                    <option value="outbound_ivr">{isAr ? ACTION_STYLE.outbound_ivr.label_ar : ACTION_STYLE.outbound_ivr.label_en}</option>
+                    {(serviceOn('/api/hatif/outbound-ivr') || action.type === 'outbound_ivr') && (
+                      <option value="outbound_ivr">{isAr ? ACTION_STYLE.outbound_ivr.label_ar : ACTION_STYLE.outbound_ivr.label_en}</option>
+                    )}
                     <option value="send_whatsapp_message">{isAr ? ACTION_STYLE.send_whatsapp_message.label_ar : ACTION_STYLE.send_whatsapp_message.label_en}</option>
                   </select>
                   <button

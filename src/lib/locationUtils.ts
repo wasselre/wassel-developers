@@ -2,6 +2,7 @@ import { appLocalStorage } from './isolation/storage';
 import type { AppModel, AppRecord, MapsConfig, ModelField } from '@/types';
 import { resolveMirror } from './mirrorResolver';
 import { collectViewFields, readExpandedValue, VIRTUAL_FIELD_SEPARATOR } from './sectionMirrorExpand';
+import { serviceOn } from './services';
 
 export const DEFAULT_MAP_CENTER = { lat: 24.7136, lng: 46.6753 } as const;
 export const DEFAULT_MAP_ZOOM = 11;
@@ -521,6 +522,7 @@ export async function resolveMapsUrlAsync(url: string): Promise<LatLng | null> {
   // Fast path: client-side parse works for most long URLs.
   const sync = parseGoogleMapsUrl(url);
   if (sync) return sync;
+  if (!serviceOn('/api/resolve-maps-url')) return null;
 
   const cache = loadUrlCache();
   const cached = cache[url];

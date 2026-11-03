@@ -10,6 +10,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import { serviceOn } from '@/lib/services';
 
 const cache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
@@ -23,7 +24,7 @@ async function authHeader(): Promise<Record<string, string>> {
 
 export async function transliterateName(name: string): Promise<string> {
   const trimmed = name.trim();
-  if (!trimmed) return trimmed;
+  if (!trimmed || !serviceOn('/api/transliterate-name')) return trimmed;
 
   const cached = cache.get(trimmed);
   if (cached) return cached;

@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+/**
+ * No screen calls a service this product does not have. middleware.ts answers
+ * every path without an api/ entry with 503 CAPABILITY_DISABLED, and a person
+ * would read that refusal, so a call to such a path has to be decided. Fails when:
+ *   - a file the app loads calls an /api path that has no entry and is not listed below;
+ *   - a path on GUARDED is not named in a guard in src/;
+ *   - a listed path has an entry point again, or nothing the app loads calls it.
+ * The app is followed from src/main.tsx through every import, lazy ones included.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Paths with a guard of their own: the control or page stays hidden while the path is off (src/lib/services.ts). */
+export const GUARDED = [
+  '/api/analyze-reel', '/api/builder-agent', '/api/chat-ai-activity', '/api/client-ai-changes',
+  '/api/doc-assist', '/api/document-status', '/api/files/compress-pdf', '/api/files/office-preview',
+  '/api/generate-document', '/api/geo-elements', '/api/geo-elements-admin', '/api/geo-preference/labeling',
+  '/api/geo-preference/proposals', '/api/geo-preference/simple-grade', '/api/hatif/outbound-ivr', '/api/icons/generate',
+  '/api/marketing', '/api/marketing-os', '/api/marketing/generate', '/api/portal-registration', '/api/project-finder',
+  '/api/research-project', '/api/resolve-maps-url', '/api/retell/create-call', '/api/run-button-workflow',
+  '/api/share-links/create', '/api/templates/project-message-ai', '/api/translate',
+  '/api/transliterate-name', '/api/value-translate', '/api/whatsapp/send-media-batch', '/api/workflow-agent',
+];
+
+/** Paths with no guard of their own, and why nothing reaches them. */
+export const BEHIND = {
+  '/api/client-prefs/from-text': 'its one host is the project finder page',
+  '/api/geo-preference/review': 'only on the /geo-review page',
+  '/api/haberchat/scheduled': 'config/whatsapp.json scheduledSendingEnabled is false',
+  '/api/hatif/upload-audio': 'only inside an Automated Call action, which cannot be added',
+  '/api/market-intelligence': 'market listings are archived',
+  '/api/market-listing/translate': 'market listings are archived',
+  '/api/project-ai': 'callProjectAi has no caller',
+  '/api/rega-lookup': 'market listings are archived',
+  '/api/send-document': 'only on a generated document, and none can be generated',
+  '/api/share-links/revoke': 'only on a share link, and none can be created',
+  '/api/share/download': 'only after /api/share/view answers',
+  '/api/share/view': 'a share link, and none can be created',
+  '/api/templates/clean-listing-images': 'market listings are archived',
+  '/api/templates/listing-message': 'market listings are archived',
+};
+
+const CALL = /['"`](\/api\/[A-Za-z0-9_\-/]*)/g;
+const IMPORT = /(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g;
+
+/** The /api paths named in code, skipping comment lines. */
+export function namedPaths(source) {
+  const paths = new Set();
+  for (const line of source.split('\n')) {
+    if (/^\s*(\*|\/\/)/.test(line)) continue;
+    for (const match of line.matchAll(CALL)) paths.add(match[1]);
+  }
+  return paths;
+}
+
+/** True when an api/ entry answers the path. `[x]` is one segment; a path ending in / is a prefix. */
+export function served(path, entries) {
+  const bare = path.replace(/\/$/, '');
+  return entries.some((entry) => {
+    const route = `/${entry.replace(/\.ts$/, '')}`;
+    if (path.endsWith('/') && route.startsWith(path)) return true;
+    return new RegExp(`^${route.replace(/\[[^/]+\]/g, '[^/]+')}$`).test(bare);
+  });
+}
+
+/** True when the sources name the path in a guard. */
+export function guarded(path, source) {
+  return source.includes(`serviceOn('${path}')`) || source.includes(`<RequireService path="${path}"`)
+    || source.includes(`service: '${path}'`) || new RegExp(`\\b[a-z_]+: '${path}',`).test(source);
+}
+
+export function serviceProblems({ called, entries, guardSource, guardedList = GUARDED, behind = BEHIND }) {
+  const problems = [];
+  const decided = new Set([...guardedList, ...Object.keys(behind)]);
+  for (const path of [...called].sort()) {
+    if (!served(path, entries) && !decided.has(path)) {
+      problems.push(`${path} is called but this product has no such service: add its entry to api/, or hide what calls it with serviceOn and list it here`);
+    }
+  }
+  for (const path of guardedList) {
+    if (!guarded(path, guardSource)) problems.push(`${path} is on GUARDED but no guard names it`);
+  }
+  for (const path of decided) {
+    if (served(path, entries)) problems.push(`${path} has an entry point again, so it no longer belongs on the list`);
+    else if (!called.has(path)) problems.push(`${path} is listed but nothing the app loads calls it`);
+  }
+  return problems;
+}
+
+const walk = (dir) => readdirSync(dir).flatMap((name) => {
+  const file = join(dir, name);
+  return statSync(file).isDirectory() ? walk(file) : [file];
+});
+
+function resolveImport(root, from, spec) {
+  let base;
+  if (spec.startsWith('@/')) base = join(root, 'src', spec.slice(2));
+  else if (spec.startsWith('.')) base = resolve(dirname(from), spec);
+  else return null;
+  const stem = base.replace(/\.js$/, '');
+  return [base, `${stem}.ts`, `${stem}.tsx`, join(stem, 'index.ts'), join(stem, 'index.tsx')]
+    .find((candidate) => existsSync(candidate) && statSync(candidate).isFile()) ?? null;
+}
+
+/** Every source file reachable from the entry point. */
+export function loadedFiles(root, entry = join(root, 'src/main.tsx')) {
+  const seen = new Set([entry]);
+  const queue = [entry];
+  while (queue.length) {
+    const file = queue.pop();
+    for (const match of readFileSync(file, 'utf8').matchAll(IMPORT)) {
+      const target = resolveImport(root, file, match[1]);
+      if (target && !seen.has(target)) { seen.add(target); queue.push(target); }
+    }
+  }
+  return seen;
+}
+
+export function checkRepository(root) {
+  const entries = walk(join(root, 'api')).map((file) => relative(root, file).replaceAll('\\', '/'))
+    .filter((file) => file.endsWith('.ts') && !file.startsWith('api/_lib/') && !file.endsWith('.test.ts'));
+  const sources = walk(join(root, 'src')).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
+  const loaded = loadedFiles(root);
+  const called = new Set();
+  for (const file of loaded) {
+    if (/\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)) for (const path of namedPaths(readFileSync(file, 'utf8'))) called.add(path);
+  }
+  return serviceProblems({ called, entries, guardSource: sources.map((file) => readFileSync(file, 'utf8')).join('\n') });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const problems = checkRepository(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
+  if (problems.length) {
+    console.error(`Services: ${problems.length} problem(s):\n${problems.map((p) => `  ${p}`).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`Services: every /api call the app makes is served or decided (${GUARDED.length} guarded, ${Object.keys(BEHIND).length} behind them).`);
+}

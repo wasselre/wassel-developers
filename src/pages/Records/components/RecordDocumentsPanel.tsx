@@ -5,6 +5,7 @@ import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
 import { formatBytes } from '@/lib/files/format';
 import { signDownloadUrl } from '@/lib/files/client';
+import { serviceOn } from '@/lib/services';
 import {
   enqueueGenerateDocument,
   listGeneratedDocuments,
@@ -53,6 +54,8 @@ export default function RecordDocumentsPanel({ modelId, recordId }: Props) {
   };
 
   useEffect(() => {
+    // No document service here: the panel stays hidden, with nothing asked.
+    if (!serviceOn('/api/document-status')) return;
     let cancelled = false;
     Promise.all([listTemplatesForModel(modelId), listGeneratedDocuments(recordId)])
       .then(([tpls, generated]) => {

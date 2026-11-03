@@ -6,6 +6,7 @@ import {
   ArrowRight, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import RecordFormPage from '@/pages/Records/RecordFormPage';
@@ -309,9 +310,11 @@ export default function ProjectDetailPage(
                 <Pencil size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'تحرير المشروع' : 'Edit project'}
               </Button>
             )}
-            <Button variant="secondary" onClick={() => setMatchOpen(true)}>
-              <Search size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'مطابقة عميل' : 'Match client'}
-            </Button>
+            {serviceOn('/api/project-finder') && (
+              <Button variant="secondary" onClick={() => setMatchOpen(true)}>
+                <Search size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'مطابقة عميل' : 'Match client'}
+              </Button>
+            )}
           </div>
         </div>
       </div>

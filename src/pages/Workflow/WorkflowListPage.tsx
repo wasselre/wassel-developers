@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import { Plus, Pencil, Trash2, Zap, ScrollText, Sparkles, Folder, FolderPlus, ChevronDown, ChevronRight, Check, X, FolderInput, Webhook } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import BackToSettings from '@/pages/Settings/components/BackToSettings';
@@ -302,14 +303,16 @@ function WorkflowsList() {
             <FolderPlus size={14} />
             {isAr ? 'مجلد' : 'Folder'}
           </button>
-          <button
-            onClick={() => navigate('/workflow/agent')}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-linear-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
-            title={isAr ? 'أنشئ قاعدة بمحادثة طبيعية' : 'Build a workflow by chatting in natural language'}
-          >
-            <Sparkles size={14} />
-            {isAr ? 'مساعد ذكي' : 'AI Builder'}
-          </button>
+          {serviceOn('/api/workflow-agent') && (
+            <button
+              onClick={() => navigate('/workflow/agent')}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-linear-to-br from-amber-400 to-copper text-white hover:shadow-lg hover:shadow-copper/30 transition-all text-sm font-bold"
+              title={isAr ? 'أنشئ قاعدة بمحادثة طبيعية' : 'Build a workflow by chatting in natural language'}
+            >
+              <Sparkles size={14} />
+              {isAr ? 'مساعد ذكي' : 'AI Builder'}
+            </button>
+          )}
           <Button onClick={() => navigate('/workflow/new')}>
             <Plus size={16} />
             {t('workflow.new')}

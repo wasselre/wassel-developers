@@ -4,17 +4,7 @@ import { scopeRank } from '@/lib/access/types';
 import MaqsamSettings from '@/components/MaqsamSettings';
 import { Button, Field, Panel, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import { SalesInterestPanel } from './SalesRoutingPanels';
-
-const ACTIONS: Record<string, [string, string]> = {
-  role_save: ['Role saved', 'حُفظ دور'], role_delete: ['Role deleted', 'حُذف دور'], member_save: ['Member updated', 'حُدّث عضو'],
-  member_remove: ['Member removed', 'أزيل عضو'], team_save: ['Team saved', 'حُفظ فريق'], team_delete: ['Team deleted', 'حُذف فريق'],
-  settings_save: ['Settings saved', 'حُفظت الإعدادات'], task_type_save: ['Task type saved', 'حُفظ نوع مهمة'], task_type_delete: ['Task type deleted', 'حُذف نوع مهمة'],
-  workflow_save: ['Workflow saved', 'حُفظ مسار'], workflow_delete: ['Workflow deleted', 'حُذف مسار'], capacity_save: ['Capacity saved', 'حُفظت الطاقة'],
-  owner_add: ['System owner added', 'أضيف مالك للنظام'], owner_remove: ['System owner removed', 'أزيل مالك للنظام'],
-  ops_settings_save: ['Response targets saved', 'حُفظت أهداف الاستجابة'], shift_save: ['Shift saved', 'حُفظت وردية'], shift_delete: ['Shift deleted', 'حُذفت وردية'],
-  member_routing_save: ['New work and projects saved', 'حُفظ التوزيع والمشاريع'], interest_save: ['Project signals saved', 'حُفظت إشارات المشاريع'],
-  closure_save: ['Closure saved', 'حُفظ إغلاق'], closure_delete: ['Closure deleted', 'حُذف إغلاق'], absence_save: ['Absence saved', 'حُفظ غياب'], absence_delete: ['Absence deleted', 'حُذف غياب'],
-};
+import { auditActionLabel } from './auditActions';
 
 export default function GeneralSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
@@ -72,7 +62,7 @@ export default function GeneralSection({ config, save, busy }: SectionProps) {
           <ul className="divide-y divide-sand/40 text-sm">
             {config.audit.map((a, i) => (
               <li key={i} className="flex justify-between gap-3 py-2">
-                <span>{(ACTIONS[a.action] ?? [a.action, a.action])[isAr ? 1 : 0]} · <span className="text-charcoal/50">{person(a.actor_user_id)}</span></span>
+                <span>{auditActionLabel(a.action, isAr)} · <span className="text-charcoal/50">{person(a.actor_user_id)}</span></span>
                 <time className="text-xs text-charcoal/40" dateTime={a.at}>{new Date(a.at).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</time>
               </li>
             ))}

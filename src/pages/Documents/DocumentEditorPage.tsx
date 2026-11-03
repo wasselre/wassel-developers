@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { Editor, JSONContent } from '@tiptap/react';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import type { DocApprovalStatus, FileRow, WasselDocumentRow } from '@/types';
 import {
   loadDocument,
@@ -793,25 +794,29 @@ export default function DocumentEditorPage() {
                 identical to managing the file from the Files grid. */}
             {canEdit && (
               <div className="flex items-center gap-0.5 shrink-0">
-                <HeaderIconBtn icon={Share2} label={t('files.actions.share')} onClick={() => setShareOpen(true)} />
+                {serviceOn('/api/share-links/create') && (
+                  <HeaderIconBtn icon={Share2} label={t('files.actions.share')} onClick={() => setShareOpen(true)} />
+                )}
                 <HeaderIconBtn icon={Users} label={t('files.actions.permissions')} onClick={() => setPermsOpen(true)} />
                 <HeaderIconBtn icon={FolderInput} label={t('files.actions.move')} onClick={() => setMoveOpen(true)} />
                 <HeaderIconBtn icon={Link2} label={t('doc.links.title')} onClick={() => setLinksOpen(true)} />
                 <HeaderIconBtn icon={Braces} label={t('doc.vars.title')} onClick={() => setVarsOpen(true)} />
                 <HeaderIconBtn icon={Settings2} label={t('doc.page.title')} onClick={() => setPageSetupOpen(true)} />
-                <HeaderIconBtn
-                  icon={Sparkles}
-                  label={t('doc.assist.title')}
-                  onClick={() => {
-                    if (!editor) return;
-                    const { from, to, empty } = editor.state.selection;
-                    setAssist({
-                      from,
-                      to,
-                      text: empty ? '' : editor.state.doc.textBetween(from, to, '\n'),
-                    });
-                  }}
-                />
+                {serviceOn('/api/doc-assist') && (
+                  <HeaderIconBtn
+                    icon={Sparkles}
+                    label={t('doc.assist.title')}
+                    onClick={() => {
+                      if (!editor) return;
+                      const { from, to, empty } = editor.state.selection;
+                      setAssist({
+                        from,
+                        to,
+                        text: empty ? '' : editor.state.doc.textBetween(from, to, '\n'),
+                      });
+                    }}
+                  />
+                )}
               </div>
             )}
 

@@ -12,6 +12,7 @@ import {
 import { sendProjectImageMessages } from '@/lib/projectMessageImages';
 import { holdSendLane, waitForSendLane } from '@/lib/chat/sendLane';
 import { mintTrackedLink } from '@/lib/trackedLinks/client';
+import { serviceOn } from '@/lib/services';
 import { replaceLinksInMessage } from '@/lib/trackedLinks/text';
 import TemplatePickerModal from './TemplatePickerModal';
 import SchedulePopover, { formatScheduleTime } from './SchedulePopover';
@@ -468,11 +469,11 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
       setTemplateAtt(null);
     }
     // Project gallery (if any) sends as separate image messages on Send.
-    setProjectImageFileIds(picked.imageFileIds ?? []);
+    setProjectImageFileIds(serviceOn('/api/whatsapp/send-media-batch') ? picked.imageFileIds ?? [] : []);
     setProjectId(picked.projectId ?? null);
     setShowPicker(false);
     textareaRef.current?.focus();
-    if (picked.projectId) void attachTrackedLinks(picked.projectId, picked.body, picked.imageFileIds ?? [], picked.mediaKind);
+    if (picked.projectId && serviceOn('/api/tracked-links/create')) void attachTrackedLinks(picked.projectId, picked.body, picked.imageFileIds ?? [], picked.mediaKind);
   };
 
   /**

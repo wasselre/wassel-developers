@@ -13,6 +13,8 @@ import type {
 import { applyScope, buildScopeContext, recordPassesScope } from './scopeFilters';
 import { getCustomPage } from './customPages';
 import { buildWorkspaceProfile } from './access/workspaceProfile';
+import { builderPageClosed } from './isolation/builders';
+import { pageRetired } from './access/retired';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from './access/useAccess';
 
@@ -208,6 +210,7 @@ export function canAccessPage(
   pageId: string,
   previewProfileId?: string | null,
 ): boolean {
+  if (builderPageClosed(pageId) || pageRetired(pageId)) return false;
   if (currentUserId === null) return true;
   const resolved = resolveActiveProfile(currentUserId, users, profiles, previewProfileId);
   if (!resolved) return false;
@@ -237,6 +240,7 @@ export function canViewWorkflows(
   profiles: Profile[],
   previewProfileId?: string | null,
 ): boolean {
+  if (builderPageClosed('workflow_runs')) return false;
   if (currentUserId === null) return true;
   const resolved = resolveActiveProfile(currentUserId, users, profiles, previewProfileId);
   if (!resolved) return false;

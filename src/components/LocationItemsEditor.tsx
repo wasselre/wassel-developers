@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { MapPin, Plus, X, Search, Loader2, BadgeCheck, TriangleAlert, Check, Ban, Map as MapIcon, Bookmark, BookmarkPlus, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import DistrictMapPicker from '@/components/DistrictMapPicker';
 import type { AppModel, ModelField } from '@/types';
 import {
@@ -502,13 +503,15 @@ export default function LocationItemsEditor({ items, onChange, locationField, lo
           >
             <Plus size={13} /> {isAr ? 'إضافة حي' : 'Add district'}
           </button>
-          <button
-            type="button"
-            onClick={() => { resetAdd(); setMode('element'); }}
-            className="inline-flex items-center gap-1 rounded-lg border border-sand/50 bg-white px-3 py-1.5 text-xs font-bold text-charcoal/70 transition hover:bg-cream"
-          >
-            <Plus size={13} /> {isAr ? 'إضافة عنصر' : 'Add element'}
-          </button>
+          {serviceOn('/api/geo-elements') && (
+            <button
+              type="button"
+              onClick={() => { resetAdd(); setMode('element'); }}
+              className="inline-flex items-center gap-1 rounded-lg border border-sand/50 bg-white px-3 py-1.5 text-xs font-bold text-charcoal/70 transition hover:bg-cream"
+            >
+              <Plus size={13} /> {isAr ? 'إضافة عنصر' : 'Add element'}
+            </button>
+          )}
           <button
             type="button"
             disabled={!cityId}

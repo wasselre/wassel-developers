@@ -4,6 +4,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
 import { sendPdfToChat, downloadPdf } from '@/lib/projects/sendPdfToChat';
+import { serviceOn } from '@/lib/services';
 import { sendTrackedUnitLinks, sendTrackedUnitsLink } from '@/lib/trackedLinks/client';
 import SchedulePopover, { formatScheduleTime } from '@/pages/Chats/components/SchedulePopover';
 
@@ -59,7 +60,7 @@ export default function SendUnitsPdfModal({
   trackedUnits,
   unitFilter,
 }: Props) {
-  const canLink = !!trackedLink || (!!trackedUnits && trackedUnits.length > 0);
+  const canLink = serviceOn('/api/tracked-links/create') && (!!trackedLink || (!!trackedUnits && trackedUnits.length > 0));
   const isAr = useAppStore((s) => s.language === 'ar');
   const addToast = useAppStore((s) => s.addToast);
 

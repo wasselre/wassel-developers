@@ -103,3 +103,10 @@ export const studioWriter = {
     "https://api.anthropic.com"
   ]
 };
+
+export const builders = {
+  "application": "wassel-developers",
+  "purpose": "The screens that let a company change the app itself: the Model Builder with Menu Arrangement, and the Workflow Builder with its logs and webhooks. Closed for every company, owners included, for now (owner, 2026-11-01). Reopening also needs a migration that drops the aa_app_building_closed triggers.",
+  "modelBuilderEnabled": false,
+  "workflowBuilderEnabled": false
+};

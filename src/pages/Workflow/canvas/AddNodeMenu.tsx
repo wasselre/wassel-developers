@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleDot, Plus, Pencil, MessageSquare, UserCheck, Globe, Phone, Send, Sparkles, type LucideIcon } from 'lucide-react';
+import { CircleDot, Plus, Pencil, MessageSquare, UserCheck, Globe, Phone, Send, type LucideIcon } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import type { WorkflowAction } from '@/types';
 
 export type AddableKind = 'condition' | WorkflowAction['type'];
@@ -69,9 +70,8 @@ export default function AddNodeMenu({ payload, onClose, onPick }: AddNodeMenuPro
     { kind: 'send_notification', icon: MessageSquare, label: isAr ? 'إشعار' : 'Notification', color: 'text-amber-600 bg-amber-50' },
     { kind: 'assign_user', icon: UserCheck, label: isAr ? 'تعيين مستخدم' : 'Assign User', color: 'text-violet-600 bg-violet-50' },
     { kind: 'http_request', icon: Globe, label: isAr ? 'طلب HTTP' : 'HTTP Request', color: 'text-rose-600 bg-rose-50' },
-    { kind: 'outbound_ivr', icon: Phone, label: isAr ? 'مكالمة آلية' : 'Automated Call', color: 'text-copper bg-copper/10' },
+    ...(serviceOn('/api/hatif/outbound-ivr') ? [{ kind: 'outbound_ivr' as const, icon: Phone, label: isAr ? 'مكالمة آلية' : 'Automated Call', color: 'text-copper bg-copper/10' }] : []),
     { kind: 'send_whatsapp_message', icon: Send, label: isAr ? 'واتساب' : 'WhatsApp', color: 'text-green-600 bg-green-50' },
-    { kind: 'paseet_query', icon: Sparkles, label: isAr ? 'استعلام بسيط' : 'Paseet Query', color: 'text-copper bg-copper/10' },
   ];
 
   // Position: the dropdown anchors its top-start to (screenX, screenY) so it

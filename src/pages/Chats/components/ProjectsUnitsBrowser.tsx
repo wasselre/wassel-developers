@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope } from '@/hooks/usePermission';
+import { serviceOn } from '@/lib/services';
 import { normalizeForSearch } from '@/lib/recordSearch';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import {
@@ -475,7 +476,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
                 <span className="ms-auto text-[11px] text-charcoal/50">
                   {L(`${filtered.length} مشروع`, `${filtered.length} projects`)}
                 </span>
-                {bulkRecipient && viewMode === 'list' && (
+                {bulkRecipient && viewMode === 'list' && serviceOn('/api/whatsapp/send-media-batch') && (
                   <button
                     type="button"
                     onClick={() => { setBulkMode((m) => !m); setBulkSel(new Set()); }}
@@ -988,7 +989,7 @@ function ProjectDetail({
                 </button>
               </>
             )}
-            {chatPdf && (
+            {chatPdf && serviceOn('/api/whatsapp/send-media-batch') && (
               <button
                 type="button"
                 onClick={() => setLibraryOpen(true)}

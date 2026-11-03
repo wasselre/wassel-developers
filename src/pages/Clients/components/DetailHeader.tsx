@@ -7,6 +7,7 @@ import { formatRelative } from '../lib/lifecycleDisplay';
 import { HealthBadge, MetaChip, NextActionChip, Chip, VisitRatingStars, Dash } from './clientChips';
 import ClientQuickActions from './ClientQuickActions';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess/config';
+import { serviceOn } from '@/lib/services';
 
 interface DetailHeaderProps {
   view: ClientView;
@@ -111,13 +112,15 @@ export default function DetailHeader({ view, isAr, returnTo, onWhatsApp, onCreat
             onWhatsApp={onWhatsApp}
             hideOpenClient
           />
-          <button
-            type="button"
-            onClick={() => navigate(`/model/clients/${view.id}/projects`)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
-          >
-            <Compass size={16} /> {isAr ? 'الباحث عن المشاريع' : 'Find projects'}
-          </button>
+          {serviceOn('/api/project-finder') && (
+            <button
+              type="button"
+              onClick={() => navigate(`/model/clients/${view.id}/projects`)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
+            >
+              <Compass size={16} /> {isAr ? 'الباحث عن المشاريع' : 'Find projects'}
+            </button>
+          )}
           <button
             type="button"
             disabled={!canEdit}

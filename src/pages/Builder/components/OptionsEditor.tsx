@@ -7,7 +7,7 @@ import { v4 as uuid } from 'uuid';
 import { GripVertical, Trash2, Plus, ChevronDown, ChevronRight, FolderPlus, Folder, Pencil, Lock, Check, List, Loader2, Languages } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { slugify } from '@/lib/autoTranslate';
-import { translateLabel, type TranslatedLabel } from '@/lib/translateLabel';
+import { labelTranslatorOn, translateLabel, type TranslatedLabel } from '@/lib/translateLabel';
 import { useDebouncedTranslation } from '@/hooks/useDebouncedTranslation';
 import Modal from '@/components/ui/Modal';
 import type { FieldOption, FieldOptionGroup } from '@/types';
@@ -252,7 +252,8 @@ function OptionRow({
   // Safety net for fast typers who blur before the debounce settles: force the
   // latest translation to resolve and apply it. No-op when nothing's fillable.
   const handleBlur = async () => {
-    if (!source.trim() || (!canFillOpposite && !canFillSlug)) return;
+    // Both labels are on the row, so with no translator the person types both.
+    if (!labelTranslatorOn() || !source.trim() || (!canFillOpposite && !canFillSlug)) return;
     if (translation.result) { applyTranslation(translation.result); return; }
     try {
       applyTranslation(await translation.translateNow());
@@ -814,7 +815,7 @@ export default function OptionsEditor({
             <FolderPlus size={14} />
             {t('fields.add_group')}
           </button>
-          {pendingTranslateCount > 0 && (
+          {pendingTranslateCount > 0 && labelTranslatorOn() && (
             <button
               onClick={translateAll}
               disabled={bulkTranslating}

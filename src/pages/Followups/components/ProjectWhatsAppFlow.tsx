@@ -8,6 +8,7 @@ import { resolveClientSlugs, recordToPickedClient, type PickedClient } from '@/p
 import { chatPdfFromClient } from '@/lib/projects/sendPdfToChat';
 import { mintTrackedLink } from '@/lib/trackedLinks/client';
 import { replaceLinksInMessage } from '@/lib/trackedLinks/text';
+import { serviceOn } from '@/lib/services';
 
 /**
  * "WhatsApp this project" flow — launched from a Suggested Projects / Finder /
@@ -41,6 +42,9 @@ export default function ProjectWhatsAppFlow({ isAr, projectId, projectName, clie
   const addToast = useAppStore((s) => s.addToast);
 
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients'), [models]);
+  const linksOn = serviceOn('/api/tracked-links/create');
+  // With neither links nor a media send, the message goes out as text alone.
+  const afterText: Phase = serviceOn('/api/whatsapp/send-media-batch') ? 'files' : 'chat';
 
   const [phase, setPhase] = useState<Phase>('compose');
   const [chatBody, setChatBody] = useState('');
@@ -55,6 +59,7 @@ export default function ProjectWhatsAppFlow({ isAr, projectId, projectName, clie
   const acceptText = async (text: string) => {
     setChatBody(text);
     const wid = chatPdfFromClient(clientRec)?.chatWid ?? null;
+    if (!linksOn) { setPhase(afterText); return; }
     if (!wid) { setPhase('files'); return; }
     try {
       const lang: 'ar' | 'en' = /[؀-ۿ]/.test(text) ? 'ar' : 'en';
@@ -76,8 +81,8 @@ export default function ProjectWhatsAppFlow({ isAr, projectId, projectName, clie
         isAr={isAr}
         projectId={projectId}
         projectName={projectName}
-        tracksLinks
-        primaryLabel={L('التالي: الرسالة مع الروابط', 'Next: message with links')}
+        tracksLinks={linksOn}
+        primaryLabel={linksOn ? L('التالي: الرسالة مع الروابط', 'Next: message with links') : afterText === 'chat' ? L('التالي: المحادثة', 'Next: the chat') : undefined}
         onAccept={({ text }) => void acceptText(text)}
         onCancel={onClose}
       />

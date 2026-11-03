@@ -69,6 +69,8 @@ export const API_WITHOUT_PERMISSION = {
   'api/whatsapp/agent-turn.ts': 'service: the agent runner\'s secret',
   'api/whatsapp/basic-reply.ts': 'service: the agent runner\'s secret',
   'api/meta-insights.ts': 'service: the scheduler\'s secret, or app_meta_insights_can_refresh, which checks the person in SQL',
+  'api/files/delete.ts': 'decided per file by wassell_can_access_file, as the /files routes are',
+  'api/files/delete-folder.ts': 'decided per folder by wassell_can_access_folder, as the /files routes are',
 };
 
 const PERMISSION_CALL = /\b(requirePermission|hasAnyPermission|holdsAny|authorizeWhatsappSend|maqsamCaller)\s*\(|['"]app_authorize['"]/;

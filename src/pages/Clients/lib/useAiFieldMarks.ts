@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { callJson } from '@/pages/Chats/lib/cardHttp';
 import type { AiChangeRow } from '@/pages/Chats/lib/aiActivity';
+import { serviceOn } from '@/lib/services';
 
 /**
  * Which client fields the AI filled (operator, 2026-10-05: "whenever a field
@@ -26,6 +27,7 @@ export function useAiFieldMarks(clientId: string, data: Record<string, unknown>,
   const [changes, setChanges] = useState<AiChangeRow[]>([]);
 
   useEffect(() => {
+    if (!serviceOn('/api/client-ai-changes')) return;
     let alive = true;
     callJson<{ changes: AiChangeRow[] }>(`/api/client-ai-changes?clientId=${encodeURIComponent(clientId)}`, { method: 'GET' })
       .then((r) => { if (alive) setChanges(r.changes); })

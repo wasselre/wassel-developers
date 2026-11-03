@@ -27,7 +27,7 @@ import { resolveMirror } from '@/lib/mirrorResolver';
 import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
 import { evaluateFormulaInModel, formatFormulaValue, isFormulaErrorValue } from '@/lib/formulaEngine';
 import { slugifyOptionLabel, findExistingOption, uniqueOptionValue } from '@/lib/optionSlug';
-import { translateLabel } from '@/lib/translateLabel';
+import { labelTranslatorOn, translateLabel } from '@/lib/translateLabel';
 import { isTranslatableField } from '@/lib/valueTranslation/config';
 import LocalizedTextInput from './LocalizedTextInput';
 import {
@@ -160,7 +160,9 @@ export default function DynamicField({
     // asynchronously — this was the source of every Arabic-in-English dropdown
     // gap in production (the Builder auto-translates; this inline path didn't).
     // The `value` slug is deliberately left alone: dedupe on re-create depends
-    // on it staying derived from the typed label.
+    // on it staying derived from the typed label. With no translator it stays
+    // that way, listed in Settings → Translations as needing a translation.
+    if (!labelTranslatorOn()) return newOption.value;
     void translateLabel(label, 'option')
       .then((tr) => {
         const st = useAppStore.getState();

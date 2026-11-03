@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import { getIconComponent } from '@/components/layout/Sidebar';
 import { Trash2, Check, Loader2, Snowflake, Lock } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -185,16 +186,18 @@ export default function ModelEditor({ model }: ModelEditorProps) {
         >
           {t('builder.maps_builder')}
         </button>
-        <button
-          onClick={() => setActiveTab('buttons')}
-          className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
-            activeTab === 'buttons'
-              ? 'bg-white text-copper shadow-xs'
-              : 'text-charcoal/50 hover:text-charcoal'
-          }`}
-        >
-          {t('builder.custom_buttons')}
-        </button>
+        {serviceOn('/api/run-button-workflow') && (
+          <button
+            onClick={() => setActiveTab('buttons')}
+            className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
+              activeTab === 'buttons'
+                ? 'bg-white text-copper shadow-xs'
+                : 'text-charcoal/50 hover:text-charcoal'
+            }`}
+          >
+            {t('builder.custom_buttons')}
+          </button>
+        )}
       </div>
 
       {/* Tab Content — pass readOnly so each tab disables its editing

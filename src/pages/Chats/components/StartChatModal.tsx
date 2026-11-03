@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { normalizePhone } from '@/lib/phone';
 import { sendProjectImageMessages } from '@/lib/projectMessageImages';
+import { serviceOn } from '@/lib/services';
 import { resolveClientLink, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import PhoneInput from '@/pages/Records/components/PhoneInput';
 import Button from '@/components/ui/Button';
@@ -194,7 +195,7 @@ export default function StartChatModal({
       // holds the conversation's send lane so a later send-now queues behind
       // it; failures toast from inside the fan-out).
       // chatWid mirrors startNewChat's derivation from the canonical E.164.
-      const galleryCount = initialImageFileIds?.length ?? 0;
+      const galleryCount = serviceOn('/api/whatsapp/send-media-batch') ? initialImageFileIds?.length ?? 0 : 0;
       if (initialImageFileIds && galleryCount > 0) {
         const chatWid = `${normalizedRecipient.slice(1)}@c.us`;
         void result.sent.then(({ ok }) => {

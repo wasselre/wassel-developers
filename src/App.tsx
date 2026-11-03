@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useSearchParams } from 'react-router-dom';
 import MaqsamDock from '@/components/MaqsamDock';
+import LabelPrompt from '@/components/LabelPrompt';
 import { useEffect, lazy, Suspense, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { isAuthAvailable } from '@/lib/auth';
@@ -103,6 +104,7 @@ const ReservationLinkPage = lazy(() => import('@/pages/ReservationLink/Reservati
 const PrivacyPolicyPage = lazy(() => import('@/pages/Privacy/PrivacyPolicyPage'));
 import RequireConfigAccess from '@/components/guards/RequireConfigAccess';
 import RequirePageAccess from '@/components/guards/RequirePageAccess';
+import RequireService from '@/components/guards/RequireService';
 import RequireWorkflowView from '@/components/guards/RequireWorkflowView';
 import Login from '@/pages/Login';
 import ResetPassword from '@/pages/auth/ResetPassword';
@@ -357,7 +359,7 @@ export default function App() {
         <Route path="/rate/:token" element={<RateVisitPage />} />
         {/* Public broker portal: one developer's projects, units, plans and
             marketing library for outside brokers (token in broker_portals). */}
-        <Route path="/brokers/:token" element={<BrokerPortalPage />} />
+        <Route path="/brokers/:token" element={<RequireService path="/api/broker-portal"><BrokerPortalPage /></RequireService>} />
         {/* Tracked customer links: a project message's photos / videos / brochure
             / units / location, or one unit's page. What the customer does there
             is recorded (tracked_link_events) and scored in the CRM. */}
@@ -413,7 +415,7 @@ export default function App() {
               maintains. Flip MARKET_LISTINGS_ARCHIVED to bring both back. */}
           <Route path="/market-intelligence" element={MARKET_LISTINGS_ARCHIVED ? <RetiredAssistantNotice /> : <RequirePageAccess pageId="market_intelligence"><MarketIntelligencePage /></RequirePageAccess>} />
           <Route path="/market-automation" element={MARKET_LISTINGS_ARCHIVED ? <RetiredAssistantNotice /> : <RequirePageAccess pageId="market_automation"><MarketAutomationPage /></RequirePageAccess>} />
-          <Route path="/marketing-intelligence" element={<RequirePageAccess pageId="marketing_intelligence"><MarketingIntelligencePage /></RequirePageAccess>} />
+          <Route path="/marketing-intelligence" element={<RequirePageAccess pageId="marketing_intelligence"><RequireService path="/api/marketing"><MarketingIntelligencePage /></RequireService></RequirePageAccess>} />
           {/* Competitor Watch moved into the Marketing workspace («المنافسون»). */}
           <Route path="/competitor-watch" element={<Navigate to="/m/competitors" replace />} />
           {/* Projects & Inventory workspace — one entry, section tabs gated by
@@ -439,15 +441,15 @@ export default function App() {
               its old deep link to the marketing workspace instead of a blank route. */}
           <Route path="/marketing/posts" element={<Navigate to="/m" replace />} />
           {/* Standalone Project Finder — structured-field discovery tool, no client required. */}
-          <Route path="/project-finder" element={<RequirePageAccess pageId="project_finder"><ProjectFinderPage /></RequirePageAccess>} />
+          <Route path="/project-finder" element={<RequirePageAccess pageId="project_finder"><RequireService path="/api/project-finder"><ProjectFinderPage /></RequireService></RequirePageAccess>} />
           {/* Geography Understanding — rep-facing review surface: confirm / edit /
               reject / must-confirm the location preferences the ability proposed
               for a client, before any of it is applied. */}
-          <Route path="/geo-review" element={<RequireConfigAccess pageId="geo_review"><GeoReviewPage /></RequireConfigAccess>} />
+          <Route path="/geo-review" element={<RequireConfigAccess pageId="geo_review"><RequireService path="/api/geo-preference/proposals"><GeoReviewPage /></RequireService></RequireConfigAccess>} />
           {/* Geography Understanding — gold-set labeling instrument (blind label →
               adjudication → canonical answer key). Internal ability-building tool. */}
-          <Route path="/geo-labeling" element={<RequireConfigAccess pageId="geo_labeling"><GeoLabelingPage /></RequireConfigAccess>} />
-          <Route path="/geo-grade" element={<RequireConfigAccess pageId="geo_grade"><GeoGradePage /></RequireConfigAccess>} />
+          <Route path="/geo-labeling" element={<RequireConfigAccess pageId="geo_labeling"><RequireService path="/api/geo-preference/labeling"><GeoLabelingPage /></RequireService></RequireConfigAccess>} />
+          <Route path="/geo-grade" element={<RequireConfigAccess pageId="geo_grade"><RequireService path="/api/geo-preference/simple-grade"><GeoGradePage /></RequireService></RequireConfigAccess>} />
           {/* Financing calculator. Query params let a client / project / unit
               page deep-link straight into a pre-filled scenario. */}
           <Route path="/financing" element={<RequirePageAccess pageId="financing_calculator"><FinancingPage /></RequirePageAccess>} />
@@ -457,16 +459,16 @@ export default function App() {
           {/* Full-page Suggested Projects finder, scoped to a follow-up (same tab;
               "Done" returns to the follow-up record). Must precede the generic
               :recordId detail route. */}
-          <Route path="/model/followups/:recordId/projects" element={<SuggestedProjectsPage />} />
+          <Route path="/model/followups/:recordId/projects" element={<RequireService path="/api/project-finder"><SuggestedProjectsPage /></RequireService>} />
           {/* Same finder, scoped to a CLIENT directly (from the Client 360 header;
               "Done" returns to the client profile). Also precedes the generic route. */}
-          <Route path="/model/clients/:recordId/projects" element={<ClientProjectsPage />} />
+          <Route path="/model/clients/:recordId/projects" element={<RequireService path="/api/project-finder"><ClientProjectsPage /></RequireService>} />
           <Route path="/model/:modelName/:recordId" element={<RecordDetailDispatcher />} />
           <Route path="/builder" element={<RequireConfigAccess pageId="builder"><ModelBuilderPage /></RequireConfigAccess>} />
-          <Route path="/builder/agent" element={<RequireConfigAccess pageId="builder"><BuilderAgentPage /></RequireConfigAccess>} />
+          <Route path="/builder/agent" element={<RequireConfigAccess pageId="builder"><RequireService path="/api/builder-agent"><BuilderAgentPage /></RequireService></RequireConfigAccess>} />
           <Route path="/builder/:modelId" element={<RequireConfigAccess pageId="builder"><ModelBuilderPage /></RequireConfigAccess>} />
           <Route path="/workflow" element={<RequireConfigAccess pageId="workflows"><WorkflowListPage /></RequireConfigAccess>} />
-          <Route path="/workflow/agent" element={<RequireConfigAccess pageId="workflows"><WorkflowAgentPage /></RequireConfigAccess>} />
+          <Route path="/workflow/agent" element={<RequireConfigAccess pageId="workflows"><RequireService path="/api/workflow-agent"><WorkflowAgentPage /></RequireService></RequireConfigAccess>} />
           {/* Run history is viewable by workflow-view profiles (read-only);
               the Builder/list/agent routes below stay admin-only. */}
           <Route path="/workflow/logs" element={<RequireWorkflowView><WorkflowLogsPage /></RequireWorkflowView>} />
@@ -496,9 +498,9 @@ export default function App() {
           <Route path="/settings/audit-log" element={<RequireConfigAccess pageId="settings_audit_log"><AuditLogPage /></RequireConfigAccess>} />
           <Route path="/settings/ai-usage" element={<RequireConfigAccess pageId="settings_ai_usage"><AiUsagePage /></RequireConfigAccess>} />
           <Route path="/settings/health" element={<RequireConfigAccess pageId="settings_health"><HealthPage /></RequireConfigAccess>} />
-          <Route path="/settings/geo-elements" element={<RequireConfigAccess pageId="settings_geo_elements"><GeoElementsPage /></RequireConfigAccess>} />
+          <Route path="/settings/geo-elements" element={<RequireConfigAccess pageId="settings_geo_elements"><RequireService path="/api/geo-elements-admin"><GeoElementsPage /></RequireService></RequireConfigAccess>} />
           <Route path="/settings/geo-zones" element={<RequireConfigAccess pageId="settings_geo_zones"><GeoZonesPage /></RequireConfigAccess>} />
-          <Route path="/settings/marketing-ops" element={<RequireConfigAccess pageId="settings_marketing_ops"><MarketingOpsPage /></RequireConfigAccess>} />
+          <Route path="/settings/marketing-ops" element={<RequireConfigAccess pageId="settings_marketing_ops"><RequireService path="/api/marketing"><MarketingOpsPage /></RequireService></RequireConfigAccess>} />
           <Route path="/settings/content-intelligence" element={<RequireConfigAccess pageId="settings_content_intelligence"><ContentIntelligencePage /></RequireConfigAccess>} />
           {/* Marketing Advertisers page deleted (D07b) — bookmarks go to Settings. */}
           <Route path="/settings/marketing-advertisers" element={<Navigate to="/settings" replace />} />
@@ -509,7 +511,7 @@ export default function App() {
           <Route path="/settings/whatsapp" element={<RequireConfigAccess pageId="settings_whatsapp"><WhatsAppSettingsPage /></RequireConfigAccess>} />
           <Route path="/settings/whatsapp-numbers" element={<Navigate to="/settings/whatsapp?tab=numbers" replace />} />
           <Route path="/settings/whatsapp-ai" element={<Navigate to="/settings/whatsapp?tab=ai" replace />} />
-          <Route path="/settings/document-templates" element={<RequireConfigAccess pageId="settings_document_templates"><DocumentTemplatesPage /></RequireConfigAccess>} />
+          <Route path="/settings/document-templates" element={<RequireConfigAccess pageId="settings_document_templates"><RequireService path="/api/generate-document"><DocumentTemplatesPage /></RequireService></RequireConfigAccess>} />
           <Route path="/settings/website" element={<RequireConfigAccess pageId="settings_website"><WebsitePage /></RequireConfigAccess>} />
           {/* Old two-page URLs — both now live on the one Website page. */}
           <Route path="/settings/project-details" element={<Navigate to="/settings/website" replace />} />
@@ -549,7 +551,7 @@ export default function App() {
           </Route>
           <Route element={<RequireMarketingWorkspace><MarketingWorkspace /></RequireMarketingWorkspace>}>
             <Route path="/m/library" element={<RequirePageAccess pageId="marketing_library"><MarketingAssetLibrary /></RequirePageAccess>} />
-            <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><CompetitorWatchPage /></RequirePageAccess>} />
+            <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><RequireService path="/api/marketing"><CompetitorWatchPage /></RequireService></RequirePageAccess>} />
             <Route path="/m/library/*" element={<Navigate to="/m/library" replace />} />
             <Route path="/m/settings/*" element={<Navigate to="/m/settings" replace />} />
             <Route path="/m/*" element={<Navigate to="/m" replace />} />
@@ -559,6 +561,7 @@ export default function App() {
       </Routes>
       </Suspense>
       <ToastContainer />
+      <LabelPrompt />
       <MaqsamDock />
       <UpdateBanner />
     </BrowserRouter>

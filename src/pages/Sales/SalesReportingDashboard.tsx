@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { BarChart3, ChevronDown, LayoutDashboard, MessageCircle, Phone } from 'lucide-react';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { serviceOn } from '@/lib/services';
 import SalesDashboard from './dashboard/SalesDashboard';
 import WhatsAppReports from './whatsappReports/WhatsAppReports';
 import SalesReports from './salesReports/SalesReports';
@@ -34,7 +35,7 @@ export default function SalesReportingDashboard() {
     ads_overview: (period, o) => <AdsOverview period={period} campaign={o?.campaign ?? null}/>,
     ads_per_ad: (period, o) => <AdsPerAd period={period} campaign={o?.campaign ?? null}/>,
     ads_daily: (period, o) => <AdsDaily period={period} campaign={o?.campaign ?? null}/>,
-    ...(canMarketing ? { paid_ads: (period) => <PaidAdsSummary period={period}/>, organic: () => <OrganicSummary/> } : {}),
+    ...(canMarketing && serviceOn('/api/marketing-os') ? { paid_ads: (period) => <PaidAdsSummary period={period}/>, organic: () => <OrganicSummary/> } : {}),
   }), [canMarketing]);
   return <DashboardTabs slots={slots}/>;
 }

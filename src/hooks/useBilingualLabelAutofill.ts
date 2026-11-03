@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebouncedTranslation } from '@/hooks/useDebouncedTranslation';
-import type { TranslatedLabel, TranslationKind } from '@/lib/translateLabel';
+import { labelTranslatorOn, type TranslatedLabel, type TranslationKind } from '@/lib/translateLabel';
 
 export interface BilingualLabelAutofill {
   /** onChange for the Arabic input — marks it touched + fires the fill. */
@@ -115,7 +115,8 @@ export function useBilingualLabelAutofill({
 
   // Safety net for fast typers who blur before the debounce settles.
   const onBlur = useCallback((): void => {
-    if (!source.trim() || !canFill) return;
+    // Both inputs are on the form, so with no translator the person types both.
+    if (!source.trim() || !canFill || !labelTranslatorOn()) return;
     if (translation.result) { apply(translation.result); return; }
     void translation.translateNow().then(apply).catch(() => {
       // Failure is already surfaced as a toast by the hook; keep the typed

@@ -14,9 +14,16 @@
  *
  * Failure posture: throws — callers must surface the error (toast + block save).
  * Per CLAUDE.md "no silent failures": we never silently fall back to gibberish.
+ *
+ * With no translator in this deployment (`labelTranslatorOn()` is false) the
+ * call asks the person for the other language instead, through LabelPrompt, and
+ * rejects with LabelPromptCancelled if they decline. So call it only from a save
+ * path: background and bulk callers check `labelTranslatorOn()` first.
  */
 
 import { supabase } from '@/lib/supabase';
+import { serviceOn } from '@/lib/services';
+import { slugify } from '@/lib/autoTranslate';
 
 export type TranslationKind =
   | 'model'
@@ -66,6 +73,75 @@ export function detectInputLanguage(input: string): 'ar' | 'en' {
   return /[؀-ۿ]/.test(input) ? 'ar' : 'en';
 }
 
+/** False while this deployment has no translator: labels are then typed by hand. */
+export function labelTranslatorOn(): boolean {
+  return serviceOn('/api/translate');
+}
+
+/** The person chose not to give the other language. Not a failure: nothing to report. */
+export class LabelPromptCancelled extends Error {
+  constructor() {
+    super('label prompt cancelled');
+    this.name = 'LabelPromptCancelled';
+  }
+}
+
+export interface LabelQuestion {
+  input: string;
+  /** The language to ask for. English when the text has no Latin letters, because the slug derives from it. */
+  ask: 'ar' | 'en';
+  answer: (other: string) => void;
+  cancel: () => void;
+}
+
+let question: LabelQuestion | null = null;
+const listeners = new Set<() => void>();
+const publish = (next: LabelQuestion | null) => {
+  question = next;
+  listeners.forEach((listener) => listener());
+};
+
+/** For LabelPrompt (useSyncExternalStore). */
+export const labelQuestions = {
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  current: (): LabelQuestion | null => question,
+};
+
+/** True when the typed answer can stand as the label in that language. */
+export function validLabelAnswer(answer: string, ask: 'ar' | 'en'): boolean {
+  return ask === 'en' ? /[a-zA-Z]/.test(answer) : /[؀-ۿ]/.test(answer);
+}
+
+/** Both labels and the slug from what the person typed. The slug needs Latin letters. */
+export function labelsFromAnswer(input: string, other: string, ask: 'ar' | 'en'): TranslatedLabel {
+  const label_ar = ask === 'ar' ? other : input;
+  const label_en = ask === 'en' ? other : input;
+  return { label_ar, label_en, name: slugify(label_en) };
+}
+
+function askForOtherLanguage(input: string, key: string): Promise<TranslatedLabel> {
+  const ask = /[a-zA-Z]/.test(input) ? 'ar' : 'en';
+  return new Promise((resolve, reject) => {
+    publish({
+      input,
+      ask,
+      answer: (other) => {
+        const result = labelsFromAnswer(input, other.trim(), ask);
+        cache.set(key, result);
+        publish(null);
+        resolve(result);
+      },
+      cancel: () => {
+        publish(null);
+        reject(new LabelPromptCancelled());
+      },
+    });
+  });
+}
+
 /**
  * Translate a single label. Throws on failure — callers should toast + block
  * the save flow rather than persist a half-translated record.
@@ -86,6 +162,8 @@ export async function translateLabel(
 
   const existing = inFlight.get(key);
   if (existing) return existing;
+
+  if (!labelTranslatorOn()) return askForOtherLanguage(trimmed, key);
 
   const sourceLang = detectInputLanguage(trimmed);
 

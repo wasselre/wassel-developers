@@ -1,5 +1,7 @@
 # Pruned inherited API code (2026-10-16)
 
+> **Since then (2026-11-01):** `/api/files/delete` and `/api/files/delete-folder` are back, because a company cannot run a file library it cannot delete from. The screens that call the other removed routes no longer show them: `AGENTS.md` Product rule 10 and `scripts/product/check-services.mjs`, which lists each path and why nothing reaches it.
+
 `api/` had 126 Vercel function entry points; 115 of them were copied from the source app in the foundation commit (`3605645`). Only 18 can ever be served: `middleware.ts` answers every other `/api/*` path with `503 CAPABILITY_DISABLED` before routing. This change deletes 99 entry points and the 136 `api/_lib` modules that only they imported (235 files, 79,298 lines). All 235 files were unchanged since the foundation copy. The full typecheck, every test run and every Vercel deploy paid for them.
 
 No response changes. Disabled paths returned 503 from the middleware before; they still do, whether or not a function file exists.

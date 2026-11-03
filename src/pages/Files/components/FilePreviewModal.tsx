@@ -12,6 +12,7 @@ import {
   signViewUrl,
 } from '@/lib/files/client';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import { formatBytes, kindIcon, kindLabel } from '@/lib/files/format';
 import FileLinksPanel from './FileLinksPanel';
 
@@ -226,7 +227,9 @@ export default function FilePreviewModal({
             )}
             {canEdit && (
               <>
-                <HeaderBtn icon={Share2} label={t('files.actions.share')} onClick={() => onShare(file)} />
+                {serviceOn('/api/share-links/create') && (
+                  <HeaderBtn icon={Share2} label={t('files.actions.share')} onClick={() => onShare(file)} />
+                )}
                 <HeaderBtn icon={Shield} label={t('files.actions.permissions')} onClick={() => onPermissions(file)} />
               </>
             )}
@@ -275,7 +278,9 @@ const OFFICE_POLL_TIMEOUT_MS = 150_000;
 function OfficePreview({ file, onDownload }: { file: FileRow; onDownload: () => void }) {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // No converter here: go straight to the download, with nothing to retry.
+  const convertible = serviceOn('/api/files/office-preview');
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>(convertible ? 'loading' : 'failed');
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Bumped to cancel a stale poll chain when the file changes or a retry
@@ -313,6 +318,7 @@ function OfficePreview({ file, onDownload }: { file: FileRow; onDownload: () => 
   };
 
   useEffect(() => {
+    if (!convertible) return;
     startPolling(false);
     return () => {
       pollGenRef.current += 1; // cancel in-flight chain on unmount/file change
@@ -338,13 +344,15 @@ function OfficePreview({ file, onDownload }: { file: FileRow; onDownload: () => 
         <div className="font-bold text-charcoal">{t('files.preview.unavailable')}</div>
         {error && <p className="text-charcoal/50 text-xs wrap-break-word max-w-full">{error}</p>}
         <div className="flex flex-col gap-2 w-full">
-          <button
-            onClick={() => startPolling(true)}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta transition-colors font-bold"
-          >
-            <RefreshCw size={16} />
-            {t('files.preview.retry')}
-          </button>
+          {convertible && (
+            <button
+              onClick={() => startPolling(true)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta transition-colors font-bold"
+            >
+              <RefreshCw size={16} />
+              {t('files.preview.retry')}
+            </button>
+          )}
           <button
             onClick={onDownload}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-sand/40 text-charcoal hover:bg-cream transition-colors font-bold"

@@ -1,6 +1,7 @@
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
+import { serviceOn } from '@/lib/services';
 import TrackedInterestList from '@/components/interest/TrackedInterestList';
 import { buildGeoNameMap } from '@/lib/geo/geoNameMap';
 import { pickLocalized } from '@/lib/geo/localizedName';
@@ -153,6 +154,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   // "Find more options": hosts like ClientOptionsModal embed the finder in
   // place via onFindMore; otherwise fall back to the full-page client finder.
   const findMore = onFindMore ?? (() => navigate(`/model/clients/${client.id}/projects`));
+  const finderOn = serviceOn('/api/project-finder');
   const records = useAppStore((s) => s.records);
   const models = useAppStore((s) => s.models);
   const addToast = useAppStore((s) => s.addToast);
@@ -1128,13 +1130,15 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
             {showEliminated ? L('إخفاء المستبعدة', 'Hide eliminated') : L(`عرض المستبعدة (${eliminatedCount})`, `Show eliminated (${eliminatedCount})`)}
           </button>
         )}
-        <button
-          type="button"
-          onClick={findMore}
-          className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-xs font-bold text-white transition hover:bg-terracotta"
-        >
-          <Compass size={13} /> {L('البحث عن خيارات أكثر', 'Find more options')}
-        </button>
+        {finderOn && (
+          <button
+            type="button"
+            onClick={findMore}
+            className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-xs font-bold text-white transition hover:bg-terracotta"
+          >
+            <Compass size={13} /> {L('البحث عن خيارات أكثر', 'Find more options')}
+          </button>
+        )}
         {canEdit && (
           <button
             type="button"
@@ -1371,13 +1375,15 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
           <ListChecks size={26} className="text-copper/60" />
           <p className="text-sm">{L('لا توجد خيارات محفوظة لهذا العميل بعد. ابحث عن المشاريع المطابقة أو أضف خياراً تعرفه مباشرة.', 'No saved options yet. Find matching projects or add a specific option you already know.')}</p>
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={findMore}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
-            >
-              <Compass size={15} /> {L('الباحث عن المشاريع', 'Find projects')}
-            </button>
+            {finderOn && (
+              <button
+                type="button"
+                onClick={findMore}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
+              >
+                <Compass size={15} /> {L('الباحث عن المشاريع', 'Find projects')}
+              </button>
+            )}
             {canEdit && (
               <button
                 type="button"

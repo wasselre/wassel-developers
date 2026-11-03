@@ -1,25 +1,28 @@
 /**
- * Audit Log page (admin-only). Lists every mutation on users / profiles /
- * roles, newest first. Filterable by entity type and free-text search on
- * the actor email + entity label. Loads directly from the `audit_log`
- * table — RLS already restricts reads to admins so the query returns
- * nothing for non-admins (the route guard also bounces them).
+ * Audit Log page. One list, newest first, of two logs:
+ *  - account changes (the `audit_log` table: users, profiles and roles);
+ *  - workspace changes (`app_access_audit`: each workspace's roles, members, teams and
+ *    settings, the same rows its General tab shows).
+ * Row security decides what each person reads: account changes for admins, a workspace's
+ * changes for whoever may configure it. Filterable by log and free-text search on who made the
+ * change and what it was about.
  *
- * Pagination: simple "Load more" button; pageSize=100. Fine for the
- * current scale (audit grows ~50 rows/month for a small CRM); revisit
- * with a virtual list if it ever passes a few thousand rows.
+ * Pagination: "Load more" reads the next 100 rows of each log; auditLog.ts keeps the merged
+ * order honest across pages.
  *
  * The page does NOT show full before/after JSON inline — it'd be too
  * dense. A row click expands to show the diff. Plain values only; we
  * pretty-print but don't try to be smart about JSON shapes.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
 import { supabase } from '@/lib/supabase';
 import { ChevronDown, ChevronRight, Loader2, Search, ScrollText } from 'lucide-react';
 import BackToSettings from './components/BackToSettings';
+import { auditActionLabel } from './Workspaces/auditActions';
+import { inOrder, workspaceTone, type AuditSource } from './auditLog';
 
-interface AuditRow {
+interface AccountRow {
   id: number;
   actor_auth_uid: string | null;
   actor_email: string | null;
@@ -32,88 +35,125 @@ interface AuditRow {
   at: string;
 }
 
+interface WorkspaceRow {
+  id: number;
+  at: string;
+  actor_user_id: string | null;
+  action: string;
+  payload: unknown;
+  workspace: { name_en: string; name_ar: string } | null;
+}
+
+/** One line of the merged list. */
+interface Entry {
+  key: string;
+  source: AuditSource;
+  at: string;
+  tone: AccountRow['action'];
+  verb: string;
+  kind: string;
+  subject: string;
+  actor: string;
+  details: [label: string, value: unknown][];
+}
+
 const PAGE_SIZE = 100;
+const SOURCES: AuditSource[] = ['accounts', 'workspaces'];
 
 export default function AuditLogPage() {
-  const { language, addToast } = useAppStore();
+  const { language, addToast, users } = useAppStore();
   const isAr = language === 'ar';
 
-  const [rows, setRows] = useState<AuditRow[]>([]);
+  const [accounts, setAccounts] = useState<AccountRow[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
+  const [more, setMore] = useState<Record<AuditSource, boolean>>({ accounts: false, workspaces: false });
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'user' | 'profile' | 'role'>('all');
+  const [filter, setFilter] = useState<'all' | AuditSource>('all');
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  // Initial load + reload when filter changes.
+  /** The next page of one log after `from` rows. A failure is shown, and that log stops loading. */
+  const readPage = useCallback(async (source: AuditSource, from: number) => {
+    if (!supabase) return { rows: [], more: false };
+    const { data, error } = source === 'accounts'
+      ? await supabase.from('audit_log').select('*').order('at', { ascending: false }).range(from, from + PAGE_SIZE - 1)
+      : await supabase.from('app_access_audit').select('id, at, actor_user_id, action, payload, workspace:app_workspaces(name_en, name_ar)')
+          .order('at', { ascending: false }).range(from, from + PAGE_SIZE - 1);
+    if (error) {
+      addToast(error.message, 'error');
+      return { rows: [], more: false };
+    }
+    const rows = data ?? [];
+    return { rows, more: rows.length === PAGE_SIZE };
+  }, [addToast]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     void (async () => {
-      if (!supabase) {
-        if (!cancelled) {
-          setRows([]);
-          setLoading(false);
-        }
-        return;
-      }
-      let q = supabase
-        .from('audit_log')
-        .select('*')
-        .order('at', { ascending: false })
-        .range(0, PAGE_SIZE - 1);
-      if (filter !== 'all') q = q.eq('entity_type', filter);
-      const { data, error } = await q;
+      const [a, w] = await Promise.all([readPage('accounts', 0), readPage('workspaces', 0)]);
       if (cancelled) return;
-      if (error) {
-        addToast(error.message, 'error');
-        setRows([]);
-      } else {
-        const fetched = (data ?? []) as AuditRow[];
-        setRows(fetched);
-        setHasMore(fetched.length === PAGE_SIZE);
-      }
+      setAccounts(a.rows as AccountRow[]);
+      setWorkspaces(w.rows as WorkspaceRow[]);
+      setMore({ accounts: a.more, workspaces: w.more });
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [filter, addToast]);
+  }, [readPage]);
+
+  const shownSources = useMemo(() => (filter === 'all' ? SOURCES : [filter]), [filter]);
 
   const handleLoadMore = async () => {
-    if (!supabase || loading) return;
+    if (loading) return;
     setLoading(true);
-    let q = supabase
-      .from('audit_log')
-      .select('*')
-      .order('at', { ascending: false })
-      .range(rows.length, rows.length + PAGE_SIZE - 1);
-    if (filter !== 'all') q = q.eq('entity_type', filter);
-    const { data, error } = await q;
-    if (error) {
-      addToast(error.message, 'error');
-    } else {
-      const fetched = (data ?? []) as AuditRow[];
-      setRows([...rows, ...fetched]);
-      setHasMore(fetched.length === PAGE_SIZE);
-    }
+    const [a, w] = await Promise.all([
+      more.accounts && shownSources.includes('accounts') ? readPage('accounts', accounts.length) : null,
+      more.workspaces && shownSources.includes('workspaces') ? readPage('workspaces', workspaces.length) : null,
+    ]);
+    if (a) setAccounts((rows) => [...rows, ...(a.rows as AccountRow[])]);
+    if (w) setWorkspaces((rows) => [...rows, ...(w.rows as WorkspaceRow[])]);
+    setMore((m) => ({ accounts: a ? a.more : m.accounts, workspaces: w ? w.more : m.workspaces }));
     setLoading(false);
   };
 
+  const entries = useMemo(() => {
+    const someone = isAr ? 'شخص' : 'Someone';
+    const person = (id: string | null) => {
+      const u = id ? users.find((x) => x.id === id) : undefined;
+      return u ? (isAr ? u.name_ar || u.name_en : u.name_en || u.name_ar) || u.email : someone;
+    };
+    const fromAccounts: Entry[] = accounts.map((r) => ({
+      key: `a${r.id}`, source: 'accounts', at: r.at, tone: r.action, verb: actionWord(r.action, isAr),
+      kind: entityWord(r.entity_type, isAr), subject: r.entity_label || r.entity_id, actor: r.actor_email ?? '—',
+      details: [[isAr ? 'قبل' : 'Before', r.before], [isAr ? 'بعد' : 'After', r.after]],
+    }));
+    const fromWorkspaces: Entry[] = workspaces.map((r) => {
+      const tone = workspaceTone(r.action);
+      return {
+        key: `w${r.id}`, source: 'workspaces', at: r.at, tone, verb: actionWord(tone, isAr),
+        kind: r.workspace ? (isAr ? r.workspace.name_ar || r.workspace.name_en : r.workspace.name_en || r.workspace.name_ar) : (isAr ? 'مساحة عمل' : 'Workspace'),
+        subject: auditActionLabel(r.action, isAr), actor: person(r.actor_user_id),
+        details: [[isAr ? 'التفاصيل' : 'Details', r.payload]],
+      };
+    });
+    return inOrder([...fromAccounts, ...fromWorkspaces], more, shownSources);
+  }, [accounts, workspaces, more, shownSources, users, isAr]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      (r.actor_email ?? '').toLowerCase().includes(q) ||
-      (r.entity_label ?? '').toLowerCase().includes(q),
-    );
-  }, [rows, query]);
+    if (!q) return entries;
+    return entries.filter((e) => [e.actor, e.subject, e.kind].some((s) => s.toLowerCase().includes(q)));
+  }, [entries, query]);
 
-  const toggleExpand = (id: number) => {
+  const hasMore = shownSources.some((s) => more[s]);
+
+  const toggleExpand = (key: string) => {
     setExpanded((s) => {
       const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -131,7 +171,7 @@ export default function AuditLogPage() {
       {/* Filter row */}
       <div className="card p-3 flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1">
-          {(['all', 'user', 'profile', 'role'] as const).map((k) => (
+          {(['all', 'accounts', 'workspaces'] as const).map((k) => (
             <button
               key={k}
               onClick={() => setFilter(k)}
@@ -143,11 +183,9 @@ export default function AuditLogPage() {
             >
               {k === 'all'
                 ? isAr ? 'الكل' : 'All'
-                : k === 'user'
-                ? isAr ? 'المستخدمون' : 'Users'
-                : k === 'profile'
-                ? isAr ? 'الملفات' : 'Profiles'
-                : isAr ? 'الأدوار' : 'Roles'}
+                : k === 'accounts'
+                ? isAr ? 'الحسابات' : 'Accounts'
+                : isAr ? 'مساحات العمل' : 'Workspaces'}
             </button>
           ))}
         </div>
@@ -157,7 +195,7 @@ export default function AuditLogPage() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={isAr ? 'بحث (بريد المستخدم أو اسم الكيان)' : 'Search (actor email / entity)'}
+            placeholder={isAr ? 'بحث (من أجرى التغيير أو موضوعه)' : 'Search (who made the change, or what it was about)'}
             className="form-input text-sm flex-1"
           />
         </div>
@@ -165,7 +203,7 @@ export default function AuditLogPage() {
 
       {/* List */}
       <div className="card overflow-hidden">
-        {loading && rows.length === 0 ? (
+        {loading && entries.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 size={20} className="animate-spin text-copper" />
           </div>
@@ -175,13 +213,13 @@ export default function AuditLogPage() {
           </div>
         ) : (
           <div className="divide-y divide-sand/20">
-            {filtered.map((row) => (
-              <AuditRow
-                key={row.id}
-                row={row}
+            {filtered.map((entry) => (
+              <AuditEntryRow
+                key={entry.key}
+                entry={entry}
                 isAr={isAr}
-                expanded={expanded.has(row.id)}
-                onToggle={() => toggleExpand(row.id)}
+                expanded={expanded.has(entry.key)}
+                onToggle={() => toggleExpand(entry.key)}
               />
             ))}
           </div>
@@ -205,18 +243,38 @@ export default function AuditLogPage() {
   );
 }
 
-function AuditRow({
-  row,
+function actionWord(action: AccountRow['action'], isAr: boolean): string {
+  if (!isAr) return action;
+  switch (action) {
+    case 'created': return 'إنشاء';
+    case 'updated': return 'تعديل';
+    case 'deleted': return 'حذف';
+    case 'deactivated': return 'تعطيل';
+    case 'activated': return 'تفعيل';
+  }
+}
+
+function entityWord(type: AccountRow['entity_type'], isAr: boolean): string {
+  if (!isAr) return type;
+  switch (type) {
+    case 'user': return 'مستخدم';
+    case 'profile': return 'ملف';
+    case 'role': return 'دور';
+  }
+}
+
+function AuditEntryRow({
+  entry,
   isAr,
   expanded,
   onToggle,
 }: {
-  row: AuditRow;
+  entry: Entry;
   isAr: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const date = new Date(row.at);
+  const date = new Date(entry.at);
   const when = date.toLocaleString(isAr ? 'ar-SA' : 'en-US', {
     year: 'numeric',
     month: 'short',
@@ -225,7 +283,7 @@ function AuditRow({
     minute: '2-digit',
   });
   const actionColor = (() => {
-    switch (row.action) {
+    switch (entry.tone) {
       case 'created':
       case 'activated':
         return 'text-green-700 bg-green-50 border-green-200';
@@ -236,24 +294,6 @@ function AuditRow({
         return 'text-blue-700 bg-blue-50 border-blue-200';
     }
   })();
-  const actionLabel = (() => {
-    if (!isAr) return row.action;
-    switch (row.action) {
-      case 'created': return 'إنشاء';
-      case 'updated': return 'تعديل';
-      case 'deleted': return 'حذف';
-      case 'deactivated': return 'تعطيل';
-      case 'activated': return 'تفعيل';
-    }
-  })();
-  const entityLabel = (() => {
-    if (!isAr) return row.entity_type;
-    switch (row.entity_type) {
-      case 'user': return 'مستخدم';
-      case 'profile': return 'ملف';
-      case 'role': return 'دور';
-    }
-  })();
 
   return (
     <div>
@@ -261,21 +301,18 @@ function AuditRow({
         onClick={onToggle}
         className="w-full text-start px-4 py-3 hover:bg-cream/50 flex items-center gap-3"
       >
-        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} className="rtl:rotate-180" />}
         <span className={`text-[10px] font-bold uppercase border rounded-sm px-1.5 py-0.5 ${actionColor}`}>
-          {actionLabel}
+          {entry.verb}
         </span>
-        <span className="text-[11px] text-charcoal/50 font-bold">{entityLabel}</span>
-        <span className="text-sm text-charcoal flex-1 truncate">
-          {row.entity_label || row.entity_id}
-        </span>
-        <span className="text-xs text-charcoal/60 hidden sm:inline">{row.actor_email ?? '—'}</span>
+        <span className="text-[11px] text-charcoal/50 font-bold">{entry.kind}</span>
+        <span className="text-sm text-charcoal flex-1 truncate">{entry.subject}</span>
+        <span className="text-xs text-charcoal/60 hidden sm:inline">{entry.actor}</span>
         <span className="text-xs text-charcoal/40">{when}</span>
       </button>
       {expanded && (
         <div className="px-12 pb-3 space-y-2">
-          <DiffBlock label={isAr ? 'قبل' : 'Before'} value={row.before} />
-          <DiffBlock label={isAr ? 'بعد' : 'After'} value={row.after} />
+          {entry.details.map(([label, value]) => <DiffBlock key={label} label={label} value={value} />)}
         </div>
       )}
     </div>

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { canAccessPage } from '@/lib/permissions';
+import { serviceOn } from '@/lib/services';
 import {
   Hammer, Zap, Languages, Megaphone,
   Building2, Users, ChevronRight,
@@ -12,10 +13,11 @@ import {
 } from 'lucide-react';
 
 // Settings sections (architecture cleanup D40 System Administration area).
-// Team & Access (/settings/team) and WhatsApp (/settings/whatsapp) are single
-// tabbed pages since 2026-09-29, so each is ONE card here; Webhooks is a tab of
-// Workflows (D31) and has no card of its own. Website is still two cards
-// (D34, one Website Management page, is not built yet).
+// Team & Access (/settings/team), WhatsApp (/settings/whatsapp) and Website
+// (/settings/website, docs/website.md) are single tabbed pages, so each is ONE
+// card here; Webhooks is a tab of Workflows (D31) and has no card of its own.
+// A card shows only to whoever may open its page, and canAccessPage keeps the
+// closed builders and the retired pages (src/lib/access/retired.ts) shut for all.
 type SectionId = 'system_admin' | 'team_access' | 'whatsapp' | 'website' | 'marketing' | 'documents';
 
 const SECTIONS: { id: SectionId; titleAr: string; titleEn: string }[] = [
@@ -39,6 +41,8 @@ interface SettingsCard {
   /** Its entry in PAGE_GRANTS: the card shows to whoever may open the page. */
   page: string;
   section: SectionId;
+  /** The /api path the page depends on: the card shows only while that path is served. */
+  service?: string;
 }
 
 const CARDS: SettingsCard[] = [
@@ -117,8 +121,8 @@ const CARDS: SettingsCard[] = [
   {
     titleAr: 'الفريق والصلاحيات',
     titleEn: 'Team & Access',
-    descAr: 'الأشخاص، ومستويات الوصول (ومنها رؤية واتساب)، ووظائف المبيعات، وأدوار التسويق — في صفحة واحدة',
-    descEn: 'People, access levels (incl. WhatsApp visibility), Sales jobs and Marketing roles — one page',
+    descAr: 'الأشخاص، وأعضاء كل مساحة عمل وأدوارها وصلاحياتها',
+    descEn: "People, and each workspace's members, roles and permissions",
     icon: Users,
     color: '#4F46E5',
     bg: '#4F46E514',
@@ -141,8 +145,8 @@ const CARDS: SettingsCard[] = [
   {
     titleAr: 'سجل المراجعة',
     titleEn: 'Audit Log',
-    descAr: 'سجل تغييرات المستخدمين والملفات والأدوار',
-    descEn: 'History of changes to users, profiles, and roles',
+    descAr: 'كل تغيير على الأشخاص، وعلى أدوار مساحات العمل وأعضائها وإعداداتها',
+    descEn: "Every change to people, and to each workspace's roles, members and settings",
     icon: ScrollText,
     color: '#7C3AED',
     bg: '#7C3AED14',
@@ -177,8 +181,8 @@ const CARDS: SettingsCard[] = [
   {
     titleAr: 'الموقع الإلكتروني',
     titleEn: 'Website',
-    descAr: 'المشاريع على الموقع وصور صفحاتها ورقم الواتساب',
-    descEn: 'The projects on the site, with their page photos and WhatsApp number',
+    descAr: 'ابنوا موقع شركتكم وانشروه: الصفحات والمشاريع والتصميم والحملات والطلبات والزوار',
+    descEn: "Build and publish your company's site: pages, projects, design, campaigns, requests and visitors",
     icon: Globe,
     color: '#B8734F',
     bg: '#B8734F14',
@@ -197,6 +201,7 @@ const CARDS: SettingsCard[] = [
     route: '/settings/document-templates',
     page: 'settings_document_templates',
     section: 'documents',
+    service: '/api/generate-document',
   },
   {
     titleAr: 'عناصر الجغرافيا',
@@ -209,6 +214,7 @@ const CARDS: SettingsCard[] = [
     route: '/settings/geo-elements',
     page: 'settings_geo_elements',
     section: 'system_admin',
+    service: '/api/geo-elements-admin',
   },
   {
     titleAr: 'مناطق المدن (شمال/جنوب…)',
@@ -223,12 +229,12 @@ const CARDS: SettingsCard[] = [
     section: 'system_admin',
   },
   {
-    // The Marketing workspace's own settings (team, content types, workflows,
-    // campaigns, publishing) — they used to be reachable only from inside it.
+    // The Marketing workspace's own settings (/m/settings: paid ads, the team,
+    // connections and the writer) — they used to be reachable only from inside it.
     titleAr: 'إعدادات التسويق',
     titleEn: 'Marketing Settings',
-    descAr: 'فريق التسويق والأدوار، وأنواع المحتوى ومسارات العمل، والحملات، والمنصات وإيقاع النشر',
-    descEn: 'Marketing team and roles, content types and workflows, campaigns, platforms and publishing cadence',
+    descAr: 'الإعلانات المدفوعة، والفريق وأدواره، وربط الحسابات، والكاتب',
+    descEn: 'Paid ads, the team and its roles, account connections and the writer',
     icon: Megaphone,
     color: '#B8734F',
     bg: '#B8734F14',
@@ -247,6 +253,7 @@ const CARDS: SettingsCard[] = [
     route: '/settings/marketing-ops',
     page: 'settings_marketing_ops',
     section: 'marketing',
+    service: '/api/marketing',
   },
   {
     titleAr: 'ذكاء المحتوى',
@@ -272,7 +279,7 @@ export default function SettingsPage() {
   useAccessStore((s) => s.me);
   const loadAccess = useAccessStore((s) => s.load);
   useEffect(() => { void loadAccess(); }, [loadAccess]);
-  const visibleCards = CARDS.filter((c) => canAccessPage(currentUserId, users, profiles, c.page, previewProfileId));
+  const visibleCards = CARDS.filter((c) => (!c.service || serviceOn(c.service)) && canAccessPage(currentUserId, users, profiles, c.page, previewProfileId));
 
   return (
     <div className="max-w-4xl">
@@ -286,7 +293,7 @@ export default function SettingsPage() {
             {isAr ? 'الإعدادات' : 'Settings'}
           </h1>
           <p className="text-sm text-charcoal/40">
-            {isAr ? 'إدارة النظام والنماذج والصلاحيات' : 'Manage system, models, and access control'}
+            {isAr ? 'إدارة الشركة والفريق والاتصالات' : 'Manage the company, the team and connections'}
           </p>
         </div>
       </div>

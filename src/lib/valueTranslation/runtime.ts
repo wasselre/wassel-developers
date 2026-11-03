@@ -25,6 +25,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabase';
+import { serviceOn } from '@/lib/services';
 import type { ValueTranslationKind } from './config';
 
 type TargetLang = 'ar' | 'en';
@@ -211,7 +212,7 @@ export function resolveDisplayText(
 
   if (loadState[target] === 'idle') void loadCache(target);
 
-  if (!attempted[target].has(trimmed) && supabase) {
+  if (!attempted[target].has(trimmed) && supabase && serviceOn('/api/value-translate')) {
     attempted[target].add(trimmed);
     pending[target].set(trimmed, { kind: meta?.kind ?? 'text', ...meta });
     scheduleFlush();

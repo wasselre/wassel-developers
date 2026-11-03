@@ -49,6 +49,8 @@ const SECTIONS = [
 type SectionId = (typeof SECTIONS)[number]['id'];
 /** Workspaces whose work is staffed by shifts (Level Zero). */
 const COVERAGE_KINDS: WorkspaceKind[] = ['sales'];
+/** Workspaces whose task types something runs: Sales' tasks and Marketing's production steps. Elsewhere those tabs would do nothing. */
+const TASK_KINDS: WorkspaceKind[] = ['sales', 'marketing'];
 /** Sections opened by a feature's own permission rather than by workspace administration. */
 const SECTION_KEYS: Partial<Record<SectionId, string>> = { brokers: 'brokers.settings', collections: 'collections.settings', manager_board: 'board.settings.manage', assistant: 'assistant.view', line_alerts: 'connections.alerts.manage' };
 
@@ -112,6 +114,7 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
 
       <div role="tablist" className="tab-row gap-1 border-b border-sand/50 mb-5">
         {SECTIONS.filter((s) => !['coverage', 'test_numbers', 'project_messages', 'reservation_form', 'brokers', 'collections', 'manager_board', 'assistant'].includes(s.id) || COVERAGE_KINDS.includes(config?.workspace.kind ?? 'marketing'))
+          .filter((s) => (s.id !== 'workflow' && s.id !== 'capacity') || TASK_KINDS.includes(config?.workspace.kind ?? 'marketing'))
           .filter((s) => s.id !== 'line_alerts' || config?.workspace.kind === 'technical')
           .filter((s) => !SECTION_KEYS[s.id] || config?.is_owner || (config?.my_permissions[SECTION_KEYS[s.id]!] ?? 'none') !== 'none').map((s) => (
           <button key={s.id} role="tab" type="button" aria-selected={section === s.id} onClick={() => setSection(s.id)}
@@ -129,8 +132,8 @@ export default function WorkspacesSettings({ initialKind, only }: { initialKind?
       ) : section === 'members' ? <MembersSection {...props} />
         : section === 'roles' ? <RolesSection {...props} />
         : section === 'teams' ? <TeamsSection {...props} />
-        : section === 'workflow' ? <WorkflowSection {...props} />
-        : section === 'capacity' ? <CapacitySection {...props} />
+        : section === 'workflow' && TASK_KINDS.includes(props.config.workspace.kind) ? <WorkflowSection {...props} />
+        : section === 'capacity' && TASK_KINDS.includes(props.config.workspace.kind) ? <CapacitySection {...props} />
         : section === 'coverage' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <CoverageSection {...props} />
         : section === 'assistant' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <Suspense fallback={null}><AssistantSettings /></Suspense>
         : section === 'test_numbers' && COVERAGE_KINDS.includes(props.config.workspace.kind) ? <TestNumbersSection {...props} />

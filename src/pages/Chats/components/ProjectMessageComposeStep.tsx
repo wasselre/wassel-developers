@@ -9,6 +9,7 @@ import { savedMessageMatchesCurrentFacts } from '@/lib/projectMessage/factsMatch
 import { ensureOffPlanDisclosed } from '@/lib/projectMessage/delivery';
 import { generateProjectMessageAi, factCheckProjectMessage } from '@/lib/projectMessage/client';
 import { findProjectTemplate } from '@/lib/matching/sendToClient';
+import { serviceOn } from '@/lib/services';
 import Button from '@/components/ui/Button';
 import type { AppRecord } from '@/types';
 
@@ -88,6 +89,8 @@ export default function ProjectMessageComposeStep({
   const [saving, setSaving] = useState(false);
 
   const hasTemplate = savedRec != null;
+  // No AI here: the rep writes the message, and nothing claims it was checked.
+  const aiOn = serviceOn('/api/templates/project-message-ai');
 
   // On open (and whenever the project changes — the wizard reuses this component
   // across projects): load this project's saved template, if any.
@@ -214,6 +217,13 @@ export default function ProjectMessageComposeStep({
       return;
     }
 
+    if (!aiOn) {
+      setGeneratedBy(null);
+      setWarn(L('قد لا تطابق أرقام هذه الرسالة بيانات المشروع الحالية. راجعها قبل الإرسال.', 'The numbers in this message may not match the project’s current data. Check them before sending.'));
+      showInPreview(savedAr, savedEn);
+      return;
+    }
+
     try {
       const { body_ar, body_en, generated_by } = await factCheckProjectMessage(projectId, savedAr, savedEn);
       setGeneratedBy(generated_by ?? null);
@@ -226,6 +236,15 @@ export default function ProjectMessageComposeStep({
       // so a failed fact-check can never drop the disclosure.
       showInPreview(savedAr, savedEn);
     }
+  }
+
+  /** The rep types the message, starting from the saved one if there is one. */
+  function writeByHand() {
+    setError(null);
+    setWarn(null);
+    setGeneratedBy(null);
+    setPreviewMode('generate');
+    showInPreview(savedAr, savedEn);
   }
 
   async function generateAi() {
@@ -317,8 +336,11 @@ export default function ProjectMessageComposeStep({
               <p className="text-sm text-charcoal/80">
                 {hasTemplate
                   ? L('كيف تريد نص رسالة هذا المشروع؟', 'How do you want this project’s message text?')
-                  : L(`لا توجد رسالة محفوظة لمشروع «${projectName}». أنشئ واحدة بالذكاء الاصطناعي من بيانات المشروع الحالية.`,
-                      `There's no saved message for "${projectName}". Generate one with AI from the project's current data.`)}
+                  : aiOn
+                    ? L(`لا توجد رسالة محفوظة لمشروع «${projectName}». أنشئ واحدة بالذكاء الاصطناعي من بيانات المشروع الحالية.`,
+                        `There's no saved message for "${projectName}". Generate one with AI from the project's current data.`)
+                    : L(`لا توجد رسالة محفوظة لمشروع «${projectName}». اكتب رسالة واحفظها لتُستخدم لاحقًا.`,
+                        `There's no saved message for "${projectName}". Write one and save it for next time.`)}
               </p>
 
               {hasTemplate && (
@@ -348,22 +370,40 @@ export default function ProjectMessageComposeStep({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={generateAi}
-                className="w-full text-start rounded-xl border border-sand/50 hover:border-copper hover:bg-copper/5 transition-colors px-4 py-3"
-              >
-                <div className="flex items-center gap-2 mb-1">
-                  <Sparkles size={15} className="text-copper" />
-                  <span className="font-semibold text-sm text-charcoal">
-                    {hasTemplate ? L('إعادة الكتابة بالذكاء الاصطناعي', 'Rewrite with AI') : L('إنشاء بالذكاء الاصطناعي', 'Generate with AI')}
-                  </span>
-                </div>
-                <p className="text-xs text-charcoal/60">
-                  {L('نص جديد مبني على بيانات المشروع الحالية — يمكنك حفظه كرسالة المشروع.',
-                     'A fresh message from the project’s current data — you can save it as the project’s message.')}
-                </p>
-              </button>
+              {aiOn ? (
+                <button
+                  type="button"
+                  onClick={generateAi}
+                  className="w-full text-start rounded-xl border border-sand/50 hover:border-copper hover:bg-copper/5 transition-colors px-4 py-3"
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <Sparkles size={15} className="text-copper" />
+                    <span className="font-semibold text-sm text-charcoal">
+                      {hasTemplate ? L('إعادة الكتابة بالذكاء الاصطناعي', 'Rewrite with AI') : L('إنشاء بالذكاء الاصطناعي', 'Generate with AI')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-charcoal/60">
+                    {L('نص جديد مبني على بيانات المشروع الحالية — يمكنك حفظه كرسالة المشروع.',
+                       'A fresh message from the project’s current data — you can save it as the project’s message.')}
+                  </p>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={writeByHand}
+                  className="w-full text-start rounded-xl border border-sand/50 hover:border-copper hover:bg-copper/5 transition-colors px-4 py-3"
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <FileText size={15} className="text-copper" />
+                    <span className="font-semibold text-sm text-charcoal">
+                      {hasTemplate ? L('تعديل الرسالة', 'Edit the message') : L('كتابة رسالة', 'Write a message')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-charcoal/60">
+                    {L('يمكنك حفظها كرسالة المشروع.', 'You can save it as the project’s message.')}
+                  </p>
+                </button>
+              )}
 
               <div className="flex justify-between">
                 {onBack ? (
@@ -448,12 +488,14 @@ export default function ProjectMessageComposeStep({
               )}
 
               <div className="flex items-center justify-between gap-2">
-                <button
-                  onClick={() => (previewMode === 'factcheck' ? void runFactCheck() : void generateAi())}
-                  className="inline-flex items-center gap-1 text-xs text-charcoal/60 hover:text-copper px-2 py-1 rounded-md hover:bg-cream"
-                >
-                  <RefreshCw size={13} /> {previewMode === 'factcheck' ? L('إعادة التدقيق', 'Re-check') : L('إعادة التوليد', 'Regenerate')}
-                </button>
+                {aiOn ? (
+                  <button
+                    onClick={() => (previewMode === 'factcheck' ? void runFactCheck() : void generateAi())}
+                    className="inline-flex items-center gap-1 text-xs text-charcoal/60 hover:text-copper px-2 py-1 rounded-md hover:bg-cream"
+                  >
+                    <RefreshCw size={13} /> {previewMode === 'factcheck' ? L('إعادة التدقيق', 'Re-check') : L('إعادة التوليد', 'Regenerate')}
+                  </button>
+                ) : <span />}
                 <div className="flex gap-2">
                   <button onClick={() => setPhase('choose')} className="inline-flex items-center gap-1 text-xs text-charcoal/60 hover:text-copper px-2 py-1 rounded-md hover:bg-cream">
                     <BackIcon size={13} /> {L('رجوع', 'Back')}

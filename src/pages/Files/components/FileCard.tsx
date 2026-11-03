@@ -4,6 +4,7 @@ import { Check, Download, Eye, FolderInput, MoreVertical, Pencil, Play, Share2, 
 import type { FileRow } from '@/types';
 import { kindAccent, kindIcon, formatBytes } from '@/lib/files/format';
 import { useAppStore } from '@/stores/appStore';
+import { serviceOn } from '@/lib/services';
 import { signViewUrl } from '@/lib/files/client';
 import TileMenu from './TileMenu';
 import ThumbImg from './ThumbImg';
@@ -190,9 +191,11 @@ export default function FileCard({
               <>
                 <MenuItem icon={Pencil} label={t('files.actions.rename')} onClick={() => { setMenuOpen(false); onRename(file); }} />
                 <MenuItem icon={FolderInput} label={t('files.actions.move')} onClick={() => { setMenuOpen(false); onMove(file); }} />
-                <MenuItem icon={Share2} label={t('files.actions.share')} onClick={() => { setMenuOpen(false); onShare(file); }} />
+                {serviceOn('/api/share-links/create') && (
+                  <MenuItem icon={Share2} label={t('files.actions.share')} onClick={() => { setMenuOpen(false); onShare(file); }} />
+                )}
                 <MenuItem icon={Shield} label={t('files.actions.permissions')} onClick={() => { setMenuOpen(false); onPermissions(file); }} />
-                {file.kind === 'pdf' && (
+                {file.kind === 'pdf' && serviceOn('/api/files/compress-pdf') && (
                   <MenuItem
                     icon={Shrink}
                     label={compressing ? t('files.compress.in_progress') : t('files.actions.compress')}

@@ -27,6 +27,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  labelTranslatorOn,
+  LabelPromptCancelled,
   translateLabel,
   peekTranslationCache,
   type TranslatedLabel,
@@ -118,6 +120,10 @@ export function useDebouncedTranslation(
         return out;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        if (err instanceof LabelPromptCancelled) {
+          setStatus('idle');
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         setStatus('error');
         setError(msg);
@@ -157,6 +163,12 @@ export function useDebouncedTranslation(
       setResult(cached);
       setStatus('success');
       setError(null);
+      return;
+    }
+    // No translator: the save path asks for the other language, never the keyboard.
+    if (!labelTranslatorOn()) {
+      setResult(null);
+      setStatus('idle');
       return;
     }
     timeoutRef.current = setTimeout(() => {

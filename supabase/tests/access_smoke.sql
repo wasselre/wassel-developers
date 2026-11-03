@@ -298,3 +298,53 @@ BEGIN
   IF array_to_string(out_lines, E'\n') LIKE '%NOT REFUSED%' THEN RAISE EXCEPTION 'FAILED:%', array_to_string(out_lines, E'\n'); END IF;
   RAISE EXCEPTION 'OUT:%', array_to_string(out_lines, E'\n');
 END $proof$;
+
+-- ---------------------------------------------------------------- closed builders
+-- A system owner passes every permission, and still cannot add or delete these rows directly.
+DO $proof$
+DECLARE
+  out_lines text[] := '{}';
+  owner_uid uuid;
+  m models%ROWTYPE;
+  w workflows%ROWTYPE;
+  n int;
+BEGIN
+  SELECT u.auth_uid INTO owner_uid FROM users u JOIN app_system_owners o ON o.user_id = u.id LIMIT 1;
+  SELECT * INTO m FROM models WHERE name='contacts';
+  SELECT * INTO w FROM workflows LIMIT 1;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub',owner_uid,'role','authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+
+  BEGIN INSERT INTO models(name,label_ar,label_en) VALUES ('closed_builder_proof','نموذج','Proof'); out_lines := out_lines || ('REFUSE new model: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED a new model: %s %s', SQLSTATE, SQLERRM); END;
+  BEGIN INSERT INTO models(id,name,label_ar,label_en) VALUES (gen_random_uuid(),'closed_builder_proof','نموذج','Proof') ON CONFLICT (id) DO UPDATE SET label_en = EXCLUDED.label_en; out_lines := out_lines || ('REFUSE new model by upsert: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED a new model by upsert: %s %s', SQLSTATE, SQLERRM); END;
+  BEGIN DELETE FROM models WHERE id = m.id; out_lines := out_lines || ('REFUSE deleting a model: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED deleting a model: %s %s', SQLSTATE, SQLERRM); END;
+  BEGIN INSERT INTO model_groups(label_ar,label_en) VALUES ('مجموعة','Proof'); out_lines := out_lines || ('REFUSE new group: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED a new group: %s %s', SQLSTATE, SQLERRM); END;
+  BEGIN INSERT INTO workflows(label_ar,label_en) VALUES ('قاعدة','Proof'); out_lines := out_lines || ('REFUSE new workflow: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED a new workflow: %s %s', SQLSTATE, SQLERRM); END;
+  BEGIN DELETE FROM workflows WHERE id = w.id; out_lines := out_lines || ('REFUSE deleting a workflow: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED deleting a workflow: %s %s', SQLSTATE, SQLERRM); END;
+  BEGIN INSERT INTO webhook_slugs(slug,name) VALUES ('closed-builder-proof','Proof'); out_lines := out_lines || ('REFUSE new webhook: NOT REFUSED')::text;
+  EXCEPTION WHEN others THEN out_lines := out_lines || format('REFUSED a new webhook: %s %s', SQLSTATE, SQLERRM); END;
+
+  -- What stays: a label edit on a stored row, as the browser saves it.
+  INSERT INTO models(id,name,label_ar,label_en) VALUES (m.id,m.name,m.label_ar,'Contacts proof') ON CONFLICT (id) DO UPDATE SET label_en = EXCLUDED.label_en;
+  SELECT count(*) INTO n FROM models WHERE id = m.id AND label_en = 'Contacts proof';
+  out_lines := out_lines || CASE WHEN n = 1 THEN 'ALLOWED changing a stored model' ELSE 'ALLOW label edit: NOT REFUSED' END;
+  RESET ROLE;
+
+  -- Migrations and jobs are not a signed-in person.
+  PERFORM set_config('request.jwt.claims', '', true);
+  INSERT INTO model_groups(label_ar,label_en) VALUES ('مجموعة','Proof');
+  out_lines := out_lines || 'ALLOWED a migration adding a row'::text;
+
+  -- A refusal counts only when it is this one: a typo in a statement above would fail as well.
+  IF array_to_string(out_lines, E'\n') LIKE '%NOT REFUSED%'
+     OR (SELECT count(*) FROM unnest(out_lines) l WHERE l LIKE 'REFUSED %: WS403 %') <> 7 THEN
+    RAISE EXCEPTION 'FAILED:%', array_to_string(out_lines, E'\n');
+  END IF;
+  RAISE EXCEPTION 'OUT:%', array_to_string(out_lines, E'\n');
+END $proof$;

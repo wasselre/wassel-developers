@@ -39,6 +39,8 @@ jobs:
       - run: node scripts/product/check-neutral.mjs
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs
+      # No screen calls a service this product does not have (AGENTS.md, Product rule 10).
+      - run: node scripts/product/check-services.mjs
       # The full typecheck needs about 2.5 GB; Node's default heap ran out (exit 134).
       - run: npm run build
         env:

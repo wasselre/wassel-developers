@@ -7,6 +7,7 @@ const CATEGORY_PAGE_SIZE = 60;
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { needsTranslation } from '@/lib/autoTranslate';
+import { labelTranslatorOn } from '@/lib/translateLabel';
 import {
   scanLegacyEntities,
   translateCandidates,
@@ -453,13 +454,15 @@ export default function TranslationSettingsPage() {
             </div>
             <CandidatePreview candidates={migCandidates} isAr={isAr} />
             <div className="flex items-center gap-2 pt-1">
-              <button
-                onClick={startTranslate}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper text-white hover:bg-terracotta transition-colors text-sm font-bold"
-              >
-                <Wand2 size={14} />
-                {isAr ? 'ترجمة الكل' : 'Translate all'}
-              </button>
+              {labelTranslatorOn() && (
+                <button
+                  onClick={startTranslate}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper text-white hover:bg-terracotta transition-colors text-sm font-bold"
+                >
+                  <Wand2 size={14} />
+                  {isAr ? 'ترجمة الكل' : 'Translate all'}
+                </button>
+              )}
               <button
                 onClick={cancelMigration}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-sand text-charcoal/70 hover:bg-sand/20 text-sm font-bold"
@@ -467,9 +470,13 @@ export default function TranslationSettingsPage() {
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
               <span className="text-xs text-charcoal/40">
-                {isAr
-                  ? 'سيقوم Claude بترجمة كل عنصر — حتى الآن لا يتم حفظ أي شيء.'
-                  : 'Claude translates each item. Nothing is saved yet — you\'ll review before applying.'}
+                {labelTranslatorOn()
+                  ? (isAr
+                    ? 'سيقوم Claude بترجمة كل عنصر — حتى الآن لا يتم حفظ أي شيء.'
+                    : 'Claude translates each item. Nothing is saved yet — you\'ll review before applying.')
+                  : (isAr
+                    ? 'لا تتوفر ترجمة آلية في هذا النظام. عدّل هذه العناصر من القائمة أدناه.'
+                    : 'Automatic translation is not available here. Edit these items in the list below.')}
               </span>
             </div>
           </div>

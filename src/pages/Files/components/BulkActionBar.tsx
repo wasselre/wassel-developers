@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Download, FolderInput, Shrink, Trash2, X } from 'lucide-react';
+import { serviceOn } from '@/lib/services';
 
 interface Props {
   count: number;
@@ -75,12 +76,14 @@ export default function BulkActionBar({
           disabled={movableFileCount === 0}
           onClick={onMove}
         />
-        <BarButton
-          icon={Shrink}
-          label={t('files.bulk.compress')}
-          disabled={compressibleCount === 0}
-          onClick={onCompress}
-        />
+        {serviceOn('/api/files/compress-pdf') && (
+          <BarButton
+            icon={Shrink}
+            label={t('files.bulk.compress')}
+            disabled={compressibleCount === 0}
+            onClick={onCompress}
+          />
+        )}
         <BarButton
           icon={Trash2}
           label={t('files.bulk.delete')}

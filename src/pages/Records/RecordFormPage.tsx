@@ -1,5 +1,6 @@
 import ManualClientPage from '@/pages/Sales/ManualClientPage';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
+import { customButtonOn, serviceOn } from '@/lib/services';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -520,7 +521,7 @@ function GenericRecordFormPage() {
       ? 'client'
       : tabParam === 'units' && projectCandidateIds.length > 0
         ? 'units'
-        : tabParam === 'marketing' && projectCandidateIds.length > 0
+        : tabParam === 'marketing' && projectCandidateIds.length > 0 && serviceOn('/api/marketing')
           ? 'marketing'
           : tabParam === 'payments' && hasPaymentPlans
             ? 'payments'
@@ -555,12 +556,14 @@ function GenericRecordFormPage() {
         label_en: 'Units',
         icon: <Home size={14} />,
       });
-      out.push({
-        id: 'marketing',
-        label_ar: 'التسويق',
-        label_en: 'Marketing',
-        icon: <Megaphone size={14} />,
-      });
+      if (serviceOn('/api/marketing')) {
+        out.push({
+          id: 'marketing',
+          label_ar: 'التسويق',
+          label_en: 'Marketing',
+          icon: <Megaphone size={14} />,
+        });
+      }
     }
     if (hasPaymentPlans) {
       out.push({
@@ -1521,7 +1524,7 @@ function GenericRecordFormPage() {
               {target.label}
             </Button>
           ))}
-          {model.name === 'all_projects' && existingRecord && (
+          {model.name === 'all_projects' && existingRecord && serviceOn('/api/research-project') && (
             <Button
               variant="secondary"
               onClick={() => void handleResearchProject()}
@@ -1537,7 +1540,7 @@ function GenericRecordFormPage() {
            *  hidden_button_ids deny-list. Hidden on /new (no existingRecord
            *  to act on). */}
           {existingRecord && (model.schema.custom_buttons ?? [])
-            .filter((b: CustomButton) => b.enabled !== false && b.locations.includes('record_form'))
+            .filter((b: CustomButton) => b.enabled !== false && b.locations.includes('record_form') && customButtonOn(b.action.type))
             .filter((b: CustomButton) => isButtonVisible(currentUserId, users, profiles, b.id, previewProfileId))
             .map((btn: CustomButton) => {
               const Icon = resolveLucideIcon(btn.icon);

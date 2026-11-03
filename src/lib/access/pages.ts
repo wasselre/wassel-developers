@@ -85,7 +85,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_content_intelligence: { kind: 'marketing', key: 'content_intelligence.view' },
   settings_whatsapp: { kind: 'technical', key: 'connections.manage', or: [['technical', 'connections.alerts.manage'], ['sales', 'lines.assign'], ['sales', 'assistant.view']] },
   settings_document_templates: { kind: 'technical', key: 'document_templates.manage' },
-  settings_website: { kind: 'technical', key: 'website.manage' },
+  // The Website workspace (docs/website.md); each tab and action checks its own key.
+  settings_website: { kind: 'website', key: 'website.view' },
 };
 
 /** Every app page decided by workspace permissions. */

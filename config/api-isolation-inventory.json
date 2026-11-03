@@ -26,6 +26,7 @@
     "api/whatsapp/send-project.ts",
     "api/whatsapp/upload-url.ts",
     "api/reservation-link.ts",
+    "api/site.ts",
     "api/marketing-studio.ts"
   ]
 }

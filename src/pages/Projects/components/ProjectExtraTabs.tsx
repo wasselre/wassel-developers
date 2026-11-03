@@ -1,5 +1,3 @@
-import { useCompanyProfile } from '@/lib/companyProfile/client';
-import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 /**
@@ -7,18 +5,18 @@ import CollectionPager from '@/components/ui/CollectionPager';
  * Customer Demand, Website. Kept out of ProjectDetailPage.tsx to keep that file
  * readable. All read REAL records only — no fake data, no invented fields.
  */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ExternalLink, FileText, Film, Image as ImageIcon, Globe, RefreshCw, Users,
-  Eye, EyeOff, AlertTriangle, CheckCircle2, ArrowLeftRight,
+  AlertTriangle, CheckCircle2, ArrowLeftRight,
 } from 'lucide-react';
 import type { AppModel, AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
 import Button from '@/components/ui/Button';
 import {
-  modelByName, fieldByCandidates, optionFor, asString, asFiniteNumber,
+  modelByName, fieldByCandidates, optionFor, asString,
   type ProjectView,
 } from '@/lib/projects/projectView';
 import { auditProject } from '@/lib/projects/projectAi';
@@ -246,16 +244,12 @@ export function CustomerDemandTab({ view, isAr }: { view: ProjectView; isAr: boo
 
 // ── Website tab ──────────────────────────────────────────────────────────────
 //
-// Publishing is NOT a switch here. `all_projects.is_public` is forced by the
-// records_enforce_our_projects_public trigger to "this project is in Our
-// Projects" on every save (2026-06-30_our_projects_drive_website.sql), so the
-// switch this tab used to show saved a value the database immediately
-// overwrote — it looked off while the project stayed on the site. The tab now
-// states the truth and links to where it is actually decided.
+// The company website (docs/website.md) has its own page for each project, kept
+// in Website → Project pages: the page's words, photos, address and publishing.
+// Place, status, units and prices on that page come from this project itself, so
+// this tab only says where the page is managed and what the project still lacks.
 
-export function WebsiteTab({
-  view, record, portfolioRecord, isAr, onSavePortfolio,
-}: {
+export function WebsiteTab({ view, record, isAr }: {
   view: ProjectView;
   record: AppRecord;
   portfolioRecord: AppRecord | undefined;
@@ -263,81 +257,41 @@ export function WebsiteTab({
   onSavePortfolio?: (data: Record<string, unknown>) => Promise<void>;
 }) {
   const navigate = useNavigate();
-  const website = companyWebsiteUrl(useCompanyProfile());
-  const d = (record.data ?? {}) as Record<string, unknown>;
-  const isPublic = d.is_public === true;
-  const [order, setOrder] = useState(asFiniteNumber(portfolioRecord?.data?.website_display_order)?.toString() ?? '');
-  const [busy, setBusy] = useState(false);
-
   // Website-content completeness = the deterministic publish blockers.
-  const audit = auditProject(view, isAr);
-  const blockers = audit.blockingWebsite;
-
-  const saveOrder = async () => {
-    if (!onSavePortfolio) return;
-    setBusy(true);
-    try { await onSavePortfolio({ website_display_order: order === '' ? null : Number(order) }); } finally { setBusy(false); }
-  };
+  const blockers = auditProject(view, isAr).blockingWebsite;
 
   return (
     <div className="space-y-4 max-w-2xl">
       <div className="card p-4">
         <div className="font-bold text-charcoal inline-flex items-center gap-1.5">
-          {isPublic ? <Eye size={15} className="text-green-600" /> : <EyeOff size={15} className="text-charcoal/40" />}
-          {isPublic ? (isAr ? 'منشور على الموقع' : 'On the website') : (isAr ? 'غير منشور على الموقع' : 'Not on the website')}
+          <Globe size={15} className="text-copper" />
+          {isAr ? 'صفحة المشروع على موقع الشركة' : 'This project’s page on the company website'}
         </div>
         <div className="text-xs text-charcoal/50 mt-1 leading-relaxed">
           {isAr
-            ? 'يظهر المشروع على الموقع إذا كان ضمن «مشاريعنا»، ويختفي عند إزالته منها.'
-            : 'A project is on the website while it is in Our Projects, and leaves it when removed from there.'}
+            ? 'نص الصفحة وصورها وعنوانها ونشرها في «الموقع الإلكتروني». الموقع والحالة والوحدات والأسعار تأتي من هذا المشروع نفسه.'
+            : 'The page’s words, photos, address and publishing are in Website. Place, status, units and prices come from this project itself.'}
         </div>
-        {isPublic && website && (
-          <div className="flex flex-wrap gap-2 mt-3">
-            <a
-              href={`${website}/project?id=${record.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-copper hover:underline"
-            >
-              <ExternalLink size={13} /> {isAr ? 'فتح صفحة المشروع على الموقع' : 'Open the project page'}
-            </a>
-            <button
-              type="button"
-              onClick={() => navigate(`/settings/website?project=${record.id}`)}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-copper hover:underline"
-            >
-              <ImageIcon size={13} /> {isAr ? 'صور الصفحة ورقم الواتساب' : 'Page photos and WhatsApp number'}
-            </button>
-          </div>
-        )}
+        <div className="mt-3">
+          <Button variant="secondary" onClick={() => navigate(`/settings/website?tab=projects&project=${record.id}`)}>
+            <Globe size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'إدارة صفحة المشروع' : 'Manage the project page'}
+          </Button>
+        </div>
       </div>
-
-      {onSavePortfolio && (
-        <div className="card p-4 flex items-end gap-3">
-          <label className="text-sm flex-1">
-            <span className="text-charcoal/60 block mb-1">{isAr ? 'ترتيب العرض على الموقع' : 'Website display order'}</span>
-            <input type="number" className="form-input text-sm" value={order} disabled={busy} onChange={(e) => setOrder(e.target.value)} onBlur={saveOrder} />
-          </label>
-        </div>
-      )}
 
       <div className="card p-4">
         <div className="font-bold text-charcoal text-sm mb-2 inline-flex items-center gap-1.5">
           {blockers.length === 0 ? <CheckCircle2 size={15} className="text-green-600" /> : <AlertTriangle size={15} className="text-amber-500" />}
-          {isAr ? 'اكتمال محتوى الموقع' : 'Website content completeness'}
+          {isAr ? 'اكتمال بيانات المشروع' : 'Project data completeness'}
         </div>
         {blockers.length === 0 ? (
-          <p className="text-sm text-green-600">{isAr ? 'المحتوى الأساسي مكتمل.' : 'Essential content is complete.'}</p>
+          <p className="text-sm text-green-600">{isAr ? 'البيانات الأساسية مكتملة.' : 'The essential data is complete.'}</p>
         ) : (
           <ul className="text-sm text-charcoal/70 space-y-1">
             {blockers.map((b, i) => <li key={i} className="flex items-center gap-1.5"><span className="w-1 h-1 rounded-full bg-amber-500" /> {b}</li>)}
           </ul>
         )}
       </div>
-
-      <Button variant="secondary" onClick={() => navigate('/settings/website')}>
-        <Globe size={14} className="inline -mt-0.5 me-1" /> {isAr ? 'صفحة إدارة الموقع' : 'Website management page'}
-      </Button>
     </div>
   );
 }

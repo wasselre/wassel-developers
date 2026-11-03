@@ -1,10 +1,32 @@
-import { next } from '@vercel/functions';
+import { next, rewrite } from '@vercel/functions';
 import { apiPathEnabled, deploymentBound, UNBOUND_RESPONSE } from './src/lib/isolation/policy.js';
+import { isAppHost, isSiteStaticPath, PREVIEW_BASE, SITE_BASE_PARAM, SITE_PATH_PARAM } from './src/lib/site/host.js';
+
+/** The company website (docs/website.md): one of its pages, rendered by /api/site. */
+function sitePage(url: URL, preview: boolean): Response {
+  const target = new URL('/api/site', url);
+  url.searchParams.forEach((value, key) => {
+    if (key !== SITE_PATH_PARAM && key !== SITE_BASE_PARAM) target.searchParams.append(key, value);
+  });
+  target.searchParams.set(SITE_PATH_PARAM, preview ? url.pathname.slice(PREVIEW_BASE.length) || '/' : url.pathname);
+  if (preview) target.searchParams.set(SITE_BASE_PARAM, PREVIEW_BASE);
+  return rewrite(target);
+}
 
 export default function middleware(request: Request) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (!isAppHost(url.hostname, process.env.APP_ORIGIN)) {
+    // A company's own domain shows only its site: the pages, the form endpoint and the fonts.
+    if (isSiteStaticPath(path)) return next();
+    if (path !== '/api/site') return path.startsWith('/api/') ? new Response('Not found', { status: 404 }) : sitePage(url, false);
+  } else if (path === PREVIEW_BASE || path.startsWith(`${PREVIEW_BASE}/`)) {
+    return sitePage(url, true);
+  } else if (!path.startsWith('/api/')) {
+    return next();
+  }
   // Share the capability boundary with Node handlers using native ESM imports.
   // Enabled routes continue to their authenticated handlers; version stays public.
-  const path = new URL(request.url).pathname;
   if (path !== '/api/version' && !deploymentBound()) return Response.json(UNBOUND_RESPONSE, { status: 503 });
   if (!apiPathEnabled(path)) {
     return Response.json({ error: 'This capability is disabled for this deployment.', code: 'CAPABILITY_DISABLED' }, { status: 503 });
@@ -17,4 +39,6 @@ export default function middleware(request: Request) {
   }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'CDN-Cache-Control': 'no-store' } });
 }
 
-export const config = { matcher: ['/api/:path*'] };
+// Every path but the app's built files and the fonts: a company domain's pages need the
+// middleware too. The app's own pages pass straight through (next()).
+export const config = { matcher: ['/((?!assets/|brand/fonts/).*)'] };

@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Need } from '../workspaceAccess.js';
 import { studioDesigner } from '../../../config/runtimeBindings.js';
 import { cleanDesignSettings, FORMAT_KEYS, type FormatKey } from '../../../src/lib/studioDesigner/core/index.js';
+import { FILES_BUCKET } from '../filesBucket.js';
 import { Refused, type StudioCtx, type StudioReply } from './actions.js';
 
 const ok = (body: unknown, status = 200): StudioReply => ({ status, body });
@@ -29,7 +30,6 @@ const pgCode = (e: unknown) => (e as { code?: string }).code;
 const now = () => new Date().toISOString();
 
 export const DESIGNER_BUCKET = 'studio-designer';
-const FILES_BUCKET = 'wassel-files';
 export const DESIGNER_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
 
 async function designerSwitch(svc: SupabaseClient): Promise<{ is_enabled: boolean }> {

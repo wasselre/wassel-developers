@@ -59,10 +59,13 @@ describe('the routes', () => {
     expect(block).not.toMatch(/\/m\/(month|overview|performance|analytics|shoots|account|legacy|search|releases)/);
     expect(app).not.toMatch(/OverviewPage|MonthPage|WriterRulesSettingsRoute|SettingsSectionPage/);
   });
-  it('keep the designer as a labelled, empty place', () => {
-    const page = readFileSync('src/pages/Marketing/studio/DesignerPlace.tsx', 'utf8');
-    expect(page).toContain('لم يُبنَ بعد');
-    expect(page).toContain('Not built yet');
-    expect(page).not.toMatch(/\bapi\b|useWriterApi|fetch/);
+  it('open the designer with its own permission', () => {
+    expect(block).toContain('pageId="marketing_designer"');
+    for (const path of ['/m/studio/designer', '/m/studio/designer/designs/:designId', '/m/studio/designer/profiles', '/m/studio/designer/profiles/:profileId', '/m/studio/designer/learn']) {
+      expect(block).toContain(`path="${path}"`);
+    }
+    expect(workspacePageGrant(me({ 'studio.view': 'all' }), 'marketing_designer')).toBe(false);
+    expect(workspacePageGrant(me({ 'designer.view': 'all' }), 'marketing_designer')).toBe(true);
+    expect(app).not.toMatch(/DesignerPlace/);
   });
 });

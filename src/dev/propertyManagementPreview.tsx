@@ -141,6 +141,10 @@ const api: PmApi = {
       requests: [{ id: 'r9', unit: 'Apartment 12', title: 'Heater', status: 'awaiting_approval', quote: { version_no: 1, amount: 700, scope: 'New heater', status: 'submitted', needs_owner: true } }],
       statement: rentOn ? { closing: 13492.5, rent_accrued: 15000, fees: -1207.5, expenses: -300, settlements: 0, position: { available: 12992.5 } } : null, statements: [] } }),
   portalAction: ok.bind(null, 'portalAction') as PmApi['portalAction'],
+  portalFiles: async () => [
+    { file_id: 'f1', entity: 'unit', entity_id: 'u1', kind: 'document', name: 'Title deed scan with a long file name that has to wrap on a phone.pdf', added_at: day(-40) },
+    { file_id: 'f2', entity: 'lease', entity_id: 'l1', kind: 'contract', name: 'Lease L-001.pdf', added_at: day(-30) },
+    { file_id: 'f3', entity: 'request', entity_id: 'r9', kind: 'photo', name: 'heater-before.jpg', added_at: day(-2) }],
   upload: async (file) => `qa-file-${file.name}`,
   openFile: async () => { window.alert('Synthetic file'); },
 };

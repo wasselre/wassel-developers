@@ -136,8 +136,7 @@ At the release the same day the six migrations were applied to the test company 
 
 ## Known follow-ups
 
-- Apply the migrations for real on the owner's release command: the test company first, then Mena.
-- Files in the portals, once file access follows role scopes.
+- Files now follow the rows they hang on, for staff and for open portals, and the portal page lists them under "My files" (2026-11-03, `docs/files-access.md`). A property manager cannot attach files to a unit (that needs `pm.properties.manage`, held by the workspace's manager): decide whether they should.
 - The Ejar connector, once Ejar answers; until then `ejar_mode` stays `manual`.
 - Turn money on only with the accountant's written rules in `rent_rules_note`.
 - Reminders (`app_pm_reminders`) list who is due; nothing sends them yet.

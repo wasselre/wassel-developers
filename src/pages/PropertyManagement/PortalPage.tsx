@@ -25,7 +25,34 @@ export default function PortalPage() {
     {data?.owner ? <OwnerView o={data.owner as Row} reload={reload} isAr={isAr} /> : null}
     {data?.tenant ? <TenantView v={data.tenant as Row} reload={reload} isAr={isAr} /> : null}
     {data?.contractor ? <ContractorView v={data.contractor as Row} reload={reload} isAr={isAr} /> : null}
+    {data ? <FilesView isAr={isAr} /> : null}
   </div>;
+}
+
+/** What each file hangs on, as the portal calls it. */
+const FILE_PLACE: Record<string, [string, string]> = {
+  unit: ['الوحدة', 'Unit'], lease: ['العقد', 'Lease'], request: ['الصيانة', 'Repair'], quote: ['عرض السعر', 'Quote'], statement: ['كشف الحساب', 'Statement'],
+};
+
+/** The files the person's open portals show (app_pm_portal_files): nothing else reaches this list. */
+function FilesView({ isAr }: { isAr: boolean }) {
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const { data, error } = usePmLoad((a) => a.portalFiles(), []);
+  const { busy, error: openError, act } = useAct();
+  const files = data ?? [];
+  return <Section title={t('ملفاتي', 'My files')}>
+    <Refusal text={error || openError} />
+    {!data && !error && <Loading />}
+    {data && files.length === 0 && <Empty text={t('لا ملفات.', 'No files.')} />}
+    <ul className="space-y-1 text-sm">{files.map((f) => { const place = FILE_PLACE[String(f.entity)];
+      return <li key={`${String(f.entity)}:${String(f.entity_id)}:${String(f.file_id)}`} className="flex flex-wrap items-center gap-2">
+        {place ? <Pill text={isAr ? place[0] : place[1]} /> : null}
+        <span className="min-w-0 break-words">{text(f.name)}</span>
+        <span className="text-xs text-charcoal/60">{dayText(f.added_at, isAr)}</span>
+        <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.openFile(String(f.file_id)))}>{t('فتح', 'Open')}</button>
+      </li>; })}</ul>
+  </Section>;
 }
 
 function OwnerView({ o, reload, isAr }: { o: Row; reload: () => Promise<void>; isAr: boolean }) {

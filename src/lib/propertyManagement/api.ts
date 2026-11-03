@@ -112,6 +112,8 @@ export interface PmApi {
   ejarAction: (action: string, payload: Row) => Promise<Row>;
   portal: () => Promise<Row>;
   portalAction: (action: string, payload: Row) => Promise<Row>;
+  /** The files the signed-in person's open portals show, each with the row it hangs on. */
+  portalFiles: () => Promise<Row[]>;
   /** Uploads a photo or document and returns its file id. */
   upload: (file: File) => Promise<string>;
   openFile: (fileId: string) => Promise<void>;
@@ -162,6 +164,7 @@ export const supabasePmApi: PmApi = {
   ejarAction: (action, payload) => call('app_pm_ejar_action', { p_action: action, p_payload: payload }),
   portal: () => call('app_pm_portal'),
   portalAction: (action, payload) => call('app_pm_portal_action', { p_action: action, p_payload: payload }),
+  portalFiles: () => call('app_pm_portal_files'),
   upload: async (file) => (await uploadFile(file, {})).id,
   openFile: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };

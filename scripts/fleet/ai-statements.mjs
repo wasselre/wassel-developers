@@ -41,6 +41,8 @@ if (adminKey) {
 let mismatches = 0;
 for (const company of companiesFrom(args)) {
   const read = readOnly((sql) => runSql(company.ref, sql));
+  const [installed] = await read("SELECT to_regprocedure('public.app_ai_month_summary(date)') IS NOT NULL AS ok");
+  if (!installed.ok) { console.log(`\n${company.slug}: AI billing is not installed yet`); continue; }
   const [row] = await read(`SELECT public.app_ai_month_summary(${quote(month)}::date) AS s`);
   const s = row.s;
   console.log(`\n${company.slug} ${month.slice(0, 7)}${s.closed_at ? ` (closed ${s.closed_at})` : ''}`);

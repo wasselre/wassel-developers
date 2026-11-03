@@ -33,9 +33,9 @@ const { workspace, created } = await findOrCreateWorkspace(adminKey, workspaceNa
 writeCompanySecrets(company.slug, { anthropicWorkspaceId: workspace.id });
 console.log(`${company.slug}: Anthropic workspace ${workspace.id} "${workspace.name}"${created ? ' (made now)' : ''}`);
 
-const [row] = await readOnly((sql) => runSql(company.ref, sql))(
-  `SELECT CASE WHEN to_regprocedure('public.app_ai_fleet_position()') IS NULL THEN NULL ELSE public.app_ai_fleet_position() END AS p`);
-const p = row?.p;
+const read = readOnly((sql) => runSql(company.ref, sql));
+const [installed] = await read("SELECT to_regprocedure('public.app_ai_fleet_position()') IS NOT NULL AS ok");
+const p = installed.ok ? (await read('SELECT public.app_ai_fleet_position() AS p'))[0].p : null;
 const limit = p ? spendLimitUsd({ ceilingSar: Number(p.ceiling_sar), usdToSar: Number(p.usd_to_sar), marginPct: Number(p.margin_pct) }) : null;
 
 if (args.includes('--set-key')) {

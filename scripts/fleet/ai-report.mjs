@@ -17,9 +17,11 @@ const rows = [];
 let trouble = 0;
 for (const company of companiesFrom(args)) {
   try {
-    const [row] = await readOnly((sql) => runSql(company.ref, sql))(
-      `SELECT CASE WHEN to_regprocedure('public.app_ai_fleet_position()') IS NULL THEN NULL ELSE public.app_ai_fleet_position() END AS p`);
-    rows.push({ slug: company.slug, position: row?.p ?? null });
+    const read = readOnly((sql) => runSql(company.ref, sql));
+    // A company the release has not reached yet has no such function, and naming it would fail.
+    const [installed] = await read("SELECT to_regprocedure('public.app_ai_fleet_position()') IS NOT NULL AS ok");
+    const position = installed.ok ? (await read('SELECT public.app_ai_fleet_position() AS p'))[0].p : null;
+    rows.push({ slug: company.slug, position });
   } catch (error) {
     rows.push({ slug: company.slug, error: error.message });
   }

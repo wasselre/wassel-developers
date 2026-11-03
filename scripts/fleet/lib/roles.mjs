@@ -8,7 +8,9 @@
  * to it: nothing open without row security, nothing visible to strangers or to people who left,
  * and no client visible to an own-scope member without a link to them.
  */
-const PUBLIC_BUCKETS = new Set(['company-public']); // the company profile's logo and public images (20261101110000)
+// The buckets a company publishes on purpose: the company profile's logo and public images
+// (20261101110000), and the website's published photos, PDFs and videos (20261102900000).
+const PUBLIC_BUCKETS = new Set(['company-public', 'company-site']);
 const STRANGER = '00000000-0000-4000-8000-00000000dead';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

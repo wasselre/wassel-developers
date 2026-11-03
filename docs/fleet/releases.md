@@ -65,7 +65,7 @@ The new hash check found 36 files on the test company recorded in an earlier for
 ## Role checks (acceptance test X01)
 
 - **On synthetic data:** `node scripts/test-role-scopes-database.mjs` (also run by `npm test` through `scripts/role-scopes-database.test.mjs`) runs the real migrations in PGlite with an owner, a manager, a team lead, three agents in two teams, a person who leaves, a member removed from Sales and an outsider. It checks own, team and all on clients, follow-up tasks and conversations, exports (which are the rows a person's own reads return), the device cache (`record_cache_delta` and `record_cache_digest`) and files, and that the live checks below catch planted leaks. Widening one role on purpose makes it fail.
-- **On a live company, read-only:** `node scripts/fleet/check-roles.mjs --ref <ref>`, which the rollout runs after migrating each company. In read-only transactions it checks that no table is open without row security, that no bucket is public except the company's own, that nobody signed in and a signed-in stranger see nothing, that every person who left sees nothing, and that every own-scope sales member sees only clients linked to them.
+- **On a live company, read-only:** `node scripts/fleet/check-roles.mjs --ref <ref>`, which the rollout runs after migrating each company. In read-only transactions it checks that no table is open without row security, that no bucket is public except the two a company publishes on purpose (`company-public` for its profile, `company-site` for its website), that nobody signed in and a signed-in stranger see nothing, that every person who left sees nothing, and that every own-scope sales member sees only clients linked to them.
 
 ## Export and restore (acceptance test X02)
 

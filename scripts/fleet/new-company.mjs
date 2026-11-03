@@ -154,6 +154,17 @@ async function main() {
     SET settings = jsonb_set(settings, '{capture}', jsonb_build_object('enabled', true, 'since', now()))
     WHERE kind = 'sales' AND coalesce((settings#>>'{capture,enabled}')::boolean, false) = false`);
 
+  step('AI billing');
+  // Its own invoice prefix, so its AI invoice numbers never meet another company's.
+  const billing = await runSql(ref, "SELECT to_regprocedure('public.app_ai_billing_configure(jsonb)') IS NOT NULL AS present");
+  if (billing[0].present) {
+    const prefix = `WD-${slug.toUpperCase()}`.slice(0, 25);
+    await runSql(ref, `SELECT public.app_ai_billing_configure(${quote(JSON.stringify({ invoice_prefix: prefix }))}::jsonb)`);
+    console.log(`AI invoice prefix ${prefix}; plan, margin and VAT from the defaults (scripts/fleet/ai-billing.mjs changes them)`);
+  } else {
+    console.log('AI billing is not in this chain yet');
+  }
+
   step('Edge Functions');
   await deployFunctions(ref, origin);
 
@@ -167,6 +178,8 @@ async function main() {
   step('Done');
   console.log(`${nameEn}: ${origin}`);
   if (hosting?.dns) console.log(`Add this DNS record at Hostinger: ${hosting.dns}`);
+  // The Admin API can make the workspace but not its key or spend limit, so that script lists the Console steps.
+  console.log(`Before any AI runs: node scripts/fleet/ai-keys.mjs --slug ${slug} (its Anthropic workspace, key and spend limit)`);
 }
 
 main().catch((error) => { console.error(error.message); process.exit(1); });

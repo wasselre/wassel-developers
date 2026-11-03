@@ -1,0 +1,111 @@
+# Client AI: use, limits and billing
+
+Owner approval, 2026-11-03: build the whole plan (https://claude.ai/artifact/TNnL3Yw68MHRzSxHRZgEL2), all three phases at once. Decisions: Wassel holds every AI account and each company gets its own key and Anthropic workspace (a client never brings a key); 30% margin; 3.75 SAR to the dollar; 15% VAT; base plan allowance SAR 300 a month; at the allowance AI pauses unless an admin raised the ceiling; unused allowance does not carry over; invoices ready for any invoicing tool; card payments through Moyasar.
+
+Migrations `20261103800000_ai_billing_core.sql` (prices, settings, the monthly counter, holds, breakers, alerts, month close, invoices, payments, the runner refused) and `20261103800100_ai_budget_waits.sql` (queues wait for AI budget).
+
+## How a call is checked, priced and counted
+
+1. **Before the call** the server takes a hold on the company's month (`app_ai_reserve`). Every wrapper in `api/_lib/aiUsage.ts` does it first (`trackAnthropic`, `trackOpenAiCompat`, `trackedAnthropic`, `trackUnits`), as do the role lanes (`worker/src/ai/roles.ts`) and audio transcription (`falTranscribe.ts`). `worker/src/lib/aiUsage.ts` is the same file (`node scripts/sync-ai-usage-copy.mjs`, `--check` in the tests).
+2. The hold locks **one row per company and month** (`app_ai_months`), so workers running at once cannot spend past the ceiling: no worker reads the total and then acts on it. Locks are always taken month first, then hold, then feature, in the hold and in the ledger trigger alike, so they cannot deadlock.
+3. **Refused** (`AiBudgetRefusal`, thrown before any provider is called, nothing recorded): `budget_reached`, `feature_paused`, `hourly_cap`, or `budget_unavailable` when the database cannot confirm the hold. The check fails closed: a call that cannot be checked cannot be capped. Only with no database credentials at all (local work, tests) does a call go ahead unchecked, as the recorder already warns.
+4. **The ledger row** (`ai_usage`) carries the hold in `meta.ai_hold_id`. Trigger `ai_usage_zz_bill` runs after the cost is filled (`ai_usage_cost_fill`), classifies the call, settles the hold and adds it to the month. It never fails the write; a row it could not classify keeps `bill_class` empty and shows in the fleet report.
+5. **The price**: provider cost from the AI price list × 3.75 × (1 + margin). The month keeps the rate and margin it opened with.
+
+A hold that never reports back expires after 30 minutes and frees its share. A late report still counts, without freeing it twice. A call that reports after its month closed counts in the open month.
+
+| `bill_class` | When | Billed |
+| --- | --- | --- |
+| `billable` | a successful call with a known cost | yes |
+| `failed` | the provider returned an error | no |
+| `unknown` | no price for the model yet | no, until the price is added and `app_ai_reprice_unknown` runs; in an open month it then counts |
+| `wassel` | Wassel's own work: a repair window, a Wassel staff account, or `meta.wassel_own` | no, counted at cost |
+| `blocked` | the runner (a Claude subscription) | no, and a system alert `ai_runner_blocked` |
+
+## The price list
+
+`ai_price_book` is seeded with sourced prices for every model the product's code names: Claude Opus 5.5 ($4 / $20 per million tokens), Sonnet 5.5, Opus 5, 4.8, 4.7, 4.6, Sonnet 5, 4.6, Haiku 4.5, Fable 5 and 5.1 (claude-api reference, cached 2026-10-06), Kimi K3, DeepSeek V4 Pro and the legacy `deepseek-chat` (peak rates), Gemini 3.8 Flash (and its 2027 price) and Gemini Embedding 2, and fal wizper. Cache writes are priced at the 5-minute rate; one-hour writes cost more and the ledger does not tell them apart. Not priced, so unknown and never billed: Haiku 5.5 (its price changes above 100K tokens), the fal image models, Modal.
+
+Prices are Wassel's: the carried-over `ai_price_set`, `ai_account_upsert`, `ai_credit_*`, `ai_balance_*` and `ai_vendor_cost_replace_day` no longer open to `ai.usage_manage` (in a client company that is the client), and nobody signed in reads `ai_usage`, `ai_price_book` or the provider accounts directly, system owners included. People read AI use only through the functions below, which name features, never suppliers, models or Wassel's cost.
+
+After adding a price: `node scripts/fleet/ai-billing.mjs reprice`. It prices only calls of unknown cost; `ai_usage_recost` would also empty a cost the code computed for a model the list does not hold.
+
+## Plans, the allowance and the ceiling
+
+- `app_ai_plans`: `base`, SAR 300 a month. More tiers: `ai-billing.mjs plan --key growth ...` (every company gets the same list). A company's plan: `ai-billing.mjs configure --slug s --plan growth`.
+- The **ceiling** is set by the company's admins (`ai.usage_manage`, Settings → AI use). Empty means the allowance, so nobody gets an extra bill they did not choose. Above the allowance, use continues up to the ceiling and is charged at month end. A ceiling below the allowance stops use there.
+- **Prepaid credit** (card top-ups) raises the ceiling at once and stays until it is used; it pays for use beyond the allowance before anything is invoiced. Unused allowance does not carry over.
+
+## The breaker and the hourly cap, per feature
+
+`app_ai_features`: WhatsApp assistant, client summary, content writer, file reading and tagging, chat and call reading, translation, document and plan reading, project details, market content reading, image design, other. A call's feature is what its code passes (`feature`), else what `app_private.ai_feature_of` reads from its call site.
+
+- A **rejected key** (401/403, `authentication_error`, "invalid x-api-key") or an **exhausted account** (402, credit balance, quota, a per-day 429) pauses the feature at once; **repeated failures** pause it after `failure_limit` (5). One alert each.
+- A paused feature lets **one call** through at `retry_at` (30 minutes after failures, an hour after a key or quota) and stays paused, quietly, if that call fails. A success resumes it and closes its notice.
+- Admins can pause or resume a feature by hand on the page; a feature paused by hand is never tried.
+- **Calls per hour** are capped (`hourly_cap`); the cap refuses with one alert per hour. `ai-billing.mjs` does not change these; `app_ai_feature_configure` does.
+
+## At the limit
+
+- **WhatsApp assistant**: the refusal arrives inside the model call, so the brain hands the chat to a person, the path it takes on any failure (`agent_failure`, with a note that AI is paused). No buyer goes unanswered.
+- **Client summary**: on demand it answers 409 with a plain reason; the queue waits.
+- **Background queues wait**, marked `waiting_for` with the reason: file reading (`file_enrichment_jobs`), client summaries (`app_client_summary_queue`) and the content writer (`mos_writing_jobs`). While the budget is closed their claims take nothing (`app_private.ai_budget_closed`), so even a worker that knows nothing of this stops; a job refused mid-way goes back with its attempt given back (`file_enrichment_wait`, `app_client_summary_wait`, `mos_writing_job_wait`). They resume by themselves when the ceiling is raised, the breaker lets calls through or the month turns. The usage page counts what waits.
+
+## Alerts
+
+To the people chosen on the page, else everyone who holds `ai.usage_manage` (system owners included): in the app (the header's AI notices, `app_ai_notices`) and by browser push, never on WhatsApp, and not to Wassel's operations line (the carried-over `ai_alert_settings` is not used). One each, deduplicated:
+
+- each chosen share of the ceiling (50, 80 and 100 by default; up to five, 1 to 100);
+- the allowance used up, when the ceiling is above it;
+- the ceiling reached, always, whatever shares were chosen;
+- a feature paused by its breaker; an hourly cap reached;
+- an invoice issued or paid; credit added.
+
+## The usage page
+
+Settings → AI use (`/settings/ai-usage`), opened by `ai.usage_view` or `ai.usage_manage`; it came back from the retired list. It shows the month's use in riyals against the allowance and the ceiling, prepaid credit, what was not charged and why, use by feature, person and day, each AI action and its cost (`app_ai_usage_actions`, a page at a time), the statements and invoices, and what waits. Admins (`ai.usage_manage`) set the ceiling and the alerts and pause or resume features. `ai.billing_pay` buys credit and pays invoices by card. No role holds the three keys in existing companies; system owners do, and Roles offers them.
+
+Before a big job the screen shows its likely cost and asks to continue (`useAiCostConfirm`, `app_ai_estimate`): from what the feature's calls cost here in the last 60 days (5 or more), else its per-call limit, and whether it fits what is left. Wired on the writer's "read and find the types"; the document reader and any bulk AI action use the same hook.
+
+## Month close, statements and invoices
+
+`node scripts/fleet/ai-statements.mjs --month 2026-11` reads every company's month (`app_ai_month_summary`) and checks Anthropic's bill: Anthropic's cost report by workspace (`ANTHROPIC_ADMIN_KEY`, the workspace recorded by `ai-keys.mjs`) against the ledger, within 2% or half a dollar. Moonshot, DeepSeek and fal have no per-company bill: the ledger is their only split. Gate before invoicing: one month matches the bills and every unknown cost is explained.
+
+`--close` closes each month (`app_ai_month_close`, two days after the month so late calls count; earlier months first): the statement is frozen, prepaid credit pays for use beyond the allowance, and what is left is invoiced with VAT, numbered `<prefix>-YYYYMM` (`WD-<SLUG>` from `new-company.mjs`), due after the payment terms (14 days). The company's admins are told in the app. A closed month is never rewritten.
+
+The invoice (`/settings/ai-usage/invoice/:id`) carries Wassel's and the buyer's details (`ai-billing.mjs configure --issuer-file .fleet/wassel-issuer.json --buyer-file ...`; never in the repository), the line, VAT and the total, and the month's statement by feature, printable. Payment by bank transfer is recorded with `app_ai_invoice_mark_paid`.
+
+**Ready for any invoicing tool**: no tool is chosen yet. `app_ai_invoice_export` gives each invoice in one neutral shape (`wassel.ai_invoice.v1`: seller, buyer, lines, net, VAT, gross, dates). `--connector file` writes it to `.fleet/invoices/` and marks it sent there; a tool that meets ZATCA's e-invoicing rules then issues the tax invoice, and its link is recorded with `app_ai_invoice_connector_set`, which the invoice page shows. A new connector is a module next to `file` in `ai-statements.mjs`. Until a tool is connected, the database's invoice is not a ZATCA tax invoice and the page says the tax invoice follows.
+
+## Card payments and top-ups (Moyasar, switched off)
+
+`src/lib/isolation/aiBilling.ts`: `cardPaymentsEnabled: false`. Routes `/api/ai-billing/pay`, `/confirm` and `/moyasar-webhook` answer 503 and the page hides its card buttons until a reviewed capability change turns it on, `APP_AI_PAYMENTS_ENABLED=true` and the company's `APP_MOYASAR_SECRET_KEY` is set.
+
+- `pay` (`ai.billing_pay`): the database prices the payment (`app_ai_payment_start`: a top-up of SAR 50 to 20,000 plus VAT, or an open invoice at its total), the server opens a Moyasar invoice and the browser goes to Moyasar's own page. No card detail reaches the app, so no publishable key is needed.
+- Back from Moyasar, `confirm` reads the invoice from Moyasar with the secret key and records what it reports (`settleAiPayment`). The webhook does the same when Moyasar calls (`callback_url`, or a dashboard webhook carrying `APP_MOYASAR_WEBHOOK_TOKEN`): the notice is only a trigger.
+- The database credits only a paid amount that matches to the halala (`app_ai_payment_paid`), once. A top-up raises the ceiling with nobody stepping in; an invoice paid by card is marked paid.
+- The egress guard allows only `POST https://api.moyasar.com/v1/invoices` and `GET .../v1/invoices/<id>`.
+
+## The runner never serves a company
+
+The runner spends a Claude subscription, which may never answer another company's requests. `claude_jobs` takes no rows (trigger `aa_runner_refused`), `enqueueRunnerRead` and `callViaRunner` refuse in code whatever a lane or role setting says, and a ledger row from the runner is flagged, never billed. The runner and `wa-agent` packages already refuse to start (`check-isolation.mjs --worker`).
+
+## Keys, workspaces and the provider cap
+
+`node scripts/fleet/ai-keys.mjs --slug <slug>` (`ANTHROPIC_ADMIN_KEY`) finds or makes the company's Anthropic workspace, records it in `.fleet/<slug>.json`, lists its active keys and works out its monthly spend limit: a fifth above the ceiling at cost (SAR 300 → $74). Two steps stay with a person in Anthropic's Console, because the Admin API offers neither: making the workspace's key and setting the spend limit. `--set-key` then reads the key from stdin, checks it belongs to the workspace, stores it and sets it on the company's Vercel project as `APP_WHATSAPP_ANTHROPIC_KEY`; workers take it as their `ANTHROPIC_API_KEY` secret when deployed. `new-company.mjs` sets the invoice prefix and ends by naming this step.
+
+## The fleet report
+
+`node scripts/fleet/ai-report.mjs` (read only): each company's use against its ceiling, paused features with their reason, models with no price, unclassified rows, open holds, months to close, unpaid invoices and an open repair window. It exits 1 when something needs a person. Repair windows: `ai-billing.mjs repair --slug s --hours 4` (0 ends it); Wassel staff accounts: `ai-billing.mjs staff --slug s --emails ...`; a month rebuilt from its ledger: `ai-billing.mjs recount`.
+
+## Checks
+
+- `node scripts/test-ai-billing-database.mjs` (PGlite, the real migrations, synthetic data; in `npm test` through `scripts/ai-billing-database.test.mjs`): prices and their sources, the old price door closed, the raw ledger closed to people, the hold and its settlement at cost plus the margin, what is never billed, repricing an unknown call, holds that expire, the ceiling and its alerts, the repair window, the admins' ceiling with version checks, alert recipients, the breaker for a rejected key, failures and quota with one probe at a time, the hourly cap, what the page shows and never shows, the estimate, notices, top-ups to the halala, month close with prepaid credit, invoices with VAT and card payment, months in order, the fleet's settings, a recount, the queues waiting and resuming, the runner refused, and a bookkeeping fault never failing the write.
+- `npx vitest run api/_lib/__tests__/aiBudget.test.ts api/_lib/appAgent src/lib/aiUsage src/lib/isolation/aiBilling.test.ts scripts/fleet/aiBilling.test.mjs`.
+
+## Not done, and why
+
+- Streaming calls (`messages.stream` in the deck builder and the data-migration discovery step) are neither metered nor checked; both run only in the generic worker, which is off. Meter and check them before that worker is turned on.
+- The project-details Edge Function always answers 503 and has no budget check of its own.
+- Anthropic's spend limit and key per workspace are Console steps (above). Moonshot, DeepSeek and fal give no per-company key or bill; one key each serves every company, split only by the ledger.
+- The decision list's lawyer review (AI terms in the contract: allowance, ceiling, price changes with notice; buyers' messages going to providers outside the Kingdom) and the accountant's answer on VAT for bills paid to foreign providers are the owner's.

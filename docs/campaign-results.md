@@ -38,7 +38,7 @@ Spend comes from `app_meta_insights_daily` (campaign level), over the Meta campa
 
 ## What waits on others
 
-- Website leads: the website's intake keeps ad tags on each website request. For those leads to be credited, the intake should record a `client_attributions` touch (channel `paid_ad` with the campaign and ad when known). Until then, website leads count as untouched.
+- Website leads are credited since 2026-11-03 (`20261103610000_website_lead_attribution.sql`, `docs/website.md`). Each request handed to Sales records one `client_attributions` touch: `paid_ad` with the app's campaign, execution and ad only when the request carries a Meta ad id the app holds, or a Meta campaign id exactly one app campaign holds; first if the client has none, otherwise last. A paid click the app cannot trace is `other`, never `paid_ad`. Organic, referral and direct are recorded only as a new client's first touch, so a later visit never takes the credit from the ad that brought the client. The app's own Meta ads carry no ids in their links yet: until ad creation adds Meta's URL parameters (`ad_id={{ad.id}}&campaign_id={{campaign.id}}`), a visit from one of them lands as `other`.
 - Spend needs Meta's numbers imported for the company (a reviewed capability change, `docs/ad-attribution.md`). Until then every line reads "spend unknown".
 
 ## Checks

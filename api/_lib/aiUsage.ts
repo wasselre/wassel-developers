@@ -30,6 +30,13 @@
  * `ai_usage_cost` trigger applies the operator-editable `ai_price_book`. That
  * way a provider whose rate we do not know still produces a complete token
  * record, and entering the rate later re-costs the whole history.
+ *
+ * BUDGET (docs/ai-billing.md): before a call, every wrapper here asks the
+ * company's database for a hold on the month's AI budget (`app_ai_reserve`),
+ * which also applies the feature's breaker and hourly cap, and carries the hold
+ * into the call's ledger row, which settles it. A refusal throws
+ * AiBudgetRefusal before any money is spent. Unlike recording, the check fails
+ * closed: a call that cannot be checked is refused.
  */
 
 /** Coarse business bucket a cost report groups by. */
@@ -51,6 +58,24 @@ export type AiProvider =
   | 'runner';
 
 /**
+ * The feature a company sees a call under on its AI usage page, and the unit its
+ * breaker and hourly cap apply to (`app_ai_features`). Optional: without it the
+ * database derives the feature from `callSite` (`app_private.ai_feature_of`).
+ */
+export type AiFeature =
+  | 'whatsapp_assistant'
+  | 'client_summary'
+  | 'studio_writer'
+  | 'file_tagging'
+  | 'conversation_reading'
+  | 'translation'
+  | 'document_reader'
+  | 'project_details'
+  | 'marketing_research'
+  | 'image_design'
+  | 'other';
+
+/**
  * Where a call came from. Every AI call site in the codebase passes one of
  * these; `callSite` is a STABLE slug (normally the module path) because it is
  * what a cost report groups by — renaming it splits the history in two.
@@ -59,6 +84,7 @@ export interface AiCallRef {
   area: AiArea;
   callSite: string;
   operation?: string;
+  feature?: AiFeature;
 }
 
 export interface AiTokenUsage {
@@ -117,6 +143,116 @@ function int(n: number | undefined): number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
+// ---------------------------------------------------------------------------
+// The budget check before a call
+// ---------------------------------------------------------------------------
+
+export type AiRefusalReason = 'budget_reached' | 'feature_paused' | 'hourly_cap' | 'budget_unavailable';
+
+/**
+ * Thrown BEFORE a model call that the company's AI budget, the feature's
+ * breaker or its hourly cap refuses. No provider was called and nothing was
+ * spent. Callers hand the work to a person (the WhatsApp assistant) or put it
+ * back in its queue to wait (background reading); they never retry at once.
+ */
+export class AiBudgetRefusal extends Error {
+  readonly reason: AiRefusalReason;
+  readonly feature: string | null;
+  /** When the feature may try again; null when that depends on a person or the next month. */
+  readonly retryAt: string | null;
+  constructor(reason: AiRefusalReason, feature: string | null, retryAt: string | null, detail?: string) {
+    super(`ai_budget_refused:${reason}${feature ? ` (${feature})` : ''}${detail ? `: ${detail}` : ''}`);
+    this.name = 'AiBudgetRefusal';
+    this.reason = reason;
+    this.feature = feature;
+    this.retryAt = retryAt;
+  }
+}
+
+/** True for a refusal from this module, also across a bundle boundary where `instanceof` fails. */
+export function isAiBudgetRefusal(err: unknown): err is AiBudgetRefusal {
+  return err instanceof AiBudgetRefusal || (err instanceof Error && err.message.startsWith('ai_budget_refused:'));
+}
+
+/** The hold a call took, carried into its ledger row so the database can settle it. */
+export interface AiHold {
+  holdId: string;
+  feature: string;
+}
+
+export interface AiBudgetRequest {
+  callSite: string;
+  feature?: AiFeature;
+  userId?: string | null;
+  /** Expected cost of this call in USD, for a call much bigger than the feature's usual one. */
+  estimateUsd?: number | null;
+  meta?: Record<string, unknown>;
+}
+
+const RESERVE_TIMEOUT_MS = 5_000;
+const REFUSAL_REASONS: readonly string[] = ['budget_reached', 'feature_paused', 'hourly_cap'];
+
+interface ReserveAnswer { ok?: boolean; hold_id?: string; feature?: string; reason?: string; retry_at?: string | null }
+
+/**
+ * Takes a hold on this month's AI budget before one call (`app_ai_reserve`),
+ * which also applies the feature's breaker and hourly cap. Throws
+ * AiBudgetRefusal when the answer is no.
+ *
+ * Fails closed: a hold the database cannot confirm is a refusal
+ * ('budget_unavailable'), because a call that cannot be checked cannot be
+ * capped either. Without database credentials (local work, tests) nothing can
+ * be held or recorded, so the call goes ahead, as recordAiUsage warns.
+ */
+export async function reserveAiBudget(req: AiBudgetRequest): Promise<AiHold | null> {
+  const env = serviceEnv();
+  if (!env) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RESERVE_TIMEOUT_MS);
+  let body: ReserveAnswer | null = null;
+  try {
+    const res = await fetch(`${env.url}/rest/v1/rpc/app_ai_reserve`, {
+      method: 'POST',
+      headers: {
+        apikey: env.key,
+        Authorization: `Bearer ${env.key}`,
+        'Content-Type': 'application/json',
+        'x-wassel-service': 'ai-budget',
+      },
+      body: JSON.stringify({
+        p_feature: req.feature ?? null,
+        p_call_site: req.callSite,
+        p_user_id: req.userId ?? null,
+        p_estimate_usd: typeof req.estimateUsd === 'number' && Number.isFinite(req.estimateUsd) ? req.estimateUsd : null,
+        p_meta: req.meta ?? {},
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      console.error(`[aiUsage] budget check failed for ${req.callSite}: HTTP ${res.status} ${text.slice(0, 300)}`);
+      throw new AiBudgetRefusal('budget_unavailable', req.feature ?? null, null, `HTTP ${res.status}`);
+    }
+    body = (await res.json()) as ReserveAnswer;
+  } catch (err) {
+    if (isAiBudgetRefusal(err)) throw err;
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.error(`[aiUsage] budget check threw for ${req.callSite}: ${msg}`);
+    throw new AiBudgetRefusal('budget_unavailable', req.feature ?? null, null, msg);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (body?.ok && body.hold_id) return { holdId: body.hold_id, feature: body.feature ?? req.feature ?? 'other' };
+  const reason = REFUSAL_REASONS.includes(String(body?.reason)) ? (body?.reason as AiRefusalReason) : 'budget_unavailable';
+  throw new AiBudgetRefusal(reason, body?.feature ?? req.feature ?? null, body?.retry_at ?? null);
+}
+
+/** The call's metadata with its hold, so its ledger row settles the hold under the same feature. */
+export function withHold(meta: Record<string, unknown> | undefined, hold: AiHold | null): Record<string, unknown> | undefined {
+  if (!hold) return meta;
+  return { ...(meta ?? {}), ai_hold_id: hold.holdId, feature: hold.feature };
+}
+
 /**
  * Record ONE model call. Never throws — see the failure posture above.
  * Awaited by callers on purpose: on Vercel Edge the isolate can be frozen the
@@ -147,7 +283,8 @@ export async function recordAiUsage(input: AiUsageInput): Promise<void> {
     entity_kind: input.entityKind ?? null,
     entity_id: input.entityId ?? null,
     request_id: input.requestId ?? null,
-    meta: input.meta ?? {},
+    // The feature travels in meta, which every company's ledger already takes.
+    meta: input.feature && !input.meta?.feature ? { ...(input.meta ?? {}), feature: input.feature } : (input.meta ?? {}),
     // cost_known distinguishes "priced at 0" from "we do not know" — a null
     // cost must never be written as a known zero.
     ...(typeof input.costUsd === 'number' && Number.isFinite(input.costUsd)
@@ -270,6 +407,8 @@ export interface TrackOptions extends AiCallRef {
   entityKind?: string | null;
   entityId?: string | null;
   meta?: Record<string, unknown>;
+  /** See AiBudgetRequest.estimateUsd. */
+  estimateUsd?: number | null;
 }
 
 /**
@@ -281,14 +420,19 @@ export interface TrackOptions extends AiCallRef {
  *   );
  *
  * A thrown provider error is recorded as a `status='error'` row and re-thrown
- * untouched, so the caller's own fallback logic is unaffected.
+ * untouched, so the caller's own fallback logic is unaffected. Every wrapper
+ * here first takes a budget hold (reserveAiBudget) and throws AiBudgetRefusal,
+ * recording nothing, when the company's budget or the feature says no.
  */
 export async function trackAnthropic<T>(opts: TrackOptions, run: () => Promise<T>): Promise<T> {
+  const hold = await reserveAiBudget(opts);
+  const meta = withHold(opts.meta, hold);
   const started = Date.now();
   try {
     const res = await run();
     await recordAiUsage({
       ...opts,
+      meta,
       status: 'ok',
       latencyMs: Date.now() - started,
       ...anthropicTokens(res),
@@ -297,6 +441,7 @@ export async function trackAnthropic<T>(opts: TrackOptions, run: () => Promise<T
   } catch (err) {
     await recordAiUsage({
       ...opts,
+      meta,
       status: 'error',
       error: err instanceof Error ? err.message : String(err),
       latencyMs: Date.now() - started,
@@ -310,11 +455,14 @@ export async function trackAnthropic<T>(opts: TrackOptions, run: () => Promise<T
  * (DeepSeek). `run` must resolve to the PARSED body.
  */
 export async function trackOpenAiCompat<T>(opts: TrackOptions, run: () => Promise<T>): Promise<T> {
+  const hold = await reserveAiBudget(opts);
+  const meta = withHold(opts.meta, hold);
   const started = Date.now();
   try {
     const body = await run();
     await recordAiUsage({
       ...opts,
+      meta,
       status: 'ok',
       latencyMs: Date.now() - started,
       ...openAiCompatTokens(body),
@@ -323,6 +471,7 @@ export async function trackOpenAiCompat<T>(opts: TrackOptions, run: () => Promis
   } catch (err) {
     await recordAiUsage({
       ...opts,
+      meta,
       status: 'error',
       error: err instanceof Error ? err.message : String(err),
       latencyMs: Date.now() - started,
@@ -362,6 +511,9 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
   const wrappedCreate = async (...args: unknown[]): Promise<unknown> => {
     const params = (args[0] ?? {}) as { model?: string };
     const model = ref.modelOverride ?? params.model ?? 'unknown';
+    // Inside the call, so a refusal reaches the caller where any provider error would.
+    const hold = await reserveAiBudget(ref);
+    const meta = withHold(ref.meta, hold);
     const started = Date.now();
     try {
       const res = await originalCreate(...args);
@@ -369,6 +521,7 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
         area: ref.area,
         callSite: ref.callSite,
         operation: ref.operation,
+        feature: ref.feature,
         provider,
         model,
         status: 'ok',
@@ -377,7 +530,7 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
         userId: ref.userId,
         entityKind: ref.entityKind,
         entityId: ref.entityId,
-        meta: ref.meta,
+        meta,
         latencyMs: Date.now() - started,
         ...anthropicTokens(res),
       });
@@ -387,6 +540,7 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
         area: ref.area,
         callSite: ref.callSite,
         operation: ref.operation,
+        feature: ref.feature,
         provider,
         model,
         status: 'error',
@@ -396,7 +550,7 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
         userId: ref.userId,
         entityKind: ref.entityKind,
         entityId: ref.entityId,
-        meta: ref.meta,
+        meta,
         latencyMs: Date.now() - started,
       });
       throw err;
@@ -431,6 +585,8 @@ export interface TrackedClientRef extends AiCallRef {
   entityKind?: string | null;
   entityId?: string | null;
   meta?: Record<string, unknown>;
+  /** See AiBudgetRequest.estimateUsd. */
+  estimateUsd?: number | null;
 }
 
 /**
@@ -443,6 +599,8 @@ export async function trackUnits<T>(
   run: () => Promise<T>,
   unitsOf: (result: T) => number,
 ): Promise<T> {
+  const hold = await reserveAiBudget(opts);
+  const meta = withHold(opts.meta, hold);
   const started = Date.now();
   try {
     const res = await run();
@@ -454,11 +612,12 @@ export async function trackUnits<T>(
       // zero units and say so, rather than dropping the evidence it happened.
       console.error(`[aiUsage] unit counter threw for ${opts.callSite}: ${err instanceof Error ? err.message : String(err)}`);
     }
-    await recordAiUsage({ ...opts, status: 'ok', units, latencyMs: Date.now() - started });
+    await recordAiUsage({ ...opts, meta, status: 'ok', units, latencyMs: Date.now() - started });
     return res;
   } catch (err) {
     await recordAiUsage({
       ...opts,
+      meta,
       status: 'error',
       error: err instanceof Error ? err.message : String(err),
       units: 0,

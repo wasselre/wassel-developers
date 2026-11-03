@@ -327,8 +327,8 @@ AS $$
     CASE
       WHEN p_call_site LIKE 'api/_lib/appAgent%' OR p_call_site LIKE '%wa-agent%' OR p_call_site LIKE '%whatsapp-agent%' THEN 'whatsapp_assistant'
       WHEN p_call_site LIKE 'api/client-summary%' THEN 'client_summary'
-      WHEN p_call_site LIKE '%studio%' OR p_call_site LIKE 'role:script_%' OR p_call_site LIKE 'role:creative_%' THEN 'studio_writer'
-      WHEN p_call_site LIKE '%fileAi%' OR p_call_site LIKE '%file-ai%' OR p_call_site = 'worker/runEnrichmentJob' THEN 'file_tagging'
+      WHEN p_call_site LIKE '%studio%' OR p_call_site LIKE 'role:writer%' OR p_call_site LIKE 'role:script_%' OR p_call_site LIKE 'role:creative_%' THEN 'studio_writer'
+      WHEN p_call_site LIKE '%fileAi%' OR p_call_site LIKE '%file-ai%' OR p_call_site = 'worker/runEnrichmentJob' OR p_call_site LIKE 'role:asset_enrich%' THEN 'file_tagging'
       WHEN p_call_site IN ('worker/runCallAnalysisJob', 'worker/runChatOutcomeJob', 'worker/runInboundMediaJob', 'worker/runCleanTextJob') THEN 'conversation_reading'
       WHEN p_call_site LIKE '%translat%' THEN 'translation'
       WHEN p_call_site LIKE 'edge/project-details%' THEN 'project_details'
@@ -338,12 +338,22 @@ AS $$
     'other')
 $$;
 
+-- The person behind a call as the app knows them: callers pass the app's user id or the sign-in id.
+CREATE FUNCTION app_private.ai_person(p_user uuid) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT CASE WHEN p_user IS NULL THEN NULL ELSE coalesce(
+    (SELECT u.id FROM public.users u WHERE u.id = p_user),
+    (SELECT u.id FROM public.users u WHERE u.auth_uid = p_user ORDER BY u.is_active DESC LIMIT 1),
+    p_user) END
+$$;
+
 -- Wassel's own calls in a company: a repair window the fleet opened, a Wassel staff account, or
--- a call the server marked as Wassel's test. They are counted, never billed.
+-- a call the server marked as Wassel's own (meta.wassel_own). They are counted, never billed.
 CREATE FUNCTION app_private.ai_is_wassel(p_user uuid, p_meta jsonb, p_at timestamptz) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$
-  SELECT coalesce(p_meta->>'wassel_test', '') = 'true'
+  SELECT coalesce(p_meta->>'wassel_own', '') = 'true'
       OR EXISTS (SELECT 1 FROM public.app_ai_billing_settings s WHERE s.id
                    AND ((s.repair_until IS NOT NULL AND s.repair_until > p_at) OR (p_user IS NOT NULL AND p_user = ANY (s.staff_user_ids))))
 $$;
@@ -566,7 +576,7 @@ CREATE FUNCTION public.app_ai_reserve(p_feature text, p_call_site text, p_user_i
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE at_ts timestamptz := clock_timestamp(); m public.app_ai_months; f public.app_ai_features; hour_ts timestamptz;
-  probe boolean := false; wassel boolean; est numeric; cap numeric; hold uuid; fkey text;
+  probe boolean := false; wassel boolean; est numeric; cap numeric; hold uuid; fkey text; person uuid := app_private.ai_person(p_user_id);
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only the server reserves AI budget' USING ERRCODE = 'WS403'; END IF;
   m := app_private.ai_month_open(app_private.ai_month_of(at_ts));
@@ -593,7 +603,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'hourly_cap', 'feature', f.key, 'retry_at', hour_ts + interval '1 hour');
   END IF;
 
-  wassel := app_private.ai_is_wassel(p_user_id, coalesce(p_meta, '{}'::jsonb), at_ts);
+  wassel := app_private.ai_is_wassel(person, coalesce(p_meta, '{}'::jsonb), at_ts);
   est := CASE WHEN wassel THEN 0
     ELSE round(coalesce(nullif(greatest(p_estimate_usd, 0), 0), f.reserve_usd) * m.usd_to_sar * (1 + m.margin_pct / 100), 4) END;
   cap := app_private.ai_ceiling(m);
@@ -610,7 +620,7 @@ BEGIN
     probe_until = CASE WHEN probe THEN at_ts + interval '10 minutes' ELSE probe_until END, updated_at = at_ts
    WHERE key = f.key;
   INSERT INTO public.app_ai_holds(month, feature, call_site, user_id, amount_sar, wassel, probe, created_at, expires_at)
-  VALUES (m.month, f.key, left(coalesce(p_call_site, ''), 200), p_user_id, est, wassel, probe, at_ts, at_ts + interval '30 minutes')
+  VALUES (m.month, f.key, left(coalesce(p_call_site, ''), 200), person, est, wassel, probe, at_ts, at_ts + interval '30 minutes')
   RETURNING id INTO hold;
   IF est > 0 THEN UPDATE public.app_ai_months SET held_sar = held_sar + est, updated_at = at_ts WHERE month = m.month; END IF;
   RETURN jsonb_build_object('ok', true, 'hold_id', hold, 'feature', f.key, 'month', m.month, 'probe', probe, 'wassel', wassel);
@@ -643,6 +653,7 @@ AS $$
 DECLARE h public.app_ai_holds; m public.app_ai_months; cls text; sar numeric; wassel boolean; target date; hold_ref uuid;
 BEGIN
   BEGIN
+    NEW.user_id := app_private.ai_person(NEW.user_id);
     NEW.feature := app_private.ai_feature_of(NEW.call_site, NEW.area, coalesce(NEW.meta, '{}'::jsonb));
     IF coalesce(NEW.meta->>'ai_hold_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
       hold_ref := (NEW.meta->>'ai_hold_id')::uuid;
@@ -747,6 +758,11 @@ DO $runner$ BEGIN
 END $runner$;
 
 -- ---------------------------------------------------------------- what people see
+-- Work waiting in a queue for AI budget, by feature. 20261103800100_ai_budget_waits fills it in.
+CREATE FUNCTION app_private.ai_waiting() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$ SELECT '{}'::jsonb $$;
+
 CREATE FUNCTION app_private.ai_can_view() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$ SELECT app_private.has('technical', 'ai.usage_view') OR app_private.has('technical', 'ai.usage_manage') $$;
@@ -780,6 +796,7 @@ BEGIN
     'remaining_sar', CASE WHEN cap IS NOT NULL THEN greatest(0, round(cap - m.used_sar - m.held_sar, 2)) END,
     'over_sar', greatest(0, round(m.used_sar - m.allowance_sar, 2)),
     'reached_at', m.reached_at, 'vat_pct', m.vat_pct,
+    'waiting', CASE WHEN mon = cur THEN app_private.ai_waiting() ELSE '{}'::jsonb END,
     'calls', jsonb_build_object('billable', m.billable_calls, 'failed', m.failed_calls, 'unknown', m.unknown_calls,
       'free', m.wassel_calls, 'refused', m.refused_calls),
     'features', (SELECT coalesce(jsonb_agg(jsonb_build_object('key', f.key, 'label_ar', f.label_ar, 'label_en', f.label_en,
@@ -1318,11 +1335,11 @@ BEGIN
   FOREACH f IN ARRAY ARRAY[
     'app_private.ai_zone()', 'app_private.ai_month_of(timestamptz)', 'app_private.ai_month_start(date)', 'app_private.ai_month_end(date)',
     'app_private.ai_money(numeric)',
-    'app_private.ai_feature_of(text,text,jsonb)', 'app_private.ai_is_wassel(uuid,jsonb,timestamptz)', 'app_private.ai_month_open(date)',
+    'app_private.ai_feature_of(text,text,jsonb)', 'app_private.ai_person(uuid)', 'app_private.ai_is_wassel(uuid,jsonb,timestamptz)', 'app_private.ai_month_open(date)',
     'app_private.ai_month_view(date)', 'app_private.ai_prepaid_available(date)', 'app_private.ai_ceiling(public.app_ai_months)',
     'app_private.ai_alert_recipients()', 'app_private.ai_tell(text,text,text,text,text)', 'app_private.ai_budget_alerts(date,boolean)',
     'app_private.ai_error_kind(text)', 'app_private.ai_breaker_observe(text,text,text)', 'app_private.ai_release_expired(date)',
-    'app_private.ai_usage_bill()', 'app_private.ai_usage_rebill()', 'app_private.runner_refused()', 'app_private.ai_can_view()',
+    'app_private.ai_usage_bill()', 'app_private.ai_usage_rebill()', 'app_private.runner_refused()', 'app_private.ai_can_view()', 'app_private.ai_waiting()',
     'app_private.ai_month_figures(date)', 'app_private.ai_client_statement(jsonb)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
   END LOOP;

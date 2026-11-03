@@ -19,7 +19,7 @@
  * enrichment is worker-only.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { trackedAnthropic } from './lib/aiUsage.js';
+import { isAiBudgetRefusal, trackedAnthropic } from './lib/aiUsage.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkerEnv } from './env.js';
 import { callRole } from './ai/roles.js';
@@ -297,6 +297,8 @@ export async function runEnrichmentJob(
           );
           if (txErr) console.error(`[enrich] job=${job.id} could not store transcript: ${txErr.message}`);
         } catch (e) {
+          // A budget refusal is not a failed transcript: the whole job waits for AI budget.
+          if (isAiBudgetRefusal(e)) throw e;
           console.log(`[enrich] job=${job.id} transcribe failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
@@ -447,6 +449,7 @@ export async function runEnrichmentJob(
       area: 'marketing',
       callSite: 'worker/runEnrichmentJob',
       operation: 'enrich',
+      feature: 'file_tagging',
     });
     const msg = await client.messages.create({
       model: ENRICH_MODEL,

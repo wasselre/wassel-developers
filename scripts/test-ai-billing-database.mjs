@@ -68,8 +68,25 @@ END $$;
 GRANT EXECUTE ON FUNCTION public.ai_price_set(text, text) TO authenticated;
 CREATE TABLE public.claude_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text, payload jsonb);
 GRANT INSERT ON claude_jobs TO authenticated;
+-- The three queues whose claims the waits migration changes, as production has them.
+ALTER TABLE files ADD COLUMN kind text, ADD COLUMN size_bytes bigint, ADD COLUMN document_type text;
+CREATE TABLE public.file_enrichment_settings(id boolean PRIMARY KEY DEFAULT true, is_enabled boolean NOT NULL DEFAULT true);
+INSERT INTO file_enrichment_settings VALUES (true, true);
+CREATE TABLE public.file_enrichment_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid NOT NULL, status text NOT NULL DEFAULT 'queued',
+  reason text, attempts integer NOT NULL DEFAULT 0, worker_id text, error text, created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz);
+CREATE TABLE public.app_client_summaries(client_id uuid PRIMARY KEY, summary text, covered_until timestamptz, updates_since_full integer DEFAULT 0, version integer DEFAULT 0);
+CREATE TABLE public.app_client_summary_queue(client_id uuid PRIMARY KEY, reason text NOT NULL, force_full boolean NOT NULL DEFAULT false,
+  requested_at timestamptz NOT NULL DEFAULT now(), next_at timestamptz NOT NULL DEFAULT now(), attempts integer NOT NULL DEFAULT 0, claimed_at timestamptz, last_error text);
+CREATE FUNCTION app_private.client_summary_latest(p_client uuid) RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT now() $$;
+CREATE TABLE public.mos_writing_settings(id boolean PRIMARY KEY DEFAULT true, is_enabled boolean NOT NULL DEFAULT true);
+INSERT INTO mos_writing_settings VALUES (true, true);
+CREATE TABLE public.mos_writing_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, status text NOT NULL DEFAULT 'queued', card_id uuid,
+  input jsonb NOT NULL DEFAULT '{}', result jsonb, error text, error_kind text, stage text, attempts integer NOT NULL DEFAULT 0, max_attempts integer NOT NULL DEFAULT 3,
+  worker_id text, heartbeat_at timestamptz, run_after timestamptz NOT NULL DEFAULT now(), cost_usd numeric, requested_by_user_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
 `);
 await load('_ai_billing_core.sql');
+await load('_ai_budget_waits.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -154,7 +171,7 @@ await check('failed calls, unknown costs and Wassel\'s own calls are counted but
   const unknown = await record({ provider: 'moonshot', model: 'kimi-k9', input: 5000 });
   await q(`update app_ai_billing_settings set staff_user_ids = $1`, [`{${PEOPLE.manager}}`]);
   const staff = await record({ input: 100_000, user: PEOPLE.manager });
-  const test = await record({ input: 100_000, meta: { wassel_test: 'true' } });
+  const test = await record({ input: 100_000, meta: { wassel_own: 'true' } });
   assert.deepEqual([failedRow.bill_class, unknown.bill_class, staff.bill_class, test.bill_class], ['failed', 'unknown', 'wassel', 'wassel']);
   assert.equal(failedRow.billed_sar, null); assert.equal(unknown.billed_sar, null);
   const m = await monthRow();
@@ -441,6 +458,61 @@ await check('a recount rebuilds the month from its ledger rows', async () => {
   await q(`update app_ai_months set used_sar = 0, billable_calls = 0 where month = $1`, [month]);
   const m = await server('app_ai_month_recount', month);
   near(m.used_sar, 100_000 / 1e6 * 4 * 3.75 * 1.3); assert.equal(m.billable_calls, 1);
+  await resetMonth();
+});
+
+// ---------------------------------------------------------------- queues wait for AI budget
+const fillToCeiling = () => record({ input: 15_400_000 }); // SAR 300.30: past the 300 ceiling
+await check('file reading takes no work while the budget is closed, marks it waiting, and resumes', async () => {
+  const fileId = uuid(901);
+  await q(`insert into files(id, storage_path, kind, size_bytes) values ($1, 'a/b.pdf', 'document', 10)`, [fileId]);
+  const jobId = (await one(`insert into file_enrichment_jobs(file_id) values ($1) returning id`, [fileId])).id;
+  await fillToCeiling();
+  assert.equal((await q(`select * from file_enrichment_claim_next('w1')`)).length, 0);
+  assert.equal((await one(`select waiting_for from file_enrichment_jobs where id = $1`, [jobId])).waiting_for, 'budget_reached');
+  assert.deepEqual((await call(PEOPLE.owner, 'app_ai_usage', null)).waiting, { file_tagging: 1 });
+  const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
+  await call(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version);
+  const claimed = await q(`select * from file_enrichment_claim_next('w1')`);
+  assert.equal(claimed.length, 1); assert.equal(claimed[0].job_id, jobId); assert.equal(claimed[0].attempts, 1);
+  // Refused mid-way: back to the queue, its attempt given back, not claimed again until its time.
+  assert.equal(await server('file_enrichment_wait', jobId, 'feature_paused', null), true);
+  const back = await one(`select * from file_enrichment_jobs where id = $1`, [jobId]);
+  assert.equal(back.status, 'queued'); assert.equal(back.attempts, 0); assert.equal(back.waiting_for, 'feature_paused');
+  assert.equal((await q(`select * from file_enrichment_claim_next('w1')`)).length, 0);
+  await q(`update file_enrichment_jobs set not_before = now() - interval '1 second' where id = $1`, [jobId]);
+  assert.equal((await q(`select * from file_enrichment_claim_next('w1')`)).length, 1);
+  await resetMonth();
+});
+
+await check('client summaries and the writer wait the same way', async () => {
+  const client = uuid(902);
+  await q(`insert into app_client_summary_queue(client_id, reason) values ($1, 'opened_no_summary')`, [client]);
+  await q(`insert into mos_writing_jobs(kind) values ('write')`);
+  await fillToCeiling();
+  assert.deepEqual(await server('app_client_summary_claim', 3), []);
+  const waiting = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
+  assert.equal(waiting.waiting_for, 'budget_reached'); assert.ok(new Date(waiting.next_at) > new Date(), 'the minute timer stops posting');
+  assert.equal((await q(`select * from mos_writing_job_claim('w1', array['write'])`)).length, 0);
+  assert.equal((await one(`select waiting_for from mos_writing_jobs`)).waiting_for, 'budget_reached');
+  const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
+  assert.deepEqual(usage.waiting, { client_summary: 1, studio_writer: 1 });
+  await call(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version);
+  await q(`update app_client_summary_queue set next_at = now() - interval '1 second'`);
+  const claimed = await server('app_client_summary_claim', 3);
+  assert.equal(claimed.length, 1);
+  await server('app_client_summary_wait', client, 'hourly_cap', null);
+  const back = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
+  assert.equal(back.attempts, 0); assert.equal(back.claimed_at, null); assert.equal(back.waiting_for, 'hourly_cap');
+  const job = (await q(`select * from mos_writing_job_claim('w1', array['write'])`))[0];
+  assert.ok(job, 'the writer claims once the ceiling allows');
+  assert.equal(await server('mos_writing_job_wait', job.id, 'w1', 'budget_reached', null), 'waiting');
+  const wjob = await one(`select * from mos_writing_jobs where id = $1`, [job.id]);
+  assert.equal(wjob.status, 'queued'); assert.equal(wjob.attempts, 0); assert.ok(new Date(wjob.run_after) > new Date());
+  assert.equal(await server('mos_writing_job_wait', job.id, 'w1', 'budget_reached', null), 'ignored');
+  const check2 = await server('app_ai_budget_check', 'studio_writer');
+  assert.equal(check2.open, true);
+  await db.exec(`DELETE FROM app_client_summary_queue; DELETE FROM mos_writing_jobs;`);
   await resetMonth();
 });
 

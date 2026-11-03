@@ -13,7 +13,10 @@ beforeEach(() => {
   create.mockReset();
   vi.stubEnv('APP_WHATSAPP_ANTHROPIC_KEY', 'test-key');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-key');
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 201 })));
+  // The company's database: the budget hold is granted, ledger rows are accepted.
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/rpc/app_ai_reserve')
+    ? Response.json({ ok: true, hold_id: '22222222-2222-4222-8222-222222222222', feature: 'whatsapp_assistant' })
+    : new Response(null, { status: 201 }))));
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -38,6 +41,17 @@ describe('the assistant\'s model call', () => {
       create.mockResolvedValue({ stop_reason, content: [], usage: { input_tokens: 1, output_tokens: 1 } });
       await expect(createAgentGenerator()(request)).rejects.toThrow(`Model stopped: ${stop_reason}`);
     }
+  });
+  it('at the AI ceiling the model is never called, and the refusal reaches the brain as a failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: false, reason: 'budget_reached', feature: 'whatsapp_assistant' })));
+    await expect(createAgentGenerator()(request)).rejects.toThrow(/ai_budget_refused:budget_reached/);
+    expect(create).not.toHaveBeenCalled();
+    expect(rows()).toEqual([]);
+  });
+  it('carries its budget hold into the ledger row', async () => {
+    create.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Hi' }], usage: { input_tokens: 1, output_tokens: 1 } });
+    await createAgentGenerator()(request);
+    expect(rows()[0]!.meta).toMatchObject({ ai_hold_id: '22222222-2222-4222-8222-222222222222', feature: 'whatsapp_assistant' });
   });
   it('stays off without its key', () => {
     vi.stubEnv('APP_WHATSAPP_ANTHROPIC_KEY', '');

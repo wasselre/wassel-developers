@@ -21,7 +21,7 @@ import { sumCosts, round6 } from './pricing.js';
 import { createAnthropicProvider } from './providers/anthropic.js';
 import { createModalEmbedProvider } from './providers/modalEmbed.js';
 import { createGeminiEmbedProvider, TEXT_DIM, VISUAL_DIM } from './providers/geminiEmbed.js';
-import { recordAiUsage, type AiArea } from '../lib/aiUsage.js';
+import { recordAiUsage, reserveAiBudget, withHold, type AiArea } from '../lib/aiUsage.js';
 import {
   EMBEDDING_PROVIDER_KINDS,
   PROVIDER_KINDS,
@@ -296,12 +296,15 @@ function trackSite(key: RoleKey | null, cfg: RoleConfig, ctx: AiContext): string
  * Run one structured LLM call for a role. `role` may be a RoleKey (resolved
  * through ctx.roles → ctx.sb → cache → CODE_DEFAULTS) or an explicit RoleConfig.
  * Throws `provider:`-prefixed errors only (any other throw from a provider is
- * re-wrapped so lanes can map it to error_kind).
+ * re-wrapped so lanes can map it to error_kind). The one exception comes before
+ * any provider call: AiBudgetRefusal, when the company's AI budget or the
+ * feature's breaker says no, which means wait, not fail.
  */
 export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, ctx: AiContext = {}): Promise<CallResult<T>> {
   const { key, cfg } = await resolveOne(role, ctx);
   if (isEmbeddingProvider(cfg.provider)) throw providerError(cfg.provider, `role '${key ?? cfg.model}' is an embedding role — use embed()`);
   const provider = llmFor(cfg.provider, ctx);
+  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx) });
   const started = Date.now();
   try {
     const res = await provider.call<T>(cfg, req);
@@ -314,6 +317,7 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
       inputTokens: res.usage?.in ?? 0,
       outputTokens: res.usage?.out ?? 0,
       latencyMs: res.latency_ms ?? Date.now() - started,
+      meta: withHold(undefined, hold),
       // The provider already priced this call from the same tier table the
       // price book is seeded from; pass it through rather than re-deriving it.
       ...(res.cost_usd === null || res.cost_usd === undefined
@@ -330,6 +334,7 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
       status: 'error',
       error: err instanceof Error ? err.message : String(err),
       latencyMs: Date.now() - started,
+      meta: withHold(undefined, hold),
     });
     throw ensurePrefixed(cfg.provider, err, `callRole(${key ?? cfg.model})`);
   }
@@ -348,6 +353,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
   const { key, cfg } = await resolveOne(role, ctx);
   if (!isEmbeddingProvider(cfg.provider)) throw providerError(cfg.provider, `role '${key ?? cfg.model}' is not an embedding role (provider=${cfg.provider})`);
   const provider = embedderFor(cfg.provider, ctx);
+  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx) });
   const started = Date.now();
   const inputs = (input.texts?.length ?? 0) + (input.image_urls?.length ?? 0);
   try {
@@ -361,7 +367,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
       latencyMs: res.latency_ms ?? Date.now() - started,
       units: inputs,
       unitKind: input.image_urls?.length ? 'image' : null,
-      meta: { vectors: res.vectors?.length ?? 0, dim: res.dim ?? null },
+      meta: withHold({ vectors: res.vectors?.length ?? 0, dim: res.dim ?? null }, hold),
       // Gemini reports tokens per modality and prices them exactly; Modal
       // bills container time we cannot see here (null = unknown, never 0).
       ...(typeof res.cost_usd === 'number' ? { costUsd: res.cost_usd } : {}),
@@ -376,6 +382,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
       status: 'error',
       error: err instanceof Error ? err.message : String(err),
       latencyMs: Date.now() - started,
+      meta: withHold(undefined, hold),
     });
     throw ensurePrefixed(cfg.provider, err, `embed(${key ?? cfg.model})`);
   }
@@ -386,6 +393,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
   const { cfg } = await resolveOne('embed_text', ctx);
   const provider = embedderFor(cfg.provider, ctx);
   if (!provider.embedQuery) throw providerError(cfg.provider, 'embedding provider has no embedQuery()');
+  const hold = await reserveAiBudget({ callSite: 'role:embed_query' });
   const started = Date.now();
   try {
     const res = await provider.embedQuery(text);
@@ -398,6 +406,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
       latencyMs: res.latency_ms ?? Date.now() - started,
       units: 1,
       unitKind: 'query',
+      meta: withHold(undefined, hold),
       ...(typeof res.cost_usd === 'number' ? { costUsd: res.cost_usd } : {}),
     });
     return res;
@@ -410,6 +419,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
       status: 'error',
       error: err instanceof Error ? err.message : String(err),
       latencyMs: Date.now() - started,
+      meta: withHold(undefined, hold),
     });
     throw ensurePrefixed(cfg.provider, err, 'embedQuery');
   }

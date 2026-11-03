@@ -5,6 +5,7 @@ import { makeServiceClient } from './lib/serviceClient.js';
 import { loadFileAiEnvironment, fileAiFetch } from './fileAi/capability.js';
 import { runEnrichmentJob, type EnrichmentJob } from './runEnrichmentJob.js';
 import { sweepPrivateAudio } from './fileAi/privateAudio.js';
+import { isAiBudgetRefusal } from './lib/aiUsage.js';
 
 const env = loadFileAiEnvironment();
 globalThis.fetch = fileAiFetch(globalThis.fetch);
@@ -42,6 +43,14 @@ while (!stopping) {
         console.log(`[file-ai] completed job=${job.id}`);
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
+        if (isAiBudgetRefusal(e)) {
+          // The AI ceiling is reached or file reading is paused: the job waits in the queue with its
+          // attempt given back; the claim takes nothing until the budget allows (docs/ai-billing.md).
+          console.warn(`[file-ai] job=${job.id} waits for AI budget: ${e.reason}`);
+          const waited = await sb.rpc('file_enrichment_wait', { p_job_id: job.id, p_reason: e.reason, p_until: e.retryAt });
+          if (waited.error) console.error(`[file-ai] wait recording: ${waited.error.message}`);
+          continue;
+        }
         console.error(`[file-ai] job=${job.id} failed: ${message}`);
         const failed = await sb.rpc('file_enrichment_fail', { p_job_id: job.id, p_error: message });
         if (failed.error) console.error(`[file-ai] failure recording: ${failed.error.message}`);

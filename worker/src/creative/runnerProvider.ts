@@ -60,6 +60,15 @@ interface ClaudeJobRow {
   error?: string | null;
 }
 
+/**
+ * The runner spends a Claude subscription, which may never answer a company's requests
+ * (docs/ai-billing.md). It is refused here, whatever a lane or role setting says, and the
+ * database refuses its queue too (claude_jobs takes no rows).
+ */
+function refuseRunner(where: string): void {
+  throw creativeProviderError('runner', `${where}: refused, a Claude subscription never serves a company`);
+}
+
 function requireSb(sb: RunnerClient | undefined, where: string): RunnerClient {
   if (!sb) throw creativeProviderError('runner', `${where}: no Supabase client (opts.sb) — cannot reach claude_jobs`);
   return sb;
@@ -76,6 +85,7 @@ export async function enqueueRunnerRead(
   items: RunnerManifestItem[],
   params: Record<string, unknown> = {},
 ): Promise<string> {
+  refuseRunner(`enqueueRunnerRead(${kind})`);
   if (!RUNNER_JOB_KINDS.includes(kind)) {
     throw creativeProviderError('runner', `enqueueRunnerRead: kind '${String(kind)}' is not one of ${RUNNER_JOB_KINDS.join('|')}`);
   }
@@ -157,6 +167,7 @@ export async function callViaRunner<T>(
   req: CallRequest,
   opts: RunnerOptions = {},
 ): Promise<CreativeCallResult<T>> {
+  refuseRunner(`callViaRunner(${kind})`);
   const sb = requireSb(opts.sb, `callViaRunner(${kind})`);
   const now = opts.now ?? (() => Date.now());
   const items: RunnerManifestItem[] = (req.images ?? []).map((im, i) =>

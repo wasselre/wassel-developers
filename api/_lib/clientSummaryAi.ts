@@ -51,13 +51,13 @@ export function summaryUserContent(language: 'ar' | 'en', payload: unknown, mode
   ].join('\n');
 }
 
-export interface KimiCall { system: string; user: string; thinking: boolean; callSite: string; operation?: string; timeoutMs?: number }
+export interface KimiCall { system: string; user: string; thinking: boolean; callSite: string; operation?: string; timeoutMs?: number; userId?: string | null }
 
 /** One Kimi K3 completion; thinking on writes better, off answers in seconds. */
-export async function kimiSummary({ system, user, thinking, callSite, operation, timeoutMs = 120_000 }: KimiCall): Promise<string> {
+export async function kimiSummary({ system, user, thinking, callSite, operation, timeoutMs = 120_000, userId = null }: KimiCall): Promise<string> {
   const apiKey = process.env[capability.credentialEnvironmentVariable];
   if (!apiKey) throw new Error(`${capability.credentialEnvironmentVariable} is not configured`);
-  const body = await trackOpenAiCompat({ area: 'sales', callSite, operation, provider: 'moonshot', model: SUMMARY_MODEL }, async () => {
+  const body = await trackOpenAiCompat({ area: 'sales', callSite, operation, feature: 'client_summary', provider: 'moonshot', model: SUMMARY_MODEL, userId }, async () => {
     const res = await fetch(capability.apiOrigin + capability.chatPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -70,7 +70,7 @@ export async function kimiSummary({ system, user, thinking, callSite, operation,
       signal: AbortSignal.timeout(timeoutMs),
     });
     const json = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } };
-    if (!res.ok) throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${json.error?.message ?? 'no message'}`);
     return json;
   });
   const out = (body.choices?.[0]?.message?.content ?? '').trim();

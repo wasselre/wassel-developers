@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiBudgetRefusal, isAiBudgetRefusal, reserveAiBudget, trackAnthropic, trackedAnthropic, withHold } from '../aiUsage';
+
+const URL_BASE = 'https://fakeproject0.supabase.co';
+type Call = { url: string; body: Record<string, unknown> };
+
+function stubDatabase(reserveAnswer: unknown, reserveStatus = 200) {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body?: string }) => {
+    const body = init?.body ? JSON.parse(init.body) : {};
+    calls.push({ url, body });
+    if (url.endsWith('/rpc/app_ai_reserve')) {
+      return new Response(JSON.stringify(reserveAnswer), { status: reserveStatus, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('', { status: 201 });
+  }));
+  return calls;
+}
+
+describe('the AI budget check before a call', () => {
+  beforeEach(() => {
+    vi.stubEnv('SUPABASE_URL', URL_BASE);
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key-for-tests');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('takes a hold first and carries it into the ledger row', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'client_summary' });
+    const run = vi.fn(async () => ({ usage: { input_tokens: 10, output_tokens: 2 } }));
+    await trackAnthropic({ area: 'sales', callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', userId: 'u1' }, run);
+    expect(calls[0].url).toBe(`${URL_BASE}/rest/v1/rpc/app_ai_reserve`);
+    expect(calls[0].body).toMatchObject({ p_call_site: 'api/client-summary', p_user_id: 'u1' });
+    expect(run).toHaveBeenCalledTimes(1);
+    const row = calls.find((c) => c.url.endsWith('/rest/v1/ai_usage'))!.body;
+    expect(row.meta).toMatchObject({ ai_hold_id: '11111111-1111-4111-8111-111111111111', feature: 'client_summary' });
+  });
+
+  it('refuses before the provider is called, and records nothing', async () => {
+    const calls = stubDatabase({ ok: false, reason: 'budget_reached', feature: 'whatsapp_assistant' });
+    const run = vi.fn();
+    const err = await trackAnthropic({ area: 'sales', callSite: 'api/_lib/appAgent', provider: 'anthropic', model: 'claude-opus-5-5' }, run).catch((e) => e);
+    expect(err).toBeInstanceOf(AiBudgetRefusal);
+    expect(err.reason).toBe('budget_reached');
+    expect(err.feature).toBe('whatsapp_assistant');
+    expect(run).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.url.endsWith('/ai_usage'))).toBe(false);
+  });
+
+  it('fails closed when the database cannot confirm the hold', async () => {
+    stubDatabase({ message: 'function not found' }, 404);
+    const err = await reserveAiBudget({ callSite: 'x' }).catch((e) => e);
+    expect(isAiBudgetRefusal(err)).toBe(true);
+    expect(err.reason).toBe('budget_unavailable');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    expect((await reserveAiBudget({ callSite: 'x' }).catch((e) => e)).reason).toBe('budget_unavailable');
+  });
+
+  it('passes the breaker\'s retry time on, and reads an unknown answer as unavailable', async () => {
+    stubDatabase({ ok: false, reason: 'feature_paused', feature: 'file_tagging', retry_at: '2026-11-04T01:00:00Z' });
+    const paused = await reserveAiBudget({ callSite: 'worker/runEnrichmentJob' }).catch((e) => e);
+    expect(paused.reason).toBe('feature_paused');
+    expect(paused.retryAt).toBe('2026-11-04T01:00:00Z');
+    stubDatabase({ ok: false, reason: 'something_new' });
+    expect((await reserveAiBudget({ callSite: 'x' }).catch((e) => e)).reason).toBe('budget_unavailable');
+  });
+
+  it('a wrapped client checks inside create, so a refusal reaches the caller like a provider error', async () => {
+    stubDatabase({ ok: false, reason: 'hourly_cap', feature: 'whatsapp_assistant' });
+    const create = vi.fn();
+    const client = trackedAnthropic({ messages: { create } }, { area: 'sales', callSite: 'api/_lib/appAgent' });
+    const err = await client.messages.create({ model: 'claude-opus-5-5' }).catch((e: unknown) => e);
+    expect(isAiBudgetRefusal(err)).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('without database credentials nothing can be held, and the call goes ahead', async () => {
+    vi.unstubAllEnvs();
+    vi.stubEnv('SUPABASE_URL', '');
+    vi.stubEnv('VITE_SUPABASE_URL', '');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    expect(await reserveAiBudget({ callSite: 'x' })).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(withHold({ a: 1 }, null)).toEqual({ a: 1 });
+  });
+});

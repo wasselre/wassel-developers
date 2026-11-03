@@ -6,6 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AiContext } from '../ai/index.js';
+import { isAiBudgetRefusal } from '../lib/aiUsage.js';
 import { JobCancelled, newSpend, spentUsd, type JobCtx, type JobRow } from './context.js';
 import { runProfileBuild, runProfileRead, runProfileSamples } from './profiles.js';
 import { runWrite } from './write.js';
@@ -66,6 +67,14 @@ export async function runOne(deps: WriterDeps): Promise<boolean> {
   } catch (err) {
     if (err instanceof JobCancelled) {
       log('stopped: the job was cancelled or swept');
+      return true;
+    }
+    if (isAiBudgetRefusal(err)) {
+      // The AI ceiling is reached or the writer is paused: the job waits with its attempt given
+      // back, and the claim takes nothing until the budget allows (docs/ai-billing.md).
+      log(`waits for AI budget: ${err.reason}`);
+      const w = await sb.rpc('mos_writing_job_wait', { p_job_id: job.id, p_worker_id: workerId, p_reason: err.reason, p_until: err.retryAt });
+      if (w.error) console.error(`[studio-writer] wait write failed for ${job.id}: ${w.error.message}`);
       return true;
     }
     const message = err instanceof Error ? err.message : String(err);

@@ -19,6 +19,7 @@ import { isolatedHandler } from './_lib/isolation.js';
 import { withAuth, jsonError, jsonOk } from './_lib/auth.js';
 import { requirePermission } from './_lib/workspaceAccess.js';
 import { SYSTEM_PROMPT, kimiSummary, summaryUserContent } from './_lib/clientSummaryAi.js';
+import { isAiBudgetRefusal } from './_lib/aiUsage.js';
 
 export const config = {
   runtime: 'edge',
@@ -30,7 +31,7 @@ const MAX_FACTS_CHARS = 60_000;
 
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
-  return withAuth(req, async () => {
+  return withAuth(req, async (user) => {
     await requirePermission(req, [['sales', 'clients.view']]);
     let body: { facts?: unknown; language?: 'ar' | 'en' };
     try {
@@ -48,9 +49,14 @@ async function handler(req: Request): Promise<Response> {
     if (size > MAX_FACTS_CHARS) return jsonError(400, `facts too large (${size} chars; max ${MAX_FACTS_CHARS})`);
     try {
       const result = await kimiSummary({ system: SYSTEM_PROMPT, user: summaryUserContent(body.language === 'en' ? 'en' : 'ar', body.facts),
-        thinking: false, callSite: 'api/client-summary', timeoutMs: 55_000 });
+        thinking: false, callSite: 'api/client-summary', timeoutMs: 55_000, userId: user.userId });
       return jsonOk({ result });
     } catch (err) {
+      if (isAiBudgetRefusal(err)) {
+        return jsonError(409, err.reason === 'budget_reached'
+          ? 'AI is paused: the AI ceiling for this month is reached. An admin can raise it in Settings > AI use.'
+          : 'AI summaries are paused for now. They resume by themselves; see Settings > AI use.');
+      }
       return jsonError(502, `client-summary failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   });

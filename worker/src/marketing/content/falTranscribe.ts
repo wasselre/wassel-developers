@@ -174,7 +174,7 @@ export function detectLanguage(text: string, inferred?: string[]): string | null
  * Empty-text chunks are dropped. Returns whether the input was out of order so
  * the caller can decide to rebuild `text` from the sorted chunks.
  */
-import { recordAiUsage, type AiCallRef } from '../../lib/aiUsage.js';
+import { recordAiUsage, reserveAiBudget, withHold, type AiCallRef } from '../../lib/aiUsage.js';
 export function chunksToSegments(chunks: FalChunk[] | undefined): { segments: TranscriptSegment[]; reordered: boolean } {
   let prevEnd = 0;
   const raw: TranscriptSegment[] = [];
@@ -278,6 +278,8 @@ export async function transcribeAudioUrl(
   const started = Date.now();
   const knownMinutes = typeof durationMs === 'number' && durationMs > 0 ? durationMs / 60000 : 0;
   const model = (options.model ?? falEnv().model).replace(/^\//, '');
+  // The budget hold comes first: a refusal throws before fal is called.
+  const hold = await reserveAiBudget({ ...options.track, estimateUsd: knownMinutes ? knownMinutes * USD_PER_AUDIO_MINUTE : null });
   try {
     const res = await transcribeAudioUrlInner(audioUrl, durationMs, options);
     await recordAiUsage({
@@ -291,7 +293,7 @@ export async function transcribeAudioUrl(
       units: knownMinutes || res.costUsd / USD_PER_AUDIO_MINUTE,
       unitKind: 'minute',
       latencyMs: Date.now() - started,
-      meta: { language: res.language, segments: res.segments.length, requested_language: options.language ?? null },
+      meta: withHold({ language: res.language, segments: res.segments.length, requested_language: options.language ?? null }, hold),
       ...(typeof res.costUsd === 'number' ? { costUsd: res.costUsd } : {}),
     });
     return res;
@@ -305,6 +307,7 @@ export async function transcribeAudioUrl(
       units: 0,
       unitKind: 'minute',
       latencyMs: Date.now() - started,
+      meta: withHold(undefined, hold),
     });
     throw err;
   }

@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { JSONSchema } from '../ai/index.js';
+import { isAiBudgetRefusal } from '../lib/aiUsage.js';
 import {
   POST_GOAL_KEYS, applyProfileArabic, applySampleArabic, cleanProfileSpec, companyLabel, dedupePosts, median, pickBuildPosts, placeEveryPost, preselectType,
   profileArabicGaps, profileShapeIssues, sampleArabicGaps, sampleGoals,
@@ -291,7 +292,8 @@ async function samplesFor(ctx: JobCtx, p: ProfileRow, version: number, spec: Pro
     }
     await mark({ samples, samples_status: 'done', samples_error: null });
   } catch (e) {
-    await mark({ samples_status: 'failed', samples_error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) });
+    // A budget refusal is not a failure: the job waits in its queue and the samples are written later.
+    if (!isAiBudgetRefusal(e)) await mark({ samples_status: 'failed', samples_error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) });
     throw e;
   }
 }

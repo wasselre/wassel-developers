@@ -9,6 +9,7 @@ import {
   type AssistantSettings,
 } from '../../../src/lib/whatsappAgent/settings.js';
 import config from '../../../config/whatsapp-agent.json';
+import { isAiBudgetRefusal } from '../aiUsage.js';
 
 export type ModelBlock = {
     type: 'text';
@@ -85,6 +86,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     let usage = { input_tokens: 0, output_tokens: 0 };
     let problems: string[] = [];
     let modelUsed = false;
+    let aiPaused = false;
     const firstReply = !ctx.messages.some(m => m.role === 'agent');
     const opening = firstReply ? openingLine(settings, company, language, ctx.inside_team_hours ?? true) : null;
     const make = (reply: string | null, extra: { fallback?: boolean; opening?: string | null } = {}): AgentPlan => ({
@@ -184,9 +186,13 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     catch (error) {
         console.error('[appAgent] model turn failed:', error instanceof Error ? error.message : String(error));
         problems.push('Model unavailable or turn deadline exceeded');
+        aiPaused = isAiBudgetRefusal(error);
     }
     // Do not dispatch unguarded actions after generation/validation failure.
     tools.actions.splice(0);
-    tools.handover('agent_failure', 'Model or fact/style validation failed. Review the original conversation.');
+    // At the AI ceiling or a paused assistant the chat goes to a person the same way, so no buyer waits.
+    tools.handover('agent_failure', aiPaused
+        ? 'AI is paused for this company: the month\'s AI ceiling is reached or the assistant is paused (Settings > AI use). A person needs to answer.'
+        : 'Model or fact/style validation failed. Review the original conversation.');
     return make(fallbackText(language), { fallback: true, opening: refusedNow.length ? lead : null });
 }

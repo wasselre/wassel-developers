@@ -19,11 +19,11 @@ All six are additive and backward compatible. Every table has row security on an
 
 | Piece | State | Waits on |
 | --- | --- | --- |
-| Workspace, portfolio, leasing, inspections, import, maintenance, Today | Built and tested on branch `claude/property-management-6761427d` | The owner's release command; the migrations are applied nowhere |
+| Workspace, portfolio, leasing, inspections, import, maintenance, Today | Released on 3 November 2026 to `main` and the test company (release `20261103-pm-00453f0`, the six migrations). The live write run below passed there as the system owner and kept nothing | Mena, through the staged rollout. The property workspace has its nine roles and no members until the owner adds people |
 | Rent and owner money | Built, **off** (`rent_enabled` false) | An accountant's posting rules. The switch refuses to turn on without `rent_rules_note` naming who approved them |
-| Ejar | A ledger of steps people take on Ejar's own site (`ejar_mode` `manual`); the connector mode refuses | Ejar's answer on how a system joins its integration programme. The enquiry is drafted, not sent (Claude Doc "Ejar integration enquiry (draft)", https://claude.ai/artifact/48wUbn7ngiuHXkxwXC4AfA) |
+| Ejar | A ledger of steps people take on Ejar's own site (`ejar_mode` `manual`); the connector mode refuses | Ejar's answer on how a system joins its integration programme. The owner sent the enquiry on 3 November 2026 (draft: Claude Doc "Ejar integration enquiry (draft)", https://claude.ai/artifact/48wUbn7ngiuHXkxwXC4AfA) |
 | Owner, tenant and contractor portals | Built, all three **off** | Statements and dues also need rent on. Files are not shown in the portals until file access follows role scopes |
-| Routes and page grants | Three routes in `src/App.tsx`, thirteen entries in `src/lib/access/pages.ts`, in their own commit | Both files were claimed by other sessions when this was built; the release owner routes the lines |
+| Routes and page grants | Three routes in `src/App.tsx`, thirteen entries in `src/lib/access/pages.ts` | Released with the owner's approval on 3 November 2026 (both files were claimed by other sessions when this was built) |
 
 ## Model
 
@@ -131,6 +131,8 @@ node scripts/verify.mjs --full
 ```
 
 On 2026-11-03 the 48 database checks and every repo check passed except `npm audit`, which reports a moderate `minimatch` advisory through `exceljs` that predates this branch. Every section was walked at 375 px in Arabic and English with money on and off: no overflow, no raw codes. A read-only check the same day on the test company (`wd-test`) and Mena (`wd-mena`): the two functions the leasing migration patches (`wa_agent_block`, `wa_agent_followup_tick`) are byte-identical there to the test chain's (same `pg_get_functiondef` md5), each patch text occurs exactly once, the access helpers exist, and no `property` kind, `app_pm_*` object or `pm.*` key exists yet. Then all six migrations ran on the test company in one transaction that ends in a deliberate error, followed by a smoke run as its system owner through the public functions (a building, a unit, an owner, a tenant and a contractor, ownership, an approved agreement, unit states, a lease drafted, approved and given an Ejar number, an enquiry, a repair with an approved quote, an import applied and undone, and every read). It reported 41 tables, 45 public functions, 32 keys and 9 roles; both assistant functions patched; rent, finance, deposits and reminders refusing `rent_off`; the portal `portal_closed`; and the rent switch `rent_rules_required`. A read afterwards found nothing kept and both shared functions unchanged.
+
+At the release the same day the six migrations were applied to the test company for good (about 2 seconds each; 219 files recorded, none pending), the live role checks passed 4 of 4 (every new table has row security), and the same smoke run, as the system owner and rolled back, gave the same result. A read afterwards found no units, people, leases or log rows kept.
 
 ## Known follow-ups
 

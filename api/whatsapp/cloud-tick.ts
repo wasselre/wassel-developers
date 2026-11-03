@@ -1,4 +1,5 @@
 import { isolatedHandler } from '../_lib/isolation.js';
+import { nodeRoute } from '../_lib/whatsappCloud/nodeRoute.js';
 /**
  * POST /api/whatsapp/cloud-tick   (Authorization: Bearer APP_WA_CLOUD_TICK_SECRET)
  *
@@ -46,4 +47,5 @@ async function handler(req: Request): Promise<Response> {
   return jsonOk({ flows, broadcasts, templates });
 }
 
-export default isolatedHandler(handler);
+// Vercel's Node runtime passes Node's request and response: nodeRoute adapts them.
+export default isolatedHandler(nodeRoute(handler));

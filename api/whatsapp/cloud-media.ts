@@ -1,4 +1,5 @@
 import { isolatedHandler } from '../_lib/isolation.js';
+import { nodeRoute } from '../_lib/whatsappCloud/nodeRoute.js';
 /**
  * GET /api/whatsapp/cloud-media?id=wc_<media id>
  *
@@ -67,4 +68,5 @@ async function handler(req: Request): Promise<Response> {
   });
 }
 
-export default isolatedHandler(handler);
+// Vercel's Node runtime passes Node's request and response: nodeRoute adapts them.
+export default isolatedHandler(nodeRoute(handler));

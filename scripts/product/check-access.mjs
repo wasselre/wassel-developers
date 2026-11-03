@@ -62,6 +62,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/sales/intake.ts': 'service: bearer APP_SALES_INTAKE_SECRET',
   'api/sales/sweep.ts': 'service: bearer CRON_SECRET',
   'api/client-summary-worker.ts': 'service: bearer CLIENT_SUMMARY_WORKER_SECRET',
+  'api/whatsapp/cloud-tick.ts': 'service: bearer APP_WA_CLOUD_TICK_SECRET',
   'api/whatsapp/agent-turn.ts': 'service: the agent runner\'s secret',
   'api/whatsapp/basic-reply.ts': 'service: the agent runner\'s secret',
   'api/meta-insights.ts': 'service: the scheduler\'s secret, or app_meta_insights_can_refresh, which checks the person in SQL',

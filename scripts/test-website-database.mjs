@@ -1,9 +1,9 @@
-// Local PGlite checks for the company website migrations (20261102900000…900300 and 20261103500000):
-// the Website workspace and its thirteen permissions, drafts and releases (publish, schedule, roll
-// back, restore), what the public site may read, prices and availability from the unit rows, visit
-// slots, requests reaching Sales (or waiting for review, never lost), the hand-over to lead to keys'
-// list of reservation requests, visitor counts, short links, media, and the owners' area. Synthetic
-// data only: no environment files, remote database or provider calls.
+// Local PGlite checks for the company website migrations (20261102900000…900300, 20261103500000 and
+// 20261103610000): the Website workspace and its thirteen permissions, drafts and releases (publish,
+// schedule, roll back, restore), what the public site may read, prices and availability from the unit
+// rows, visit slots, requests reaching Sales (or waiting for review, never lost), the hand-over to lead
+// to keys' list of reservation requests, campaign credit, visitor counts, short links, media, and the
+// owners' area. Synthetic data only: no environment files, remote database or provider calls.
 // Run with: node scripts/test-website-database.mjs
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -88,6 +88,51 @@ await load('_website_reads.sql');
 await load('_website_admin.sql');
 await load('_website_owners.sql');
 await load('_website_reservation_requests.sql');
+
+// What campaign credit reads (20261103610000), as production has it. client_attributions, its view and
+// its append-only trigger, and the campaign tables, come from the foundation's own DDL, with production's
+// later changes on top (the source list as 20261101100000_remove_manychat.sql left it, the foreign keys).
+// app_ad_tags and mos_resolve_ad are production's current definitions, because their own migrations were
+// reshaped later; app_meta_objects is 20261019230000_meta_insights.sql's.
+const migration = (file) => readFileSync('supabase/migrations/' + file, 'utf8');
+const statement = (file, pattern) => {
+  const m = pattern.exec(migration(file));
+  if (!m) throw new Error(`${file} has no ${pattern}`);
+  return m[0];
+};
+for (const table of ['mos_campaigns', 'mos_campaign_executions', 'mos_ad_sets', 'mos_execution_ads', 'client_attributions']) {
+  await db.exec(statement('20261005154822_foundation_02.sql', new RegExp(`CREATE TABLE IF NOT EXISTS public\\."${table}" \\([\\s\\S]*?\\n\\);`)));
+}
+await db.exec(statement('20261005155125_foundation_08.sql', /CREATE OR REPLACE VIEW public\."client_attributions_effective"[\s\S]*?;\n/));
+await db.exec(statement('20261005155112_foundation_06.sql', /CREATE OR REPLACE FUNCTION public\.mos_tg_attribution_immutable\(\)[\s\S]*?\$function\$;/));
+await db.exec(statement('20261005155146_foundation_09.sql', /CREATE OR REPLACE TRIGGER client_attributions_immutable_tg [^\n]*/));
+await db.exec(`ALTER TABLE public.client_attributions DROP CONSTRAINT client_attributions_source_check;
+  ALTER TABLE public.client_attributions ADD CONSTRAINT client_attributions_source_check
+    CHECK (source = ANY (ARRAY['lead_form', 'manual', 'import', 'inferred', 'whatsapp_ad']));
+  ALTER TABLE public.client_attributions ADD FOREIGN KEY (campaign_id) REFERENCES public.mos_campaigns(id) ON DELETE RESTRICT,
+    ADD FOREIGN KEY (execution_id) REFERENCES public.mos_campaign_executions(id) ON DELETE RESTRICT,
+    ADD FOREIGN KEY (ad_id) REFERENCES public.mos_execution_ads(id) ON DELETE RESTRICT;
+  CREATE TABLE public.app_ad_tags(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id uuid NOT NULL REFERENCES public.app_workspaces(id) ON DELETE CASCADE,
+    meta_ad_id text NOT NULL CHECK (meta_ad_id ~ '^[0-9]{5,25}$'), label text NOT NULL CHECK (char_length(btrim(label)) BETWEEN 1 AND 120),
+    campaign_id uuid REFERENCES public.mos_campaigns(id) ON DELETE SET NULL, project_id uuid, active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid, UNIQUE (workspace_id, meta_ad_id));
+  CREATE FUNCTION public.mos_resolve_ad(p_platform_ad_id text)
+   RETURNS TABLE(ad_id uuid, ad_name text, ad_set_id uuid, ad_set_name text, execution_id uuid, platform text, platform_campaign_id text,
+     campaign_id uuid, campaign_name text, project_id uuid, project_ids jsonb, content_id uuid)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public', 'extensions', 'pg_temp'
+  AS $function$
+    SELECT a.id, a.label, a.ad_set_id, s.name, a.execution_id, e.platform, e.platform_campaign_id, c.id, c.name,
+      COALESCE(c.project_id, NULLIF(c.project_ids->>0, '')::uuid), c.project_ids, a.content_id
+    FROM public.mos_execution_ads a
+    JOIN public.mos_campaign_executions e ON e.id = a.execution_id
+    JOIN public.mos_campaigns c            ON c.id = e.campaign_id
+    LEFT JOIN public.mos_ad_sets s         ON s.id = a.ad_set_id
+    WHERE a.platform_ad_id = p_platform_ad_id AND a.archived_at IS NULL
+    LIMIT 1;
+  $function$;`);
+await db.exec(statement('20261019230000_meta_insights.sql', /CREATE TABLE public\.app_meta_objects \([\s\S]*?\n\);/));
+await load('_website_lead_attribution.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -513,6 +558,101 @@ await check('lead to keys\' list: a reservation joins it once, and the client ke
     assert.match(kept.error, /^Not added to the reservation requests: request_ref: refused by the stand-in/);
   } finally {
     await db.exec(`DROP FUNCTION app_private.reservation_request_create(jsonb); DROP TABLE public.test_reservation_requests;`);
+  }
+});
+
+// ---------------------------------------------------------------- campaign credit
+// Each request records the touch wave 5's report credits (client_attributions), like the WhatsApp capture:
+// paid_ad with the app's campaign, execution and ad when its Meta ids map to them; otherwise how the
+// visitor came, and that only as the first touch of a client the request created.
+const C = { winter: uuid(7101), spring: uuid(7111), twinA: uuid(7121), twinB: uuid(7122), tagged: uuid(7131) };
+const E = { winter: uuid(7102), spring: uuid(7112) }, AD = uuid(7103);
+// A visitor hash of its own for each request here, so the per-visitor limit never interferes.
+const ipOf = (n) => (0x7a00 + n).toString(16).padStart(4, '0').repeat(16);
+const touchesOf = async (client) => q(`select touch_type, channel, source, campaign_id, execution_id, ad_id, note, occurred_at from client_attributions
+  where client_record_id = $1 order by created_at, id`, [client]);
+const sent = async (extra) => {
+  const r = await pub('lead', lead({ unit: '', ...extra }));
+  assert.equal(r.status, 'in_sales', JSON.stringify(r));
+  return { r, row: (await q('select client_id, attribution_id, created_at, error from app_site_leads where id=$1', [r.id]))[0] };
+};
+await check('campaign credit: an app ad is a paid touch with its campaign, execution and ad, first then last', async () => {
+  await db.exec(`INSERT INTO mos_campaigns(id, name) VALUES ('${C.winter}', 'Winter'), ('${C.spring}', 'Spring'), ('${C.twinA}', 'Twin A'),
+      ('${C.twinB}', 'Twin B'), ('${C.tagged}', 'Tagged');
+    INSERT INTO mos_campaign_executions(id, campaign_id, platform, platform_campaign_id) VALUES ('${E.winter}', '${C.winter}', 'meta', '120000000000101'),
+      ('${E.spring}', '${C.spring}', 'meta', '120000000000201'), (gen_random_uuid(), '${C.twinA}', 'meta', '120000000000301'),
+      (gen_random_uuid(), '${C.twinB}', 'meta', '120000000000301');
+    INSERT INTO mos_execution_ads(id, execution_id, label, platform_ad_id) VALUES ('${AD}', '${E.winter}', 'Ad one', '120000000000102');
+    INSERT INTO app_ad_tags(workspace_id, meta_ad_id, label, campaign_id) VALUES (app_private.workspace_of_kind('sales'), '120000000000502', 'Tagged ad', '${C.tagged}');`);
+  const first = await sent({ phone: '0551120001', ip_hash: '6'.repeat(64), attribution: { utm_source: 'meta', utm_medium: 'paid', ad_id: '120000000000102', campaign_id: '120000000000101' } });
+  let t = await touchesOf(first.row.client_id);
+  assert.equal(t.length, 1);
+  assert.deepEqual([t[0].touch_type, t[0].channel, t[0].source, t[0].campaign_id, t[0].execution_id, t[0].ad_id], ['first', 'paid_ad', 'lead_form', C.winter, E.winter, AD]);
+  assert.equal(new Date(t[0].occurred_at).getTime(), new Date(first.row.created_at).getTime());
+  assert.match(t[0].note, /^Website: utm_source=meta utm_medium=paid ad 120000000000102/);
+  assert.ok(first.row.attribution_id);
+
+  // The same client from another campaign's ad, known by its Meta campaign id only: the last touch.
+  await sent({ kind: 'callback', phone: '0551120001', ip_hash: '6'.repeat(64), attribution: { campaign_id: '120000000000201' } });
+  t = await touchesOf(first.row.client_id);
+  assert.deepEqual(t.map((x) => [x.touch_type, x.channel, x.campaign_id, x.execution_id, x.ad_id]),
+    [['first', 'paid_ad', C.winter, E.winter, AD], ['last', 'paid_ad', C.spring, E.spring, null]]);
+
+  // A later request without a campaign leaves the campaign's credit alone.
+  await sent({ kind: 'contact', phone: '0551120001', ip_hash: '6'.repeat(64), attribution: {} });
+  assert.equal((await touchesOf(first.row.client_id)).length, 2);
+
+  // Sending a request to Sales again adds no second touch.
+  assert.equal(await scalar('select app_private.site_lead_to_sales($1)', [first.r.id]), 'in_sales');
+  assert.equal((await touchesOf(first.row.client_id)).length, 2);
+});
+
+await check('campaign credit: what cannot be traced to one app campaign is never paid_ad', async () => {
+  const cases = [
+    [{ campaign_id: '120000000000301' }, 'other', /paid click whose campaign is not in the app/, 'a Meta campaign two app campaigns hold'],
+    [{ ad_id: '120000000000999', utm_source: 'meta' }, 'other', /paid click whose campaign is not in the app\. utm_source=meta ad 120000000000999/, 'a Meta ad the app does not hold'],
+    [{ utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'winter' }, 'other', /paid click/, 'utm_medium cpc, campaign named only in text'],
+    [{ gclid: 'abc123' }, 'other', /paid click/, 'a Google ads click'],
+    [{ fbclid: 'IwAR0abc' }, 'other', /^Website: a Facebook or Instagram link$/, 'a Facebook or Instagram link, paid or not'],
+    [{ utm_source: 'newsletter', utm_medium: 'email' }, 'other', /utm_medium=email/, 'an email link'],
+    [{ utm_source: 'instagram', utm_medium: 'social' }, 'organic', /utm_source=instagram utm_medium=social/, 'an organic post with tags'],
+  ];
+  let n = 0;
+  for (const [attribution, channel, note, why] of cases) {
+    const { row } = await sent({ phone: `05511300${String(++n).padStart(2, '0')}`, ip_hash: ipOf(n), attribution });
+    const t = await touchesOf(row.client_id);
+    assert.equal(t.length, 1, why);
+    assert.equal(t[0].channel, channel, why);
+    assert.equal(t[0].touch_type, 'first', why);
+    assert.equal(t[0].campaign_id, null, why);
+    assert.match(t[0].note, note, why);
+  }
+  // A Meta ad the app knows only by its tag credits the tag's campaign.
+  const { row } = await sent({ phone: '0551130020', ip_hash: '9'.repeat(64), attribution: { ad_id: '120000000000502' } });
+  const t = await touchesOf(row.client_id);
+  assert.deepEqual([t[0].channel, t[0].campaign_id, t[0].execution_id, t[0].ad_id], ['paid_ad', C.tagged, null, null]);
+});
+
+await check('campaign credit: without tags, the referring site says direct, organic or referral, for new clients only', async () => {
+  const own = (await q('select domains from app_site_settings where id'))[0].domains;
+  await db.query(`UPDATE app_site_settings SET domains = ARRAY['example.sa', 'www.example.sa'] WHERE id`);
+  try {
+    const cases = [['', 'direct'], ['https://www.google.com.sa/', 'organic'], ['https://l.instagram.com/', 'organic'],
+      ['https://blog.example.org/best-homes', 'referral'], ['https://www.example.sa/ar/projects', 'direct']];
+    let n = 0;
+    for (const [referrer, channel] of cases) {
+      const { row } = await sent({ phone: `05511400${String(++n).padStart(2, '0')}`, ip_hash: ipOf(20 + n), attribution: {}, referrer });
+      const t = await touchesOf(row.client_id);
+      assert.deepEqual(t.map((x) => [x.touch_type, x.channel]), [['first', channel]], referrer || 'no referrer');
+    }
+    // A client who already existed before the request gets no touch without a campaign.
+    await db.exec(`INSERT INTO records(model_id, data, created_at) SELECT id, '{"client_name":"Earlier","phone_number":"966551149999"}', now() - interval '1 day'
+      FROM models WHERE name = 'clients'`);
+    const { row } = await sent({ phone: '0551149999', ip_hash: 'b'.repeat(63) + '1', attribution: {}, referrer: 'https://www.google.com/' });
+    assert.equal(row.attribution_id, null);
+    assert.equal((await touchesOf(row.client_id)).length, 0);
+  } finally {
+    await db.query('UPDATE app_site_settings SET domains = $1 WHERE id', [own]);
   }
 });
 

@@ -2,6 +2,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FolderHeart, Folders, LibraryBig, Sparkles } from 'lucide-react';
 import { filesLibraryEnabled } from '@/lib/files/libraryUrl';
+import { useCanAccessPage, useIsAdmin } from '@/hooks/usePermission';
 
 /**
  * The tab switcher at the top of /files. Its shape depends on the B5 flag:
@@ -14,11 +15,17 @@ import { filesLibraryEnabled } from '@/lib/files/libraryUrl';
  * naming the tab honestly is how people learn that metadata is now the place
  * things live. The 468 files that ARE in a folder, and the three permission
  * grants that cascade through one, keep working untouched.
+ *
+ * Since the library was rebuilt around workspaces (docs/library.md), AI review shows only to
+ * those who may open it, and the two folder tabs only to system owners: in this product folder
+ * sharing and per-file grants were never open to anyone else.
  */
 export default function FilesTabs() {
   const { t } = useTranslation();
   const location = useLocation();
   const libraryOn = filesLibraryEnabled(location.search);
+  const canReview = useCanAccessPage('files_ai_review');
+  const owner = useIsAdmin();
 
   const cls = ({ isActive }: { isActive: boolean }) =>
     `inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
@@ -34,24 +41,26 @@ export default function FilesTabs() {
         <span>{libraryOn ? t('files.tabs.library') : t('files.tabs.my_files')}</span>
       </NavLink>
 
-      {libraryOn && (
+      {libraryOn && canReview && (
         <NavLink to="/files/ai-review" className={cls}>
           <Sparkles size={16} aria-hidden />
           <span>{t('files.tabs.ai_review')}</span>
         </NavLink>
       )}
 
-      {libraryOn && (
+      {libraryOn && owner && (
         <NavLink to="/files/folders" className={cls}>
           <Folders size={16} aria-hidden />
           <span>{t('files.tabs.legacy_folders')}</span>
         </NavLink>
       )}
 
-      <NavLink to="/files/shared" className={cls}>
-        <FolderHeart size={16} aria-hidden />
-        <span>{t('files.tabs.shared_with_me')}</span>
-      </NavLink>
+      {owner && (
+        <NavLink to="/files/shared" className={cls}>
+          <FolderHeart size={16} aria-hidden />
+          <span>{t('files.tabs.shared_with_me')}</span>
+        </NavLink>
+      )}
     </div>
   );
 }

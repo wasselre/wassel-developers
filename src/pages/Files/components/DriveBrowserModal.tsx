@@ -458,14 +458,7 @@ export default function DriveBrowserModal({
             </button>
           )}
           <div className="flex-1" />
-          <button
-            type="button"
-            onClick={() => setCreatingFolder((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sand/50 text-xs font-bold text-charcoal/70 hover:bg-cream hover:text-charcoal transition-colors"
-          >
-            <FolderPlus size={14} />
-            {t('fields.attachment.create_folder')}
-          </button>
+          {/* No "New folder": folder creation is frozen at the database (docs/library.md). */}
           <button
             type="button"
             onClick={handleUploadClick}

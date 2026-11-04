@@ -24,6 +24,7 @@ const MaintenancePage = lazy(() => import('./MaintenancePage'));
 const EjarPage = lazy(() => import('./EjarPage'));
 const ImportPage = lazy(() => import('./ImportPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
+const PapersPage = lazy(() => import('./PapersPage'));
 
 
 function SectionBar({ sections, active, onPick, isAr }: { sections: readonly PmSection[]; active: string | undefined; onPick: (k: string) => void; isAr: boolean }) {
@@ -48,7 +49,7 @@ export default function PropertyWorkspace() {
     today: useCanAccessPage('pm_today'), properties: useCanAccessPage('pm_properties'), people: useCanAccessPage('pm_people'),
     agreements: useCanAccessPage('pm_agreements'), leasing: useCanAccessPage('pm_leasing'), rent: useCanAccessPage('pm_rent'),
     finance: useCanAccessPage('pm_finance'), maintenance: useCanAccessPage('pm_maintenance'), ejar: useCanAccessPage('pm_ejar'),
-    imports: useCanAccessPage('pm_imports'), settings: useCanAccessPage('pm_settings'),
+    imports: useCanAccessPage('pm_imports'), settings: useCanAccessPage('pm_settings'), papers: useCanAccessPage('pm_papers'),
   };
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);
@@ -72,6 +73,7 @@ export default function PropertyWorkspace() {
         {active === 'finance' && <FinancePage />}
         {active === 'maintenance' && <MaintenancePage />}
         {active === 'ejar' && <EjarPage />}
+        {active === 'papers' && <PapersPage />}
         {active === 'imports' && <ImportPage />}
         {active === 'settings' && <SettingsPage />}
       </Suspense>

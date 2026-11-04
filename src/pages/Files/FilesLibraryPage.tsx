@@ -37,19 +37,19 @@ import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import type {
-  BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow, FilePermissionRole,
+  BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow,
   FileViewRow, FileVocabRow, LibraryFilters, LibraryGrouping, PageLinkSummary, FileRow,
 } from '@/types';
 import {
   LIBRARY_PAGE_SIZE, errorText, fetchPageLinks, listDocumentTypes, listFileVocabularies,
-  searchBusinessFiles,
+  searchBusinessFiles, fetchFileRights, type FileRights,
 } from '@/lib/files/library';
 import {
   deleteFileView, listFileViews, saveFileView, systemView, viewStateFromRow,
 } from '@/lib/files/views';
 import { activeFilterCount, decodeLibraryUrl, encodeLibraryUrl } from '@/lib/files/libraryUrl';
 import {
-  deleteFile, effectiveFileRoles, getFile, roleSatisfies, signDownloadUrl, signThumbUrls,
+  deleteFile, getFile, signDownloadUrl, signThumbUrls,
 } from '@/lib/files/client';
 import { useMarqueeSelection } from './useMarqueeSelection';
 import FilesTabs from './components/FilesTabs';
@@ -77,9 +77,12 @@ interface FilesLibraryPageProps {
    *  bare all-files state. The Marketing mount passes `marketing` so its library
    *  starts scoped to marketing intake. */
   defaultView?: string | null;
+  /** Mounted as a workspace shelf (docs/library.md): the shelf's own title, no Files tabs and
+   *  no saved-views rail; `readOnly` also drops upload and the bulk actions. */
+  shelf?: { titleAr: string; titleEn: string; hintAr?: string; hintEn?: string; readOnly?: boolean };
 }
 
-export default function FilesLibraryPage({ basePath = '/files', defaultView = null }: FilesLibraryPageProps = {}) {
+export default function FilesLibraryPage({ basePath = '/files', defaultView = null, shelf }: FilesLibraryPageProps = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -439,27 +442,26 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   // the folder page uses. Until it answers (or if it fails) the uploader keeps
   // their own button. This only decides which buttons show: /api/files/delete
   // re-checks wassell_can_access_file(id,'delete') before touching anything.
-  const [fileRoles, setFileRoles] = useState<Record<string, FilePermissionRole>>({});
+  const [fileRights, setFileRights] = useState<Record<string, FileRights>>({});
   useEffect(() => {
-    if (rows.length === 0) { setFileRoles({}); return; }
+    if (rows.length === 0) { setFileRights({}); return; }
     let cancelled = false;
     void (async () => {
       try {
-        const map = await effectiveFileRoles(rows.map((r) => r.id));
-        if (!cancelled) setFileRoles(map);
-      } catch {
-        // effectiveFileRoles toasted; fall back to uploader ownership.
-        if (!cancelled) setFileRoles({});
+        const map = await fetchFileRights(rows.map((r) => r.id));
+        if (!cancelled) setFileRights(map);
+      } catch (e) {
+        // fetchFileRights toasted; with no answer nobody gets a Delete button.
+        console.error('[library] file rights unresolved:', e);
+        if (!cancelled) setFileRights({});
       }
     })();
     return () => { cancelled = true; };
   }, [rows]);
 
-  const canDeleteFile = useCallback((id: string, uploadedBy: string | null) => {
-    const role = fileRoles[id];
-    if (role) return roleSatisfies(role, 'delete');
-    return uploadedBy === currentUserId;
-  }, [fileRoles, currentUserId]);
+  // The delete endpoint's own answer (a system owner, or the uploader for their own file); the
+  // server re-checks before removing anything.
+  const canDeleteFile = useCallback((id: string, _uploadedBy: string | null) => fileRights[id]?.delete === true, [fileRights]);
 
   /** Files waiting on the confirm. `skipped` counts selected files the user may
    *  not delete, so the confirm can say they will be kept. */
@@ -558,26 +560,28 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4 mb-5">
         <div>
-          <h1 className="text-2xl font-bold text-charcoal mb-3">{t('files.title')}</h1>
-          <FilesTabs />
+          <h1 className="text-2xl font-bold text-charcoal mb-3">{shelf ? (isAr ? shelf.titleAr : shelf.titleEn) : t('files.title')}</h1>
+          {shelf ? (shelf.hintAr || shelf.hintEn) && <p className="text-sm text-charcoal/60">{isAr ? shelf.hintAr : shelf.hintEn}</p> : <FilesTabs />}
         </div>
         {/* The Library shipped with no upload affordance at all: with the flag
             on, the only way to add a file was to switch to the Legacy folders
             tab. Uploads here are FOLDERLESS by design (folderId null) — the
             Library organises by metadata, and dropping a file into a hidden
             "current folder" would be the folder model creeping back in. */}
-        <Button
-          className="px-4! py-2.5!"
-          onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
-        >
-          <Upload size={16} aria-hidden />
-          {t('files.upload.button')}
-        </Button>
+        {!shelf?.readOnly && (
+          <Button
+            className="px-4! py-2.5!"
+            onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
+          >
+            <Upload size={16} aria-hidden />
+            {t('files.upload.button')}
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* Views rail */}
-        <div className="w-full lg:w-56 shrink-0">
+        {/* Views rail (a shelf opens on its own view and has none) */}
+        {!shelf && <div className="w-full lg:w-56 shrink-0">
           <LibraryViewsRail
             activeView={view}
             onOpenSystem={openSystemView}
@@ -590,7 +594,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             onSaveCurrent={() => setSaveOpen(true)}
             canSaveCurrent={activeCount > 0 || grouping !== 'none' || sort !== 'created_desc'}
           />
-        </div>
+        </div>}
 
         {/* Main column */}
         <div className="flex-1 min-w-0 space-y-4">
@@ -754,7 +758,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
 
       <UploadDropzone
         folderId={null}
-        enabled
+        enabled={!shelf?.readOnly}
         onUploaded={(rows) => {
           if (rows.length === 0) return;
           setJustUploaded(rows);
@@ -763,7 +767,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       />
 
       <LibraryBulkBar
-        count={selectedIds.size}
+        count={shelf?.readOnly ? 0 : selectedIds.size}
         busy={bulkBusy}
         onEdit={() => setBulkEditOpen(true)}
         onLink={() => setBulkLinkOpen(true)}

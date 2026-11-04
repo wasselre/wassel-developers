@@ -32,7 +32,7 @@ export interface PortalBrokerDetail { can: PortalCan; links: PortalLink[]; manda
 export type FileSection = 'photos' | 'videos' | 'documents' | 'plans' | 'library';
 export const FILE_SECTIONS: FileSection[] = ['photos', 'videos', 'documents', 'plans', 'library'];
 export const FILE_SECTION_LABEL: Record<FileSection, [string, string]> = {
-  photos: ['الصور', 'Photos'], videos: ['الفيديوهات', 'Videos'], documents: ['المستندات', 'Documents'], plans: ['المخططات', 'Plans'], library: ['المكتبة التسويقية', 'Marketing library'],
+  photos: ['الصور', 'Photos'], videos: ['الفيديوهات', 'Videos'], documents: ['المستندات', 'Documents'], plans: ['المخططات', 'Plans'], library: ['مواد تسويقية', 'Marketing material'],
 };
 export interface BrokerFileRow {
   id: string; name: string; kind: string; mime_type: string | null; size_bytes: number | null; primary_category: string | null; document_type: string | null;

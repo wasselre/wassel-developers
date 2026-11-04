@@ -311,43 +311,44 @@ export interface FileMetadataPatch {
   acquisition_source?: string | null;
   usage_rights?: string | null;
   production_state?: string | null;
+  /** The full set of types the file is; saved with the rest in one call. */
+  subjects?: string[];
 }
 
 /**
  * Save edited metadata.
  *
- * ── WHY THE ROW COUNT IS CHECKED ──────────────────────────────────────────
- * `files_update` is gated on `wassell_can_access_file(id,'edit')`, and that
- * helper does NOT include B4's record-derived branch — deliberately: B4 is a
- * VIEW grant, no write policy references it. So a user who can see a file only
- * because they can see a record that uses it can open this panel and cannot
- * save. PostgREST reports that as HTTP 200 with an EMPTY array, not as an
- * error. Without the check below, the panel would show "saved", the user would
- * navigate away, and the edit would be gone — the exact silent-failure shape
- * this repo has been bitten by three times. The UI also pre-disables the form
- * on effective role, but that is an affordance; this is the guard.
+ * Through `app_file_edit`, not a table update: plain updates on `files` are open to system
+ * owners alone in this product, so a shelf's people would see "saved" and lose the edit. The
+ * function names what it refused ("You cannot change this file"), and the panel shows that.
  */
 export async function updateFileMetadata(
   fileId: string,
   patch: FileMetadataPatch,
 ): Promise<BusinessFileRow> {
   const db = requireSupabase('save file metadata');
-  const { data, error } = await db
-    .from('files')
-    .update(patch)
-    .eq('id', fileId)
-    .select('*');
+  // One checked call (app_file_edit): the database decides who may change the file — a system
+  // owner, the uploader, or whoever looks after the shelf of its type — and refuses the rest in
+  // words. Who sees it is changed with setFileReach, never through these fields.
+  const { confidentiality: _conf, usage_rights: _rights, ...changes } = patch;
+  void _conf; void _rights;
+  const { data, error } = await db.rpc('app_file_edit', { p_file: fileId, p_changes: changes });
   if (error) throw surfaceLibraryError('save file metadata', error);
-
-  const rows = (data ?? []) as BusinessFileRow[];
-  const saved = rows[0];
-  if (!saved) {
-    throw surfaceLibraryError(
-      'save file metadata',
-      new Error('the database accepted the request but changed no row — you do not have edit rights on this file'),
-    );
+  if (!data) {
+    throw surfaceLibraryError('save file metadata', new Error('the database returned no file after saving'));
   }
-  return saved;
+  return data as BusinessFileRow;
+}
+
+/** What the caller may do with each file: change its details, let it go further, look after it. */
+export interface FileRights { edit: boolean; approve: boolean; upkeep: boolean; /** The delete endpoint's own check. */ delete: boolean }
+
+export async function fetchFileRights(fileIds: string[]): Promise<Record<string, FileRights>> {
+  if (fileIds.length === 0) return {};
+  const db = requireSupabase('load file rights');
+  const { data, error } = await db.rpc('app_file_rights', { p_files: fileIds });
+  if (error) throw surfaceLibraryError('load file rights', error);
+  return (data ?? {}) as Record<string, FileRights>;
 }
 
 /** Load ONE file as a BusinessFileRow (the editable shape LibraryDetailPanel

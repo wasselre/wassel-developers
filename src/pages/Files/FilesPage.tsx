@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Archive, FilePlus, FolderUp, Loader2, Search, Upload, X } from 'lucide-react';
+import { Archive, FilePlus, Loader2, Search, Upload, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { FileRow, FilePermissionRole, FolderRow, PdfCompressResponse } from '@/types';
 import {
@@ -742,17 +742,9 @@ export default function FilesPage({ forceShared = false }: Props) {
                 <FilePlus size={16} />
                 {t('files.new_doc.button')}
               </button>
-              {/* B9: folder creation is frozen at the database. The button is
-                  gone rather than left to produce a raw error; existing folders
-                  stay fully browsable and manageable. */}
-              <button
-                onClick={() => window.dispatchEvent(new Event('files:open-folder-picker'))}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-sand/40 text-charcoal hover:bg-cream font-bold text-sm transition-colors"
-                title={t('files.upload.folder_tooltip')}
-              >
-                <FolderUp size={16} />
-                {t('files.upload.folder_button')}
-              </button>
+              {/* B9: folder creation is frozen at the database, and uploading a folder creates
+                  folders, so that button is gone too (docs/library.md). Existing folders stay
+                  browsable. */}
               <button
                 onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-copper text-white hover:bg-terracotta font-bold text-sm transition-colors shadow-xs shadow-copper/20"

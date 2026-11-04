@@ -245,6 +245,22 @@ CREATE OR REPLACE FUNCTION app_private.share_file_ok(f public.files) RETURNS boo
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT app_private.file_may_leave(f, 'clients') $$;
 
+-- Sending a project from a conversation (send-project) chose its files with the old columns,
+-- which let a file waiting for approval through. It asks the same question now.
+CREATE OR REPLACE FUNCTION app_private.project_sendable_files(p_project uuid)
+RETURNS TABLE(id uuid, name text, mime text, category text, size_bytes bigint, bucket text, path text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public', 'app_private', 'pg_temp' AS $function$
+  SELECT DISTINCT ON (f.id) f.id, coalesce(nullif(f.title,''), f.original_name), f.mime_type, coalesce(f.primary_category, f.document_type), f.size_bytes::bigint,
+         f.storage_bucket, f.storage_path
+    FROM public.files f
+   WHERE (f.record_id = p_project OR EXISTS (SELECT 1 FROM public.file_links l WHERE l.file_id = f.id AND l.record_id = p_project))
+     AND f.archived_at IS NULL AND f.storage_path IS NOT NULL
+     AND (f.mime_type = 'application/pdf' OR f.mime_type LIKE 'image/%')
+     AND coalesce(f.primary_category,'') NOT IN ('floor_plan','social_media','design_template')
+     AND app_private.file_may_leave(f, 'clients')
+     AND coalesce(f.size_bytes, 0) <= 16 * 1024 * 1024
+   ORDER BY f.id $function$;
+
 -- ---------------------------------------------------------------- named papers
 -- Does the caller hold the deal papers permission for the client a record belongs to?
 CREATE FUNCTION app_private.record_papers_visible(p_model uuid, p_record uuid, p_data jsonb) RETURNS boolean
@@ -398,7 +414,7 @@ CREATE FUNCTION app_private.file_edit_apply(p_file uuid, p_changes jsonb) RETURN
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE f public.files; k text; upkeep boolean := app_private.is_system_owner() OR app_private.has('technical', 'files.manage');
   allowed text[] := ARRAY['title', 'description', 'tags', 'document_type', 'primary_category', 'valid_from', 'valid_until', 'status',
-                          'asset_nature', 'production_state', 'acquisition_source', 'owner_user_id'];
+                          'asset_nature', 'production_state', 'acquisition_source', 'owner_user_id', 'subjects'];
 BEGIN
   SELECT * INTO f FROM public.files WHERE id = p_file FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'file_not_found: This file is not there' USING ERRCODE = 'WS403'; END IF;
@@ -418,8 +434,8 @@ BEGIN
      AND NOT app_private.file_shelf_manager(app_private.file_type_shelf(p_changes->>'document_type')) THEN
     RAISE EXCEPTION 'edit_not_allowed: You cannot move this file to that type' USING ERRCODE = 'WS403';
   END IF;
-  IF p_changes ? 'status' AND coalesce(p_changes->>'status', '') NOT IN ('active', 'archived') THEN
-    RAISE EXCEPTION 'bad_field: A file is either active or archived' USING ERRCODE = 'WS422';
+  IF p_changes ? 'status' AND coalesce(p_changes->>'status', '') NOT IN ('draft', 'active', 'superseded', 'archived') THEN
+    RAISE EXCEPTION 'bad_field: A file is draft, active, superseded or archived' USING ERRCODE = 'WS422';
   END IF;
   UPDATE public.files SET
     title = CASE WHEN p_changes ? 'title' THEN coalesce(nullif(btrim(p_changes->>'title'), ''), title) ELSE title END,
@@ -436,6 +452,14 @@ BEGIN
     acquisition_source = CASE WHEN p_changes ? 'acquisition_source' THEN p_changes->>'acquisition_source' ELSE acquisition_source END,
     owner_user_id = CASE WHEN p_changes ? 'owner_user_id' THEN (p_changes->>'owner_user_id')::uuid ELSE owner_user_id END
   WHERE id = p_file;
+  -- The full set of types the file is (its type is always one of them).
+  IF p_changes ? 'subjects' THEN
+    DELETE FROM public.file_subjects WHERE file_id = p_file;
+    INSERT INTO public.file_subjects(file_id, subject)
+    SELECT DISTINCT p_file, btrim(x) FROM jsonb_array_elements_text(coalesce(p_changes->'subjects', '[]'::jsonb)) x WHERE btrim(x) <> ''
+    UNION SELECT p_file, f2.document_type FROM public.files f2 WHERE f2.id = p_file AND f2.document_type IS NOT NULL
+    ON CONFLICT DO NOTHING;
+  END IF;
   RETURN (SELECT to_jsonb(x) - 'search_text' - 'linked_search_text' - 'ocr_text' FROM public.files x WHERE x.id = p_file);
 END $$;
 
@@ -457,8 +481,14 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, app_p
   SELECT coalesce(jsonb_object_agg(f.id, jsonb_build_object(
       'edit', app_private.file_can_edit(f),
       'approve', app_private.file_can_approve(f.document_type),
-      'upkeep', app_private.is_system_owner() OR app_private.has('technical', 'files.manage'))), '{}'::jsonb)
+      'upkeep', app_private.is_system_owner() OR app_private.has('technical', 'files.manage'),
+      'delete', public.wassell_can_access_file(f.id, 'delete'))), '{}'::jsonb)
     FROM public.files f WHERE f.id = ANY(p_files) $$;
+
+-- Deleting asks wassell_can_access_file as the signed-in person (api/_lib/files.ts), but nobody
+-- signed in could run it, so every delete failed with a permission error. It answers yes or no
+-- (a system owner, or the uploader for their own file) and reads nothing else.
+GRANT EXECUTE ON FUNCTION public.wassell_can_access_file(uuid, text), public.wassell_can_access_folder(uuid, text) TO authenticated;
 
 -- ---------------------------------------------------------------- company papers
 -- Which shelf a type belongs to. Signed-in people cannot read the type table under its row rules,

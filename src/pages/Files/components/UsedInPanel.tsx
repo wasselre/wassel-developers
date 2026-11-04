@@ -26,6 +26,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowUpRight } from 'lucide-react';
 import { UsedInLink, fetchUsedIn, groupByRecord } from '@/lib/files/usedIn';
+import type { FileUse } from '@/lib/files/reach';
 import { roleLabel } from '@/lib/files/linkRoles';
 
 /** A file shared across a whole unit type reaches 212 records in production
@@ -33,9 +34,19 @@ import { roleLabel } from '@/lib/files/linkRoles';
  *  user ask for the rest. */
 const INITIAL_VISIBLE = 12;
 
+/** Property rows a file can hang on, as the Used in list names them. */
+const PM_ENTITY: Record<string, { ar: string; en: string }> = {
+  unit: { ar: 'وحدة', en: 'Unit' }, building: { ar: 'مبنى', en: 'Building' }, party: { ar: 'شخص', en: 'Person' },
+  agreement: { ar: 'اتفاقية', en: 'Agreement' }, lease: { ar: 'عقد إيجار', en: 'Lease' }, application: { ar: 'طلب إيجار', en: 'Application' },
+  inspection: { ar: 'معاينة', en: 'Inspection' }, request: { ar: 'صيانة', en: 'Repair' }, quote: { ar: 'عرض سعر', en: 'Quote' },
+  receipt: { ar: 'إيصال', en: 'Receipt' }, deposit: { ar: 'تأمين', en: 'Deposit' }, statement: { ar: 'كشف حساب', en: 'Statement' },
+};
+
 export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: boolean }) {
   const navigate = useNavigate();
   const [links, setLinks] = useState<UsedInLink[] | null>(null);
+  const [others, setOthers] = useState<FileUse[]>([]);
+  const [hidden, setHidden] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
@@ -44,6 +55,8 @@ export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: bo
     try {
       const res = await fetchUsedIn(fileId);
       setLinks(res.links);
+      setOthers(res.others);
+      setHidden(res.hiddenCount);
     } catch (e) {
       // Never a blank box with only a console line.
       setError(e instanceof Error ? e.message : String(e));
@@ -74,9 +87,15 @@ export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: bo
   // Still loading, or genuinely unlinked. An unlinked file renders NOTHING
   // rather than an empty card — the Library already badges it as unlinked, and
   // a second "no links" box beside that badge is noise.
-  if (links === null || links.length === 0) return null;
+  if (links === null || (links.length === 0 && others.length === 0 && hidden === 0)) return null;
 
   const grouped = groupByRecord(links);
+  const otherLabel = (u: FileUse): string => {
+    if (u.kind === 'content') return u.title || (isAr ? 'محتوى تسويقي' : 'Marketing content');
+    if (u.kind === 'brokers') return isAr ? 'معتمد للوسطاء' : 'Approved for brokers';
+    if (u.kind === 'property') return isAr ? `إدارة الأملاك · ${PM_ENTITY[u.entity]?.ar ?? u.entity}` : `Property · ${PM_ENTITY[u.entity]?.en ?? u.entity}`;
+    return '';
+  };
   const shown = expanded ? grouped : grouped.slice(0, INITIAL_VISIBLE);
 
   return (
@@ -121,6 +140,23 @@ export default function UsedInPanel({ fileId, isAr }: { fileId: string; isAr: bo
           );
         })}
       </ul>
+
+      {others.length > 0 && (
+        <ul className="mt-1.5 space-y-1.5 list-none p-0 m-0">
+          {others.map((u, i) => (
+            <li key={`${u.kind}:${u.id}:${i}`} className="flex items-baseline gap-2 px-2.5 py-1.5 rounded-lg border border-sand/30 bg-white text-xs">
+              <span className="font-bold text-charcoal min-w-0 wrap-break-word" dir="auto">{otherLabel(u)}</span>
+              {u.role && <span className="ms-auto inline-flex items-center px-1.5 py-0.5 rounded-md bg-charcoal/8 text-[10px] font-bold text-charcoal/60 leading-none">{roleLabel(u.role, isAr)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {hidden > 0 && (
+        <p className="mt-2 text-[11px] text-charcoal/50">
+          {isAr ? `و${hidden} استخدام لا تراه.` : `And ${hidden} ${hidden === 1 ? 'use' : 'uses'} you cannot see.`}
+        </p>
+      )}
 
       {grouped.length > INITIAL_VISIBLE && !expanded && (
         <button

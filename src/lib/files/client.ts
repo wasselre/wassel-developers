@@ -14,7 +14,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
-import { privateFileUrl } from '@/lib/files/privateUrls';
+import { privateFileUrl, privateFileUrls } from '@/lib/files/privateUrls';
 import { useAppStore } from '@/stores/appStore';
 import { probeMediaMetadata } from '@/lib/files/mediaProbe';
 import type {
@@ -141,6 +141,9 @@ export interface UploadOpts {
   folderId?: string | null;
   modelId?: string | null;
   recordId?: string | null;
+  /** What the file is (file_document_types.value). Its type sets how far it may go: a national
+   *  ID added as one is named from the start. Absent: the database picks from the file kind. */
+  documentType?: string | null;
   /**
    * Report 0..1 upload progress. Supplying this switches the byte transfer from
    * supabase-js (which exposes no progress) to a direct XHR PUT against the
@@ -386,6 +389,7 @@ export async function uploadFile(file: File, opts: UploadOpts = {}): Promise<Fil
       folder_id: opts.folderId ?? null,
       model_id: opts.modelId ?? null,
       record_id: opts.recordId ?? null,
+      ...(opts.documentType ? { document_type: opts.documentType } : {}),
       uploaded_by_user_id: appUserId,
       original_name: file.name,
       mime_type: file.type || 'application/octet-stream',
@@ -892,14 +896,16 @@ export async function signViewUrl(fileId: string): Promise<{ url: string; origin
 /** Each signed URL is authorized by metadata and private-storage RLS. Denied
  * files are omitted; failures never fall back to an elevated server client. */
 export async function signViewUrls(fileIds: string[]): Promise<Record<string, string>> {
-  const results = await Promise.allSettled(fileIds.map(async (id) => [id, (await signViewUrl(id)).url] as const));
-  return Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []));
+  if (!supabase) throw new Error('Supabase is not configured');
+  if (fileIds.length === 0) return {};
+  return (await privateFileUrls(supabase, fileIds)).full;
 }
 
-/** Original images provide the fallback without enabling storage transforms. */
+/** A file's small preview when it has one, else the original (no storage transforms). */
 export async function signThumbUrls(fileIds: string[]): Promise<{ thumb: Record<string, string>; full: Record<string, string> }> {
-  const urls = await signViewUrls(fileIds);
-  return { thumb: urls, full: urls };
+  if (!supabase) throw new Error('Supabase is not configured');
+  if (fileIds.length === 0) return { thumb: {}, full: {} };
+  return privateFileUrls(supabase, fileIds);
 }
 
 export async function signDownloadUrl(fileId: string): Promise<{ url: string }> {

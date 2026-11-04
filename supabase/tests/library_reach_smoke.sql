@@ -1,4 +1,4 @@
--- Smoke test for the file label and named papers (migration 20261104700000_library_reach.sql).
+-- Smoke test for the file label and named papers (migration 20261104950000_library_reach.sql).
 -- Production-safe: synthetic people, records and files inside one transaction that ends in
 -- ROLLBACK, so nothing is kept. Run it on the TEST company only, never on a customer's database.
 -- Each check writes one row; the last SELECT lists them, and every ok must be true.
@@ -79,6 +79,9 @@ INSERT INTO smoke(name, ok, detail) SELECT 'a price list always waits', reach = 
   FROM public.files WHERE id = 'd0000000-0000-4000-8000-000000000003';
 INSERT INTO smoke(name, ok, detail) SELECT 'an ID is named', reach = 'named' AND confidentiality = 'restricted', reach || ' ' || confidentiality
   FROM public.files WHERE id = 'd0000000-0000-4000-8000-000000000004';
+INSERT INTO smoke(name, ok, detail) SELECT 'a project send offers only client-ready files',
+  array_agg(id ORDER BY id) = ARRAY['d0000000-0000-4000-8000-000000000002'::uuid], array_agg(id ORDER BY id)::text
+  FROM app_private.project_sendable_files('c0000000-0000-4000-8000-000000000001');
 INSERT INTO smoke(name, ok, detail) SELECT 'only client-ready files may leave',
   app_private.share_file_ok(a) AND NOT app_private.share_file_ok(b) AND NOT app_private.share_file_ok(c), NULL
   FROM public.files a, public.files b, public.files c
@@ -119,8 +122,9 @@ SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-4000-8000-0000000
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE r jsonb; BEGIN
   BEGIN
-    r := public.app_file_edit('d0000000-0000-4000-8000-000000000002', '{"title": "Smoke brochure, renamed"}'::jsonb);
-    INSERT INTO smoke(name, ok, detail) VALUES ('an inventory editor renames project material', r->>'title' = 'Smoke brochure, renamed', r->>'title');
+    r := public.app_file_edit('d0000000-0000-4000-8000-000000000002', '{"title": "Smoke brochure, renamed", "subjects": ["brochure", "render"]}'::jsonb);
+    INSERT INTO smoke(name, ok, detail) VALUES ('an inventory editor renames project material', r->>'title' = 'Smoke brochure, renamed'
+      AND (SELECT count(*) FROM public.file_subjects WHERE file_id = 'd0000000-0000-4000-8000-000000000002') = 2, r->>'title');
   EXCEPTION WHEN OTHERS THEN
     INSERT INTO smoke(name, ok, detail) VALUES ('an inventory editor renames project material', false, SQLERRM);
   END;
@@ -131,8 +135,12 @@ DO $$ DECLARE r jsonb; BEGIN
     INSERT INTO smoke(name, ok, detail) VALUES ('an inventory editor cannot move a file onto the deal shelf', SQLERRM LIKE 'edit_not_allowed%', SQLERRM);
   END;
   r := public.app_file_rights(ARRAY['d0000000-0000-4000-8000-000000000002'::uuid]);
-  INSERT INTO smoke(name, ok, detail) VALUES ('the rights say an editor edits but does not approve',
-    (r->'d0000000-0000-4000-8000-000000000002'->>'edit')::boolean AND NOT (r->'d0000000-0000-4000-8000-000000000002'->>'approve')::boolean, r::text);
+  INSERT INTO smoke(name, ok, detail) VALUES ('the rights say an editor edits but does not approve or delete',
+    (r->'d0000000-0000-4000-8000-000000000002'->>'edit')::boolean AND NOT (r->'d0000000-0000-4000-8000-000000000002'->>'approve')::boolean
+    AND NOT (r->'d0000000-0000-4000-8000-000000000002'->>'delete')::boolean, r::text);
+  r := public.app_file_rights(ARRAY['d0000000-0000-4000-8000-000000000001'::uuid]);
+  INSERT INTO smoke(name, ok, detail) VALUES ('the uploader may delete their own file',
+    (r->'d0000000-0000-4000-8000-000000000001'->>'delete')::boolean, r::text);
   INSERT INTO smoke(name, ok, detail) SELECT 'type labels are readable', count(*) > 20, count(*)::text FROM public.file_document_types;
 END $$;
 RESET ROLE;

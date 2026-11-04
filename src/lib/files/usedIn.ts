@@ -5,12 +5,15 @@
  * retired by Phase 3 · B5**, which promotes the panel to a primary surface of
  * the Business Files Library. The projection it reads is still an
  * observability layer — it grants nothing, adds no write path, and each link and its record title are read under the caller's own RLS permissions.
+ * Since the library was rebuilt around workspaces (docs/library.md) it also lists the uses that
+ * are not record links, and says how many uses the caller cannot see (a count, never which).
  *
  * The flag existed because the projection was a SNAPSHOT that could drift.
  * Phase 2 removed that reason: the four source triggers converge the graph
  * inside the writing transaction, so drift is 0 at rest by construction.
  */
 import { supabase } from '@/lib/supabase';
+import { fetchFileUses, type FileUse } from './reach';
 
 export interface UsedInLink {
   link_id: string;
@@ -27,7 +30,9 @@ export interface UsedInLink {
 
 export interface UsedInResult {
   links: UsedInLink[];
-  /** Reserved. Always 0 until product approves exposing restricted-use counts. */
+  /** Uses that are not record links: property rows, broker approvals, marketing content. */
+  others: FileUse[];
+  /** Uses the caller cannot see. A number only, never what or where (app_file_uses). */
   hiddenCount: number;
 }
 
@@ -35,10 +40,15 @@ export interface UsedInResult {
  * target absent from the invoker view. No hidden-use count is disclosed. */
 export async function fetchUsedIn(fileId: string): Promise<UsedInResult> {
   if (!supabase) throw new Error('Supabase is not configured');
-  const linked = await supabase.from('file_links').select('id,role,model_id,record_id').eq('file_id', fileId).limit(300);
+  const [linked, uses] = await Promise.all([
+    supabase.from('file_links').select('id,role,model_id,record_id').eq('file_id', fileId).limit(300),
+    fetchFileUses(fileId),
+  ]);
   if (linked.error) throw linked.error;
+  const others = uses.uses.filter((u) => u.kind !== 'record');
   const links = (linked.data ?? []) as Array<{ id: string; role: string; model_id: string; record_id: string }>;
-  if (!links.length) return { links: [], hiddenCount: 0 };
+  const hiddenOf = (seen: number) => Math.max(0, uses.total - seen - others.length);
+  if (!links.length) return { links: [], others, hiddenCount: hiddenOf(0) };
   const [recordResult, modelResult] = await Promise.all([
     supabase.from('unified_records').select('id,model_id,data').in('id', [...new Set(links.map((link) => link.record_id))]),
     supabase.from('models').select('id,name,label_ar,label_en').in('id', [...new Set(links.map((link) => link.model_id))]),
@@ -55,14 +65,15 @@ export async function fetchUsedIn(fileId: string): Promise<UsedInResult> {
     }
     return null;
   };
-  return { links: links.flatMap((link): UsedInLink[] => {
+  const visible = links.flatMap((link): UsedInLink[] => {
     const record = records.get(recordKey(link));
     if (!record) return [];
     const model = models.get(link.model_id);
     return [{ link_id: link.id, role: link.role, record_id: link.record_id, model_id: link.model_id,
       model_name: model?.name ?? null, model_label_ar: model?.label_ar ?? null,
       model_label_en: model?.label_en ?? null, title: titleOf(record.data ?? {}) }];
-  }), hiddenCount: 0 };
+  });
+  return { links: visible, others, hiddenCount: hiddenOf(visible.length) };
 }
 
 /** Identity of a target record. Record ids are only unique PER MODEL, so the

@@ -204,6 +204,18 @@ const CARDS: SettingsCard[] = [
     service: '/api/generate-document',
   },
   {
+    titleAr: 'أوراق الشركة',
+    titleEn: 'Company papers',
+    descAr: 'الهوية والقوالب والتراخيص والسجل التجاري في مكان واحد، لمن يحتاجها',
+    descEn: 'Brand kit, templates, licences and commercial registration in one place, for whoever needs them',
+    icon: FileText,
+    color: '#6B4226',
+    bg: '#6B422614',
+    route: '/settings/company-files',
+    page: 'company_files',
+    section: 'documents',
+  },
+  {
     titleAr: 'عناصر الجغرافيا',
     titleEn: 'Geo Elements',
     descAr: 'إدارة معالم الرياض (طرق، مترو، مولات…) المستخدمة في تفضيلات الموقع وإيجاد المشاريع',

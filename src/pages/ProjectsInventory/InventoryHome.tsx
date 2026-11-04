@@ -5,7 +5,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { Building2, LayoutDashboard, Layers, RefreshCw } from "lucide-react";
+import { Building2, FolderOpen, LayoutDashboard, Layers, RefreshCw } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
 import {
   useCanAccessPage,
@@ -37,6 +37,7 @@ import {
 import { getEntityFieldText } from "@/lib/recordTranslation/store";
 import { normalizeForSearch } from "@/lib/recordSearch";
 import UnitsInventory from "@/pages/Projects/components/UnitsInventory";
+import ProjectMaterial from "./ProjectMaterial";
 import { FilesTab } from "@/pages/Projects/components/ProjectExtraTabs";
 import PaymentPlansTabPane from "@/pages/Records/components/PaymentPlansTabPane";
 import RecordFormModal from "@/pages/Records/components/RecordFormModal";
@@ -70,6 +71,7 @@ export default function InventoryHome() {
   const canManagePartners = useHas("inventory", "partner_inventory.manage");
   const canOverview = useCanAccessPage("pi_command_center");
   const canProjects = useCanAccessPage("pi_portfolio");
+  const canMaterial = useCanAccessPage("project_material");
   const pm = modelByName(store.models, "all_projects");
   const um = modelByName(store.models, "units");
   const om = modelByName(store.models, "offer_prices");
@@ -94,8 +96,9 @@ export default function InventoryHome() {
   const [city, setCity] = useState("");
   const [construction, setConstruction] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
+  // `?tab=files` opens a project straight on its files (from Project material).
   const [projectTab, setProjectTab] = useState<"overview" | "units" | "files">(
-    "overview",
+    params.get("tab") === "files" ? "files" : "overview",
   );
   const [editRecord, setEditRecord] = useState<string | null | undefined>();
   const [newUnit, setNewUnit] = useState(false);
@@ -157,6 +160,14 @@ export default function InventoryHome() {
       label: txt("مخزون الشركاء", "Partner inventory"),
       icon: Building2,
       allowed: canProjects && canViewPartners,
+    },
+    // What each project can send clients and what it is missing (docs/library.md).
+    {
+      key: "material",
+      page: "project_material",
+      label: txt("مواد المشاريع", "Project material"),
+      icon: FolderOpen,
+      allowed: canMaterial,
     },
   ].filter((t) => t.allowed);
   const active = tabs.some((t) => t.key === section) ? section : tabs[0]?.key;
@@ -264,7 +275,7 @@ export default function InventoryHome() {
           )}
         </p>
       )}
-      {active && active !== "partners" && !detail && (
+      {active && active !== "partners" && active !== "material" && !detail && (
         <label className="flex items-center gap-3 text-sm">
           {txt("المشروع", "Project")}
           <select
@@ -771,6 +782,7 @@ export default function InventoryHome() {
           )}
         </section>
       )}
+      {active === "material" && <ProjectMaterial isAr={isAr} />}
       {active === "units" && (
         <>
           {canCreateUnits && (

@@ -17,6 +17,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import type { BusinessFileRow, FileDocumentTypeRow } from '@/types';
+import { reachLabel } from '@/lib/files/reach';
 import { documentTypeLabel, primaryCategoryLabel, statusLabel } from './labels';
 
 interface Props {
@@ -30,7 +31,7 @@ interface Props {
   hideType?: boolean;
 }
 
-type Badge = { key: string; text: string; tone: 'warn' | 'bad' | 'muted' | 'type' | 'cat' };
+type Badge = { key: string; text: string; tone: 'warn' | 'bad' | 'muted' | 'type' | 'cat' | 'good' | 'public' };
 
 const TONE: Record<Badge['tone'], string> = {
   warn:  'bg-amber-500/15 text-amber-800 border-amber-500/25',
@@ -40,6 +41,9 @@ const TONE: Record<Badge['tone'], string> = {
   // Content category ("what the file IS") — a distinct colour from the copper
   // document-type badge ("which slot it fills"), so the two read as different.
   cat:   'bg-emerald-600/12 text-emerald-800 border-emerald-600/25',
+  // How far the file may go (files.reach): may leave, public, or stays inside.
+  good:  'bg-emerald-500/15 text-emerald-800 border-emerald-500/25',
+  public: 'bg-sky-500/15 text-sky-800 border-sky-500/25',
 };
 
 export function badgesFor(
@@ -50,9 +54,17 @@ export function badgesFor(
 ): Badge[] {
   const out: Badge[] = [];
 
-  // "Unlinked TO ME": both halves of a link are RLS-gated, so a file can carry
-  // edges the caller cannot see. The label says "not linked" rather than
-  // "orphaned" for exactly that reason.
+  // Whether a file may go to a client is the first thing a person needs to know about it, so the
+  // label (and a wait for an approver) comes before the health badges.
+  if (file.reach_waiting) {
+    out.push({ key: 'waiting', tone: 'warn', text: isAr ? 'بانتظار الاعتماد' : 'Waiting for approval' });
+  } else if (file.reach) {
+    const tone: Badge['tone'] = file.reach === 'named' ? 'bad' : file.reach === 'public' ? 'public' : file.reach === 'clients' ? 'good' : 'muted';
+    out.push({ key: 'reach', tone, text: reachLabel(file.reach, isAr) });
+  }
+
+  // link_count counts every place the file is used, seen by the caller or not (record links,
+  // property rows, broker approvals, marketing content: app_private.file_use_count).
   if (file.link_count === 0) {
     out.push({ key: 'unlinked', tone: 'warn', text: t('files.library.badge.unlinked') });
   }
@@ -62,7 +74,7 @@ export function badgesFor(
   if (file.status !== 'active') {
     out.push({ key: 'status', tone: 'muted', text: statusLabel(file.status, t as never) });
   }
-  if (file.confidentiality === 'restricted') {
+  if (!file.reach && file.confidentiality === 'restricted') {
     out.push({ key: 'restricted', tone: 'bad', text: t('files.library.badge.restricted') });
   }
   // Content category ("what it IS") ranks ABOVE document type ("which slot"):

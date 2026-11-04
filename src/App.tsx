@@ -108,6 +108,7 @@ const FilesPage = lazy(() => import('@/pages/Files/FilesPage'));
 const FilesRoot = lazy(() => import('@/pages/Files/FilesRoot'));
 const FilesAiReviewPage = lazy(() => import('@/pages/Files/FilesAiReviewPage'));
 const FilesLibraryPage = lazy(() => import('@/pages/Files/FilesLibraryPage'));
+const CompanyFilesPage = lazy(() => import('@/pages/Settings/CompanyFilesPage'));
 const DocumentEditorPage = lazy(() => import('@/pages/Documents/DocumentEditorPage'));
 const PublicShareFilePage = lazy(() => import('@/pages/PublicShare/PublicShareFilePage'));
 const RateVisitPage = lazy(() => import('@/pages/PublicRate/RateVisitPage'));
@@ -178,7 +179,12 @@ function RecordBootLoading() {
  * KEPT and still match their own, more specific routes.
  */
 function MarketingAssetLibrary() {
-  return <FilesLibraryPage basePath="/m/library" defaultView="marketing" />;
+  // The Marketing shelf (docs/library.md): every Marketing asset, under its own name.
+  return <FilesLibraryPage basePath="/m/library" defaultView="marketing" shelf={{
+    titleAr: 'مواد التسويق', titleEn: 'Marketing material',
+    hintAr: 'التصوير الخام والتصاميم والحقوق. التصميم المعتمد يصبح جاهزاً للعملاء.',
+    hintEn: 'Raw footage, designs and rights. An approved design becomes client-ready.',
+  }} />;
 }
 
 function RecordDetailDispatcher() {
@@ -394,8 +400,8 @@ export default function App() {
           {/* Phase 3 · B5. /files is the Business Files Library when the flag
               is on and the folder-first page when it is off — FilesRoot is the
               whole of that switch, and the batch's rollback boundary. */}
-          <Route path="/files" element={<FilesRoot />} />
-          <Route path="/files/shared" element={<FilesPage forceShared />} />
+          <Route path="/files" element={<RequirePageAccess pageId="files_library"><FilesRoot /></RequirePageAccess>} />
+          <Route path="/files/shared" element={<RequirePageAccess pageId="files_library"><FilesPage forceShared /></RequirePageAccess>} />
           {/* Document editor — full-page, lives at /files/doc/:fileId so the
               breadcrumb back-arrow stays inside the Files hierarchy. Must
               come BEFORE /files/:folderId so the literal "doc" segment
@@ -407,10 +413,10 @@ export default function App() {
           <Route path="/files/ai-review" element={<RequirePageAccess pageId="files_ai_review"><FilesAiReviewPage /></RequirePageAccess>} />
           {/* Legacy folders root. Also a literal segment, so it must precede
               /files/:folderId — otherwise "folders" is read as a folder id. */}
-          <Route path="/files/folders" element={<FilesPage />} />
+          <Route path="/files/folders" element={<RequirePageAccess pageId="files_library"><FilesPage /></RequirePageAccess>} />
           {/* Unchanged, so every existing /files/<uuid> deep link — bookmarks,
               links pasted in WhatsApp, the breadcrumb — keeps working. */}
-          <Route path="/files/:folderId" element={<FilesPage />} />
+          <Route path="/files/:folderId" element={<RequirePageAccess pageId="files_library"><FilesPage /></RequirePageAccess>} />
           {/* Sales Operations pages — per-profile access via profile.page_access
               (see src/lib/customPages.ts). Defaults preserve prior behavior:
               tasks = open to all, process + manager = admin-only by default,
@@ -503,6 +509,8 @@ export default function App() {
               their own URLs and return to the right tab. */}
           <Route path="/settings/team" element={<RequireConfigAccess pageId="settings_team"><TeamAccessPage /></RequireConfigAccess>} />
           <Route path="/settings/company" element={<RequirePageAccess pageId="company_profile"><CompanyProfilePage /></RequirePageAccess>} />
+          {/* Company papers: the library on its company shelf (docs/library.md). */}
+          <Route path="/settings/company-files" element={<RequirePageAccess pageId="company_files"><CompanyFilesPage /></RequirePageAccess>} />
           <Route path="/settings/users" element={<Navigate to="/settings/team?tab=people" replace />} />
           <Route path="/settings/profiles" element={<Navigate to="/settings/team?tab=access" replace />} />
           <Route path="/settings/whatsapp-permissions" element={<Navigate to="/settings/team?tab=access" replace />} />

@@ -50,7 +50,7 @@ export interface SystemView {
   hint_ar: string;
   hint_en: string;
   /** Lucide icon name, resolved by the rail. */
-  icon: 'unlink' | 'clock' | 'user' | 'folder' | 'megaphone' | 'alarm';
+  icon: 'unlink' | 'clock' | 'user' | 'folder' | 'megaphone' | 'alarm' | 'hourglass' | 'building';
   /**
    * `me` is the caller's `public.users.id`, or null when the session has not
    * bound one yet. A view that NEEDS it (My files) says so via `requiresUser`
@@ -76,6 +76,15 @@ function daysAgo(n: number): string {
 }
 
 export const SYSTEM_VIEWS: SystemView[] = [
+  {
+    key: 'waiting',
+    label_ar: 'بانتظار الاعتماد',
+    label_en: 'Waiting for approval',
+    hint_ar: 'ملفات أضافها من لا يعتمدها: تبقى للموظفين حتى يعتمدها مسؤولها',
+    hint_en: 'Files added by someone who cannot approve them: staff only until their approver decides',
+    icon: 'hourglass',
+    build: () => ({ ...BASE, filters: { waiting: true } }),
+  },
   {
     key: 'unlinked',
     label_ar: 'ملفات غير مرتبطة',
@@ -125,12 +134,14 @@ export const SYSTEM_VIEWS: SystemView[] = [
   },
   {
     key: 'marketing',
-    label_ar: 'مكتبة التسويق',
-    label_en: 'Marketing library',
-    hint_ar: 'المواد التي دخلت عبر مساحة التسويق',
-    hint_en: 'Assets that arrived through the Marketing workspace',
+    label_ar: 'مواد التسويق',
+    label_en: 'Marketing material',
+    hint_ar: 'التصوير الخام والتصاميم وكل ما تستخدمه مساحة التسويق',
+    hint_en: 'Raw footage, designs and everything the Marketing workspace uses',
     icon: 'megaphone',
-    build: () => ({ ...BASE, filters: { origin: ['marketing_intake'] } }),
+    // Every Marketing asset, however it arrived. The old origin filter missed every upload after
+    // the first import, because nothing writes marketing_intake any more.
+    build: () => ({ ...BASE, filters: { marketing: true } }),
   },
   {
     key: 'expiring',
@@ -151,8 +162,33 @@ export const SYSTEM_VIEWS: SystemView[] = [
   },
 ];
 
+/**
+ * Views a workspace shelf opens on (docs/library.md). They are not listed in the library's own
+ * rail: each belongs to its workspace, which mounts the library with it.
+ */
+export const SHELF_VIEWS: SystemView[] = [
+  {
+    key: 'sales_kit',
+    label_ar: 'حقيبة المبيعات',
+    label_en: 'Sales kit',
+    hint_ar: 'ما يمكن إرساله للعملاء، لكل مشروع: اختر مشروعاً لتضييق النتائج',
+    hint_en: 'What may go to clients, by project: pick a project to narrow it',
+    icon: 'building',
+    build: () => ({ ...BASE, filters: { linked_model: 'all_projects', reach: ['clients', 'public'] }, grouping: 'document_type' }),
+  },
+  {
+    key: 'company_papers',
+    label_ar: 'أوراق الشركة',
+    label_en: 'Company papers',
+    hint_ar: 'الهوية والقوالب والتراخيص والسجل التجاري',
+    hint_en: 'Brand kit, templates, licences and commercial registration',
+    icon: 'folder',
+    build: () => ({ ...BASE, filters: { shelf: ['company'] }, grouping: 'document_type' }),
+  },
+];
+
 export function systemView(key: string): SystemView | undefined {
-  return SYSTEM_VIEWS.find((v) => v.key === key);
+  return SYSTEM_VIEWS.find((v) => v.key === key) ?? SHELF_VIEWS.find((v) => v.key === key);
 }
 
 // ─── file_views (user-saved) ──────────────────────────────────────────────

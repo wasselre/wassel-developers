@@ -758,7 +758,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             )}
             <Link
               className="app-project"
-              to="/files/library?view=marketing"
+              to="/m/library"
               style={{ marginTop: 16 }}
             >
               {s.text("فتح مكتبة الملفات", "Open file library")}

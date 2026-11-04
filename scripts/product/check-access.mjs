@@ -35,11 +35,7 @@ export const OPEN_ROUTES = {
   '/model/:modelName/:recordId': 'app_model_grants decides each record type',
   '/model/followups/:recordId/projects': 'a follow-up record, by app_model_grants',
   '/model/clients/:recordId/projects': 'a client record, by app_model_grants',
-  '/files': 'decided per file and folder by wassell_can_access_file',
-  '/files/shared': 'decided per file and folder by wassell_can_access_file',
-  '/files/doc/:fileId': 'decided per file and folder by wassell_can_access_file',
-  '/files/folders': 'decided per file and folder by wassell_can_access_file',
-  '/files/:folderId': 'decided per file and folder by wassell_can_access_file',
+  '/files/doc/:fileId': 'one document, opened from the record it is on: the row security of its file decides',
 };
 
 /** Top-level tab lists: every entry must name its PAGE_GRANTS page. */

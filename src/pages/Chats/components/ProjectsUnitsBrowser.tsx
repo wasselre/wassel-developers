@@ -905,7 +905,7 @@ function ProjectDetail({
 
   // Does this project have a payment-plan menu? (The stored rollup of its
   // units' plan cards — same gate as the project page's Payment Plans tab.)
-  // «مكتبة التسويق» — browse the project's photos / videos / PDFs and send the
+  // «حقيبة المبيعات» (the Sales kit, docs/library.md) — browse the project's photos / videos / PDFs and send the
   // chosen ones into this conversation as media (no message text). Only when
   // there is a conversation to send into.
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -997,7 +997,7 @@ function ProjectDetail({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-copper/30 bg-copper/5 px-3 py-1.5 text-xs font-medium text-copper transition-colors hover:bg-copper/10"
               >
                 <Images size={13} />
-                {L('مكتبة التسويق', 'Marketing library')}
+                {L('حقيبة المبيعات', 'Sales kit')}
               </button>
             )}
             {chatPdf && (
@@ -1032,7 +1032,7 @@ function ProjectDetail({
           isAr={isAr}
           preselect="none"
           includeVideoLinks
-          title={L('مكتبة التسويق', 'Marketing library')}
+          title={L('حقيبة المبيعات', 'Sales kit')}
           confirmLabel={L('إرسال للعميل', 'Send to client')}
           busy={librarySending}
           onConfirm={(refs) => void sendFromLibrary(refs)}

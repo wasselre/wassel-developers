@@ -11,7 +11,8 @@ import type { MyAccess } from '@/lib/access/types';
 const catalog = (): Map<string, string> => {
   const keys = new Map<string, string>();
   const dir = 'supabase/migrations/';
-  for (const name of readdirSync(dir).filter((n) => n.includes('property_management'))) {
+  // The property migrations, and the library's, which adds the Papers section's key.
+  for (const name of readdirSync(dir).filter((n) => n.includes('property_management') || n.includes('library_reach'))) {
     const sql = readFileSync(dir + name, 'utf8');
     for (const m of sql.matchAll(/\(\s*'(pm\.[a-z_.]+)'\s*,\s*'([a-z_]+)'\s*,/g)) keys.set(m[1] ?? '', m[2] ?? '');
   }

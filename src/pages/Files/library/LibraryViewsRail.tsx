@@ -11,8 +11,7 @@
  */
 import { useTranslation } from 'react-i18next';
 import {
-  AlarmClock, AlertCircle, Bookmark, Clock, FolderOpen, Loader2, Megaphone,
-  Trash2, Unlink, User as UserIcon, type LucideIcon,
+  Building2, Hourglass, AlarmClock, AlertCircle, Bookmark, Clock, FolderOpen, Loader2, Megaphone, Trash2, Unlink, User as UserIcon, type LucideIcon,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { FileViewRow } from '@/types';
@@ -25,6 +24,8 @@ const ICONS: Record<SystemView['icon'], LucideIcon> = {
   folder: FolderOpen,
   megaphone: Megaphone,
   alarm: AlarmClock,
+  hourglass: Hourglass,
+  building: Building2,
 };
 
 interface Props {

@@ -30,7 +30,7 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertTriangle, Download, FileText, LayoutGrid, Link2, List, Loader2, Lock, Paperclip, Unlink, Upload,
+  AlertTriangle, CheckCircle2, Circle, Download, FileText, LayoutGrid, Link2, List, Loader2, Lock, Paperclip, Plus, Unlink, Upload,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Button from '@/components/ui/Button';
@@ -44,6 +44,9 @@ import {
 } from '@/lib/files/recordFiles';
 import type { FileDocumentTypeRow, FileRow } from '@/types';
 import { documentTypeLabel } from '@/pages/Files/library/labels';
+import { useHas } from '@/lib/access/useAccess';
+import { useIsAdmin } from '@/hooks/usePermission';
+import { reachBadgeClass, reachLabel } from '@/lib/files/reach';
 import FilePreviewModal from '@/pages/Files/components/FilePreviewModal';
 import AttachExistingFileModal from './AttachExistingFileModal';
 
@@ -52,10 +55,37 @@ interface Props {
   recordId: string;
 }
 
+/** Records whose files are deal papers (docs/library.md): a client and what hangs on it. */
+const DEAL_MODELS = new Set(['clients', 'reservations', 'offer_prices', 'financing', 'ownership_transfer']);
+/** Records whose files are project material. */
+const PROJECT_MODELS = new Set(['all_projects', 'our_projects', 'project_details', 'units']);
+/** The papers a deal needs, in the order they usually arrive. */
+const DEAL_PAPERS: Array<{ type: string; ar: string; en: string }> = [
+  { type: 'national_id', ar: 'الهوية', en: 'National ID' },
+  { type: 'reservation_form', ar: 'نموذج الحجز', en: 'Reservation form' },
+  { type: 'sales_contract', ar: 'عقد البيع', en: 'Sales contract' },
+  { type: 'payment_receipt', ar: 'إيصال الدفع', en: 'Payment receipt' },
+];
+
 export default function RecordFilesPanel({ modelId, recordId }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const isAr = useAppStore((s) => s.language === 'ar');
+  const modelName = useAppStore((s) => s.models.find((m) => m.id === modelId)?.name ?? '');
+  const isDeal = DEAL_MODELS.has(modelName);
+  const isProject = PROJECT_MODELS.has(modelName);
+  // Each button asks the permission its shelf gives (the database checks again):
+  // project material needs project_files.manage, deal papers deal_papers.manage, and attaching an
+  // existing file writes a manual link, which only system owners and files.manage may do.
+  const canManageProject = useHas('inventory', 'project_files.manage');
+  const canSeePapers = useHas('sales', 'deal_papers.view');
+  const canManagePapers = useHas('sales', 'deal_papers.manage');
+  const owner = useIsAdmin();
+  const canUpkeep = useHas('technical', 'files.manage');
+  const canUpload = owner || canUpkeep || (isProject ? canManageProject : true);
+  const canAttach = owner || canUpkeep;
+  /** The type the next upload gets; set by a paper's Add button. */
+  const [uploadType, setUploadType] = useState<string | null>(null);
 
   const [entries, setEntries] = useState<RecordFileEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,16 +133,17 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
     setUploading(true);
     try {
       for (const file of Array.from(fileList)) {
-        await uploadFile(file, { modelId, recordId });
+        await uploadFile(file, { modelId, recordId, documentType: uploadType });
       }
       await load();
     } catch {
       // uploadFile toasted; whatever succeeded before the failure is kept.
     } finally {
       setUploading(false);
+      setUploadType(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  }, [modelId, recordId, load]);
+  }, [modelId, recordId, load, uploadType]);
 
   useEffect(() => {
     let cancelled = false;
@@ -209,6 +240,13 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
       </span>
     );
 
+  // How far the file may go, on every tile and row: the first thing to know before sending it.
+  const reachChip = (e: RecordFileEntry) => e.file.reach ? (
+    <span className={`ms-1.5 rounded-full border px-1.5 py-px text-[10px] font-semibold ${reachBadgeClass(e.file.reach, e.file.reach_waiting === true)}`}>
+      {e.file.reach_waiting ? (isAr ? 'بانتظار الاعتماد' : 'Waiting for approval') : reachLabel(e.file.reach, isAr)}
+    </span>
+  ) : null;
+
   // Grid: file-focused. A big thumbnail (or the kind icon) leads; name + size
   // sit under it; the download / unlink actions overlay the corner on hover.
   const renderTile = (e: RecordFileEntry) => {
@@ -234,6 +272,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
             </div>
             <div className="mt-1 text-[11px] text-charcoal/45 flex items-center flex-wrap">
               {formatBytes(e.file.size_bytes, isAr)}
+              {reachChip(e)}
               {sourceSuffix(e)}
             </div>
           </div>
@@ -291,6 +330,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
             </span>
             <span className="block text-[11px] text-charcoal/45 truncate">
               {documentTypeLabel(e.file.document_type, types, isAr)} · {formatBytes(e.file.size_bytes, isAr)}
+              {reachChip(e)}
               {sourceSuffix(e)}
             </span>
           </span>
@@ -364,25 +404,54 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
             className="hidden"
             onChange={(e) => void onUpload(e.target.files)}
           />
-          <Button
-            variant="secondary"
-            className="px-3! py-2! text-xs"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            {uploading ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Upload size={13} aria-hidden />}
-            {t('files.record.upload_new')}
-          </Button>
-          <Button
-            variant="secondary"
-            className="px-3! py-2! text-xs"
-            onClick={() => setAttachOpen(true)}
-          >
-            <Link2 size={13} aria-hidden />
-            {t('files.record.attach_existing')}
-          </Button>
+          {canUpload && (
+            <Button
+              variant="secondary"
+              className="px-3! py-2! text-xs"
+              disabled={uploading}
+              onClick={() => { setUploadType(null); fileInputRef.current?.click(); }}
+            >
+              {uploading ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Upload size={13} aria-hidden />}
+              {t('files.record.upload_new')}
+            </Button>
+          )}
+          {canAttach && (
+            <Button
+              variant="secondary"
+              className="px-3! py-2! text-xs"
+              onClick={() => setAttachOpen(true)}
+            >
+              <Link2 size={13} aria-hidden />
+              {t('files.record.attach_existing')}
+            </Button>
+          )}
         </div>
       </div>
+
+      {isDeal && canSeePapers && entries !== null && !error && (
+        <div className="mb-4 rounded-xl border border-sand/30 bg-cream/40 p-3" aria-label={isAr ? 'أوراق الصفقة' : 'Deal papers'}>
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-charcoal/45">
+            {isAr ? 'أوراق الصفقة · لفريق الصفقة فقط' : 'Deal papers · the deal team only'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {DEAL_PAPERS.map((p) => {
+              const have = entries.some((e) => e.file.document_type === p.type || e.role === p.type);
+              const label = isAr ? p.ar : p.en;
+              return have || !canManagePapers ? (
+                <span key={p.type} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${have ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-sand/50 bg-white text-charcoal/50'}`}>
+                  {have ? <CheckCircle2 size={12} aria-hidden /> : <Circle size={12} aria-hidden />}{label}
+                </span>
+              ) : (
+                <button key={p.type} type="button" disabled={uploading}
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-copper/40 bg-white px-2.5 py-1 text-xs font-semibold text-copper hover:bg-copper/5 disabled:opacity-50"
+                  onClick={() => { setUploadType(p.type); fileInputRef.current?.click(); }}>
+                  <Plus size={12} aria-hidden />{isAr ? `أضف ${label}` : `Add ${label}`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {error ? (
         <div className="p-3 rounded-xl bg-red-500/5 border border-red-500/25" role="alert">

@@ -82,7 +82,7 @@ export function nameFromUrl(url: string): string {
 /** The minimal file shape the picker tiles need — satisfied by both the full
  *  RecordFileEntry and the lean SendableFile path (listSendableProjectFiles).
  *  `primary_category` is included so the tile can tell a brochure apart. */
-type PickerSource = { file: Pick<BusinessFileRow, 'id' | 'kind' | 'title' | 'original_name' | 'primary_category'> & Pick<Partial<BusinessFileRow>, 'origin' | 'usage_rights' | 'acquisition_source' | 'duration_seconds' | 'ai_description'> };
+type PickerSource = { file: Pick<BusinessFileRow, 'id' | 'kind' | 'title' | 'original_name' | 'primary_category'> & Pick<Partial<BusinessFileRow>, 'origin' | 'usage_rights' | 'acquisition_source' | 'duration_seconds' | 'ai_description' | 'reach' | 'valid_until'> };
 
 /**
  * Usage rights that must never reach a customer. The picker is the send
@@ -92,7 +92,14 @@ type PickerSource = { file: Pick<BusinessFileRow, 'id' | 'kind' | 'title' | 'ori
  * Until 2026-09-13 the picker checked rights on nothing.
  */
 const UNSENDABLE_RIGHTS = new Set(['internal_only', 'do_not_use', 'restricted']);
-export function isSendable(file: Pick<Partial<BusinessFileRow>, 'usage_rights'>): boolean {
+/**
+ * Since 2026-11-04 a file's label decides (files.reach, docs/library.md): only "clients and
+ * brokers" or "public" may go to a customer, and nothing past its valid-until date. The usage
+ * rights check stays for a row read without the label.
+ */
+export function isSendable(file: Pick<Partial<BusinessFileRow>, 'usage_rights' | 'reach' | 'valid_until'>): boolean {
+  if (file.valid_until && Date.parse(file.valid_until) <= Date.now()) return false;
+  if (file.reach) return file.reach === 'clients' || file.reach === 'public';
   return !file.usage_rights || !UNSENDABLE_RIGHTS.has(file.usage_rights);
 }
 

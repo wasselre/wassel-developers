@@ -116,6 +116,8 @@ const LIST_PARAMS = {
   tag: 'tags',
   owner: 'owner_user_id',
   uploader: 'uploaded_by_user_id',
+  reach: 'reach',
+  shelf: 'shelf',
 } as const satisfies Record<string, keyof LibraryFilters>;
 
 const SCALAR_PARAMS = {
@@ -137,6 +139,8 @@ const BOOL_PARAMS = {
   expired: 'expired',
   dupe: 'duplicate',
   archived: 'include_archived',
+  waiting: 'waiting',
+  mkt: 'marketing',
 } as const satisfies Record<string, keyof LibraryFilters>;
 
 export interface LibraryUrlState extends LibraryViewState {

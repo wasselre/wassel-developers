@@ -314,6 +314,11 @@ export interface BusinessFileRow {
   rights_verified?: boolean | null;
   /** Full subject set (file_subjects); document_type is the primary one. */
   subjects?: string[];
+  /** How far the file may go (migration 20261104950000_library_reach.sql). Optional so an
+   *  older search still types. */
+  reach?: FileReach;
+  /** Added by someone who may not approve it: it waits at staff for an approver. */
+  reach_waiting?: boolean;
 }
 
 /** One row of the AI review queue (`file_ai_review_queue`): a file that still
@@ -351,6 +356,9 @@ export interface BusinessFileFacets {
   linked_model: Record<string, number>;
   role: Record<string, number>;
   health: { unlinked: number; expired: number; duplicate: number };
+  /** Files per label, and how many wait for an approver. Optional so an older search still types. */
+  reach?: Record<string, number>;
+  waiting?: number;
   // Metadata Intelligence axes (Phase B). Optional so an older RPC still types.
   asset_nature?: Record<string, number>;
   acquisition_source?: Record<string, number>;
@@ -379,7 +387,21 @@ export interface BusinessFilesSearchResult {
  *  RPC filter added 2026-09-02_29. */
 export type AspectFamily = 'portrait' | 'landscape' | 'square';
 
+/** How far a file may go: anyone, customers and brokers, staff, or only the people on that
+ *  deal or lease. Replaces confidentiality + usage rights (docs/library.md). */
+export type FileReach = 'public' | 'clients' | 'staff' | 'named';
+/** The workspace shelf a document type belongs to (file_document_types.shelf). */
+export type FileShelf = 'project' | 'deal' | 'property' | 'marketing' | 'company';
+
 export interface LibraryFilters {
+  /** How far the file may go; multiple values = OR. */
+  reach?: FileReach[];
+  /** Only files waiting for an approver. */
+  waiting?: boolean;
+  /** Only types of these shelves. */
+  shelf?: FileShelf[];
+  /** Only files that are marketing material (a Marketing asset). */
+  marketing?: boolean;
   /** Primary "Document Type" (single-select axis; multiple values = OR). */
   primary_category?: string[];
   /** Orientation family (derived from aspect_ratio W:H). */

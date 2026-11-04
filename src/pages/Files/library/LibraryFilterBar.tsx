@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { reachLabel } from '@/lib/files/reach';
 import type {
   BusinessFileFacets,
   BusinessFileSort,
@@ -34,7 +35,7 @@ import { LIBRARY_GROUPINGS, LIBRARY_SORTS } from '@/lib/files/libraryUrl';
 import { ASPECT_FAMILIES, aspectFamilyLabel } from '@/lib/files/library';
 import type { AspectFamily } from '@/types/files';
 import {
-  confidentialityLabel, documentTypeLabel, modelLabel, originLabel, ownerLabel, statusLabel,
+  documentTypeLabel, modelLabel, originLabel, ownerLabel, statusLabel,
 } from './labels';
 import RecordFilterPicker from './RecordFilterPicker';
 
@@ -314,6 +315,14 @@ export default function LibraryFilterBar({
 
       {/* Facet dropdowns */}
       <div className="flex flex-wrap items-center gap-2">
+        {/* Who can see it, widest first: the question a person asks before sending a file. */}
+        <FacetMenu
+          label={isAr ? 'من يراه' : 'Who can see it'}
+          bucket={facets?.reach ?? {}}
+          selected={filters.reach ?? []}
+          onToggle={(v) => toggleIn('reach', v)}
+          renderOption={(v) => reachLabel(v as never, isAr)}
+        />
         {/* Primary "Document Type" — options from the vocabulary (no facet count). */}
         <OptionMenu
           label={t('files.library.meta.primary_category')}
@@ -434,13 +443,6 @@ export default function LibraryFilterBar({
             renderOption={(v) => originLabel(v, t)}
           />
           <FacetMenu
-            label={t('files.library.filter.confidentiality')}
-            bucket={facets?.confidentiality ?? {}}
-            selected={filters.confidentiality ?? []}
-            onToggle={(v) => toggleIn('confidentiality', v)}
-            renderOption={(v) => confidentialityLabel(v, t)}
-          />
-          <FacetMenu
             label={t('files.library.filter.role')}
             bucket={facets?.role ?? {}}
             selected={filters.role ?? []}
@@ -461,13 +463,6 @@ export default function LibraryFilterBar({
             selected={filters.acquisition_source ?? []}
             onToggle={(v) => toggleIn('acquisition_source', v)}
             renderOption={(v) => vocabLabel('acquisition_source', v)}
-          />
-          <FacetMenu
-            label={t('files.library.meta.usage_rights')}
-            bucket={facets?.usage_rights ?? {}}
-            selected={filters.usage_rights ?? []}
-            onToggle={(v) => toggleIn('usage_rights', v)}
-            renderOption={(v) => vocabLabel('usage_rights', v)}
           />
           <FacetMenu
             label={t('files.library.meta.production_state')}

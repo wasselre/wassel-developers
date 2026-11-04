@@ -80,6 +80,7 @@ export type CustomPageId =
   | 'pm_ejar'
   | 'pm_imports'
   | 'pm_settings'
+  | 'pm_papers'
   | 'property_portal';
 
 export interface CustomPageDef {
@@ -540,6 +541,15 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     route: '/property-management/settings',
     label_ar: 'إعدادات إدارة الأملاك',
     label_en: 'Property management settings',
+    icon: KeyRound,
+    default_access: 'admin',
+    hidden_from_sidebar: true,
+  },
+  {
+    id: 'pm_papers',
+    route: '/property-management/papers',
+    label_ar: 'أوراق الأملاك',
+    label_en: 'Property papers',
     icon: KeyRound,
     default_access: 'admin',
     hidden_from_sidebar: true,

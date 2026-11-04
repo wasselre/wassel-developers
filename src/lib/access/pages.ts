@@ -79,6 +79,12 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   workflow_runs: { kind: 'technical', key: 'workflows.view', or: [['technical', 'workflows.manage']] },
   logs: { kind: 'technical', key: 'logs.view' },
   files_ai_review: { kind: 'technical', key: 'files.manage' },
+  // The library around workspaces (docs/library.md): all files for the people who look after
+  // material, then one shelf per workspace. Row security still decides every file each one shows.
+  files_library: { kind: 'technical', key: 'files.search', or: [['technical', 'files.manage']] },
+  project_material: { kind: 'inventory', key: 'project_files.view' },
+  sales_kit: { kind: 'sales', key: 'sales_kit.view' },
+  company_files: { kind: 'technical', key: 'company_files.view' },
   geo_review: { kind: 'inventory', key: 'geo.review' },
   geo_labeling: { kind: 'inventory', key: 'geo.review' },
   geo_grade: { kind: 'inventory', key: 'geo.review' },
@@ -100,7 +106,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   // Property management (docs/property-management.md): the workspace opens for whoever holds
   // one of its sections' keys (its default role holds none, so a portal account never sees it).
   // Ejar follows the leasing key; the portal any portal key.
-  property_management: { kind: 'property', key: 'pm.today.view', or: [['property', 'pm.properties.view'], ['property', 'pm.parties.view'], ['property', 'pm.agreements.view'], ['property', 'pm.leasing.view'], ['property', 'pm.rent.view'], ['property', 'pm.finance.view'], ['property', 'pm.maintenance.view'], ['property', 'pm.import'], ['property', 'pm.settings']] },
+  property_management: { kind: 'property', key: 'pm.today.view', or: [['property', 'pm.properties.view'], ['property', 'pm.parties.view'], ['property', 'pm.agreements.view'], ['property', 'pm.leasing.view'], ['property', 'pm.rent.view'], ['property', 'pm.finance.view'], ['property', 'pm.maintenance.view'], ['property', 'pm.import'], ['property', 'pm.settings'], ['property', 'pm.papers.view']] },
   pm_today: { kind: 'property', key: 'pm.today.view' },
   pm_properties: { kind: 'property', key: 'pm.properties.view' },
   pm_people: { kind: 'property', key: 'pm.parties.view' },
@@ -112,6 +118,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   pm_ejar: { kind: 'property', key: 'pm.leasing.view' },
   pm_imports: { kind: 'property', key: 'pm.import' },
   pm_settings: { kind: 'property', key: 'pm.settings' },
+  pm_papers: { kind: 'property', key: 'pm.papers.view' },
   property_portal: { kind: 'property', key: 'pm.portal.owner', or: [['property', 'pm.portal.tenant'], ['property', 'pm.portal.contractor']] },
 };
 

@@ -29,17 +29,18 @@ import {
 import { useAppStore } from '@/stores/appStore';
 import Button from '@/components/ui/Button';
 import { formatBytes, kindAccent, kindIcon } from '@/lib/files/format';
-import { effectiveFileRoles, roleSatisfies, signDownloadUrl } from '@/lib/files/client';
+import { signDownloadUrl } from '@/lib/files/client';
 import {
   approveAiSuggestions, createDocumentType, dismissAiSuggestions, errorText, fetchFileProvenance,
-  fetchFileSubjects, listFileVocabularies, saveFileSubjects, updateFileMetadata,
-  type FileMetadataPatch,
+  fetchFileRights, fetchFileSubjects, listFileVocabularies, updateFileMetadata,
+  type FileMetadataPatch, type FileRights,
 } from '@/lib/files/library';
+import ReachControl from './ReachControl';
 import type {
-  BusinessFileRow, FileConfidentiality, FileDocumentTypeRow, FilePermissionRole, FileStatus,
+  BusinessFileRow, FileDocumentTypeRow, FileStatus,
   FileVocabDimension, FileVocabRow,
 } from '@/types';
-import { FILE_CONFIDENTIALITIES, FILE_STATUSES } from '@/lib/files/libraryUrl';
+import { FILE_STATUSES } from '@/lib/files/libraryUrl';
 import { originLabel, ownerLabel, shortDate } from './labels';
 import ClassificationSelect from './ClassificationSelect';
 import LibraryBadges from './LibraryBadges';
@@ -73,13 +74,11 @@ interface Draft {
   tagsText: string;
   status: FileStatus;
   owner_user_id: string;
-  confidentiality: FileConfidentiality;
   valid_from: string;
   valid_until: string;
   // Metadata Intelligence scalar axes. '' means "not set".
   asset_nature: string;
   acquisition_source: string;
-  usage_rights: string;
   production_state: string;
 }
 
@@ -100,12 +99,10 @@ function draftFrom(file: BusinessFileRow): Draft {
     tagsText: (file.tags ?? []).join(', '),
     status: file.status,
     owner_user_id: file.owner_user_id,
-    confidentiality: file.confidentiality,
     valid_from: toDateInput(file.valid_from),
     valid_until: toDateInput(file.valid_until),
     asset_nature: file.asset_nature ?? '',
     acquisition_source: file.acquisition_source ?? '',
-    usage_rights: file.usage_rights ?? '',
     production_state: file.production_state ?? '',
   };
 }
@@ -116,7 +113,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
   const users = useAppStore((s) => s.users);
   const addToast = useAppStore((s) => s.addToast);
 
-  const [role, setRole] = useState<FilePermissionRole | null>(null);
+  const [rights, setRights] = useState<FileRights | null>(null);
   const [roleResolved, setRoleResolved] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftFrom(file));
   const [saving, setSaving] = useState(false);
@@ -233,24 +230,25 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
   // survive an edit to the row it describes.
   useEffect(() => {
     let cancelled = false;
-    setRole(null);
+    setRights(null);
     setRoleResolved(false);
     void (async () => {
       try {
-        const map = await effectiveFileRoles([file.id]);
-        if (!cancelled) { setRole(map[file.id] ?? null); setRoleResolved(true); }
-      } catch {
-        // effectiveFileRoles already toasted and logged. Treat an unresolved
-        // role as "not editable": the form stays read-only rather than
-        // offering a save the server would refuse.
-        if (!cancelled) { setRole(null); setRoleResolved(true); }
+        const map = await fetchFileRights([file.id]);
+        if (!cancelled) { setRights(map[file.id] ?? null); setRoleResolved(true); }
+      } catch (e) {
+        // fetchFileRights already toasted and logged. Unresolved rights mean "not editable":
+        // the form stays read-only rather than offering a save the server would refuse.
+        console.error('[library] file rights unresolved:', e);
+        if (!cancelled) { setRights(null); setRoleResolved(true); }
       }
     })();
     return () => { cancelled = true; };
   }, [file.id]);
 
-  const canEdit = roleSatisfies(role, 'edit');
-  const canDelete = roleSatisfies(role, 'delete');
+  const canEdit = rights?.edit === true;
+  // The delete endpoint's own answer (a system owner, or the uploader); the server re-checks.
+  const canDelete = rights?.delete === true;
   const Icon = kindIcon[file.kind];
   const accent = kindAccent[file.kind];
 
@@ -287,20 +285,19 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         description: draft.description.trim() || null,
         tags: draft.tagsText.split(',').map((s) => s.trim()).filter(Boolean),
         status: draft.status,
-        owner_user_id: draft.owner_user_id,
-        confidentiality: draft.confidentiality,
+        ...(rights?.upkeep && draft.owner_user_id !== file.owner_user_id ? { owner_user_id: draft.owner_user_id } : {}),
         valid_from: fromDateInput(draft.valid_from),
         valid_until: fromDateInput(draft.valid_until),
         // '' → null so a cleared axis stores as unset, not the empty string.
         asset_nature: draft.asset_nature || null,
         acquisition_source: draft.acquisition_source || null,
-        usage_rights: draft.usage_rights || null,
         production_state: draft.production_state || null,
       };
-      const saved = await updateFileMetadata(file.id, patch);
-      // The subject set always contains the primary (it is one of the chosen).
+      // The subject set always contains the primary (it is one of the chosen); it is saved
+      // in the same call as the rest.
       const full = [...new Set([primary, ...subjects])];
-      await saveFileSubjects(file.id, full);
+      patch.subjects = full;
+      const saved = await updateFileMetadata(file.id, patch);
       setSubjects(full);
       setSubjectsInit(full);
       onSaved(saved);
@@ -313,7 +310,7 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
     } finally {
       setSaving(false);
     }
-  }, [draft, file.id, subjects, onSaved, addToast, t]);
+  }, [draft, file.id, file.owner_user_id, rights, subjects, onSaved, addToast, t]);
 
   const field = 'w-full px-3 py-2 rounded-lg bg-white border border-sand/40 text-sm text-charcoal focus:outline-hidden focus:ring-2 focus:ring-copper/30 disabled:bg-cream/70 disabled:text-charcoal/60';
   const labelCls = 'block mb-1 text-[11px] font-bold uppercase tracking-wide text-charcoal/45';
@@ -596,7 +593,6 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
             {([
               ['asset_nature', 'files.library.meta.asset_nature'],
               ['acquisition_source', 'files.library.meta.acquisition_source'],
-              ['usage_rights', 'files.library.meta.usage_rights'],
               ['production_state', 'files.library.meta.production_state'],
             ] as Array<[FileVocabDimension, string]>).map(([dim, key]) => {
               const cur = draft[dim as keyof Draft] as string;
@@ -656,27 +652,22 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
               ))}
             </select>
           </div>
-          <div>
-            <label className={labelCls} htmlFor="md-conf">{t('files.library.meta.confidentiality')}</label>
-            <select id="md-conf" className={field} disabled={!canEdit}
-                    value={draft.confidentiality}
-                    onChange={(e) => setDraft({ ...draft, confidentiality: e.target.value as FileConfidentiality })}>
-              {FILE_CONFIDENTIALITIES.map((c) => (
-                <option key={c} value={c}>{t(`files.library.conf.${c}`)}</option>
-              ))}
-            </select>
-          </div>
         </div>
 
-        {draft.confidentiality === 'restricted' && (
-          <p className="text-[11px] text-amber-700 leading-relaxed">
-            {t('files.library.restricted_hint')}
-          </p>
-        )}
+        <ReachControl
+          fileId={file.id}
+          reach={file.reach ?? 'staff'}
+          waiting={file.reach_waiting === true}
+          isAr={isAr}
+          canApprove={rights?.approve === true}
+          canTighten={canEdit}
+          upkeep={rights?.upkeep === true}
+          onChanged={(c) => onSaved({ ...file, reach: c.reach, reach_waiting: c.reach_waiting })}
+        />
 
         <div>
           <label className={labelCls} htmlFor="md-owner">{t('files.library.meta.owner')}</label>
-          <select id="md-owner" className={field} disabled={!canEdit}
+          <select id="md-owner" className={field} disabled={!canEdit || rights?.upkeep !== true}
                   value={draft.owner_user_id}
                   onChange={(e) => setDraft({ ...draft, owner_user_id: e.target.value })}>
             {/* An owner who is no longer in the loaded user list (deactivated,

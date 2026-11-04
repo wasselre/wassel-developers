@@ -279,15 +279,18 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             {!railCollapsed && <span>{t('nav.home')}</span>}
           </NavLink>
 
-          {/* Files (Drive-style library — uploads, folders, share links) */}
-          <NavLink
-            to="/files"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            title={railCollapsed ? t('nav.files') : undefined}
-          >
-            <FolderOpen size={20} />
-            {!railCollapsed && <span>{t('nav.files')}</span>}
-          </NavLink>
+          {/* All files: a search across every file the person can see, for those who look after
+              material (files_library). Everyone else meets files inside their workspace's shelf. */}
+          {canPage('files_library') && (
+            <NavLink
+              to="/files"
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              title={railCollapsed ? t('nav.files') : undefined}
+            >
+              <FolderOpen size={20} />
+              {!railCollapsed && <span>{t('nav.files')}</span>}
+            </NavLink>
+          )}
 
           {/* Sales Operations pages (Sales OS) — visibility is per-profile via
               profile.page_access (see src/lib/customPages.ts). Defaults match

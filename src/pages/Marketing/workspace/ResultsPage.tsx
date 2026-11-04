@@ -24,6 +24,9 @@ export function ResultsPage() {
   const canOpen = useCanOpen();
   const { text, ar, data } = s;
   const period = useMemo(() => periodEndingToday(days, riyadhDay(new Date())), [days]);
+  const scopedCampaignIds = useMemo(() => s.project
+    ? data.campaigns.filter((c) => c.project_id === s.project).map((c) => c.id)
+    : undefined, [data.campaigns, s.project]);
   useEffect(() => {
     if (!canReport) return;
     let active = true;
@@ -40,7 +43,7 @@ export function ResultsPage() {
   const quiet = data.projects.filter((p) => !grouped.some((r) => r.project_id === p.id));
   const rows = grouped.filter((r) => !s.project || r.project_id === s.project);
   const shownQuiet = quiet.filter((p) => !s.project || p.id === s.project);
-  const unlinked = grouped.find((r) => r.kind === 'unlinked');
+  const unlinked = s.project ? undefined : grouped.find((r) => r.kind === 'unlinked');
   const count = (v: number | null) => (v === null ? <span className="app-muted" title={text('لا تُذكر لحملات ميتا غير المرتبطة', 'Not reported for unlinked Meta campaigns')}>—</span> : n(ar, v));
   const spendCell = (r: ProjectResult) => r.spend_status === 'unknown' ? text('غير معروف', 'Unknown')
     : r.spend_status === 'partial' ? text(`على الأقل ${moneyText(r.spend, report?.currency ?? null, true)}`, `At least ${moneyText(r.spend, report?.currency ?? null, false)}`)
@@ -99,10 +102,10 @@ export function ResultsPage() {
                 {canOpen('/m/campaigns') && <> <Link to={s.href('/m/campaigns')}>{text('الحملات', 'Campaigns')}</Link></>}</p>
             )}
             <p className="app-muted">{text('الحجز الموقّع يُعدّ يوم توقيعه، ومنه ما أُلغي بعد التوقيع؛ عمود الإلغاء يقول كم.', 'A signed reservation counts on the day it was signed, including those cancelled later; the cancelled column says how many.')}</p>
-            {report.unattributed.signed > 0 && <p className="app-muted">{text(`حجوزات موقّعة في الفترة لا ترتبط بأي حملة: ${n(true, report.unattributed.signed)}`, `Signed reservations in the period not linked to any campaign: ${report.unattributed.signed}`)}</p>}
+            {!s.project && report.unattributed.signed > 0 && <p className="app-muted">{text(`حجوزات موقّعة في الفترة لا ترتبط بأي حملة: ${n(true, report.unattributed.signed)}`, `Signed reservations in the period not linked to any campaign: ${report.unattributed.signed}`)}</p>}
             <details className="mw-history">
               <summary>{text('تفاصيل كل حملة، والحجوزات، والتصحيحات', 'Each campaign, its reservations and corrections')}</summary>
-              <CostPerReservation days={days} />
+              <CostPerReservation days={days} campaignIds={scopedCampaignIds} projectLabel={s.project ? s.projectName(s.project) : undefined} />
             </details>
           </>
         )}

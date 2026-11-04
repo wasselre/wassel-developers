@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HashRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { MyAccess } from '@/lib/access/types';
 import type { WorkspaceData } from '@/lib/marketingOS/app';
@@ -8,6 +8,9 @@ import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
 import type { StudioShellApi } from '../pages/Marketing/StudioWorkspace';
+import { useStudio } from '../pages/Marketing/StudioWorkspace';
+import { CampaignCardLive, CampaignLive, type CampaignApis } from '../pages/Marketing/StudioCampaignView';
+import { ContentTable, ContentTasks } from '../pages/Marketing/StudioPages';
 import MarketingShell from '../pages/Marketing/workspace/MarketingShell';
 import { HomePage } from '../pages/Marketing/workspace/HomePage';
 import { ProjectPage, ProjectsPage } from '../pages/Marketing/workspace/ProjectsPage';
@@ -18,6 +21,7 @@ import { ReadinessPage } from '../pages/Marketing/workspace/ReadinessPage';
 import { ContentDetail, } from '../pages/Marketing/StudioContent';
 import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
+import { pathAllowed, tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
 
 // A DEV-only exercise of the marketing workspace's pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -37,6 +41,10 @@ const ROLES: Record<string, MyAccess> = {
     'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library']),
   writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make']),
   analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view']),
+  rulesOnly: grant(['rules.view']),
+  studioOnly: grant(['studio.view']),
+  postResultsOnly: grant(['performance.view']),
+  noPermissions: grant([]),
 };
 
 const approval = (id: string) => ({ content_id: id, round: 1, caption: 'نص معتمد', files: [], approved_by: OTHER, approved_at: day(-6) });
@@ -54,7 +62,10 @@ const data: WorkspaceData = {
     content(24, 'كاروسيل المزايا', P1, { target_publish_at: day(5) }),
     content(25, 'منشور الدفعة الأولى', P2),
   ],
-  campaigns: [{ id: uuid(30), ref: 'CMP-7', name: 'حملة إطلاق الواحة', project_id: P1, objective: 'leads', status: 'planned', starts_on: null, ends_on: null, audience: null, requirements: {}, created_at: now }],
+  campaigns: [
+    { id: uuid(30), ref: 'CMP-7', name: 'حملة إطلاق الواحة', project_id: P1, objective: 'leads', status: 'planned', starts_on: null, ends_on: null, audience: null, requirements: {}, created_at: now },
+    { id: uuid(31), ref: 'CMP-8', name: 'حملة إطلاق النخيل', project_id: P2, objective: 'leads', status: 'planned', starts_on: null, ends_on: null, audience: null, requirements: {}, created_at: now },
+  ],
   tasks: [
     { id: uuid(40), subject_table: 'mos_content', subject_id: uuid(22), step_key: 'design', workflow_version_id: uuid(91), role_key: 'designer', assignee_user_id: ME, due_at: day(1), blocked: false, blocked_reason: null, status: 'open', round: 1, note: null, opened_at: now },
     { id: uuid(41), subject_table: 'mos_content', subject_id: uuid(24), step_key: 'writing', workflow_version_id: uuid(91), role_key: 'writer', assignee_user_id: null, due_at: day(2), blocked: false, blocked_reason: null, status: 'open', round: 1, note: null, opened_at: now },
@@ -112,6 +123,7 @@ const ruleFile: RuleFile = {
     { run_id: uuid(81), meta_id: '700004', level: 'campaign', name: 'حملة الريم', outcome: 'no_match', reason: null, metrics: { spend: 1800, cost_per_conversation: 22 }, conditions: rule.definition.conditions, notified: false, at: day(0, 8) },
   ],
 };
+let conflictNextSave = false;
 const summary = (id: string, name: string, approved: ProjectFile['versions'][number] | undefined, stale: number): ProjectSummary => ({
   id, name, live: files[id]!.live, fingerprint: files[id]!.fingerprint, approved: approved ? { version: approved.version, fingerprint: approved.fingerprint, approved_at: approved.approved_at, approved_by: approved.approved_by } : null,
   content: { total: 3, stale, approved: 2 - Math.min(stale, 2) + (id === P3 ? 0 : 0), in_progress: 1, drafts: 0 }, campaigns: id === P1 ? 1 : 0,
@@ -157,7 +169,27 @@ const api: WorkspaceApi = {
     if (action === 'note_archive') { archived = notes.find((x) => x.id === p.id) ?? null; notes = notes.filter((x) => x.id !== p.id); return { id: p.id }; }
     if (action === 'note_restore') { if (archived) notes = [...notes, archived]; archived = null; return { id: p.id }; }
     if (action === 'rule_check') return rule.last_run;
-    if (['rule_save', 'rule_enable', 'rule_disable', 'rule_archive'].includes(action)) return { id: rule.id, version: rule.version + 1 };
+    if (action === 'rule_save') {
+      if (conflictNextSave && p.id === rule.id) {
+        conflictNextSave = false;
+        Object.assign(rule, { name: 'المحادثة مكلفة · حفظها زميل', version: rule.version + 1, updated_at: new Date().toISOString() });
+        ruleFile.rule = { ...ruleFile.rule, name: rule.name, version: rule.version, updated_at: rule.updated_at };
+        changed();
+        throw new Error('version_mismatch: synthetic colleague save');
+      }
+      if (p.id === rule.id && Number(p.expected_version) !== rule.version) throw new Error('version_mismatch: synthetic rule version');
+      Object.assign(rule, { name: String(p.name), definition: p.definition, version: rule.version + 1, updated_at: new Date().toISOString() });
+      ruleFile.rule = { ...ruleFile.rule, name: rule.name, definition: rule.definition, version: rule.version, updated_at: rule.updated_at };
+      changed();
+      return { id: rule.id, version: rule.version };
+    }
+    if (['rule_enable', 'rule_disable'].includes(action)) {
+      if (Number(p.expected_version) !== rule.version) throw new Error('version_mismatch: synthetic rule version');
+      Object.assign(rule, { enabled: action === 'rule_enable', version: rule.version + 1 });
+      ruleFile.rule = { ...ruleFile.rule, enabled: rule.enabled, version: rule.version };
+      changed(); return { id: rule.id, version: rule.version };
+    }
+    if (action === 'rule_archive') return { id: rule.id, version: rule.version + 1 };
     throw new Error(`unknown_action: ${action}`);
   }) as WorkspaceApi['act'],
 };
@@ -181,12 +213,81 @@ const line = (campaign_id: string, name: string, spend: number | null, status: '
 const metaConnection = async (): Promise<MetaConnectionStatus> => ({ configured: true, connected: true, advertisingEnabled: false, management: true, spending: false, workflow: true,
   adAccount: { id: '1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' });
 const costReport: CostReportApi = {
-  report: async (from, to) => ({ from, to, model: 'last', currency: 'SAR', stamped_now: 0,
+  report: async (from, to, model, campaign = null, metaCampaign = null) => ({
+    from, to, model, currency: 'SAR', stamped_now: 0,
     coverage: { state: 'covered', covered_from: day(-120).slice(0, 10), covered_to: day(0).slice(0, 10), last_success_at: day(0, 7), enabled: true },
-    campaigns: [{ ...line(uuid(30), 'حملة إطلاق الواحة', 18400, 'known', 64, 21, 6), cost_per_signed: 3066.67 }], unlinked_meta: [{ meta_campaign_id: '700009', name: 'حملة قديمة', spend: null, spend_known_part: 0, spend_status: 'unknown', signed: 1 }],
-    unattributed: { signed: 2, signed_total: 9 }, reservations: null, can_correct: false } satisfies CostReport),
+    campaigns: [
+      { ...line(uuid(30), 'حملة إطلاق الواحة', 18400, 'known', 64, 21, 6), cost_per_signed: 3066.67 },
+      { ...line(uuid(31), 'حملة إطلاق النخيل', 9000, 'known', 32, 12, 3), cost_per_signed: 3000, meta_campaign_ids: ['700002'] },
+    ],
+    unlinked_meta: [{ meta_campaign_id: '700009', name: 'حملة قديمة', spend: null, spend_known_part: 0, spend_status: 'unknown', signed: 1 }],
+    unattributed: { signed: 2, signed_total: 10 },
+    reservations: campaign ? [{
+      record_id: uuid(200), number: campaign === uuid(30) ? 'R-100' : 'R-200', project: campaign === uuid(30) ? 'مشروع الواحة' : 'مشروع النخيل', unit: 'A-1', status: 'signed',
+      signed_at: day(-3), sold_at: null, touch: { campaign_id: campaign, campaign_name: campaign === uuid(30) ? 'حملة إطلاق الواحة' : 'حملة إطلاق النخيل' }, stamped: null, corrections: [],
+    }] : metaCampaign ? [] : null,
+    can_correct: false,
+  }) satisfies CostReport,
   correct: async () => undefined,
 };
+
+const previewCampaignApis: CampaignApis = {
+  meta: {
+    campaign: async (_campaignId, from, to) => ({
+      enabled: false, timezone: 'Asia/Riyadh', currency: 'SAR', today: day(0).slice(0, 10), from: from ?? day(-30).slice(0, 10), to: to ?? day(0).slice(0, 10),
+      updated_at: null, running: false, next_allowed_at: null, last_run: null, meta_campaign_ids: [], objects: [], days: [], placements: [],
+    }),
+    refresh: async () => ({ outcome: 'disabled' }),
+  },
+  ads: async () => { throw new Error('preview_only: no linked Meta campaign'); },
+  attribution: {
+    links: async () => ({ links: [], can_manage: false }),
+    recent: async () => [],
+    save: async () => { throw new Error('preview_only: attribution changes are not available'); },
+  },
+};
+
+function PreviewCampaigns() {
+  const s = useStudio();
+  const campaigns = s.data.campaigns.filter((c) => !s.project || c.project_id === s.project);
+  return <div className="mw-page">
+    <div className="mw-section-head"><div><h1>{s.text('الحملات', 'Campaigns')}</h1><p className="app-muted">{s.text('بيانات تجريبية محلية فقط؛ لا اتصال بميتا ولا إنشاء أو إنفاق.', 'Local synthetic data only; no Meta connection, creation or spending.')}</p></div></div>
+    <div className="mw-project-grid">{campaigns.map((c) => <Link key={c.id} className="mw-project-card" to={s.href(`/m/campaigns/${c.id}`)}>
+      <span className="app-ref">{c.ref}</span><strong className="mw-project-name">{c.name}</strong>
+      <span className="app-muted">{c.project_id ? s.projectName(c.project_id) : s.text('بلا مشروع', 'No project')}</span>
+      <CampaignCardLive campaignId={c.id} ar={s.ar} apis={previewCampaignApis} />
+    </Link>)}</div>
+  </div>;
+}
+
+function PreviewCampaignDetail() {
+  const s = useStudio();
+  const { campaignId } = useParams();
+  const campaign = s.data.campaigns.find((c) => c.id === campaignId);
+  if (!campaign) return <PreviewOnly ar="الحملة غير متاحة" en="Campaign unavailable" />;
+  const items = s.data.content.filter((c) => c.campaign_id === campaign.id);
+  return <div className="mw-page">
+    <Link className="app-back" to={s.href('/m/campaigns')}>{s.text('→ الحملات', '← Campaigns')}</Link>
+    <h1>{campaign.name}</h1>
+    <CampaignLive campaignId={campaign.id} projectId={campaign.project_id} ar={s.ar} apis={previewCampaignApis}
+      content={items.length ? <ContentTable items={items} /> : <p className="app-muted">{s.text('لا محتوى مرتبطًا بهذه الحملة في البيانات التجريبية.', 'No content is linked to this campaign in the synthetic data.')}</p>}
+      contentCount={items.length}
+      setup={<p className="app-notice">{s.text('هذه حملة تجريبية داخل التطبيق فقط. لا يطلب العرض إنشاءها في ميتا.', 'This synthetic campaign exists only in the app. The preview does not ask Meta to create it.')}</p>} />
+  </div>;
+}
+
+function PreviewOnly({ ar, en }: { ar: string; en: string }) {
+  const s = useStudio();
+  const navigate = useNavigate();
+  return <div className="mw-page"><h1>{s.text(ar, en)}</h1>
+    <p className="app-notice">{s.text('وجهة وصفية للمعاينة فقط. لا توجد بيانات أو إجراءات إنتاجية هنا.', 'A descriptive preview-only destination. No production data or actions are available here.')}</p>
+    <div><button type="button" className="app-btn" onClick={() => navigate(-1)}>{s.text('رجوع', 'Back')}</button></div>
+  </div>;
+}
+
+function PreviewHome({ me }: { me: MyAccess }) {
+  return pathAllowed(me, '/m') ? <HomePage /> : <PreviewOnly ar="لا قسم متاحًا لهذا الدور" en="No section is available to this role" />;
+}
 
 function Preview() {
   const language = useAppStore((s) => s.language);
@@ -200,13 +301,18 @@ function Preview() {
       <div data-testid="preview-bar" style={{ display: 'flex', gap: 8, padding: 8, background: '#f3f3f3', flexWrap: 'wrap' }}>
         <button onClick={() => useAppStore.setState({ language: 'ar' })}>العربية</button>
         <button onClick={() => useAppStore.setState({ language: 'en' })}>English</button>
-        <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
+        <select aria-label="Role" value={role} onChange={(e) => {
+          const next = e.target.value; setRole(next);
+          const access = ROLES[next]!; const first = visibleTabs(access)[0];
+          window.location.hash = `#${first ? tabDestination(first, access) : '/m'}`;
+        }}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
+        <button onClick={() => { conflictNextSave = true; }}>Make the next existing-rule save conflict</button>
       </div>
       <div style={{ padding: 16 }}>
         <HashRouter>
           <Routes>
             <Route element={<MarketingShell key={role} shell={shell} api={api} costReport={costReport} metaConnection={metaConnection} />}>
-              <Route path="/m" element={<HomePage />} />
+              <Route path="/m" element={<PreviewHome me={ROLES[role]!} />} />
               <Route path="/m/readiness" element={<ReadinessPage />} />
               <Route path="/m/projects" element={<ProjectsPage />} />
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />
@@ -214,7 +320,17 @@ function Preview() {
               <Route path="/m/results" element={<ResultsPage />} />
               <Route path="/m/rules" element={<RulesPage />} />
               <Route path="/m/rules/:ruleId" element={<RulePage />} />
+              <Route path="/m/campaigns" element={<PreviewCampaigns />} />
+              <Route path="/m/campaigns/:campaignId" element={<PreviewCampaignDetail />} />
+              <Route path="/m/content" element={<ContentTasks />} />
+              <Route path="/m/my-work" element={<ContentTasks />} />
               <Route path="/m/content/:contentId" element={<ContentDetail />} />
+              <Route path="/m/studio/*" element={<PreviewOnly ar="الكاتب والمصمم والهوية" en="Writer, designer and brand" />} />
+              <Route path="/m/library" element={<PreviewOnly ar="مكتبة الملفات" en="File library" />} />
+              <Route path="/m/publishing" element={<PreviewOnly ar="النشر" en="Publishing" />} />
+              <Route path="/m/social/results" element={<PreviewOnly ar="نتائج المنشورات" en="Post results" />} />
+              <Route path="/m/social" element={<PreviewOnly ar="حسابات النشر" en="Publishing accounts" />} />
+              <Route path="/m/settings" element={<PreviewOnly ar="إعدادات التسويق" en="Marketing settings" />} />
             </Route>
             <Route path="*" element={<Navigate to="/m" replace />} />
           </Routes>

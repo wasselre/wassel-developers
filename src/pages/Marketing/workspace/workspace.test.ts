@@ -4,8 +4,8 @@ import type { CostReport } from '@/lib/campaignResults/client';
 import { PAGE_GRANTS } from '@/lib/access/pages';
 import { explain, needsReload, type Readiness } from './api';
 import { changeLines, conditionText, counted, factValue, monthWeeks, orderFacts, riyadhDay, riyadhInstant, WORDS } from './facts';
-import { WORKSPACE_TABS, linkOfPath, pathAllowed, tabOfPath, visibleLinks, visibleTabs } from './nav';
-import { resultsByProject } from './results';
+import { WORKSPACE_TABS, linkOfPath, pathAllowed, tabDestination, tabOfPath, visibleLinks, visibleTabs } from './nav';
+import { costReportLines, resultsByProject } from './results';
 import { capabilityRows } from './ReadinessPage';
 
 const role = (keys: string[]): MyAccess => ({
@@ -44,8 +44,33 @@ describe('the workspace follows the developer’s path', () => {
     const writer = role(['content.view', 'studio.view', 'studio.make', 'overview.view']);
     expect(visibleTabs(writer).map((t) => t.key)).toEqual(['home', 'studio', 'social']);
     const analyst = role(['performance.view', 'campaigns.view', 'rules.view', 'overview.view', 'facts.view']);
-    expect(visibleTabs(analyst).map((t) => t.key)).toEqual(['home', 'projects', 'ads', 'results']);
+    expect(visibleTabs(analyst).map((t) => t.key)).toEqual(['home', 'projects', 'social', 'ads', 'results']);
+    const social = WORKSPACE_TABS.find((t) => t.key === 'social')!;
+    expect(tabDestination(social, analyst)).toBe('/m/social/results');
+    expect(visibleLinks(social, analyst).map((l) => l.to)).toEqual(['/m/social/results']);
     expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'ads'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns']);
+    expect(visibleTabs(role([]))).toEqual([]);
+  });
+  it('opens a section at a permitted child when its parent page is denied', () => {
+    const ads = WORKSPACE_TABS.find((t) => t.key === 'ads')!;
+    const rulesOnly = role(['rules.view']);
+    expect(visibleTabs(rulesOnly).map((t) => t.key)).toEqual(['ads']);
+    expect(tabDestination(ads, rulesOnly)).toBe('/m/rules');
+    expect(visibleLinks(ads, rulesOnly).map((l) => l.to)).toEqual(['/m/rules']);
+
+    const studio = WORKSPACE_TABS.find((t) => t.key === 'studio')!;
+    const studioOnly = role(['studio.view']);
+    expect(visibleTabs(studioOnly).map((t) => t.key)).toEqual(['studio']);
+    expect(tabDestination(studio, studioOnly)).toBe('/m/content');
+    expect(pathAllowed(studioOnly, '/m/content')).toBe(true);
+    expect(pathAllowed(studioOnly, '/m/studio')).toBe(true);
+    expect(pathAllowed(role([]), '/m/content')).toBe(false);
+
+    const social = WORKSPACE_TABS.find((t) => t.key === 'social')!;
+    const postResultsOnly = role(['performance.view']);
+    expect(visibleTabs(postResultsOnly).map((t) => t.key)).toEqual(['social', 'results']);
+    expect(tabDestination(social, postResultsOnly)).toBe('/m/social/results');
+    expect(visibleLinks(social, postResultsOnly).map((l) => l.to)).toEqual(['/m/social/results']);
     expect(visibleTabs(role([]))).toEqual([]);
   });
 });
@@ -122,6 +147,13 @@ const report = (campaigns: ReturnType<typeof line>[]): CostReport => ({
 
 describe('results by project', () => {
   const projectOf = (id: string) => ({ a: 'P1', b: 'P1', c: 'P2' } as Record<string, string>)[id] ?? null;
+  it('scopes campaign details to the selected project and hides unknown-project rows', () => {
+    const r = report([line('a', 1000, 'known', 2), line('c', 800, 'known', 1)]);
+    r.unlinked_meta = [{ meta_campaign_id: '7001', name: 'Old', spend: 300, spend_known_part: 300, spend_status: 'known', signed: 1 }];
+    expect(costReportLines(r, ['a'])).toEqual({ campaigns: [r.campaigns[0]], unlinkedMeta: [] });
+    expect(costReportLines(r, [])).toEqual({ campaigns: [], unlinkedMeta: [] });
+    expect(costReportLines(r)).toEqual({ campaigns: r.campaigns, unlinkedMeta: r.unlinked_meta });
+  });
   it('adds counts and claims a cost only when every spend is known', () => {
     const rows = resultsByProject(report([line('a', 1000, 'known', 2), line('b', 500, 'known', 1), line('c', 800, 'known', 0)]), projectOf);
     const p1 = rows.find((r) => r.project_id === 'P1')!;

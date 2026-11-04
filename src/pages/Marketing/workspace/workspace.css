@@ -29,6 +29,7 @@
 /* Screen-reader text stays inside its box (it once widened phone pages from inside a scrolled table). */
 .mw-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .mw .app-table-wrap { position: relative; }
+.mw .app-table thead th { color: #5f554c; font-size: 12px; }
 .mw-live:empty { display: none; }
 
 .mw-waiting { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

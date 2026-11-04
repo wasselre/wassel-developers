@@ -15,10 +15,11 @@ import { CostReportApiContext, type AttributionModel, type CampaignLine, type Co
 import {
   costText, moneyText, MODEL_DEFINITION, MODEL_LABEL, periodEndingToday, reservationStatusText, SIGNED_DEFINITION, spendText, SPEND_REASON_LABEL, SPEND_STATUS_LABEL,
 } from '@/lib/campaignResults/format';
+import { costReportLines } from '../workspace/results';
 
 const TONE = { known: 'success', partial: 'attention', unknown: 'danger' } as const;
 
-export function CostPerReservation({ days }: { days: number }) {
+export function CostPerReservation({ days, campaignIds, projectLabel }: { days: number; campaignIds?: readonly string[]; projectLabel?: string }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
@@ -33,12 +34,19 @@ export function CostPerReservation({ days }: { days: number }) {
     catch (e) { setError(commerceError(e, isAr)); }
   }, [api, period, model, isAr]);
   useEffect(() => { setReport(null); void load(); }, [load]);
+  const scopeKey = campaignIds?.join('\u0001');
+  useEffect(() => { setOpen(null); }, [scopeKey]);
 
   const currency = report?.currency ?? null;
   const coverage = report?.coverage;
+  const lines = useMemo(() => report ? costReportLines(report, campaignIds) : null, [report, campaignIds]);
+  const shownOpen = open && lines && ((open.campaign && lines.campaigns.some((c) => c.campaign_id === open.campaign))
+    || (open.meta && lines.unlinkedMeta.some((m) => m.meta_campaign_id === open.meta))) ? open : null;
   const head = [t('الحملة', 'Campaign'), t('الإنفاق', 'Spend'), t('عملاء من الإعلان', 'Ad arrivals'), t('زيارات', 'Visits'), t('حجوزات موقّعة', 'Signed reservations'),
     t('مبيعات', 'Sales'), t('تكلفة الحجز الموقّع', 'Cost per signed reservation'), t('الحجوزات', 'Reservations')];
-  return <section className="space-y-3" aria-label={t('تكلفة الحجز الموقّع لكل حملة', 'Cost per signed reservation by campaign')}>
+  return <section className="space-y-3" aria-label={projectLabel
+    ? t(`تكلفة الحجز الموقّع لحملات ${projectLabel}`, `Cost per signed reservation for ${projectLabel} campaigns`)
+    : t('تكلفة الحجز الموقّع لكل حملة', 'Cost per signed reservation by campaign')}>
     <div className="app-switch" role="radiogroup" aria-label={t('طريقة النسبة', 'How reservations are credited')}>
       {(['last', 'first'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={model === m} className={model === m ? 'active' : ''} onClick={() => setModel(m)}>{MODEL_LABEL[m][isAr ? 0 : 1]}</button>)}
     </div>
@@ -52,26 +60,32 @@ export function CostPerReservation({ days }: { days: number }) {
           `Meta’s numbers are imported only from ${coverage.covered_from ?? '—'} to ${coverage.covered_to ?? '—'}; the period reaches beyond, so spend is partial and no cost is worked out.`)}
     </div>}
     {report && <>
+      {campaignIds && <p className="app-muted">{projectLabel
+        ? t(`حملات ${projectLabel} فقط. حملات ميتا غير المرتبطة والإجماليات على مستوى الشركة لا تظهر هنا لأن مشروعها غير معروف.`, `Only ${projectLabel} campaigns are shown. Unlinked Meta campaigns and company-wide totals are left out because their project is unknown.`)
+        : t('حملات المشروع المحدد فقط. حملات ميتا غير المرتبطة والإجماليات على مستوى الشركة لا تظهر هنا لأن مشروعها غير معروف.', 'Only the selected project’s campaigns are shown. Unlinked Meta campaigns and company-wide totals are left out because their project is unknown.')}</p>}
+      {campaignIds && lines && lines.campaigns.length === 0 && <p className="app-muted">{t('لا نتائج حملات مرتبطة بهذا المشروع في الفترة.', 'No linked campaign results for this project in the period.')}</p>}
       <div className="app-table-wrap pa-table-wrap">
         <table className="app-table pa-table">
           <thead><tr>{head.map((h, i) => <th key={i}>{i === head.length - 1 ? '' : h}</th>)}</tr></thead>
           <tbody>
-            {report.campaigns.map((c) => <Line key={c.campaign_id} c={c} head={head} currency={currency} isAr={isAr} open={open?.campaign === c.campaign_id}
+            {lines?.campaigns.map((c) => <Line key={c.campaign_id} c={c} head={head} currency={currency} isAr={isAr} open={open?.campaign === c.campaign_id}
               onToggle={() => setOpen(open?.campaign === c.campaign_id ? null : { campaign: c.campaign_id })} />)}
-            {report.unlinked_meta.map((m) => <tr key={m.meta_campaign_id}>
+            {lines?.unlinkedMeta.map((m) => <tr key={m.meta_campaign_id}>
               <td className="app-title-cell"><strong>{m.name ?? m.meta_campaign_id}</strong><span className="app-muted block">{t('حملة ميتا غير مرتبطة بحملة في التطبيق', 'A Meta campaign no app campaign holds')}</span></td>
               <td data-label={head[1]}><span className={`app-status ${TONE[m.spend_status]}`}>{SPEND_STATUS_LABEL[m.spend_status][isAr ? 0 : 1]}</span> {m.spend_status === 'known' ? moneyText(m.spend, currency, isAr) : `${t('على الأقل', 'at least')} ${moneyText(m.spend_known_part, currency, isAr) ?? '—'}`}</td>
               <td data-label={head[2]}>—</td><td data-label={head[3]}>—</td><td data-label={head[4]}>{m.signed}</td><td data-label={head[5]}>—</td>
               <td data-label={head[6]}>{m.spend_status === 'known' && m.signed > 0 ? moneyText(Number(m.spend) / m.signed, currency, isAr) : '—'}</td>
-              <td data-label={head[7]}><button type="button" className="app-btn" onClick={() => setOpen(open?.meta === m.meta_campaign_id ? null : { meta: m.meta_campaign_id })}>{open?.meta === m.meta_campaign_id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button></td>
+              <td data-label={head[7]}><button type="button" className="app-btn" aria-expanded={open?.meta === m.meta_campaign_id}
+                aria-label={t(`الحجوزات خلف رقم ${m.name ?? m.meta_campaign_id}`, `Reservations behind ${m.name ?? m.meta_campaign_id}`)}
+                onClick={() => setOpen(open?.meta === m.meta_campaign_id ? null : { meta: m.meta_campaign_id })}>{open?.meta === m.meta_campaign_id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button></td>
             </tr>)}
           </tbody>
         </table>
       </div>
-      <p className="app-muted">{t(`حجوزات موقّعة في الفترة: ${report.unattributed.signed_total}، منها ${report.unattributed.signed} لم تلمسها أي حملة.`,
+      {!campaignIds && <p className="app-muted">{t(`حجوزات موقّعة في الفترة: ${report.unattributed.signed_total}، منها ${report.unattributed.signed} لم تلمسها أي حملة.`,
         `Signed reservations in the period: ${report.unattributed.signed_total}, of which ${report.unattributed.signed} no campaign touched.`)}
-        {report.stamped_now > 0 ? ` ${t(`سُجّلت نسبة ${report.stamped_now} زيارة أو حجز جديد الآن.`, `${report.stamped_now} new visit(s) or reservation(s) were credited just now.`)}` : ''}</p>
-      {open && <Behind key={`${open.campaign ?? open.meta}-${model}`} from={period.from} to={period.to} model={model} campaign={open.campaign ?? null} meta={open.meta ?? null}
+        {report.stamped_now > 0 ? ` ${t(`سُجّلت نسبة ${report.stamped_now} زيارة أو حجز جديد الآن.`, `${report.stamped_now} new visit(s) or reservation(s) were credited just now.`)}` : ''}</p>}
+      {shownOpen && <Behind key={`${shownOpen.campaign ?? shownOpen.meta}-${model}`} from={period.from} to={period.to} model={model} campaign={shownOpen.campaign ?? null} meta={shownOpen.meta ?? null}
         campaigns={report.campaigns} isAr={isAr} onCorrected={() => void load()} />}
     </>}
   </section>;
@@ -94,7 +108,7 @@ function Line({ c, head, currency, isAr, open, onToggle }: { c: CampaignLine; he
       {c.signed_time_unknown > 0 && <span className="app-muted">{t(`و${c.signed_time_unknown} موقّع بلا وقت مسجّل`, `+${c.signed_time_unknown} signed with no time recorded`)}</span>}</span></td>
     <td data-label={head[5]}>{c.sold}</td>
     <td data-label={head[6]}><strong>{costText(c, currency, isAr)}</strong></td>
-    <td data-label={head[7]}><button type="button" className="app-btn" aria-expanded={open} aria-label={t('الحجوزات خلف هذا الرقم', 'The reservations behind this number')} onClick={onToggle}>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button></td>
+    <td data-label={head[7]}><button type="button" className="app-btn" aria-expanded={open} aria-label={t(`الحجوزات خلف رقم ${c.name}`, `Reservations behind ${c.name}`)} onClick={onToggle}>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button></td>
   </tr>;
 }
 

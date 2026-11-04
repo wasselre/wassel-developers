@@ -80,6 +80,11 @@ export function pathAllowed(me: MyAccess | null, to: string): boolean {
   return workspacePageGrant(me, link?.page ?? tab.page);
 }
 
-export const visibleTabs = (me: MyAccess | null) => WORKSPACE_TABS.filter((t) => workspacePageGrant(me, t.page));
+export const visibleTabs = (me: MyAccess | null) => WORKSPACE_TABS.filter((t) =>
+  workspacePageGrant(me, t.page) || t.links.some((l) => workspacePageGrant(me, l.page ?? t.page)));
 export const visibleLinks = (tab: WorkspaceTab | undefined, me: MyAccess | null) =>
-  (tab?.links ?? []).filter((l) => l.page === null || workspacePageGrant(me, l.page));
+  (tab?.links ?? []).filter((l) => pathAllowed(me, l.to));
+/** A section opens at its parent page, or its first permitted child when the parent is denied. */
+export function tabDestination(tab: WorkspaceTab, me: MyAccess | null): string {
+  return workspacePageGrant(me, tab.page) ? tab.to : visibleLinks(tab, me)[0]?.to ?? tab.to;
+}

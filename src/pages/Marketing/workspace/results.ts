@@ -1,4 +1,12 @@
-import type { CostReport, SpendStatus } from '@/lib/campaignResults/client';
+import type { CampaignLine, CostReport, SpendStatus, UnlinkedMetaLine } from '@/lib/campaignResults/client';
+
+/** A selected project sees only its app campaigns; unlinked Meta rows have no known project. */
+export function costReportLines(report: CostReport, campaignIds?: readonly string[]): { campaigns: CampaignLine[]; unlinkedMeta: UnlinkedMetaLine[] } {
+  if (!campaignIds) return { campaigns: report.campaigns, unlinkedMeta: report.unlinked_meta };
+  const ids = new Set(campaignIds);
+  return { campaigns: report.campaigns.filter((c) => ids.has(c.campaign_id)), unlinkedMeta: [] };
+}
+
 
 export interface ProjectResult {
   project_id: string | null;

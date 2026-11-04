@@ -112,7 +112,7 @@ export const liveWorkspaceApi: WorkspaceApi = {
 const MESSAGES: [RegExp, string, string][] = [
   [/permission_required: ([a-z._]+)/, 'دورك لا يسمح بهذا. اطلب الصلاحية من مدير مساحة التسويق.', 'Your role does not allow this. Ask a marketing workspace manager for the permission.'],
   [/source_changed/, 'تغيّرت حقائق المشروع أثناء مراجعتك. يعرض الجدول الآن أحدثها: راجعها ثم حاول مرة أخرى.', 'The project’s facts changed while you were looking. The page now shows the latest: look again, then try again.'],
-  [/version_mismatch/, 'عدّل شخص آخر هذه القاعدة للتو. أُعيد تحميلها: راجعها ثم احفظ مرة أخرى.', 'Someone else just changed this rule. It has been reloaded: look again, then save.'],
+  [/version_mismatch/, 'عدّل شخص آخر هذه القاعدة للتو. راجع المحفوظ الأحدث قبل المحاولة مرة أخرى؛ لم تُستبدل مسودتك.', 'Someone else just changed this rule. Review the latest saved version before trying again; your draft was not replaced.'],
   [/FACTS_CHANGED/, 'تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد أنه ما زال صحيحًا أو افتح تعديلًا.', 'The project’s facts changed after this was approved. Confirm it still holds, or open a revision.'],
   [/reason_required/, 'اكتب سبب بقائه صحيحًا، في ثلاثة أحرف على الأقل.', 'Say why it still holds, in at least three characters.'],
   [/fingerprint_required/, 'أعد تحميل الصفحة ثم اعتمد الحقائق التي تراها.', 'Reload the page, then approve the facts you see.'],

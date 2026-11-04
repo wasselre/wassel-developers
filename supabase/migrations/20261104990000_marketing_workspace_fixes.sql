@@ -7,15 +7,17 @@
 --   * Stale work says where it is already booked: a post handed to a platform, or a running ad.
 --   * A post is checked again at every handoff, retries included. Recording what Meta already created
 --     is never blocked by a facts change; only starting a new step is.
---   * Moving a planned date moves the open steps planned from it, and a date must fall within reason.
+--   * Moving a planned date moves every open step planned from it, in every revision round, and a
+--     date must fall within reason.
 --   * Approving facts needs the fingerprint of the facts the person saw.
 --   * A rule that is on tells its chosen people in the app; one that is off is a trial and tells nobody.
---     Rules on are checked in their own step after each import of Meta's numbers, five per call.
+--     Rules on are checked in their own step after each import of Meta's numbers, five per call,
+--     rotating by their latest automatic attempt so repeated skips or failures cannot starve the rest.
 --     A person's pause always excludes, and spend with no result yet counts once the spend alone
 --     passes the threshold. Only objects with numbers in the window count as checked.
 --   * Removing a person keeps the history: the cascade may clear who did it, nothing else.
 --   * The home's rule notices are the reader's own; readiness counts current facts, not old approvals.
--- Backward compatible: functions keep their signatures, two columns are added with defaults.
+-- Backward compatible: functions keep their signatures, three columns are added with defaults.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
@@ -63,6 +65,8 @@ CREATE TRIGGER app_marketing_rule_runs_immutable BEFORE UPDATE OR DELETE ON publ
 -- What a check did: how many people it told, and whether it ran after an import or by hand.
 ALTER TABLE public.app_marketing_rule_runs ADD COLUMN told integer NOT NULL DEFAULT 0;
 ALTER TABLE public.app_marketing_rule_runs ADD COLUMN automatic boolean NOT NULL DEFAULT false;
+-- Dispatch rotates by attempts, including a failure before a run exists; cadence still reads completed runs only.
+ALTER TABLE public.app_marketing_rules ADD COLUMN last_automatic_attempt_at timestamptz DEFAULT NULL;
 
 UPDATE public.app_permission_catalog
    SET label_en = 'Approve a project''s marketing facts, and see when inventory moves away from them',
@@ -304,10 +308,11 @@ BEGIN
 END $$;
 
 -- Rules due after an import run in their own step, so a statement timeout cannot cancel the import.
--- Only automatic completed checks count toward a cadence; each rule's failure leaves the others to run.
-CREATE FUNCTION public.app_marketing_rules_after_import() RETURNS jsonb
+-- Only automatic completed checks count toward a cadence. Attempts rotate oldest/null first, including
+-- skipped checks and failures that left no run, so five old rules cannot starve a sixth indefinitely.
+CREATE OR REPLACE FUNCTION public.app_marketing_rules_after_import() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE ru record; checked int := 0; failed int := 0; due int := 0; fresh timestamptz;
+DECLARE ru record; checked int := 0; failed int := 0; due int := 0; attempted int := 0; fresh timestamptz;
 BEGIN
   SELECT s.last_success_at INTO fresh FROM app_private.meta_insights_state s WHERE s.singleton;
   IF fresh IS NULL OR fresh < now() - interval '36 hours' THEN RETURN jsonb_build_object('checked', 0, 'failed', 0, 'due_left', 0); END IF;
@@ -322,9 +327,12 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM public.app_marketing_rule_runs y WHERE y.rule_id = x.id AND y.automatic AND y.status = 'completed'
                          AND y.at > now() - make_interval(mins => CASE WHEN x.definition->>'cadence_minutes' ~ '^[0-9]{1,4}$'
                            THEN (x.definition->>'cadence_minutes')::int ELSE 60 END))
-     ORDER BY x.created_at LIMIT 5
+     ORDER BY x.last_automatic_attempt_at ASC NULLS FIRST, x.created_at, x.id LIMIT 5
      FOR UPDATE SKIP LOCKED
   LOOP
+    -- Commit the attempt with the import even when this rule's private subtransaction rolls back.
+    UPDATE public.app_marketing_rules SET last_automatic_attempt_at = now() WHERE id = ru.id;
+    attempted := attempted + 1;
     BEGIN
       PERFORM app_private.mw_rule_check(ru.id, NULL);
       checked := checked + 1;
@@ -333,7 +341,7 @@ BEGIN
       RAISE WARNING 'marketing rule % was not checked after the import: % (%)', ru.id, SQLERRM, SQLSTATE;
     END;
   END LOOP;
-  RETURN jsonb_build_object('checked', checked, 'failed', failed, 'due_left', greatest(due - 5, 0));
+  RETURN jsonb_build_object('checked', checked, 'failed', failed, 'due_left', greatest(due - attempted, 0));
 END $$;
 
 -- ---------------------------------------------------------------- what the screens read
@@ -547,10 +555,13 @@ BEGIN
       last_due := (steps->(jsonb_array_length(steps) - 1)->>'due_at')::timestamptz;
       steps := app_private.mk_plan(steps, target);
       FOR tk IN SELECT wt.id, wt.step_key, wt.due_at, wt.plan_due_at FROM public.workflow_role_tasks wt
-                 WHERE wt.subject_table = 'mos_content' AND wt.subject_id = c.id AND wt.status = 'open' AND coalesce(wt.round, 1) = 1 FOR UPDATE LOOP
+                 WHERE wt.subject_table = 'mos_content' AND wt.subject_id = c.id AND wt.status = 'open' FOR UPDATE LOOP
         SELECT e.value INTO st FROM jsonb_array_elements(steps) e WHERE e.value->>'key' = tk.step_key LIMIT 1;
-        IF st IS NULL OR st->>'due_at' IS NULL THEN CONTINUE; END IF;
-        IF tk.plan_due_at IS NOT NULL AND tk.due_at IS DISTINCT FROM tk.plan_due_at THEN kept := kept + 1; CONTINUE; END IF;
+        -- A task follows only when its step is in this plan and its deadline still equals the recorded plan.
+        -- Revision-specific dates and anything a person changed stay exactly where they were.
+        IF st IS NULL OR st->>'due_at' IS NULL OR tk.plan_due_at IS NULL OR tk.due_at IS DISTINCT FROM tk.plan_due_at THEN
+          kept := kept + 1; CONTINUE;
+        END IF;
         UPDATE public.workflow_role_tasks SET due_at = (st->>'due_at')::timestamptz, plan_due_at = (st->>'due_at')::timestamptz WHERE id = tk.id;
         moved := moved + 1;
         IF (st->>'due_at')::timestamptz < now() THEN past := past + 1; END IF;

@@ -35,7 +35,7 @@ A project's marketing facts are the quotable fields of its record: name, status,
 
 - **Creative:** draft, in review, changes requested, approved, stale (facts changed).
 - **Delivery:** planned (a target date only), scheduled (a provider job exists), handed over, confirmed (a link and a time from the provider), needs attention, uncertain (never retried blindly).
-- **Planned dates** are kept from a year ago to three years ahead. Moving one moves the open steps planned from it (not a deadline a person set by hand), and says how many moved and how many are now overdue.
+- **Planned dates** are kept from a year ago to three years ahead. Moving one moves the open steps in every revision round whose recorded planned deadline (`plan_due_at`) still matches their actual deadline and whose step is in that plan. Hand-set and revision-specific dynamic deadlines stay unchanged; the result says how many moved, stayed and are now overdue.
 - **Paid objects:** configured status, effective status and parent are three facts, never one switch. The budget owner (campaign or ad set) is named.
 - **Meta changes:** one unresolved change per object, enforced by the database (`app_meta_changes_one_unresolved`). A recheck confirms it, or, once 15 minutes have passed and Meta still shows the old value, records that it never happened.
 - **Queued posts** name the provider account they were queued for. A replaced account holds the post; a handed-over post is looked up on the account it went to.
@@ -50,7 +50,8 @@ A rule watches Meta objects over a window (spend, results, cost per result, CTR)
 - Spend with no result yet: a cost-per-result condition holds once the spend alone passes the threshold (the next result costs at least that); no cost is made up.
 - A check whose data is not fully imported for its window is skipped, with the reason, instead of concluding anything.
 - People it may tell can open the rules. A rule needs at least one of them to be turned on. The list and the rule page show `tellable`, how many chosen people can still open the rules, and warn when an on rule has nobody left to tell. A rule that is off is a trial: Check now shows what would match and tells nobody.
-- Rules that are on are checked in a separate service-role step after each successful import of Meta's numbers, at most five per call; one rule's failure does not cancel the import or the other checks. Only an automatic completed check inside its cadence holds back the next one: a manual check, a trial or a skipped check does not. Imports run on a timer only where the company has one (`app-meta-insights`); otherwise they run when someone presses Refresh now.
+- Rules that are on are checked in a separate service-role step after each successful import of Meta's numbers, at most five per call; one rule's failure does not cancel the import or the other checks. Only an automatic completed check inside its cadence holds back the next one: a manual check, a trial or a skipped check does not. Dispatch rotates by `app_marketing_rules.last_automatic_attempt_at` (null first, then oldest), recorded before every automatic attempt, so repeated skips and failures that leave no run cannot starve later rules. `due_left` counts the due rules not attempted by that call. Imports run on a timer only where the company has one (`app-meta-insights`); otherwise they run when someone presses Refresh now.
+- Editing a rule uses its expected version. A conflicting save reads the newer file separately and keeps the operator's unsaved name and definition; saving, checking, switching and archiving stay blocked until the operator deliberately discards the draft and loads the latest saved rule. Form fields are disabled while an action is in flight, so a successful save cannot erase typing that happened during it.
 - Home lists only the notices actually delivered to the reader, matched by the notification's rule-run and person dedupe key; adding a recipient later does not show them an older check's notice.
 
 ## Permissions
@@ -65,6 +66,10 @@ A rule watches Meta objects over a window (spend, results, cost per result, CTR)
 | `rules.manage` | Create, change, switch on and check rules |
 
 The existing keys keep their meaning (`docs/marketing-sections.md`). The database checks every key (`app_private.has`); the screens only hide what a role cannot use. The new keys follow what roles already held, so no one loses access: everyone in marketing gets the home; `facts.view` follows `content.view`, `campaigns.view` or `studio.view`; `facts.approve` and `rules.manage` follow `campaigns.manage`; `content.recheck` follows `studio.approve` or `content.override`; `rules.view` follows `campaigns.view`.
+
+A section is shown when its parent page or any child page is permitted. If the parent is denied, its tab opens the first permitted child: Rules for a rules-only role or Post results without the social parent. Studio remains available to a studio-only role through its existing parent grant. A link with no separate page inherits its parent's access; every destination still checks its own `PAGE_GRANTS` page.
+
+When Results is filtered to a project, its campaign details and reservation drilldowns include only that project's app campaigns. Unlinked Meta rows and company-wide unattributed totals are hidden because their project is unknown, never implied to belong to the selection. Without a project filter the report remains company-wide.
 
 ## What the study's audit found, and where it stands
 
@@ -89,8 +94,9 @@ Found on the way: saving a campaign preset never worked (`ON CONFLICT (id)` name
 
 ## Checks
 
-- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 24 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations, with both marketing workspace migrations (`20261104200000`, `20261104990000`).
+- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 25 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations, with both marketing workspace migrations (`20261104200000`, `20261104990000`). These include later-round planned deadlines and automatic dispatch past five repeatedly skipped/failed older rules.
+- `scripts/marketing-dependencies.test.mjs`: ExcelJS 4.4.0 keeps Archiver 5.3.2 and zip-stream 4.1.1; its chain uses UUID 11.1.1, Unzipper 0.12.5, global minimatch 11.0.1 and Glob 14.0.2 only inside Archiver Utils 2.1.0 and 3.0.4. The checks exercise synchronous nested expansion through both installed `file.expand` callers, readdir-glob, exact directory/glob archive contents, and Arabic regular and streaming workbook round trips.
 - `src/pages/Marketing/workspace/workspace.test.ts`: navigation by role, Riyadh dates and Saudi weeks, fact wording, results by project, readiness cells.
 - `api/_lib/meta/management.test.ts`, `api/_lib/instagram/runner.test.ts`, `api/_lib/workspaceAccess.test.ts`: G1, the resume and budget-increase checks, G4 and the permission helper. `src/lib/marketingOS/errors.test.ts`: refusals in both languages.
-- `marketing-workspace-preview.html`: every page with synthetic data, by role, in Arabic and English (`npm run dev`, then open it).
+- `marketing-workspace-preview.html`: every page with synthetic data, by role, in Arabic and English (`npm run dev`, then open it). Requests list/detail and campaign list/detail use production components with local stand-ins; writer/designer and other unavailable areas are labelled preview-only rather than returning Home. Rules-only, studio-only, post-results-only and no-permission roles exercise navigation. Two project campaigns exercise scope changes with a reservation drilldown open. The fixture bar's conflict control makes the next existing-rule save conflict so draft preservation and deliberate reload can be checked through the actual controls. No provider action is available.
 - Before releasing to a company: a rolled-back trial of the migration on it (every exact-text patch must find its line; `plpgsql_check` clean).

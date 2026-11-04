@@ -14,7 +14,7 @@ import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
 import { settingsVisible } from '../sections';
 import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
 import { Workspace } from './context';
-import { linkOfPath, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS } from './nav';
+import { linkOfPath, tabDestination, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS } from './nav';
 import '../studio.css';
 import '../sectionPages.css';
 import './workspace.css';
@@ -104,12 +104,13 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
       <div className="mw-bar">
         <nav className="app-tabs mw-tabs tab-row" aria-label={text('أقسام التسويق', 'Marketing sections')}>
-          {tabs.map(({ key, to, ar: a, en, Icon }) => (
-            <NavLink key={key} to={href(to)} end={key === 'home'} className={() => `app-tab ${tab?.key === key ? 'active' : ''}`}>
+          {tabs.map((tabItem) => {
+            const { key, ar: a, en, Icon } = tabItem;
+            return <NavLink key={key} to={href(tabDestination(tabItem, me))} end={key === 'home'} className={() => `app-tab ${tab?.key === key ? 'active' : ''}`}>
               <Icon size={17} aria-hidden />
               {text(a, en)}
-            </NavLink>
-          ))}
+            </NavLink>;
+          })}
         </nav>
         <div className="mw-bar-actions">
           {data && data.projects.length > 0 && (

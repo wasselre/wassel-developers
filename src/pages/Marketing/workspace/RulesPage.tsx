@@ -125,7 +125,10 @@ export function RulePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const unsavedRef = useRef(false);
+  const arRef = useRef(ar); arRef.current = ar;
+  const textRef = useRef(text); textRef.current = text;
   const [archiving, setArchiving] = useState(false);
+  const [conflict, setConflict] = useState<{ latest: RuleFile | null } | null>(null);
   const isNew = ruleId === 'new';
   const load = useCallback(async () => {
     try {
@@ -136,13 +139,28 @@ export function RulePage() {
       } else {
         const f = await w.api.view<RuleFile>('rule', { id: ruleId });
         setFile(f); setPeople(f.people); setName(f.rule.name); setDef({ ...EMPTY, ...f.rule.definition });
-        if (typeof savedVersion === 'number') setMessage(text(`حُفظت · الإصدار ${n(true, savedVersion)} · متوقفة حتى تفعّلها`, `Saved · version ${savedVersion} · off until you turn it on`));
+        if (typeof savedVersion === 'number') setMessage(textRef.current(`حُفظت · الإصدار ${n(true, savedVersion)} · متوقفة حتى تفعّلها`, `Saved · version ${savedVersion} · off until you turn it on`));
       }
       setError(null);
-    } catch (e) { console.error('[marketing] rule', e); setError(explain(e, ar)); }
-  }, [w.api, ruleId, isNew, ar, savedVersion]);
-  useEffect(() => { setMessage(null); void load(); }, [load]);
+    } catch (e) { console.error('[marketing] rule', e); setError(explain(e, arRef.current)); }
+  }, [w.api, ruleId, isNew, savedVersion]);
+  useEffect(() => { setConflict(null); setMessage(null); void load(); }, [load]);
   const setCondition = (i: number, patch: Partial<RuleCondition>) => setDef((d) => ({ ...d, conditions: d.conditions.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
+
+  async function holdConflict(e: unknown): Promise<boolean> {
+    if (isNew || !needsReload(e)) return false;
+    let latest: RuleFile | null = null;
+    try { latest = await w.api.view<RuleFile>('rule', { id: ruleId }); }
+    catch (readError) { console.error('[marketing] latest rule after conflict', readError); }
+    // Read the newer file separately: the operator's name and definition stay exactly as typed.
+    setConflict({ latest }); setError(null); setMessage(null);
+    return true;
+  }
+
+  async function discardConflict() {
+    setBusy(true); setConflict(null); setError(null);
+    try { await load(); } finally { setBusy(false); }
+  }
 
   async function save() {
     setBusy(true); setError(null); setMessage(null);
@@ -150,14 +168,15 @@ export function RulePage() {
       const definition = { ...def, min_spend: def.min_spend === undefined || Number.isNaN(def.min_spend) ? undefined : def.min_spend };
       const r = await w.api.act<{ id: string; version: number }>('rule_save', { id: isNew ? null : ruleId, name, definition, expected_version: file?.rule.version });
       setMessage(text(`حُفظت · الإصدار ${n(true, r.version)}`, `Saved · version ${r.version}`));
+      setConflict(null);
       if (isNew) navigate(`/m/rules/${r.id}`, { replace: true, state: { savedVersion: r.version } }); else await load();
     } catch (e) {
-      console.error('[marketing] save rule', e); setError(explain(e, ar));
-      if (needsReload(e)) await load();
+      console.error('[marketing] save rule', e);
+      if (!await holdConflict(e)) setError(explain(e, ar));
     } finally { setBusy(false); }
   }
   async function act(action: string) {
-    if (!file || unsaved) return;
+    if (!file || unsaved || conflict) return;
     setBusy(true); setError(null); setMessage(null);
     try {
       await w.api.act(action, { id: file.rule.id, expected_version: file.rule.version });
@@ -165,8 +184,10 @@ export function RulePage() {
       if (!unsavedRef.current) await load();
       setMessage(action === 'rule_check' ? text('فُحصت القاعدة: النتيجة أدناه.', 'The rule was checked: the outcome is below.')
         : action === 'rule_enable' ? text('القاعدة مفعّلة.', 'The rule is on.') : text('القاعدة متوقفة.', 'The rule is off.'));
-    } catch (e) { console.error('[marketing] rule', action, e); setError(explain(e, ar)); if (needsReload(e) && !unsavedRef.current) await load(); }
-    finally { setBusy(false); }
+    } catch (e) {
+      console.error('[marketing] rule', action, e);
+      if (!await holdConflict(e)) setError(explain(e, ar));
+    } finally { setBusy(false); }
   }
   const readOnly = !canManage;
   const nobody = def.recipients.length === 0;
@@ -186,20 +207,30 @@ export function RulePage() {
       {isNew && <p className="app-muted">{text('تبدأ القاعدة الجديدة متوقفة: جرّبها ثم فعّلها.', 'A new rule starts off: try it, then turn it on.')}</p>}
       {file?.rule.enabled && file.rule.tellable === 0 && <p className="mw-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
       {error && <div className="app-notice danger" role="alert">{error}</div>}
+      {conflict && <div className="app-notice danger" role="alert">
+        <p>{conflict.latest
+          ? text(`حفظ شخص آخر الإصدار ${n(true, conflict.latest.rule.version)} أثناء تعديلك. مسودتك، باسم القاعدة وإعداداتها، ما زالت هنا، ولم تُحفظ فوق تعديله. راجع تعديلك، ثم اختر بوضوح إن كنت تريد تركه وتحميل المحفوظ الأحدث.`,
+            `Someone else saved version ${conflict.latest.rule.version} while you were editing. Your unsaved name and settings are still here; they were not saved over the newer work. Review your draft, then deliberately choose whether to discard it and load the latest saved rule.`)
+          : text('حفظ شخص آخر هذه القاعدة أثناء تعديلك. مسودتك، باسم القاعدة وإعداداتها، ما زالت هنا، ولم تُحفظ فوق تعديله. تعذّرت قراءة المحفوظ الأحدث؛ يمكنك ترك تعديلك وإعادة المحاولة.',
+            'Someone else saved this rule while you were editing. Your unsaved name and settings are still here; they were not saved over the newer work. The latest saved rule could not be read; you can discard your draft and try again.')}</p>
+        <button type="button" className="app-btn" disabled={busy} onClick={() => void discardConflict()}>
+          {text('اترك تعديلي وحمّل المحفوظ الأحدث', 'Discard my edits and load the latest saved rule')}
+        </button>
+      </div>}
       <div role="status" aria-live="polite" className="mw-live">{message && <p className="app-notice">{message}</p>}</div>
       <section className="mw-section mw-rule-form" aria-label={text('القاعدة', 'The rule')}>
-        <label className="app-field"><span>{text('الاسم', 'Name')}</span><input value={name} maxLength={120} disabled={readOnly} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="app-field"><span>{text('الاسم', 'Name')}</span><input value={name} maxLength={120} disabled={readOnly || busy} onChange={(e) => setName(e.target.value)} /></label>
         <div className="mw-fields">
           <label className="app-field"><span>{text('تراقب', 'Watches')}</span>
-            <select value={def.level} disabled={readOnly} onChange={(e) => setDef({ ...def, level: e.target.value as RuleLevel })}>
+            <select value={def.level} disabled={readOnly || busy} onChange={(e) => setDef({ ...def, level: e.target.value as RuleLevel })}>
               {LEVELS.map(([v, a, e]) => <option key={v} value={v}>{text(a, e)}</option>)}
             </select></label>
           <label className="app-field"><span>{text('الفترة (أيام)', 'Window (days)')}</span>
-            <input type="number" min={1} max={90} value={def.window_days} disabled={readOnly} onChange={(e) => setDef({ ...def, window_days: Number(e.target.value) })} /></label>
+            <input type="number" min={1} max={90} value={def.window_days} disabled={readOnly || busy} onChange={(e) => setDef({ ...def, window_days: Number(e.target.value) })} /></label>
           <label className="app-field"><span>{text('أقل إنفاق ليُحكم عليه (ر.س)', 'Least spend to judge (SAR)')}</span>
-            <input type="number" min={0} value={def.min_spend ?? ''} disabled={readOnly} onChange={(e) => setDef({ ...def, min_spend: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+            <input type="number" min={0} value={def.min_spend ?? ''} disabled={readOnly || busy} onChange={(e) => setDef({ ...def, min_spend: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
         </div>
-        <fieldset className="mw-conditions" disabled={readOnly}>
+        <fieldset className="mw-conditions" disabled={readOnly || busy}>
           <legend>{text('ينبّه عندما تتحقق كل هذه الشروط', 'Tells people when all of these hold')}</legend>
           {def.conditions.map((c, i) => (
             <div key={i} className="mw-condition">
@@ -220,12 +251,12 @@ export function RulePage() {
         </fieldset>
         <div className="mw-fields">
           <label className="app-field"><span>{text('لا ينبّه عن نفس العنصر قبل (ساعات)', 'No repeat notice for the same item for (hours)')}</span>
-            <input type="number" min={1} max={168} value={def.cooldown_hours} disabled={readOnly} onChange={(e) => setDef({ ...def, cooldown_hours: Number(e.target.value) })} /></label>
+            <input type="number" min={1} max={168} value={def.cooldown_hours} disabled={readOnly || busy} onChange={(e) => setDef({ ...def, cooldown_hours: Number(e.target.value) })} /></label>
           <label className="app-field"><span>{text('أقصى تنبيهات في اليوم', 'Most notices a day')}</span>
-            <input type="number" min={1} max={50} value={def.max_notices_per_day} disabled={readOnly} onChange={(e) => setDef({ ...def, max_notices_per_day: Number(e.target.value) })} /></label>
-          <label className="app-check"><input type="checkbox" checked={def.include_paused} disabled={readOnly} onChange={(e) => setDef({ ...def, include_paused: e.target.checked })} /> {text('يشمل ما أوقفته ميتا (ما أوقفه شخص يبقى مستبعدًا)', 'Include items paused by Meta (what a person paused stays out)')}</label>
+            <input type="number" min={1} max={50} value={def.max_notices_per_day} disabled={readOnly || busy} onChange={(e) => setDef({ ...def, max_notices_per_day: Number(e.target.value) })} /></label>
+          <label className="app-check"><input type="checkbox" checked={def.include_paused} disabled={readOnly || busy} onChange={(e) => setDef({ ...def, include_paused: e.target.checked })} /> {text('يشمل ما أوقفته ميتا (ما أوقفه شخص يبقى مستبعدًا)', 'Include items paused by Meta (what a person paused stays out)')}</label>
         </div>
-        <fieldset className="mw-recipients" disabled={readOnly}>
+        <fieldset className="mw-recipients" disabled={readOnly || busy}>
           <legend>{text('من يُنبَّه داخل التطبيق', 'Who is told, in the app')}</legend>
           {people.length === 0 && <p className="app-muted">{text('لا أحد يستطيع فتح القواعد بعد. أعطِ دورًا صلاحية عرض القواعد.', 'Nobody can open the rules yet. Give a role the permission to see rules.')}</p>}
           {people.map((p) => (
@@ -239,16 +270,16 @@ export function RulePage() {
         </fieldset>
         {canManage && (
           <div className="mw-rule-actions">
-            <button className="app-btn primary" disabled={busy || !name.trim()} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</button>
-            {file && <button className="app-btn" disabled={busy || unsaved} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {file.rule.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>}
-            {file && <button className="app-btn" disabled={busy || unsaved || (!file.rule.enabled && savedNobody)} onClick={() => void act(file.rule.enabled ? 'rule_disable' : 'rule_enable')}>{file.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>}
+            <button className="app-btn primary" disabled={busy || Boolean(conflict) || !name.trim()} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</button>
+            {file && <button className="app-btn" disabled={busy || unsaved || Boolean(conflict)} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {file.rule.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>}
+            {file && <button className="app-btn" disabled={busy || unsaved || Boolean(conflict) || (!file.rule.enabled && savedNobody)} onClick={() => void act(file.rule.enabled ? 'rule_disable' : 'rule_enable')}>{file.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>}
             {file && (archiving ? (
               <span className="mw-confirm">
                 <span>{text('تُؤرشف القاعدة ولا تُفحص بعدها. يبقى سجلها.', 'The rule is archived and never checked again. Its history stays.')}</span>
-                <button className="app-btn danger" disabled={busy || unsaved} onClick={() => void act('rule_archive')}>{text('نعم، أرشفها', 'Yes, archive it')}</button>
+                <button className="app-btn danger" disabled={busy || unsaved || Boolean(conflict)} onClick={() => void act('rule_archive')}>{text('نعم، أرشفها', 'Yes, archive it')}</button>
                 <button className="app-btn" onClick={() => setArchiving(false)}>{text('تراجع', 'Keep it')}</button>
               </span>
-            ) : <button className="app-btn danger" disabled={busy || unsaved} onClick={() => setArchiving(true)}>{text('أرشفها', 'Archive')}</button>)}
+            ) : <button className="app-btn danger" disabled={busy || unsaved || Boolean(conflict)} onClick={() => setArchiving(true)}>{text('أرشفها', 'Archive')}</button>)}
             {unsaved && <span className="app-muted">{text('احفظ التعديل أولًا', 'Save your change first')}</span>}
             {file && !file.rule.enabled && savedNobody && !unsaved && <span className="app-muted">{text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first')}</span>}
           </div>

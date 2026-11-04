@@ -320,6 +320,20 @@ await test('moving a planned date moves the open steps planned from it, never a 
   assert.equal(content.data.app_steps.find((s) => s.key === 'review').due_at.slice(0, 10), day(10));
   const soon = await act('plan_date', { content_id: id(28), target_publish_at: `${day(2)}T09:00:00+03:00` });
   assert.equal(soon.past_steps, 1, 'a step that is now overdue is counted, so the screen can say so');
+
+  // Later revisions follow the same planned source; their own dynamic and hand-set dates do not.
+  await q(`INSERT INTO mos_content(id, ref, title, project_id, target_publish_at, data) VALUES ($1, 'C-29', 'Second revision', $2, $3, $4)`,
+    [id(29), PROJECT, `${day(30)}T09:00:00+03:00`, { app_steps: planned }]);
+  await q(`INSERT INTO workflow_role_tasks(id, subject_table, subject_id, step_key, round, due_at, plan_due_at) VALUES
+    ($1, 'mos_content', $4, 'write', 2, $5, $5),
+    ($2, 'mos_content', $4, 'design', 2, now() + interval '40 days', $6),
+    ($3, 'mos_content', $4, 'review', 2, now() + interval '20 days', NULL)`,
+    [id(203), id(204), id(205), id(29), due('write'), due('design')]);
+  const revision = await act('plan_date', { content_id: id(29), target_publish_at: `${day(12)}T09:00:00+03:00` });
+  assert.deepEqual([revision.moved_steps, revision.kept_steps, revision.past_steps], [1, 2, 0]);
+  assert.equal(new Date(await one(`SELECT due_at FROM workflow_role_tasks WHERE id = $1`, [id(203)])).toISOString().slice(0, 10), day(8), 'round two’s derived writing date moved');
+  assert.ok(new Date(await one(`SELECT due_at FROM workflow_role_tasks WHERE id = $1`, [id(204)])) > new Date(Date.now() + 39 * 86400_000), 'round two’s manual override stayed');
+  assert.ok(new Date(await one(`SELECT due_at FROM workflow_role_tasks WHERE id = $1`, [id(205)])) > new Date(Date.now() + 19 * 86400_000), 'a revision-specific dynamic deadline stayed');
 });
 
 await test('day notes are added, listed for a period and archived', async () => {
@@ -481,6 +495,37 @@ await test('a non-numeric rule cadence falls back instead of breaking the post-i
   const result = await afterImport();
   assert.equal(result.failed, 0);
   assert.equal(await one(`SELECT count(*)::int FROM app_marketing_rule_runs WHERE rule_id = $1 AND automatic`, [made.id]), 1);
+});
+
+await test('automatic attempts rotate past repeated skips and failures so a later healthy rule is checked', async () => {
+  await q(`UPDATE app_marketing_rules SET enabled = false`);
+  const old = [];
+  for (let i = 0; i < 5; i++) {
+    const made = await act('rule_save', { name: `Old automatic ${i}`, definition: { ...RULE, window_days: i === 0 ? 7 : 90 } });
+    old.push(made.id);
+    await act('rule_enable', { id: made.id, expected_version: 1 });
+    await q(`UPDATE app_marketing_rules SET created_at = now() - interval '10 days' + make_interval(secs => $2) WHERE id = $1`, [made.id, i]);
+  }
+  // This oldest rule fails before it can write a run; its attempt must still rotate it behind the others.
+  await q(`UPDATE app_marketing_rules SET definition = definition || '{"conditions":null}' WHERE id = $1`, [old[0]]);
+  const healthy = await act('rule_save', { name: 'Later healthy rule', definition: { ...RULE, conditions: [{ metric: 'spend', op: '>', value: 999999 }] } });
+  await act('rule_enable', { id: healthy.id, expected_version: 1 });
+  const noticesBefore = await one(`SELECT count(*)::int FROM notifications WHERE dedupe_key LIKE 'marketing_rule:%'`);
+  const first = await afterImport();
+  assert.deepEqual(first, { checked: 4, failed: 1, due_left: 1 });
+  assert.ok(first.checked + first.failed <= 5, 'one call never attempts more than five rules');
+  assert.equal(await one(`SELECT count(*)::int FROM app_marketing_rule_runs WHERE rule_id = $1`, [healthy.id]), 0, 'the five older attempts filled the first call');
+  assert.equal(await one(`SELECT count(*)::int FROM app_marketing_rule_runs WHERE rule_id = $1`, [old[0]]), 0, 'the failure left no run');
+  assert.ok(await one(`SELECT last_automatic_attempt_at FROM app_marketing_rules WHERE id = $1`, [old[0]]), 'the failed attempt is still recorded');
+
+  const second = await afterImport();
+  // Six rules are still due: four complete and one fails within the five-attempt limit, leaving one.
+  assert.deepEqual(second, { checked: 4, failed: 1, due_left: 1 });
+  assert.ok(second.checked + second.failed <= 5, 'a failure uses an attempt but is not a completed check');
+  const run = await one(`SELECT jsonb_build_object('status', status, 'automatic', automatic) FROM app_marketing_rule_runs WHERE rule_id = $1`, [healthy.id]);
+  assert.deepEqual(run, { status: 'completed', automatic: true }, 'the null/oldest-attempt ordering reaches the healthy sixth rule next');
+  assert.equal(await one(`SELECT count(*)::int FROM notifications WHERE dedupe_key LIKE 'marketing_rule:%'`), noticesBefore, 'the healthy no-match check sends nothing');
+  await q(`UPDATE app_marketing_rules SET enabled = false`);
 });
 
 await test('removing a person keeps the history: only who did it is cleared', async () => {

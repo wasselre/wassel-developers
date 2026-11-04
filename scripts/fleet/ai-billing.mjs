@@ -39,6 +39,7 @@ async function each(fn) {
   }
 }
 
+try {
 if (command === 'configure') {
   const patch = Object.fromEntries(Object.entries({
     plan_key: option('plan'), margin_pct: number('margin'), usd_to_sar: number('usd-to-sar'), vat_pct: number('vat'),
@@ -88,11 +89,12 @@ if (command === 'configure') {
   const list = (name) => (option(name) ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   if (!option('slug')) throw new Error('Staff accounts belong to one company: pass --slug.');
   const [add, remove] = [list('add'), list('remove')];
-  if (!args.includes('--emails') && !add.length && !remove.length) throw new Error('Pass --emails (the whole list), --add or --remove.');
+  if (!args.includes('--emails') && !add.length && !remove.length && !args.includes('--clear')) throw new Error('Pass --emails (the whole list), --add, --remove or --clear.');
+  if (args.includes('--emails') && !list('emails').length) throw new Error('--emails needs the list; to remove every staff account pass --clear.');
   await each(async (c) => {
     // The list before and after, so a change never drops someone unseen.
     const before = await runSql(c.ref, 'SELECT lower(u.email) AS email FROM public.users u, public.app_ai_billing_settings s WHERE s.id AND u.id = ANY (s.staff_user_ids) ORDER BY 1');
-    const wanted = new Set(args.includes('--emails') ? list('emails') : before.map((r) => r.email));
+    const wanted = new Set(args.includes('--clear') ? [] : args.includes('--emails') ? list('emails') : before.map((r) => r.email));
     for (const e of add) wanted.add(e);
     for (const e of remove) wanted.delete(e);
     const emails = [...wanted];
@@ -147,5 +149,9 @@ if (command === 'configure') {
   });
 } else {
   console.error('Commands: configure, plan, repair, staff, reprice, recount, paid, tax-invoice, void, reissue. See the header of this file.');
+  process.exit(2);
+}
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(2);
 }

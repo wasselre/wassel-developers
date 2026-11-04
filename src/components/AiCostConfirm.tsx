@@ -5,6 +5,9 @@ import { aiSar, aiUsageApi, countText, type AiEstimate } from '@/lib/aiUsage/cli
 
 interface Ask { feature: string; units: number; what: { ar: string; en: string } }
 
+/** The price of one action to three decimals, so the count times it adds up to the total. */
+const perAction = (v: number, ar: boolean) => `${Number(v).toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 3 })}\u00a0${ar ? 'ر.س' : 'SAR'}`;
+
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -35,7 +38,11 @@ export function useAiCostConfirm(api: Pick<typeof aiUsageApi, 'estimate'> = aiUs
     setAsk(next); setEstimate(null); setError('');
     api.estimate(next.feature, Math.max(1, next.units))
       .then(setEstimate)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => {
+        // The person sees the translated sentence; the server's own words are for whoever debugs it.
+        console.error('AI cost estimate failed:', e);
+        setError(e instanceof Error ? e.message : String(e));
+      });
   }), [api]);
 
   const answer = useCallback((go: boolean) => {
@@ -74,16 +81,15 @@ export function useAiCostConfirm(api: Pick<typeof aiUsageApi, 'estimate'> = aiUs
         {error ? <div role="alert" className="mb-4">
             <p className="text-sm text-red-700">{t('The estimate could not be read. You can still continue: the job waits if this month\'s AI budget runs out.',
               'تعذّرت قراءة التقدير. يمكنك المتابعة: ينتظر العمل إن نفد رصيد الذكاء الاصطناعي لهذا الشهر.')}</p>
-            <p className="text-xs text-charcoal/70 mt-1" dir="ltr">{error}</p>
           </div>
           : !estimate ? <p role="status" className="text-sm text-charcoal/70 mb-4">{t('Working it out…', 'جارٍ الحساب…')}</p>
           : <div className="mb-4 space-y-1 text-sm">
-            <p className="text-2xl font-bold text-chocolate">{t('About', 'نحو')} {money(estimate.estimate_sar)}</p>
+            <p className="text-2xl font-bold text-chocolate">{estimate.basis === 'limit' ? t('Up to', 'حتى') : t('About', 'نحو')} {money(estimate.estimate_sar)}</p>
             <p className="text-xs text-charcoal/70">{estimate.basis === 'history'
-              ? t(`From what this feature's recent AI actions cost here (${countText(estimate.calls_seen, false)} seen): about ${money(estimate.per_unit_sar)} per AI action, ${countText(estimate.units, false)} of them.`,
-                `بحسب تكلفة العمليات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)}): نحو ${money(estimate.per_unit_sar)} للعملية، وعدد العمليات ${countText(estimate.units, true)}.`)
-              : t(`This feature has no history here yet, so this is its upper estimate: ${countText(estimate.units, false)} AI actions at most ${money(estimate.per_unit_sar)} each.`,
-                `لا سجلّ لهذه الميزة هنا بعد، فهذا أعلى تقدير: عدد العمليات ${countText(estimate.units, true)}، أقصى تكلفة للعملية ${money(estimate.per_unit_sar)}.`)}</p>
+              ? t(`From what this feature's recent AI actions cost here (${countText(estimate.calls_seen, false)} seen): about ${perAction(estimate.per_unit_sar, false)} per AI action, ${countText(estimate.units, false)} of them.`,
+                `بحسب تكلفة العمليات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)}): نحو ${perAction(estimate.per_unit_sar, true)} للعملية، وعدد العمليات ${countText(estimate.units, true)}.`)
+              : t(`This feature has no history here yet, so this is its upper estimate: ${countText(estimate.units, false)} AI actions at most ${perAction(estimate.per_unit_sar, false)} each.`,
+                `لا سجلّ لهذه الميزة هنا بعد، فهذا أعلى تقدير: عدد العمليات ${countText(estimate.units, true)}، أقصى تكلفة للعملية ${perAction(estimate.per_unit_sar, true)}.`)}</p>
             {estimate.paused && <p className="text-red-700">{t('This feature is paused right now; the job will wait until it resumes.', 'هذه الميزة متوقفة الآن، وسينتظر العمل حتى تُستأنف.')}</p>}
             {!estimate.fits && <p className="text-amber-800">{t('This is more than is left this month. The job waits once the ceiling is reached, until it is raised or the month ends.',
               'هذا أكثر من المتبقي هذا الشهر. يتوقف العمل عند بلوغ السقف حتى يُرفع أو ينتهي الشهر.')}</p>}

@@ -81,7 +81,10 @@ if (args.includes('--json')) {
     // The provider refuses calls past the workspace's spend limit, before the ceiling would. The
     // company's database holds the workspace and limit; this computer's .fleet copy is the fallback.
     const secrets = readCompanySecrets(slug);
-    if (p.provider_workspace_id || secrets.anthropicWorkspaceId) {
+    if (!p.provider_workspace_id && !secrets.anthropicWorkspaceId) {
+      problems.push(`no Anthropic workspace recorded: the spend limit and the bill check cannot be checked (ai-keys.mjs --slug ${slug})`);
+      needsWassel += 1;
+    } else {
       const needed = spendLimitUsd({ ceilingSar: Number(p.ceiling_sar), usdToSar: Number(p.usd_to_sar), marginPct: Number(p.margin_pct) });
       const recorded = Number(p.provider_limit_usd ?? secrets.anthropicSpendLimitUsd ?? 0);
       if (!recorded) { problems.push(`Anthropic spend limit not recorded (set it in the Console, then ai-keys.mjs --slug ${slug} --limit-set ${needed ?? '<usd>'})`); needsWassel += 1; }

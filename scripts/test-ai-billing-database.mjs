@@ -90,6 +90,7 @@ await load('_ai_budget_waits.sql');
 await load('_ai_billing_fixes.sql');
 await load('_ai_billing_notices.sql');
 await load('_ai_billing_operator.sql');
+await load('_ai_billing_contact.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -339,6 +340,10 @@ await check('alerts go to the people chosen, else to those who may set the ceili
 
 // ---------------------------------------------------------------- the breaker and the hourly cap
 await check('a rejected key pauses the feature at once with one alert, then lets one call try', async () => {
+  await server('app_ai_billing_configure', { support_contact: { email: 'support@example.test' } });
+  await server('app_ai_billing_configure', { support_contact: { phone: '+966 11 000 0000' } });
+  assert.deepEqual((await one(`select support_contact from app_ai_billing_settings`)).support_contact,
+    { email: 'support@example.test', phone: '+966 11 000 0000' }, 'setting the phone keeps the email');
   const hold = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
   await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error',
     error: '401 {"error":{"type":"authentication_error","message":"invalid x-api-key"}}', meta: { ai_hold_id: hold.hold_id } });
@@ -347,7 +352,7 @@ await check('a rejected key pauses the feature at once with one alert, then lets
   assert.equal((await notices('ai_paused:client_summary')).length, 1);
   const companyAlerts = () => q(`select * from system_alerts where kind like 'ai_feature_paused:%'`);
   assert.equal((await companyAlerts()).length, 0, 'no alert in the company\'s own database: its board would show the provider\'s raw error');
-  assert.match((await notices('ai_paused:client_summary'))[0].body_en, /on Wassel's side.*contact Wassel/);
+  assert.match((await notices('ai_paused:client_summary'))[0].body_en, /on Wassel's side.*contact Wassel at support@example\.test · \+966 11 000 0000\./, 'the notice names whom to contact');
   assert.ok(!/Wassel has been told/.test((await notices('ai_paused:client_summary'))[0].body_en), 'nothing claims Wassel was told');
   assert.match((await server('app_ai_fleet_position')).paused[0].detail, /invalid x-api-key/, 'Wassel reads the error in the fleet report');
   assert.match(await refusal(PEOPLE.owner, 'app_ai_feature_set', 'client_summary', true) ?? '', /on Wassel's side/, 'an admin cannot lift a pause only Wassel can fix');
@@ -554,6 +559,10 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   assert.match(await serverRefusal('app_ai_billing_configure', { nonsense: 1 }) ?? '', /Unknown AI billing setting/);
   assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { legal_name: 'X' } }) ?? '', /unknown field legal_name; buyer: a name is needed/, 'details that would print blank are refused');
   assert.match(await serverRefusal('app_ai_billing_configure', { issuer: { name_en: 'Wassel' } }) ?? '', /vat_number is needed; issuer: address is needed; issuer: iban is needed/);
+  assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { name: 5 } }) ?? '', /buyer: not text: name; buyer: a name is needed/, 'a number or an object would print wrong');
+  await q(`update app_ai_billing_settings set issuer = '{"name_en":"Wassel"}'`);
+  assert.equal((await server('app_ai_fleet_position')).invoice_details.issuer, false, 'details that would not print do not count as set');
+  await q(`update app_ai_billing_settings set issuer = '{}'`);
   await server('app_ai_plan_set', 'growth', 'باقة النمو', 'Growth plan', 1000, true, 20);
   await q(`update app_ai_billing_settings set ceiling_sar = 600`);
   const s = await server('app_ai_billing_configure', { plan_key: 'growth', margin_pct: 25 });
@@ -570,6 +579,9 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   const u = await call(PEOPLE.owner, 'app_ai_usage', null);
   near(u.allowance_sar, 1000); assert.equal(u.plan.key, 'growth');
   await server('app_ai_billing_configure', { plan_key: 'base', margin_pct: 30 });
+  const down = await notices('ai_plan:base:');
+  assert.match(down[0]?.body_en ?? '', /ceiling of SAR 600 stays, so up to SAR 300 beyond the allowance \(SAR 345 with VAT\) can be invoiced each month/,
+    'a downgrade says how much the ceiling now lets be invoiced');
   assert.equal((await server('app_ai_feature_configure', 'translation', 0.02, 900, 3)).hourly_cap, 900);
   const pos = await server('app_ai_fleet_position');
   assert.equal(pos.month, month); assert.ok(Array.isArray(pos.paused));

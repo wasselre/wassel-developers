@@ -151,8 +151,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
     if (f.state === 'paused') {
       return f.paused_reason === 'manual'
         ? <span className="text-red-700">{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
-        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr)}
-          {contact && !canResume(f.paused_reason) ? <>{t('. Contact: ', '. للتواصل: ')}<bdi>{contact}</bdi></> : null}</span>;
+        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
     }
     if (f.blocked && f.blocked !== 'feature_paused') return <span className="text-amber-800">{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;
@@ -235,10 +234,10 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
 
       <Panel title={data.is_current ? t('This month', 'هذا الشهر') : monthText(data.month, isAr)}>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
-          <Figure label={t('Used', 'المستخدم')} value={money(data.used_sar)} strong />
+          <Figure label={t('Used', 'المستخدم')} value={money(data.used_sar)} strong wide />
           <Figure label={t('Included in the plan', 'المشمول في الباقة')} value={money(data.allowance_sar)} />
           {data.is_current && <Figure label={t('Ceiling', 'السقف')} value={money(data.ceiling_sar)} note={ceilingNote}
-            action={data.can_manage && data.settings ? <button type="button" className="text-xs font-bold text-copper underline underline-offset-2" onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
+            action={data.can_manage && data.settings ? <button type="button" className="text-xs font-bold text-copper underline underline-offset-2" aria-label={t('Change the ceiling', 'تعديل السقف')} onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
           {data.is_current && <Figure label={t('Left this month', 'المتبقي هذا الشهر')} value={money(data.remaining_sar)} />}
           {!data.is_current && <Figure label={t('Beyond the allowance', 'بعد المشمول')} value={money(data.over_sar)} />}
         </div>
@@ -256,9 +255,8 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             `The ceiling (${money(data.admin_ceiling_sar)}) is below the plan's allowance (${money(data.allowance_sar)}): AI pauses at ${money(data.admin_ceiling_sar)}.`,
             `السقف (${money(data.admin_ceiling_sar)}) أقل من المشمول في الباقة (${money(data.allowance_sar)}): يتوقف الذكاء الاصطناعي عند ${money(data.admin_ceiling_sar)}.`)}</li>}
           {providerShort && <li className="text-amber-800">{t(
-            `Above about ${money(data.provider_ceiling_sar)}, Wassel first raises its provider limit for your company; until then AI may pause there.`,
-            `فوق نحو ${money(data.provider_ceiling_sar)} ترفع وصل أولاً حد المزوّد لشركتك؛ وحتى ذلك قد يتوقف الذكاء الاصطناعي عنده.`)}
-            {contact && <> {t('Contact:', 'للتواصل:')} <bdi>{contact}</bdi></>}</li>}
+            `Above about ${money(Math.floor(Number(data.provider_ceiling_sar)))}, AI pauses until Wassel raises a limit on its side: contact Wassel${contact ? ` at ${contact}` : ''} before relying on this ceiling.`,
+            `فوق نحو ${money(Math.floor(Number(data.provider_ceiling_sar)))} يتوقف الذكاء الاصطناعي حتى ترفع وصل حداً من جهتها: تواصل مع وصل${contact ? ` على ${contact}` : ''} قبل الاعتماد على هذا السقف.`)}</li>}
           {data.is_current && data.held_sar > 0 && <li>{t(`${money(data.held_sar)} is set aside for AI tasks running now; what they do not use comes back.`,
             `محجوز لمهام الذكاء الاصطناعي الجارية الآن: ${money(data.held_sar)}، ويعود ما لا تستخدمه.`)}</li>}
           {data.from_credit_sar > 0 && <li>{data.closed
@@ -272,7 +270,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           {data.prepaid_sar > 0 && <li>{t(`Prepaid AI credit: ${money(data.prepaid_sar)}. It raises the ceiling and stays from month to month.`,
             `الرصيد المدفوع مسبقاً: ${money(data.prepaid_sar)}. يرفع السقف ويبقى من شهر لآخر.`)}</li>}
           {data.is_current && <li>{t('Unused allowance does not carry over to the next month.', 'لا ينتقل ما لم يُستخدم من المشمول إلى الشهر التالي.')}</li>}
-          {waitingTotal > 0 && <li>{t(`Waiting for AI budget in their queues: ${count(waitingTotal)}.`, `عناصر تنتظر رصيد الذكاء الاصطناعي في قوائمها: ${count(waitingTotal)}.`)}</li>}
+          {waitingTotal > 0 && <li>{t(`Waiting in their queues: ${count(waitingTotal)}.`, `عناصر تنتظر في قوائمها: ${count(waitingTotal)}.`)}</li>}
           <li>{t(`AI actions not charged: failed ${count(data.calls.failed)} · cost not known at the time ${count(unknownCalls)} · Wassel's own work ${count(data.calls.free)}.`,
             `عمليات غير محتسبة: فاشلة ${count(data.calls.failed)} · لم تُعرف تكلفتها وقتها ${count(unknownCalls)} · من عمل وصل ${count(data.calls.free)}.`)}</li>
         </ul>
@@ -367,8 +365,8 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   );
 }
 
-function Figure({ label, value, note, strong, action }: { label: string; value: string; note?: string; strong?: boolean; action?: ReactNode }) {
-  return <div className="min-w-0">
+function Figure({ label, value, note, strong, wide, action }: { label: string; value: string; note?: string; strong?: boolean; wide?: boolean; action?: ReactNode }) {
+  return <div className={`min-w-0${wide ? ' col-span-2 sm:col-span-1' : ''}`}>
     <div className="text-xs text-charcoal/70 flex items-center gap-2">{label}{action}</div>
     <div className={`${strong ? 'text-xl sm:text-2xl text-chocolate' : 'text-lg text-charcoal'} font-bold break-words`}>{value}</div>
     {note && <div className="text-xs text-charcoal/70">{note}</div>}
@@ -423,6 +421,13 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
   // What the typed ceiling will do, every month until it is changed.
   const typed = ceiling.trim() === '' ? data.allowance_sar : Number(ceiling);
   const allowance = data.allowance_sar;
+  const withVat = (v: number) => Math.round(v * (1 + data.vat_pct / 100) * 100) / 100;
+  const contact = [data.support?.email, data.support?.phone].filter(Boolean).join(' · ');
+  const providerAt = data.provider_ceiling_sar !== null && data.provider_ceiling_sar !== undefined ? Math.floor(Number(data.provider_ceiling_sar)) : null;
+  const providerNote = (value: number) => providerAt !== null && value > providerAt
+    ? t(` Above about ${money(providerAt)}, AI pauses until Wassel raises a limit on its side: contact Wassel${contact ? ` at ${contact}` : ''} before relying on this ceiling.`,
+      ` فوق نحو ${money(providerAt)} يتوقف الذكاء الاصطناعي حتى ترفع وصل حداً من جهتها: تواصل مع وصل${contact ? ` على ${contact}` : ''} قبل الاعتماد على هذا السقف.`)
+    : '';
   const advice = !Number.isFinite(typed) || typed < 0 ? null
     : data.is_current && typed < data.used_sar
       ? t(`${money(data.used_sar)} is used this month. Enter more than that for AI to go on.`, `استُخدم ${money(data.used_sar)} هذا الشهر. أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
@@ -430,8 +435,8 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
         ? t(`AI pauses at ${money(typed)} each month, before the allowance (${money(allowance)}) is used up. Nothing is invoiced.`,
           `يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر، قبل استهلاك المشمول (${money(allowance)}). لا يُفوتر شيء.`)
         : typed > allowance
-          ? t(`AI stops at ${money(typed)} each month: at most ${money(typed - allowance)} beyond the allowance is invoiced (${money((typed - allowance) * (1 + data.vat_pct / 100))} with VAT).`,
-            `يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر: يُفوتر بعد المشمول ${money(typed - allowance)} على الأكثر (${money((typed - allowance) * (1 + data.vat_pct / 100))} مع الضريبة).`)
+          ? t(`AI pauses at ${money(typed)} each month: at most ${money(typed - allowance)} beyond the allowance is invoiced (${money(withVat(typed - allowance))} with VAT).`,
+            `يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر: يُفوتر بعد المشمول ${money(typed - allowance)} على الأكثر (${money(withVat(typed - allowance))} مع الضريبة).`)
           : t('AI pauses at the allowance each month: nothing beyond it is invoiced.', 'يتوقف الذكاء الاصطناعي عند المشمول كل شهر: لا يُفوتر شيء بعده.');
   const save = async () => {
     setBusy(true); setError(''); setNotice('');
@@ -440,9 +445,12 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
       if (value !== null && (!Number.isFinite(value) || value < 0)) throw new Error(t('Enter the ceiling in riyals, or leave it empty.', 'أدخل السقف بالريال، أو اتركه فارغاً.'));
       const saved = await api.saveSettings(value, shares, people, settings.version);
       onSaved(saved);
-      setNotice(saved.budget_state === 'open' && data.budget_state !== 'open'
-        ? t(`Saved: AI goes on, up to ${money(saved.ceiling_sar)}.`, `تم الحفظ: يستمر الذكاء الاصطناعي حتى ${money(saved.ceiling_sar)}.`)
-        : t('Saved.', 'تم الحفظ.'));
+      // A ceiling above what Wassel's provider limit covers is not promised: the admin is told to contact Wassel.
+      const limitNote = providerNote(Number(saved.admin_ceiling_sar));
+      setNotice(limitNote ? t('Saved.', 'تم الحفظ.') + limitNote
+        : saved.budget_state === 'open' && data.budget_state !== 'open'
+          ? t(`Saved: AI goes on, up to ${money(saved.ceiling_sar)}.`, `تم الحفظ: يستمر الذكاء الاصطناعي حتى ${money(saved.ceiling_sar)}.`)
+          : t('Saved.', 'تم الحفظ.'));
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       setError(/version_mismatch/.test(m) ? t('Someone else changed this. Refresh and try again.', 'غيّر شخص آخر هذه الإعدادات. حدّث الصفحة وحاول مرة أخرى.')
@@ -457,10 +465,7 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
       <input ref={inputRef} type="number" min={0} className={inputClass} value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)}
         onChange={(e) => { setNotice(''); setCeiling(e.target.value); }} />
     </Field></div>
-    {advice && <p className="text-xs text-charcoal/80 mb-4" aria-live="polite">{advice}
-      {data.provider_ceiling_sar !== null && data.provider_ceiling_sar !== undefined && Number.isFinite(typed) && typed > Number(data.provider_ceiling_sar)
-        && <> {t(`Above about ${money(data.provider_ceiling_sar)}, Wassel first raises its provider limit for your company.`,
-          `فوق نحو ${money(data.provider_ceiling_sar)} ترفع وصل أولاً حد المزوّد لشركتك.`)}</>}</p>}
+    {advice && <p className="text-xs text-charcoal/80 mb-4" aria-live="polite">{advice}{Number.isFinite(typed) ? providerNote(typed) : ''}</p>}
     <fieldset className="mb-4">
       <legend className="text-sm font-bold text-chocolate mb-2">{t('Alert at these shares of the ceiling', 'نبّه عند هذه النسب من السقف')}</legend>
       <div className="flex flex-wrap gap-4">{SHARES.map((s) => <label key={s} className="flex items-center gap-2 text-sm">

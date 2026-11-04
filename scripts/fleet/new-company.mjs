@@ -168,7 +168,9 @@ async function main() {
       console.log(`${issuerFile} is not usable on invoices, so it is not applied:\n  ${issuerProblems.join('\n  ')}`);
       issuer = null;
     }
-    await runSql(ref, `SELECT public.app_ai_billing_configure(${quote(JSON.stringify({ invoice_prefix: prefix, ...(issuer ? { issuer } : {}) }))}::jsonb)`);
+    // Wassel's phone and email in its issuer file are also the contact the page gives for faults on Wassel's side.
+    const support = issuer ? Object.fromEntries(Object.entries({ email: issuer.email ?? issuer.email_en, phone: issuer.phone ?? issuer.phone_en }).filter(([, v]) => v)) : {};
+    await runSql(ref, `SELECT public.app_ai_billing_configure(${quote(JSON.stringify({ invoice_prefix: prefix, ...(issuer ? { issuer } : {}), ...(Object.keys(support).length ? { support_contact: support } : {}) }))}::jsonb)`);
     console.log(`AI invoice prefix ${prefix}; ${issuer ? `Wassel's details from ${issuerFile}` : `Wassel's details not set: set them before the first invoice`}; `
       + `plan, margin and VAT from the defaults. The buyer's details: node scripts/fleet/ai-billing.mjs configure --slug ${slug} --buyer-file <json>`);
   } else {

@@ -228,10 +228,11 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
 }
 
 /** What a paused feature's reason means to the company, in its words. */
-export function pauseText(reason: AiPauseReason | null, isAr: boolean): string {
+export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?: string): string {
+  const at = contact ? (isAr ? ` على ${contact}` : ` at ${contact}`) : '';
   switch (reason) {
-    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'the AI provider refused Wassel\'s key. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
-    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'the provider account hit its limit. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
+    case 'rejected_key': return isAr ? `مشكلة من جهة وصل. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side. It tries again every hour; if it stays paused, contact Wassel${at}`;
+    case 'quota': return isAr ? `مشكلة من جهة وصل: بلغ حسابها لدى المزوّد حدّه. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side: its provider account hit its limit. It tries again every hour; if it stays paused, contact Wassel${at}`;
     case 'failures': return isAr ? 'فشلت عدة طلبات متتالية، وتُعاد المحاولة بعد قليل' : 'several AI actions failed in a row; it tries again shortly';
     case 'manual': return isAr ? 'أوقفها أحد المشرفين' : 'Paused by an admin';
     default: return '';
@@ -276,7 +277,8 @@ export function classText(c: AiCallClass, isAr: boolean): string {
 export function aiSar(v: unknown, isAr: boolean): string {
   const n = Number(v);
   if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ر.س' : 'under 0.01 SAR';
-  return sar(v, isAr);
+  // A non-breaking space keeps the amount and its currency on one line.
+  return sar(v, isAr).replace(' ', '\u00a0');
 }
 
 /** A count with thousands separators, in the page's digits. */

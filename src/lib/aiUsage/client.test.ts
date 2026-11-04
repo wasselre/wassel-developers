@@ -28,6 +28,7 @@ describe('the AI use page helpers', () => {
     expect(pauseText('rejected_key', false)).toMatch(/on Wassel's side.*contact Wassel/);
     expect(pauseText('rejected_key', false)).not.toMatch(/has been told/);
     expect(pauseText('quota', true)).toContain('من جهة وصل');
+    expect(pauseText('rejected_key', false, 'support@example.test')).toMatch(/contact Wassel at support@example\.test$/);
   });
 
   it('say why a working feature waits, and what it means for the WhatsApp assistant', () => {
@@ -50,8 +51,8 @@ describe('the AI use page helpers', () => {
   it('never show a real amount as zero, and group thousands', () => {
     expect(aiSar(0.003, false)).toBe('under 0.01 SAR');
     expect(aiSar(0.003, true)).toContain('0.01');
-    expect(aiSar(0, false)).toBe('0 SAR');
-    expect(aiSar(1234.5, false)).toBe('1,234.50 SAR');
+    expect(aiSar(0, false)).toBe('0\u00a0SAR');
+    expect(aiSar(1234.5, false)).toBe('1,234.50\u00a0SAR');
     expect(aiSar(null, false)).toBe('—');
     expect(countText(12345, false)).toBe('12,345');
   });

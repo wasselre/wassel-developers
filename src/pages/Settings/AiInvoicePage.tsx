@@ -59,10 +59,13 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
     </div>;
   }
 
+  // A field in this language, else the plain one, else the other language's: details given in one
+  // language still print in the other.
+  const field = (p: Record<string, string>, k: string) => p[`${k}_${isAr ? 'ar' : 'en'}`] || p[k] || p[`${k}_${isAr ? 'en' : 'ar'}`] || '';
   const party = (label: string, p: Record<string, string>) => <div>
     <h2 className="text-xs font-bold text-charcoal/70 mb-1">{label}</h2>
-    <dl className="text-sm space-y-0.5">{PARTY_FIELDS.filter(([k]) => p[k] || p[`${k}_${isAr ? 'ar' : 'en'}`]).map(([k, en, ar]) =>
-      <div key={k} className="flex flex-wrap gap-x-2"><dt className="text-charcoal/70 w-36 shrink-0">{t(en, ar)}</dt><dd className="min-w-0 break-words"><bdi>{p[`${k}_${isAr ? 'ar' : 'en'}`] || p[k]}</bdi></dd></div>)}</dl>
+    <dl className="text-sm space-y-0.5">{PARTY_FIELDS.filter(([k]) => field(p, k)).map(([k, en, ar]) =>
+      <div key={k} className="flex flex-wrap gap-x-2"><dt className="text-charcoal/70 w-36 shrink-0">{t(en, ar)}</dt><dd className="min-w-0 break-words"><bdi>{field(p, k)}</bdi></dd></div>)}</dl>
     {!Object.keys(p).length && <p className="text-xs text-charcoal/70">{t('Not set yet.', 'لم تُحدَّد بعد.')}</p>}
   </div>;
 
@@ -72,7 +75,9 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
     catch (e) { addToast(t('The payment could not start: ', 'تعذّر بدء الدفع: ') + (e instanceof Error ? e.message : String(e)), 'error'); setBusy(false); }
   };
   const taxInvoice = inv.connector_status === 'sent' && inv.connector_url;
-  const hasBank = Boolean(inv.issuer.iban);
+  const hasBank = Boolean(field(inv.issuer, 'iban'));
+  const today = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+  const overdue = inv.status === 'issued' && String(inv.due_on) < today;
   const absorbed = Number(inv.statement?.absorbed_sar ?? 0);
 
   return (
@@ -91,7 +96,7 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
               'هذه فاتورة وصل لاستخدامكم الذكاء الاصطناعي، وليست فاتورة ضريبية معتمدة من هيئة الزكاة والضريبة والجمارك؛ تتبعها الفاتورة الضريبية من نظام فوترة وصل.')}
           </p>}
         {inv.status === 'void' && <p role="status" className="text-sm rounded-xl border border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-5">
-          {t('This invoice was voided and is not due. Its replacement is listed under Statements and invoices.', 'أُلغيت هذه الفاتورة وليست مستحقة. بديلتها في قائمة الكشوف والفواتير.')}
+          {t('This invoice was voided and is not due. When Wassel issues a replacement, it is listed under Statements and invoices.', 'أُلغيت هذه الفاتورة وليست مستحقة. حين تصدر وصل فاتورة بديلة تجدها في قائمة الكشوف والفواتير.')}
         </p>}
         <header className="flex flex-wrap justify-between gap-4 mb-6">
           <div className="min-w-0">
@@ -101,9 +106,9 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
           <dl className="text-sm sm:text-end">
             <div className="whitespace-nowrap">{t('Issued', 'تاريخ الإصدار')}: {instantDay(inv.issued_at, isAr)}</div>
             <div className="whitespace-nowrap">{t('Due', 'تاريخ الاستحقاق')}: {dayText(inv.due_on, isAr)}</div>
-            <div className={inv.status === 'paid' ? 'text-emerald-700 font-bold' : inv.status === 'void' ? 'text-red-700 font-bold' : 'text-amber-700 font-bold'}>
+            <div className={inv.status === 'paid' ? 'text-emerald-700 font-bold' : inv.status === 'void' || overdue ? 'text-red-700 font-bold' : 'text-amber-700 font-bold'}>
               {inv.status === 'paid' ? t(`Paid ${inv.paid_method === 'card' ? 'by card' : 'by bank transfer'}`, `مدفوعة ${inv.paid_method === 'card' ? 'بالبطاقة' : 'بالتحويل البنكي'}`)
-                : inv.status === 'void' ? t('Void', 'ملغاة') : t('Unpaid', 'غير مدفوعة')}
+                : inv.status === 'void' ? t('Void', 'ملغاة') : overdue ? t('Unpaid, overdue', 'غير مدفوعة، متأخرة') : t('Unpaid', 'غير مدفوعة')}
             </div>
           </dl>
         </header>

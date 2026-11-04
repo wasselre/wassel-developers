@@ -5,10 +5,18 @@
  * statement, applies prepaid credit and issues the invoice for use beyond the allowance.
  *
  *   node scripts/fleet/ai-statements.mjs --month 2026-11 [--slug <slug>] [--close] [--force] [--connector file]
+ *        [--accept-unchecked] [--accept-unknown]
  *
  * The bill check reads Anthropic's cost report per workspace when ANTHROPIC_ADMIN_KEY is set and
  * the company's workspace is recorded (scripts/fleet/ai-keys.mjs); otherwise it says it did not
  * check. Moonshot, DeepSeek and fal have no per-company bill, so the ledger is their only split.
+ *
+ * --close closes only a company whose month is in order; the others are listed with why and the
+ * exit code is 1. Never closed: ledger rows not classified, a bill that differs from the ledger,
+ * an invoice due without Wassel's and the buyer's details. Closed only when asked: a bill not
+ * checked (--accept-unchecked), calls whose cost is still unknown (--accept-unknown; such calls
+ * are never billed either way). --force is the database's: close within two days of the month's
+ * end or with calls still running.
  *
  * --connector file writes each new invoice, in the neutral shape any ZATCA invoicing tool can
  * take (app_ai_invoice_export), to .fleet/invoices/ and marks it sent there. With no connector
@@ -39,6 +47,7 @@ if (adminKey) {
 }
 
 let mismatches = 0;
+let notClosed = 0;
 for (const company of companiesFrom(args)) {
   const read = readOnly((sql) => runSql(company.ref, sql));
   const [installed] = await read("SELECT to_regprocedure('public.app_ai_month_summary(date)') IS NOT NULL AS ok");
@@ -46,25 +55,40 @@ for (const company of companiesFrom(args)) {
   const [row] = await read(`SELECT public.app_ai_month_summary(${quote(month)}::date) AS s`);
   const s = row.s;
   console.log(`\n${company.slug} ${month.slice(0, 7)}${s.closed_at ? ` (closed ${s.closed_at})` : ''}`);
-  console.log(`  used SAR ${s.used_sar} of allowance ${s.allowance_sar}; beyond it ${s.over_sar}: ${s.prepaid_sar} from credit, ${s.extra_sar} to invoice + VAT ${s.vat_sar} = ${s.total_sar}`);
-  console.log(`  cost at the provider $${s.cost_usd} (charged calls) + $${s.wassel_cost_usd} Wassel's own; calls ${JSON.stringify(s.calls)}`);
+  console.log(`  used SAR ${s.used_sar} of allowance ${s.allowance_sar}; beyond it ${s.over_sar}: ${s.prepaid_sar} from credit, ${s.extra_sar} to invoice + VAT ${s.vat_sar} = ${s.total_sar}`
+    + (Number(s.absorbed_sar) > 0 ? `; ${s.absorbed_sar} above the approved ceiling of ${s.approved_ceiling_sar}, Wassel's` : ''));
+  console.log(`  cost at the provider $${s.cost_usd} (charged calls) + $${s.wassel_cost_usd} Wassel's own`
+    + (Number(s.priced_late_cost_usd) > 0 ? ` + $${s.priced_late_cost_usd} priced late` : '') + `; calls ${JSON.stringify(s.calls)}`);
   for (const f of s.by_feature ?? []) console.log(`    ${f.label_en ?? f.feature}: ${f.calls} calls, SAR ${f.sar}, $${f.cost_usd}`);
-  if (s.calls?.unknown) console.log(`  ! ${s.calls.unknown} calls of unknown cost: add their price (ai_price_book) and run app_ai_reprice_unknown before closing`);
-  if (s.unclassified) console.log(`  ! ${s.unclassified} ledger rows not classified: run app_ai_month_recount before closing`);
+  if (s.calls?.unknown) console.log(`  ! ${s.calls.unknown} calls of unknown cost: add their price (ai_price_book), then ai-billing.mjs reprice records their cost (they stay unbilled)`);
+  if (s.unclassified) console.log(`  ! ${s.unclassified} ledger rows not classified: run ai-billing.mjs recount before closing`);
 
   // The bill check: Anthropic bills each company's workspace; the ledger must say the same.
   const anthropicLedger = (s.by_supplier ?? []).filter((x) => x.provider === 'anthropic').reduce((sum, x) => sum + Number(x.cost_usd), 0);
   const workspaceId = readCompanySecrets(company.slug).anthropicWorkspaceId;
+  let verdict = { checked: false };
   if (!anthropicCosts) console.log('  bill check: not checked (no ANTHROPIC_ADMIN_KEY)');
   else if (!workspaceId) console.log('  bill check: not checked (no Anthropic workspace recorded; run scripts/fleet/ai-keys.mjs)');
   else {
-    const verdict = compareBill(anthropicLedger, anthropicCosts.get(workspaceId) ?? 0);
+    verdict = compareBill(anthropicLedger, anthropicCosts.get(workspaceId) ?? 0);
     console.log(`  bill check, Anthropic: ledger $${anthropicLedger.toFixed(2)}, bill $${(anthropicCosts.get(workspaceId) ?? 0).toFixed(2)}: `
       + (verdict.matches ? 'matches' : `DIFFERS by $${verdict.diffUsd} (tolerance $${verdict.tolerance})`));
     if (!verdict.matches) mismatches += 1;
   }
 
   if (!close || s.closed_at) continue;
+  // Closing freezes the month and may issue an invoice, so only a month in order is closed.
+  const [pos] = await read('SELECT public.app_ai_fleet_position() AS p');
+  const details = pos?.p?.invoice_details;
+  const blockers = [];
+  if (s.unclassified) blockers.push(`${s.unclassified} ledger rows not classified (ai-billing.mjs recount)`);
+  if (verdict.checked && !verdict.matches) blockers.push('the Anthropic bill differs from the ledger');
+  if (!verdict.checked && !args.includes('--accept-unchecked')) blockers.push('the bill was not checked (--accept-unchecked closes anyway)');
+  if (s.calls?.unknown && !args.includes('--accept-unknown')) blockers.push(`${s.calls.unknown} calls of unknown cost (price them, or --accept-unknown)`);
+  if (Number(s.extra_sar) > 0 && details && (!details.issuer || !details.buyer)) {
+    blockers.push(`an invoice is due but ${!details.issuer ? "Wassel's" : "the buyer's"} details are not set (ai-billing.mjs configure)`);
+  }
+  if (blockers.length) { notClosed += 1; console.log(`  NOT CLOSED: ${blockers.join('; ')}`); continue; }
   const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}) AS c`);
   const c = closed.c;
   console.log(`  closed: ${c.invoice_number ? `invoice ${c.invoice_number}, SAR ${c.total_sar} with VAT` : 'within the allowance, no invoice'}`);
@@ -78,4 +102,5 @@ for (const company of companiesFrom(args)) {
     console.log(`  invoice written to ${path} for the invoicing tool`);
   }
 }
-process.exit(mismatches ? 1 : 0);
+if (notClosed) console.log(`\n${notClosed} ${notClosed === 1 ? 'company was' : 'companies were'} not closed: see NOT CLOSED above.`);
+process.exit(mismatches || notClosed ? 1 : 0);

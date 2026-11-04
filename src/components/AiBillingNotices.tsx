@@ -7,12 +7,35 @@ import { loadAiNotices, markAiNoticeRead, type AiNotice } from '@/lib/aiUsage/cl
 import { usePolled } from '@/lib/whatsappLine/usePolled';
 
 const NONE: AiNotice[] = [];
+/** The alerts this device already popped up, so a reload does not pop them again. */
+const TOASTED_KEY = 'wassel_ai_notices_toasted';
+const TOASTED_MAX = 200;
+
+function toastedIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(TOASTED_KEY);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch (err) {
+    // Storage blocked or unreadable: alerts may pop up again, which is the safe side.
+    console.error('AI alerts: could not read which alerts were shown', err);
+    return [];
+  }
+}
+
+function rememberToasted(ids: string[]) {
+  try {
+    window.localStorage.setItem(TOASTED_KEY, JSON.stringify(ids.slice(-TOASTED_MAX)));
+  } catch (err) {
+    console.error('AI alerts: could not remember which alerts were shown', err);
+  }
+}
 
 /**
  * The header's AI money notices (docs/ai-billing.md): a share of the ceiling reached, AI paused
  * at the ceiling or by a feature's breaker, an invoice issued, credit added. Shown to the people
  * the alerts reach, wherever they are in the app; never sent on WhatsApp. It renders nothing
- * while they have none open, and a new one pops a toast.
+ * while they have none open, and a new one pops a toast once on this device.
  */
 export default function AiBillingNotices() {
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -30,11 +53,17 @@ export default function AiBillingNotices() {
   const bodyOf = (n: AiNotice) => (isAr ? n.body_ar : n.body_en || n.body_ar) ?? '';
 
   useEffect(() => {
-    for (const n of notices) {
-      if (seen.current.has(n.id)) continue;
+    const fresh = notices.filter((n) => !seen.current.has(n.id));
+    if (!fresh.length) return;
+    const shown = toastedIds();
+    const added: string[] = [];
+    for (const n of fresh) {
       seen.current.add(n.id);
+      if (shown.includes(n.id)) continue;
+      added.push(n.id);
       addToast(titleOf(n), 'info');
     }
+    if (added.length) rememberToasted([...shown, ...added]);
     // Only a new notice speaks: a language switch must not repeat it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notices]);
@@ -53,6 +82,7 @@ export default function AiBillingNotices() {
 
   if (notices.length === 0) return null;
   const label = isAr ? 'تنبيهات الذكاء الاصطناعي' : 'AI alerts';
+  const countLabel = isAr ? `${label}: ${notices.length}` : `${label}: ${notices.length} open`;
 
   const toggle = () => {
     if (open) { setOpen(false); return; }
@@ -78,9 +108,10 @@ export default function AiBillingNotices() {
 
   return (
     <span className="relative">
-      <button ref={btnRef} type="button" onClick={toggle} aria-label={label} title={label} className="pill relative justify-center hover:bg-white/80 transition-colors min-h-9 min-w-9">
+      <button ref={btnRef} type="button" onClick={toggle} aria-label={countLabel} title={countLabel} aria-expanded={open} aria-haspopup="dialog"
+        className="pill relative justify-center hover:bg-white/80 transition-colors min-h-9 min-w-9">
         <Gauge size={15} className="text-amber-700" />
-        <span className="absolute -top-1 -inset-e-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-600 text-white text-[11px] font-bold leading-[18px] text-center">{notices.length}</span>
+        <span aria-hidden="true" className="absolute -top-1 -inset-e-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-600 text-white text-[11px] font-bold leading-[18px] text-center">{notices.length}</span>
       </button>
       {open && pos && createPortal(
         <div ref={popRef} role="dialog" aria-label={label} dir={isAr ? 'rtl' : 'ltr'} style={pos} className="fixed z-50 w-80 max-w-[calc(100vw-16px)] rounded-2xl bg-white shadow-xl ring-1 ring-sand/60 overflow-hidden">

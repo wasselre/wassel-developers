@@ -5,10 +5,15 @@
  * suppliers or models. Every read throws when it fails: an empty page must only ever mean no use.
  */
 import { supabase } from '@/lib/supabase';
+import { sar } from '@/lib/commerce/format';
 
 export type AiFeatureState = 'on' | 'paused';
 export type AiPauseReason = 'failures' | 'rejected_key' | 'quota' | 'manual';
-export type AiCallClass = 'billable' | 'failed' | 'unknown' | 'wassel' | 'blocked' | null;
+export type AiCallClass = 'billable' | 'failed' | 'unknown' | 'priced_late' | 'wassel' | 'blocked' | null;
+/** Why a feature that is on cannot start a call now. */
+export type AiBlocked = 'budget_reached' | 'hourly_cap' | 'feature_paused';
+/** This month: open, close to the ceiling (larger tasks wait), or closed (nothing fits). */
+export type AiBudgetState = 'open' | 'tight' | 'closed';
 
 export interface AiFeatureUse {
   key: string;
@@ -18,6 +23,10 @@ export interface AiFeatureUse {
   paused_reason: AiPauseReason | null;
   paused_at: string | null;
   retry_at: string | null;
+  /** Current month only: why its next call would wait, if it would. */
+  blocked: AiBlocked | null;
+  /** Items of this feature waiting in their queues for AI budget. */
+  waiting: number;
   calls: number;
   sar: number;
   failed: number;
@@ -26,7 +35,12 @@ export interface AiFeatureUse {
 export interface AiPersonUse { user_id: string | null; name_ar: string | null; name_en: string | null; calls: number; sar: number }
 export interface AiDayUse { day: string; calls: number; sar: number }
 export interface AiInvoiceRef { id: string; number: string; status: 'issued' | 'paid' | 'void'; total_sar: number; due_on: string }
-export interface AiMonthRef { month: string; used_sar: number; allowance_sar: number; closed: boolean; invoice: AiInvoiceRef | null }
+export interface AiMonthRef {
+  month: string; used_sar: number; allowance_sar: number; closed: boolean;
+  /** Closed months: beyond the allowance, what credit paid, what was invoiced, and what Wassel took on. */
+  from_credit_sar: number; extra_sar: number; absorbed_sar: number;
+  invoice: AiInvoiceRef | null;
+}
 export interface AiPerson { id: string; name_ar: string; name_en: string }
 
 export interface AiUsage {
@@ -45,11 +59,21 @@ export interface AiUsage {
   used_sar: number;
   held_sar: number;
   remaining_sar: number | null;
+  /** Current month only. */
+  budget_state: AiBudgetState | null;
   over_sar: number;
+  /** Beyond the allowance: paid from prepaid credit, to be invoiced (up to the approved ceiling), and above it (never charged). */
+  from_credit_sar: number;
+  extra_sar: number;
+  absorbed_sar: number;
+  /** Current month: the most the ceiling lets be invoiced, before VAT. */
+  max_extra_sar: number | null;
   reached_at: string | null;
   vat_pct: number;
   waiting: Partial<Record<string, number>>;
-  calls: { billable: number; failed: number; unknown: number; free: number; refused: number };
+  calls: { billable: number; failed: number; unknown: number; free: number; refused: number; priced_late: number };
+  /** Whether this company sends push notifications, so alerts reach phones too. */
+  push_on: boolean;
   features: AiFeatureUse[];
   people: AiPersonUse[];
   days: AiDayUse[];
@@ -95,11 +119,25 @@ export interface AiInvoice {
   connector_url: string | null;
   paid_at: string | null;
   paid_method: 'bank_transfer' | 'card' | null;
-  statement: {
-    allowance_sar: number; used_sar: number; over_sar: number; prepaid_sar: number; extra_sar: number;
-    by_feature: { feature: string; label_ar: string | null; label_en: string | null; calls: number; sar: number }[];
-  } | null;
+  statement: AiStatement | null;
   can_pay: boolean;
+}
+
+/** A month's statement as the company sees it: features, never suppliers, models or cost. */
+export interface AiStatement {
+  month: string;
+  allowance_sar: number;
+  approved_ceiling_sar?: number;
+  used_sar: number;
+  over_sar: number;
+  prepaid_sar: number;
+  extra_sar: number;
+  absorbed_sar?: number;
+  vat_pct: number;
+  vat_sar: number;
+  total_sar: number;
+  by_feature: { feature: string; label_ar: string | null; label_en: string | null; calls: number; sar: number }[];
+  closed?: boolean;
 }
 
 export interface AiEstimate {
@@ -160,6 +198,7 @@ export const aiUsageApi = {
   }),
   setFeature: (feature: string, on: boolean) => rpc<AiUsage>('app_ai_feature_set', { p_feature: feature, p_on: on }),
   invoice: (id: string) => rpc<AiInvoice>('app_ai_invoice', { p_id: id }),
+  statement: (month: string) => rpc<AiStatement>('app_ai_statement', { p_month: month }),
   estimate: (feature: string, units: number) => rpc<AiEstimate>('app_ai_estimate', { p_feature: feature, p_units: units }),
   paymentStatus: (id: string) => rpc<AiPayment>('app_ai_payment_status', { p_id: id }),
   startTopup: (amountSar: number) => post<{ payment_id: string; url: string }>('/api/ai-billing/pay', { purpose: 'topup', amount_sar: amountSar }),
@@ -185,10 +224,24 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
 /** What a paused feature's reason means to the company, in its words. */
 export function pauseText(reason: AiPauseReason | null, isAr: boolean): string {
   switch (reason) {
-    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل؛ تُعاد المحاولة كل ساعة' : 'The AI provider refused Wassel\'s key; it tries again every hour';
-    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه؛ تُعاد المحاولة كل ساعة' : 'The provider account hit its limit; it tries again every hour';
-    case 'failures': return isAr ? 'فشلت عدة طلبات متتالية؛ تُعاد المحاولة بعد قليل' : 'Several calls failed in a row; it tries again shortly';
-    case 'manual': return isAr ? 'أوقفه أحد المشرفين' : 'Paused by an admin';
+    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل. أُبلغت وصل وستعالج ذلك، وتُعاد المحاولة كل ساعة' : 'The AI provider refused Wassel\'s key. Wassel has been told and is fixing it; it tries again every hour';
+    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه. أُبلغت وصل وستعالج ذلك، وتُعاد المحاولة كل ساعة' : 'The provider account hit its limit. Wassel has been told and is fixing it; it tries again every hour';
+    case 'failures': return isAr ? 'فشلت عدة طلبات متتالية، وتُعاد المحاولة بعد قليل' : 'Several calls failed in a row; it tries again shortly';
+    case 'manual': return isAr ? 'أوقفها أحد المشرفين' : 'Paused by an admin';
+    default: return '';
+  }
+}
+
+/** Only Wassel can fix a refused key or a provider account: the company has nothing to resume. */
+export function canResume(reason: AiPauseReason | null): boolean {
+  return reason === 'manual' || reason === 'failures';
+}
+
+/** Why a feature that is on would wait now. */
+export function blockedText(b: AiBlocked | null, isAr: boolean): string {
+  switch (b) {
+    case 'budget_reached': return isAr ? 'تنتظر: بلغ الاستخدام سقف هذا الشهر' : 'Waiting: this month\'s ceiling is reached';
+    case 'hourly_cap': return isAr ? 'تنتظر: بلغت الحد المسموح في الساعة' : 'Waiting: its hourly limit is reached';
     default: return '';
   }
 }
@@ -199,10 +252,30 @@ export function classText(c: AiCallClass, isAr: boolean): string {
     case 'billable': return isAr ? 'محتسب' : 'Charged';
     case 'failed': return isAr ? 'فشل، غير محتسب' : 'Failed, not charged';
     case 'unknown': return isAr ? 'تكلفة غير معروفة بعد، غير محتسب' : 'Cost not known yet, not charged';
+    case 'priced_late': return isAr ? 'لم تُعرف تكلفته وقتها، غير محتسب' : 'Cost not known at the time, not charged';
     case 'wassel': return isAr ? 'عمل وصل، غير محتسب' : 'Wassel\'s own work, not charged';
     case 'blocked': return isAr ? 'مرفوض، غير محتسب' : 'Refused, not charged';
     default: return isAr ? 'قيد المراجعة' : 'Being checked';
   }
+}
+
+/** Riyals as the AI pages show them: a real amount below one halala reads as such, never as 0. */
+export function aiSar(v: unknown, isAr: boolean): string {
+  const n = Number(v);
+  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ر.س' : 'under SAR 0.01';
+  return sar(v, isAr);
+}
+
+/** A count with thousands separators, in the page's digits. */
+export function countText(n: number | null | undefined, isAr: boolean): string {
+  return Number(n ?? 0).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US');
+}
+
+/** The day of an instant in Riyadh (an invoice's issue time), never the UTC date. */
+export function instantDay(at: string | null | undefined, isAr: boolean): string {
+  if (!at) return '—';
+  const when = new Date(at);
+  return Number.isNaN(when.getTime()) ? String(at) : when.toLocaleDateString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeZone: 'Asia/Riyadh' });
 }
 
 /** The label of a month (YYYY-MM-01), read in the middle of the month so it never slips. */

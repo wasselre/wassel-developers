@@ -2,15 +2,18 @@
 /**
  * Every company's AI position this month, for Wassel's operator (docs/ai-billing.md): use against
  * the allowance and the ceiling, paused features, calls whose price is unknown, rows the ledger
- * could not classify, holds still open, months not closed and invoices not paid.
+ * could not classify, holds still open, months not closed, invoices not paid, invoice details not
+ * set, and an Anthropic spend limit below what the ceiling needs (as recorded by ai-keys.mjs).
  *
  *   node scripts/fleet/ai-report.mjs [--slug <slug> | --ref <ref>] [--json]
  *
- * Needs SUPABASE_ACCESS_TOKEN. Reads only, in read-only transactions.
+ * Needs SUPABASE_ACCESS_TOKEN. Reads only, in read-only transactions. Exit code 1 when anything
+ * needs Wassel, so a scheduled run can alert.
  */
 import { readOnly } from './lib/apply.mjs';
 import { runSql } from './lib/supabase.mjs';
-import { companiesFrom } from './lib/aiBilling.mjs';
+import { readCompanySecrets } from './lib/project.mjs';
+import { companiesFrom, spendLimitUsd } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const rows = [];
@@ -35,17 +38,32 @@ if (args.includes('--json')) {
     if (!p) { console.log(`${slug}: AI billing is not installed yet`); continue; }
     const share = p.ceiling_sar > 0 ? Math.round((p.used_sar / p.ceiling_sar) * 100) : 0;
     console.log(`${slug} ${p.month.slice(0, 7)}: SAR ${p.used_sar} of ${p.ceiling_sar} (${share}%), allowance ${p.allowance_sar}, cost $${p.cost_usd}, `
-      + `${p.calls.billable} charged / ${p.calls.failed} failed / ${p.calls.unknown} unknown / ${p.calls.free} Wassel / ${p.calls.refused} refused`);
+      + `${p.calls.billable} charged / ${p.calls.failed} failed / ${p.calls.unknown} unknown / ${p.calls.priced_late ?? 0} priced late / ${p.calls.free} Wassel / ${p.calls.refused} refused`);
     const problems = [];
+    let needsWassel = 0;
     if (p.reached_at) problems.push(`ceiling reached ${p.reached_at}`);
     for (const f of p.paused) problems.push(`${f.feature} paused (${f.reason}${f.detail ? `: ${String(f.detail).slice(0, 80)}` : ''})`);
     for (const u of p.unknown_prices) problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
-    if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run app_ai_month_recount)`);
+    if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
     if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')}`);
     for (const i of p.open_invoices) problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on} (${i.connector_status})`);
     if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
+    // Before the first invoice: a ceiling above the allowance can lead to one.
+    const d = p.invoice_details;
+    if (d && Number(p.admin_ceiling_sar) > Number(p.allowance_sar) && (!d.issuer || !d.buyer || !d.prefix)) {
+      problems.push(`invoice details missing (${[!d.issuer && "Wassel's", !d.buyer && "the buyer's", !d.prefix && 'the number prefix'].filter(Boolean).join(', ')}): ai-billing.mjs configure`);
+      needsWassel += 1;
+    }
+    // The provider refuses calls past the workspace's spend limit, before the ceiling would.
+    const secrets = readCompanySecrets(slug);
+    if (secrets.anthropicWorkspaceId) {
+      const needed = spendLimitUsd({ ceilingSar: Number(p.ceiling_sar), usdToSar: Number(p.usd_to_sar), marginPct: Number(p.margin_pct) });
+      const recorded = Number(secrets.anthropicSpendLimitUsd ?? 0);
+      if (!recorded) { problems.push(`Anthropic spend limit not recorded (set it in the Console, then ai-keys.mjs --slug ${slug} --limit-set ${needed ?? '<usd>'})`); needsWassel += 1; }
+      else if (needed !== null && recorded < needed) { problems.push(`Anthropic spend limit $${recorded} is below the $${needed} the ceiling needs: raise it in the Console, then ai-keys.mjs --limit-set ${needed}`); needsWassel += 1; }
+    }
     for (const line of problems) console.log(`  - ${line}`);
-    trouble += p.paused.length + p.unknown_prices.length + (p.unclassified ? 1 : 0);
+    trouble += p.paused.length + p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel;
   }
 }
 process.exit(trouble ? 1 : 0);

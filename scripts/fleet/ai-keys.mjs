@@ -5,6 +5,7 @@
  *
  *   node scripts/fleet/ai-keys.mjs --slug <slug>             # the workspace, its keys and the limit to set
  *   node scripts/fleet/ai-keys.mjs --slug <slug> --set-key   # read the new key from stdin, store and deploy it
+ *   node scripts/fleet/ai-keys.mjs --slug <slug> --limit-set 150  # record the spend limit set in the Console, in dollars
  *
  * The workspace is found or made through the Admin API (ANTHROPIC_ADMIN_KEY) and recorded in
  * .fleet/<slug>.json. Two steps stay with a person in Anthropic's Console, because the Admin API
@@ -13,7 +14,8 @@
  * argv, so it stays out of shell history), checks it belongs to the workspace, saves it in
  * .fleet and sets it on the company's Vercel project as APP_WHATSAPP_ANTHROPIC_KEY. Workers on
  * Fly take the same key as their ANTHROPIC_API_KEY secret when they are deployed. Nothing here
- * prints a key.
+ * prints a key. --limit-set records the limit a person set, so ai-report can say when a raised
+ * ceiling needs a higher one (the provider would refuse calls first).
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -26,6 +28,13 @@ const TEAM = process.env.FLEET_VERCEL_TEAM ?? 'team_3UCVfsGz7gmIizM7AsVfczzW';
 const args = process.argv.slice(2);
 if (!args.includes('--slug')) { console.error('Pass --slug <slug>.'); process.exit(2); }
 const [company] = companiesFrom(args);
+if (args.includes('--limit-set')) {
+  const usd = Number(args[args.indexOf('--limit-set') + 1]);
+  if (!(usd > 0)) { console.error('--limit-set takes the monthly spend limit in dollars, as set in the Console.'); process.exit(2); }
+  writeCompanySecrets(company.slug, { anthropicSpendLimitUsd: usd, anthropicSpendLimitSetAt: new Date().toISOString() });
+  console.log(`${company.slug}: Anthropic spend limit $${usd} recorded in .fleet/${company.slug}.json; ai-report compares it with the ceiling.`);
+  process.exit(0);
+}
 const adminKey = process.env.ANTHROPIC_ADMIN_KEY?.trim();
 if (!adminKey) { console.error('ANTHROPIC_ADMIN_KEY is not set: the workspace cannot be found or made.'); process.exit(2); }
 
@@ -67,4 +76,8 @@ console.log('\nIn Anthropic\'s Console (the Admin API cannot do these):');
 if (!keys.length) console.log(`  1. Workspaces > ${workspace.name} > API keys > Create key, named wd-${company.slug}. Then:\n     node scripts/fleet/ai-keys.mjs --slug ${company.slug} --set-key < the-key-file`);
 console.log(`  ${keys.length ? 1 : 2}. Workspaces > ${workspace.name} > Limits > monthly spend limit: ${limit === null
   ? 'install AI billing on the company first, then run this again'
-  : `$${limit}, a little above its ceiling of SAR ${p.ceiling_sar} at cost (margin ${p.margin_pct}%, ${p.usd_to_sar} SAR/USD)`}.`);
+  : `$${limit}, a little above its ceiling of SAR ${p.ceiling_sar} at cost (margin ${p.margin_pct}%, ${p.usd_to_sar} SAR/USD). Then record it:\n     node scripts/fleet/ai-keys.mjs --slug ${company.slug} --limit-set ${limit}`}.`);
+const recorded = readCompanySecrets(company.slug).anthropicSpendLimitUsd;
+if (recorded) console.log(`  Recorded limit: $${recorded}${limit !== null && recorded < limit ? ` - below the $${limit} the ceiling needs: raise it in the Console` : ''}.`);
+console.log('\nA Fly worker that serves this company (file reading: app-file-ai, .env.file-ai.local) must use this company\'s key as its ANTHROPIC_API_KEY,'
+  + ' or its cost is billed outside the workspace and the bill check differs. Deploy it with its own script (scripts/file-ai/deploy-worker.mjs).');

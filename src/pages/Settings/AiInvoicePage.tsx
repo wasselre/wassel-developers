@@ -2,28 +2,44 @@
  * Settings → AI use → an AI invoice (docs/ai-billing.md): Wassel's invoice to the company for AI
  * use beyond its plan allowance, with VAT, and the month's statement by feature. Printable. Until
  * an invoicing tool that meets ZATCA's rules is connected, this is the invoice the database
- * issued; the tool's tax invoice, once connected, is linked here.
+ * issued, and the page says it is not the tax invoice; the tool's tax invoice is linked here.
  */
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { CreditCard, Printer, RefreshCw } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, CreditCard, Printer, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
-import { sar, dayText } from '@/lib/commerce/format';
-import BackToSettings from './components/BackToSettings';
+import { dayText } from '@/lib/commerce/format';
 import { Button } from '@/pages/Settings/Workspaces/ui';
-import { aiUsageApi, monthText, type AiInvoice, type AiUsageApi } from '@/lib/aiUsage/client';
+import { aiSar, aiUsageApi, countText, instantDay, monthText, type AiInvoice, type AiUsageApi } from '@/lib/aiUsage/client';
 
 const PARTY_FIELDS: [string, string, string][] = [
   ['name', 'Name', 'الاسم'], ['vat_number', 'VAT number', 'الرقم الضريبي'], ['cr_number', 'Commercial registration', 'السجل التجاري'],
   ['address', 'Address', 'العنوان'], ['bank_name', 'Bank', 'البنك'], ['iban', 'IBAN', 'الآيبان'], ['account_name', 'Account name', 'اسم الحساب'],
 ];
 
+// Printing shows the invoice alone: no sidebar, header, menu backdrop or buttons.
+const PRINT_CSS = `@media print {
+  .sidebar, .sidebar-backdrop, .main-content > header, .ai-noprint { display: none !important; }
+  .main-content { margin: 0 !important; }
+  .main-content > main { padding: 0 !important; }
+  body, .main-content { background: #fff !important; }
+  .ai-invoice { border: 0 !important; border-radius: 0 !important; padding: 0 !important; }
+}`;
+
+function BackToAiUse({ isAr }: { isAr: boolean }) {
+  return <Link to="/settings/ai-usage" className="ai-noprint inline-flex items-center gap-1.5 text-xs text-charcoal/70 hover:text-copper transition mb-4">
+    <ArrowLeft size={14} className="rtl:rotate-180" />
+    <span>{isAr ? 'استخدام الذكاء الاصطناعي' : 'AI use'}</span>
+  </Link>;
+}
+
 export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }) {
   const { id } = useParams<{ id: string }>();
   const isAr = useAppStore((s) => s.language === 'ar');
   const addToast = useAppStore((s) => s.addToast);
   const t = (en: string, ar: string) => (isAr ? ar : en);
+  const money = (v: unknown) => aiSar(v, isAr);
   const [inv, setInv] = useState<AiInvoice | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,41 +52,55 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
   useEffect(() => { void load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!inv) {
-    return <div className="p-6" dir={isAr ? 'rtl' : 'ltr'}><BackToSettings />
+    return <div className="p-6" dir={isAr ? 'rtl' : 'ltr'}><BackToAiUse isAr={isAr} />
       {error ? <><p role="alert" className="text-sm text-red-700 mb-3">{error}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
-        : <p role="status" className="text-sm text-charcoal/50">{t('Loading…', 'جارٍ التحميل…')}</p>}
+        : <p role="status" className="text-sm text-charcoal/70">{t('Loading…', 'جارٍ التحميل…')}</p>}
     </div>;
   }
 
   const party = (label: string, p: Record<string, string>) => <div>
-    <h2 className="text-xs font-bold text-charcoal/50 mb-1">{label}</h2>
+    <h2 className="text-xs font-bold text-charcoal/70 mb-1">{label}</h2>
     <dl className="text-sm space-y-0.5">{PARTY_FIELDS.filter(([k]) => p[k] || p[`${k}_${isAr ? 'ar' : 'en'}`]).map(([k, en, ar]) =>
-      <div key={k} className="flex gap-2"><dt className="text-charcoal/50 w-36 shrink-0">{t(en, ar)}</dt><dd>{p[`${k}_${isAr ? 'ar' : 'en'}`] || p[k]}</dd></div>)}</dl>
-    {!Object.keys(p).length && <p className="text-xs text-charcoal/50">{t('Not set yet.', 'لم تُحدَّد بعد.')}</p>}
+      <div key={k} className="flex flex-wrap gap-x-2"><dt className="text-charcoal/70 w-36 shrink-0">{t(en, ar)}</dt><dd className="min-w-0 break-words"><bdi>{p[`${k}_${isAr ? 'ar' : 'en'}`] || p[k]}</bdi></dd></div>)}</dl>
+    {!Object.keys(p).length && <p className="text-xs text-charcoal/70">{t('Not set yet.', 'لم تُحدَّد بعد.')}</p>}
   </div>;
 
   const pay = async () => {
     setBusy(true);
-    try { window.location.assign((await api.payInvoice(inv.id)).url); } catch (e) { addToast(e instanceof Error ? e.message : String(e), 'error'); setBusy(false); }
+    try { window.location.assign((await api.payInvoice(inv.id)).url); }
+    catch (e) { addToast(t('The payment could not start: ', 'تعذّر بدء الدفع: ') + (e instanceof Error ? e.message : String(e)), 'error'); setBusy(false); }
   };
+  const taxInvoice = inv.connector_status === 'sent' && inv.connector_url;
+  const hasBank = Boolean(inv.issuer.iban);
+  const absorbed = Number(inv.statement?.absorbed_sar ?? 0);
 
   return (
     <div className="p-6 pb-24 max-w-3xl" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="print:hidden"><BackToSettings /></div>
-      <div className="flex flex-wrap items-center justify-end gap-2 mb-4 print:hidden">
+      <style>{PRINT_CSS}</style>
+      <BackToAiUse isAr={isAr} />
+      <div className="ai-noprint flex flex-wrap items-center justify-end gap-2 mb-4">
         {inv.can_pay && serviceOn('/api/ai-billing/pay') && <Button disabled={busy} onClick={() => void pay()}><CreditCard size={15} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>}
         <Button tone="secondary" onClick={() => window.print()}><Printer size={15} />{t('Print', 'طباعة')}</Button>
       </div>
-      <article className="bg-white border border-sand/60 rounded-2xl p-6">
+      <article className="ai-invoice bg-white border border-sand/60 rounded-2xl p-6">
+        {taxInvoice
+          ? <p className="text-sm mb-5"><a href={inv.connector_url ?? undefined} target="_blank" rel="noreferrer" className="text-copper font-bold underline">{t('Open the tax invoice from the invoicing system', 'فتح الفاتورة الضريبية من نظام الفوترة')}</a></p>
+          : <p className="text-sm rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 mb-5">
+            {t('This is Wassel\'s invoice for your AI use. It is not a ZATCA tax invoice: the tax invoice follows from Wassel\'s invoicing system.',
+              'هذه فاتورة وصل لاستخدامكم الذكاء الاصطناعي، وليست فاتورة ضريبية معتمدة من هيئة الزكاة والضريبة والجمارك؛ تتبعها الفاتورة الضريبية من نظام فوترة وصل.')}
+          </p>}
+        {inv.status === 'void' && <p role="status" className="text-sm rounded-xl border border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-5">
+          {t('This invoice was voided and is not due. Its replacement is listed under Statements and invoices.', 'أُلغيت هذه الفاتورة وليست مستحقة. بديلتها في قائمة الكشوف والفواتير.')}
+        </p>}
         <header className="flex flex-wrap justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-xl font-bold text-chocolate">{t('Invoice', 'فاتورة')} {inv.number}</h1>
-            <p className="text-sm text-charcoal/60">{t(`AI use, ${monthText(inv.month, false)}`, `استخدام الذكاء الاصطناعي، ${monthText(inv.month, true)}`)}</p>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-chocolate">{t('Invoice', 'فاتورة')} <bdi>{inv.number}</bdi></h1>
+            <p className="text-sm text-charcoal/70">{t(`AI use, ${monthText(inv.month, false)}`, `استخدام الذكاء الاصطناعي، ${monthText(inv.month, true)}`)}</p>
           </div>
           <dl className="text-sm text-end">
-            <div>{t('Issued', 'تاريخ الإصدار')}: {dayText(inv.issued_at, isAr)}</div>
-            <div>{t('Due', 'تاريخ الاستحقاق')}: {dayText(inv.due_on, isAr)}</div>
-            <div className={inv.status === 'paid' ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>
+            <div className="whitespace-nowrap">{t('Issued', 'تاريخ الإصدار')}: {instantDay(inv.issued_at, isAr)}</div>
+            <div className="whitespace-nowrap">{t('Due', 'تاريخ الاستحقاق')}: {dayText(inv.due_on, isAr)}</div>
+            <div className={inv.status === 'paid' ? 'text-emerald-700 font-bold' : inv.status === 'void' ? 'text-red-700 font-bold' : 'text-amber-700 font-bold'}>
               {inv.status === 'paid' ? t(`Paid ${inv.paid_method === 'card' ? 'by card' : 'by bank transfer'}`, `مدفوعة ${inv.paid_method === 'card' ? 'بالبطاقة' : 'بالتحويل البنكي'}`)
                 : inv.status === 'void' ? t('Void', 'ملغاة') : t('Open', 'غير مدفوعة')}
             </div>
@@ -81,36 +111,43 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
           {party(t('To', 'إلى'), inv.buyer)}
         </div>
         <table className="w-full text-sm mb-4">
-          <thead><tr className="text-xs text-charcoal/50 border-b border-sand/40">
+          <thead><tr className="text-xs text-charcoal/70 border-b border-sand/40">
             <th className="text-start py-1">{t('Description', 'البيان')}</th><th className="text-end">{t('Amount', 'المبلغ')}</th>
           </tr></thead>
           <tbody>{inv.lines.map((l, i) => <tr key={i} className="border-b border-sand/20">
-            <td className="py-2">{isAr ? l.description_ar : l.description_en}</td><td className="text-end">{sar(l.net_sar, isAr)}</td>
+            <td className="py-2">{isAr ? l.description_ar : l.description_en}</td><td className="text-end whitespace-nowrap">{money(l.net_sar)}</td>
           </tr>)}</tbody>
           <tfoot>
-            <tr><td className="pt-3 text-end text-charcoal/60">{t('Before VAT', 'قبل الضريبة')}</td><td className="pt-3 text-end">{sar(inv.net_sar, isAr)}</td></tr>
-            <tr><td className="text-end text-charcoal/60">{t(`VAT ${inv.vat_pct}%`, `ضريبة القيمة المضافة ${inv.vat_pct}٪`)}</td><td className="text-end">{sar(inv.vat_sar, isAr)}</td></tr>
-            <tr><td className="pt-1 text-end font-bold text-chocolate">{t('Total', 'الإجمالي')}</td><td className="pt-1 text-end font-bold text-chocolate">{sar(inv.total_sar, isAr)}</td></tr>
+            <tr><td className="pt-3 text-end text-charcoal/70">{t('Before VAT', 'قبل الضريبة')}</td><td className="pt-3 text-end whitespace-nowrap">{money(inv.net_sar)}</td></tr>
+            <tr><td className="text-end text-charcoal/70">{t(`VAT ${inv.vat_pct}%`, `ضريبة القيمة المضافة ${inv.vat_pct}٪`)}</td><td className="text-end whitespace-nowrap">{money(inv.vat_sar)}</td></tr>
+            <tr><td className="pt-1 text-end font-bold text-chocolate">{t('Total', 'الإجمالي')}</td><td className="pt-1 text-end font-bold text-chocolate whitespace-nowrap">{money(inv.total_sar)}</td></tr>
           </tfoot>
         </table>
         {inv.statement && <section className="mt-6">
           <h2 className="text-sm font-bold text-chocolate mb-2">{t('Statement for the month', 'كشف الشهر')}</h2>
-          <ul className="text-sm space-y-1 mb-3">
-            <li>{t('AI use', 'استخدام الذكاء الاصطناعي')}: {sar(inv.statement.used_sar, isAr)}</li>
-            <li>{t('Included in the plan', 'المشمول في الباقة')}: {sar(inv.statement.allowance_sar, isAr)}</li>
-            <li>{t('Paid from prepaid credit', 'من الرصيد المدفوع مسبقاً')}: {sar(inv.statement.prepaid_sar, isAr)}</li>
-            <li>{t('Invoiced', 'المفوتر')}: {sar(inv.statement.extra_sar, isAr)}</li>
-          </ul>
-          <table className="w-full text-sm"><tbody>{inv.statement.by_feature.map((f) => <tr key={f.feature} className="border-t border-sand/20">
-            <td className="py-1">{isAr ? f.label_ar ?? f.feature : f.label_en ?? f.feature}</td><td className="text-end text-charcoal/60">{f.calls}</td><td className="text-end">{sar(f.sar, isAr)}</td>
-          </tr>)}</tbody></table>
+          <dl className="text-sm space-y-1 mb-3">
+            <div className="flex flex-wrap gap-x-2"><dt>{t('AI use', 'استخدام الذكاء الاصطناعي')}:</dt><dd className="whitespace-nowrap">{money(inv.statement.used_sar)}</dd></div>
+            <div className="flex flex-wrap gap-x-2"><dt>{t('Included in the plan', 'المشمول في الباقة')}:</dt><dd className="whitespace-nowrap">{money(inv.statement.allowance_sar)}</dd></div>
+            {Number(inv.statement.prepaid_sar) > 0 && <div className="flex flex-wrap gap-x-2"><dt>{t('Paid from prepaid credit', 'دُفع من الرصيد المدفوع مسبقاً')}:</dt><dd className="whitespace-nowrap">{money(inv.statement.prepaid_sar)}</dd></div>}
+            <div className="flex flex-wrap gap-x-2"><dt>{t('Invoiced', 'المفوتر')}:</dt><dd className="whitespace-nowrap">{money(inv.statement.extra_sar)}</dd></div>
+            {absorbed > 0 && <div className="flex flex-wrap gap-x-2"><dt>{t('Above the approved ceiling, not charged', 'فوق السقف المعتمد، غير محتسب')}:</dt><dd className="whitespace-nowrap">{money(absorbed)}</dd></div>}
+          </dl>
+          <table className="w-full text-sm">
+            <thead><tr className="text-xs text-charcoal/70">
+              <th className="text-start py-1">{t('Feature', 'الميزة')}</th><th className="text-end">{t('Actions', 'العمليات')}</th><th className="text-end">{t('Amount', 'المبلغ')}</th>
+            </tr></thead>
+            <tbody>{inv.statement.by_feature.map((f) => <tr key={f.feature} className="border-t border-sand/20">
+              <td className="py-1">{isAr ? f.label_ar ?? f.feature : f.label_en ?? f.feature}</td>
+              <td className="text-end text-charcoal/70">{countText(f.calls, isAr)}</td>
+              <td className="text-end whitespace-nowrap">{money(f.sar)}</td>
+            </tr>)}</tbody>
+          </table>
         </section>}
-        <p className="text-xs text-charcoal/50 mt-6">
-          {inv.connector_status === 'sent' && inv.connector_url
-            ? <a href={inv.connector_url} target="_blank" rel="noreferrer" className="text-copper underline">{t('The tax invoice from the invoicing tool', 'الفاتورة الضريبية من نظام الفوترة')}</a>
-            : t('Payment by bank transfer to the account above, quoting the invoice number. The tax invoice from Wassel\'s invoicing tool follows.',
-              'السداد بتحويل بنكي إلى الحساب أعلاه مع ذكر رقم الفاتورة. تتبعها الفاتورة الضريبية من نظام فوترة وصل.')}
-        </p>
+        {inv.status === 'issued' && <p className="text-xs text-charcoal/70 mt-6">
+          {hasBank
+            ? t('Pay by bank transfer to Wassel\'s account above, quoting the invoice number.', 'السداد بتحويل بنكي إلى حساب وصل أعلاه مع ذكر رقم الفاتورة.')
+            : t('Wassel sends the bank details for payment.', 'ترسل وصل بيانات الحساب البنكي للسداد.')}
+        </p>}
       </article>
     </div>
   );

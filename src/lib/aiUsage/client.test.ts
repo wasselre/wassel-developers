@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classText, monthText, pauseText, usedShare } from './client';
+import { aiSar, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
 
 describe('the AI use page helpers', () => {
   it('measure use against the ceiling, and say nothing when there is none', () => {
@@ -20,12 +20,42 @@ describe('the AI use page helpers', () => {
     }
   });
 
+  it('offer Resume only for pauses the company can lift; Wassel fixes keys and provider accounts', () => {
+    expect(canResume('manual')).toBe(true);
+    expect(canResume('failures')).toBe(true);
+    expect(canResume('rejected_key')).toBe(false);
+    expect(canResume('quota')).toBe(false);
+    expect(pauseText('rejected_key', false)).toMatch(/Wassel has been told/);
+    expect(pauseText('quota', true)).toContain('أُبلغت وصل');
+  });
+
+  it('say why a working feature waits', () => {
+    expect(blockedText('budget_reached', false)).toMatch(/ceiling/);
+    expect(blockedText('hourly_cap', true)).toContain('الساعة');
+    expect(blockedText(null, false)).toBe('');
+  });
+
   it('mark what is not charged, and why', () => {
     expect(classText('billable', false)).toBe('Charged');
     expect(classText('failed', false)).toMatch(/not charged/);
     expect(classText('unknown', false)).toMatch(/not charged/);
+    expect(classText('priced_late', false)).toMatch(/not charged/);
     expect(classText('wassel', true)).toContain('غير محتسب');
     expect(classText(null, false)).toBe('Being checked');
+  });
+
+  it('never show a real amount as zero, and group thousands', () => {
+    expect(aiSar(0.003, false)).toBe('under SAR 0.01');
+    expect(aiSar(0.003, true)).toContain('0.01');
+    expect(aiSar(0, false)).toBe('0 SAR');
+    expect(aiSar(1234.5, false)).toBe('1,234.50 SAR');
+    expect(aiSar(null, false)).toBe('—');
+    expect(countText(12345, false)).toBe('12,345');
+  });
+
+  it('date an instant in Riyadh, not by its UTC day', () => {
+    expect(instantDay('2026-11-30T22:30:00Z', false)).toBe('1 Dec 2026');
+    expect(instantDay(null, false)).toBe('—');
   });
 
   it('name a month without slipping across time zones', () => {

@@ -8,8 +8,12 @@
  *   node scripts/fleet/ai-billing.mjs plan --key growth --label-ar "باقة النمو" --label-en "Growth plan" --allowance 1000 [--sort 20] [--inactive]
  *   node scripts/fleet/ai-billing.mjs repair --slug s --hours 4      # Wassel's calls in that window are not billed; --hours 0 ends it
  *   node scripts/fleet/ai-billing.mjs staff --slug s --emails a@x,b@y  # Wassel staff accounts in the company: their calls are not billed
- *   node scripts/fleet/ai-billing.mjs reprice [--slug s]               # price calls whose price was unknown, after adding it
+ *   node scripts/fleet/ai-billing.mjs reprice [--slug s]               # record the cost of calls whose price was unknown (they stay unbilled)
  *   node scripts/fleet/ai-billing.mjs recount --slug s --month 2026-11 # rebuild a month's counter from its ledger
+ *   node scripts/fleet/ai-billing.mjs paid --slug s --invoice WD-X-202611 --ref <bank reference>   # a bank transfer arrived
+ *   node scripts/fleet/ai-billing.mjs tax-invoice --slug s --invoice WD-X-202611 --url <link> [--ref <tool's number>] [--connector manual]
+ *   node scripts/fleet/ai-billing.mjs void --slug s --invoice WD-X-202611 --reason "<why>"       # unpaid invoices only
+ *   node scripts/fleet/ai-billing.mjs reissue --slug s --month 2026-11                           # a new invoice after a void
  *
  * Wassel's own details (legal name, VAT number, address, bank, IBAN) and each buyer's come from
  * files kept in the ignored .fleet folder, never from the repository. Needs SUPABASE_ACCESS_TOKEN.
@@ -73,7 +77,7 @@ if (command === 'configure') {
 } else if (command === 'reprice') {
   await each(async (c) => {
     const [r] = await runSql(c.ref, 'SELECT public.app_ai_reprice_unknown() AS n');
-    return `${r.n} calls priced`;
+    return `${r.n} calls priced: their cost is recorded for the bill check; a call of unknown cost is never billed`;
   });
 } else if (command === 'recount') {
   const { month } = monthBounds(option('month'));
@@ -82,7 +86,35 @@ if (command === 'configure') {
     const [r] = await runSql(c.ref, `SELECT public.app_ai_month_recount(${quote(month)}::date) AS m`);
     return `${month.slice(0, 7)} recounted: SAR ${r.m.used_sar}, ${r.m.billable_calls} charged calls`;
   });
+} else if (['paid', 'tax-invoice', 'void'].includes(command)) {
+  // One invoice of one company, named by its number as printed on it.
+  if (!option('slug') || !option('invoice')) throw new Error('Pass --slug and --invoice <number>.');
+  await each(async (c) => {
+    const [inv] = await runSql(c.ref, `SELECT id, status, total_sar FROM public.app_ai_invoices WHERE number = ${quote(option('invoice'))}`);
+    if (!inv) throw new Error(`no invoice ${option('invoice')}`);
+    if (command === 'paid') {
+      if (!option('ref')) throw new Error('Pass --ref, the bank transfer\'s reference.');
+      await runSql(c.ref, `SELECT public.app_ai_invoice_mark_paid(${quote(inv.id)}::uuid, ${quote(option('ref'))})`);
+      return `invoice ${option('invoice')} (SAR ${inv.total_sar}) marked paid by bank transfer; the company's admins are told`;
+    }
+    if (command === 'tax-invoice') {
+      if (!/^https:\/\//.test(option('url') ?? '')) throw new Error('Pass --url, the https link to the tax invoice in the invoicing tool.');
+      const connector = option('connector') ?? 'manual';
+      await runSql(c.ref, `SELECT public.app_ai_invoice_connector_set(${quote(inv.id)}::uuid, ${quote(connector)}, 'sent', ${option('ref') ? quote(option('ref')) : 'NULL'}, ${quote(option('url'))}, NULL)`);
+      return `invoice ${option('invoice')}: the tax invoice is linked on its page`;
+    }
+    if (!option('reason')) throw new Error('Pass --reason: a voided invoice keeps why.');
+    await runSql(c.ref, `SELECT public.app_ai_invoice_void(${quote(inv.id)}::uuid, ${quote(option('reason'))})`);
+    return `invoice ${option('invoice')} voided; issue its replacement with: reissue --slug ${c.slug} --month <its month>`;
+  });
+} else if (command === 'reissue') {
+  const { month } = monthBounds(option('month'));
+  if (!option('slug')) throw new Error('Pass --slug.');
+  await each(async (c) => {
+    const [r] = await runSql(c.ref, `SELECT public.app_ai_invoice_reissue(${quote(month)}::date) AS i`);
+    return `${month.slice(0, 7)}: invoice ${r.i.invoice_number} issued in place of the voided one`;
+  });
 } else {
-  console.error('Commands: configure, plan, repair, staff, reprice, recount. See the header of this file.');
+  console.error('Commands: configure, plan, repair, staff, reprice, recount, paid, tax-invoice, void, reissue. See the header of this file.');
   process.exit(2);
 }

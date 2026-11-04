@@ -159,8 +159,12 @@ async function main() {
   const billing = await runSql(ref, "SELECT to_regprocedure('public.app_ai_billing_configure(jsonb)') IS NOT NULL AS present");
   if (billing[0].present) {
     const prefix = `WD-${slug.toUpperCase()}`.slice(0, 25);
-    await runSql(ref, `SELECT public.app_ai_billing_configure(${quote(JSON.stringify({ invoice_prefix: prefix }))}::jsonb)`);
-    console.log(`AI invoice prefix ${prefix}; plan, margin and VAT from the defaults (scripts/fleet/ai-billing.mjs changes them)`);
+    // Wassel's own invoice details live in the ignored .fleet folder, never in the repository.
+    const issuerFile = '.fleet/wassel-issuer.json';
+    const issuer = existsSync(issuerFile) ? JSON.parse(readFileSync(issuerFile, 'utf8')) : null;
+    await runSql(ref, `SELECT public.app_ai_billing_configure(${quote(JSON.stringify({ invoice_prefix: prefix, ...(issuer ? { issuer } : {}) }))}::jsonb)`);
+    console.log(`AI invoice prefix ${prefix}; ${issuer ? `Wassel's details from ${issuerFile}` : `no ${issuerFile}: set Wassel's details before the first invoice`}; `
+      + `plan, margin and VAT from the defaults. The buyer's details: node scripts/fleet/ai-billing.mjs configure --slug ${slug} --buyer-file <json>`);
   } else {
     console.log('AI billing is not in this chain yet');
   }

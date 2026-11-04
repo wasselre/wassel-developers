@@ -296,7 +296,7 @@ await check('the raised ceiling has alerts of its own, up to its own pause', asy
 });
 
 await check('a company is never invoiced above the ceiling its admins approved: the excess is Wassel\'s', async () => {
-  await q(`update app_ai_billing_settings set invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"SA0000000000000000000000"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`update app_ai_billing_settings set invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"TEST-IBAN"}', buyer = '{"name_en":"Test Developer"}'`);
   // SAR 331.50 used on a ceiling equal to the allowance (a call that cost more than its hold).
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 68, true, $1)`, [inLastMonth]);
   const fig = await server('app_ai_month_close', lastMonth, true);
@@ -476,7 +476,7 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   const pay = await server('app_ai_payment_start', 'topup', 100, null, PEOPLE.owner);
   await server('app_ai_payment_paid', pay.id, 'pay-2', 11500);
   // The admins approved a ceiling of SAR 600 before the month's use.
-  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"SA0000000000000000000000"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"TEST-IBAN"}', buyer = '{"name_en":"Test Developer"}'`);
   // $92.3077 x 3.75 x 1.3 = SAR 450: 150 beyond the allowance, 100 from credit, 50 invoiced.
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','api/_lib/appAgent','anthropic','claude-opus-5-5', 92.307692, true, $1)`, [inLastMonth]);
   assert.match(await refusal(PEOPLE.owner, 'app_ai_month_close', lastMonth, true) ?? '', /permission denied|Only Wassel/);
@@ -519,7 +519,7 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
 });
 
 await check('an invoice issued in error is voided and the month invoiced again', async () => {
-  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"SA0000000000000000000000"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"TEST-IBAN"}', buyer = '{"name_en":"Test Developer"}'`);
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 70, true, $1)`, [inLastMonth]);
   const fig = await server('app_ai_month_close', lastMonth, true);
   assert.match(await serverRefusal('app_ai_invoice_reissue', lastMonth) ?? '', /void it first/);

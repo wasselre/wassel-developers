@@ -31,6 +31,12 @@ describe('the AI use page helpers', () => {
     expect(pauseText('rejected_key', false, 'support@example.test')).toMatch(/contact Wassel at support@example\.test$/);
   });
 
+  it('keep a phone-only contact in order inside an Arabic pause sentence', () => {
+    const phone = '+966 11 000 0000';
+    expect(pauseText('quota', true, phone)).toContain(`\u2068${phone}\u2069`);
+    expect(pauseText('quota', false, phone)).toMatch(new RegExp(` at ${phone.replace('+', '\\+')}$`));
+  });
+
   it('say why a working feature waits, and what it means for the WhatsApp assistant', () => {
     expect(blockedText('budget_reached', false)).toMatch(/ceiling is reached/);
     expect(blockedText('budget_tight', false)).toMatch(/too little is left/);
@@ -49,8 +55,8 @@ describe('the AI use page helpers', () => {
   });
 
   it('never show a real amount as zero, and group thousands', () => {
-    expect(aiSar(0.003, false)).toBe('under 0.01 SAR');
-    expect(aiSar(0.003, true)).toContain('0.01');
+    expect(aiSar(0.003, false)).toBe('under 0.01\u00a0SAR');
+    expect(aiSar(0.003, true)).toBe('أقل من 0.01\u00a0ر.س');
     expect(aiSar(0, false)).toBe('0\u00a0SAR');
     expect(aiSar(1234.5, false)).toBe('1,234.50\u00a0SAR');
     expect(aiSar(null, false)).toBe('—');

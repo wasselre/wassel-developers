@@ -19,10 +19,10 @@
  * end or with calls still running.
  *
  * --connector file writes each new invoice, in the neutral shape any ZATCA invoicing tool can
- * take (app_ai_invoice_export), to .fleet/invoices/ and marks it sent there. With no connector
- * the invoice stays "not connected" until a tool is chosen.
+ * take (app_ai_invoice_export), to .fleet/invoices/ and records it as exported, waiting for the tax
+ * invoice. With no connector the invoice stays "not connected" until a tool is chosen.
  *
- * Needs SUPABASE_ACCESS_TOKEN. Without --close it only reads.
+ * Needs SUPABASE_ACCESS_TOKEN. Without --close it only reads. Usage errors exit 2.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +33,7 @@ import { anthropicCostByWorkspace, companiesFrom, compareBill, monthBounds } fro
 
 const args = process.argv.slice(2);
 const option = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
+try {
 const { month, start, end } = monthBounds(option('month'));
 const close = args.includes('--close');
 const connector = option('connector') ?? 'none';
@@ -118,7 +119,7 @@ for (const company of companiesFrom(args)) {
       mkdirSync(dir, { recursive: true });
       const path = join(dir, `${company.slug}-${c.invoice_number}.json`);
       writeFileSync(path, `${JSON.stringify(exported.e, null, 2)}\n`);
-      await runSql(company.ref, `SELECT public.app_ai_invoice_connector_set(${quote(c.invoice_id)}::uuid, 'file', 'sent', ${quote(path)}, NULL, NULL)`);
+      await runSql(company.ref, `SELECT public.app_ai_invoice_connector_set(${quote(c.invoice_id)}::uuid, 'file', 'pending', ${quote(path)}, NULL, NULL)`);
       console.log(`  invoice written to ${path} for the invoicing tool`);
     } catch (error) {
       unsent += 1;
@@ -130,3 +131,7 @@ if (notClosed) console.log(`\n${notClosed} ${notClosed === 1 ? 'company was' : '
 if (unreadable) console.log(`${unreadable} ${unreadable === 1 ? 'company' : 'companies'} could not be read: see above.`);
 if (unsent) console.log(`${unsent} issued ${unsent === 1 ? 'invoice was' : 'invoices were'} not written for the invoicing tool: see ! above.`);
 process.exit(mismatches || notClosed || unsent || unreadable ? 1 : 0);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(2);
+}

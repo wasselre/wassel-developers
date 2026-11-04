@@ -6,7 +6,8 @@
  *   node scripts/fleet/ai-billing.mjs configure [--slug s] [--plan base] [--margin 30] [--usd-to-sar 3.75] [--vat 15]
  *        [--prefix WD-MENA] [--connector none] [--terms 14] [--issuer-file .fleet/wassel-issuer.json] [--buyer-file <json>]
  *        [--support-email <address>] [--support-phone <number>]   # Wassel's contact, shown where the page says to contact Wassel
- *      --prefix and --buyer-file belong to one company and need --slug.
+ *      --plan, --prefix and --buyer-file belong to one company and need --slug.
+ *      An empty --support-email "" or --support-phone "" removes that contact.
  *   node scripts/fleet/ai-billing.mjs plan --key growth --label-ar "باقة النمو" --label-en "Growth plan" --allowance 1000 [--sort 20] [--inactive]
  *   node scripts/fleet/ai-billing.mjs repair --slug s --hours 4      # Wassel's calls in that window are not billed; --hours 0 ends it
  *   node scripts/fleet/ai-billing.mjs staff --slug s [--emails a@x,b@y | --add a@x | --remove a@x]  # Wassel staff in the company: not billed
@@ -45,8 +46,11 @@ if (command === 'configure') {
     plan_key: option('plan'), margin_pct: number('margin'), usd_to_sar: number('usd-to-sar'), vat_pct: number('vat'),
     invoice_prefix: option('prefix'), invoice_connector: option('connector'), payment_terms_days: number('terms'),
     topup_min_sar: number('topup-min'), topup_max_sar: number('topup-max'), issuer: readJson(option('issuer-file')), buyer: readJson(option('buyer-file')),
-    support_contact: option('support-email') || option('support-phone')
-      ? Object.fromEntries(Object.entries({ email: option('support-email'), phone: option('support-phone') }).filter(([, v]) => v)) : undefined,
+    support_contact: args.includes('--support-email') || args.includes('--support-phone')
+      ? Object.fromEntries(Object.entries({
+        email: args.includes('--support-email') ? option('support-email') || null : undefined,
+        phone: args.includes('--support-phone') ? option('support-phone') || null : undefined,
+      }).filter(([, v]) => v !== undefined)) : undefined,
   }).filter(([, v]) => v !== undefined));
   if (!Object.keys(patch).length) throw new Error('Nothing to set.');
   // One company's buyer or invoice prefix sent to every company would mix their data.
@@ -65,6 +69,10 @@ if (command === 'configure') {
       const [plan] = await runSql(c.ref, `SELECT allowance_sar FROM public.app_ai_plans WHERE key = ${quote(patch.plan_key)}`);
       if (r.s.ceiling_sar !== null && plan && Number(r.s.ceiling_sar) < Number(plan.allowance_sar)) {
         line += `\n  ! its ceiling SAR ${r.s.ceiling_sar} is below the plan's SAR ${plan.allowance_sar}: AI pauses at the ceiling. The admins were told; they change it in Settings > AI use.`;
+      } else if (r.s.ceiling_sar !== null && plan && Number(r.s.ceiling_sar) > Number(plan.allowance_sar)) {
+        const beyond = Math.round((Number(r.s.ceiling_sar) - Number(plan.allowance_sar)) * 100) / 100;
+        const withVat = (Math.round(beyond * (1 + Number(r.s.vat_pct) / 100) * 100) / 100).toFixed(2);
+        line += `\n  ! its ceiling SAR ${r.s.ceiling_sar} stays above the plan's SAR ${plan.allowance_sar}: up to SAR ${beyond} beyond the allowance (SAR ${withVat} with VAT) can be invoiced each month. The admins were told.`;
       }
     }
     return line;

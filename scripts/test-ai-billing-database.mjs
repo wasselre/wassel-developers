@@ -74,10 +74,12 @@ CREATE TABLE public.file_enrichment_settings(id boolean PRIMARY KEY DEFAULT true
 INSERT INTO file_enrichment_settings VALUES (true, true);
 CREATE TABLE public.file_enrichment_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid NOT NULL, status text NOT NULL DEFAULT 'queued',
   reason text, attempts integer NOT NULL DEFAULT 0, worker_id text, error text, created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz);
-CREATE TABLE public.app_client_summaries(client_id uuid PRIMARY KEY, summary text, covered_until timestamptz, updates_since_full integer DEFAULT 0, version integer DEFAULT 0);
+CREATE TABLE public.app_client_summaries(client_id uuid PRIMARY KEY, summary text, covered_until timestamptz, updates_since_full integer DEFAULT 0,
+  mode text, generated_at timestamptz DEFAULT now(), version integer DEFAULT 0);
 CREATE TABLE public.app_client_summary_queue(client_id uuid PRIMARY KEY, reason text NOT NULL, force_full boolean NOT NULL DEFAULT false,
   requested_at timestamptz NOT NULL DEFAULT now(), next_at timestamptz NOT NULL DEFAULT now(), attempts integer NOT NULL DEFAULT 0, claimed_at timestamptz, last_error text);
 CREATE FUNCTION app_private.client_summary_latest(p_client uuid) RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT now() $$;
+CREATE FUNCTION app_private.client_summary_allowed(p_client uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT auth.uid() IS NOT NULL $$;
 CREATE TABLE public.mos_writing_settings(id boolean PRIMARY KEY DEFAULT true, is_enabled boolean NOT NULL DEFAULT true);
 INSERT INTO mos_writing_settings VALUES (true, true);
 CREATE TABLE public.mos_writing_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, status text NOT NULL DEFAULT 'queued', card_id uuid,
@@ -91,6 +93,7 @@ await load('_ai_billing_fixes.sql');
 await load('_ai_billing_notices.sql');
 await load('_ai_billing_operator.sql');
 await load('_ai_billing_contact.sql');
+await load('_ai_billing_handoffs.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -130,7 +133,7 @@ const resetMonth = async () => {
   await db.exec(`DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_credit; DELETE FROM app_ai_payments; DELETE FROM app_ai_invoices;
     DELETE FROM app_ai_months; DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM system_alerts WHERE kind LIKE 'ai_%';
     UPDATE app_ai_billing_settings SET ceiling_sar = NULL, alert_pcts = '{50,80,100}', alert_user_ids = '{}', repair_until = NULL, staff_user_ids = '{}',
-      issuer = '{}', buyer = '{}', invoice_prefix = NULL, provider_limit_usd = NULL, provider_workspace_id = NULL, support_contact = '{}';
+      issuer = '{}', buyer = '{}', invoice_prefix = NULL, provider_limit_usd = NULL, provider_workspace_id = NULL, support_contact = '{}', plan_key = 'base', margin_pct = 30;
     UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL, probe_until = NULL,
       failures = 0, hour_start = NULL, hour_calls = 0, hourly_cap = 600, failure_limit = 5;`);
 };
@@ -344,6 +347,7 @@ await check('a rejected key pauses the feature at once with one alert, then lets
   await server('app_ai_billing_configure', { support_contact: { phone: '+966 11 000 0000' } });
   assert.deepEqual((await one(`select support_contact from app_ai_billing_settings`)).support_contact,
     { email: 'support@example.test', phone: '+966 11 000 0000' }, 'setting the phone keeps the email');
+  assert.equal((await server('app_ai_fleet_position')).support_set, true);
   const hold = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
   await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error',
     error: '401 {"error":{"type":"authentication_error","message":"invalid x-api-key"}}', meta: { ai_hold_id: hold.hold_id } });
@@ -353,6 +357,7 @@ await check('a rejected key pauses the feature at once with one alert, then lets
   const companyAlerts = () => q(`select * from system_alerts where kind like 'ai_feature_paused:%'`);
   assert.equal((await companyAlerts()).length, 0, 'no alert in the company\'s own database: its board would show the provider\'s raw error');
   assert.match((await notices('ai_paused:client_summary'))[0].body_en, /on Wassel's side.*contact Wassel at support@example\.test · \+966 11 000 0000\./, 'the notice names whom to contact');
+  assert.match((await notices('ai_paused:client_summary'))[0].body_ar, /\u2068support@example\.test · \+966 11 000 0000\u2069/, 'Arabic keeps the contact in order');
   assert.ok(!/Wassel has been told/.test((await notices('ai_paused:client_summary'))[0].body_en), 'nothing claims Wassel was told');
   assert.match((await server('app_ai_fleet_position')).paused[0].detail, /invalid x-api-key/, 'Wassel reads the error in the fleet report');
   assert.match(await refusal(PEOPLE.owner, 'app_ai_feature_set', 'client_summary', true) ?? '', /on Wassel's side/, 'an admin cannot lift a pause only Wassel can fix');
@@ -510,13 +515,19 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   assert.equal(doc.number, inv.number); assert.ok(!JSON.stringify(doc.statement).includes('cost_usd')); assert.ok(!JSON.stringify(doc.statement).includes('by_supplier'));
   const exported = await server('app_ai_invoice_export', inv.id);
   assert.equal(exported.schema, 'wassel.ai_invoice.v1'); near(exported.gross_total, 57.5, 0.01);
-  await server('app_ai_invoice_connector_set', inv.id, 'file', 'sent', 'ref-1', null, null);
+  await server('app_ai_invoice_connector_set', inv.id, 'file', 'pending', 'ref-1', null, null);
+  assert.deepEqual((await server('app_ai_fleet_position')).missing_tax_invoices.map((x) => [x.number, x.status, x.connector_status]),
+    [[inv.number, 'issued', 'pending']], 'a file export still waits for its tax invoice');
   // Paying the invoice by card.
   const invPay = await server('app_ai_payment_start', 'invoice', null, inv.id, PEOPLE.owner);
   near(invPay.total_sar, 57.5, 0.01);
   await server('app_ai_payment_paid', invPay.id, 'pay-3', Number(invPay.amount_halalas));
   const paid = await one(`select * from app_ai_invoices where id = $1`, [inv.id]);
   assert.equal(paid.status, 'paid'); assert.equal(paid.paid_method, 'card');
+  assert.deepEqual((await server('app_ai_fleet_position')).missing_tax_invoices.map((x) => [x.number, x.status]), [[inv.number, 'paid']],
+    'paying does not clear the tax-invoice reminder');
+  await server('app_ai_invoice_connector_set', inv.id, 'manual', 'sent', 'tax-1', 'https://invoices.example.test/tax-1', null);
+  assert.deepEqual((await server('app_ai_fleet_position')).missing_tax_invoices, [], 'linking the tax invoice clears it');
   assert.ok((await notices('ai_invoice:' + inv.number + ':')).every((n) => n.read_at), 'a paid invoice\'s "due" notice closes');
   assert.match(await serverRefusal('app_ai_payment_start', 'invoice', null, inv.id, PEOPLE.owner) ?? '', /not open/);
   assert.match(await serverRefusal('app_ai_invoice_void', inv.id, 'wrong') ?? '', /unpaid/, 'a paid invoice is never voided');
@@ -560,6 +571,15 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { legal_name: 'X' } }) ?? '', /unknown field legal_name; buyer: a name is needed/, 'details that would print blank are refused');
   assert.match(await serverRefusal('app_ai_billing_configure', { issuer: { name_en: 'Wassel' } }) ?? '', /vat_number is needed; issuer: address is needed; issuer: iban is needed/);
   assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { name: 5 } }) ?? '', /buyer: not text: name; buyer: a name is needed/, 'a number or an object would print wrong');
+  for (const contact of [null, JSON.stringify('bad'), [], { email: 5 }, { name: 'Wassel' }]) {
+    assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: contact }) ?? '', /support_contact is/,
+      'the support contact is only an object of email and phone text');
+  }
+  await q(`update app_ai_billing_settings set support_contact = '[]'::jsonb`);
+  assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a malformed stored contact is not set');
+  await server('app_ai_billing_configure', { support_contact: { email: ' ', phone: null } });
+  assert.deepEqual((await one(`select support_contact from app_ai_billing_settings`)).support_contact, {}, 'a malformed contact is repaired and blank values remove keys');
+  assert.equal((await server('app_ai_fleet_position')).support_set, false);
   await q(`update app_ai_billing_settings set issuer = '{"name_en":"Wassel"}'`);
   assert.equal((await server('app_ai_fleet_position')).invoice_details.issuer, false, 'details that would not print do not count as set');
   await q(`update app_ai_billing_settings set issuer = '{}'`);
@@ -582,6 +602,11 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   const down = await notices('ai_plan:base:');
   assert.match(down[0]?.body_en ?? '', /ceiling of SAR 600 stays, so up to SAR 300 beyond the allowance \(SAR 345 with VAT\) can be invoiced each month/,
     'a downgrade says how much the ceiling now lets be invoiced');
+  await q(`update app_ai_billing_settings set ceiling_sar = 700`);
+  await server('app_ai_billing_configure', { plan_key: 'growth' });
+  const growthAgain = await notices('ai_plan:growth:');
+  assert.equal(growthAgain.length, 2, 'returning to a plan with another ceiling announces it again');
+  assert.ok(growthAgain.some((n) => n.dedupe_key.includes(':700.00:')), 'the notice key carries the ceiling it describes');
   assert.equal((await server('app_ai_feature_configure', 'translation', 0.02, 900, 3)).hourly_cap, 900);
   const pos = await server('app_ai_fleet_position');
   assert.equal(pos.month, month); assert.ok(Array.isArray(pos.paused));
@@ -628,6 +653,9 @@ await check('client summaries and the writer wait the same way', async () => {
   assert.deepEqual(await server('app_client_summary_claim', 3), []);
   const waiting = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
   assert.equal(waiting.waiting_for, 'budget_reached'); assert.ok(new Date(waiting.next_at) > new Date(), 'the minute timer stops posting');
+  const waitingSummary = await call(PEOPLE.owner, 'app_client_summary', client, false);
+  assert.equal(waitingSummary.waiting_for, 'budget_reached');
+  assert.ok(waitingSummary.ask_admins.some((a) => a.name_en === 'owner'), 'the person waiting is told who manages AI use');
   assert.equal((await q(`select * from mos_writing_job_claim('w1', array['write'])`)).length, 0);
   assert.equal((await one(`select waiting_for from mos_writing_jobs`)).waiting_for, 'budget_reached');
   const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
@@ -636,6 +664,8 @@ await check('client summaries and the writer wait the same way', async () => {
   await q(`update app_client_summary_queue set next_at = now() - interval '1 second'`);
   const claimed = await server('app_client_summary_claim', 3);
   assert.equal(claimed.length, 1);
+  const runningSummary = await call(PEOPLE.owner, 'app_client_summary', client, false);
+  assert.equal(runningSummary.waiting_for, null); assert.deepEqual(runningSummary.ask_admins, []);
   await server('app_client_summary_wait', client, 'hourly_cap', null);
   const back = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
   assert.equal(back.attempts, 0); assert.equal(back.claimed_at, null); assert.equal(back.waiting_for, 'hourly_cap');
@@ -657,7 +687,12 @@ await check('the runner\'s queue takes nothing, and a runner call is flagged, ne
   catch (e) { assert.match(String(e.message), /runner_blocked/); }
   const row = await record({ provider: 'runner', model: 'claude-runner', callSite: 'runner:mkt_visual_design_slide' });
   assert.equal(row.bill_class, 'blocked');
-  assert.equal(await scalar(`select count(*)::int from system_alerts where kind = 'ai_runner_blocked' and resolved_at is null`), 1);
+  const alert = await one(`select * from system_alerts where kind = 'ai_runner_blocked' and resolved_at is null`);
+  assert.ok(alert);
+  assert.equal(alert.detail.body_en, 'An AI call that should have been refused reached billing; Wassel has been told');
+  assert.equal(alert.detail.body_ar, 'وصل إلى الفوترة طلب ذكاء اصطناعي كان يجب رفضه، وأُبلغت وصل.');
+  assert.ok(!JSON.stringify(alert.detail).includes('claude-runner') && !JSON.stringify(alert.detail).includes('runner:mkt_visual_design_slide'),
+    'the company-side alert names no model or call site');
   await resetMonth();
 });
 

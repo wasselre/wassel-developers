@@ -6,7 +6,9 @@ import { aiSar, aiUsageApi, countText, type AiEstimate } from '@/lib/aiUsage/cli
 interface Ask { feature: string; units: number; what: { ar: string; en: string } }
 
 /** The price of one action to three decimals, so the count times it adds up to the total. */
-const perAction = (v: number, ar: boolean) => `${Number(v).toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 3 })}\u00a0${ar ? 'ر.س' : 'SAR'}`;
+const perAction = (v: number, ar: boolean) => v > 0 && v < 0.0005
+  ? (ar ? 'أقل من 0.001\u00a0ر.س' : 'under 0.001\u00a0SAR')
+  : `${Number(v).toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 3 })}\u00a0${ar ? 'ر.س' : 'SAR'}`;
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -84,7 +86,7 @@ export function useAiCostConfirm(api: Pick<typeof aiUsageApi, 'estimate'> = aiUs
           </div>
           : !estimate ? <p role="status" className="text-sm text-charcoal/70 mb-4">{t('Working it out…', 'جارٍ الحساب…')}</p>
           : <div className="mb-4 space-y-1 text-sm">
-            <p className="text-2xl font-bold text-chocolate">{estimate.basis === 'limit' ? t('Up to', 'حتى') : t('About', 'نحو')} {money(estimate.estimate_sar)}</p>
+            <p className="text-2xl font-bold text-chocolate">{estimate.basis === 'limit' ? t('Up to', 'بحدٍّ أقصى') : t('About', 'نحو')} {money(estimate.estimate_sar)}</p>
             <p className="text-xs text-charcoal/70">{estimate.basis === 'history'
               ? t(`From what this feature's recent AI actions cost here (${countText(estimate.calls_seen, false)} seen): about ${perAction(estimate.per_unit_sar, false)} per AI action, ${countText(estimate.units, false)} of them.`,
                 `بحسب تكلفة العمليات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)}): نحو ${perAction(estimate.per_unit_sar, true)} للعملية، وعدد العمليات ${countText(estimate.units, true)}.`)
@@ -92,7 +94,7 @@ export function useAiCostConfirm(api: Pick<typeof aiUsageApi, 'estimate'> = aiUs
                 `لا سجلّ لهذه الميزة هنا بعد، فهذا أعلى تقدير: عدد العمليات ${countText(estimate.units, true)}، أقصى تكلفة للعملية ${perAction(estimate.per_unit_sar, true)}.`)}</p>
             {estimate.paused && <p className="text-red-700">{t('This feature is paused right now; the job will wait until it resumes.', 'هذه الميزة متوقفة الآن، وسينتظر العمل حتى تُستأنف.')}</p>}
             {!estimate.fits && <p className="text-amber-800">{t('This is more than is left this month. The job waits once the ceiling is reached, until it is raised or the month ends.',
-              'هذا أكثر من المتبقي هذا الشهر. يتوقف العمل عند بلوغ السقف حتى يُرفع أو ينتهي الشهر.')}</p>}
+              'هذا أكثر من المتبقي هذا الشهر. ينتظر العمل عند بلوغ السقف حتى يُرفع أو ينتهي الشهر.')}</p>}
             {estimate.remaining_sar !== null && <p className="text-xs text-charcoal/70">{t('Left this month', 'المتبقي هذا الشهر')}: {money(estimate.remaining_sar)}</p>}
           </div>}
         <div className="flex justify-end gap-2">

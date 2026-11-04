@@ -15,7 +15,7 @@
  * .fleet and sets it on the company's Vercel project as APP_WHATSAPP_ANTHROPIC_KEY. Workers on
  * Fly take the same key as their ANTHROPIC_API_KEY secret when they are deployed. Nothing here
  * prints a key. --limit-set records the limit a person set, so ai-report can say when a raised
- * ceiling needs a higher one (the provider would refuse calls first).
+ * ceiling needs a higher one (the provider would refuse calls first). Usage errors exit 2.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -26,6 +26,7 @@ import { companiesFrom, findOrCreateWorkspace, keyMatchesHint, spendLimitUsd, wo
 
 const TEAM = process.env.FLEET_VERCEL_TEAM ?? 'team_3UCVfsGz7gmIizM7AsVfczzW';
 const args = process.argv.slice(2);
+try {
 if (!args.includes('--slug')) { console.error('Pass --slug <slug>.'); process.exit(2); }
 const [company] = companiesFrom(args);
 // The workspace and spend limit are not secret: they are kept in the company's database too, so the
@@ -92,3 +93,7 @@ const recorded = readCompanySecrets(company.slug).anthropicSpendLimitUsd;
 if (recorded) console.log(`  Recorded limit: $${recorded}${limit !== null && recorded < limit ? ` - below the $${limit} the ceiling needs: raise it in the Console` : ''}.`);
 console.log('\nA Fly worker that serves this company (file reading: app-file-ai, .env.file-ai.local) must use this company\'s key as its ANTHROPIC_API_KEY,'
   + ' or its cost is billed outside the workspace and the bill check differs. Deploy it with its own script (scripts/file-ai/deploy-worker.mjs).');
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(2);
+}

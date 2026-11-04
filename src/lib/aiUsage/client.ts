@@ -229,7 +229,7 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
 
 /** What a paused feature's reason means to the company, in its words. */
 export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?: string): string {
-  const at = contact ? (isAr ? ` على ${contact}` : ` at ${contact}`) : '';
+  const at = contact ? (isAr ? ` على \u2068${contact}\u2069` : ` at ${contact}`) : '';
   switch (reason) {
     case 'rejected_key': return isAr ? `مشكلة من جهة وصل. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side. It tries again every hour; if it stays paused, contact Wassel${at}`;
     case 'quota': return isAr ? `مشكلة من جهة وصل: بلغ حسابها لدى المزوّد حدّه. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side: its provider account hit its limit. It tries again every hour; if it stays paused, contact Wassel${at}`;
@@ -276,7 +276,7 @@ export function classText(c: AiCallClass, isAr: boolean): string {
 /** Riyals as the AI pages show them: a real amount below one halala reads as such, never as 0. */
 export function aiSar(v: unknown, isAr: boolean): string {
   const n = Number(v);
-  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ر.س' : 'under 0.01 SAR';
+  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01\u00a0ر.س' : 'under 0.01\u00a0SAR';
   // A non-breaking space keeps the amount and its currency on one line.
   return sar(v, isAr).replace(' ', '\u00a0');
 }

@@ -59,7 +59,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     pollRef.current = window.setInterval(() => {
       void loadSavedSummary(id, false).then((s) => {
         setSaved(s);
-        if (!s.pending || Date.now() - started > 4 * 60_000) stopPolling();
+        if (s.waiting_for || !s.pending || Date.now() - started > 4 * 60_000) stopPolling();
       }).catch(() => stopPolling());
     }, 8_000);
   }, []);
@@ -71,7 +71,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     void loadSavedSummary(clientId, false)
       .then((s) => { if (live) setSaved(s); })
       .then(() => loadSavedSummary(clientId, true))
-      .then((s) => { if (!live) return; setSaved(s); if (s.pending) follow(clientId); })
+      .then((s) => { if (!live) return; setSaved(s); if (s.pending && !s.waiting_for) follow(clientId); })
       .catch((err) => { if (live) setLoadError(err instanceof Error ? err.message : String(err)); });
     return () => { live = false; stopPolling(); };
   }, [clientId, follow]);
@@ -83,7 +83,19 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
   };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }) : '');
-  const updating = !!saved?.pending;
+  const waiting = saved?.waiting_for ?? null;
+  const updating = !!saved?.pending && !waiting;
+  const adminNames = (saved?.ask_admins ?? [])
+    .map((a) => (isAr ? a.name_ar || a.name_en : a.name_en || a.name_ar))
+    .filter(Boolean).join(isAr ? '، ' : ', ')
+    || (isAr ? 'مدير النظام في شركتك' : "your company's admin");
+  const waitingMessage = !waiting ? '' : waiting === 'budget_reached' || waiting === 'budget_tight'
+    ? (isAr
+      ? `الذكاء الاصطناعي متوقف لبلوغ سقف هذا الشهر، فينتظر هذا الملخص. اطلب من ${adminNames} رفع السقف في استخدام الذكاء الاصطناعي، وسيُحدَّث الملخص تلقائيًا بعدها.`
+      : `AI is paused for this month's ceiling, so this summary waits. Ask ${adminNames} to raise the ceiling in AI use; the summary updates by itself afterwards.`)
+    : (isAr
+      ? 'الذكاء الاصطناعي لهذه الخاصية متوقف، فينتظر هذا الملخص. يرى مدير النظام السبب في استخدام الذكاء الاصطناعي.'
+      : 'AI for this feature is paused, so this summary waits. Your admin can see why in AI use.');
 
   const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-40';
 
@@ -96,7 +108,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         <button
           type="button"
           onClick={refresh}
-          disabled={updating || !clientId}
+          disabled={updating || !!waiting || !clientId}
           className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-charcoal/50 transition hover:bg-cream hover:text-copper disabled:opacity-50"
           title={isAr ? 'إعادة توليد الملخص' : 'Regenerate summary'}
         >
@@ -108,15 +120,20 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       {saved?.summary ? (
         <>
           <Briefing text={saved.summary} />
-          <p className="mt-2 flex items-center gap-1.5 text-[11px] text-charcoal/50">
+          <p className={`mt-2 flex items-center gap-1.5 text-[11px] ${waiting ? 'text-charcoal/70' : 'text-charcoal/50'}`}>
             {updating && <Loader2 size={11} className="animate-spin" />}
-            {updating
+            {waiting ? waitingMessage : updating
               ? (isAr ? 'يُحدَّث الملخص بآخر ما حدث…' : 'Updating with the latest activity…')
               : (isAr ? `محدّث حتى ${when(saved.covered_until ?? saved.generated_at)}` : `Up to date as of ${when(saved.covered_until ?? saved.generated_at)}`)}
           </p>
         </>
       ) : !saved && !loadError ? (
         <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={14} className="animate-spin" />{isAr ? 'جارٍ تحميل الملخص…' : 'Loading the summary…'}</p>
+      ) : waiting ? (
+        <p className="text-sm text-charcoal/70">
+          {waitingMessage}
+          {fallback ? <span className="text-charcoal/50"> · {fallback}</span> : null}
+        </p>
       ) : updating ? (
         <p className="flex items-center gap-2 text-sm text-charcoal/60">
           <Loader2 size={14} className="animate-spin" />

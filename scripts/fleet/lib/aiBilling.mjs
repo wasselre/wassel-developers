@@ -115,7 +115,7 @@ export const workspaceName = (company) => `Wassel developers · ${company.nameEn
 export const PARTY_FIELDS = ['name', 'vat_number', 'cr_number', 'address', 'bank_name', 'iban', 'account_name', 'phone', 'email'];
 
 /** Settings that belong to one company: sent to every company they would mix companies' data. */
-export const ONE_COMPANY_SETTINGS = ['invoice_prefix', 'buyer', 'staff_user_ids'];
+export const ONE_COMPANY_SETTINGS = ['plan_key', 'invoice_prefix', 'buyer', 'staff_user_ids'];
 
 /** Why a configure patch may not go out as asked: [] when it may. */
 export function configureScopeProblems(patch, slug) {
@@ -123,16 +123,21 @@ export function configureScopeProblems(patch, slug) {
   return ONE_COMPANY_SETTINGS.filter((k) => patch[k] !== undefined).map((k) => `${k} belongs to one company: pass --slug`);
 }
 const PARTY_KEYS = new Set(PARTY_FIELDS.flatMap((field) => [field, `${field}_ar`, `${field}_en`]));
-const partyHas = (party, field) => [field, `${field}_ar`, `${field}_en`].some((k) => typeof party[k] === 'string' && party[k].trim() !== '');
+// A present value of the wrong type is reported as such, not also as a missing field.
+const partyHas = (party, field) => [field, `${field}_ar`, `${field}_en`].some((k) =>
+  (typeof party[k] === 'string' && party[k].trim() !== '') || (party[k] !== undefined && typeof party[k] !== 'string'));
 
 /**
  * What would print wrong on an invoice from this issuer or buyer file: unknown fields (they would
- * print blank), no name, and for Wassel its VAT number, address and IBAN. [] when it is usable.
+ * print blank), values that are not text, no name, and for Wassel its VAT number, address and IBAN.
+ * [] when it is usable.
  */
 export function partyProblems(kind, party) {
   if (!party || typeof party !== 'object' || Array.isArray(party)) return [`${kind}: the file is not a JSON object`];
   const problems = Object.keys(party).filter((k) => !PARTY_KEYS.has(k))
     .map((k) => `${kind}: unknown field "${k}" (an invoice prints ${PARTY_FIELDS.join(', ')}, each also as _ar or _en)`);
+  problems.push(...Object.keys(party).filter((k) => PARTY_KEYS.has(k) && party[k] !== undefined && typeof party[k] !== 'string')
+    .map((k) => `${kind}: ${k} must be text in quotes`));
   if (!partyHas(party, 'name')) problems.push(`${kind}: a name is needed (name, name_ar or name_en)`);
   if (kind === 'issuer') {
     for (const field of ['vat_number', 'address', 'iban']) {

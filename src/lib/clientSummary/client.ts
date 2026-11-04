@@ -243,6 +243,10 @@ export interface SavedClientSummary {
   /** Queued for the worker: a first summary, an update or a rewrite. */
   pending: boolean;
   last_error: string | null;
+  /** AI is closed for this reason; the worker resumes when it opens again. */
+  waiting_for: string | null;
+  /** People who can raise the ceiling or see why the feature is paused. */
+  ask_admins: { name_ar: string; name_en: string }[];
 }
 
 /** The saved summary; with `check`, also look for newer activity and queue an update. */
@@ -250,7 +254,8 @@ export async function loadSavedSummary(clientId: string, check: boolean): Promis
   if (!supabase) throw new Error('Sales backend is not configured.');
   const { data, error } = await supabase.rpc('app_client_summary', { p_client: clientId, p_check: check });
   if (error) throw new Error(error.message);
-  return data as SavedClientSummary;
+  const saved = data as SavedClientSummary;
+  return { ...saved, waiting_for: saved.waiting_for ?? null, ask_admins: saved.ask_admins ?? [] };
 }
 
 /** «تحديث»: a full rewrite from the whole history, in the background. */

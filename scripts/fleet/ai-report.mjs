@@ -8,7 +8,7 @@
  *   node scripts/fleet/ai-report.mjs [--slug <slug> | --ref <ref>] [--json]
  *
  * Needs SUPABASE_ACCESS_TOKEN. Reads only, in read-only transactions. Exit code 1 when anything
- * needs Wassel, so a scheduled run can alert.
+ * needs Wassel, so a scheduled run can alert. Usage errors exit 2.
  */
 import { readOnly } from './lib/apply.mjs';
 import { runSql } from './lib/supabase.mjs';
@@ -16,6 +16,7 @@ import { readCompanySecrets } from './lib/project.mjs';
 import { companiesFrom, spendLimitUsd } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
+try {
 const rows = [];
 /** The first day of the month before `month` (YYYY-MM-DD). */
 const previousMonth = (month) => {
@@ -62,11 +63,19 @@ if (args.includes('--json')) {
     for (const m of p.uninvoiced_months ?? []) problems.push(`${String(m.month).slice(0, 7)}: SAR ${m.extra_sar} to invoice and no live invoice (ai-billing.mjs reissue --slug ${slug} --month ${String(m.month).slice(0, 7)})`);
     const today = new Date().toISOString().slice(0, 10);
     const overdue = p.open_invoices.filter((i) => String(i.due_on) < today);
-    // Until an invoicing tool is connected, each invoice's tax invoice is Wassel's to issue and link.
-    const noTaxInvoice = p.open_invoices.filter((i) => i.connector_status !== 'sent');
+    // Until a tax invoice is linked the reminder lasts after payment too. An older release lists
+    // only unpaid invoices, so its open-invoice rule remains the fallback.
+    const hasMissingTax = p.missing_tax_invoices !== undefined;
+    const noTaxInvoice = hasMissingTax ? p.missing_tax_invoices : p.open_invoices.filter((i) => i.connector_status !== 'sent');
     for (const i of p.open_invoices) {
       problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${String(i.due_on) < today ? ' OVERDUE' : ''}`
-        + (i.connector_status === 'sent' ? '' : ` (${i.connector_status}: issue the tax invoice, then ai-billing.mjs tax-invoice)`));
+        + (hasMissingTax || i.connector_status === 'sent' ? '' : ` (${i.connector_status}: issue the tax invoice, then ai-billing.mjs tax-invoice)`));
+    }
+    if (hasMissingTax) {
+      for (const i of noTaxInvoice) {
+        problems.push(`invoice ${i.number} SAR ${i.total_sar} (${i.status}, ${i.connector_status === 'pending'
+          ? 'exported to a file, waiting for the tax invoice' : i.connector_status}): issue the tax invoice, then ai-billing.mjs tax-invoice`);
+      }
     }
     if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
     if (p.support_set === false) problems.push('Wassel\'s support contact is not set: the page says "contact Wassel" with no contact (ai-billing.mjs configure --support-email)');
@@ -95,3 +104,7 @@ if (args.includes('--json')) {
   }
 }
 process.exit(trouble ? 1 : 0);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(2);
+}

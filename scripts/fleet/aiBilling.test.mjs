@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { anthropicCostByWorkspace, compareBill, configureScopeProblems, keyMatchesHint, monthBounds, partyProblems, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
 
 describe('the fleet\'s AI billing pieces', () => {
-  it('never send one company\'s buyer, prefix or staff to every company', () => {
+  it('never send one company\'s plan, buyer, prefix or staff to every company', () => {
+    expect(configureScopeProblems({ plan_key: 'growth' }, undefined)).toEqual(['plan_key belongs to one company: pass --slug']);
     expect(configureScopeProblems({ buyer: { name: 'A' } }, undefined)).toEqual(['buyer belongs to one company: pass --slug']);
     expect(configureScopeProblems({ invoice_prefix: 'WD-X' }, undefined)).toEqual(['invoice_prefix belongs to one company: pass --slug']);
-    expect(configureScopeProblems({ buyer: { name: 'A' } }, 'test')).toEqual([]);
+    expect(configureScopeProblems({ plan_key: 'growth', buyer: { name: 'A' } }, 'test')).toEqual([]);
     expect(configureScopeProblems({ margin_pct: 30, issuer: { name: 'Wassel' } }, undefined)).toEqual([]);
   });
 
@@ -16,6 +17,19 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(partyProblems('buyer', { legal_name: 'Test Developer' }).join(' ')).toMatch(/unknown field "legal_name".*a name is needed/);
     expect(partyProblems('issuer', { name: 'Wassel' }).join(' ')).toMatch(/vat_number.*address.*iban/);
     expect(partyProblems('buyer', [])).toEqual(['buyer: the file is not a JSON object']);
+  });
+
+  it('name a present invoice field of the wrong type without also calling it missing', () => {
+    expect(partyProblems('buyer', { name: 5 })).toEqual(['buyer: name must be text in quotes']);
+    expect(partyProblems('buyer', { name: null, phone: { number: '123' } })).toEqual([
+      'buyer: name must be text in quotes', 'buyer: phone must be text in quotes',
+    ]);
+    expect(partyProblems('issuer', { name: 'Wassel', vat_number: 300, address: ['Riyadh'], iban: null })).toEqual([
+      'issuer: vat_number must be text in quotes', 'issuer: address must be text in quotes', 'issuer: iban must be text in quotes',
+    ]);
+    expect(partyProblems('buyer', { name: '', phone: 123 })).toEqual([
+      'buyer: phone must be text in quotes', 'buyer: a name is needed (name, name_ar or name_en)',
+    ]);
   });
 
   it('read a month as Riyadh\'s, the way the companies count it', () => {

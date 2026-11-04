@@ -3,7 +3,7 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 import binding from '../../../config/bundle-social.json';
 import {instagramAccount as account} from '../../../src/lib/isolation/deployment';
 import * as provider from './provider';
-import {runJob,resultFor,verifyFile,type Job} from './runner';
+import {runJob,resultFor,verifyFile,type Destination,type Job} from './runner';
 import {cronAuthorized,instagramHttp,runtimeReady} from './http';
 import {instagramPathEnabled} from '../../../src/lib/isolation/instagram';
 const uuid=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -47,6 +47,33 @@ describe('Instagram capability',()=>{
   });
   it('records uncertainty after a provider timeout and never retries creation',async()=>{
     const f=fixture();f.fake.create.mockRejectedValue(new provider.ProviderError(0));await runJob(f.db,job,f.fake);expect(f.writes.at(-1)!.payload.status).toBe('uncertain');expect(f.fake.create).toHaveBeenCalledOnce();
+  });
+  it('posts to the account the job was queued for, and never to a replacement',async()=>{
+    const snap={id:uuid(20),type:'SNAPCHAT',externalId:'snap-1',username:'company'};
+    const replacement={...snap,id:uuid(21),externalId:'snap-2'};
+    const withAccount=(a:typeof snap)=>({...team,socialAccounts:[...team.socialAccounts,a]});
+    const snapJob=(destination?:Destination,patch:Partial<Job>={}):Job=>({...job,...patch,snapshot:{...job.snapshot,platform:'snapchat',...(destination?{destination}:{})}});
+    const queued={bundle_account_id:snap.id,external_id:'snap-1',handle:'company'};
+    // Queued for the account still connected: one post, on that account.
+    const same=fixture();same.fake.getTeam.mockResolvedValue(withAccount(snap));
+    await runJob(same.db,snapJob(queued),same.fake);
+    expect(same.fake.create).toHaveBeenCalledOnce();
+    expect(same.fake.create).toHaveBeenCalledWith(expect.any(String),expect.any(String),expect.any(Object),expect.objectContaining({accountId:snap.id,externalId:'snap-1'}));
+    // The account was replaced before the handoff: held, nothing uploaded or created.
+    const swapped=fixture();swapped.fake.getTeam.mockResolvedValue(withAccount(replacement));
+    await runJob(swapped.db,snapJob(queued),swapped.fake);
+    expect(swapped.fake.create).not.toHaveBeenCalled();expect(swapped.fake.upload).not.toHaveBeenCalled();
+    expect(swapped.writes.at(-1)!.payload).toMatchObject({status:'error'});
+    expect(String(swapped.writes.at(-1)!.payload.error)).toContain('account changed');
+    // Queued before the app recorded accounts: held too, never sent to whatever is connected now.
+    const legacy=fixture();legacy.fake.getTeam.mockResolvedValue(withAccount(snap));
+    await runJob(legacy.db,snapJob(),legacy.fake);
+    expect(legacy.fake.create).not.toHaveBeenCalled();expect(legacy.writes.at(-1)!.payload).toMatchObject({status:'error'});
+    // Handed over, then the account was replaced: looked up on the account it went to, never created again.
+    const handed=fixture();handed.fake.getTeam.mockResolvedValue(withAccount(replacement));
+    await runJob(handed.db,snapJob(queued,{create_attempted_at:new Date().toISOString()}),handed.fake);
+    expect(handed.fake.findPost).toHaveBeenCalledWith(`app-ig-${job.id}`,expect.objectContaining({accountId:snap.id,externalId:'snap-1'}));
+    expect(handed.fake.create).not.toHaveBeenCalled();expect(handed.writes.at(-1)!.payload.status).toBe('uncertain');
   });
   it('refuses approved file replacement',()=>{
     expect(()=>verifyFile(file,{id:file.file_id,storage_bucket:file.bucket,storage_path:'replacement',mime_type:file.mime_type,size_bytes:100},{id:file.asset_id,file_id:file.file_id})).toThrow('approval');

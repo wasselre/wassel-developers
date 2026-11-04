@@ -149,7 +149,8 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
     const destination=await destinationOf(platform);
     if (!destination.connected || !destination.channel) return reply({error:`Reconnect the company's ${platform} account before publishing.`},409);
     if (action==='schedule' && payload.account_id!==destination.accountId) return reply({error:'Only the connected account of this platform is allowed.'},400);
-    const queueDestination={platform,handle:destination.channel.handle,bundle_account_id:destination.channel.accountId};
+    // The queue keeps this account on the job, so a replacement account never inherits the post.
+    const queueDestination={platform,handle:destination.channel.handle,bundle_account_id:destination.channel.accountId,external_id:destination.channel.externalId};
     let existing: Job | undefined;
     if (publicationId) {
       const query=await db.from('app_instagram_jobs').select('*').eq('publication_id',publicationId).neq('status','cancelled').maybeSingle();

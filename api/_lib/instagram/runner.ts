@@ -7,8 +7,10 @@ export interface Job {
   id: string; execution_id: string; content_id: string; publication_id: string;
   status: string; lease_token: string; create_attempted_at: string | null; provider_id: string | null;
   /** placement: the app_placements key; the queue already kept only its files (and no caption for a story). */
-  snapshot: { caption: string | null; scheduled_at: string; platform: string; placement?: string | null; files: ApprovedFile[] };
+  snapshot: { caption: string | null; scheduled_at: string; platform: string; placement?: string | null; files: ApprovedFile[]; destination?: Destination };
 }
+/** The account a post was queued for, recorded by the queue; a later replacement never inherits the post. */
+export interface Destination { bundle_account_id: string; external_id?: string | null; handle?: string | null }
 interface ApprovedFile { asset_id: string; file_id: string; bucket: string; path: string; mime_type: string; size_bytes: number; etag: string | null }
 export async function service<T>(db: SupabaseClient, action: string, payload: Record<string,unknown> = {}): Promise<T> {
   const result = await db.rpc('app_instagram_service', {p_action:action,p_payload:payload});
@@ -49,7 +51,17 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
     if (!liveProvider.isSocialPlatform(platform)) throw new Error('This platform is not published through the app.');
     const team = await provider.getTeam();
     if (!provider.verifyTeam(team, platform)) throw new Error(`The company's ${platform} account needs reconnection.`);
-    const channel = provider.channelOf(team, platform)!;
+    const current = provider.channelOf(team, platform)!;
+    // The post goes to the account it was queued for. Instagram's account is also pinned by the deployment.
+    const pinned = job.snapshot.destination;
+    const moved = pinned ? pinned.bundle_account_id !== current.accountId || (pinned.external_id != null && pinned.external_id !== current.externalId) : platform !== 'instagram';
+    if (moved && !attempted && !job.provider_id && job.status !== 'cancelling') {
+      return void await finish({status:'error',error:pinned
+        ? `The company's ${platform} account changed after this post was queued${pinned.handle ? ` for @${pinned.handle}` : ''}. Schedule it again for the account connected now, or cancel it.`
+        : 'This post was queued before the app recorded which account it goes to. Schedule it again.'});
+    }
+    // A post already handed over is looked up on the account it was handed to.
+    const channel: liveProvider.Channel = pinned ? {...current, accountId: pinned.bundle_account_id, externalId: pinned.external_id ?? current.externalId, handle: pinned.handle ?? current.handle} : current;
     const result = (p: liveProvider.ProviderPost) => resultFor(p, channel.type);
     let post: liveProvider.ProviderPost | null;
     try {post = job.provider_id ? await provider.getPost(job.provider_id,key,channel) : await provider.findPost(key,channel);}

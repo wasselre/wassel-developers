@@ -16,8 +16,8 @@ describe('hasAnyPermission', () => {
   it('denies when none is held', async () => {
     expect(await hasAnyPermission(db({}), [['marketing', 'campaigns.push']])).toBe(false);
   });
-  it('falls back to the legacy administrator check before the migration exists', async () => {
-    expect(await hasAnyPermission(db({}, true, true), [['marketing', 'campaigns.push']])).toBe(true);
-    expect(await hasAnyPermission(db({}, true, false), [['marketing', 'campaigns.push']])).toBe(false);
+  it('refuses when the check fails, never asking the legacy administrator check', async () => {
+    await expect(hasAnyPermission(db({}, true, true), [['marketing', 'campaigns.push']])).rejects.toMatchObject({ status: 503 });
+    await expect(hasAnyPermission(db({}, true, false), [['marketing', 'campaigns.activate']])).rejects.toMatchObject({ status: 503 });
   });
 });

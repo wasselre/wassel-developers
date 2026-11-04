@@ -6,21 +6,12 @@ import { AuthError } from './auth.js';
 export type Need = readonly [kind: string, key: string];
 
 /**
- * True when the caller (the JWT bound to `db`) holds any of the permissions.
- * Before the workspace access migration exists, falls back to the legacy
- * marketing-administrator check so deployments can ship ahead of it.
+ * True when the caller (the JWT bound to `db`) holds any of the permissions. A failed
+ * check refuses (503). It used to fall back to the legacy marketing-administrator check,
+ * which let anyone holding campaigns.push or publishing.schedule through, spending actions
+ * included; every company has had the workspace access migration since October.
  */
-export async function hasAnyPermission(db: Pick<SupabaseClient, 'rpc'>, needs: readonly Need[]): Promise<boolean> {
-  for (const [kind, key] of needs) {
-    const result = await db.rpc('app_authorize', { p_kind: kind, p_key: key });
-    if (result.error) {
-      const legacy = await db.rpc('app_instagram_authorize');
-      return !legacy.error && legacy.data === true;
-    }
-    if (result.data === true) return true;
-  }
-  return false;
-}
+export const hasAnyPermission = (db: Pick<SupabaseClient, 'rpc'>, needs: readonly Need[]): Promise<boolean> => holdsAny(db, needs);
 
 /** Holds any of the permissions. A failed check is an error, never an answer. */
 export async function holdsAny(db: Pick<SupabaseClient, 'rpc'>, needs: readonly Need[]): Promise<boolean> {

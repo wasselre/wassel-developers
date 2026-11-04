@@ -29,6 +29,13 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_designer: { kind: 'marketing', key: 'designer.view' },
   marketing_library: { kind: 'marketing', key: 'assets.library' },
   marketing_results: { kind: 'marketing', key: 'performance.view' },
+  // The workspace around the developer's journey (src/pages/Marketing/workspace/nav.ts).
+  marketing_home: { kind: 'marketing', key: 'overview.view' },
+  marketing_readiness: { kind: 'marketing', key: 'overview.view' },
+  marketing_projects: { kind: 'marketing', key: 'facts.view' },
+  // The Studio tab: the requests (content.view) or the writer and brand (studio.view).
+  marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view']] },
+  marketing_rules: { kind: 'marketing', key: 'rules.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
   sales_workspace: { kind: 'sales' },
   sw_work_queue: { kind: 'sales', key: 'followups.view' },

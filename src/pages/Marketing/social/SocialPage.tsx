@@ -5,6 +5,7 @@ import { useHas } from "@/lib/access/useAccess";
 import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
+import { useOptionalWorkspace } from "../workspace/context";
 
 const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [string, string] }> = {
   instagram: { name: ["إنستغرام", "Instagram"], supports: ["الفيد، الكاروسيل، الريلز والستوري", "Feed, carousel, Reels and Stories"] },
@@ -21,6 +22,9 @@ export const platformName = (p: string, ar: boolean) => {
 export function SocialNav() {
   const s = useStudio();
   const canResults = useHas("marketing", "performance.view");
+  // The marketing workspace draws the section's links itself.
+  const inWorkspace = useOptionalWorkspace();
+  if (inWorkspace) return null;
   const items: [string, string][] = [
     ["/m/social", s.text("الحسابات", "Accounts")],
     ["/m/publishing", s.text("التقويم", "Calendar")],
@@ -36,10 +40,11 @@ export function SocialNav() {
 
 /** What a person does when a platform is not connected, in order. */
 function nextStep(view: ChannelsView, s: ReturnType<typeof useStudio>): string {
-  if (view.team === "not_configured") return s.text("لم يُربط فريق bundle.social الخاص بالشركة بعد. أضف قيم BUNDLE_SOCIAL_* إلى إعدادات نظام الشركة.", "This company's bundle.social team is not linked yet. Add the BUNDLE_SOCIAL_* values to the company's deployment settings.");
-  if (view.team === "mismatch") return s.text("فريق bundle.social لا يطابق هذه الشركة. راجع قيم BUNDLE_SOCIAL_*.", "The bundle.social team does not match this company. Check the BUNDLE_SOCIAL_* values.");
-  if (view.team === "unreachable") return s.text("تعذر الوصول إلى bundle.social الآن. أعد المحاولة بعد قليل.", "bundle.social cannot be reached right now. Try again shortly.");
-  return s.text("افتح لوحة bundle.social، واختر فريق الشركة، واربط هذا الحساب، ثم اضغط «تحديث الحالة».", "Open the bundle.social dashboard, choose the company's team, connect this account, then press Refresh status.");
+  // Customers read this: what to do, in their words. The support team sets up and links the accounts.
+  if (view.team === "not_configured") return s.text("الربط بحسابات التواصل لم يُجهَّز لشركتك بعد. يجهّزه فريق الدعم لك. التخطيط والمراجعة يعملان من الآن.", "Posting to social accounts is not set up for your company yet. The support team sets it up for you. Planning and review work already.");
+  if (view.team === "mismatch") return s.text("إعداد الربط لا يطابق شركتك، فلن يُنشر شيء. تواصل مع فريق الدعم.", "The social setup does not match your company, so nothing is posted. Contact the support team.");
+  if (view.team === "unreachable") return s.text("خدمة الربط لا تستجيب الآن. أعد المحاولة بعد قليل.", "The social link service is not responding. Try again shortly.");
+  return s.text("حسابك على هذه المنصة غير مربوط بعد. يربطه فريق الدعم مع شركتك، ثم اضغط «تحديث الحالة».", "Your account on this platform is not linked yet. The support team links it with your company; then press Refresh status.");
 }
 
 /** Connected accounts: each platform's state, and what to do when one is not connected. */

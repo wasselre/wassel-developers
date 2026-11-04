@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { RefreshCw, Settings2 } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
+import { DEFAULT_AD_SETTINGS } from '@/lib/metaConnection/adSettings';
+import { paidAdsApi } from '@/lib/paidAds/client';
+import { supabaseCostReportApi, CostReportApiContext, type CostReportApi } from '@/lib/campaignResults/client';
+import { loadMarketing, marketingAction, type WorkspaceData } from '@/lib/marketingOS/app';
+import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
+import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
+import { settingsVisible } from '../sections';
+import { liveWorkspaceApi, type Freshness, type WorkspaceApi } from './api';
+import { Workspace } from './context';
+import { linkOfPath, tabOfPath, visibleLinks, visibleTabs, WORKSPACE_TABS } from './nav';
+import '../studio.css';
+import '../sectionPages.css';
+import './workspace.css';
+
+const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMarketing, action: marketingAction, currency: async () => (await paidAdsApi.settings()).currency };
+
+/**
+ * The marketing workspace's frame: six tabs in the order a developer works, a short row of
+ * links under the open tab, one project filter, and the data every page shares. The pages
+ * inside read the same Studio context as before, so nothing they do changes.
+ */
+export default function MarketingShell({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi }: {
+  shell?: StudioShellApi; api?: WorkspaceApi; costReport?: CostReportApi;
+}) {
+  const ar = useAppStore((s) => s.language) === 'ar';
+  const userId = useAppStore((s) => s.currentUserId);
+  const location = useLocation();
+  const [data, setData] = useState<WorkspaceData | null>(null);
+  const [instagram, setInstagram] = useState<InstagramConnection>({ ready: false, connected: false, handle: '' });
+  const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [freshness, setFreshness] = useState<Record<string, Freshness>>({});
+  const [freshnessRead, setFreshnessRead] = useState(false);
+  const [project, setProject] = useState(() => new URLSearchParams(location.search).get('project') ?? '');
+  const text = (a: string, e: string) => (ar ? a : e);
+
+  const refreshFreshness = useCallback(async () => {
+    try {
+      setFreshness(await api.view<Record<string, Freshness>>('freshness'));
+      setFreshnessRead(true);
+    } catch (e) {
+      // A role without any marketing view key reads no badges; the pages say "not checked".
+      console.error('[marketing] freshness', e);
+      setFreshnessRead(false);
+    }
+  }, [api]);
+
+  async function reload() {
+    setInstagram(await shell.instagram());
+    setData(await shell.marketing());
+    setError(null);
+    await refreshFreshness();
+  }
+  useEffect(() => {
+    let active = true;
+    shell.currency().then((c) => { if (active) setCurrency(c); }).catch((e) => console.error('[marketing] paid ad settings', e));
+    shell.instagram().then((connection) => { if (active) setInstagram(connection); return shell.marketing(); })
+      .then((d) => { if (active) { setData(d); setError(null); } })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : String(e)); });
+    void refreshFreshness();
+    return () => { active = false; };
+  }, [shell, refreshFreshness]);
+
+  async function act<T = { id?: string }>(action: string, payload: Record<string, unknown>) {
+    setBusy(true);
+    try {
+      const result = await shell.action<T>(action, payload);
+      await reload();
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  }
+  const href = (path: string) => (project ? `${path}${path.includes('?') ? '&' : '?'}project=${project}` : path);
+
+  // Until access has loaded every tab shows, so nothing flashes away.
+  const me = useAccessStore((s) => s.me);
+  const accessReady = useAccessStore((s) => s.status) === 'ready';
+  useHas('marketing', 'overview.view'); // starts the access load
+  const tabs = accessReady ? visibleTabs(me) : WORKSPACE_TABS;
+  const tab = tabOfPath(location.pathname);
+  const links = accessReady ? visibleLinks(tab, me) : tab?.links ?? [];
+  const link = linkOfPath(tab, location.pathname);
+  const shared = useMemo(() => ({ api, costReport, freshness, freshnessRead, refreshFreshness }), [api, costReport, freshness, freshnessRead, refreshFreshness]);
+
+  return (
+    <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>
+      <div className="mw-bar">
+        <nav className="app-tabs mw-tabs tab-row" aria-label={text('أقسام التسويق', 'Marketing sections')}>
+          {tabs.map(({ key, to, ar: a, en, Icon }) => (
+            <NavLink key={key} to={href(to)} end={key === 'home'} className={() => `app-tab ${tab?.key === key ? 'active' : ''}`}>
+              <Icon size={17} aria-hidden />
+              {text(a, en)}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="mw-bar-actions">
+          {data && data.projects.length > 0 && (
+            <label className="mw-project">
+              <span>{text('المشروع', 'Project')}</span>
+              <select value={project} onChange={(e) => setProject(e.target.value)}>
+                <option value="">{text('كل المشاريع', 'All projects')}</option>
+                {data.projects.map((p) => <option value={p.id} key={p.id}>{p.project_name}</option>)}
+              </select>
+            </label>
+          )}
+          <button className="app-btn icon" disabled={refreshing} aria-label={text('تحديث', 'Refresh')} title={text('تحديث', 'Refresh')}
+            onClick={async () => {
+              setRefreshing(true);
+              try { await reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setRefreshing(false); }
+            }}>
+            <RefreshCw size={17} className={refreshing ? 'app-spin' : ''} aria-hidden />
+          </button>
+          {(!accessReady || settingsVisible(me)) && (
+            <Link className="app-btn icon" to={href('/m/settings')} aria-label={text('إعدادات التسويق', 'Marketing settings')} title={text('إعدادات التسويق', 'Marketing settings')}>
+              <Settings2 size={18} aria-hidden />
+            </Link>
+          )}
+        </div>
+      </div>
+      {links.length > 1 && (
+        <nav className="mw-links tab-row" aria-label={tab ? text(tab.ar, tab.en) : undefined}>
+          {links.map((l) => (
+            <NavLink key={l.to} to={href(l.to)} end className={() => `mw-link ${link?.to === l.to ? 'active' : ''}`}>{text(l.ar, l.en)}</NavLink>
+          ))}
+        </nav>
+      )}
+      <ErrorNotice error={error ? text('تعذّر تحميل مساحة التسويق. اضغط تحديث للمحاولة مرة أخرى.', 'The marketing workspace did not load. Press Refresh to try again.') : null} />
+      {!data && !error ? (
+        <div className="app-loading" role="status">{text('جارٍ تحميل مساحة التسويق…', 'Loading the marketing workspace…')}</div>
+      ) : !data ? null : (
+        <Studio.Provider value={{
+          instagram, currency, data, ar, userId, project, setProject, reload, act, busy, text, href,
+          projectName: (id) => data.projects.find((p) => p.id === id)?.project_name ?? text('مشروع غير متاح', 'Project unavailable'),
+          personName: (id) => (id
+            ? data.people.find((p) => p.id === id)?.[ar ? 'name_ar' : 'name_en'] || data.people.find((p) => p.id === id)?.email || text('مستخدم غير متاح', 'User unavailable')
+            : text('غير مسند', 'Unassigned')),
+        }}>
+          <CostReportApiContext.Provider value={costReport}>
+            <Workspace.Provider value={shared}>
+              <Outlet />
+            </Workspace.Provider>
+          </CostReportApiContext.Provider>
+        </Studio.Provider>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import type { MyAccess } from '@/lib/access/types';
+import type { CostReport } from '@/lib/campaignResults/client';
+import { PAGE_GRANTS } from '@/lib/access/pages';
+import { explain, type Readiness } from './api';
+import { changeLines, conditionText, factValue, monthWeeks, riyadhDay, riyadhInstant } from './facts';
+import { WORKSPACE_TABS, linkOfPath, tabOfPath, visibleLinks, visibleTabs } from './nav';
+import { resultsByProject } from './results';
+import { capabilityRows } from './ReadinessPage';
+
+const role = (keys: string[]): MyAccess => ({
+  user_id: 'u', is_owner: false,
+  workspaces: [{ kind: 'marketing', member: true, permissions: Object.fromEntries(keys.map((k) => [k, 'all'])) }],
+} as unknown as MyAccess);
+
+describe('the workspace follows the developer’s path', () => {
+  it('names a PAGE_GRANTS page for every tab and link', () => {
+    for (const t of WORKSPACE_TABS) {
+      expect(PAGE_GRANTS[t.page], t.page).toBeDefined();
+      for (const l of t.links) if (l.page) expect(PAGE_GRANTS[l.page], l.page).toBeDefined();
+    }
+  });
+  it('puts every address under one tab and the longest link', () => {
+    expect(tabOfPath('/m')?.key).toBe('home');
+    expect(tabOfPath('/m/readiness')?.key).toBe('home');
+    expect(tabOfPath('/m/projects/123')?.key).toBe('projects');
+    expect(tabOfPath('/m/content/9')?.key).toBe('studio');
+    expect(tabOfPath('/m/studio/brand')?.key).toBe('studio');
+    expect(tabOfPath('/m/calendar')?.key).toBe('social');
+    expect(tabOfPath('/m/rules/5')?.key).toBe('ads');
+    expect(tabOfPath('/m/results')?.key).toBe('results');
+    expect(linkOfPath(tabOfPath('/m/social/results'), '/m/social/results')?.to).toBe('/m/social/results');
+    expect(linkOfPath(tabOfPath('/m/social'), '/m/social')?.to).toBe('/m/social');
+    expect(linkOfPath(tabOfPath('/m/studio/profiles/1'), '/m/studio/profiles/1')?.to).toBe('/m/studio');
+  });
+  it('shows a role only what it holds', () => {
+    const writer = role(['content.view', 'studio.view', 'studio.make', 'overview.view']);
+    expect(visibleTabs(writer).map((t) => t.key)).toEqual(['home', 'studio', 'social']);
+    const analyst = role(['performance.view', 'campaigns.view', 'rules.view', 'overview.view', 'facts.view']);
+    expect(visibleTabs(analyst).map((t) => t.key)).toEqual(['home', 'projects', 'ads', 'results']);
+    expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'ads'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns']);
+    expect(visibleTabs(role([]))).toEqual([]);
+  });
+});
+
+describe('dates on the calendar', () => {
+  it('reads an instant as Riyadh’s day', () => {
+    expect(riyadhDay('2026-11-03T22:30:00Z')).toBe('2026-11-04');
+    expect(riyadhDay('2026-11-03T20:59:00Z')).toBe('2026-11-03');
+    expect(riyadhDay(null)).toBeNull();
+    expect(riyadhDay('not a date')).toBeNull();
+    expect(riyadhInstant('2026-11-20')).toBe('2026-11-20T09:00:00+03:00');
+    expect(riyadhDay(riyadhInstant('2026-11-20'))).toBe('2026-11-20');
+  });
+  it('lays a month out in Saudi weeks, Sunday to Saturday', () => {
+    const weeks = monthWeeks(2026, 10); // November 2026 starts on a Sunday
+    expect(weeks[0]?.[0]).toBe('2026-11-01');
+    expect(weeks.every((w) => w.length === 7)).toBe(true);
+    expect(weeks.at(-1)?.[6]).toBe('2026-12-05');
+    const feb = monthWeeks(2027, 1); // 1 February 2027 is a Monday
+    expect(feb[0]?.[0]).toBe('2027-01-31');
+    expect(feb.flat()).toContain('2027-02-28');
+  });
+});
+
+describe('facts as a developer reads them', () => {
+  it('keeps units and never turns a missing value into zero', () => {
+    expect(factValue('price', { min: 850000, max: 1200000 }, false)).toBe('850,000 – 1,200,000 SAR');
+    expect(factValue('price', { min: 900000, max: 900000 }, false)).toBe('900,000 SAR');
+    expect(factValue('area', { min: 120, max: 210 }, false)).toBe('120 – 210 m²');
+    expect(factValue('down_payment_percent', 10, false)).toBe('10%');
+    expect(factValue('down_payment_percent', '10', true)).toBe('١٠٪');
+    expect(factValue('price', null, false)).toBe('—');
+    expect(factValue('sold_out', true, true)).toBe('نعم');
+    expect(factValue('unit_types', ['شقة', 'فيلا'], true)).toBe('شقة، فيلا');
+  });
+  it('says what changed, from before to after', () => {
+    expect(changeLines([{ key: 'price', before: { min: 850000, max: 1200000 }, after: { min: 900000, max: 1200000 } }], false))
+      .toEqual(['Available unit prices: 850,000 – 1,200,000 SAR → 900,000 – 1,200,000 SAR']);
+    expect(changeLines(null, true)).toEqual([]);
+  });
+  it('writes a rule condition in words', () => {
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above 40 over the last 7 days');
+  });
+  it('explains a refusal in the screen’s language', () => {
+    expect(explain(new Error('MARKETING:FACTS_CHANGED Launch post'), false)).toContain('facts changed');
+    expect(explain(new Error('permission_required: facts.approve'), true)).toContain('صلاحية');
+    expect(explain(new Error('something unexpected'), false)).toBe('That did not work. Try again.');
+  });
+});
+
+const line = (campaign_id: string, spend: number | null, spend_status: 'known' | 'partial' | 'unknown', signed: number) => ({
+  campaign_id, name: campaign_id, status: null, meta_campaign_ids: [], spend, spend_status, spend_reason: null,
+  arrivals: 10, visits: 4, signed, cancelled_after_signing: 1, signed_time_unknown: 0, sold: 0, cost_per_signed: null, cost_reason: null,
+});
+const report = (campaigns: ReturnType<typeof line>[]): CostReport => ({
+  from: '2026-10-01', to: '2026-10-31', model: 'last', currency: 'SAR', stamped_now: 0,
+  coverage: { state: 'covered', covered_from: '2026-08-01', covered_to: '2026-11-01', last_success_at: null, enabled: true },
+  campaigns, unlinked_meta: [], unattributed: { signed: 0, signed_total: 0 }, reservations: null, can_correct: false,
+});
+
+describe('results by project', () => {
+  const projectOf = (id: string) => ({ a: 'P1', b: 'P1', c: 'P2' } as Record<string, string>)[id] ?? null;
+  it('adds counts and claims a cost only when every spend is known', () => {
+    const rows = resultsByProject(report([line('a', 1000, 'known', 2), line('b', 500, 'known', 1), line('c', 800, 'known', 0)]), projectOf);
+    const p1 = rows.find((r) => r.project_id === 'P1')!;
+    expect(p1).toMatchObject({ campaigns: 2, arrivals: 20, visits: 8, signed: 3, cancelled: 2, spend: 1500, spend_status: 'known', cost_per_signed: 500 });
+    expect(rows.find((r) => r.project_id === 'P2')).toMatchObject({ spend: 800, spend_status: 'known', cost_per_signed: null });
+  });
+  it('says at least, or unknown, instead of inventing a total', () => {
+    const partial = resultsByProject(report([line('a', 1000, 'known', 2), line('b', null, 'unknown', 1)]), projectOf)[0]!;
+    expect(partial).toMatchObject({ spend: 1000, spend_status: 'partial', cost_per_signed: null });
+    const unknown = resultsByProject(report([line('a', null, 'unknown', 2)]), projectOf)[0]!;
+    expect(unknown).toMatchObject({ spend: null, spend_status: 'unknown', cost_per_signed: null });
+  });
+});
+
+describe('what works today', () => {
+  const ready: Readiness = {
+    brand: { name: true, logo: false }, projects: { total: 2, approved: 1 },
+    accounts: [{ platform: 'instagram', handle: 'co', connected: true, can_publish: true }, { platform: 'tiktok', handle: null, connected: false, can_publish: false }],
+    meta: { imported_at: null, from: null, enabled: false, currency: 'SAR', timezone: 'Asia/Riyadh', objects: 0 },
+    ad_settings: null, writer: { enabled: false }, rules: { total: 0, enabled: 0 }, automatic_rule_checks: false,
+  };
+  it('gives each provider and action its own state', () => {
+    const rows = capabilityRows(ready, false);
+    const meta = rows.find((r) => r.provider === 'meta')!;
+    expect(meta.cells).toMatchObject({ read: 'off', create: 'company', rules: 'notify', lead_forms: 'manual' });
+    expect(rows.find((r) => r.provider === 'instagram')!.cells).toMatchObject({ read: 'ready', publish: 'off', budget: 'unsupported' });
+    expect(rows.find((r) => r.provider === 'tiktok')!.cells.publish).toBe('not_connected');
+    expect(rows.find((r) => r.provider === 'snapchat')!.cells.read).toBe('not_connected');
+    expect(capabilityRows(ready, true).find((r) => r.provider === 'instagram')!.cells.publish).toBe('ready');
+  });
+});

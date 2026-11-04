@@ -71,8 +71,17 @@ const CompetitorWatchPage = lazy(() => import('@/pages/CompetitorWatch/Competito
 // every other page: its code stays out of the bundle every Sales user downloads.
 const MarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace'));
 const RequireMarketingWorkspace = lazy(() => import('@/pages/Marketing/MarketingWorkspace').then((m) => ({ default: m.RequireMarketingWorkspace })));
-const StudioWorkspace = lazy(() => import('@/pages/Marketing/StudioWorkspace'));
-const MarketingLanding = lazy(() => import('@/pages/Marketing/StudioWorkspace').then((m) => ({ default: m.MarketingLanding })));
+// The workspace around the developer's journey (docs/marketing-workspace.md): its shell gives
+// the pages below the same Studio context as before.
+const MarketingShell = lazy(() => import('@/pages/Marketing/workspace/MarketingShell'));
+const MarketingHome = lazy(() => import('@/pages/Marketing/workspace/HomePage').then((m) => ({ default: m.HomePage })));
+const MarketingProjects = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const MarketingProject = lazy(() => import('@/pages/Marketing/workspace/ProjectsPage').then((m) => ({ default: m.ProjectPage })));
+const MarketingCalendar = lazy(() => import('@/pages/Marketing/workspace/CalendarPage').then((m) => ({ default: m.CalendarPage })));
+const MarketingResults = lazy(() => import('@/pages/Marketing/workspace/ResultsPage').then((m) => ({ default: m.ResultsPage })));
+const MarketingRules = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulesPage })));
+const MarketingRule = lazy(() => import('@/pages/Marketing/workspace/RulesPage').then((m) => ({ default: m.RulePage })));
+const MarketingReadiness = lazy(() => import('@/pages/Marketing/workspace/ReadinessPage').then((m) => ({ default: m.ReadinessPage })));
 const PaidAdsPage = lazy(() => import('@/pages/Marketing/paidAds/PaidAdsPage').then((m) => ({ default: m.PaidAdsPage })));
 const CampaignDetail = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.CampaignDetail })));
 const SocialAccounts = lazy(() => import('@/pages/Marketing/social/SocialPage').then((m) => ({ default: m.SocialAccounts })));
@@ -524,21 +533,29 @@ export default function App() {
           <Route path="/settings/project-details/:projectId" element={<RequireConfigAccess pageId="settings_website"><ProjectPageRedirect /></RequireConfigAccess>} />
           <Route path="/logs" element={<RequireConfigAccess pageId="logs"><LogsPage /></RequireConfigAccess>} />
           {/* ── The Marketing workspace ─────────────────────────────────────
-              Three sections and a settings gear. Each section asks for the
-              permission that opens it; a person's own content and tasks stay open
-              to every marketing member, because an assignee works from them.
+              Home, Projects, Studio, Social, Ads and Results (docs/marketing-workspace.md).
+              Each tab and page asks for the permission that opens it; a person's own
+              content and tasks stay open to every marketing member, because an assignee
+              works from them. /m sends someone without the home to their first tab.
               Addresses of the older pages land on /m. */}
-          <Route element={<RequireMarketingWorkspace><StudioWorkspace /></RequireMarketingWorkspace>}>
-            <Route path="/m" element={<MarketingLanding />} />
+          <Route element={<RequireMarketingWorkspace><MarketingShell /></RequireMarketingWorkspace>}>
+            <Route path="/m" element={<MarketingHome />} />
+            <Route path="/m/readiness" element={<RequirePageAccess pageId="marketing_readiness"><MarketingReadiness /></RequirePageAccess>} />
+            <Route path="/m/projects" element={<RequirePageAccess pageId="marketing_projects"><MarketingProjects /></RequirePageAccess>} />
+            <Route path="/m/projects/:projectId" element={<RequirePageAccess pageId="marketing_projects"><MarketingProject /></RequirePageAccess>} />
+            <Route path="/m/results" element={<RequirePageAccess pageId="marketing_results"><MarketingResults /></RequirePageAccess>} />
+            <Route path="/m/rules" element={<RequirePageAccess pageId="marketing_rules"><MarketingRules /></RequirePageAccess>} />
+            <Route path="/m/rules/:ruleId" element={<RequirePageAccess pageId="marketing_rules"><MarketingRule /></RequirePageAccess>} />
             <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><PaidAdsPage /></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><CampaignDetail /></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
             <Route element={<RequirePageAccess pageId="marketing_social"><Outlet /></RequirePageAccess>}>
               <Route path="/m/social" element={<SocialAccounts />} />
               <Route path="/m/publishing" element={<OrganicPublishing />} />
-              <Route path="/m/calendar" element={<OrganicPublishing />} />
+              <Route path="/m/calendar" element={<MarketingCalendar />} />
             </Route>
             <Route path="/m/social/results" element={<RequirePageAccess pageId="marketing_results"><SocialResults /></RequirePageAccess>} />
+            <Route path="/m/library" element={<RequirePageAccess pageId="marketing_library"><MarketingAssetLibrary /></RequirePageAccess>} />
             <Route path="/m/organic" element={<Navigate to="/m/publishing" replace />} />
             <Route path="/m/content" element={<ContentTasks />} />
             <Route path="/m/my-work" element={<ContentTasks />} />
@@ -562,7 +579,6 @@ export default function App() {
             <Route path="/m/settings" element={<MarketingStudioSettings />} />
           </Route>
           <Route element={<RequireMarketingWorkspace><MarketingWorkspace /></RequireMarketingWorkspace>}>
-            <Route path="/m/library" element={<RequirePageAccess pageId="marketing_library"><MarketingAssetLibrary /></RequirePageAccess>} />
             <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><RequireService path="/api/marketing"><CompetitorWatchPage /></RequireService></RequirePageAccess>} />
             <Route path="/m/library/*" element={<Navigate to="/m/library" replace />} />
             <Route path="/m/settings/*" element={<Navigate to="/m/settings" replace />} />

@@ -1,0 +1,88 @@
+# Marketing workspace: one journey per project
+
+Rebuilt on 2026-11-03 from the marketing platform study (`D:/Coding/Projects/Wassel/research/2026-11-03-marketing-platforms`: eleven competitors, the source audit and its 24-ticket plan). The old workspace sorted work by tool (Paid ads, Social, Studio), so a developer could not see a project's marketing in one place, or what was waiting on them. The new one follows the developer's own path:
+
+**Approved project facts → designs and words → review → a post or a paused campaign → enquiries → visits → signed reservations → the next brief.**
+
+Nothing here sends, spends or publishes by itself. Every external action keeps its own switch (`AGENTS.md`, capability table) and its own permission.
+
+## Sections
+
+| Tab | Address | Opens with | What a developer does there |
+| --- | --- | --- | --- |
+| Home | `/m` | `overview.view` | What needs them now, every project's journey, and what the company has connected |
+| Projects | `/m/projects`, `/m/projects/:id` | `facts.view` | A project's approved facts against live inventory, and everything made, posted and advertised for it |
+| Studio | `/m/content`, `/m/studio/*` | `content.view` / `studio.view` | Requests from brief to approved file, the writer, the designer and the brand |
+| Social | `/m/calendar`, `/m/social`, `/m/social/results` | `content.view` / `publishing.schedule` | The plan (target dates), what is scheduled at the provider, the accounts, and post results |
+| Ads | `/m/campaigns`, `/m/rules` | `campaigns.view` / `rules.view` | Campaigns, ad sets and ads with budget owner and results; notify-only rules and their checks |
+| Results | `/m/results` | `performance.view` | Per project and campaign: leads, clients, visits, signed reservations, cancellations, sales and cost, with coverage |
+
+The settings gear keeps its blocks, plus what can work for this company today (readiness).
+
+## Approved facts and freshness
+
+A project's marketing facts are the quotable fields of its record: name, status, the available price, area and bedroom ranges, unit types, handover, payment plan, location and features (the same fields the writer quotes, `worker/src/marketing/script/facts.ts`, kept by the database's rollup triggers). Unit counts are shown but are not part of the fingerprint, so one sale does not stale every design.
+
+- `app_marketing_facts` keeps every approval of a project's facts: the facts, their fingerprint, who approved them and when. Rows are never changed.
+- A content item's final approval records the project's fingerprint (`app_approval.facts`).
+- When the live fingerprint differs, the item is **stale**: it shows what changed, and it cannot be scheduled, released or put into a paid ad until someone with `content.recheck` confirms it still holds (an event, `facts_confirmed`) or it is revised. Published work is flagged for an owned review; nothing is withdrawn or swapped automatically.
+- Items approved before this release have no fingerprint: **not checked**, labelled, and not blocked.
+
+## States a person can trust
+
+- **Creative:** draft, in review, changes requested, approved, stale (facts changed).
+- **Delivery:** planned (a target date only), scheduled (a provider job exists), handed over, confirmed (a link and a time from the provider), needs attention, uncertain (never retried blindly).
+- **Paid objects:** configured status, effective status and parent are three facts, never one switch. The budget owner (campaign or ad set) is named.
+- **Meta changes:** one unresolved change per object, enforced by the database (`app_meta_changes_one_unresolved`). A recheck confirms it, or, once 15 minutes have passed and Meta still shows the old value, records that it never happened.
+- **Queued posts** name the provider account they were queued for. A replaced account holds the post; a handed-over post is looked up on the account it went to.
+- **Numbers:** unknown, partial and zero are different. Meta's numbers say how much of the period the import covers.
+
+## Rules (notify-only)
+
+A rule watches Meta objects over a window (spend, results, cost per result, frequency, CTR) and, when its conditions match, notifies the people it names. It never changes anything at Meta.
+
+- Each save is a new version; every check keeps the version, the window, the data's as-of time and coverage, and per object: checked, excluded (with the reason), matched or held back (cooldown, the daily notice limit).
+- Excluded always: objects with an unresolved change, objects a person paused (their reason stands), and paused objects unless the rule includes them.
+- A check whose data is not fully imported for its window is skipped, with the reason, instead of concluding anything.
+- Checks run when someone presses Check now. Automatic checks need a timer, which is a capability change (off).
+
+## Permissions
+
+| Key | What it allows |
+| --- | --- |
+| `overview.view` | The marketing home |
+| `facts.view` | See projects' marketing facts and the work made for them |
+| `facts.approve` | Approve the facts marketing may use for a project |
+| `content.recheck` | Confirm that an approved design or post still holds after its project's facts changed |
+| `rules.view` | See rules and their checks |
+| `rules.manage` | Create, change, switch on and check rules |
+
+The existing keys keep their meaning (`docs/marketing-sections.md`). The database checks every key (`app_private.has`); the screens only hide what a role cannot use. The new keys follow what roles already held, so no one loses access: everyone in marketing gets the home; `facts.view` follows `content.view`, `campaigns.view` or `studio.view`; `facts.approve` and `rules.manage` follow `campaigns.manage`; `content.recheck` follows `studio.approve` or `content.override`; `rules.view` follows `campaigns.view`.
+
+## What the study's audit found, and where it stands
+
+| Gap | What it was | Here |
+| --- | --- | --- |
+| G1 | An uncertain Meta change did not block a second one | Closed: one unresolved change per object in the database; the server refuses early; a recheck settles a change Meta never made |
+| G2 | Missing Meta numbers read as zero on Paid ads | Closed before this work (`20261103600100_paid_ads_coverage.sql`) |
+| G3 | Attribution guessed the creative round by time | Closed for new touches: the round comes from the ad's own approval; older ads say `inferred` |
+| G4 | A replaced TikTok or Snapchat account could inherit a queued post | Closed: the queue records the provider account; the runner holds a replaced one |
+| G5 | Edited or out-of-date facts kept their old checks | Closed for release: approval keeps the facts; stale work cannot be scheduled, queued, built into an ad or turned on until confirmed or revised |
+| G6 | Planning promised a schedule that was switched off | Closed: target dates are planning only (`plan_date`), separate from the provider schedule |
+| G7 | No rules, paid Snapchat or social inbox | Rules: notify-only, checked by hand. Paid Snapchat and a comments inbox are not built: the study says they follow pilot demand |
+
+Found on the way: saving a campaign preset never worked (`ON CONFLICT (id)` named the function's variable); fixed by naming the constraint. The server's permission helper fell back to a legacy check that let `campaigns.push` and `publishing.schedule` holders through on an error, spending actions included; it now refuses.
+
+## Not in this release
+
+- Automatic rule checks: `app_private.mw_rule_check` is ready for a timer; adding one is a reviewed capability change.
+- The designer and templates: the studio designer session builds them; the Studio tab links to them.
+- The writer pages keep their own section links (`src/pages/Marketing/studio/common.tsx`); inside this workspace they could defer to the shell's.
+
+## Checks
+
+- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 15 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations.
+- `src/pages/Marketing/workspace/workspace.test.ts`: navigation by role, Riyadh dates and Saudi weeks, fact wording, results by project, readiness cells.
+- `api/_lib/meta/management.test.ts`, `api/_lib/instagram/runner.test.ts`, `api/_lib/workspaceAccess.test.ts`: G1, the resume check, G4 and the permission helper.
+- `marketing-workspace-preview.html`: every page with synthetic data, by role, in Arabic and English (`npm run dev`, then open it).
+- Before releasing to a company: a rolled-back trial of the migration on it (every exact-text patch must find its line; `plpgsql_check` clean).

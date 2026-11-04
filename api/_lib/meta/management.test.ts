@@ -10,6 +10,8 @@ function fixture(after: MetaNode = node()) {
   const calls: string[] = [];
   const store: ChangeStore = {
     level: vi.fn(async () => 'campaign' as const),
+    unresolved: vi.fn(async (): Promise<ChangeRow | null> => null),
+    stale: vi.fn(async (): Promise<{ content_id: string; title: string }[]> => []),
     open: vi.fn(async () => { calls.push('open'); return 'c1'; }),
     finish: vi.fn(async () => undefined),
     mirror: vi.fn(async () => undefined),
@@ -56,6 +58,44 @@ describe('one change at Meta', () => {
     const second = await recheckChange('c1', f.store, f.client);
     expect(second.status).toBe('confirmed');
     expect(f.client.manageNode).not.toHaveBeenCalled();
+  });
+  it('sends nothing while an earlier change is still attempted or uncertain', async () => {
+    for (const status of ['attempted', 'uncertain']) {
+      const f = fixture(node({ status: 'PAUSED' }));
+      vi.mocked(f.store.unresolved).mockResolvedValue({ id: 'c0', meta_id: ID, level: 'campaign', action: 'pause', requested: { status: 'PAUSED' }, status, created_at: '' });
+      await expect(applyChange(ID, { action: 'resume' }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 409 });
+      expect(f.calls).toEqual([]);
+      expect(f.client.readNode).not.toHaveBeenCalled();
+    }
+  });
+  it('turns nothing on whose designs no longer match their project, and pausing still works', async () => {
+    const f = fixture(node({ status: 'ACTIVE' }));
+    vi.mocked(f.store.stale).mockResolvedValue([{ content_id: 'c9', title: 'Launch post' }]);
+    await expect(applyChange(ID, { action: 'resume' }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 409 });
+    expect(f.calls).toEqual([]);
+    const pause = fixture(node({ status: 'PAUSED' }));
+    vi.mocked(pause.store.stale).mockResolvedValue([{ content_id: 'c9', title: 'Launch post' }]);
+    await expect(applyChange(ID, { action: 'pause' }, 'u1', pause.store, pause.client)).resolves.toMatchObject({ status: 'confirmed' });
+    expect(pause.store.stale).not.toHaveBeenCalled();
+  });
+  it('a recheck settles a change Meta never made, only once the wait is over', async () => {
+    const created = Date.parse('2026-11-03T10:00:00Z');
+    const row = (status: string): ChangeRow => ({ id: 'c1', meta_id: ID, level: 'campaign', action: 'pause', before: { status: 'ACTIVE' }, requested: { status: 'PAUSED' }, status, created_at: new Date(created).toISOString() });
+    // Meta still shows ACTIVE a few minutes later: it may yet show the pause.
+    const soon = fixture(node({ status: 'ACTIVE' }));
+    vi.mocked(soon.store.change).mockResolvedValue(row('uncertain'));
+    await expect(recheckChange('c1', soon.store, soon.client, created + 5 * 60_000)).resolves.toMatchObject({ status: 'uncertain', reason: 'change_not_confirmed' });
+    // Long past the wait, still ACTIVE as before: it never happened, and a new change may be asked for.
+    const late = fixture(node({ status: 'ACTIVE' }));
+    vi.mocked(late.store.change).mockResolvedValue(row('uncertain'));
+    await expect(recheckChange('c1', late.store, late.client, created + 20 * 60_000)).resolves.toMatchObject({ status: 'rejected', reason: 'not_applied' });
+    expect(late.store.finish).toHaveBeenCalledWith('c1', 'rejected', 'not_applied');
+    // Something else entirely (neither before nor requested) stays uncertain for a person to look at.
+    const other = fixture();
+    vi.mocked(other.client.readNode).mockResolvedValue(node({ status: 'ARCHIVED' }));
+    vi.mocked(other.store.change).mockResolvedValue(row('uncertain'));
+    await expect(recheckChange('c1', other.store, other.client, created + 20 * 60_000)).resolves.toMatchObject({ status: 'uncertain' });
+    for (const f of [soon, late, other]) expect(f.client.manageNode).not.toHaveBeenCalled();
   });
   it('refuses what is not this company\'s', async () => {
     const unknown = fixture();

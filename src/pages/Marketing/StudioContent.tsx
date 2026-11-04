@@ -33,6 +33,7 @@ import { Modal, Field } from "./StudioForms";
 import { ExecutionCard } from "./StudioPages";
 import { SchedulePublication } from "./StudioPublishing";
 import { ContentFilesPanel } from "./ContentFilesPanel";
+import { FreshnessBanner } from "./workspace/FreshnessBanner";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { FORMAT_LABEL, needsCaption } from "@/lib/marketingOS/formats";
 
@@ -247,7 +248,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
     <>
       <Link className="app-back" to={s.href("/m/content")}>
         {s.ar ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}{" "}
-        {s.text("المحتوى والمهام", "Content & Tasks")}
+        {s.text("الطلبات", "Requests")}
       </Link>
       <div className="app-section-head">
         <div>
@@ -303,6 +304,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           </div>
         ))}
       </div>
+      {/* Whether the approved work still matches its project's facts (docs/marketing-workspace.md). */}
+      <FreshnessBanner contentId={c.id} />
       <ErrorNotice error={error} />
       {c.row_id && (
         <div className="app-notice">

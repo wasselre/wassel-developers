@@ -29,7 +29,7 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
     links: [
       { to: '/m/content', ar: 'الطلبات', en: 'Requests', page: null, owns: ['/m/content', '/m/my-work'] },
       { to: '/m/studio', ar: 'الكاتب', en: 'Writer', page: 'marketing_studio', owns: ['/m/studio', '/m/studio/cards', '/m/studio/profiles', '/m/studio/learn'] },
-      { to: '/m/studio/designer', ar: 'المصمم', en: 'Designer', page: 'marketing_studio', owns: ['/m/studio/designer'] },
+      { to: '/m/studio/designer', ar: 'المصمم', en: 'Designer', page: 'marketing_designer', owns: ['/m/studio/designer'] },
       { to: '/m/studio/brand', ar: 'الهوية', en: 'Brand', page: 'marketing_studio', owns: ['/m/studio/brand'] },
       { to: '/m/library', ar: 'الملفات', en: 'Files', page: 'marketing_library', owns: ['/m/library'] },
     ],

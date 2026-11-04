@@ -33,8 +33,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_home: { kind: 'marketing', key: 'overview.view' },
   marketing_readiness: { kind: 'marketing', key: 'overview.view' },
   marketing_projects: { kind: 'marketing', key: 'facts.view' },
-  // The Studio tab: the requests (content.view) or the writer and brand (studio.view).
-  marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view']] },
+  // The Studio tab: the requests (content.view), the writer and brand (studio.view) or the designer (designer.view).
+  marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view'], ['marketing', 'designer.view']] },
   marketing_rules: { kind: 'marketing', key: 'rules.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
   sales_workspace: { kind: 'sales' },

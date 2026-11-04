@@ -88,6 +88,7 @@ CREATE TABLE public.mos_writing_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid
 await load('_ai_billing_core.sql');
 await load('_ai_budget_waits.sql');
 await load('_ai_billing_fixes.sql');
+await load('_ai_billing_notices.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -231,7 +232,16 @@ await check('the ceiling is the allowance until the admins choose one; near it, 
   const m = await monthRow();
   assert.equal(m.refused_calls, 2); assert.ok(m.reached_at);
   // SAR 7.50 is left: small calls still fit, so the admins hear that larger tasks wait, not that AI stopped.
-  assert.equal((await notices('ai_budget_tight:' + month + ':300')).length, 1, 'larger tasks waiting is told once');
+  const tight = await notices('ai_budget_tight:' + month + ':300');
+  assert.equal(tight.length, 1, 'larger tasks waiting is told once');
+  assert.match(tight[0].body_en, /SAR 7\.50 is left of SAR 300\b/, 'notices show halalas');
+  assert.match(tight[0].body_en, /WhatsApp assistant hands chats to your team/);
+  // A feature whose usual call no longer fits waits, and the page says it is the little left, not the ceiling.
+  const usual = await scalar(`select reserve_usd from app_ai_features where key = 'studio_writer'`);
+  await q(`update app_ai_features set reserve_usd = 5 where key = 'studio_writer'`);
+  const writer = (await call(PEOPLE.owner, 'app_ai_usage', null)).features.find((f) => f.key === 'studio_writer');
+  assert.equal(writer.blocked, 'budget_tight');
+  await q(`update app_ai_features set reserve_usd = $1 where key = 'studio_writer'`, [usual]);
   assert.equal((await notices('ai_budget:' + month + ':300:100')).length, 0, 'AI has not paused while small calls fit');
   assert.equal((await call(PEOPLE.owner, 'app_ai_usage', null)).budget_state, 'tight');
   assert.equal((await server('app_ai_reserve', 'translation', 'worker/translateProvider', null, 0.01, {})).ok, true);
@@ -270,6 +280,9 @@ await check('an admin raises the ceiling and AI goes on; others cannot', async (
   assert.equal(m.reached_at, null); near(m.approved_ceiling_sar, 600);
   assert.deepEqual([...m.alerted_pcts].sort((a, b) => a - b), [50]);
   assert.equal((await notices('ai_budget:' + month + ':600:50')).length, 0, 'raising the ceiling sends no burst of alerts');
+  const stale = await q(`select dedupe_key, read_at from notifications where kind = 'ai_billing' and (dedupe_key like 'ai_budget:' || $1 || ':300:%' or dedupe_key like 'ai_budget_tight:' || $1 || ':300:%')`, [month]);
+  assert.ok(stale.length >= 2 && stale.every((n) => n.read_at), 'the old ceiling\'s "paused" and "close to it" notices close');
+  assert.equal((await call(PEOPLE.owner, 'app_ai_notices')).filter((n) => /paused: this month's ceiling/.test(n.title_en)).length, 0);
   assert.equal((await server('app_ai_reserve', 'whatsapp_assistant', 'api/_lib/appAgent', null, 2, {})).ok, true);
   assert.equal(await scalar(`select count(*)::int from app_access_audit where action = 'ai_billing_settings_save'`), 1);
 });
@@ -331,9 +344,11 @@ await check('a rejected key pauses the feature at once with one alert, then lets
   let f = await one(`select * from app_ai_features where key = 'client_summary'`);
   assert.equal(f.state, 'paused'); assert.equal(f.paused_reason, 'rejected_key');
   assert.equal((await notices('ai_paused:client_summary')).length, 1);
-  const openAlerts = () => q(`select * from system_alerts where kind = 'ai_feature_paused:client_summary' and resolved_at is null`);
-  assert.equal((await openAlerts()).length, 1, 'Wassel is told: only Wassel can fix a key');
-  assert.match((await notices('ai_paused:client_summary'))[0].body_en, /Wassel has been told/);
+  const companyAlerts = () => q(`select * from system_alerts where kind like 'ai_feature_paused:%'`);
+  assert.equal((await companyAlerts()).length, 0, 'no alert in the company\'s own database: its board would show the provider\'s raw error');
+  assert.match((await notices('ai_paused:client_summary'))[0].body_en, /on Wassel's side.*contact Wassel/);
+  assert.ok(!/Wassel has been told/.test((await notices('ai_paused:client_summary'))[0].body_en), 'nothing claims Wassel was told');
+  assert.match((await server('app_ai_fleet_position')).paused[0].detail, /invalid x-api-key/, 'Wassel reads the error in the fleet report');
   const refused = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
   assert.equal(refused.reason, 'feature_paused');
   await q(`update app_ai_features set retry_at = now() - interval '1 second' where key = 'client_summary'`);
@@ -344,14 +359,13 @@ await check('a rejected key pauses the feature at once with one alert, then lets
   f = await one(`select * from app_ai_features where key = 'client_summary'`);
   assert.equal(f.state, 'paused'); assert.ok(new Date(f.retry_at) > new Date());
   assert.equal((await notices('ai_paused:client_summary')).length, 1, 'a failed try sends no second alert');
-  assert.equal((await q(`select * from system_alerts where kind = 'ai_feature_paused:client_summary'`)).length, 1, 'nor a second alert to Wassel');
   await q(`update app_ai_features set retry_at = now() - interval '1 second' where key = 'client_summary'`);
   const second = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
   await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', input: 1000, meta: { ai_hold_id: second.hold_id } });
   f = await one(`select * from app_ai_features where key = 'client_summary'`);
   assert.equal(f.state, 'on'); assert.equal(f.failures, 0);
   assert.equal((await q(`select * from notifications where dedupe_key like 'ai_paused:client_summary%' and read_at is null`)).length, 0, 'the notice closes itself');
-  assert.equal((await openAlerts()).length, 0, 'and so does Wassel\'s alert');
+  assert.equal((await companyAlerts()).length, 0);
   await resetMonth();
 });
 
@@ -428,6 +442,10 @@ await check('notices: each person reads and closes their own', async () => {
   assert.equal((await call(PEOPLE.owner, 'app_ai_notices')).length, 1, 'someone else cannot close it');
   await call(PEOPLE.owner, 'app_ai_notice_read', mine[0].id);
   assert.equal((await call(PEOPLE.owner, 'app_ai_notices')).length, 0);
+  // A past month's ceiling notice no longer holds, even unread.
+  await q(`insert into notifications(user_id, workspace, kind, title_ar, title_en, dedupe_key) values ($1, 'system', 'ai_billing', 'قديم', 'old ceiling', $2)`,
+    [PEOPLE.owner, `ai_budget:${lastMonth}:300:100:${PEOPLE.owner}`]);
+  assert.equal((await call(PEOPLE.owner, 'app_ai_notices')).length, 0);
   await resetMonth();
 });
 
@@ -467,7 +485,10 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   assert.equal(inv.number, 'WD-TEST-' + lastMonth.slice(0, 7).replace('-', ''));
   near(inv.total_sar, 57.5, 0.01); assert.equal(inv.connector_status, 'not_connected');
   assert.equal(Number(await scalar(`select sum(amount_sar) from app_ai_credit`)), 0, 'the credit is used up');
-  assert.equal((await notices('ai_invoice:' + inv.number)).length, 1);
+  const due = await notices('ai_invoice:' + inv.number + ':');
+  assert.equal(due.length, 1);
+  assert.match(due[0].title_en, /SAR 57\.50 due/, 'the amount to the halala');
+  assert.equal(due[0].url, '/settings/ai-usage/invoice/' + inv.id, 'the notice opens the invoice');
   // The month list says how the month was paid: from credit, and by this invoice.
   const listed = (await call(PEOPLE.owner, 'app_ai_usage', null)).months.find((x) => x.month === lastMonth);
   near(listed.from_credit_sar, 100, 0.01); near(listed.extra_sar, 50, 0.01); assert.equal(listed.invoice.number, inv.number);
@@ -487,6 +508,7 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   await server('app_ai_payment_paid', invPay.id, 'pay-3', Number(invPay.amount_halalas));
   const paid = await one(`select * from app_ai_invoices where id = $1`, [inv.id]);
   assert.equal(paid.status, 'paid'); assert.equal(paid.paid_method, 'card');
+  assert.ok((await notices('ai_invoice:' + inv.number + ':')).every((n) => n.read_at), 'a paid invoice\'s "due" notice closes');
   assert.match(await serverRefusal('app_ai_payment_start', 'invoice', null, inv.id, PEOPLE.owner) ?? '', /not open/);
   assert.match(await serverRefusal('app_ai_invoice_void', inv.id, 'wrong') ?? '', /unpaid/, 'a paid invoice is never voided');
   await resetMonth();
@@ -501,6 +523,9 @@ await check('an invoice issued in error is voided and the month invoiced again',
   await server('app_ai_invoice_void', fig.invoice_id, 'buyer name was wrong');
   const re = await server('app_ai_invoice_reissue', lastMonth);
   assert.equal(re.invoice_number, fig.invoice_number + '-R1');
+  assert.ok((await notices('ai_invoice:' + fig.invoice_number + ':')).every((n) => n.read_at), 'the voided invoice is no longer shown as due');
+  assert.equal((await notices('ai_invoice_void:' + fig.invoice_id)).length, 1, 'the admins hear it was cancelled');
+  assert.equal((await notices('ai_invoice:' + re.invoice_number + ':')).filter((n) => !n.read_at).length, 1, 'its replacement is due');
   const rows = await q(`select number, status from app_ai_invoices where month = $1 order by issued_at, number`, [lastMonth]);
   assert.deepEqual(rows.map((r) => r.status).sort(), ['issued', 'void']);
   assert.equal((await call(PEOPLE.owner, 'app_ai_usage', lastMonth)).invoice.number, re.invoice_number, 'the page shows the live invoice');

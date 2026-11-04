@@ -20,7 +20,7 @@ export function Panel({ title, hint, actions, children }: { title: string; hint?
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div className="min-w-0">
           <h3 className="text-base font-bold text-chocolate">{title}</h3>
-          {hint && <p className="text-xs text-charcoal/50 mt-1 leading-relaxed">{hint}</p>}
+          {hint && <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{hint}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2 shrink-0 max-w-full">{actions}</div>}
       </div>
@@ -29,8 +29,10 @@ export function Panel({ title, hint, actions, children }: { title: string; hint?
   );
 }
 
-export function Button({ children, onClick, disabled, tone = 'primary', type = 'button', label }: {
+export function Button({ children, onClick, disabled, tone = 'primary', type = 'button', label, id }: {
   children: ReactNode; onClick?: () => void; disabled?: boolean; tone?: 'primary' | 'secondary' | 'danger'; type?: 'button' | 'submit'; label?: string;
+  /** Lets a page give focus back to this button (after a confirmation, say). */
+  id?: string;
 }) {
   const tones = {
     primary: 'bg-copper text-white hover:bg-copper/90',
@@ -38,14 +40,14 @@ export function Button({ children, onClick, disabled, tone = 'primary', type = '
     danger: 'bg-white border border-red-200 text-red-600 hover:bg-red-50',
   };
   return (
-    <button type={type} aria-label={label} onClick={onClick} disabled={disabled}
+    <button type={type} id={id} aria-label={label} onClick={onClick} disabled={disabled}
       className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition disabled:opacity-50 ${tones[tone]}`}>
       {children}
     </button>
   );
 }
 
-export const inputClass = 'w-full border border-sand rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-copper/30';
+export const inputClass = 'w-full border border-sand rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-copper';
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -83,5 +85,5 @@ export function ScopePicker({ value, onChange, max = 'all', disabled, label }: {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-charcoal/40 py-6 text-center">{children}</p>;
+  return <p className="text-sm text-charcoal/70 py-6 text-center">{children}</p>;
 }

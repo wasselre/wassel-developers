@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { api, runSql } from './lib/supabase.mjs';
 import { ensureProject, readCompanySecrets, writeCompanySecrets } from './lib/project.mjs';
 import { deployHosting } from './lib/hosting.mjs';
+import { partyProblems } from './lib/aiBilling.mjs';
 
 const ORGANIZATION_SLUG = process.env.FLEET_SUPABASE_ORG ?? 'pumwemuzkbtkcnxcxbng';
 const REGION = 'ap-south-1';
@@ -161,9 +162,14 @@ async function main() {
     const prefix = `WD-${slug.toUpperCase()}`.slice(0, 25);
     // Wassel's own invoice details live in the ignored .fleet folder, never in the repository.
     const issuerFile = '.fleet/wassel-issuer.json';
-    const issuer = existsSync(issuerFile) ? JSON.parse(readFileSync(issuerFile, 'utf8')) : null;
+    let issuer = existsSync(issuerFile) ? JSON.parse(readFileSync(issuerFile, 'utf8')) : null;
+    const issuerProblems = issuer ? partyProblems('issuer', issuer) : [];
+    if (issuerProblems.length) {
+      console.log(`${issuerFile} is not usable on invoices, so it is not applied:\n  ${issuerProblems.join('\n  ')}`);
+      issuer = null;
+    }
     await runSql(ref, `SELECT public.app_ai_billing_configure(${quote(JSON.stringify({ invoice_prefix: prefix, ...(issuer ? { issuer } : {}) }))}::jsonb)`);
-    console.log(`AI invoice prefix ${prefix}; ${issuer ? `Wassel's details from ${issuerFile}` : `no ${issuerFile}: set Wassel's details before the first invoice`}; `
+    console.log(`AI invoice prefix ${prefix}; ${issuer ? `Wassel's details from ${issuerFile}` : `Wassel's details not set: set them before the first invoice`}; `
       + `plan, margin and VAT from the defaults. The buyer's details: node scripts/fleet/ai-billing.mjs configure --slug ${slug} --buyer-file <json>`);
   } else {
     console.log('AI billing is not in this chain yet');

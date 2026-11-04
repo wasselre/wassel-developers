@@ -102,7 +102,7 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
             <div className="whitespace-nowrap">{t('Due', 'تاريخ الاستحقاق')}: {dayText(inv.due_on, isAr)}</div>
             <div className={inv.status === 'paid' ? 'text-emerald-700 font-bold' : inv.status === 'void' ? 'text-red-700 font-bold' : 'text-amber-700 font-bold'}>
               {inv.status === 'paid' ? t(`Paid ${inv.paid_method === 'card' ? 'by card' : 'by bank transfer'}`, `مدفوعة ${inv.paid_method === 'card' ? 'بالبطاقة' : 'بالتحويل البنكي'}`)
-                : inv.status === 'void' ? t('Void', 'ملغاة') : t('Open', 'غير مدفوعة')}
+                : inv.status === 'void' ? t('Void', 'ملغاة') : t('Unpaid', 'غير مدفوعة')}
             </div>
           </dl>
         </header>
@@ -115,12 +115,12 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
             <th className="text-start py-1">{t('Description', 'البيان')}</th><th className="text-end">{t('Amount', 'المبلغ')}</th>
           </tr></thead>
           <tbody>{inv.lines.map((l, i) => <tr key={i} className="border-b border-sand/20">
-            <td className="py-2">{isAr ? l.description_ar : l.description_en}</td><td className="text-end whitespace-nowrap">{money(l.net_sar)}</td>
+            <td className="py-2">{isAr ? l.description_ar : l.description_en}</td><td className="ps-4 text-end whitespace-nowrap">{money(l.net_sar)}</td>
           </tr>)}</tbody>
           <tfoot>
-            <tr><td className="pt-3 text-end text-charcoal/70">{t('Before VAT', 'قبل الضريبة')}</td><td className="pt-3 text-end whitespace-nowrap">{money(inv.net_sar)}</td></tr>
-            <tr><td className="text-end text-charcoal/70">{t(`VAT ${inv.vat_pct}%`, `ضريبة القيمة المضافة ${inv.vat_pct}٪`)}</td><td className="text-end whitespace-nowrap">{money(inv.vat_sar)}</td></tr>
-            <tr><td className="pt-1 text-end font-bold text-chocolate">{t('Total', 'الإجمالي')}</td><td className="pt-1 text-end font-bold text-chocolate whitespace-nowrap">{money(inv.total_sar)}</td></tr>
+            <tr><td className="pt-3 text-end text-charcoal/70">{t('Before VAT', 'قبل الضريبة')}</td><td className="ps-4 pt-3 text-end whitespace-nowrap">{money(inv.net_sar)}</td></tr>
+            <tr><td className="text-end text-charcoal/70">{t(`VAT ${inv.vat_pct}%`, `ضريبة القيمة المضافة ${inv.vat_pct}٪`)}</td><td className="ps-4 text-end whitespace-nowrap">{money(inv.vat_sar)}</td></tr>
+            <tr><td className="pt-1 text-end font-bold text-chocolate">{t('Total', 'الإجمالي')}</td><td className="ps-4 pt-1 text-end font-bold text-chocolate whitespace-nowrap">{money(inv.total_sar)}</td></tr>
           </tfoot>
         </table>
         {inv.statement && <section className="mt-6">
@@ -139,7 +139,7 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
             <tbody>{inv.statement.by_feature.map((f) => <tr key={f.feature} className="border-t border-sand/20">
               <td className="py-1">{isAr ? f.label_ar ?? f.feature : f.label_en ?? f.feature}</td>
               <td className="text-end text-charcoal/70">{countText(f.calls, isAr)}</td>
-              <td className="text-end whitespace-nowrap">{money(f.sar)}</td>
+              <td className="ps-4 text-end whitespace-nowrap">{money(f.sar)}</td>
             </tr>)}</tbody>
           </table>
         </section>}

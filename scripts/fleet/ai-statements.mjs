@@ -48,6 +48,7 @@ if (adminKey) {
 
 let mismatches = 0;
 let notClosed = 0;
+let unsent = 0;
 for (const company of companiesFrom(args)) {
   const read = readOnly((sql) => runSql(company.ref, sql));
   const [installed] = await read("SELECT to_regprocedure('public.app_ai_month_summary(date)') IS NOT NULL AS ok");
@@ -89,18 +90,33 @@ for (const company of companiesFrom(args)) {
     blockers.push(`an invoice is due but ${!details.issuer ? "Wassel's" : "the buyer's"} details are not set (ai-billing.mjs configure)`);
   }
   if (blockers.length) { notClosed += 1; console.log(`  NOT CLOSED: ${blockers.join('; ')}`); continue; }
-  const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}) AS c`);
-  const c = closed.c;
+  // One company the database refuses (an earlier month still open, calls still running) never
+  // stops the others.
+  let c;
+  try {
+    const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}) AS c`);
+    c = closed.c;
+  } catch (error) {
+    notClosed += 1;
+    console.log(`  NOT CLOSED: the database refused: ${String(error.message).slice(0, 300)}`);
+    continue;
+  }
   console.log(`  closed: ${c.invoice_number ? `invoice ${c.invoice_number}, SAR ${c.total_sar} with VAT` : 'within the allowance, no invoice'}`);
   if (c.invoice_id && connector === 'file') {
-    const [exported] = await read(`SELECT public.app_ai_invoice_export(${quote(c.invoice_id)}::uuid) AS e`);
-    const dir = join('.fleet', 'invoices');
-    mkdirSync(dir, { recursive: true });
-    const path = join(dir, `${company.slug}-${c.invoice_number}.json`);
-    writeFileSync(path, `${JSON.stringify(exported.e, null, 2)}\n`);
-    await runSql(company.ref, `SELECT public.app_ai_invoice_connector_set(${quote(c.invoice_id)}::uuid, 'file', 'sent', ${quote(path)}, NULL, NULL)`);
-    console.log(`  invoice written to ${path} for the invoicing tool`);
+    try {
+      const [exported] = await read(`SELECT public.app_ai_invoice_export(${quote(c.invoice_id)}::uuid) AS e`);
+      const dir = join('.fleet', 'invoices');
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, `${company.slug}-${c.invoice_number}.json`);
+      writeFileSync(path, `${JSON.stringify(exported.e, null, 2)}\n`);
+      await runSql(company.ref, `SELECT public.app_ai_invoice_connector_set(${quote(c.invoice_id)}::uuid, 'file', 'sent', ${quote(path)}, NULL, NULL)`);
+      console.log(`  invoice written to ${path} for the invoicing tool`);
+    } catch (error) {
+      unsent += 1;
+      console.log(`  ! invoice ${c.invoice_number} was issued but not written for the invoicing tool: ${String(error.message).slice(0, 300)}`);
+    }
   }
 }
 if (notClosed) console.log(`\n${notClosed} ${notClosed === 1 ? 'company was' : 'companies were'} not closed: see NOT CLOSED above.`);
-process.exit(mismatches || notClosed ? 1 : 0);
+if (unsent) console.log(`${unsent} issued ${unsent === 1 ? 'invoice was' : 'invoices were'} not written for the invoicing tool: see ! above.`);
+process.exit(mismatches || notClosed || unsent ? 1 : 0);

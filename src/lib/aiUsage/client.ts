@@ -10,8 +10,8 @@ import { sar } from '@/lib/commerce/format';
 export type AiFeatureState = 'on' | 'paused';
 export type AiPauseReason = 'failures' | 'rejected_key' | 'quota' | 'manual';
 export type AiCallClass = 'billable' | 'failed' | 'unknown' | 'priced_late' | 'wassel' | 'blocked' | null;
-/** Why a feature that is on cannot start a call now. */
-export type AiBlocked = 'budget_reached' | 'hourly_cap' | 'feature_paused';
+/** Why a feature that is on cannot start a call now: the ceiling, too little left for its usual call, its hourly limit. */
+export type AiBlocked = 'budget_reached' | 'budget_tight' | 'hourly_cap' | 'feature_paused';
 /** This month: open, close to the ceiling (larger tasks wait), or closed (nothing fits). */
 export type AiBudgetState = 'open' | 'tight' | 'closed';
 
@@ -224,8 +224,8 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
 /** What a paused feature's reason means to the company, in its words. */
 export function pauseText(reason: AiPauseReason | null, isAr: boolean): string {
   switch (reason) {
-    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل. أُبلغت وصل وستعالج ذلك، وتُعاد المحاولة كل ساعة' : 'The AI provider refused Wassel\'s key. Wassel has been told and is fixing it; it tries again every hour';
-    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه. أُبلغت وصل وستعالج ذلك، وتُعاد المحاولة كل ساعة' : 'The provider account hit its limit. Wassel has been told and is fixing it; it tries again every hour';
+    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'The AI provider refused Wassel\'s key. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
+    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'The provider account hit its limit. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
     case 'failures': return isAr ? 'فشلت عدة طلبات متتالية، وتُعاد المحاولة بعد قليل' : 'Several calls failed in a row; it tries again shortly';
     case 'manual': return isAr ? 'أوقفها أحد المشرفين' : 'Paused by an admin';
     default: return '';
@@ -237,10 +237,17 @@ export function canResume(reason: AiPauseReason | null): boolean {
   return reason === 'manual' || reason === 'failures';
 }
 
-/** Why a feature that is on would wait now. */
-export function blockedText(b: AiBlocked | null, isAr: boolean): string {
+/** Why a feature that is on would wait now; for the WhatsApp assistant, what that means for chats. */
+export function blockedText(b: AiBlocked | null, isAr: boolean, feature?: string): string {
+  if (feature === 'whatsapp_assistant' && (b === 'budget_reached' || b === 'budget_tight')) {
+    return isAr ? 'تتحوّل المحادثات إلى فريقك حتى يُرفع السقف' : 'Chats go to your team until the ceiling is raised';
+  }
+  if (feature === 'whatsapp_assistant' && b === 'hourly_cap') {
+    return isAr ? 'تتحوّل المحادثات إلى فريقك حتى تنتهي الساعة' : 'Chats go to your team until the hour is over';
+  }
   switch (b) {
     case 'budget_reached': return isAr ? 'تنتظر: بلغ الاستخدام سقف هذا الشهر' : 'Waiting: this month\'s ceiling is reached';
+    case 'budget_tight': return isAr ? 'تنتظر: المتبقي هذا الشهر لا يكفي لمهمتها المعتادة' : 'Waiting: too little is left this month for its usual task';
     case 'hourly_cap': return isAr ? 'تنتظر: بلغت الحد المسموح في الساعة' : 'Waiting: its hourly limit is reached';
     default: return '';
   }

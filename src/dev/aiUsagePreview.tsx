@@ -29,10 +29,12 @@ const people = [
 
 function usage(): AiUsage {
   const closed = mode === 'closed';
-  const used = closed ? 300.42 : mode === 'tight' ? 296.1 : 138.6;
+  const used = closed ? 300.42 : mode === 'tight' ? 299.7 : 138.6;
   const held = mode === 'open' ? 1.2 : 0;
-  // Close to the ceiling, the larger features' usual call no longer fits; at it, nothing does.
-  const bigBlocked = mode === 'open' ? null : 'budget_reached';
+  // Close to the ceiling (SAR 0.30 left), the WhatsApp assistant's usual reply (about SAR 0.49) no
+  // longer fits while smaller tasks still do; at the ceiling, nothing does.
+  const assistantBlocked = mode === 'tight' ? 'budget_tight' : closed ? 'budget_reached' : null;
+  const bigBlocked = closed ? 'budget_reached' : null;
   return {
     month: '2026-11-01', current_month: '2026-11-01', is_current: true, closed: false, time_zone: 'Asia/Riyadh',
     plan: { key: 'base', label_ar: 'الباقة الأساسية', label_en: 'Base plan' },
@@ -40,17 +42,17 @@ function usage(): AiUsage {
     used_sar: used, held_sar: held, remaining_sar: Math.max(0, 300 - used - held), budget_state: mode,
     over_sar: closed ? 0.42 : 0, from_credit_sar: 0, extra_sar: 0, absorbed_sar: closed ? 0.42 : 0, max_extra_sar: 0,
     reached_at: mode === 'open' ? null : '2026-11-03T18:20:00Z', vat_pct: 15,
-    waiting: mode === 'open' ? {} : { file_tagging: 4, client_summary: 2 },
+    waiting: closed ? { file_tagging: 4, client_summary: 2 } : {},
     calls: { billable: 1840, failed: 12, unknown: 0, free: 35, refused: mode === 'open' ? 0 : 9, priced_late: 1 },
     push_on: false,
     features: [
       { key: 'whatsapp_assistant', label_ar: 'مساعد واتساب', label_en: 'WhatsApp assistant', state: 'on', paused_reason: null, paused_at: null, retry_at: null,
-        blocked: closed ? 'budget_reached' : null, waiting: 0, calls: 1210, sar: closed ? 210.3 : 96.4, failed: 4 },
+        blocked: assistantBlocked, waiting: 0, calls: 1210, sar: closed ? 210.3 : 96.4, failed: 4 },
       { key: 'client_summary', label_ar: 'ملخص العميل', label_en: 'Client summary', state: 'on', paused_reason: null, paused_at: null, retry_at: null,
-        blocked: bigBlocked, waiting: mode === 'open' ? 0 : 2, calls: 402, sar: 31.9, failed: 0 },
+        blocked: bigBlocked, waiting: closed ? 2 : 0, calls: 402, sar: 31.9, failed: 0 },
       { key: 'file_tagging', label_ar: 'قراءة الملفات وتصنيفها', label_en: 'File reading and tagging',
         state: closed ? 'paused' : 'on', paused_reason: closed ? 'rejected_key' : null, paused_at: closed ? '2026-11-03T17:00:00Z' : null,
-        retry_at: closed ? '2026-11-03T19:00:00Z' : null, blocked: closed ? 'feature_paused' : bigBlocked, waiting: mode === 'open' ? 0 : 4,
+        retry_at: closed ? '2026-11-03T19:00:00Z' : null, blocked: closed ? 'feature_paused' : bigBlocked, waiting: closed ? 4 : 0,
         calls: 228, sar: closed ? 58.2 : 10.3, failed: 8 },
       { key: 'translation', label_ar: 'الترجمة', label_en: 'Translation', state: 'on', paused_reason: null, paused_at: null, retry_at: null,
         blocked: closed ? 'budget_reached' : null, waiting: 0, calls: 3, sar: 0.003, failed: 0 },

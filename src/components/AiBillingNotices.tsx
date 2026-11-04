@@ -70,11 +70,13 @@ export default function AiBillingNotices() {
 
   useEffect(() => {
     if (!open) return undefined;
+    // Keyboard users land in the list, and Escape brings them back to the button.
+    popRef.current?.querySelector<HTMLElement>('button')?.focus();
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (!popRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
@@ -85,7 +87,7 @@ export default function AiBillingNotices() {
   const countLabel = isAr ? `${label}: ${notices.length}` : `${label}: ${notices.length} open`;
 
   const toggle = () => {
-    if (open) { setOpen(false); return; }
+    if (open) { setOpen(false); btnRef.current?.focus(); return; }
     const rect = btnRef.current?.getBoundingClientRect();
     if (!rect) return;
     setPos(document.documentElement.dir === 'rtl'
@@ -100,6 +102,8 @@ export default function AiBillingNotices() {
       addToast(err instanceof Error ? err.message : String(err), 'error');
     }
     refresh();
+    // The list may have just emptied and gone: the focus goes back to where the alerts open.
+    btnRef.current?.focus();
   };
   const go = (n: AiNotice) => {
     setOpen(false);
@@ -122,7 +126,9 @@ export default function AiBillingNotices() {
                 <div className="font-bold text-amber-800 text-sm">{titleOf(n)}</div>
                 <p className="text-xs text-charcoal/70 mt-1 leading-relaxed">{bodyOf(n)}</p>
                 <div className="flex gap-3 mt-2 text-xs">
-                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold underline underline-offset-2">{isAr ? 'استخدام الذكاء الاصطناعي' : 'AI use'}</button>}
+                  {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold underline underline-offset-2">
+                    {n.url.includes('/invoice/') ? (isAr ? 'فتح الفاتورة' : 'Open the invoice') : (isAr ? 'استخدام الذكاء الاصطناعي' : 'AI use')}
+                  </button>}
                   <button type="button" onClick={() => void read(n)} className="text-charcoal/60 underline underline-offset-2">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
                 </div>
               </div>

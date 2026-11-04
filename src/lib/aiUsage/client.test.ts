@@ -25,12 +25,15 @@ describe('the AI use page helpers', () => {
     expect(canResume('failures')).toBe(true);
     expect(canResume('rejected_key')).toBe(false);
     expect(canResume('quota')).toBe(false);
-    expect(pauseText('rejected_key', false)).toMatch(/Wassel has been told/);
-    expect(pauseText('quota', true)).toContain('أُبلغت وصل');
+    expect(pauseText('rejected_key', false)).toMatch(/on Wassel's side.*contact Wassel/);
+    expect(pauseText('rejected_key', false)).not.toMatch(/has been told/);
+    expect(pauseText('quota', true)).toContain('من جهة وصل');
   });
 
-  it('say why a working feature waits', () => {
-    expect(blockedText('budget_reached', false)).toMatch(/ceiling/);
+  it('say why a working feature waits, and what it means for the WhatsApp assistant', () => {
+    expect(blockedText('budget_reached', false)).toMatch(/ceiling is reached/);
+    expect(blockedText('budget_tight', false)).toMatch(/too little is left/);
+    expect(blockedText('budget_tight', false, 'whatsapp_assistant')).toMatch(/Chats go to your team/);
     expect(blockedText('hourly_cap', true)).toContain('الساعة');
     expect(blockedText(null, false)).toBe('');
   });

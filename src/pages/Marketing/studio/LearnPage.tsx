@@ -8,6 +8,22 @@ import { ErrorNotice, Status, dateText, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
 import { StudioNav, useAct, useLoad } from "./common";
 import { useAiCostConfirm } from "@/components/AiCostConfirm";
+import { studioWriter } from "../../../../config/runtimeBindings.js";
+
+type ArCase = "nom" | "acc" | "gen";
+/** A count of posts or profiles in Arabic's number forms (1, 2, 3 to 10, 11 to 99, hundreds), or in English. */
+function countOf(n: number, ar: boolean, c: ArCase, noun: "post" | "profile"): string {
+  if (!ar) return `${n} ${noun}${n === 1 ? "" : "s"}`;
+  const w = noun === "post"
+    ? { one: c === "acc" ? "منشوراً واحداً" : "منشور واحد", two: c === "nom" ? "منشوران" : "منشورين", few: "منشورات", many: "منشوراً", hundred: "منشور" }
+    : { one: c === "acc" ? "ملفاً واحداً" : "ملف واحد", two: c === "nom" ? "ملفان" : "ملفين", few: "ملفات", many: "ملفاً", hundred: "ملف" };
+  if (n === 1) return w.one;
+  if (n === 2) return w.two;
+  const tail = n % 100;
+  if (tail >= 3 && tail <= 10) return `${n} ${w.few}`;
+  if (tail >= 11) return `${n} ${w.many}`;
+  return `${n} ${w.hundred}`;
+}
 
 const STAGES: { key: string; ar: string; en: string }[] = [
   { key: "gather", ar: "جمع المنشورات", en: "Gathering the posts" },
@@ -33,9 +49,11 @@ export function LearnPage() {
   const canMake = useHas("marketing", "studio.make");
   const posts = useLoad(() => api.posts());
   const run = useLoad(() => api.latestRun());
-  // While the writer is off nothing would read, so the page neither estimates nor starts.
+  // The writer reads only once Wassel has started it here and the company switched it on; until
+  // then the page neither estimates nor starts a reading.
   const setup = useLoad(() => api.setup());
-  const writerOff = setup.data ? !setup.data.enabled : false;
+  const deploymentOn = studioWriter.activation.enabled;
+  const writerReady = deploymentOn && setup.data?.enabled === true;
   const types = useLoad(async () => {
     const r = await api.latestRun();
     return r?.status === "types_ready" ? api.types(r.id) : [];
@@ -47,7 +65,7 @@ export function LearnPage() {
   const startReading = async () => {
     const n = posts.data?.length ?? 0;
     const go = await confirmCost({ feature: "studio_writer", units: n + 1,
-      what: { ar: `قراءة ${n} من المنشورات وإيجاد أنواعها`, en: `Reading ${n} posts and finding their types` } });
+      what: { ar: `قراءة ${countOf(n, true, "gen", "post")} وإيجاد أنواعها`, en: `Reading ${countOf(n, false, "gen", "post")} and finding their types` } });
     if (go) await act(async () => { await api.act("run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."));
   };
   const [text, setText] = useState("");
@@ -81,7 +99,7 @@ export function LearnPage() {
           <Field full label={s.text("النص", "The text")}><textarea rows={9} value={text} disabled={!canMake} onChange={(e) => setText(e.target.value)} /></Field>
           <div className="app-meta-row">
             <button className="app-btn primary" disabled={busy || !canMake || !pasted.length} onClick={() => void act(async () => { await api.act("posts_add", { text, source: "pasted" }); setText(""); await posts.reload(); }, s.text("أُضيفت المنشورات.", "Posts added."))}>
-              {s.text(`أضف ${pasted.length} منشوراً`, `Add ${pasted.length} posts`)}
+              {pasted.length ? s.text(`أضف ${countOf(pasted.length, true, "acc", "post")}`, `Add ${countOf(pasted.length, false, "acc", "post")}`) : s.text("أضف المنشورات", "Add the posts")}
             </button>
             <button className="app-btn" disabled={busy || !canMake} onClick={() => void act(async () => { const n = await api.act<{ added: number }>("posts_import"); await posts.reload(); if (!n.added) throw new Error(s.text("لا محتوى معتمد جديد في التطبيق.", "No new approved content in the app.")); }, s.text("أُضيف المحتوى المعتمد.", "Approved content added."))}>
               {s.text("من المحتوى المعتمد في التطبيق", "From approved content in the app")}
@@ -102,11 +120,14 @@ export function LearnPage() {
             ))}
           </div>
           {costDialog}
-          {canMake && writerOff && (
-            <div className="app-notice">{s.text("الكاتب غير مفعّل لهذه الشركة بعد، فلا تبدأ القراءة. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات.", "The writer is not switched on for this company yet, so no reading starts. An AI manager switches it on in Settings.")}</div>
-          )}
+          {canMake && setup.data && !writerReady && (deploymentOn
+            ? <div className="app-notice">
+                {s.text("الكاتب غير مفعّل لهذه الشركة، فلا تبدأ القراءة. يفعّله مسؤول الذكاء الاصطناعي من إعدادات الكاتب.", "The writer is switched off for this company, so no reading starts. An AI manager switches it on in the writer's settings.")}{" "}
+                <Link to={s.href("/m/settings?tab=writer")}>{s.text("إعدادات الكاتب", "The writer's settings")}</Link>
+              </div>
+            : <div className="app-notice">{s.text("لم تبدأ وصل تشغيل الكاتب لهذه الشركة بعد، فلا تبدأ القراءة. يمكنك إضافة المنشورات الآن.", "Wassel has not started the writer for this company yet, so no reading starts. You can add the posts now.")}</div>)}
           {canMake && (
-            <button className="app-btn primary" disabled={busy || reading || writerOff || !posts.data?.length} onClick={() => void startReading()}>
+            <button className="app-btn primary" disabled={busy || reading || !writerReady || !posts.data?.length} onClick={() => void startReading()}>
               {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}
             </button>
           )}
@@ -135,7 +156,7 @@ export function LearnPage() {
                     <span>
                       <strong>{s.ar ? t.name_ar : t.name_en}</strong>
                       <span className="app-muted">{s.ar ? t.definition_ar : t.definition_en}</span>
-                      <span className="sec-chips"><span>{s.text(`${t.posts} منشوراً`, `${t.posts} posts`)}</span><span>{TAG[t.use_tag][s.ar ? 0 : 1]}</span></span>
+                      <span className="sec-chips"><span>{s.text(countOf(t.posts, true, "nom", "post"), countOf(t.posts, false, "nom", "post"))}</span><span>{TAG[t.use_tag][s.ar ? 0 : 1]}</span></span>
                     </span>
                   </label>
                 ))}
@@ -147,7 +168,7 @@ export function LearnPage() {
                     {s.data.projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
                   </select>
                   <button className="app-btn primary" disabled={busy || !selected || !project} onClick={() => void act(async () => { await api.act("profiles_build", { run_id: r.id, project_id: project }); }, s.text("بدأ بناء الملفات. تجدها في «تنتظر موافقتك».", "The profiles are being drafted. Find them in Waiting for you."))}>
-                    {s.text(`ابنِ ${selected} ملفات`, `Draft ${selected} profiles`)}
+                    {selected ? s.text(`ابنِ ${countOf(selected, true, "acc", "profile")}`, `Draft ${countOf(selected, false, "acc", "profile")}`) : s.text("ابنِ الملفات", "Draft the profiles")}
                   </button>
                 </div>
               )}

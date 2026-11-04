@@ -40,14 +40,21 @@ if (args.includes('--json')) {
     console.log(`${slug} ${p.month.slice(0, 7)}: SAR ${p.used_sar} of ${p.ceiling_sar} (${share}%), allowance ${p.allowance_sar}, cost $${p.cost_usd}, `
       + `${p.calls.billable} charged / ${p.calls.failed} failed / ${p.calls.unknown} unknown / ${p.calls.priced_late ?? 0} priced late / ${p.calls.free} Wassel / ${p.calls.refused} refused`);
     const problems = [];
-    let needsWassel = 0;
+    let needsWassel = 0; // what makes the exit code 1: things Wassel must act on
     if (p.reached_at) problems.push(`ceiling reached ${p.reached_at}`);
-    for (const f of p.paused) problems.push(`${f.feature} paused (${f.reason}${f.detail ? `: ${String(f.detail).slice(0, 80)}` : ''})`);
+    // A pause an admin chose is theirs; a key, an account or failing calls are Wassel's to fix.
+    const wasselPauses = p.paused.filter((f) => f.reason !== 'manual');
+    for (const f of p.paused) {
+      problems.push(`${f.feature} paused (${f.reason === 'manual' ? "the company's admin chose it" : f.reason}${f.detail ? `: ${String(f.detail).slice(0, 80)}` : ''})`);
+    }
     for (const u of p.unknown_prices) problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
     if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
-    if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')}`);
-    for (const i of p.open_invoices) problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on} (${i.connector_status})`);
+    if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')} (ai-statements.mjs --close)`);
+    const today = new Date().toISOString().slice(0, 10);
+    const overdue = p.open_invoices.filter((i) => String(i.due_on) < today);
+    for (const i of p.open_invoices) problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${String(i.due_on) < today ? ' OVERDUE' : ''} (${i.connector_status})`);
     if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
+    needsWassel += wasselPauses.length + (p.open_months.length ? 1 : 0) + overdue.length;
     // Before the first invoice: a ceiling above the allowance can lead to one.
     const d = p.invoice_details;
     if (d && Number(p.admin_ceiling_sar) > Number(p.allowance_sar) && (!d.issuer || !d.buyer || !d.prefix)) {
@@ -63,7 +70,7 @@ if (args.includes('--json')) {
       else if (needed !== null && recorded < needed) { problems.push(`Anthropic spend limit $${recorded} is below the $${needed} the ceiling needs: raise it in the Console, then ai-keys.mjs --limit-set ${needed}`); needsWassel += 1; }
     }
     for (const line of problems) console.log(`  - ${line}`);
-    trouble += p.paused.length + p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel;
+    trouble += p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel;
   }
 }
 process.exit(trouble ? 1 : 0);

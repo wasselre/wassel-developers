@@ -20,7 +20,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { runSql } from './lib/supabase.mjs';
-import { companiesFrom, monthBounds } from './lib/aiBilling.mjs';
+import { companiesFrom, monthBounds, partyProblems } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -45,9 +45,14 @@ if (command === 'configure') {
   }).filter(([, v]) => v !== undefined));
   if (!Object.keys(patch).length) throw new Error('Nothing to set.');
   if (patch.invoice_prefix && !option('slug')) throw new Error('An invoice prefix belongs to one company: pass --slug.');
+  // Invoice details are checked before they reach an invoice: a misnamed field would print blank.
+  const problems = [...(patch.issuer ? partyProblems('issuer', patch.issuer) : []), ...(patch.buyer ? partyProblems('buyer', patch.buyer) : [])];
+  if (problems.length) throw new Error(`Not set:\n  ${problems.join('\n  ')}`);
   await each(async (c) => {
     const [r] = await runSql(c.ref, `SELECT public.app_ai_billing_configure(${json(patch)}) AS s`);
-    return `plan ${r.s.plan_key}, margin ${r.s.margin_pct}%, ${r.s.usd_to_sar} SAR/USD, VAT ${r.s.vat_pct}%, prefix ${r.s.invoice_prefix ?? '-'}, connector ${r.s.invoice_connector}`;
+    return `plan ${r.s.plan_key}, margin ${r.s.margin_pct}%, ${r.s.usd_to_sar} SAR/USD, VAT ${r.s.vat_pct}%, prefix ${r.s.invoice_prefix ?? '-'}, connector ${r.s.invoice_connector}`
+      // A month keeps the plan, margin and rate it opened with.
+      + (patch.plan_key || patch.margin_pct !== undefined || patch.usd_to_sar !== undefined ? '; plan, margin and rate apply from next month, this month keeps its own' : '');
   });
 } else if (command === 'plan') {
   const key = option('key');

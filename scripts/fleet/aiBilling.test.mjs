@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { anthropicCostByWorkspace, compareBill, keyMatchesHint, monthBounds, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
+import { anthropicCostByWorkspace, compareBill, keyMatchesHint, monthBounds, partyProblems, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
 
 describe('the fleet\'s AI billing pieces', () => {
+  it('refuse invoice details that would print blank or incomplete', () => {
+    const wassel = { name_en: 'Wassel', name_ar: 'وصل', vat_number: '300000000000003', address: 'Riyadh', iban: 'SA00 0000' };
+    expect(partyProblems('issuer', wassel)).toEqual([]);
+    expect(partyProblems('buyer', { name: 'Test Developer' })).toEqual([]);
+    expect(partyProblems('buyer', { legal_name: 'Test Developer' }).join(' ')).toMatch(/unknown field "legal_name".*a name is needed/);
+    expect(partyProblems('issuer', { name: 'Wassel' }).join(' ')).toMatch(/vat_number.*address.*iban/);
+    expect(partyProblems('buyer', [])).toEqual(['buyer: the file is not a JSON object']);
+  });
+
   it('read a month as Riyadh\'s, the way the companies count it', () => {
     expect(monthBounds('2026-11')).toEqual({ month: '2026-11-01', start: '2026-10-31T21:00:00.000Z', end: '2026-11-30T21:00:00.000Z' });
     expect(() => monthBounds('2026-13')).toThrow(/YYYY-MM/);

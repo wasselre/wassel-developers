@@ -110,3 +110,25 @@ export function keyMatchesHint(key, hint) {
 }
 
 export const workspaceName = (company) => `Wassel developers · ${company.nameEn ?? company.slug}`;
+
+/** The fields an AI invoice prints for Wassel (the issuer) and the buyer, each also as `<field>_ar` or `<field>_en`. */
+export const PARTY_FIELDS = ['name', 'vat_number', 'cr_number', 'address', 'bank_name', 'iban', 'account_name'];
+const PARTY_KEYS = new Set(PARTY_FIELDS.flatMap((field) => [field, `${field}_ar`, `${field}_en`]));
+const partyHas = (party, field) => [field, `${field}_ar`, `${field}_en`].some((k) => typeof party[k] === 'string' && party[k].trim() !== '');
+
+/**
+ * What would print wrong on an invoice from this issuer or buyer file: unknown fields (they would
+ * print blank), no name, and for Wassel its VAT number, address and IBAN. [] when it is usable.
+ */
+export function partyProblems(kind, party) {
+  if (!party || typeof party !== 'object' || Array.isArray(party)) return [`${kind}: the file is not a JSON object`];
+  const problems = Object.keys(party).filter((k) => !PARTY_KEYS.has(k))
+    .map((k) => `${kind}: unknown field "${k}" (an invoice prints ${PARTY_FIELDS.join(', ')}, each also as _ar or _en)`);
+  if (!partyHas(party, 'name')) problems.push(`${kind}: a name is needed (name, name_ar or name_en)`);
+  if (kind === 'issuer') {
+    for (const field of ['vat_number', 'address', 'iban']) {
+      if (!partyHas(party, field)) problems.push(`issuer: ${field} is needed on Wassel's invoices`);
+    }
+  }
+  return problems;
+}

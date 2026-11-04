@@ -20,7 +20,7 @@ export default function BackToSettings({ className = '' }: { className?: string 
   return (
     <button
       onClick={() => navigate('/settings')}
-      className={`inline-flex items-center gap-1.5 text-xs text-charcoal/50 hover:text-copper transition mb-4 ${className}`}
+      className={`inline-flex items-center gap-1.5 text-xs text-charcoal/70 hover:text-copper transition mb-4 ${className}`}
     >
       <ArrowLeft size={14} className="rtl:rotate-180" />
       <span>{isAr ? 'الإعدادات' : 'Settings'}</span>

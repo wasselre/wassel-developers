@@ -6,7 +6,7 @@ import { useWriterApi, useWriterLive, type FoundType, type RunStatus } from "@/l
 import { splitPastedPosts } from "@/lib/studioWriter/core";
 import { ErrorNotice, Status, dateText, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
-import { StudioNav, useAct, useLoad, usd } from "./common";
+import { StudioNav, useAct, useLoad } from "./common";
 import { useAiCostConfirm } from "@/components/AiCostConfirm";
 
 const STAGES: { key: string; ar: string; en: string }[] = [
@@ -33,6 +33,9 @@ export function LearnPage() {
   const canMake = useHas("marketing", "studio.make");
   const posts = useLoad(() => api.posts());
   const run = useLoad(() => api.latestRun());
+  // While the writer is off nothing would read, so the page neither estimates nor starts.
+  const setup = useLoad(() => api.setup());
+  const writerOff = setup.data ? !setup.data.enabled : false;
   const types = useLoad(async () => {
     const r = await api.latestRun();
     return r?.status === "types_ready" ? api.types(r.id) : [];
@@ -70,7 +73,7 @@ export function LearnPage() {
         </div>
       </div>
       <StudioNav />
-      <ErrorNotice error={posts.error ?? run.error ?? types.error} />
+      <ErrorNotice error={posts.error ?? run.error ?? types.error ?? setup.error} />
       <div className="sec-two">
         <section className="app-card">
           <h3 className="app-panel-title">{s.text("الصق منشورات", "Paste posts")}</h3>
@@ -99,8 +102,11 @@ export function LearnPage() {
             ))}
           </div>
           {costDialog}
+          {canMake && writerOff && (
+            <div className="app-notice">{s.text("الكاتب غير مفعّل لهذه الشركة بعد، فلا تبدأ القراءة. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات.", "The writer is not switched on for this company yet, so no reading starts. An AI manager switches it on in Settings.")}</div>
+          )}
           {canMake && (
-            <button className="app-btn primary" disabled={busy || reading || !posts.data?.length} onClick={() => void startReading()}>
+            <button className="app-btn primary" disabled={busy || reading || writerOff || !posts.data?.length} onClick={() => void startReading()}>
               {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}
             </button>
           )}
@@ -112,7 +118,7 @@ export function LearnPage() {
             <h3 className="app-panel-title">{s.text("آخر قراءة", "The latest reading")}</h3>
             <Status tone={r.status === "failed" ? "danger" : r.status === "types_ready" ? "success" : "purple"}>{statusText[r.status]}</Status>
           </div>
-          <p className="app-sidebar-note">{dateText(r.created_at, s.ar, true)} · {usd(r.cost_usd, s.ar)}</p>
+          <p className="app-sidebar-note">{dateText(r.created_at, s.ar, true)}</p>
           {r.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{r.error}</span></div>}
           {reading && (
             <ol className="sec-stages">

@@ -5,6 +5,12 @@ import { ErrorNotice, Status, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
 import { useAct, useLoad } from "./common";
 
+/** A company chooses a quality, never a supplier's model (docs/ai-billing.md). */
+const MODEL_LABELS: Record<string, { ar: string; en: string }> = {
+  "claude-opus-5-5": { ar: "أعلى جودة", en: "Highest quality" },
+  "claude-sonnet-5-5": { ar: "أسرع وأقل تكلفة", en: "Faster, costs less" },
+};
+
 /**
  * The company's own switch for the writer, and the profile new cards start with.
  * The switch is ai.manage's; the deployment's capability (config/studio-writer.json)
@@ -27,20 +33,20 @@ export function WriterSettingsCard() {
         {d && <Status tone={d.enabled ? "success" : "attention"}>{d.enabled ? s.text("مفعّل", "On") : s.text("غير مفعّل", "Off")}</Status>}
       </div>
       <ErrorNotice error={setup.error ?? profiles.error} />
-      <p className="app-sidebar-note">{s.text("كل نداء للذكاء الاصطناعي يُسجَّل في سجل الاستخدام. لا يبدأ الكاتب حتى يُفعَّل هنا ويعمل عامل الكاتب لهذه الشركة.", "Every AI call is recorded in the usage log. The writer starts only when it is on here and this company's writer worker is running.")}</p>
+      <p className="app-sidebar-note">{s.text("كل عملية للذكاء الاصطناعي تظهر في الإعدادات > استخدام الذكاء الاصطناعي بتكلفتها بالريال. لا يبدأ الكاتب حتى يُفعَّل هنا ويعمل عامل الكاتب لهذه الشركة.", "Every AI action shows in Settings > AI use with its cost in riyals. The writer starts only when it is on here and this company's writer worker is running.")}</p>
       {d && (
         <div className="app-fields">
           <Field full label={s.text("التشغيل", "Switch")}>
             <label className="app-check"><input type="checkbox" disabled={!canAi || busy} checked={d.enabled} onChange={(e) => void save({ is_enabled: e.target.checked })} />{s.text("السماح للكاتب بالعمل لهذه الشركة", "Let the writer work for this company")}</label>
           </Field>
-          <Field label={s.text("نموذج الكتابة", "Writing model")}>
+          <Field label={s.text("جودة الكتابة", "Writing quality")}>
             <select disabled={!canAi || busy} value={d.writer_model} onChange={(e) => void save({ writer_model: e.target.value })}>
-              {WRITER_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
+              {WRITER_MODELS.map((m) => <option key={m} value={m}>{MODEL_LABELS[m] ? s.text(MODEL_LABELS[m].ar, MODEL_LABELS[m].en) : s.text("أخرى", "Other")}</option>)}
             </select>
           </Field>
-          <Field label={s.text("نموذج القراءة والفحص", "Reading and checking model")}>
+          <Field label={s.text("جودة القراءة والفحص", "Reading and checking quality")}>
             <select disabled={!canAi || busy} value={d.reader_model} onChange={(e) => void save({ reader_model: e.target.value })}>
-              {WRITER_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
+              {WRITER_MODELS.map((m) => <option key={m} value={m}>{MODEL_LABELS[m] ? s.text(MODEL_LABELS[m].ar, MODEL_LABELS[m].en) : s.text("أخرى", "Other")}</option>)}
             </select>
           </Field>
           <Field full label={s.text("الملف الذي تبدأ به البطاقات الجديدة", "The profile new cards start with")}>

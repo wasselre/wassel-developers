@@ -47,9 +47,19 @@ describe('the AI use page helpers', () => {
     for (const email of ['@', '@example.test', 'local@', 'local@@example.test', 'local@example@test', 'local part@example.test', 'local@example test']) {
       expect(aiSupportContact({ email })).toBe('');
     }
+    const emailWhitespaceCodePoints = [9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279];
+    for (const codePoint of emailWhitespaceCodePoints) {
+      const whitespace = String.fromCodePoint(codePoint);
+      expect(aiSupportContact({ email: `local${whitespace}part@example.test` })).toBe('');
+      expect(aiSupportContact({ email: `local@example${whitespace}test` })).toBe('');
+      expect(aiSupportContact({ email: `${whitespace}support+ai@localhost${whitespace}` })).toBe('support+ai@localhost');
+    }
     const phone = '+966\u{00a0}11 000 0000';
     expect(aiSupportContact({ email: { legacy: true }, phone })).toBe('+966\u{00a0}11\u{00a0}000\u{00a0}0000');
     expect(aiSupportContact({ email: '@', phone })).toBe('+966\u{00a0}11\u{00a0}000\u{00a0}0000');
+    for (const codePoint of [160, 8239, 65279]) {
+      expect(aiSupportContact({ email: `local${String.fromCodePoint(codePoint)}part@example.test`, phone })).toBe(phone.replace(/ /g, String.fromCodePoint(160)));
+    }
     expect(aiSupportContact({ email: 'support@example.test', phone: 'not-a-phone' })).toBe('support@example.test');
     expect(aiSupportContact({ email: ' support+ai@localhost ', phone: 5 })).toBe('support+ai@localhost');
     expect(aiSupportContact({ email: ' support@example.test ', phone: 5 })).toBe('support@example.test');

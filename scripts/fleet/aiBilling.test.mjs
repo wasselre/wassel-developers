@@ -133,6 +133,13 @@ describe('the fleet\'s AI billing pieces', () => {
     for (const email of ['@', '@example.test', 'local@', 'local@@example.test', 'local@example@test', 'local part@example.test', 'local@example test']) {
       expect(contactProblems({ email })).toHaveLength(1);
     }
+    const emailWhitespaceCodePoints = [9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279];
+    for (const codePoint of emailWhitespaceCodePoints) {
+      const whitespace = String.fromCodePoint(codePoint);
+      expect(contactProblems({ email: `local${whitespace}part@example.test` })).toHaveLength(1);
+      expect(contactProblems({ email: `local@example${whitespace}test` })).toHaveLength(1);
+      expect(contactProblems({ email: `${whitespace}support+ai@localhost${whitespace}` })).toEqual([]);
+    }
     expect(contactProblems({ email: ' support+ai@localhost ', phone: '+966 11 000 0000' })).toEqual([]);
     expect(contactProblems({ email: 5, phone: { number: '+966110000000' } })).toHaveLength(2);
     expect(contactProblems({ email: ['support@example.test'], phone: 966110000000 })).toHaveLength(2);
@@ -364,6 +371,9 @@ describe('the fleet\'s AI billing pieces', () => {
     ['two addresses', ['configure', '--support-email', 'local@example@test'], /local-part@domain/],
     ['whitespace in the local part', ['configure', '--support-email', 'local part@example.test'], /local-part@domain/],
     ['whitespace in the domain', ['configure', '--support-email', 'local@example test'], /local-part@domain/],
+    ['NBSP in the local part', ['configure', '--support-email', 'local part@example.test'], /local-part@domain/],
+    ['NNBSP in the domain', ['configure', '--support-email', 'local@example test'], /local-part@domain/],
+    ['BOM in the local part', ['configure', '--support-email', 'local﻿part@example.test'], /local-part@domain/],
   ])('refuse %s in the billing CLI', async (_problem, args, message) => {
     const result = await runCli('ai-billing', args, async (sql) => { throw new Error(`Unexpected synthetic SQL: ${sql}`); });
     expect(result.exitCode).toBe(2);
@@ -373,6 +383,7 @@ describe('the fleet\'s AI billing pieces', () => {
 
   it.each([
     ['a trimmed plus-address without a forced domain suffix', ['configure', '--support-email', ' support+ai@localhost '], '"email":" support+ai@localhost "'],
+    ['NBSP, NNBSP and BOM around an address', ['configure', '--support-email', `${String.fromCodePoint(160)}${String.fromCodePoint(8239)}support+ai@localhost${String.fromCodePoint(65279)}`], `"email":"${String.fromCodePoint(160)}${String.fromCodePoint(8239)}support+ai@localhost${String.fromCodePoint(65279)}"`],
     ['a valid phone', ['configure', '--support-phone', '+966 11 000 0000'], '"phone":"+966 11 000 0000"'],
     ['explicit contact removal', ['configure', '--support-email', '', '--support-phone', ''], '"email":null,"phone":null'],
   ])('accept %s in the billing CLI', async (_contact, args, patch) => {

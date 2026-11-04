@@ -607,6 +607,7 @@ await check('a month within its allowance closes with a statement and no invoice
 
 await check('Wassel tunes plans, settings and features through the fleet only', async () => {
   await resetMonth();
+  const emailWhitespaceCodePoints = [9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279];
   assert.match(await refusal(PEOPLE.owner, 'app_ai_billing_configure', { margin_pct: 0 }) ?? '', /permission denied|Only Wassel/);
   assert.match(await serverRefusal('app_ai_billing_configure', { nonsense: 1 }) ?? '', /Unknown AI billing setting/);
   assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { legal_name: 'X' } }) ?? '', /unknown field legal_name; buyer: a name is needed/, 'details that would print blank are refused');
@@ -617,14 +618,29 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
       'the support contact is only an object of email and phone text');
   }
   await server('app_ai_billing_configure', { support_contact: { email: ' support+ai@localhost ', phone: '+966 11 000 0000' } });
+  assert.deepEqual((await one(`select support_contact from app_ai_billing_settings`)).support_contact,
+    { email: 'support+ai@localhost', phone: '+966 11 000 0000' }, 'a basic plus-address on a local domain is stored canonically');
   const beforeContactRefusals = await one(`select support_contact, version from app_ai_billing_settings`);
   assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { email: 'not-an-email' } }) ?? '', /needs @/);
   for (const email of ['@', '@example.test', 'local@', 'local@@example.test', 'local@example@test', 'local part@example.test', 'local@example test']) {
     assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { email } }) ?? '', /needs @.*local-part@domain/);
   }
+  for (const codePoint of emailWhitespaceCodePoints) {
+    const whitespace = String.fromCodePoint(codePoint);
+    for (const email of [`local${whitespace}part@example.test`, `local@example${whitespace}test`]) {
+      assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { email } }) ?? '', /needs @.*local-part@domain/,
+        `embedded ECMAScript whitespace U+${codePoint.toString(16).toUpperCase()} is refused`);
+    }
+  }
   assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { phone: 'not-a-phone' } }) ?? '', /needs a digit/);
   assert.deepEqual(await one(`select support_contact, version from app_ai_billing_settings`), beforeContactRefusals,
     'every refused contact leaves the previous valid contact and settings version unchanged');
+  for (const codePoint of emailWhitespaceCodePoints) {
+    const whitespace = String.fromCodePoint(codePoint);
+    const configured = await server('app_ai_billing_configure', { support_contact: { email: `${whitespace}support+ai@localhost${whitespace}` } });
+    assert.deepEqual(configured.support_contact, { email: 'support+ai@localhost', phone: '+966 11 000 0000' },
+      `surrounding ECMAScript whitespace U+${codePoint.toString(16).toUpperCase()} is trimmed and stored canonically`);
+  }
   await server('app_ai_billing_configure', { support_contact: { email: '', phone: '' } });
   await q(`update app_ai_billing_settings set support_contact = '{"email":5,"phone":{"number":123}}'::jsonb`);
   assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a stored non-text contact is neither configured nor printed');
@@ -643,6 +659,26 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   assert.ok(legacyNotice.body_en.includes('+966 11 000 0000'), 'the pause notice keeps the valid phone');
   await db.exec(`DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_months;
     UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL WHERE key = 'client_summary'`);
+  for (const codePoint of [160, 8239]) {
+    const legacyEmail = `support${String.fromCodePoint(codePoint)}@example.test`;
+    await q(`update app_ai_billing_settings set support_contact = jsonb_build_object('email', $1::text)`, [legacyEmail]);
+    assert.equal((await server('app_ai_fleet_position')).support_set, false,
+      `a legacy email containing U+${codePoint.toString(16).toUpperCase()} alone is not a support contact`);
+    await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: '401 invalid x-api-key' });
+    const whitespaceNotice = (await notices('ai_paused:client_summary'))[0];
+    assert.ok(whitespaceNotice && !whitespaceNotice.body_en.includes(legacyEmail) && !whitespaceNotice.body_en.includes('@'),
+      'the pause notice omits a legacy email with embedded ECMAScript whitespace');
+    await db.exec(`DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_months;
+      UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL WHERE key = 'client_summary'`);
+    await q(`update app_ai_billing_settings set support_contact = jsonb_build_object('email', $1::text, 'phone', $2::text)`, [legacyEmail, '+966 11 000 0000']);
+    assert.equal((await server('app_ai_fleet_position')).support_set, true, 'a valid phone still counts beside a whitespace-malformed legacy email');
+    await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: '401 invalid x-api-key' });
+    const phoneNotice = (await notices('ai_paused:client_summary'))[0];
+    assert.ok(phoneNotice && !phoneNotice.body_en.includes(legacyEmail) && phoneNotice.body_en.includes('+966 11 000 0000'),
+      'the pause notice omits the whitespace-malformed email and keeps the valid phone');
+    await db.exec(`DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_months;
+      UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL WHERE key = 'client_summary'`);
+  }
   await q(`update app_ai_billing_settings set support_contact = '[]'::jsonb`);
   assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a malformed stored contact is not set');
   await server('app_ai_billing_configure', { support_contact: { email: ' ', phone: null } });

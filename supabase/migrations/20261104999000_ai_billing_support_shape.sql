@@ -12,6 +12,10 @@ DECLARE allowed text[] := ARRAY['plan_key', 'margin_pct', 'usd_to_sar', 'vat_pct
   'invoice_prefix', 'invoice_connector', 'payment_terms_days', 'topup_min_sar', 'topup_max_sar',
   'provider_limit_usd', 'provider_workspace_id', 'support_contact']; k text; s public.app_ai_billing_settings; was public.app_ai_billing_settings;
   np public.app_ai_plans; starts date;
+  email_ws CONSTANT text := chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760)
+    || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199)
+    || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279);
+  email_pattern CONSTANT text := '^[^@' || email_ws || ']+@[^@' || email_ws || ']+$';
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only Wassel configures AI billing' USING ERRCODE = 'WS403'; END IF;
   SELECT * INTO was FROM public.app_ai_billing_settings WHERE id;
@@ -33,8 +37,8 @@ BEGIN
       RAISE EXCEPTION 'support_contact is {"email": text, "phone": text}' USING ERRCODE = 'WS422';
     END IF;
     IF jsonb_typeof(p_patch->'support_contact'->'email') = 'string'
-      AND nullif(btrim(p_patch->'support_contact'->>'email'), '') IS NOT NULL
-      AND btrim(p_patch->'support_contact'->>'email') !~ '^[^[:space:]@]+@[^[:space:]@]+$' THEN
+      AND nullif(btrim(p_patch->'support_contact'->>'email', email_ws), '') IS NOT NULL
+      AND btrim(p_patch->'support_contact'->>'email', email_ws) !~ email_pattern THEN
       RAISE EXCEPTION 'support_contact email needs @ in local-part@domain form' USING ERRCODE = 'WS422';
     END IF;
     IF jsonb_typeof(p_patch->'support_contact'->'phone') = 'string'
@@ -61,7 +65,10 @@ BEGIN
     provider_workspace_id = CASE WHEN p_patch ? 'provider_workspace_id' THEN p_patch->>'provider_workspace_id' ELSE provider_workspace_id END,
     support_contact = CASE WHEN p_patch ? 'support_contact' THEN jsonb_strip_nulls(
       (CASE WHEN jsonb_typeof(support_contact) = 'object' THEN support_contact ELSE '{}'::jsonb END)
-      || coalesce((SELECT jsonb_object_agg(e.key, CASE WHEN nullif(btrim(e.value #>> '{}'), '') IS NULL THEN 'null'::jsonb ELSE e.value END)
+      || coalesce((SELECT jsonb_object_agg(e.key, CASE WHEN e.key = 'email' THEN
+                       CASE WHEN nullif(btrim(e.value #>> '{}', email_ws), '') IS NULL THEN 'null'::jsonb
+                            ELSE to_jsonb(btrim(e.value #>> '{}', email_ws)) END
+                     WHEN nullif(btrim(e.value #>> '{}'), '') IS NULL THEN 'null'::jsonb ELSE e.value END)
                    FROM jsonb_each(p_patch->'support_contact') e), '{}'::jsonb)) ELSE support_contact END,
     version = version + 1, updated_at = now(), updated_by = NULL
    WHERE id RETURNING * INTO s;
@@ -93,6 +100,10 @@ CREATE OR REPLACE FUNCTION app_private.ai_breaker_observe(p_feature text, p_stat
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE f public.app_ai_features; err_kind text; reason text; wait interval; detail_en text; detail_ar text; contact text;
+  email_ws CONSTANT text := chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760)
+    || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199)
+    || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279);
+  email_pattern CONSTANT text := '^[^@' || email_ws || ']+@[^@' || email_ws || ']+$';
 BEGIN
   SELECT * INTO f FROM public.app_ai_features WHERE key = p_feature FOR UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
@@ -125,7 +136,7 @@ BEGIN
     retry_at = now() + wait, probe_until = NULL, failures = failures + 1, updated_at = now() WHERE key = f.key;
   SELECT CASE WHEN jsonb_typeof(s.support_contact) = 'object' THEN nullif(concat_ws(' · ',
     CASE WHEN jsonb_typeof(s.support_contact->'email') = 'string'
-      AND btrim(s.support_contact->>'email') ~ '^[^[:space:]@]+@[^[:space:]@]+$' THEN nullif(btrim(s.support_contact->>'email'), '') END,
+      AND btrim(s.support_contact->>'email', email_ws) ~ email_pattern THEN nullif(btrim(s.support_contact->>'email', email_ws), '') END,
     CASE WHEN jsonb_typeof(s.support_contact->'phone') = 'string'
       AND s.support_contact->>'phone' ~ '[0-9]' THEN nullif(btrim(s.support_contact->>'phone'), '') END), '') END
     INTO contact FROM public.app_ai_billing_settings s WHERE s.id;
@@ -146,6 +157,10 @@ CREATE OR REPLACE FUNCTION public.app_ai_fleet_position() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE cur date := app_private.ai_month_of(now()); m public.app_ai_months; s public.app_ai_billing_settings;
+  email_ws CONSTANT text := chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760)
+    || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199)
+    || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279);
+  email_pattern CONSTANT text := '^[^@' || email_ws || ']+@[^@' || email_ws || ']+$';
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only Wassel reads the fleet position' USING ERRCODE = 'WS403'; END IF;
   m := app_private.ai_month_view(cur);
@@ -161,8 +176,8 @@ BEGIN
       'buyer', cardinality(app_private.ai_party_problems('buyer', s.buyer)) = 0, 'prefix', s.invoice_prefix),
     'provider_limit_usd', s.provider_limit_usd, 'provider_workspace_id', s.provider_workspace_id,
     'support_set', CASE WHEN jsonb_typeof(s.support_contact) = 'object' THEN
-      (jsonb_typeof(s.support_contact->'email') = 'string' AND nullif(btrim(s.support_contact->>'email'), '') IS NOT NULL
-        AND btrim(s.support_contact->>'email') ~ '^[^[:space:]@]+@[^[:space:]@]+$')
+      (jsonb_typeof(s.support_contact->'email') = 'string' AND nullif(btrim(s.support_contact->>'email', email_ws), '') IS NOT NULL
+        AND btrim(s.support_contact->>'email', email_ws) ~ email_pattern)
       OR (jsonb_typeof(s.support_contact->'phone') = 'string' AND nullif(btrim(s.support_contact->>'phone'), '') IS NOT NULL
         AND s.support_contact->>'phone' ~ '[0-9]') ELSE false END,
     'uninvoiced_months', (SELECT coalesce(jsonb_agg(jsonb_build_object('month', mm.month, 'extra_sar', mm.summary->>'extra_sar') ORDER BY mm.month), '[]'::jsonb)

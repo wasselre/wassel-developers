@@ -44,8 +44,14 @@ describe('the AI use page helpers', () => {
     expect(aiSupportContact({ email: ['support@example.test'], phone: null })).toBe('');
     expect(aiSupportContact({ email: null, phone: 966110000000 })).toBe('');
     expect(aiSupportContact(null)).toBe('');
+    for (const email of ['@', '@example.test', 'local@', 'local@@example.test', 'local@example@test', 'local part@example.test', 'local@example test']) {
+      expect(aiSupportContact({ email })).toBe('');
+    }
     const phone = '+966\u{00a0}11 000 0000';
     expect(aiSupportContact({ email: { legacy: true }, phone })).toBe('+966\u{00a0}11\u{00a0}000\u{00a0}0000');
+    expect(aiSupportContact({ email: '@', phone })).toBe('+966\u{00a0}11\u{00a0}000\u{00a0}0000');
+    expect(aiSupportContact({ email: 'support@example.test', phone: 'not-a-phone' })).toBe('support@example.test');
+    expect(aiSupportContact({ email: ' support+ai@localhost ', phone: 5 })).toBe('support+ai@localhost');
     expect(aiSupportContact({ email: ' support@example.test ', phone: 5 })).toBe('support@example.test');
   });
 

@@ -130,8 +130,15 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(() => optionValue(['configure', '--support-email'], 'support-email')).toThrow(/needs a value/);
     expect(() => optionValue(['configure', '--support-email', '--support-phone', '+9661'], 'support-email')).toThrow(/needs a value/);
     expect(contactProblems({ email: 'not-an-email', phone: 'not-a-phone' })).toHaveLength(2);
+    for (const email of ['@', '@example.test', 'local@', 'local@@example.test', 'local@example@test', 'local part@example.test', 'local@example test']) {
+      expect(contactProblems({ email })).toHaveLength(1);
+    }
+    expect(contactProblems({ email: ' support+ai@localhost ', phone: '+966 11 000 0000' })).toEqual([]);
+    expect(contactProblems({ email: 5, phone: { number: '+966110000000' } })).toHaveLength(2);
+    expect(contactProblems({ email: ['support@example.test'], phone: 966110000000 })).toHaveLength(2);
     expect(contactProblems({ email: 'support@example.test', phone: '+966 11 000 0000' })).toEqual([]);
     expect(contactProblems({ email: '', phone: '' })).toEqual([]);
+    expect(contactProblems({ email: null, phone: null })).toEqual([]);
   });
 
   it('select all companies only when company selectors are intentionally absent', () => {
@@ -350,11 +357,33 @@ describe('the fleet\'s AI billing pieces', () => {
   it.each([
     ['a flag used as an option value', ['configure', '--support-email', '--support-phone', '+966110000000'], /needs a value/],
     ['a malformed support contact', ['configure', '--support-email', 'not-an-email'], /containing @/],
+    ['a bare @', ['configure', '--support-email', '@'], /local-part@domain/],
+    ['a missing local part', ['configure', '--support-email', '@example.test'], /local-part@domain/],
+    ['a missing domain', ['configure', '--support-email', 'local@'], /local-part@domain/],
+    ['a repeated @', ['configure', '--support-email', 'local@@example.test'], /local-part@domain/],
+    ['two addresses', ['configure', '--support-email', 'local@example@test'], /local-part@domain/],
+    ['whitespace in the local part', ['configure', '--support-email', 'local part@example.test'], /local-part@domain/],
+    ['whitespace in the domain', ['configure', '--support-email', 'local@example test'], /local-part@domain/],
   ])('refuse %s in the billing CLI', async (_problem, args, message) => {
     const result = await runCli('ai-billing', args, async (sql) => { throw new Error(`Unexpected synthetic SQL: ${sql}`); });
     expect(result.exitCode).toBe(2);
     expect(result.output).toMatch(message);
     expect(cli.runSql).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a trimmed plus-address without a forced domain suffix', ['configure', '--support-email', ' support+ai@localhost '], '"email":" support+ai@localhost "'],
+    ['a valid phone', ['configure', '--support-phone', '+966 11 000 0000'], '"phone":"+966 11 000 0000"'],
+    ['explicit contact removal', ['configure', '--support-email', '', '--support-phone', ''], '"email":null,"phone":null'],
+  ])('accept %s in the billing CLI', async (_contact, args, patch) => {
+    const result = await runCli('ai-billing', args, async (sql) => [{
+      s: { plan_key: 'base', margin_pct: 30, usd_to_sar: 3.75, vat_pct: 15, invoice_prefix: null, invoice_connector: null, ceiling_sar: null },
+    }]);
+    expect(result.exitCode).toBe(0);
+    expect(result.processExitCode).not.toBe(1);
+    expect(cli.runSql).toHaveBeenCalledOnce();
+    expect(cli.runSql.mock.calls[0][1]).toContain('app_ai_billing_configure');
+    expect(cli.runSql.mock.calls[0][1]).toContain(patch);
   });
 
   it('name each company\'s workspace after the company', () => {

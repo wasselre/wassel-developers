@@ -144,8 +144,8 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       ? 'الملخص غير متاح الآن لبلوغ الحد المسموح في الساعة. يستأنف التحديث تلقائيًا خلال الساعة.'
       : 'This summary is not available right now: the hourly AI limit is reached. It resumes by itself within the hour.')
     : (isAr
-      ? 'الذكاء الاصطناعي لهذه الميزة غير متاح الآن.'
-      : 'AI for this feature is not available right now.');
+      ? `الذكاء الاصطناعي لهذه الميزة غير متاح الآن. اطلب من ${adminNames} التحقق من هذه الميزة في استخدام الذكاء الاصطناعي. تتحقق هذه البطاقة من التحديثات تلقائيًا.`
+      : `AI for this feature is not available right now. Ask ${adminNames} to check this feature in AI use. This card checks for updates automatically.`);
 
   const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-40';
 

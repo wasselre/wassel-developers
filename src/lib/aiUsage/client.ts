@@ -230,12 +230,14 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
   return Math.min(100, Math.max(0, (u.used_sar / u.ceiling_sar) * 100));
 }
 
-/** Wassel's contact as one printable line; the phone's own spaces never wrap. */
+/** Wassel's usable contact as one printable line; the phone's own spaces never wrap. */
 export function aiSupportContact(support: AiUsage['support'] | null | undefined): string {
   const storedEmail = support?.email;
   const storedPhone = support?.phone;
-  const email = typeof storedEmail === 'string' ? storedEmail.trim() : '';
-  const phone = typeof storedPhone === 'string' ? storedPhone.trim().replace(/ /g, '\u{00a0}') : '';
+  const trimmedEmail = typeof storedEmail === 'string' ? storedEmail.trim() : '';
+  const trimmedPhone = typeof storedPhone === 'string' ? storedPhone.trim() : '';
+  const email = /^[^\s@]+@[^\s@]+$/.test(trimmedEmail) ? trimmedEmail : '';
+  const phone = /\d/.test(trimmedPhone) ? trimmedPhone.replace(/ /g, '\u{00a0}') : '';
   return [email, phone].filter(Boolean).join(' · ');
 }
 

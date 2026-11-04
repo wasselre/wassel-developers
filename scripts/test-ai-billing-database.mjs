@@ -95,6 +95,7 @@ await load('_ai_billing_operator.sql');
 await load('_ai_billing_contact.sql');
 await load('_ai_billing_handoffs.sql');
 await load('_ai_billing_corrections.sql');
+await load('_ai_billing_support_shape.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -615,14 +616,31 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
     assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: contact }) ?? '', /support_contact is/,
       'the support contact is only an object of email and phone text');
   }
+  await server('app_ai_billing_configure', { support_contact: { email: ' support+ai@localhost ', phone: '+966 11 000 0000' } });
+  const beforeContactRefusals = await one(`select support_contact, version from app_ai_billing_settings`);
   assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { email: 'not-an-email' } }) ?? '', /needs @/);
+  for (const email of ['@', '@example.test', 'local@', 'local@@example.test', 'local@example@test', 'local part@example.test', 'local@example test']) {
+    assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { email } }) ?? '', /needs @.*local-part@domain/);
+  }
   assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { phone: 'not-a-phone' } }) ?? '', /needs a digit/);
+  assert.deepEqual(await one(`select support_contact, version from app_ai_billing_settings`), beforeContactRefusals,
+    'every refused contact leaves the previous valid contact and settings version unchanged');
   await server('app_ai_billing_configure', { support_contact: { email: '', phone: '' } });
   await q(`update app_ai_billing_settings set support_contact = '{"email":5,"phone":{"number":123}}'::jsonb`);
   assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a stored non-text contact is neither configured nor printed');
   await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: '401 invalid x-api-key' });
   const malformedNotice = (await notices('ai_paused:client_summary'))[0];
   assert.ok(malformedNotice && !malformedNotice.body_en.includes('5') && !malformedNotice.body_en.includes('[object Object]'));
+  await db.exec(`DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_months;
+    UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL WHERE key = 'client_summary'`);
+  await q(`update app_ai_billing_settings set support_contact = '{"email":"@"}'::jsonb`);
+  assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a malformed legacy email alone is not a support contact');
+  await q(`update app_ai_billing_settings set support_contact = '{"email":"@","phone":"+966 11 000 0000"}'::jsonb`);
+  assert.equal((await server('app_ai_fleet_position')).support_set, true, 'a valid phone still counts beside a malformed legacy email');
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: '401 invalid x-api-key' });
+  const legacyNotice = (await notices('ai_paused:client_summary'))[0];
+  assert.ok(legacyNotice && !legacyNotice.body_en.includes('@'), 'the pause notice omits the malformed legacy email');
+  assert.ok(legacyNotice.body_en.includes('+966 11 000 0000'), 'the pause notice keeps the valid phone');
   await db.exec(`DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_months;
     UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL WHERE key = 'client_summary'`);
   await q(`update app_ai_billing_settings set support_contact = '[]'::jsonb`);

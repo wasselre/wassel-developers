@@ -19,11 +19,19 @@ export function optionValue(args, name) {
   return value;
 }
 
-/** Wassel's support contact: blank removes a value; a present value must be usable. */
+/** Wassel's support contact: blank removes a value; a present value must be usable text. */
 export function contactProblems(contact) {
   const problems = [];
-  if (contact.email && !contact.email.includes('@')) problems.push('--support-email needs an email address containing @.');
-  if (contact.phone && !/\d/.test(contact.phone)) problems.push('--support-phone needs a phone number containing at least one digit.');
+  const email = contact?.email;
+  const phone = contact?.phone;
+  if (email !== undefined && email !== null
+    && (typeof email !== 'string' || (email.trim() !== '' && !/^[^\s@]+@[^\s@]+$/.test(email.trim())))) {
+    problems.push('--support-email needs an email address containing @ in local-part@domain form.');
+  }
+  if (phone !== undefined && phone !== null
+    && (typeof phone !== 'string' || (phone.trim() !== '' && !/\d/.test(phone)))) {
+    problems.push('--support-phone needs a phone number containing at least one digit.');
+  }
   return problems;
 }
 

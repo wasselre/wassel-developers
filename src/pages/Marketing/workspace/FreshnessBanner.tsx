@@ -1,41 +1,99 @@
-import { useState } from 'react';
-import { CheckCircle2, FileWarning } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CalendarX, CheckCircle2, FileWarning, Megaphone } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
-import { explain } from './api';
-import { useOptionalWorkspace } from './context';
+import { marketingErrorText } from '@/lib/marketingOS/errors';
+import { Studio, dateText } from '../StudioWorkspace';
+import { platformName } from '../social/SocialPage';
+import { bookedOf, explain, needsReload, type Freshness, type Person } from './api';
+import { useCanOpen, useOptionalWorkspace } from './context';
 import { FRESHNESS, changeLines } from './facts';
 
-/** "Still holds": a person with content.recheck confirms approved work against the project's new facts. */
-export function FreshnessNote({ contentId, changes, onDone }: { contentId: string; changes: string[]; onDone?: () => void | Promise<void> }) {
+const nameOf = (p: Person, ar: boolean) => (ar ? p.name_ar || p.name_en : p.name_en || p.name_ar) || p.email || '';
+
+/** Who confirmed, when and why: the record a confirmation leaves. */
+export function ConfirmedLine({ f }: { f: Freshness }) {
+  const ar = useAppStore((s) => s.language) === 'ar';
+  const studio = useContext(Studio);
+  if (f.state !== 'confirmed') return null;
+  const who = f.confirmed_by ? studio?.personName(f.confirmed_by) : null;
+  return (
+    <p className="mw-fresh-line good"><CheckCircle2 size={15} aria-hidden />
+      {ar ? 'أُكّد أنه ما زال صحيحًا' : 'Confirmed still true'}{who ? ` · ${who}` : ''} · {dateText(f.confirmed_at, ar, true)}{f.note ? ` · «${f.note}»` : ''}
+    </p>
+  );
+}
+
+/**
+ * "Still holds": a person with content.recheck confirms approved work against the project's facts
+ * as they are now, with a reason. Works for stale work, and for work approved before facts were
+ * kept. The facts the person saw go with it, so a change in between is refused, not confirmed.
+ */
+export function FreshnessNote({ contentId, freshness, onDone }: { contentId: string; freshness: Freshness; onDone?: () => void | Promise<void> }) {
   const ar = useAppStore((s) => s.language) === 'ar';
   const w = useOptionalWorkspace();
   const canConfirm = useHas('marketing', 'content.recheck');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<Freshness | null>(null);
+  const [askers, setAskers] = useState<Person[] | null>(null);
   const text = (a: string, e: string) => (ar ? a : e);
+  useEffect(() => {
+    if (canConfirm || !w) return;
+    let active = true;
+    w.api.view<Person[]>('recheckers').then((p) => { if (active) setAskers(p); })
+      .catch((e) => { console.error('[marketing] recheckers', e); if (active) setAskers([]); });
+    return () => { active = false; };
+  }, [canConfirm, w]);
+  const fingerprint = 'fingerprint' in freshness ? freshness.fingerprint : undefined;
+  const reasonOk = note.trim().length >= 3;
   async function confirm() {
-    if (!w) return;
+    if (!w || !reasonOk) return;
     setBusy(true); setError(null);
     try {
-      await w.api.act('confirm_content', { content_id: contentId, note });
+      const after = await w.api.act<Freshness>('confirm_content', { content_id: contentId, note: note.trim(), fingerprint });
+      setDone(after); setNote('');
       await w.refreshFreshness();
       await onDone?.();
-    } catch (e) { console.error('[marketing] confirm content', e); setError(explain(e, ar)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      console.error('[marketing] confirm content', e);
+      setError(explain(e, ar));
+      // The facts moved while the person looked: show the new changes rather than the old.
+      if (needsReload(e)) { await w.refreshFreshness(); await onDone?.(); }
+    } finally { setBusy(false); }
   }
+  if (done?.state === 'confirmed') return <div className="mw-fresh-note" role="status"><ConfirmedLine f={done} /></div>;
+  const lines = freshness.state === 'stale' ? changeLines(freshness.changes, ar) : [];
+  const id = `mw-why-${contentId}`;
   return (
     <div className="mw-fresh-note">
-      <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
+      {freshness.state === 'stale' && (
+        <>
+          <p className="mw-fresh-since">{freshness.since === 'confirmed'
+            ? text('تغيّر منذ آخر تأكيد:', 'Changed since it was last confirmed:') : text('تغيّر منذ اعتماده:', 'Changed since it was approved:')}</p>
+          <ul>{lines.map((c) => <li key={c}>{c}</li>)}</ul>
+        </>
+      )}
+      {freshness.state === 'unchecked' && (
+        <p>{text('اعتُمد قبل أن يحفظ التطبيق حقائق المشاريع، فلا يُعرف هل يطابق حقائق اليوم. طابقه مرة واحدة، وبعدها يُنبَّه إليه كلما تغيّرت.',
+          'It was approved before the app kept project facts, so nobody knows whether it matches today’s. Check it once; after that it is flagged whenever they change.')}</p>
+      )}
       {canConfirm && w ? (
         <div className="mw-fresh-actions">
-          <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} aria-label={text('سبب التأكيد', 'Why it still holds')}
+          <label className="mw-sr" htmlFor={id}>{text('لماذا ما زال صحيحًا؟', 'Why does it still hold?')}</label>
+          <input id={id} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} aria-describedby={`${id}-hint`}
             placeholder={text('لماذا ما زال صحيحًا؟ مثال: السعر غير مذكور في التصميم', 'Why does it still hold? Example: the price is not on the design')} />
-          <button className="app-btn" disabled={busy} onClick={() => void confirm()}>{text('ما زال صحيحًا', 'Still holds')}</button>
+          <button className="app-btn" disabled={busy || !reasonOk || !fingerprint} onClick={() => void confirm()}>
+            {freshness.state === 'unchecked' ? text('يطابق حقائق اليوم', 'Matches today’s facts') : text('ما زال صحيحًا', 'Still holds')}
+          </button>
+          <span id={`${id}-hint`} className="app-muted mw-fresh-hint">{text('السبب مطلوب ويُحفظ مع اسمك والوقت.', 'A reason is required; it is kept with your name and the time.')}</span>
         </div>
       ) : (
-        <p className="app-muted">{text('يحتاج تأكيدًا من شخص يملك صلاحية مراجعة الأعمال بعد تغيّر الحقائق، أو مراجعة جديدة.', 'It needs a confirmation from someone allowed to recheck work after facts change, or a revision.')}</p>
+        <p className="app-muted">{text('يقرر ذلك من يملك صلاحية مراجعة الأعمال', 'Someone allowed to recheck work decides this')}
+          {askers && askers.length > 0 ? `: ${askers.map((p) => nameOf(p, ar)).join(text('، ', ', '))}.` : text('، مثل مدير التسويق.', ', such as a marketing manager.')}
+          {' '}{text('أو تُفتح له مراجعة ليُحدَّث.', 'Or it gets a revision to update it.')}</p>
       )}
       {error && <p className="app-notice danger" role="alert">{error}</p>}
     </div>
@@ -46,25 +104,66 @@ export function FreshnessNote({ contentId, changes, onDone }: { contentId: strin
 export function FreshnessBanner({ contentId }: { contentId: string }) {
   const ar = useAppStore((s) => s.language) === 'ar';
   const w = useOptionalWorkspace();
+  const studio = useContext(Studio);
+  const canOpen = useCanOpen();
+  const canSchedule = useHas('marketing', 'publishing.schedule');
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const f = w?.freshness[contentId];
   if (!w || !f || f.state === 'not_approved' || f.state === 'no_project') return null;
   const label = FRESHNESS[f.state];
   const text = (a: string, e: string) => (ar ? a : e);
+  async function cancel(executionId: string) {
+    if (!studio) return;
+    setError(null);
+    try { await studio.act('instagram_cancel', { id: executionId }); setConfirmCancel(null); await w?.refreshFreshness(); }
+    catch (e) { console.error('[marketing] cancel stale post', e); setError(marketingErrorText(e, ar)); }
+  }
   if (f.state === 'stale' || f.state === 'project_missing') {
+    const booked = bookedOf(f);
+    const posts = booked?.posts ?? [];
+    const ads = booked?.ads ?? [];
     return (
       <div className="app-notice danger mw-fresh" role="alert">
         <FileWarning size={18} aria-hidden />
         <div>
-          <strong>{text('تغيّرت حقائق المشروع بعد اعتماد هذا العمل.', 'The project’s facts changed after this was approved.')}</strong>
-          <p>{text('لن يُجدول أو يُنشر أو يدخل إعلانًا حتى يتأكد شخص أنه ما زال صحيحًا، أو تُفتح له مراجعة.', 'It will not be scheduled, posted or put into an ad until someone confirms it still holds, or it is revised.')}</p>
-          {f.state === 'stale' && <FreshnessNote contentId={contentId} changes={changeLines(f.changes, ar)} />}
+          <strong>{f.state === 'project_missing' ? text('لم يعد مشروع هذا العمل متاحًا في المخزون.', 'This work’s project is no longer in inventory.') : text('تغيّرت حقائق المشروع بعد اعتماد هذا العمل.', 'The project’s facts changed after this was approved.')}</strong>
+          {posts.map((p) => (
+            <div key={p.execution_id} className="mw-booked">
+              <CalendarX size={15} aria-hidden />
+              <span>{text(`مجدول لدى ${platformName(p.platform, true)}${p.scheduled_at ? ` في ${dateText(p.scheduled_at, true, true)}` : ''}: سيُنشر كما هو ما لم تلغِ جدولته.`,
+                `Scheduled at ${platformName(p.platform, false)}${p.scheduled_at ? ` for ${dateText(p.scheduled_at, false, true)}` : ''}: it goes out as it is unless you cancel it.`)}</span>
+              {canSchedule && studio && (confirmCancel === p.execution_id ? (
+                <span className="mw-confirm">
+                  <button className="app-btn danger" disabled={studio.busy} onClick={() => void cancel(p.execution_id)}>{text('نعم، ألغِ الجدولة', 'Yes, cancel it')}</button>
+                  <button className="app-btn" onClick={() => setConfirmCancel(null)}>{text('تراجع', 'Keep it')}</button>
+                </span>
+              ) : <button className="app-btn" onClick={() => setConfirmCancel(p.execution_id)}>{text('ألغِ المنشور المجدول', 'Cancel the scheduled post')}</button>)}
+            </div>
+          ))}
+          {ads.length > 0 && (
+            <div className="mw-booked">
+              <Megaphone size={15} aria-hidden />
+              <span>{text(`في إعلان يعمل الآن: ${ads.map((a) => a.name ?? a.meta_id).join('، ')}. يُوقف من صفحة الحملات.`, `In an ad running now: ${ads.map((a) => a.name ?? a.meta_id).join(', ')}. Pause it on Campaigns.`)}</span>
+              {canOpen('/m/campaigns') && <Link className="app-btn" to="/m/campaigns">{text('الحملات', 'Campaigns')}</Link>}
+            </div>
+          )}
+          {posts.length === 0 && ads.length === 0 && (
+            <p>{text('لا يُجدول ولا يُسلَّم لمنصة ولا يدخل إعلانًا جديدًا حتى يتأكد شخص أنه ما زال صحيحًا، أو تُفتح له مراجعة.', 'It cannot be scheduled, handed to a platform or put into a new ad until someone confirms it still holds, or it is revised.')}</p>
+          )}
+          {error && <p className="app-notice danger" role="alert">{error}</p>}
+          {f.state === 'stale' && <FreshnessNote contentId={contentId} freshness={f} />}
         </div>
       </div>
     );
   }
-  return (
-    <p className={`mw-fresh-line ${label.tone}`}>
-      {label.tone === 'good' && <CheckCircle2 size={15} aria-hidden />} {text(label.ar, label.en)}
-    </p>
-  );
+  if (f.state === 'confirmed') return <ConfirmedLine f={f} />;
+  if (f.state === 'unchecked') {
+    return (
+      <div className="app-notice mw-fresh" role="note">
+        <div><strong>{text(label.ar, label.en)}</strong><FreshnessNote contentId={contentId} freshness={f} /></div>
+      </div>
+    );
+  }
+  return <p className={`mw-fresh-line ${label.tone}`}>{label.tone === 'good' && <CheckCircle2 size={15} aria-hidden />} {text(label.ar, label.en)}</p>;
 }

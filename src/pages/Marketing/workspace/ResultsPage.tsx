@@ -7,7 +7,7 @@ import type { CostReport } from '@/lib/campaignResults/client';
 import { useStudio } from '../StudioWorkspace';
 import { CostPerReservation } from '../paidAds/CostPerReservation';
 import { explain } from './api';
-import { useWorkspace } from './context';
+import { useCanOpen, useWorkspace } from './context';
 import { resultsByProject, type ProjectResult } from './results';
 
 const PERIODS = [30, 90, 180];
@@ -21,6 +21,7 @@ export function ResultsPage() {
   const [days, setDays] = useState(90);
   const [report, setReport] = useState<CostReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const canOpen = useCanOpen();
   const { text, ar, data } = s;
   const period = useMemo(() => periodEndingToday(days, riyadhDay(new Date())), [days]);
   useEffect(() => {
@@ -34,7 +35,13 @@ export function ResultsPage() {
   }, [w.costReport, period, canReport, ar]);
 
   const projectOf = (campaignId: string) => data.campaigns.find((c) => c.id === campaignId)?.project_id ?? null;
-  const rows = report ? resultsByProject(report, projectOf).filter((r) => !s.project || r.project_id === s.project) : [];
+  const grouped = report ? resultsByProject(report, projectOf) : [];
+  // Every project is listed, with or without campaign results; Meta campaigns with no app campaign come last.
+  const quiet = data.projects.filter((p) => !grouped.some((r) => r.project_id === p.id));
+  const rows = grouped.filter((r) => !s.project || r.project_id === s.project);
+  const shownQuiet = quiet.filter((p) => !s.project || p.id === s.project);
+  const unlinked = grouped.find((r) => r.kind === 'unlinked');
+  const count = (v: number | null) => (v === null ? <span className="app-muted" title={text('لا تُذكر لحملات ميتا غير المرتبطة', 'Not reported for unlinked Meta campaigns')}>—</span> : n(ar, v));
   const spendCell = (r: ProjectResult) => r.spend_status === 'unknown' ? text('غير معروف', 'Unknown')
     : r.spend_status === 'partial' ? text(`على الأقل ${moneyText(r.spend, report?.currency ?? null, true)}`, `At least ${moneyText(r.spend, report?.currency ?? null, false)}`)
       : moneyText(r.spend, report?.currency ?? null, ar);
@@ -48,7 +55,7 @@ export function ResultsPage() {
           'Every number here comes from Sales records: who arrived from a campaign, who visited, who signed a reservation, who cancelled and who bought. Spend is Meta’s imported numbers; what was never imported stays unknown and never becomes zero.')}</p>
       </div>
       <div className="mw-periods" role="group" aria-label={text('الفترة', 'Period')}>
-        {PERIODS.map((d) => <button key={d} className={`app-btn ${d === days ? 'primary' : ''}`} onClick={() => setDays(d)}>{text(`آخر ${n(true, d)} يومًا`, `Last ${d} days`)}</button>)}
+        {PERIODS.map((d) => <button key={d} className={`app-btn ${d === days ? 'primary' : ''}`} aria-pressed={d === days} onClick={() => setDays(d)}>{text(`آخر ${n(true, d)} يومًا`, `Last ${d} days`)}</button>)}
       </div>
       {!canReport ? (
         <p className="app-notice">{text('رؤية تكلفة الحجز تحتاج صلاحية تقرير التكلفة. نتائج المنشورات متاحة في السوشال.', 'Seeing cost per reservation needs the cost report permission. Post results are under Social.')} <Link to="/m/social/results">{text('نتائج المنشورات', 'Post results')}</Link></p>
@@ -60,7 +67,7 @@ export function ResultsPage() {
                 ? text('لم تُستورد أرقام ميتا لشركتك بعد: الإنفاق غير معروف، والعملاء والزيارات والحجوزات تُعدّ كاملة.', 'Meta’s numbers have never been imported for your company: spend is unknown, while clients, visits and reservations are counted in full.')
                 : text(`أرقام ميتا مستوردة من ${report.coverage.covered_from ?? '—'} إلى ${report.coverage.covered_to ?? '—'} فقط، فالإنفاق جزئي.`, `Meta’s numbers are imported only from ${report.coverage.covered_from ?? '—'} to ${report.coverage.covered_to ?? '—'}, so spend is partial.`)}</p>
             )}
-            {rows.length === 0 ? <p className="app-muted">{text('لا حملات لها نتائج في هذه الفترة.', 'No campaign has results in this period.')}</p> : (
+            {rows.length === 0 && shownQuiet.length === 0 ? <p className="app-muted">{text('لا مشاريع ولا حملات بعد.', 'No projects or campaigns yet.')}</p> : (
               <div className="app-table-wrap">
                 <table className="app-table">
                   <caption className="mw-sr">{text('النتائج حسب المشروع', 'Results by project')}</caption>
@@ -70,16 +77,28 @@ export function ResultsPage() {
                     <th>{text('الإنفاق', 'Spend')}</th><th>{text('تكلفة الحجز الموقّع', 'Cost per signed reservation')}</th>
                   </tr></thead>
                   <tbody>{rows.map((r) => (
-                    <tr key={r.project_id ?? 'none'}>
-                      <th scope="row">{r.project_id ? <Link to={`/m/projects/${r.project_id}`}>{s.projectName(r.project_id)}</Link> : text('حملات ميتا بلا مشروع في التطبيق', 'Meta campaigns with no project in the app')}</th>
-                      <td>{n(ar, r.arrivals)}</td><td>{n(ar, r.visits)}</td><td>{n(ar, r.signed)}</td><td>{n(ar, r.cancelled)}</td><td>{n(ar, r.sold)}</td>
+                    <tr key={r.project_id ?? r.kind}>
+                      <th scope="row">{r.project_id ? (canOpen(`/m/projects/${r.project_id}`) ? <Link to={`/m/projects/${r.project_id}`}>{s.projectName(r.project_id)}</Link> : s.projectName(r.project_id))
+                        : r.kind === 'no_project' ? text('حملات في التطبيق بلا مشروع', 'App campaigns with no project') : text('حملات ميتا لا تخص حملة في التطبيق', 'Meta campaigns no app campaign holds')}</th>
+                      <td>{count(r.arrivals)}</td><td>{count(r.visits)}</td><td>{n(ar, r.signed)}</td><td>{count(r.cancelled)}</td><td>{count(r.sold)}</td>
                       <td>{spendCell(r)}</td>
                       <td>{r.cost_per_signed === null ? <span className="app-muted">{r.spend_status !== 'known' ? text('لا تُحسب: الإنفاق غير مكتمل', 'Not worked out: spend incomplete') : text('لا حجوزات موقّعة', 'No signed reservations')}</span> : moneyText(r.cost_per_signed, report.currency, ar)}</td>
+                    </tr>
+                  ))}
+                  {shownQuiet.map((p) => (
+                    <tr key={p.id}>
+                      <th scope="row">{canOpen(`/m/projects/${p.id}`) ? <Link to={`/m/projects/${p.id}`}>{p.project_name}</Link> : p.project_name}</th>
+                      <td colSpan={7} className="app-muted">{text('لا نتائج حملات في هذه الفترة', 'No campaign results in this period')}</td>
                     </tr>
                   ))}</tbody>
                 </table>
               </div>
             )}
+            {unlinked && (
+              <p className="app-notice" role="note">{text('حملات ميتا التي لا تخص حملة في التطبيق تُذكر حجوزاتها الموقّعة فقط، ولا تُحسب تحت أي مشروع. اربطها بحملة في التطبيق لتظهر نتائجها كاملة تحت مشروعها.', 'Meta campaigns that no app campaign holds report only their signed reservations, under no project. Link them to an app campaign to see their full results under its project.')}
+                {canOpen('/m/campaigns') && <> <Link to={s.href('/m/campaigns')}>{text('الحملات', 'Campaigns')}</Link></>}</p>
+            )}
+            <p className="app-muted">{text('الحجز الموقّع يُعدّ يوم توقيعه، ومنه ما أُلغي بعد التوقيع؛ عمود الإلغاء يقول كم.', 'A signed reservation counts on the day it was signed, including those cancelled later; the cancelled column says how many.')}</p>
             {report.unattributed.signed > 0 && <p className="app-muted">{text(`حجوزات موقّعة في الفترة لا ترتبط بأي حملة: ${n(true, report.unattributed.signed)}`, `Signed reservations in the period not linked to any campaign: ${report.unattributed.signed}`)}</p>}
             <details className="mw-history">
               <summary>{text('تفاصيل كل حملة، والحجوزات، والتصحيحات', 'Each campaign, its reservations and corrections')}</summary>

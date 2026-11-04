@@ -81,15 +81,17 @@ export async function applyChange(metaId: string, change: ManagedChange, actor: 
   if (spendsMoney(requested) && !spendingOn()) throw new AuthError(503, 'Turning ads on and changing budgets are not switched on for this company.');
   const level = await store.level(metaId);
   if (!level) throw new AuthError(404, 'This object is not in the company\'s synced ads.');
-  if (await store.unresolved(metaId)) throw new AuthError(409, 'A change to this object is still waiting for Meta\'s confirmation. Check it before asking for another.');
-  if (change.action === 'resume') {
-    // Turning an ad on spends money on its design: not while the project's facts differ from what was approved.
-    const stale = await store.stale(metaId);
-    if (stale.length) throw new AuthError(409, `The project's facts changed after ${stale.map((s) => `"${s.title}"`).join(', ')} was approved. Confirm it still holds, or revise it, before turning this on.`);
-  }
+  // Refusals carry a MARKETING: code, so the screens say them in the reader's language (src/lib/marketingOS/errors.ts).
+  if (await store.unresolved(metaId)) throw new AuthError(409, 'MARKETING:CHANGE_UNRESOLVED');
   const before = await client.readNode(metaId, level);
   if (String(before.account_id ?? '') !== metaAds.adAccountId) throw new AuthError(403, 'This object does not belong to the connected ad account.');
   if ('daily_budget' in requested && !before.daily_budget) throw new AuthError(409, 'This object has no daily budget of its own to change.');
+  // Turning an ad on, or giving it more money, spends on its design: not while the project's facts differ from what was approved.
+  const raises = 'daily_budget' in requested && Number(requested.daily_budget) > Number(before.daily_budget);
+  if (change.action === 'resume' || raises) {
+    const stale = await store.stale(metaId);
+    if (stale.length) throw new AuthError(409, `MARKETING:FACTS_CHANGED ${stale.map((s) => `"${s.title}"`).join(', ')}`);
+  }
   const id = await store.open({ meta_id: metaId, level, action: change.action, before: { ...before }, requested, requested_by: actor });
   try {
     await client.manageNode(metaId, requested);

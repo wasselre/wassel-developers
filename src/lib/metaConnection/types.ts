@@ -6,6 +6,8 @@ export interface MetaConnectionStatus {
   management: boolean;
   /** Turning ads on and changing budgets are switched on for this company. */
   spending: boolean;
+  /** Creating campaigns, ad sets and ads paused at Meta (the reviewed workflow) is switched on for this company. */
+  workflow?: boolean;
   checkedAt?: string;
   adAccount: { id: string; name?: string; status?: number };
   instagram: { id: string; handle: string; connected: boolean };

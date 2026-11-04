@@ -78,6 +78,16 @@ describe('one change at Meta', () => {
     await expect(applyChange(ID, { action: 'pause' }, 'u1', pause.store, pause.client)).resolves.toMatchObject({ status: 'confirmed' });
     expect(pause.store.stale).not.toHaveBeenCalled();
   });
+  it('gives no more money to such an ad, and a lower budget still goes through', async () => {
+    const more = fixture(node({ daily_budget: '15000' }));
+    vi.mocked(more.store.stale).mockResolvedValue([{ content_id: 'c9', title: 'Launch post' }]);
+    await expect(applyChange(ID, { action: 'budget', dailyBudget: 150 }, 'u1', more.store, more.client)).rejects.toMatchObject({ status: 409, message: 'MARKETING:FACTS_CHANGED "Launch post"' });
+    expect(more.calls).toEqual([]);
+    const less = fixture(node({ daily_budget: '5000' }));
+    vi.mocked(less.store.stale).mockResolvedValue([{ content_id: 'c9', title: 'Launch post' }]);
+    await expect(applyChange(ID, { action: 'budget', dailyBudget: 50 }, 'u1', less.store, less.client)).resolves.toMatchObject({ status: 'confirmed' });
+    expect(less.store.stale).not.toHaveBeenCalled();
+  });
   it('a recheck settles a change Meta never made, only once the wait is over', async () => {
     const created = Date.parse('2026-11-03T10:00:00Z');
     const row = (status: string): ChangeRow => ({ id: 'c1', meta_id: ID, level: 'campaign', action: 'pause', before: { status: 'ACTIVE' }, requested: { status: 'PAUSED' }, status, created_at: new Date(created).toISOString() });

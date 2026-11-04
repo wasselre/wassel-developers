@@ -5,6 +5,7 @@ import { managementOn, spendingOn } from '../../../src/lib/metaConnection/manage
 
 export function emptyConnection(): MetaConnectionStatus {
   return { configured: false, connected: false, advertisingEnabled: false, management: managementOn(), spending: spendingOn(),
+    workflow: metaAds.pausedWorkflowEnabled && process.env.APP_META_WORKFLOW_ENABLED === 'true',
     adAccount: { id: metaAds.adAccountId }, pageId: metaAds.pageId,
     instagram: { id: metaAds.instagramId, handle: metaAds.instagramHandle, connected: false } };
 }

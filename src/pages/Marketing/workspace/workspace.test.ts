@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { MyAccess } from '@/lib/access/types';
 import type { CostReport } from '@/lib/campaignResults/client';
 import { PAGE_GRANTS } from '@/lib/access/pages';
-import { explain, type Readiness } from './api';
-import { changeLines, conditionText, factValue, monthWeeks, riyadhDay, riyadhInstant } from './facts';
-import { WORKSPACE_TABS, linkOfPath, tabOfPath, visibleLinks, visibleTabs } from './nav';
+import { explain, needsReload, type Readiness } from './api';
+import { changeLines, conditionText, counted, factValue, monthWeeks, orderFacts, riyadhDay, riyadhInstant, WORDS } from './facts';
+import { WORKSPACE_TABS, linkOfPath, pathAllowed, tabOfPath, visibleLinks, visibleTabs } from './nav';
 import { resultsByProject } from './results';
 import { capabilityRows } from './ReadinessPage';
 
@@ -32,6 +32,13 @@ describe('the workspace follows the developer’s path', () => {
     expect(linkOfPath(tabOfPath('/m/social/results'), '/m/social/results')?.to).toBe('/m/social/results');
     expect(linkOfPath(tabOfPath('/m/social'), '/m/social')?.to).toBe('/m/social');
     expect(linkOfPath(tabOfPath('/m/studio/profiles/1'), '/m/studio/profiles/1')?.to).toBe('/m/studio');
+  });
+  it('links only where a role can go, inside Marketing', () => {
+    const writer = role(['content.view', 'studio.view', 'overview.view', 'facts.view']);
+    expect(pathAllowed(writer, '/m/content?project=1')).toBe(true);
+    expect(pathAllowed(writer, '/m/campaigns?project=1')).toBe(false);
+    expect(pathAllowed(writer, '/m/results')).toBe(false);
+    expect(pathAllowed(writer, '/model/all_projects')).toBe(true);
   });
   it('shows a role only what it holds', () => {
     const writer = role(['content.view', 'studio.view', 'studio.make', 'overview.view']);
@@ -80,12 +87,26 @@ describe('facts as a developer reads them', () => {
     expect(changeLines(null, true)).toEqual([]);
   });
   it('writes a rule condition in words', () => {
-    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above 40 over the last 7 days');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 7, false)).toBe('Cost per conversation above SAR 40 over the last 7 days');
+    expect(conditionText({ metric: 'cost_per_conversation', op: '>', value: 40 }, 14, true)).toBe('تكلفة المحادثة أكثر من ٤٠ ر.س خلال آخر ١٤ يومًا');
+    expect(conditionText({ metric: 'conversations', op: '<', value: 3 }, 7, true)).toBe('المحادثات أقل من ٣ خلال آخر ٧ أيام');
+    expect(conditionText({ metric: 'ctr', op: '<', value: 1 }, 2, true)).toBe('نسبة النقر ٪ أقل من ١٪ خلال آخر يومين');
   });
   it('explains a refusal in the screen’s language', () => {
     expect(explain(new Error('MARKETING:FACTS_CHANGED Launch post'), false)).toContain('facts changed');
     expect(explain(new Error('permission_required: facts.approve'), true)).toContain('صلاحية');
     expect(explain(new Error('something unexpected'), false)).toBe('That did not work. Try again.');
+    expect(explain(new Error('rule_invalid: recipients_required'), false)).toMatch(/needs at least one person/);
+    expect(explain(new Error('rule_invalid: window_days'), true)).not.toMatch(/المظللة/);
+    expect(explain(new Error('date_out_of_range: x'), false)).toMatch(/a year ago to three years ahead/);
+    expect(needsReload(new Error('source_changed: x'))).toBe(true);
+    expect(needsReload(new Error('permission_required: x'))).toBe(false);
+  });
+  it('counts the way Arabic says them, and reads facts in a fixed order', () => {
+    expect([1, 2, 7, 10, 11, 14, 100].map((v) => counted(true, v, WORDS.unit))).toEqual(['وحدة واحدة', 'وحدتان', '٧ وحدات', '١٠ وحدات', '١١ وحدة', '١٤ وحدة', '١٠٠ وحدة']);
+    expect(counted(true, 14, WORDS.day)).toBe('١٤ يومًا');
+    expect([counted(false, 1, WORDS.campaign), counted(false, 3, WORDS.campaign)]).toEqual(['1 campaign', '3 campaigns']);
+    expect(orderFacts(['price', 'zzz_new', 'project_name', 'area', 'price'])).toEqual(['project_name', 'price', 'area', 'zzz_new']);
   });
 });
 
@@ -107,6 +128,16 @@ describe('results by project', () => {
     expect(p1).toMatchObject({ campaigns: 2, arrivals: 20, visits: 8, signed: 3, cancelled: 2, spend: 1500, spend_status: 'known', cost_per_signed: 500 });
     expect(rows.find((r) => r.project_id === 'P2')).toMatchObject({ spend: 800, spend_status: 'known', cost_per_signed: null });
   });
+  it('keeps Meta campaigns no app campaign holds apart, with their unreported counts unknown', () => {
+    const r = report([line('a', 1000, 'known', 2)]);
+    r.unlinked_meta = [{ meta_campaign_id: '7001', name: 'Old', spend: 300, spend_known_part: 300, spend_status: 'known', signed: 1 }];
+    const rows = resultsByProject(r, projectOf);
+    const unlinked = rows.find((x) => x.kind === 'unlinked')!;
+    expect(unlinked).toMatchObject({ project_id: null, arrivals: null, visits: null, cancelled: null, sold: null, signed: 1, cost_per_signed: null });
+    expect(rows[rows.length - 1]!.kind).toBe('unlinked');
+    const single = resultsByProject(report([{ ...line('c', 900, 'known', 3), cost_per_signed: 300 }]), projectOf)[0]!;
+    expect(single.cost_per_signed).toBe(300); // one campaign: the report's own figure
+  });
   it('says at least, or unknown, instead of inventing a total', () => {
     const partial = resultsByProject(report([line('a', 1000, 'known', 2), line('b', null, 'unknown', 1)]), projectOf)[0]!;
     expect(partial).toMatchObject({ spend: 1000, spend_status: 'partial', cost_per_signed: null });
@@ -125,7 +156,10 @@ describe('what works today', () => {
   it('gives each provider and action its own state', () => {
     const rows = capabilityRows(ready, false);
     const meta = rows.find((r) => r.provider === 'meta')!;
-    expect(meta.cells).toMatchObject({ read: 'off', create: 'company', rules: 'notify', lead_forms: 'manual' });
+    expect(meta.cells).toMatchObject({ read: 'off', create: 'unknown', publish: 'unknown', rules: 'notify', lead_forms: 'manual' }); // not readable: never guessed
+    const status = { configured: true, connected: true, advertisingEnabled: false as const, management: true, spending: false, workflow: true, adAccount: { id: '1' }, instagram: { id: '1', handle: 'co', connected: true }, pageId: '1' };
+    expect(capabilityRows(ready, false, status).find((r) => r.provider === 'meta')!.cells).toMatchObject({ create: 'ready', pause: 'ready', publish: 'off', budget: 'off' });
+    expect(capabilityRows(ready, false, { ...status, connected: false }).find((r) => r.provider === 'meta')!.cells.create).toBe('not_connected');
     expect(rows.find((r) => r.provider === 'instagram')!.cells).toMatchObject({ read: 'ready', publish: 'off', budget: 'unsupported' });
     expect(rows.find((r) => r.provider === 'tiktok')!.cells.publish).toBe('not_connected');
     expect(rows.find((r) => r.provider === 'snapchat')!.cells.read).toBe('not_connected');

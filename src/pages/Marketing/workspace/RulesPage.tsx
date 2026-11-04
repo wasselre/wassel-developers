@@ -3,9 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BellRing, Play, Plus, Trash2 } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { useStudio, Status, dateText } from '../StudioWorkspace';
-import { explain, RULE_METRICS, type Rule, type RuleCondition, type RuleDefinition, type RuleFile, type RuleLevel, type RuleOp, type RuleResult, type RuleRun } from './api';
+import { explain, needsReload, RULE_METRICS, type Person, type Rule, type RuleCondition, type RuleDefinition, type RuleFile, type RuleLevel, type RuleList, type RuleOp, type RuleResult, type RuleRun } from './api';
 import { useWorkspace } from './context';
-import { METRIC_LABELS, conditionText } from './facts';
+import { METRIC_LABELS, conditionText, counted, metricValue, WORDS } from './facts';
 
 const n = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA', { maximumFractionDigits: 2 }).format(v);
 const LEVELS: [RuleLevel, string, string][] = [['campaign', 'الحملات', 'Campaigns'], ['adset', 'المجموعات الإعلانية', 'Ad sets'], ['ad', 'الإعلانات', 'Ads']];
@@ -16,22 +16,30 @@ const SKIP: Record<string, [string, string]> = {
 };
 const REASON: Record<string, [string, string]> = {
   change_unresolved: ['تغيير في ميتا ينتظر التأكيد', 'A change at Meta awaits confirmation'], paused: ['موقوف', 'Paused'],
-  not_enough_data: ['بيانات غير كافية', 'Not enough data'], cooldown: ['نُبّه عنه مؤخرًا', 'Notified recently'], daily_limit: ['بلغ حد التنبيهات اليومي', 'Daily notice limit reached'],
+  paused_by_person: ['أوقفه شخص: يبقى موقوفًا ولا يُنبَّه عنه', 'Paused by a person: it stays paused and is not reported'],
+  not_enough_data: ['بيانات غير كافية', 'Not enough data'], cooldown: ['نُبّه عنه مؤخرًا', 'Told about recently'], daily_limit: ['بلغ حد التنبيهات اليومي', 'Daily notice limit reached'],
+  rule_off: ['القاعدة متوقفة: فحص تجريبي لم يُنبَّه فيه أحد', 'The rule is off: a trial check, nobody was told'],
+  no_recipients: ['لا أحد يمكن تنبيهه', 'Nobody it may tell'],
 };
 const OUTCOME: Record<RuleResult['outcome'], [string, string, string]> = {
-  matched: ['نُبّه', 'Notified', 'warning'], held: ['طابق ولم يُنبَّه', 'Matched, held back', 'info'], excluded: ['مستبعد', 'Excluded', 'neutral'], no_match: ['لا يطابق', 'No match', 'neutral'],
+  matched: ['طابق', 'Matched', 'warning'], held: ['طابق ولم يُنبَّه', 'Matched, held back', 'info'], excluded: ['مستبعد', 'Excluded', 'neutral'], no_match: ['لا يطابق', 'No match', 'neutral'],
 };
 
 const EMPTY: RuleDefinition = {
   level: 'campaign', window_days: 7, conditions: [{ metric: 'cost_per_conversation', op: '>', value: 50 }], min_spend: 200,
   cooldown_hours: 24, max_notices_per_day: 5, cadence_minutes: 60, include_paused: false, recipients: [],
 };
+const personName = (p: Person, ar: boolean) => (ar ? p.name_ar || p.name_en : p.name_en || p.name_ar) || p.email || '';
 
 function RunLine({ run }: { run: RuleRun | null }) {
   const { text, ar } = useStudio();
   if (!run) return <span className="app-muted">{text('لم يُفحص بعد', 'Not checked yet')}</span>;
-  if (run.status === 'skipped') return <span className="app-muted">{text(SKIP[run.reason ?? '']?.[0] ?? 'لم يُفحص', SKIP[run.reason ?? '']?.[1] ?? 'Not checked')} · {dateText(run.at, ar, true)}</span>;
-  return <span>{text(`فُحص ${n(true, run.checked)} · طابق ${n(true, run.matched)} · نُبّه ${n(true, run.notices)}`, `Checked ${run.checked} · matched ${run.matched} · notified ${run.notices}`)} · <span className="app-muted">{dateText(run.at, ar, true)}</span></span>;
+  const when = <span className="app-muted">{dateText(run.at, ar, true)}{run.automatic ? text(' · بعد استيراد', ' · after an import') : text(' · يدويًا', ' · by hand')}</span>;
+  if (run.status === 'skipped') return <span className="app-muted">{text(SKIP[run.reason ?? '']?.[0] ?? 'لم يُفحص', SKIP[run.reason ?? '']?.[1] ?? 'Not checked')} · {when}</span>;
+  const told = run.told ?? 0;
+  const tellPart = run.notices > 0 && told > 0 ? text(` · نُبّه ${counted(true, told, WORDS.person)}`, ` · ${counted(false, told, WORDS.person)} told`)
+    : run.matched > 0 && told === 0 ? text(' · لم يُنبَّه أحد', ' · nobody told') : '';
+  return <span>{text(`فُحص ${n(true, run.checked)} · طابق ${n(true, run.matched)}`, `Checked ${run.checked} · matched ${run.matched}`)}{tellPart} · {when}</span>;
 }
 
 /** /m/rules: notify-only rules over Meta's numbers. They never pause, turn on or change a budget. */
@@ -39,21 +47,22 @@ export function RulesPage() {
   const s = useStudio();
   const w = useWorkspace();
   const canManage = useHas('marketing', 'rules.manage');
-  const [rules, setRules] = useState<Rule[] | null>(null);
+  const [list, setList] = useState<RuleList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const { text, ar } = s;
   const load = useCallback(async () => {
-    try { setRules((await w.api.view<{ rules: Rule[] }>('rules')).rules); setError(null); }
+    try { setList(await w.api.view<RuleList>('rules')); setError(null); }
     catch (e) { console.error('[marketing] rules', e); setError(explain(e, ar)); }
   }, [w.api, ar]);
   useEffect(() => { void load(); }, [load]);
   async function run(action: string, rule: Rule) {
     setBusy(rule.id); setError(null);
     try { await w.api.act(action, { id: rule.id, expected_version: rule.version }); await load(); }
-    catch (e) { console.error('[marketing] rule', action, e); setError(explain(e, ar)); }
+    catch (e) { console.error('[marketing] rule', action, e); setError(explain(e, ar)); if (needsReload(e)) await load(); }
     finally { setBusy(null); }
   }
+  const rules = list?.rules ?? null;
   return (
     <div className="mw-page">
       <div className="mw-section-head">
@@ -61,29 +70,34 @@ export function RulesPage() {
         {canManage && <Link className="app-btn primary" to="/m/rules/new"><Plus size={16} aria-hidden /> {text('قاعدة جديدة', 'New rule')}</Link>}
       </div>
       <p className="app-notice" role="note"><BellRing size={16} aria-hidden /> {text(
-        'القاعدة تقرأ أرقام ميتا وتنبّه من تختارهم. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص عند الضغط على «افحص الآن»؛ الفحص التلقائي يحتاج مؤقتًا غير مفعّل لشركتك.',
-        'A rule reads Meta’s numbers and tells the people you choose. It never pauses, turns on or changes a budget. It is checked when someone presses Check now; automatic checks need a timer that is off for your company.')}</p>
+        `القاعدة تقرأ أرقام ميتا، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا${list && !list.automatic ? '؛ الاستيراد عند شركتك يدوي، بالضغط على «تحديث الآن» في الحملات' : ''}. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.`,
+        `A rule reads Meta’s numbers and, while it is on, tells the people you choose in the app. It never pauses, turns on or changes a budget. Rules that are on are checked after each import of Meta’s numbers${list && !list.automatic ? '; your company imports by hand, with Refresh now on Campaigns' : ''}. Check now tries a rule; nobody is told while it is off.`)}</p>
       {error && <div className="app-notice danger" role="alert">{error}</div>}
       {!rules && !error && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
-      {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة ٥٠ ريالًا خلال أسبوع لحملة أنفقت ٢٠٠ ريال على الأقل.', 'Example: tell me when a campaign that spent at least 200 pays more than 50 per conversation over a week.')}</p></div>}
+      {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة ٥٠ ريالًا خلال أسبوع لحملة أنفقت ٢٠٠ ريال على الأقل.', 'Example: tell me when a campaign that spent at least SAR 200 pays more than SAR 50 per conversation over a week.')}</p></div>}
       {rules && rules.length > 0 && (
         <ul className="mw-rules">
-          {rules.map((r) => (
-            <li key={r.id} className="mw-rule">
-              <div>
-                <Link to={`/m/rules/${r.id}`} className="mw-rule-name">{r.name}</Link>
-                <Status tone={r.enabled ? 'good' : 'neutral'}>{r.enabled ? text('مفعّلة', 'On') : text('متوقفة', 'Off')}</Status>
-              </div>
-              <p>{text(LEVELS.find((l) => l[0] === r.definition.level)?.[1] ?? '', LEVELS.find((l) => l[0] === r.definition.level)?.[2] ?? '')}: {r.definition.conditions.map((c) => conditionText(c, r.definition.window_days, ar)).join(text(' و', ' and '))}</p>
-              <RunLine run={r.last_run} />
-              {canManage && (
-                <div className="mw-rule-actions">
-                  <button className="app-btn" disabled={busy === r.id} onClick={() => void run('rule_check', r)}><Play size={14} aria-hidden /> {text('افحص الآن', 'Check now')}</button>
-                  <button className="app-btn" disabled={busy === r.id} onClick={() => void run(r.enabled ? 'rule_disable' : 'rule_enable', r)}>{r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>
+          {rules.map((r) => {
+            const nobody = r.definition.recipients.length === 0;
+            return (
+              <li key={r.id} className="mw-rule">
+                <div>
+                  <Link to={`/m/rules/${r.id}`} className="mw-rule-name">{r.name}</Link>
+                  <Status tone={r.enabled ? 'good' : 'neutral'}>{r.enabled ? text('مفعّلة', 'On') : text('متوقفة', 'Off')}</Status>
+                  {nobody && <Status tone="warning">{text('لا أحد يُنبَّه', 'Nobody to tell')}</Status>}
                 </div>
-              )}
-            </li>
-          ))}
+                <p>{text(LEVELS.find((l) => l[0] === r.definition.level)?.[1] ?? '', LEVELS.find((l) => l[0] === r.definition.level)?.[2] ?? '')}: {r.definition.conditions.map((c) => conditionText(c, r.definition.window_days, ar)).join(text(' و', ' and '))}</p>
+                <RunLine run={r.last_run} />
+                {canManage && (
+                  <div className="mw-rule-actions">
+                    <button className="app-btn" disabled={busy === r.id} onClick={() => void run('rule_check', r)} aria-label={text(`افحص الآن: ${r.name}`, `Check now: ${r.name}`)}><Play size={14} aria-hidden /> {r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>
+                    <button className="app-btn" disabled={busy === r.id || (!r.enabled && nobody)} title={!r.enabled && nobody ? text('اختر من يُنبَّه أولًا', 'Choose who is told first') : undefined}
+                      onClick={() => void run(r.enabled ? 'rule_disable' : 'rule_enable', r)} aria-label={`${r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}: ${r.name}`}>{r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -97,45 +111,69 @@ export function RulePage() {
   const w = useWorkspace();
   const navigate = useNavigate();
   const canManage = useHas('marketing', 'rules.manage');
-  const { text, ar, data } = s;
+  const { text, ar } = s;
   const [file, setFile] = useState<RuleFile | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
   const [name, setName] = useState('');
   const [def, setDef] = useState<RuleDefinition>(EMPTY);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const isNew = ruleId === 'new';
   const load = useCallback(async () => {
-    if (isNew) return;
     try {
-      const f = await w.api.view<RuleFile>('rule', { id: ruleId });
-      setFile(f); setName(f.rule.name); setDef({ ...EMPTY, ...f.rule.definition }); setError(null);
+      if (isNew) {
+        // Going from a rule to a new one starts clean.
+        setFile(null); setName(''); setDef(EMPTY); setArchiving(false);
+        setPeople((await w.api.view<RuleList>('rules')).people);
+      } else {
+        const f = await w.api.view<RuleFile>('rule', { id: ruleId });
+        setFile(f); setPeople(f.people); setName(f.rule.name); setDef({ ...EMPTY, ...f.rule.definition });
+      }
+      setError(null);
     } catch (e) { console.error('[marketing] rule', e); setError(explain(e, ar)); }
   }, [w.api, ruleId, isNew, ar]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setMessage(null); void load(); }, [load]);
   const setCondition = (i: number, patch: Partial<RuleCondition>) => setDef((d) => ({ ...d, conditions: d.conditions.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
 
   async function save() {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setMessage(null);
     try {
       const definition = { ...def, min_spend: def.min_spend === undefined || Number.isNaN(def.min_spend) ? undefined : def.min_spend };
       const r = await w.api.act<{ id: string; version: number }>('rule_save', { id: isNew ? null : ruleId, name, definition, expected_version: file?.rule.version });
+      setMessage(text(`حُفظت · الإصدار ${n(true, r.version)}`, `Saved · version ${r.version}`));
       if (isNew) navigate(`/m/rules/${r.id}`, { replace: true }); else await load();
-    } catch (e) { console.error('[marketing] save rule', e); setError(explain(e, ar)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      console.error('[marketing] save rule', e); setError(explain(e, ar));
+      if (needsReload(e)) await load();
+    } finally { setBusy(false); }
   }
   async function act(action: string) {
     if (!file) return;
-    setBusy(true); setError(null);
-    try { await w.api.act(action, { id: file.rule.id, expected_version: file.rule.version }); if (action === 'rule_archive') navigate('/m/rules'); else await load(); }
-    catch (e) { console.error('[marketing] rule', action, e); setError(explain(e, ar)); }
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      await w.api.act(action, { id: file.rule.id, expected_version: file.rule.version });
+      if (action === 'rule_archive') { navigate('/m/rules'); return; }
+      await load();
+      setMessage(action === 'rule_check' ? text('فُحصت القاعدة: النتيجة أدناه.', 'The rule was checked: the outcome is below.')
+        : action === 'rule_enable' ? text('القاعدة مفعّلة.', 'The rule is on.') : text('القاعدة متوقفة.', 'The rule is off.'));
+    } catch (e) { console.error('[marketing] rule', action, e); setError(explain(e, ar)); if (needsReload(e)) await load(); }
     finally { setBusy(false); }
   }
   const readOnly = !canManage;
+  const nobody = def.recipients.length === 0;
+  const money = (m: Record<string, unknown>, key: string, none: string) => {
+    const v = m[key];
+    if (v === null || v === undefined) return m[none] ? text(`لا نتيجة بعد · أنفق ${metricValue('spend', Number(m.spend ?? 0), true)}`, `None yet · spent ${metricValue('spend', Number(m.spend ?? 0), false)}`) : '—';
+    return metricValue(key, Number(v), ar);
+  };
   return (
     <div className="mw-page">
       <Link className="app-back" to="/m/rules">{text('→ القواعد', '← Rules')}</Link>
-      <h1>{isNew ? text('قاعدة جديدة', 'New rule') : name}</h1>
+      <h1>{isNew ? text('قاعدة جديدة', 'New rule') : file?.rule.name ?? ''}</h1>
       {error && <div className="app-notice danger" role="alert">{error}</div>}
+      <div role="status" aria-live="polite" className="mw-live">{message && <p className="app-notice">{message}</p>}</div>
       <section className="mw-section mw-rule-form" aria-label={text('القاعدة', 'The rule')}>
         <label className="app-field"><span>{text('الاسم', 'Name')}</span><input value={name} maxLength={120} disabled={readOnly} onChange={(e) => setName(e.target.value)} /></label>
         <div className="mw-fields">
@@ -145,51 +183,62 @@ export function RulePage() {
             </select></label>
           <label className="app-field"><span>{text('الفترة (أيام)', 'Window (days)')}</span>
             <input type="number" min={1} max={90} value={def.window_days} disabled={readOnly} onChange={(e) => setDef({ ...def, window_days: Number(e.target.value) })} /></label>
-          <label className="app-field"><span>{text('أقل إنفاق ليُحكم عليه', 'Least spend to judge')}</span>
+          <label className="app-field"><span>{text('أقل إنفاق ليُحكم عليه (ر.س)', 'Least spend to judge (SAR)')}</span>
             <input type="number" min={0} value={def.min_spend ?? ''} disabled={readOnly} onChange={(e) => setDef({ ...def, min_spend: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
         </div>
         <fieldset className="mw-conditions" disabled={readOnly}>
-          <legend>{text('ينبّه عندما تتحقق كل هذه الشروط', 'Notifies when all of these hold')}</legend>
+          <legend>{text('ينبّه عندما تتحقق كل هذه الشروط', 'Tells people when all of these hold')}</legend>
           {def.conditions.map((c, i) => (
             <div key={i} className="mw-condition">
-              <select value={c.metric} aria-label={text('المقياس', 'Metric')} onChange={(e) => setCondition(i, { metric: e.target.value as RuleCondition['metric'] })}>
+              <select value={c.metric} aria-label={text(`المقياس ${n(true, i + 1)}`, `Metric ${i + 1}`)} onChange={(e) => setCondition(i, { metric: e.target.value as RuleCondition['metric'] })}>
                 {RULE_METRICS.map((m) => <option key={m} value={m}>{text(METRIC_LABELS[m][0], METRIC_LABELS[m][1])}</option>)}
               </select>
-              <select value={c.op} aria-label={text('المقارنة', 'Comparison')} onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}>
+              <select value={c.op} aria-label={text(`المقارنة ${n(true, i + 1)}`, `Comparison ${i + 1}`)} onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}>
                 <option value=">">{text('أكثر من', 'above')}</option><option value=">=">{text('لا يقل عن', 'at least')}</option>
                 <option value="<">{text('أقل من', 'below')}</option><option value="<=">{text('لا يزيد على', 'at most')}</option>
               </select>
-              <input type="number" min={0} value={c.value} aria-label={text('القيمة', 'Value')} onChange={(e) => setCondition(i, { value: Number(e.target.value) })} />
-              {def.conditions.length > 1 && <button type="button" className="mw-icon-btn" onClick={() => setDef({ ...def, conditions: def.conditions.filter((_, j) => j !== i) })} aria-label={text('احذف الشرط', 'Remove the condition')}><Trash2 size={14} /></button>}
+              <input type="number" min={0} value={c.value} aria-label={text(`القيمة ${n(true, i + 1)}`, `Value ${i + 1}`)} onChange={(e) => setCondition(i, { value: Number(e.target.value) })} />
+              <span className="app-muted">{['spend', 'cost_per_conversation', 'cost_per_lead'].includes(c.metric) ? text('ر.س', 'SAR') : c.metric === 'ctr' ? '%' : ''}</span>
+              {def.conditions.length > 1 && <button type="button" className="mw-icon-btn" onClick={() => setDef({ ...def, conditions: def.conditions.filter((_, j) => j !== i) })} aria-label={text(`احذف الشرط ${n(true, i + 1)}`, `Remove condition ${i + 1}`)}><Trash2 size={14} /></button>}
             </div>
           ))}
           {def.conditions.length < 5 && <button type="button" className="app-btn" onClick={() => setDef({ ...def, conditions: [...def.conditions, { metric: 'spend', op: '>', value: 0 }] })}><Plus size={14} aria-hidden /> {text('شرط آخر', 'Another condition')}</button>}
+          <p className="app-muted">{text('حملة أنفقت ولم تأتِ بمحادثة بعد تُعدّ أغلى من الحد حين يتجاوز إنفاقها وحده الحد.', 'A campaign that spent and has no conversation yet counts as above the limit once its spend alone passes it.')}</p>
         </fieldset>
         <div className="mw-fields">
-          <label className="app-field"><span>{text('لا ينبّه عن نفس الإعلان قبل (ساعات)', 'No repeat notice for the same item for (hours)')}</span>
+          <label className="app-field"><span>{text('لا ينبّه عن نفس العنصر قبل (ساعات)', 'No repeat notice for the same item for (hours)')}</span>
             <input type="number" min={1} max={168} value={def.cooldown_hours} disabled={readOnly} onChange={(e) => setDef({ ...def, cooldown_hours: Number(e.target.value) })} /></label>
           <label className="app-field"><span>{text('أقصى تنبيهات في اليوم', 'Most notices a day')}</span>
             <input type="number" min={1} max={50} value={def.max_notices_per_day} disabled={readOnly} onChange={(e) => setDef({ ...def, max_notices_per_day: Number(e.target.value) })} /></label>
-          <label className="app-check"><input type="checkbox" checked={def.include_paused} disabled={readOnly} onChange={(e) => setDef({ ...def, include_paused: e.target.checked })} /> {text('يشمل الموقوف (يبقى الإيقاف كما هو)', 'Include paused items (the pause stands)')}</label>
+          <label className="app-check"><input type="checkbox" checked={def.include_paused} disabled={readOnly} onChange={(e) => setDef({ ...def, include_paused: e.target.checked })} /> {text('يشمل ما أوقفته القواعد أو ميتا (ما أوقفه شخص يبقى مستبعدًا)', 'Include items paused by Meta (what a person paused stays out)')}</label>
         </div>
         <fieldset className="mw-recipients" disabled={readOnly}>
-          <legend>{text('من يُنبَّه', 'Who is told')}</legend>
-          {data.people.map((p) => (
+          <legend>{text('من يُنبَّه داخل التطبيق', 'Who is told, in the app')}</legend>
+          {people.length === 0 && <p className="app-muted">{text('لا أحد يستطيع فتح القواعد بعد. أعطِ دورًا صلاحية عرض القواعد.', 'Nobody can open the rules yet. Give a role the permission to see rules.')}</p>}
+          {people.map((p) => (
             <label key={p.id} className="app-check">
               <input type="checkbox" checked={def.recipients.includes(p.id)}
                 onChange={(e) => setDef({ ...def, recipients: e.target.checked ? [...def.recipients, p.id].slice(0, 10) : def.recipients.filter((x) => x !== p.id) })} />
-              {s.personName(p.id)}
+              {personName(p, ar)}
             </label>
           ))}
+          {nobody && <p className="mw-warn">{text('لم تختر أحدًا: تبقى القاعدة تجربة، ولا تُفعَّل قبل اختيار شخص واحد على الأقل.', 'Nobody is chosen: the rule stays a trial and cannot be turned on until you choose at least one person.')}</p>}
         </fieldset>
         {canManage && (
           <div className="mw-rule-actions">
-            <button className="app-btn primary" disabled={busy || !name.trim()} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text(`احفظ الإصدار ${n(true, (file?.rule.version ?? 0) + 1)}`, `Save version ${(file?.rule.version ?? 0) + 1}`)}</button>
-            {file && <button className="app-btn" disabled={busy} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {text('افحص الآن', 'Check now')}</button>}
-            {file && <button className="app-btn" disabled={busy} onClick={() => void act(file.rule.enabled ? 'rule_disable' : 'rule_enable')}>{file.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>}
-            {file && <button className="app-btn danger" disabled={busy} onClick={() => void act('rule_archive')}>{text('أرشفها', 'Archive')}</button>}
+            <button className="app-btn primary" disabled={busy || !name.trim()} onClick={() => void save()}>{isNew ? text('احفظ القاعدة', 'Save the rule') : text('احفظ التعديل', 'Save the change')}</button>
+            {file && <button className="app-btn" disabled={busy} onClick={() => void act('rule_check')}><Play size={14} aria-hidden /> {file.rule.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>}
+            {file && <button className="app-btn" disabled={busy || (!file.rule.enabled && file.rule.definition.recipients.length === 0)} onClick={() => void act(file.rule.enabled ? 'rule_disable' : 'rule_enable')}>{file.rule.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>}
+            {file && (archiving ? (
+              <span className="mw-confirm">
+                <span>{text('تُؤرشف القاعدة ولا تُفحص بعدها. يبقى سجلها.', 'The rule is archived and never checked again. Its history stays.')}</span>
+                <button className="app-btn danger" disabled={busy} onClick={() => void act('rule_archive')}>{text('نعم، أرشفها', 'Yes, archive it')}</button>
+                <button className="app-btn" onClick={() => setArchiving(false)}>{text('تراجع', 'Keep it')}</button>
+              </span>
+            ) : <button className="app-btn danger" disabled={busy} onClick={() => setArchiving(true)}>{text('أرشفها', 'Archive')}</button>)}
           </div>
         )}
+        {file && <p className="app-muted">{text(`الإصدار الحالي ${n(true, file.rule.version)}. كل حفظ أو تفعيل يضيف إصدارًا.`, `Current version ${file.rule.version}. Every save or switch adds a version.`)}</p>}
       </section>
       {file && (
         <>
@@ -201,15 +250,16 @@ export function RulePage() {
                 <table className="app-table">
                   <thead><tr><th>{text('العنصر', 'Item')}</th><th>{text('النتيجة', 'Outcome')}</th><th>{text('السبب', 'Why')}</th><th>{text('الإنفاق', 'Spend')}</th><th>{text('تكلفة المحادثة', 'Cost per conversation')}</th><th>{text('تكلفة العميل', 'Cost per person')}</th></tr></thead>
                   <tbody>{file.results.map((r) => {
-                    const o = OUTCOME[r.outcome]; const m = r.metrics as Record<string, number | null>;
+                    const o = OUTCOME[r.outcome]; const m = r.metrics as Record<string, unknown>;
+                    const label = r.outcome === 'matched' && r.notified ? [text('نُبّه', 'Told'), 'warning'] as const : [text(o[0], o[1]), o[2]] as const;
                     return (
                       <tr key={r.meta_id}>
                         <th scope="row">{r.name ?? r.meta_id}</th>
-                        <td><Status tone={o[2]}>{text(o[0], o[1])}</Status></td>
-                        <td>{r.reason ? text(REASON[r.reason]?.[0] ?? r.reason, REASON[r.reason]?.[1] ?? r.reason) : '—'}{m.paused_by_person ? text(' · أوقفه شخص', ' · paused by a person') : ''}</td>
-                        <td>{m.spend == null ? '—' : n(ar, Number(m.spend))}</td>
-                        <td>{m.cost_per_conversation == null ? '—' : n(ar, Number(m.cost_per_conversation))}</td>
-                        <td>{m.cost_per_lead == null ? '—' : n(ar, Number(m.cost_per_lead))}</td>
+                        <td><Status tone={label[1]}>{label[0]}</Status></td>
+                        <td>{r.reason ? text(REASON[r.reason]?.[0] ?? r.reason, REASON[r.reason]?.[1] ?? r.reason) : '—'}</td>
+                        <td>{m.spend == null ? '—' : metricValue('spend', Number(m.spend), ar)}</td>
+                        <td>{money(m, 'cost_per_conversation', 'no_conversations')}</td>
+                        <td>{money(m, 'cost_per_lead', 'no_leads')}</td>
                       </tr>
                     );
                   })}</tbody>

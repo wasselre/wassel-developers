@@ -34,6 +34,8 @@ import { ExecutionCard } from "./StudioPages";
 import { SchedulePublication } from "./StudioPublishing";
 import { ContentFilesPanel } from "./ContentFilesPanel";
 import { FreshnessBanner } from "./workspace/FreshnessBanner";
+import { useOptionalWorkspace } from "./workspace/context";
+import { blocksRelease } from "./workspace/facts";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { FORMAT_LABEL, needsCaption } from "@/lib/marketingOS/formats";
 
@@ -104,6 +106,7 @@ export function ContentDetail() {
 }
 function ContentWorkingSurface({ content: c }: { content: Content }) {
   const s = useStudio();
+  const workspace = useOptionalWorkspace();
   const task = openTask(c, s.data.tasks);
   const steps = stepsFor(c, s.data.versions);
   const step = steps.find((x) => x.key === task?.step_key);
@@ -117,6 +120,8 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
     ? `${FORMAT_LABEL[c.format][s.ar ? 1 : 0]}${c.format === "carousel" && c.slides ? s.text(` · ${c.slides} شرائح`, ` · ${c.slides} slides`) : ""}`
     : null;
   const isApproved = approved(c, s.data.tasks);
+  // Approved work whose project facts changed is not ready to go out (docs/marketing-workspace.md).
+  const stale = blocksRelease(workspace?.freshness[c.id]);
   const finalApproval =
     task && steps[steps.length - 1]?.key === task.step_key && step?.is_approval;
   const writing = task?.step_key === "writing" || task?.step_key === "write";
@@ -276,9 +281,9 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
             )}
           </div>
         </div>
-        <Status tone={isApproved ? "success" : "purple"}>
+        <Status tone={isApproved ? (stale ? "attention" : "success") : "purple"}>
           {isApproved
-            ? s.text("معتمد للتنفيذ", "Approved for execution")
+            ? stale ? s.text("معتمد · تغيّرت حقائق المشروع", "Approved · project facts changed") : s.text("معتمد للتنفيذ", "Approved for execution")
             : step
               ? s.ar
                 ? step.label_ar
@@ -628,12 +633,18 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           {isApproved && (
             <section className="app-card">
               <h3 className="app-panel-title">
-                {s.text("جاهز للتنفيذ", "Ready for execution")}
+                {stale ? s.text("ينتظر مراجعة الحقائق", "Waiting for a facts check") : s.text("جاهز للتنفيذ", "Ready for execution")}
               </h3>
+              {stale && (
+                <p className="app-sidebar-note">
+                  {s.text("لا يُجدول حتى يُؤكَّد أعلاه أنه ما زال صحيحًا، أو تُفتح له مراجعة.", "It cannot be scheduled until someone confirms above that it still holds, or it is revised.")}
+                </p>
+              )}
               <div className="app-meta-row">
                 {c.purpose !== "paid" && (
                   <button
-                    className="app-btn primary"
+                    className={stale ? "app-btn" : "app-btn primary"}
+                    disabled={stale}
                     onClick={() => setSchedule(true)}
                   >
                     {s.text("جدولة نشر عضوي", "Schedule organic publication")}

@@ -12,6 +12,12 @@ describe('marketingErrorText', () => {
       .toBe('A post has no platforms — choose at least one. (2026-11-01 #1)');
     expect(marketingErrorText('MARKETING:CAMPAIGN_REQUIRED', false)).toBe('Paid content needs a campaign — choose one.');
   });
+  it('says why approved work was held back, in either language, naming the work', () => {
+    expect(marketingErrorText(new Error('MARKETING:FACTS_CHANGED Launch post'), true))
+      .toBe('تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد في صفحته أنه ما زال صحيحًا، أو افتح له مراجعة. (Launch post)');
+    expect(marketingErrorText(new Error('INSTAGRAM:SCHEDULE_AT_LEAST_TWO_MINUTES_AHEAD'), false)).toBe('Choose a time at least two minutes ahead.');
+    expect(marketingErrorText(new Error('MARKETING:CHANGE_UNRESOLVED'), false)).toMatch(/still waiting for Meta/);
+  });
   it('shows unknown messages as they came', () => {
     expect(marketingErrorText(new Error('MARKETING:SOMETHING_NEW x'), false)).toBe('MARKETING:SOMETHING_NEW x');
     expect(marketingErrorText(new Error('Failed to fetch'), true)).toBe('Failed to fetch');

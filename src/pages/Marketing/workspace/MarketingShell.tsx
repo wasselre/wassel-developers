@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { RefreshCw, Settings2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { DEFAULT_AD_SETTINGS } from '@/lib/metaConnection/adSettings';
 import { paidAdsApi } from '@/lib/paidAds/client';
 import { supabaseCostReportApi, CostReportApiContext, type CostReportApi } from '@/lib/campaignResults/client';
+import { loadMetaConnection } from '@/lib/metaConnection/client';
+import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { loadMarketing, marketingAction, type WorkspaceData } from '@/lib/marketingOS/app';
 import { loadInstagram, type InstagramConnection } from '@/lib/marketingOS/instagram';
 import { Studio, ErrorNotice, type StudioShellApi } from '../StudioWorkspace';
@@ -24,12 +26,13 @@ const liveShell: StudioShellApi = { instagram: loadInstagram, marketing: loadMar
  * links under the open tab, one project filter, and the data every page shares. The pages
  * inside read the same Studio context as before, so nothing they do changes.
  */
-export default function MarketingShell({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi }: {
-  shell?: StudioShellApi; api?: WorkspaceApi; costReport?: CostReportApi;
+export default function MarketingShell({ shell = liveShell, api = liveWorkspaceApi, costReport = supabaseCostReportApi, metaConnection = loadMetaConnection }: {
+  shell?: StudioShellApi; api?: WorkspaceApi; costReport?: CostReportApi; metaConnection?: () => Promise<MetaConnectionStatus>;
 }) {
   const ar = useAppStore((s) => s.language) === 'ar';
   const userId = useAppStore((s) => s.currentUserId);
   const location = useLocation();
+  const navigate = useNavigate();
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [instagram, setInstagram] = useState<InstagramConnection>({ ready: false, connected: false, handle: '' });
   const [currency, setCurrency] = useState(DEFAULT_AD_SETTINGS.currency);
@@ -38,7 +41,14 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   const [refreshing, setRefreshing] = useState(false);
   const [freshness, setFreshness] = useState<Record<string, Freshness>>({});
   const [freshnessRead, setFreshnessRead] = useState(false);
-  const [project, setProject] = useState(() => new URLSearchParams(location.search).get('project') ?? '');
+  // The project filter is the address's ?project=, read on every navigation, so a link to one project shows that project.
+  const project = new URLSearchParams(location.search).get('project') ?? '';
+  const setProject = useCallback((id: string) => {
+    const params = new URLSearchParams(location.search);
+    if (id) params.set('project', id); else params.delete('project');
+    const search = params.toString();
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
   const text = (a: string, e: string) => (ar ? a : e);
 
   const refreshFreshness = useCallback(async () => {
@@ -78,7 +88,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
       setBusy(false);
     }
   }
-  const href = (path: string) => (project ? `${path}${path.includes('?') ? '&' : '?'}project=${project}` : path);
+  const href = (path: string) => (project && !/[?&]project=/.test(path) ? `${path}${path.includes('?') ? '&' : '?'}project=${project}` : path);
 
   // Until access has loaded every tab shows, so nothing flashes away.
   const me = useAccessStore((s) => s.me);
@@ -88,7 +98,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   const tab = tabOfPath(location.pathname);
   const links = accessReady ? visibleLinks(tab, me) : tab?.links ?? [];
   const link = linkOfPath(tab, location.pathname);
-  const shared = useMemo(() => ({ api, costReport, freshness, freshnessRead, refreshFreshness }), [api, costReport, freshness, freshnessRead, refreshFreshness]);
+  const shared = useMemo(() => ({ api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness }), [api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness]);
 
   return (
     <div className="app-marketing mw" dir={ar ? 'rtl' : 'ltr'}>

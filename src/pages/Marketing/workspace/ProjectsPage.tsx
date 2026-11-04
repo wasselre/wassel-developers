@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowUpRight, BadgeCheck, History } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, CalendarX, History } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { openTask, publicationState } from '@/lib/marketingOS/app';
 import { useStudio, Status, dateText, StudioEmpty } from '../StudioWorkspace';
 import { platformName } from '../social/SocialPage';
-import { explain, type Freshness, type ProjectFile, type ProjectSummary } from './api';
-import { useWorkspace } from './context';
-import { FRESHNESS, changeLines, factLabel, factValue } from './facts';
-import { FreshnessNote } from './FreshnessBanner';
+import { bookedOf, explain, needsReload, type Freshness, type ProjectFile, type ProjectSummary } from './api';
+import { useCanOpen, useWorkspace } from './context';
+import { FRESHNESS, blocksRelease, counted, factLabel, factValue, orderFacts, WORDS } from './facts';
+import { ConfirmedLine, FreshnessNote } from './FreshnessBanner';
 
 const n = (ar: boolean, v: number | string | undefined) => (v === undefined || v === null || v === '' ? '—' : new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(Number(v)));
 
@@ -30,7 +30,7 @@ export function ProjectsPage() {
     <div className="mw-page">
       <div className="mw-section-head">
         <h1>{text('المشاريع', 'Projects')}</h1>
-        <p className="app-muted">{text('ما يقوله التسويق عن كل مشروع يأتي من حقائقه المعتمدة. إذا تغيّر المخزون بعد الاعتماد، تظهر هنا الأعمال التي تحتاج مراجعة.', 'What marketing says about a project comes from its approved facts. When inventory changes after approval, the work that needs a look shows here.')}</p>
+        <p className="app-muted">{text('كل تصميم ومنشور يُطابَق بحقائق مشروعه عند اعتماده، ثم مرة أخرى قبل جدولته أو إدخاله إعلانًا. إذا تغيّر المخزون بعد ذلك، تظهر هنا الأعمال التي تحتاج مراجعة.', 'Every design and post is checked against its project’s facts when it is approved, and again before it is scheduled or put into an ad. When inventory changes after that, the work that needs a look shows here.')}</p>
       </div>
       {error && <div className="app-notice danger" role="alert">{error}</div>}
       {!projects && !error && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
@@ -45,11 +45,11 @@ export function ProjectsPage() {
                 <span>{!p.approved ? <Status tone="warning">{text('الحقائق لم تُعتمد', 'Facts not approved')}</Status>
                   : changed ? <Status tone="danger">{text('تغيّرت الحقائق منذ الاعتماد', 'Facts changed since approval')}</Status>
                     : <Status tone="good">{text(`حقائق معتمدة · الإصدار ${n(true, p.approved.version)}`, `Approved facts · version ${p.approved.version}`)}</Status>}</span>
-                <span className="app-muted">{factValue('price', p.live?.quotable.price, ar)} · {text(`${n(ar, p.live?.counts.available_units)} وحدة متاحة`, `${n(ar, p.live?.counts.available_units)} available units`)}</span>
+                <span className="app-muted">{factValue('price', p.live?.quotable.price, ar)} · {p.live?.counts.available_units === undefined ? text('الوحدات المتاحة غير معروفة', 'Available units unknown') : `${counted(ar, Number(p.live.counts.available_units), WORDS.unit)} ${text('متاحة', 'available')}`}</span>
                 <span className="mw-project-counts">
-                  {text(`${n(ar, p.content.in_progress)} قيد العمل · ${n(ar, p.content.approved)} معتمد`, `${p.content.in_progress} in progress · ${p.content.approved} approved`)}
-                  {p.content.stale > 0 && <Status tone="danger">{text(`${n(ar, p.content.stale)} تحتاج مراجعة`, `${p.content.stale} need review`)}</Status>}
-                  {' · '}{text(`${n(ar, p.campaigns)} حملة`, `${p.campaigns} campaign${p.campaigns === 1 ? '' : 's'}`)}
+                  {text(`${n(true, p.content.in_progress)} قيد العمل · ${n(true, p.content.approved)} معتمد`, `${p.content.in_progress} in progress · ${p.content.approved} approved`)}
+                  {p.content.stale > 0 && <Status tone="danger">{text(`تحتاج مراجعة: ${n(true, p.content.stale)}`, `${p.content.stale} need${p.content.stale === 1 ? 's' : ''} review`)}</Status>}
+                  {' · '}{p.campaigns === 0 ? text('لا حملات', 'No campaigns') : counted(ar, p.campaigns, WORDS.campaign)}
                 </span>
               </Link>
             );
@@ -66,6 +66,7 @@ export function ProjectPage() {
   const s = useStudio();
   const w = useWorkspace();
   const canApprove = useHas('marketing', 'facts.approve');
+  const canOpen = useCanOpen();
   const [file, setFile] = useState<ProjectFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -85,7 +86,7 @@ export function ProjectPage() {
   const latest = file.versions[0] ?? null;
   const changed = latest && latest.fingerprint !== file.fingerprint;
   const approvedFacts = latest?.facts.quotable ?? {};
-  const keys = [...new Set([...Object.keys(file.live.quotable), ...Object.keys(approvedFacts)])].sort((a, b) => factLabel(a, ar).localeCompare(factLabel(b, ar), ar ? 'ar' : 'en'));
+  const keys = orderFacts([...Object.keys(file.live.quotable), ...Object.keys(approvedFacts)]);
   const content = data.content.filter((c) => c.project_id === projectId);
   const freshnessOf = (id: string): Freshness | undefined => file.content.find((c) => c.id === id)?.freshness ?? w.freshness[id];
   const pubs = data.publications.filter((p) => content.some((c) => c.id === p.content_id) && p.status !== 'cancelled');
@@ -98,7 +99,12 @@ export function ProjectPage() {
       setNote('');
       setMessage(r.unchanged ? text('هذه الحقائق معتمدة بالفعل.', 'These facts are already approved.') : text(`اعتُمدت الحقائق · الإصدار ${n(true, r.version)}`, `Facts approved · version ${r.version}`));
       await load(); await w.refreshFreshness();
-    } catch (e) { console.error('[marketing] approve facts', e); setMessage(explain(e, ar)); }
+    } catch (e) {
+      console.error('[marketing] approve facts', e);
+      setMessage(explain(e, ar));
+      // Inventory moved while the person looked: show the latest facts at once.
+      if (needsReload(e)) await load();
+    }
     finally { setBusy(false); }
   }
 
@@ -112,14 +118,14 @@ export function ProjectPage() {
 
       <section className="mw-section" aria-labelledby="mw-facts">
         <div className="mw-section-head">
-          <h2 id="mw-facts">{text('الحقائق المعتمدة للتسويق', 'Facts marketing may use')}</h2>
+          <h2 id="mw-facts">{text('حقائق المشروع للتسويق', 'The project’s facts for marketing')}</h2>
           {!latest ? <Status tone="warning">{text('لم تُعتمد بعد', 'Not approved yet')}</Status>
-            : changed ? <Status tone="danger">{text('المخزون تغيّر منذ الاعتماد', 'Inventory changed since approval')}</Status>
+            : changed ? <Status tone="danger">{text('ابتعد المخزون عن المعتمد', 'Inventory moved away from the approved facts')}</Status>
               : <Status tone="good">{text(`معتمدة · الإصدار ${n(true, latest.version)}`, `Approved · version ${latest.version}`)}</Status>}
         </div>
         <p className="app-muted">{text(
-          'تأتي من سجل المشروع ووحداته المتاحة. عدد الوحدات يظهر هنا لكنه لا يجعل التصميم قديمًا؛ تغيّر السعر أو المساحة أو نوع الوحدات يفعل.',
-          'They come from the project record and its available units. Unit counts show here but do not make a design out of date; a new price, area or unit type does.')}</p>
+          'تأتي من سجل المشروع ووحداته المتاحة، وهي ما يقتبسه الكاتب. اعتمادها هنا سجل بأن مديرًا راجعها، وتنبّهك الرئيسية حين يبتعد المخزون عنها؛ كل تصميم ومنشور يُعتمد في صفحته. عدد الوحدات يظهر لكنه لا يجعل التصميم قديمًا؛ تغيّر السعر أو المساحة أو نوع الوحدات يفعل.',
+          'They come from the project record and its available units, and they are what the writer quotes. Approving them here records that a manager checked them, and Home tells you when inventory moves away from them; each design and post is approved on its own page. Unit counts show but do not make a design out of date; a new price, area or unit type does.')}</p>
         <div className="app-table-wrap">
           <table className="app-table mw-facts-table">
             <thead><tr><th>{text('الحقيقة', 'Fact')}</th><th>{text('الآن في المخزون', 'Now in inventory')}</th>{latest && <th>{text('المعتمد', 'Approved')}</th>}</tr></thead>
@@ -131,11 +137,11 @@ export function ProjectPage() {
                   <tr key={k} className={differs ? 'mw-differs' : undefined}>
                     <th scope="row">{factLabel(k, ar)}</th>
                     <td>{factValue(k, now, ar)}</td>
-                    {latest && <td>{factValue(k, was, ar)}{differs && <span className="mw-sr"> {text('(تغيّر)', '(changed)')}</span>}</td>}
+                    {latest && <td>{factValue(k, was, ar)}{differs && <> <Status tone="warning">{text('تغيّر', 'Changed')}</Status></>}</td>}
                   </tr>
                 );
               })}
-              <tr><th scope="row">{text('الوحدات المتاحة', 'Available units')}</th><td>{n(ar, file.live.counts.available_units)} {text(`من ${n(ar, file.live.counts.unit_count)}`, `of ${n(ar, file.live.counts.unit_count)}`)}</td>{latest && <td>{n(ar, latest.facts.counts.available_units)}</td>}</tr>
+              <tr><th scope="row">{text('الوحدات المتاحة (لا تجعل العمل قديمًا)', 'Available units (never make work out of date)')}</th><td>{n(ar, file.live.counts.available_units)} {text(`من ${n(ar, file.live.counts.unit_count)}`, `of ${n(ar, file.live.counts.unit_count)}`)}</td>{latest && <td>{n(ar, latest.facts.counts.available_units)}</td>}</tr>
             </tbody>
           </table>
         </div>
@@ -164,19 +170,22 @@ export function ProjectPage() {
       <section className="mw-section" aria-labelledby="mw-work">
         <div className="mw-section-head">
           <h2 id="mw-work">{text('ما صُنع للمشروع', 'What was made for it')}</h2>
-          <Link className="app-btn" to={`/m/content?project=${projectId}`}>{text('كل الطلبات', 'All requests')}</Link>
+          {canOpen('/m/content') && <Link className="app-btn" to={`/m/content?project=${projectId}`}>{text('كل الطلبات', 'All requests')}</Link>}
         </div>
         {content.length === 0 ? <p className="app-muted">{text('لا تصاميم أو منشورات بعد.', 'No designs or posts yet.')}</p> : (
           <ul className="mw-work">
             {content.map((c) => {
               const task = openTask(c, data.tasks);
               const f = freshnessOf(c.id);
+              const posts = bookedOf(f)?.posts ?? [];
               return (
                 <li key={c.id} className="mw-work-item">
-                  <Link to={`/m/content/${c.id}`} className="mw-work-title">{c.title}</Link>
+                  {canOpen(`/m/content/${c.id}`) ? <Link to={`/m/content/${c.id}`} className="mw-work-title">{c.title}</Link> : <span className="mw-work-title">{c.title}</span>}
                   <span className="app-muted">{c.ref}</span>
-                  {task ? <Status tone="info">{text('قيد العمل', 'In progress')}</Status> : c.data.app_approval ? <Status tone={FRESHNESS[f?.state ?? 'unchecked'].tone}>{text(FRESHNESS[f?.state ?? 'unchecked'].ar, FRESHNESS[f?.state ?? 'unchecked'].en)}</Status> : <Status>{text('مسودة', 'Draft')}</Status>}
-                  {f?.state === 'stale' && <FreshnessNote contentId={c.id} changes={changeLines(f.changes, ar)} onDone={load} />}
+                  {task ? <Status tone="info">{text('قيد العمل', 'In progress')}</Status> : c.data.app_approval && f ? <Status tone={FRESHNESS[f.state].tone}>{text(FRESHNESS[f.state].ar, FRESHNESS[f.state].en)}</Status> : c.data.app_approval ? <Status>{text('لم يُفحص', 'Not checked')}</Status> : <Status>{text('مسودة', 'Draft')}</Status>}
+                  {!task && posts.length > 0 && <span className="mw-booked"><CalendarX size={14} aria-hidden /> {text('مجدول لدى المنصة: سيُنشر كما هو ما لم تُلغَ جدولته من صفحته', 'Scheduled at the platform: it goes out as it is unless its schedule is cancelled on its page')}</span>}
+                  {!task && f && (f.state === 'stale' || f.state === 'unchecked') && <FreshnessNote contentId={c.id} freshness={f} onDone={load} />}
+                  {!task && f?.state === 'confirmed' && <ConfirmedLine f={f} />}
                 </li>
               );
             })}
@@ -191,9 +200,13 @@ export function ProjectPage() {
             <ul className="mw-list">
               {pubs.map((p) => {
                 const state = publicationState(p, data.execution.find((e) => e.publication_id === p.id));
+                const c = content.find((x) => x.id === p.content_id);
+                const old = state !== 'published' && blocksRelease(freshnessOf(p.content_id));
                 return (
                   <li key={p.id}>
+                    {c && canOpen(`/m/content/${c.id}`) ? <Link to={`/m/content/${c.id}`}>{c.title}</Link> : <span>{c?.title}</span>}
                     <span>{platformName(p.platform, ar)}</span>
+                    {old && <Status tone="danger">{text('حقائقه قديمة', 'Out-of-date facts')}</Status>}
                     <Status tone={state === 'published' ? 'good' : state === 'attention' ? 'danger' : 'info'}>{text(STATE_AR[state] ?? state, STATE_EN[state] ?? state)}</Status>
                     <span className="app-muted">{dateText(p.published_at ?? p.scheduled_at, ar, true)}</span>
                     {p.external_url && <a href={p.external_url} target="_blank" rel="noreferrer">{text('الرابط', 'Link')}</a>}
@@ -206,9 +219,9 @@ export function ProjectPage() {
         <section className="mw-section" aria-labelledby="mw-campaigns">
           <h2 id="mw-campaigns">{text('الحملات', 'Campaigns')}</h2>
           {campaigns.length === 0 ? <p className="app-muted">{text('لا حملات لهذا المشروع بعد.', 'No campaigns for this project yet.')}</p> : (
-            <ul className="mw-list">{campaigns.map((c) => <li key={c.id}><Link to={`/m/campaigns/${c.id}`}>{c.name}</Link><span className="app-muted">{c.ref}</span></li>)}</ul>
+            <ul className="mw-list">{campaigns.map((c) => <li key={c.id}>{canOpen(`/m/campaigns/${c.id}`) ? <Link to={`/m/campaigns/${c.id}`}>{c.name}</Link> : <span>{c.name}</span>}<span className="app-muted">{c.ref}</span></li>)}</ul>
           )}
-          <Link className="app-btn" to={`/m/results?project=${projectId}`}>{text('النتائج: العملاء والزيارات والحجوزات', 'Results: clients, visits, reservations')}</Link>
+          {canOpen('/m/results') && <Link className="app-btn" to={`/m/results?project=${projectId}`}>{text('النتائج: العملاء والزيارات والحجوزات', 'Results: clients, visits, reservations')}</Link>}
         </section>
       </div>
     </div>

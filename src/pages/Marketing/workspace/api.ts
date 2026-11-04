@@ -7,42 +7,59 @@ import { supabase } from '@/lib/supabase';
  */
 
 export interface FactChange { key: string; before: unknown; after: unknown }
+/** Where stale work is already booked: a post being handed or handed to a platform, or a running ad. */
+export interface Booked {
+  posts: { execution_id: string; publication_id: string; platform: string; scheduled_at: string | null; status: string }[];
+  ads: { meta_id: string; name: string | null }[];
+}
+/** "fingerprint" is the live facts', which a confirmation sends back so nobody confirms facts they never saw. */
 export type Freshness =
-  | { state: 'current'; approved_version?: number | null }
-  | { state: 'confirmed'; confirmed_at: string }
-  | { state: 'stale'; changes: FactChange[] }
-  | { state: 'unchecked' | 'no_project' | 'project_missing' | 'not_approved' };
+  | { state: 'current'; approved_version?: number | null; fingerprint?: string }
+  | { state: 'confirmed'; confirmed_at: string; confirmed_by?: string | null; note?: string | null; fingerprint?: string }
+  | { state: 'stale'; changes: FactChange[]; since?: 'approved' | 'confirmed'; fingerprint?: string; booked?: Booked }
+  | { state: 'project_missing'; booked?: Booked }
+  | { state: 'unchecked'; fingerprint?: string }
+  | { state: 'no_project' | 'not_approved' };
 export type FreshnessState = Freshness['state'];
+export const bookedOf = (f: Freshness | undefined): Booked | undefined => (f && 'booked' in f ? f.booked : undefined);
 
 export interface LiveFacts { quotable: Record<string, unknown>; counts: { available_units?: number | string; unit_count?: number | string } }
 export interface ApprovedFacts { version: number; fingerprint: string; approved_at: string; approved_by: string | null }
 export interface FactsVersion extends ApprovedFacts { facts: LiveFacts; note: string | null }
+/** Counts are of the work this person may see. "approved" is work still true to its project. */
+export interface WorkCounts { total: number; stale: number; approved: number; in_progress: number; drafts?: number }
 export interface ProjectSummary {
   id: string; name: string; live: LiveFacts | null; fingerprint: string | null; approved: ApprovedFacts | null;
-  content: { total: number; stale: number; approved: number; in_progress: number }; campaigns: number;
+  content: WorkCounts; campaigns: number;
 }
 export interface ProjectFile {
   id: string; live: LiveFacts; fingerprint: string; versions: FactsVersion[]; changes: FactChange[] | null;
-  content: { id: string; freshness: Freshness }[];
+  content: { id: string; freshness: Freshness; open?: boolean }[];
 }
 
 export interface Attention {
-  stale: { id: string; title: string; project_id: string | null; changes: FactChange[] | null }[] | null;
+  stale: { id: string; title: string; project_id: string | null; changes: FactChange[] | null; booked?: Booked }[] | null;
   facts_changed: { id: string; name: string; version: number }[] | null;
   meta_changes: { id: string; meta_id: string; action: string; status: string; created_at: string; name: string | null }[] | null;
+  /** Only the notices of rules that tell this person. */
   notices: { rule_id: string; rule: string; meta_id: string; name: string | null; at: string; metrics: Record<string, unknown> }[] | null;
 }
 
 export interface Readiness {
   brand: { name: boolean; logo: boolean } | null;
-  projects: { total: number; approved: number };
+  /** approved: the latest approval still matches inventory; outdated: inventory moved since; never: no approval. */
+  projects: { total: number; approved: number; outdated?: number; never?: number };
   accounts: { platform: string; handle: string | null; connected: boolean; can_publish: boolean }[];
   meta: { imported_at: string | null; from: string | null; enabled: boolean | null; currency: string | null; timezone: string | null; objects: number } | null;
   ad_settings: { saved_audience: boolean; destination: string | null; currency: string | null } | null;
   writer: { enabled: boolean } | null;
-  rules: { total: number; enabled: number };
+  /** unheard: rules that are on but have nobody they may tell. */
+  rules: { total: number; enabled: number; unheard?: number };
   automatic_rule_checks: boolean;
 }
+
+/** Someone a rule may tell, or who can recheck work. */
+export interface Person { id: string; name_ar: string | null; name_en: string | null; email: string | null }
 
 export type RuleMetric = 'spend' | 'impressions' | 'link_clicks' | 'ctr' | 'conversations' | 'cost_per_conversation' | 'leads' | 'cost_per_lead';
 export const RULE_METRICS: RuleMetric[] = ['cost_per_conversation', 'cost_per_lead', 'spend', 'conversations', 'leads', 'ctr', 'link_clicks', 'impressions'];
@@ -58,6 +75,8 @@ export interface RuleRun {
   id: string; rule_id: string; rule_version: number; at: string; status: 'completed' | 'skipped'; reason: string | null;
   window_from: string | null; window_to: string | null; data_as_of: string | null; coverage: { state: string } | null;
   checked: number; matched: number; excluded: number; held: number; notices: number;
+  /** People told in the app (0 for a trial: the rule was off or had nobody to tell); after an import, or by hand. */
+  told?: number; automatic?: boolean;
 }
 export interface Rule { id: string; name: string; version: number; enabled: boolean; definition: RuleDefinition; updated_at: string; last_run: RuleRun | null }
 export interface RuleResult {
@@ -65,7 +84,11 @@ export interface RuleResult {
   reason: string | null; metrics: Record<string, unknown>; conditions: RuleCondition[]; notified: boolean; at: string;
 }
 export interface RuleVersion { rule_id: string; version: number; name: string; enabled: boolean; definition: RuleDefinition; saved_by: string | null; saved_at: string }
-export interface RuleFile { rule: Omit<Rule, 'last_run'> & { created_at: string; archived_at: string | null }; versions: RuleVersion[]; runs: RuleRun[]; results: RuleResult[] }
+/** people: who a rule may tell (they can open the rules); automatic: Meta's numbers are imported on a timer, so rules that are on run by themselves. */
+export interface RulesShared { people: Person[]; automatic: boolean }
+export interface RuleList extends RulesShared { rules: Rule[] }
+export interface RuleFile extends RulesShared { rule: Omit<Rule, 'last_run'> & { created_at: string; archived_at: string | null }; versions: RuleVersion[]; runs: RuleRun[]; results: RuleResult[] }
+export interface PlanResult { id: string; target_publish_at: string | null; moved_steps: number; past_steps: number; kept_steps: number }
 
 export interface Note { id: string; day: string; project_id: string | null; body: string; created_by: string | null; created_at: string }
 
@@ -88,16 +111,28 @@ export const liveWorkspaceApi: WorkspaceApi = {
 
 const MESSAGES: [RegExp, string, string][] = [
   [/permission_required: ([a-z._]+)/, 'دورك لا يسمح بهذا. اطلب الصلاحية من مدير مساحة التسويق.', 'Your role does not allow this. Ask a marketing workspace manager for the permission.'],
-  [/source_changed/, 'تغيّرت حقائق المشروع أثناء مراجعتك. راجعها مرة أخرى ثم اعتمدها.', 'The project’s facts changed while you were reviewing them. Look again, then approve.'],
-  [/version_mismatch/, 'عدّل شخص آخر هذه القاعدة للتو. أعد التحميل ثم حاول مرة أخرى.', 'Someone else just changed this rule. Reload, then try again.'],
+  [/source_changed/, 'تغيّرت حقائق المشروع أثناء مراجعتك. يعرض الجدول الآن أحدثها: راجعها ثم حاول مرة أخرى.', 'The project’s facts changed while you were looking. The page now shows the latest: look again, then try again.'],
+  [/version_mismatch/, 'عدّل شخص آخر هذه القاعدة للتو. أُعيد تحميلها: راجعها ثم احفظ مرة أخرى.', 'Someone else just changed this rule. It has been reloaded: look again, then save.'],
   [/FACTS_CHANGED/, 'تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد أنه ما زال صحيحًا أو افتح مراجعة.', 'The project’s facts changed after this was approved. Confirm it still holds, or open a revision.'],
-  [/rule_invalid: ([a-z_]+)/, 'إعدادات القاعدة غير مكتملة. راجع الحقول المظللة.', 'The rule is not complete. Check the fields.'],
+  [/reason_required/, 'اكتب سبب بقائه صحيحًا، في ثلاثة أحرف على الأقل.', 'Say why it still holds, in at least three characters.'],
+  [/fingerprint_required/, 'أعد تحميل الصفحة ثم اعتمد الحقائق التي تراها.', 'Reload the page, then approve the facts you see.'],
+  [/rule_invalid: recipients_required/, 'القاعدة المفعّلة تحتاج شخصًا واحدًا على الأقل تنبّهه. اختر من يُنبَّه.', 'A rule that is on needs at least one person to tell. Choose who is told.'],
+  [/rule_invalid: recipients/, 'أحد من اخترتهم لا يستطيع فتح القواعد أو لم يعد نشطًا. اختر غيره.', 'Someone you chose cannot open the rules or is no longer active. Choose someone else.'],
+  [/rule_invalid: name/, 'اكتب اسمًا للقاعدة.', 'Give the rule a name.'],
+  [/rule_invalid: window_days/, 'الفترة من يوم إلى ٩٠ يومًا.', 'The window is 1 to 90 days.'],
+  [/rule_invalid: (conditions|condition)/, 'كل شرط يحتاج مقياسًا ومقارنة وقيمة لا تقل عن صفر، ومن شرط إلى خمسة شروط.', 'Each condition needs a metric, a comparison and a value of zero or more; one to five conditions.'],
+  [/rule_invalid: cooldown_hours/, 'مدة عدم التكرار من ساعة إلى ١٦٨ ساعة.', 'The no-repeat time is 1 to 168 hours.'],
+  [/rule_invalid: max_notices_per_day/, 'أقصى تنبيهات في اليوم من ١ إلى ٥٠.', 'The daily notices are 1 to 50.'],
+  [/rule_invalid: ([a-z_]+)/, 'إعدادات القاعدة غير مكتملة. راجع الحقول.', 'The rule is not complete. Check the fields.'],
   [/period_invalid/, 'اختر فترة لا تزيد على أربعة أشهر.', 'Choose a period of up to four months.'],
   [/note_invalid/, 'الملاحظة تحتاج يومًا ونصًا لا يزيد على ٥٠٠ حرف.', 'A note needs a day and up to 500 characters.'],
-  [/date_invalid/, 'التاريخ يحتاج منطقته الزمنية.', 'The date needs its time zone.'],
+  [/date_out_of_range/, 'اختر تاريخًا بين سنة مضت وثلاث سنوات قادمة.', 'Choose a date from a year ago to three years ahead.'],
+  [/date_invalid/, 'هذا ليس تاريخًا صحيحًا.', 'That is not a valid date.'],
   [/(project|content|rule|note)_not_found/, 'لم يعد هذا العنصر موجودًا. أعد التحميل.', 'This item is no longer there. Reload.'],
   [/Supabase is not configured/, 'التطبيق غير متصل بقاعدة البيانات.', 'The app is not connected to its database.'],
 ];
+/** A refusal that means the page shows something out of date and should read it again. */
+export const needsReload = (error: unknown) => /source_changed|version_mismatch|STALE_CONTENT/.test(error instanceof Error ? error.message : String(error));
 
 /** A server answer in words a developer can act on, in the screen's language. */
 export function explain(error: unknown, ar: boolean): string {

@@ -16,7 +16,8 @@ import { ResultsPage } from '../pages/Marketing/workspace/ResultsPage';
 import { RulePage, RulesPage } from '../pages/Marketing/workspace/RulesPage';
 import { ReadinessPage } from '../pages/Marketing/workspace/ReadinessPage';
 import { ContentDetail, } from '../pages/Marketing/StudioContent';
-import type { Attention, Freshness, Note, ProjectFile, ProjectSummary, Readiness, Rule, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
+import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
+import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 
 // A DEV-only exercise of the marketing workspace's pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -34,7 +35,7 @@ const ROLES: Record<string, MyAccess> = {
   owner: { user_id: ME, is_owner: true, workspaces: [] } as unknown as MyAccess,
   manager: grant(['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'campaigns.view', 'campaigns.manage', 'campaigns.cost_report',
     'performance.view', 'publishing.schedule', 'studio.view', 'studio.approve', 'rules.view', 'rules.manage', 'assets.library']),
-  writer: grant(['overview.view', 'facts.view', 'content.view', 'studio.view', 'studio.make']),
+  writer: grant(['overview.view', 'facts.view', 'content.view', 'content.plan', 'studio.view', 'studio.make']),
   analyst: grant(['overview.view', 'facts.view', 'campaigns.view', 'performance.view', 'campaigns.cost_report', 'rules.view']),
 };
 
@@ -48,6 +49,7 @@ const data: WorkspaceData = {
     content(20, 'منشور الأسعار الجديدة', P1, { data: { app_approval: approval(uuid(20)) } }),
     content(21, 'ستوري الافتتاح', P1, { data: { app_approval: approval(uuid(21)) } }),
     content(22, 'تصميم المخطط الأرضي', P2),
+    content(26, 'منشور قديم قبل حفظ الحقائق', P3, { data: { app_approval: approval(uuid(26)) } }),
     content(23, 'فيديو الموقع', P3, { data: { app_approval: approval(uuid(23)) } }),
     content(24, 'كاروسيل المزايا', P1, { target_publish_at: day(5) }),
     content(25, 'منشور الدفعة الأولى', P2),
@@ -81,35 +83,44 @@ const files: Record<string, ProjectFile> = {
   [P3]: { id: P3, fingerprint: 'd'.repeat(32), live: { quotable: { project_name: 'برج الريم', price: { min: 1450000, max: 2600000 } }, counts: { available_units: 7, unit_count: 50 } },
     versions: [{ version: 2, fingerprint: 'd'.repeat(32), facts: { quotable: { project_name: 'برج الريم', price: { min: 1450000, max: 2600000 } }, counts: { available_units: 9, unit_count: 50 } }, note: null, approved_at: day(-3), approved_by: OTHER }], changes: [], content: [] },
 };
+// The story is already handed to the platform: stale and booked.
+const booked = { posts: [{ execution_id: uuid(55), publication_id: uuid(50), platform: 'instagram', scheduled_at: day(3, 19), status: 'submitted' }], ads: [] };
 const freshness: Record<string, Freshness> = {
-  [uuid(20)]: { state: 'stale', changes: files[P1]!.changes! }, [uuid(21)]: { state: 'stale', changes: files[P1]!.changes! }, [uuid(23)]: { state: 'current', approved_version: 2 },
+  [uuid(20)]: { state: 'stale', since: 'approved', fingerprint: 'b'.repeat(32), changes: files[P1]!.changes!, booked: { posts: [], ads: [] } },
+  [uuid(21)]: { state: 'stale', since: 'approved', fingerprint: 'b'.repeat(32), changes: files[P1]!.changes!, booked },
+  [uuid(23)]: { state: 'current', approved_version: 2, fingerprint: 'd'.repeat(32) },
+  [uuid(26)]: { state: 'unchecked', fingerprint: 'd'.repeat(32) },
 };
+const people: Person[] = [{ id: ME, name_ar: 'مسؤولة التسويق', name_en: 'Marketing lead', email: 'lead@example.com' }];
 let notes: Note[] = [{ id: uuid(70), day: day(5).slice(0, 10), project_id: P1, body: 'فعالية في الموقع', created_by: ME, created_at: now }];
+let archived: Note | null = null;
 const rule: Rule = {
   id: uuid(80), name: 'المحادثة مكلفة', version: 2, enabled: true, updated_at: day(-1),
   definition: { level: 'campaign', window_days: 7, conditions: [{ metric: 'cost_per_conversation', op: '>', value: 40 }], min_spend: 200, cooldown_hours: 24, max_notices_per_day: 5, cadence_minutes: 60, include_paused: false, recipients: [ME] },
-  last_run: { id: uuid(81), rule_id: uuid(80), rule_version: 2, at: day(0, 8), status: 'completed', reason: null, window_from: day(-6).slice(0, 10), window_to: day(0).slice(0, 10), data_as_of: day(0, 7), coverage: { state: 'covered' }, checked: 4, matched: 1, excluded: 2, held: 0, notices: 1 },
+  last_run: { id: uuid(81), rule_id: uuid(80), rule_version: 2, at: day(0, 8), status: 'completed', reason: null, window_from: day(-6).slice(0, 10), window_to: day(0).slice(0, 10), data_as_of: day(0, 7), coverage: { state: 'covered' }, checked: 4, matched: 1, excluded: 2, held: 0, notices: 1, told: 1, automatic: true },
 };
 const ruleFile: RuleFile = {
+  people, automatic: false,
   rule: { ...rule, created_at: day(-9), archived_at: null },
   versions: [{ rule_id: rule.id, version: 2, name: rule.name, enabled: true, definition: rule.definition, saved_by: ME, saved_at: day(-1) }, { rule_id: rule.id, version: 1, name: rule.name, enabled: false, definition: rule.definition, saved_by: ME, saved_at: day(-9) }],
   runs: [rule.last_run!],
   results: [
     { run_id: uuid(81), meta_id: '700001', level: 'campaign', name: 'حملة الواحة · فيد', outcome: 'matched', reason: null, metrics: { spend: 2400, cost_per_conversation: 62.5, cost_per_lead: 300 }, conditions: rule.definition.conditions, notified: true, at: day(0, 8) },
-    { run_id: uuid(81), meta_id: '700002', level: 'campaign', name: 'حملة النخيل', outcome: 'excluded', reason: 'paused', metrics: { spend: 900, cost_per_conversation: 45, paused_by_person: { by: ME } }, conditions: [], notified: false, at: day(0, 8) },
+    { run_id: uuid(81), meta_id: '700002', level: 'campaign', name: 'حملة النخيل', outcome: 'excluded', reason: 'paused_by_person', metrics: { spend: 900, cost_per_conversation: 45, paused_by_person: { by: ME } }, conditions: [], notified: false, at: day(0, 8) },
+    { run_id: uuid(81), meta_id: '700005', level: 'campaign', name: 'حملة بلا محادثات', outcome: 'held', reason: 'cooldown', metrics: { spend: 300, cost_per_conversation: null, no_conversations: true }, conditions: rule.definition.conditions, notified: false, at: day(0, 8) },
     { run_id: uuid(81), meta_id: '700003', level: 'campaign', name: 'حملة الوعي', outcome: 'excluded', reason: 'not_enough_data', metrics: { spend: 120, cost_per_conversation: null }, conditions: [], notified: false, at: day(0, 8) },
     { run_id: uuid(81), meta_id: '700004', level: 'campaign', name: 'حملة الريم', outcome: 'no_match', reason: null, metrics: { spend: 1800, cost_per_conversation: 22 }, conditions: rule.definition.conditions, notified: false, at: day(0, 8) },
   ],
 };
 const summary = (id: string, name: string, approved: ProjectFile['versions'][number] | undefined, stale: number): ProjectSummary => ({
   id, name, live: files[id]!.live, fingerprint: files[id]!.fingerprint, approved: approved ? { version: approved.version, fingerprint: approved.fingerprint, approved_at: approved.approved_at, approved_by: approved.approved_by } : null,
-  content: { total: 3, stale, approved: 2, in_progress: 1 }, campaigns: id === P1 ? 1 : 0,
+  content: { total: 3, stale, approved: 2 - Math.min(stale, 2) + (id === P3 ? 0 : 0), in_progress: 1, drafts: 0 }, campaigns: id === P1 ? 1 : 0,
 });
 const readiness: Readiness = {
-  brand: { name: true, logo: false }, projects: { total: 3, approved: 2 },
+  brand: { name: true, logo: false }, projects: { total: 3, approved: 1, outdated: 1, never: 1 },
   accounts: [{ platform: 'instagram', handle: 'company', connected: true, can_publish: true }, { platform: 'tiktok', handle: null, connected: false, can_publish: false }],
   meta: { imported_at: day(0, 7), from: day(-90).slice(0, 10), enabled: true, currency: 'SAR', timezone: 'Asia/Riyadh', objects: 14 },
-  ad_settings: { saved_audience: true, destination: 'whatsapp', currency: 'SAR' }, writer: { enabled: false }, rules: { total: 1, enabled: 1 }, automatic_rule_checks: false,
+  ad_settings: { saved_audience: true, destination: 'whatsapp', currency: 'SAR' }, writer: { enabled: false }, rules: { total: 1, enabled: 1, unheard: 0 }, automatic_rule_checks: false,
 };
 
 let listeners: (() => void)[] = [];
@@ -117,23 +128,34 @@ const changed = () => listeners.forEach((f) => f());
 const api: WorkspaceApi = {
   view: (async (action: string, p: Record<string, unknown> = {}) => {
     if (action === 'freshness') return freshness;
-    if (action === 'attention') return { stale: data.content.filter((c) => freshness[c.id]?.state === 'stale').map((c) => ({ id: c.id, title: c.title, project_id: c.project_id, changes: files[P1]!.changes })),
+    if (action === 'attention') return { stale: data.content.filter((c) => freshness[c.id]?.state === 'stale').map((c) => { const f = freshness[c.id]!; return { id: c.id, title: c.title, project_id: c.project_id, changes: files[P1]!.changes, booked: 'booked' in f ? f.booked : undefined }; }),
       facts_changed: [{ id: P1, name: 'مشروع الواحة', version: 1 }], meta_changes: [{ id: uuid(85), meta_id: '700003', action: 'pause', status: 'uncertain', created_at: day(0, 6), name: 'حملة الوعي' }],
       notices: [{ rule_id: rule.id, rule: rule.name, meta_id: '700001', name: 'حملة الواحة · فيد', at: day(0, 8), metrics: {} }] } satisfies Attention;
     if (action === 'readiness') return readiness;
     if (action === 'projects') return { projects: [summary(P1, 'مشروع الواحة', files[P1]!.versions[0], 2), summary(P2, 'مشروع النخيل', undefined, 0), summary(P3, 'برج الريم', files[P3]!.versions[0], 0)] };
     if (action === 'project') { const f = files[String(p.project_id)]!; return { ...f, content: data.content.filter((c) => c.project_id === f.id).map((c) => ({ id: c.id, freshness: freshness[c.id] ?? { state: 'not_approved' } })) }; }
     if (action === 'notes') return notes;
-    if (action === 'rules') return { rules: [rule] };
+    if (action === 'rules') return { rules: [rule], people, automatic: false };
+    if (action === 'recheckers') return people;
     if (action === 'rule') return ruleFile;
     throw new Error(`unknown_action: ${action}`);
   }) as WorkspaceApi['view'],
   act: (async (action: string, p: Record<string, unknown> = {}) => {
     if (action === 'approve_facts') { const f = files[String(p.project_id)]!; f.versions.unshift({ version: (f.versions[0]?.version ?? 0) + 1, fingerprint: f.fingerprint, facts: f.live, note: String(p.note || '') || null, approved_at: new Date().toISOString(), approved_by: ME }); f.changes = []; changed(); return { version: f.versions[0]!.version, unchanged: false }; }
-    if (action === 'confirm_content') { freshness[String(p.content_id)] = { state: 'confirmed', confirmed_at: new Date().toISOString() }; changed(); return { state: 'confirmed' }; }
-    if (action === 'plan_date') { const c = data.content.find((x) => x.id === p.content_id)!; c.target_publish_at = (p.target_publish_at as string | null) ?? null; changed(); return { id: c.id }; }
+    if (action === 'confirm_content') {
+      // As the database: a reason and the facts seen are required.
+      if (String(p.note ?? '').trim().length < 3) throw new Error('reason_required: Say why it still holds');
+      if (!p.fingerprint) throw new Error('source_changed: The project facts changed while you were reviewing them');
+      const f: Freshness = { state: 'confirmed', confirmed_at: new Date().toISOString(), confirmed_by: ME, note: String(p.note), fingerprint: String(p.fingerprint) };
+      freshness[String(p.content_id)] = f; changed(); return f;
+    }
+    if (action === 'plan_date') {
+      const c = data.content.find((x) => x.id === p.content_id)!; c.target_publish_at = (p.target_publish_at as string | null) ?? null; changed();
+      return { id: c.id, target_publish_at: c.target_publish_at, moved_steps: c.target_publish_at && c.id === uuid(24) ? 1 : 0, past_steps: 0, kept_steps: 0 };
+    }
     if (action === 'note_add') { notes = [...notes, { id: uuid(700 + notes.length), day: String(p.day), project_id: (p.project_id as string | null) ?? null, body: String(p.body), created_by: ME, created_at: now }]; return { id: 'n' }; }
-    if (action === 'note_archive') { notes = notes.filter((x) => x.id !== p.id); return { id: p.id }; }
+    if (action === 'note_archive') { archived = notes.find((x) => x.id === p.id) ?? null; notes = notes.filter((x) => x.id !== p.id); return { id: p.id }; }
+    if (action === 'note_restore') { if (archived) notes = [...notes, archived]; archived = null; return { id: p.id }; }
     if (action === 'rule_check') return rule.last_run;
     if (['rule_save', 'rule_enable', 'rule_disable', 'rule_archive'].includes(action)) return { id: rule.id, version: rule.version + 1 };
     throw new Error(`unknown_action: ${action}`);
@@ -142,16 +164,26 @@ const api: WorkspaceApi = {
 const shell: StudioShellApi = {
   instagram: async () => ({ ready: false, connected: true, activated: false, handle: 'company' }),
   marketing: async () => ({ ...data, content: data.content.map((c) => ({ ...c })) }),
-  action: (async () => ({})) as StudioShellApi['action'],
+  // Cancelling the booked story takes it off the platform's schedule.
+  action: (async (action: string, p: Record<string, unknown>) => {
+    if (action === 'instagram_cancel' && p.id === uuid(55)) {
+      data.execution = data.execution.map((e) => (e.id === uuid(55) ? { ...e, status: 'cancelled' } : e));
+      data.publications = data.publications.map((x) => (x.id === uuid(50) ? { ...x, status: 'cancelled' } : x));
+      const f = freshness[uuid(21)]; if (f && f.state === 'stale') freshness[uuid(21)] = { ...f, booked: { posts: [], ads: [] } };
+    }
+    return {};
+  }) as StudioShellApi['action'],
   currency: async () => 'SAR',
 };
 const line = (campaign_id: string, name: string, spend: number | null, status: 'known' | 'partial' | 'unknown', arrivals: number, visits: number, signed: number) => ({
   campaign_id, name, status: 'ACTIVE', meta_campaign_ids: ['700001'], spend, spend_status: status, spend_reason: null, arrivals, visits, signed, cancelled_after_signing: signed > 1 ? 1 : 0, signed_time_unknown: 0, sold: 0, cost_per_signed: null, cost_reason: null,
 });
+const metaConnection = async (): Promise<MetaConnectionStatus> => ({ configured: true, connected: true, advertisingEnabled: false, management: true, spending: false, workflow: true,
+  adAccount: { id: '1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' });
 const costReport: CostReportApi = {
   report: async (from, to) => ({ from, to, model: 'last', currency: 'SAR', stamped_now: 0,
     coverage: { state: 'covered', covered_from: day(-120).slice(0, 10), covered_to: day(0).slice(0, 10), last_success_at: day(0, 7), enabled: true },
-    campaigns: [line(uuid(30), 'حملة إطلاق الواحة', 18400, 'known', 64, 21, 6)], unlinked_meta: [{ meta_campaign_id: '700009', name: 'حملة قديمة', spend: null, spend_known_part: 0, spend_status: 'unknown', signed: 1 }],
+    campaigns: [{ ...line(uuid(30), 'حملة إطلاق الواحة', 18400, 'known', 64, 21, 6), cost_per_signed: 3066.67 }], unlinked_meta: [{ meta_campaign_id: '700009', name: 'حملة قديمة', spend: null, spend_known_part: 0, spend_status: 'unknown', signed: 1 }],
     unattributed: { signed: 2, signed_total: 9 }, reservations: null, can_correct: false } satisfies CostReport),
   correct: async () => undefined,
 };
@@ -173,7 +205,7 @@ function Preview() {
       <div style={{ padding: 16 }}>
         <HashRouter>
           <Routes>
-            <Route element={<MarketingShell key={role} shell={shell} api={api} costReport={costReport} />}>
+            <Route element={<MarketingShell key={role} shell={shell} api={api} costReport={costReport} metaConnection={metaConnection} />}>
               <Route path="/m" element={<HomePage />} />
               <Route path="/m/readiness" element={<ReadinessPage />} />
               <Route path="/m/projects" element={<ProjectsPage />} />

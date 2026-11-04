@@ -39,6 +39,21 @@ const TEXT: Record<string, [ar: string, en: string]> = {
   ACCESS_DENIED: ['ليست لديك صلاحية لهذا الإجراء.', 'You do not have permission for this.'],
   STALE_CONTENT: ['تغيّر هذا المحتوى منذ فتحته — أعد التحميل ثم حاول مجدداً.', 'This content changed since you opened it — reload and try again.'],
   TASK_CLOSED_OR_BLOCKED: ['هذه المهمة أُغلقت أو أُوقفت — أعد التحميل.', 'This task is already closed or blocked — reload.'],
+  // Releasing approved work (scheduling, the publishing queue, ads at Meta).
+  FACTS_CHANGED: ['تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد في صفحته أنه ما زال صحيحًا، أو افتح له مراجعة.', 'The project’s facts changed after this was approved. On its page, confirm it still holds or open a revision.'],
+  EXECUTION_IN_PROGRESS: ['يُرسل هذا المنشور الآن إلى المنصة. انتظر النتيجة ثم حاول مجددًا.', 'This post is being handed to the platform right now. Wait for the outcome, then try again.'],
+  ALREADY_SUBMITTED: ['سُلّم هذا المنشور للمنصة بالفعل. ألغِ جدولته من صفحة النشر قبل تغييره.', 'This post is already with the platform. Cancel its schedule on Publishing before changing it.'],
+  FUTURE_DATE_REQUIRED: ['اختر موعدًا قادمًا، بعد دقيقتين على الأقل.', 'Choose a time in the future, at least two minutes ahead.'],
+  SCHEDULE_AT_LEAST_TWO_MINUTES_AHEAD: ['اختر موعدًا بعد دقيقتين على الأقل.', 'Choose a time at least two minutes ahead.'],
+  FINAL_APPROVAL_REQUIRED: ['يحتاج هذا العمل اعتمادًا نهائيًا قبل نشره.', 'This work needs its final approval before it goes out.'],
+  CAPTION_CONFIRMATION_REQUIRED: ['أكّد التعليق المعتمد قبل الجدولة.', 'Confirm the approved caption before scheduling.'],
+  FINAL_FILES_REQUIRED: ['ارفع الملفات النهائية أولًا.', 'Upload the final files first.'],
+  INVALID_ACCOUNT: ['حساب النشر غير متصل أو تغيّر. أعد ربطه ثم حاول مجددًا.', 'The publishing account is not connected or has changed. Reconnect it, then try again.'],
+  OPEN_REVISION_REQUIRED: ['افتح مراجعة جديدة قبل تعديل عمل معتمد.', 'Open a new revision before changing approved work.'],
+  REVISION_ALREADY_OPEN: ['هناك مراجعة مفتوحة لهذا العمل بالفعل.', 'A revision is already open for this work.'],
+  REVISION_REASON_REQUIRED: ['اكتب سبب المراجعة.', 'Say why it needs a revision.'],
+  CANCEL_SCHEDULE_BEFORE_REVISION: ['ألغِ جدولة المنشور من صفحة النشر قبل فتح مراجعة.', 'Cancel the post’s schedule on Publishing before opening a revision.'],
+  CHANGE_UNRESOLVED: ['تغيير سابق على هذا الإعلان ما زال ينتظر تأكيد ميتا. افحصه قبل طلب تغيير آخر.', 'An earlier change to this ad is still waiting for Meta’s confirmation. Check it before asking for another.'],
 };
 
 /** The sentence for a code, or null when the code is not one of ours. */
@@ -50,7 +65,7 @@ export function marketingCodeText(code: string, ar: boolean): string | null {
 /** A readable, translated message for an error thrown by a marketing RPC. */
 export function marketingErrorText(error: unknown, ar: boolean): string {
   const raw = error instanceof Error ? error.message : String(error);
-  const m = /MARKETING:([A-Z_]+)\s*([\s\S]*)$/.exec(raw);
+  const m = /(?:MARKETING|INSTAGRAM):([A-Z_]+)\s*([\s\S]*)$/.exec(raw);
   const text = m ? marketingCodeText(m[1]!, ar) : null;
   if (!m || !text) return raw;
   const detail = m[2]!.replace(/^·\s*/, '').trim();

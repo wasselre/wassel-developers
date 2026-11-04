@@ -30,6 +30,8 @@ import { SocialNav, platformName } from "./social/SocialPage";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { fitsPlacement } from "@/lib/marketingOS/formats";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
+import { useOptionalWorkspace } from "./workspace/context";
+import { blocksRelease, FRESHNESS } from "./workspace/facts";
 
 /** The platforms that publish through the app, each with its one account in the company's team. */
 const PUBLISHED_PLATFORMS = ["instagram", "tiktok", "snapchat"];
@@ -138,6 +140,10 @@ export function SchedulePublication({
   const connected =
     s.data.accounts.find((a) => a.id === account)?.is_connected ?? false;
   const activated = s.instagram.activated ?? s.instagram.ready;
+  // The database refuses approved work whose project facts changed (MARKETING:FACTS_CHANGED); the check says so first.
+  const workspace = useOptionalWorkspace();
+  const freshness = id ? workspace?.freshness[id] : undefined;
+  const stale = blocksRelease(freshness);
   async function schedule() {
     setError(null);
     try {
@@ -185,7 +191,7 @@ export function SchedulePublication({
           </button>
           <button
             className="app-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok || !activated || !connected || (placed && !placement)}
+            disabled={s.busy || !eligible.length || !rules.ok || !activated || !connected || (placed && !placement) || stale}
             onClick={() => void schedule()}
           >
             {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
@@ -260,8 +266,14 @@ export function SchedulePublication({
               s.text("المحتوى معتمد نهائياً", "Creative has final approval"),
             ],
             [
+              !stale,
+              stale
+                ? s.text("تغيّرت حقائق المشروع بعد الاعتماد: أكّد في صفحة العمل أنه ما زال صحيحًا", "The project’s facts changed after approval: confirm on the work’s page that it still holds")
+                : freshness ? s.text(FRESHNESS[freshness.state].ar, FRESHNESS[freshness.state].en) : s.text("حقائق المشروع لم تُقرأ", "Project facts not read"),
+            ],
+            [
               !showsCaption || Boolean(
-                content?.data.caption === content?.data.caption_confirmed_text,
+                content?.data.caption && content?.data.caption === content?.data.caption_confirmed_text,
               ),
               showsCaption
                 ? s.text("التعليق يطابق النسخة المؤكدة", "Caption matches the confirmed version")
@@ -292,7 +304,7 @@ export function SchedulePublication({
               <Status tone={ok ? "success" : "attention"}>
                 {ok
                   ? s.text("جاهز", "Ready")
-                  : s.text("يحتاج إعداد", "Needs setup")}
+                  : s.text("يحتاج إجراء", "Needs action")}
               </Status>
             </div>
           ))}
@@ -376,9 +388,11 @@ export function OrganicPublishing() {
     })[key] ?? key;
   const reason = (p: Publication) => {
     const ex = job(p);
+    // Refusals come as codes (facts changed, account changed): said in the reader's language.
+    const said = (v: string | null | undefined) => (v ? marketingErrorText(v, s.ar) : v);
     return (
-      p.bundle_error ||
-      (p.hold_reason === "waiting_release" ? "" : p.hold_detail) ||
+      said(p.bundle_error) ||
+      (p.hold_reason === "waiting_release" ? "" : said(p.hold_detail)) ||
       (ex?.reason === "account_not_connected"
         ? s.text(
             "اربط حساب الوجهة وخدمة النشر الخاصة بالشركة.",
@@ -427,11 +441,11 @@ export function OrganicPublishing() {
     <>
       <div className="app-section-head">
         <div>
-          <h2>{s.text("تقويم النشر", "Publishing calendar")}</h2>
+          <h2>{s.text("النشر لدى المنصات", "Publishing to the platforms")}</h2>
           <p>
             {s.text(
-              "تقويم واضح لكل وجهة، مع نتيجة نشر فعلية وحالات تحتاج إجراء.",
-              "A clear calendar for each destination, with actual publication outcomes and actionable attention states.",
+              "ما سُلّم لكل منصة وما جرى له: المجدول والمنشور وما يحتاج إجراء. المواعيد المخططة في التقويم.",
+              "What was handed to each platform and how it went: scheduled, posted and needing attention. Planned dates are on the Calendar.",
             )}
           </p>
         </div>

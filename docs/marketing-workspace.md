@@ -23,15 +23,19 @@ The settings gear keeps its blocks, plus what can work for this company today (r
 
 A project's marketing facts are the quotable fields of its record: name, status, the available price, area and bedroom ranges, unit types, handover, payment plan, location and features (the same fields the writer quotes, `worker/src/marketing/script/facts.ts`, kept by the database's rollup triggers). Unit counts are shown but are not part of the fingerprint, so one sale does not stale every design.
 
-- `app_marketing_facts` keeps every approval of a project's facts: the facts, their fingerprint, who approved them and when. Rows are never changed.
-- A content item's final approval records the project's fingerprint (`app_approval.facts`).
-- When the live fingerprint differs, the item is **stale**: it shows what changed, and it cannot be scheduled, released or put into a paid ad until someone with `content.recheck` confirms it still holds (an event, `facts_confirmed`) or it is revised. Published work is flagged for an owned review; nothing is withdrawn or swapped automatically.
-- Items approved before this release have no fingerprint: **not checked**, labelled, and not blocked.
+- `app_marketing_facts` keeps every approval of a project's facts: the facts, their fingerprint, who approved them and when. Rows are never changed; removing a person clears only who approved. Approving needs the fingerprint of the facts the person saw. An approval is a record that a manager checked the facts, and Home says when inventory moves away from them; it does not gate work. Each design and post is checked on its own, below.
+- A content item's final approval records the project's live facts (`app_approval.facts`).
+- When the live fingerprint differs, the item is **stale**: it shows what changed, and it cannot be scheduled, handed to a platform (retries included) or put into a new ad step, and its ad cannot be turned on or given more budget, until someone with `content.recheck` confirms it still holds or it is revised. Recording what Meta already created is never blocked.
+- A confirmation (`facts_confirmed`) needs a reason and the fingerprint the person saw (a change in between is refused, `source_changed`). It keeps who, when, why and the facts it covered, so a later change is measured from those facts.
+- Stale work says where it is already **booked**: a post handed to a platform (it goes out as it is unless cancelled; the banner offers the cancel) or a running ad (pause it on Campaigns). Nothing is cancelled or paused automatically.
+- Items approved before facts were kept are **not checked yet**: labelled, not blocked, and a person can check them once against today's facts, after which they are watched like the rest.
+- Every read follows the content scope a person holds (own, team or all), as row security does.
 
 ## States a person can trust
 
 - **Creative:** draft, in review, changes requested, approved, stale (facts changed).
 - **Delivery:** planned (a target date only), scheduled (a provider job exists), handed over, confirmed (a link and a time from the provider), needs attention, uncertain (never retried blindly).
+- **Planned dates** are kept from a year ago to three years ahead. Moving one moves the open steps planned from it (not a deadline a person set by hand), and says how many moved and how many are now overdue.
 - **Paid objects:** configured status, effective status and parent are three facts, never one switch. The budget owner (campaign or ad set) is named.
 - **Meta changes:** one unresolved change per object, enforced by the database (`app_meta_changes_one_unresolved`). A recheck confirms it, or, once 15 minutes have passed and Meta still shows the old value, records that it never happened.
 - **Queued posts** name the provider account they were queued for. A replaced account holds the post; a handed-over post is looked up on the account it went to.
@@ -39,12 +43,15 @@ A project's marketing facts are the quotable fields of its record: name, status,
 
 ## Rules (notify-only)
 
-A rule watches Meta objects over a window (spend, results, cost per result, frequency, CTR) and, when its conditions match, notifies the people it names. It never changes anything at Meta.
+A rule watches Meta objects over a window (spend, results, cost per result, CTR) and, while it is on, tells the people it names in the app (`notify_emit`, one notice per check listing what matched, linking to the rule). It never changes anything at Meta.
 
 - Each save is a new version; every check keeps the version, the window, the data's as-of time and coverage, and per object: checked, excluded (with the reason), matched or held back (cooldown, the daily notice limit).
-- Excluded always: objects with an unresolved change, objects a person paused (their reason stands), and paused objects unless the rule includes them.
+- Excluded always: objects with an unresolved change, and objects whose latest change from the app was a person's pause. Paused objects otherwise only when the rule includes them.
+- Spend with no result yet: a cost-per-result condition holds once the spend alone passes the threshold (the next result costs at least that); no cost is made up.
 - A check whose data is not fully imported for its window is skipped, with the reason, instead of concluding anything.
-- Checks run when someone presses Check now. Automatic checks need a timer, which is a capability change (off).
+- People it may tell can open the rules. A rule needs at least one of them to be turned on. A rule that is off is a trial: Check now shows what would match and tells nobody.
+- Rules that are on are checked after each import of Meta's numbers (a trigger on `app_private.meta_insights_state`), at most once per cadence; the trigger never fails the import. Imports run on a timer only where the company has one (`app-meta-insights`); otherwise they run when someone presses Refresh now.
+- Home lists only the notices of rules that told the reader.
 
 ## Permissions
 
@@ -52,7 +59,7 @@ A rule watches Meta objects over a window (spend, results, cost per result, freq
 | --- | --- |
 | `overview.view` | The marketing home |
 | `facts.view` | See projects' marketing facts and the work made for them |
-| `facts.approve` | Approve the facts marketing may use for a project |
+| `facts.approve` | Approve a project's marketing facts, and see when inventory moves away from them |
 | `content.recheck` | Confirm that an approved design or post still holds after its project's facts changed |
 | `rules.view` | See rules and their checks |
 | `rules.manage` | Create, change, switch on and check rules |
@@ -69,20 +76,21 @@ The existing keys keep their meaning (`docs/marketing-sections.md`). The databas
 | G4 | A replaced TikTok or Snapchat account could inherit a queued post | Closed: the queue records the provider account; the runner holds a replaced one |
 | G5 | Edited or out-of-date facts kept their old checks | Closed for release: approval keeps the facts; stale work cannot be scheduled, queued, built into an ad or turned on until confirmed or revised |
 | G6 | Planning promised a schedule that was switched off | Closed: target dates are planning only (`plan_date`), separate from the provider schedule |
-| G7 | No rules, paid Snapchat or social inbox | Rules: notify-only, checked by hand. Paid Snapchat and a comments inbox are not built: the study says they follow pilot demand |
+| G7 | No rules, paid Snapchat or social inbox | Rules: notify-only, telling their people in the app after each import. Paid Snapchat and a comments inbox are not built: the study says they follow pilot demand |
 
 Found on the way: saving a campaign preset never worked (`ON CONFLICT (id)` named the function's variable); fixed by naming the constraint. The server's permission helper fell back to a legacy check that let `campaigns.push` and `publishing.schedule` holders through on an error, spending actions included; it now refuses.
 
 ## Not in this release
 
-- Automatic rule checks: `app_private.mw_rule_check` is ready for a timer; adding one is a reviewed capability change.
+- A timer for Meta's imports where a company has none: scheduling `app-meta-insights` is the company's own activation.
+- Cancelling booked posts or pausing ads automatically when facts change: a person decides, from the banner and Home.
 - The designer and templates: the studio designer session builds them; the Studio tab links to them.
 - The writer pages keep their own section links (`src/pages/Marketing/studio/common.tsx`); inside this workspace they could defer to the shell's.
 
 ## Checks
 
-- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 15 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations.
+- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 20 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations, with both marketing workspace migrations (`20261104200000`, `20261104900000`).
 - `src/pages/Marketing/workspace/workspace.test.ts`: navigation by role, Riyadh dates and Saudi weeks, fact wording, results by project, readiness cells.
-- `api/_lib/meta/management.test.ts`, `api/_lib/instagram/runner.test.ts`, `api/_lib/workspaceAccess.test.ts`: G1, the resume check, G4 and the permission helper.
+- `api/_lib/meta/management.test.ts`, `api/_lib/instagram/runner.test.ts`, `api/_lib/workspaceAccess.test.ts`: G1, the resume and budget-increase checks, G4 and the permission helper. `src/lib/marketingOS/errors.test.ts`: refusals in both languages.
 - `marketing-workspace-preview.html`: every page with synthetic data, by role, in Arabic and English (`npm run dev`, then open it).
 - Before releasing to a company: a rolled-back trial of the migration on it (every exact-text patch must find its line; `plpgsql_check` clean).

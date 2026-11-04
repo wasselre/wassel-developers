@@ -68,6 +68,18 @@ export function linkOfPath(tab: WorkspaceTab | undefined, path: string): Workspa
   return best;
 }
 
+/**
+ * Whether this person's role opens an address, by the same pages App.tsx guards: a link they cannot
+ * follow is shown as text, never as a way out of Marketing. Addresses outside the workspace pass.
+ */
+export function pathAllowed(me: MyAccess | null, to: string): boolean {
+  const path = to.split(/[?#]/)[0] ?? to;
+  const tab = tabOfPath(path);
+  if (!tab) return true;
+  const link = linkOfPath(tab, path);
+  return workspacePageGrant(me, link?.page ?? tab.page);
+}
+
 export const visibleTabs = (me: MyAccess | null) => WORKSPACE_TABS.filter((t) => workspacePageGrant(me, t.page));
 export const visibleLinks = (tab: WorkspaceTab | undefined, me: MyAccess | null) =>
   (tab?.links ?? []).filter((l) => l.page === null || workspacePageGrant(me, l.page));

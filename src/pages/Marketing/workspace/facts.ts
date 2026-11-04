@@ -28,6 +28,39 @@ export function monthWeeks(year: number, month: number): string[][] {
 
 const number = (ar: boolean, value: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA', { maximumFractionDigits: 2 }).format(value);
 
+/**
+ * A count with its noun, as Arabic says it: one and two have their own words, 3 to 10 take the
+ * plural, 11 to 99 the singular in the accusative, 100 and more the singular. English: one or many.
+ *   counted(true, 7, ARABIC.unit) → "٧ وحدات"; counted(true, 14, ARABIC.day) → "١٤ يومًا".
+ */
+export interface Counted { one: string; two: string; few: string; many: string; hundred?: string; en: [string, string] }
+export function counted(ar: boolean, n: number, w: Counted): string {
+  if (!ar) return `${number(false, n)} ${n === 1 ? w.en[0] : w.en[1]}`;
+  if (n === 1) return w.one;
+  if (n === 2) return w.two;
+  const mod = n % 100;
+  if (mod >= 3 && mod <= 10) return `${number(true, n)} ${w.few}`;
+  if (mod >= 11 && mod <= 99) return `${number(true, n)} ${w.many}`;
+  return `${number(true, n)} ${w.hundred ?? w.many}`;
+}
+export const WORDS = {
+  unit: { one: 'وحدة واحدة', two: 'وحدتان', few: 'وحدات', many: 'وحدة', en: ['unit', 'units'] },
+  day: { one: 'يوم واحد', two: 'يومان', few: 'أيام', many: 'يومًا', hundred: 'يوم', en: ['day', 'days'] },
+  campaign: { one: 'حملة واحدة', two: 'حملتان', few: 'حملات', many: 'حملة', en: ['campaign', 'campaigns'] },
+  piece: { one: 'عمل واحد', two: 'عملان', few: 'أعمال', many: 'عملًا', hundred: 'عمل', en: ['piece', 'pieces'] },
+  step: { one: 'خطوة واحدة', two: 'خطوتان', few: 'خطوات', many: 'خطوة', en: ['step', 'steps'] },
+  person: { one: 'شخص واحد', two: 'شخصان', few: 'أشخاص', many: 'شخصًا', hundred: 'شخص', en: ['person', 'people'] },
+} satisfies Record<string, Counted>;
+
+/** The order facts are read in, the project's name first; anything new goes last. */
+export const FACT_ORDER = ['project_name', 'project_status', 'construction_status', 'city_name', 'location', 'price', 'area', 'bedrooms', 'unit_types',
+  'sold_out', 'handover_date', 'down_payment_percent', 'during_construction_percent', 'on_handover_percent', 'post_handover_months', 'payment_plan_summary',
+  'features', 'services'];
+export const orderFacts = (keys: string[]) => [...new Set(keys)].sort((a, b) => {
+  const i = FACT_ORDER.indexOf(a), j = FACT_ORDER.indexOf(b);
+  return (i < 0 ? 999 : i) - (j < 0 ? 999 : j) || a.localeCompare(b);
+});
+
 export const FACT_LABELS: Record<string, [string, string]> = {
   project_name: ['اسم المشروع', 'Project name'], project_status: ['حالة المشروع', 'Project status'],
   construction_status: ['حالة البناء', 'Construction'], price: ['أسعار الوحدات المتاحة', 'Available unit prices'],
@@ -76,10 +109,10 @@ export const changeLines = (changes: FactChange[] | null | undefined, ar: boolea
 
 export const FRESHNESS: Record<FreshnessState, { ar: string; en: string; tone: 'good' | 'warning' | 'danger' | 'neutral' }> = {
   current: { ar: 'يطابق حقائق المشروع', en: 'Matches the project’s facts', tone: 'good' },
-  confirmed: { ar: 'تأكّد أنه ما زال صحيحًا', en: 'Confirmed still true', tone: 'good' },
+  confirmed: { ar: 'أُكّد أنه ما زال صحيحًا', en: 'Confirmed still true', tone: 'good' },
   stale: { ar: 'تغيّرت حقائق المشروع', en: 'Project facts changed', tone: 'danger' },
   project_missing: { ar: 'المشروع غير متاح', en: 'Project unavailable', tone: 'danger' },
-  unchecked: { ar: 'اعتُمد قبل حفظ الحقائق', en: 'Approved before facts were kept', tone: 'neutral' },
+  unchecked: { ar: 'اعتُمد قبل حفظ الحقائق: لم يُطابق بعد', en: 'Approved before facts were kept: not checked yet', tone: 'warning' },
   no_project: { ar: 'غير مرتبط بمشروع', en: 'Not tied to a project', tone: 'neutral' },
   not_approved: { ar: 'لم يُعتمد بعد', en: 'Not approved yet', tone: 'neutral' },
 };
@@ -92,10 +125,21 @@ export const METRIC_LABELS: Record<RuleMetric, [string, string]> = {
   cost_per_lead: ['تكلفة العميل', 'Cost per person'],
 };
 const OP_TEXT: Record<string, [string, string]> = { '>': ['أكثر من', 'above'], '>=': ['لا يقل عن', 'at least'], '<': ['أقل من', 'below'], '<=': ['لا يزيد على', 'at most'] };
+/** Metrics that are money, in the ad account's currency (riyals for every company today). */
+export const MONEY_METRICS = new Set<RuleMetric>(['spend', 'cost_per_conversation', 'cost_per_lead']);
+/** A rule metric's value as it reads: riyals for money, a percent for click-through, a count otherwise. */
+export function metricValue(metric: string, value: number, ar: boolean): string {
+  if (MONEY_METRICS.has(metric as RuleMetric)) return ar ? `${number(true, value)} ر.س` : `SAR ${number(false, value)}`;
+  if (metric === 'ctr') return `${number(ar, value)}${ar ? '٪' : '%'}`;
+  return number(ar, value);
+}
 
-/** "Cost per conversation above 40 over the last 7 days". */
+/** "Cost per conversation above SAR 40 over the last 7 days". */
 export function conditionText(c: RuleCondition, windowDays: number, ar: boolean): string {
   const [ma, me] = METRIC_LABELS[c.metric] ?? [c.metric, c.metric];
   const [oa, oe] = OP_TEXT[c.op] ?? [c.op, c.op];
-  return ar ? `${ma} ${oa} ${number(true, c.value)} خلال آخر ${number(true, windowDays)} أيام` : `${me} ${oe} ${number(false, c.value)} over the last ${windowDays} days`;
+  const value = metricValue(c.metric, c.value, ar);
+  if (!ar) return `${me} ${oe} ${value} over the last ${windowDays === 1 ? 'day' : `${windowDays} days`}`;
+  const days = windowDays === 1 ? 'يوم' : windowDays === 2 ? 'يومين' : counted(true, windowDays, WORDS.day);
+  return `${ma} ${oa} ${value} خلال آخر ${days}`;
 }

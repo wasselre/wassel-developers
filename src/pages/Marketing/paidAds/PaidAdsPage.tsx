@@ -12,6 +12,7 @@ import { ErrorNotice, PlusButton, Status, StudioEmpty, useStudio } from "../Stud
 import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
+import { marketingErrorText } from "@/lib/marketingOS/errors";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
@@ -306,7 +307,8 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
     try {
       await onDone(await api.change(o.meta_id, { action, ...(action === "rename" ? { name } : {}), ...(action === "budget" ? { dailyBudget: next } : {}) }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // Refusals come as MARKETING: codes (facts changed, a change still unconfirmed): said in the reader's language.
+      setError(marketingErrorText(e, s.ar));
       setBusy(false);
     }
   }

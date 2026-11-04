@@ -21,7 +21,7 @@ import { ReadinessPage } from '../pages/Marketing/workspace/ReadinessPage';
 import { ContentDetail, } from '../pages/Marketing/StudioContent';
 import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
-import { pathAllowed, tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
+import { tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
 
 // A DEV-only exercise of the marketing workspace's pages. Synthetic data; no requests.
 if (!import.meta.env.DEV) throw Error('This fixture is development-only.');
@@ -285,10 +285,6 @@ function PreviewOnly({ ar, en }: { ar: string; en: string }) {
   </div>;
 }
 
-function PreviewHome({ me }: { me: MyAccess }) {
-  return pathAllowed(me, '/m') ? <HomePage /> : <PreviewOnly ar="لا قسم متاحًا لهذا الدور" en="No section is available to this role" />;
-}
-
 function Preview() {
   const language = useAppStore((s) => s.language);
   const [role, setRole] = useState('owner');
@@ -306,13 +302,14 @@ function Preview() {
           const access = ROLES[next]!; const first = visibleTabs(access)[0];
           window.location.hash = `#${first ? tabDestination(first, access) : '/m'}`;
         }}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
+        <button type="button" onClick={() => { window.location.hash = '#/m'; }}>افتح /m بهذا الدور · Open /m with this role</button>
         <button onClick={() => { conflictNextSave = true; }}>Make the next existing-rule save conflict</button>
       </div>
       <div style={{ padding: 16 }}>
         <HashRouter>
           <Routes>
             <Route element={<MarketingShell key={role} shell={shell} api={api} costReport={costReport} metaConnection={metaConnection} />}>
-              <Route path="/m" element={<PreviewHome me={ROLES[role]!} />} />
+              <Route path="/m" element={<HomePage />} />
               <Route path="/m/readiness" element={<ReadinessPage />} />
               <Route path="/m/projects" element={<ProjectsPage />} />
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />

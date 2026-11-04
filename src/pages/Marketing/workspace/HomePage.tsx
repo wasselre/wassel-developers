@@ -10,7 +10,7 @@ import { useStudio, Status } from '../StudioWorkspace';
 import { explain, type Attention, type ProjectSummary, type Readiness } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { counted, WORDS } from './facts';
-import { visibleTabs } from './nav';
+import { tabDestination, visibleTabs } from './nav';
 import { resultsByProject, type ProjectResult } from './results';
 
 const n = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(v);
@@ -58,8 +58,15 @@ export function HomePage() {
     return () => { active = false; };
   }, [w.costReport, period, canHome, canReport]);
 
-  // Someone whose role has no home lands on the first tab it does open.
-  if (accessReady && !canHome) return <Navigate to={visibleTabs(me).find((t) => t.key !== 'home')?.to ?? '/m/content'} replace />;
+  // Direct entry follows the same permitted destination as the tab itself.
+  if (accessReady && !canHome) {
+    const tab = visibleTabs(me).find((t) => t.key !== 'home');
+    if (tab) return <Navigate to={tabDestination(tab, me)} replace />;
+    return <div className="mw-page"><div className="app-empty" role="status">
+      <h1>{s.text('لا قسم متاحًا', 'No section available')}</h1>
+      <p>{s.text('لا تسمح صلاحيات حسابك بفتح أي قسم في التسويق. اطلب من مسؤول مساحة العمل منحك القسم الذي تحتاجه.', 'Your account cannot open any marketing section. Ask your workspace administrator for the section you need.')}</p>
+    </div></div>;
+  }
 
   const { data, ar, text, userId } = s;
   const inScope = (projectId: string | null) => !s.project || projectId === s.project;

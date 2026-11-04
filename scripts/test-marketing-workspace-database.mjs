@@ -321,19 +321,25 @@ await test('moving a planned date moves the open steps planned from it, never a 
   const soon = await act('plan_date', { content_id: id(28), target_publish_at: `${day(2)}T09:00:00+03:00` });
   assert.equal(soon.past_steps, 1, 'a step that is now overdue is counted, so the screen can say so');
 
-  // Later revisions follow the same planned source; their own dynamic and hand-set dates do not.
+  // Later revisions follow the original planned source; their own dynamic and hand-set dates do not.
   await q(`INSERT INTO mos_content(id, ref, title, project_id, target_publish_at, data) VALUES ($1, 'C-29', 'Second revision', $2, $3, $4)`,
     [id(29), PROJECT, `${day(30)}T09:00:00+03:00`, { app_steps: planned }]);
+  const dynamicDeadline = await one(`SELECT now() + interval '20 days'`);
   await q(`INSERT INTO workflow_role_tasks(id, subject_table, subject_id, step_key, round, due_at, plan_due_at) VALUES
     ($1, 'mos_content', $4, 'write', 2, $5, $5),
     ($2, 'mos_content', $4, 'design', 2, now() + interval '40 days', $6),
-    ($3, 'mos_content', $4, 'review', 2, now() + interval '20 days', NULL)`,
-    [id(203), id(204), id(205), id(29), due('write'), due('design')]);
+    ($3, 'mos_content', $4, 'review', 2, $7, $7)`,
+    [id(203), id(204), id(205), id(29), due('write'), due('design'), dynamicDeadline]);
+  const dynamicBefore = (await q(`SELECT due_at, plan_due_at FROM workflow_role_tasks WHERE id = $1`, [id(205)]))[0];
+  assert.equal(new Date(dynamicBefore.due_at).toISOString(), new Date(dynamicBefore.plan_due_at).toISOString(), 'the real revision creator stamps both dates');
+  assert.notEqual(new Date(dynamicBefore.plan_due_at).toISOString(), new Date(due('review')).toISOString(), 'its dynamic stamp differs from the original plan');
   const revision = await act('plan_date', { content_id: id(29), target_publish_at: `${day(12)}T09:00:00+03:00` });
   assert.deepEqual([revision.moved_steps, revision.kept_steps, revision.past_steps], [1, 2, 0]);
   assert.equal(new Date(await one(`SELECT due_at FROM workflow_role_tasks WHERE id = $1`, [id(203)])).toISOString().slice(0, 10), day(8), 'round two’s derived writing date moved');
   assert.ok(new Date(await one(`SELECT due_at FROM workflow_role_tasks WHERE id = $1`, [id(204)])) > new Date(Date.now() + 39 * 86400_000), 'round two’s manual override stayed');
-  assert.ok(new Date(await one(`SELECT due_at FROM workflow_role_tasks WHERE id = $1`, [id(205)])) > new Date(Date.now() + 19 * 86400_000), 'a revision-specific dynamic deadline stayed');
+  const dynamicAfter = (await q(`SELECT due_at, plan_due_at FROM workflow_role_tasks WHERE id = $1`, [id(205)]))[0];
+  assert.equal(new Date(dynamicAfter.due_at).toISOString(), new Date(dynamicBefore.due_at).toISOString(), 'a revision-specific dynamic due date stayed exact');
+  assert.equal(new Date(dynamicAfter.plan_due_at).toISOString(), new Date(dynamicBefore.plan_due_at).toISOString(), 'its original dynamic stamp stayed exact');
 });
 
 await test('day notes are added, listed for a period and archived', async () => {

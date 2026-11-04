@@ -492,8 +492,8 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_marketing_act(p_action text, p_payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid; pid uuid; live jsonb; fp text; latest public.app_marketing_facts; c public.mos_content; fr jsonb; why text;
-  r public.app_marketing_rules; d jsonb; rid uuid; run uuid; target timestamptz; steps jsonb; st jsonb; tk record;
-  moved int := 0; past int := 0; kept int := 0; last_due timestamptz;
+  r public.app_marketing_rules; d jsonb; rid uuid; run uuid; target timestamptz; steps jsonb; original_steps jsonb; st jsonb; original_st jsonb; tk record;
+  moved int := 0; past int := 0; kept int := 0; last_due timestamptz; original_due timestamptz; new_due timestamptz;
 BEGIN
   IF p_action = 'approve_facts' THEN
     me := app_private.mw_require('facts.approve');
@@ -547,24 +547,28 @@ BEGIN
         RAISE EXCEPTION 'date_out_of_range: Choose a date from a year ago to three years ahead' USING ERRCODE = 'WS422';
       END IF;
     END IF;
-    steps := c.data->'app_steps';
-    -- The open steps planned from the date follow it, unless a person set their deadline by hand. Work
-    -- already handed to a platform keeps its plan (its schedule is the publishing page's).
+    original_steps := c.data->'app_steps';
+    steps := original_steps;
+    -- Only deadlines still stamped from the original plan follow it. Revision-specific dynamic dates,
+    -- hand-set dates and unknown stamps stay untouched; work handed to a platform keeps its whole plan.
     IF target IS NOT NULL AND jsonb_typeof(steps) = 'array' AND jsonb_array_length(steps) > 0
        AND NOT EXISTS (SELECT 1 FROM public.app_instagram_jobs j WHERE j.content_id = c.id AND j.status NOT IN ('posted', 'cancelled')) THEN
       last_due := (steps->(jsonb_array_length(steps) - 1)->>'due_at')::timestamptz;
-      steps := app_private.mk_plan(steps, target);
+      steps := app_private.mk_plan(original_steps, target);
       FOR tk IN SELECT wt.id, wt.step_key, wt.due_at, wt.plan_due_at FROM public.workflow_role_tasks wt
                  WHERE wt.subject_table = 'mos_content' AND wt.subject_id = c.id AND wt.status = 'open' FOR UPDATE LOOP
+        SELECT e.value INTO original_st FROM jsonb_array_elements(original_steps) e WHERE e.value->>'key' = tk.step_key LIMIT 1;
+        original_due := (original_st->>'due_at')::timestamptz;
         SELECT e.value INTO st FROM jsonb_array_elements(steps) e WHERE e.value->>'key' = tk.step_key LIMIT 1;
-        -- A task follows only when its step is in this plan and its deadline still equals the recorded plan.
-        -- Revision-specific dates and anything a person changed stay exactly where they were.
-        IF st IS NULL OR st->>'due_at' IS NULL OR tk.plan_due_at IS NULL OR tk.due_at IS DISTINCT FROM tk.plan_due_at THEN
+        new_due := (st->>'due_at')::timestamptz;
+        -- The recorded stamp proves this task came from the original plan, not a revision's own dynamic date.
+        IF new_due IS NULL OR original_due IS NULL OR tk.plan_due_at IS NULL
+           OR tk.due_at IS DISTINCT FROM tk.plan_due_at OR tk.plan_due_at IS DISTINCT FROM original_due THEN
           kept := kept + 1; CONTINUE;
         END IF;
-        UPDATE public.workflow_role_tasks SET due_at = (st->>'due_at')::timestamptz, plan_due_at = (st->>'due_at')::timestamptz WHERE id = tk.id;
+        UPDATE public.workflow_role_tasks SET due_at = new_due, plan_due_at = new_due WHERE id = tk.id;
         moved := moved + 1;
-        IF (st->>'due_at')::timestamptz < now() THEN past := past + 1; END IF;
+        IF new_due < now() THEN past := past + 1; END IF;
       END LOOP;
       UPDATE public.mos_content SET target_publish_at = target, updated_at = now(), data = data || jsonb_build_object('app_steps', steps),
              due_at = CASE WHEN due_at IS NOT DISTINCT FROM last_due THEN target ELSE due_at END

@@ -111,7 +111,7 @@ export function CalendarPage() {
       const parts = [day ? text(`خُطّط «${content.title}» ليوم ${dayName(day)}`, `“${content.title}” is planned for ${dayName(day)}`) : text(`أُزيل موعد «${content.title}»؛ مواعيد خطواته باقية.`, `“${content.title}” has no date now; its step deadlines stay as they were.`)];
       const num = (v: number) => new Intl.NumberFormat('ar-SA').format(v);
       if (r.moved_steps > 0) parts.push(text(`خطوات انتقل موعدها معه: ${num(r.moved_steps)}.`, `${counted(false, r.moved_steps, WORDS.step)} moved with it.`));
-      if (r.kept_steps > 0) parts.push(text(`خطوات بقي موعدها لأن شخصًا حدّده بيده: ${num(r.kept_steps)}.`, `${counted(false, r.kept_steps, WORDS.step)} set by hand kept their deadline.`));
+      if (r.kept_steps > 0) parts.push(text(`خطوات احتفظت بمواعيدها المستقلة: ${num(r.kept_steps)}.`, `${counted(false, r.kept_steps, WORDS.step)} kept their separate deadlines.`));
       if (r.past_steps > 0) parts.push(text(`خطوات صار موعدها قبل اليوم: ${num(r.past_steps)}. أخبر الفريق.`, `${counted(false, r.past_steps, WORDS.step)} now due before today: tell the team.`));
       setMessage(parts.join(' ')); setRemoved(null);
     } catch (e) { console.error('[marketing] plan date', e); setError(explain(e, ar)); }

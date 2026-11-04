@@ -30,6 +30,7 @@
 .mw-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .mw .app-table-wrap { position: relative; }
 .mw .app-table thead th { color: #5f554c; font-size: 12px; }
+.mw .app-back { color: #6b4226; }
 .mw-live:empty { display: none; }
 
 .mw-waiting { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -64,7 +65,7 @@ a.mw-step:hover { background: #f3ece2; }
 .mw-project-card:hover { border-color: var(--app-accent); }
 .mw-project-name { font-size: 16px; font-weight: 800; color: var(--app-earth); }
 .mw-project-counts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mw-facts-table th[scope='row'] { font-weight: 600; white-space: nowrap; }
+.mw .mw-facts-table th[scope='row'] { color: #5f554c; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .mw-differs td, .mw-differs th { background: #fff0e3; }
 .mw-differs td:first-of-type { font-weight: 700; }
 .mw-approve { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }

@@ -68,8 +68,9 @@ export function RulesPage() {
     <div className="mw-page">
       <div className="mw-section-head">
         <h1>{text('القواعد', 'Rules')}</h1>
-        {canManage && <Link className="app-btn primary" to="/m/rules/new"><Plus size={16} aria-hidden /> {text('قاعدة جديدة', 'New rule')}</Link>}
+        {canManage && <Link className="app-btn primary" to={s.href('/m/rules/new')}><Plus size={16} aria-hidden /> {text('قاعدة جديدة', 'New rule')}</Link>}
       </div>
+      <p className="app-muted">{text('قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'Company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
       <p className="app-notice" role="note"><BellRing size={16} aria-hidden /> {text(
         `القاعدة تقرأ أرقام ميتا، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا${list && !list.automatic ? '؛ الاستيراد عند شركتك يدوي، بالضغط على «تحديث الآن» في الحملات' : ''}. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.`,
         `A rule reads Meta’s numbers and, while it is on, tells the people you choose in the app. It never pauses, turns on or changes a budget. Rules that are on are checked after each import of Meta’s numbers${list && !list.automatic ? '; your company imports by hand, with Refresh now on Campaigns' : ''}. Check now tries a rule; nobody is told while it is off.`)}</p>
@@ -83,7 +84,7 @@ export function RulesPage() {
             return (
               <li key={r.id} className="mw-rule">
                 <div>
-                  <Link to={`/m/rules/${r.id}`} className="mw-rule-name">{r.name}</Link>
+                  <Link to={s.href(`/m/rules/${r.id}`)} className="mw-rule-name">{r.name}</Link>
                   <Status tone={r.enabled ? 'good' : 'neutral'}>{r.enabled ? text('مفعّلة', 'On') : text('متوقفة', 'Off')}</Status>
                   {nobody && <Status tone="warning">{text('لا أحد يُنبَّه', 'Nobody to tell')}</Status>}
                   {r.enabled && r.tellable === 0 && <Status tone="warning">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</Status>}
@@ -169,7 +170,7 @@ export function RulePage() {
       const r = await w.api.act<{ id: string; version: number }>('rule_save', { id: isNew ? null : ruleId, name, definition, expected_version: file?.rule.version });
       setMessage(text(`حُفظت · الإصدار ${n(true, r.version)}`, `Saved · version ${r.version}`));
       setConflict(null);
-      if (isNew) navigate(`/m/rules/${r.id}`, { replace: true, state: { savedVersion: r.version } }); else await load();
+      if (isNew) navigate(s.href(`/m/rules/${r.id}`), { replace: true, state: { savedVersion: r.version } }); else await load();
     } catch (e) {
       console.error('[marketing] save rule', e);
       if (!await holdConflict(e)) setError(explain(e, ar));
@@ -180,7 +181,7 @@ export function RulePage() {
     setBusy(true); setError(null); setMessage(null);
     try {
       await w.api.act(action, { id: file.rule.id, expected_version: file.rule.version });
-      if (action === 'rule_archive') { navigate('/m/rules'); return; }
+      if (action === 'rule_archive') { navigate(s.href('/m/rules')); return; }
       if (!unsavedRef.current) await load();
       setMessage(action === 'rule_check' ? text('فُحصت القاعدة: النتيجة أدناه.', 'The rule was checked: the outcome is below.')
         : action === 'rule_enable' ? text('القاعدة مفعّلة.', 'The rule is on.') : text('القاعدة متوقفة.', 'The rule is off.'));
@@ -202,8 +203,9 @@ export function RulePage() {
   };
   return (
     <div className="mw-page">
-      <Link className="app-back" to="/m/rules">{text('→ القواعد', '← Rules')}</Link>
+      <Link className="app-back" to={s.href('/m/rules')}>{text('→ القواعد', '← Rules')}</Link>
       <h1>{isNew ? text('قاعدة جديدة', 'New rule') : file?.rule.name ?? ''}</h1>
+      <p className="app-muted">{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
       {isNew && <p className="app-muted">{text('تبدأ القاعدة الجديدة متوقفة: جرّبها ثم فعّلها.', 'A new rule starts off: try it, then turn it on.')}</p>}
       {file?.rule.enabled && file.rule.tellable === 0 && <p className="mw-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
       {error && <div className="app-notice danger" role="alert">{error}</div>}

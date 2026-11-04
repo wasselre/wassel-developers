@@ -96,6 +96,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
   useHas('marketing', 'overview.view'); // starts the access load
   const tabs = accessReady ? visibleTabs(me) : WORKSPACE_TABS;
   const tab = tabOfPath(location.pathname);
+  const rulesRoute = location.pathname === '/m/rules' || location.pathname.startsWith('/m/rules/');
   const links = accessReady ? visibleLinks(tab, me) : tab?.links ?? [];
   const link = linkOfPath(tab, location.pathname);
   const shared = useMemo(() => ({ api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness }), [api, costReport, metaConnection, freshness, freshnessRead, refreshFreshness]);
@@ -113,7 +114,7 @@ export default function MarketingShell({ shell = liveShell, api = liveWorkspaceA
           })}
         </nav>
         <div className="mw-bar-actions">
-          {data && data.projects.length > 0 && (
+          {data && data.projects.length > 0 && !rulesRoute && (
             <label className="mw-project">
               <span>{text('المشروع', 'Project')}</span>
               <select value={project} onChange={(e) => setProject(e.target.value)}>

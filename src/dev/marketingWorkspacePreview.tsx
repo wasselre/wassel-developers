@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { MyAccess } from '@/lib/access/types';
-import type { WorkspaceData } from '@/lib/marketingOS/app';
+import type { Step, WorkspaceData } from '@/lib/marketingOS/app';
 import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
 import { useAppStore } from '@/stores/appStore';
 import '../index.css';
@@ -48,10 +48,17 @@ const ROLES: Record<string, MyAccess> = {
 };
 
 const approval = (id: string) => ({ content_id: id, round: 1, caption: 'نص معتمد', files: [], approved_by: OTHER, approved_at: day(-6) });
-const content = (n: number, title: string, project: string, extra: Partial<WorkspaceData['content'][number]> = {}) => ({
+const content = (n: number, title: string, project: string | null, extra: Partial<WorkspaceData['content'][number]> = {}) => ({
   id: uuid(n), ref: `C-${n}`, title, content_type_id: uuid(90), project_id: project, campaign_id: null, purpose: 'organic' as const, workflow_version_id: uuid(91),
   row_id: null, due_at: null, target_publish_at: null, organic_platforms: ['instagram'], placements: [], format: 'image' as const, data: {}, updated_at: now, created_at: day(-10), ...extra,
 });
+const workflowSteps: Step[] = [
+  { key: 'brief', label_ar: 'الموجز', label_en: 'Brief', role_key: 'marketing_manager', required_fields: ['brief'] },
+  { key: 'writing', label_ar: 'الكتابة', label_en: 'Writing', role_key: 'writer', required_fields: ['headlines', 'caption', 'design_brief'] },
+  { key: 'writing_review', label_ar: 'مراجعة الكتابة', label_en: 'Writing review', role_key: 'marketing_manager', is_approval: true },
+  { key: 'design', label_ar: 'الإنتاج', label_en: 'Production', role_key: 'montage', required_files: ['final'] },
+  { key: 'final_approval', label_ar: 'الاعتماد النهائي', label_en: 'Final approval', role_key: 'marketing_manager', is_approval: true, required_fields: ['caption'], required_files: ['final'] },
+];
 const data: WorkspaceData = {
   content: [
     content(20, 'منشور الأسعار الجديدة', P1, { data: { app_approval: approval(uuid(20)) } }),
@@ -81,7 +88,8 @@ const data: WorkspaceData = {
   presets: [],
   people: [{ id: ME, name_ar: 'مسؤولة التسويق', name_en: 'Marketing lead', email: 'lead@example.com' }, { id: OTHER, name_ar: 'المصمم', name_en: 'Designer', email: 'designer@example.com' }],
   projects: [{ id: P1, project_name: 'مشروع الواحة' }, { id: P2, project_name: 'مشروع النخيل' }, { id: P3, project_name: 'برج الريم' }],
-  types: [{ id: uuid(90), key: 'post', label_ar: 'منشور', label_en: 'Post', workflow_id: null }], versions: [], assets: [], links: [], comments: [],
+  types: [{ id: uuid(90), key: 'post', label_ar: 'منشور', label_en: 'Post', workflow_id: null }],
+  versions: [{ id: uuid(91), workflow_id: uuid(92), version_no: 1, definition: { metadata: { steps: workflowSteps } } }], assets: [], links: [], comments: [],
   accounts: [{ id: uuid(60), platform: 'instagram', handle: 'company', is_connected: true, can_publish: true }], standalone: [], paid: [], attributions: [], paidAds: [],
 };
 
@@ -124,9 +132,10 @@ const ruleFile: RuleFile = {
   ],
 };
 let conflictNextSave = false;
+let nextContentNumber = Math.max(0, ...data.content.map((c) => Number(c.ref.match(/^C-(\d+)$/)?.[1] ?? 0))) + 1;
 const summary = (id: string, name: string, approved: ProjectFile['versions'][number] | undefined, stale: number): ProjectSummary => ({
   id, name, live: files[id]!.live, fingerprint: files[id]!.fingerprint, approved: approved ? { version: approved.version, fingerprint: approved.fingerprint, approved_at: approved.approved_at, approved_by: approved.approved_by } : null,
-  content: { total: 3, stale, approved: 2 - Math.min(stale, 2) + (id === P3 ? 0 : 0), in_progress: 1, drafts: 0 }, campaigns: id === P1 ? 1 : 0,
+  content: { total: 3, stale, approved: 2 - Math.min(stale, 2) + (id === P3 ? 0 : 0), in_progress: 1, drafts: 0 }, campaigns: data.campaigns.filter((c) => c.project_id === id).length,
 });
 const readiness: Readiness = {
   brand: { name: true, logo: false }, projects: { total: 3, approved: 1, outdated: 1, never: 1 },
@@ -162,8 +171,13 @@ const api: WorkspaceApi = {
       freshness[String(p.content_id)] = f; changed(); return f;
     }
     if (action === 'plan_date') {
-      const c = data.content.find((x) => x.id === p.content_id)!; c.target_publish_at = (p.target_publish_at as string | null) ?? null; changed();
-      return { id: c.id, target_publish_at: c.target_publish_at, moved_steps: c.target_publish_at && c.id === uuid(24) ? 1 : 0, past_steps: 0, kept_steps: 0 };
+      const c = data.content.find((x) => x.id === p.content_id)!; c.target_publish_at = (p.target_publish_at as string | null) ?? null;
+      const open = data.tasks.filter((t) => t.status === 'open' && t.subject_table === 'mos_content' && t.subject_id === c.id);
+      const moved = c.target_publish_at ? open : [];
+      const movedIds = new Set(moved.map((t) => t.id));
+      data.tasks = data.tasks.map((t) => movedIds.has(t.id) ? { ...t, due_at: c.target_publish_at } : t);
+      changed();
+      return { id: c.id, target_publish_at: c.target_publish_at, moved_steps: moved.length, past_steps: c.target_publish_at && Date.parse(c.target_publish_at) < Date.now() ? moved.length : 0, kept_steps: 0 };
     }
     if (action === 'note_add') { notes = [...notes, { id: uuid(700 + notes.length), day: String(p.day), project_id: (p.project_id as string | null) ?? null, body: String(p.body), created_by: ME, created_at: now }]; return { id: 'n' }; }
     if (action === 'note_archive') { archived = notes.find((x) => x.id === p.id) ?? null; notes = notes.filter((x) => x.id !== p.id); return { id: p.id }; }
@@ -196,14 +210,65 @@ const api: WorkspaceApi = {
 const shell: StudioShellApi = {
   instagram: async () => ({ ready: false, connected: true, activated: false, handle: 'company' }),
   marketing: async () => ({ ...data, content: data.content.map((c) => ({ ...c })) }),
-  // Cancelling the booked story takes it off the platform's schedule.
   action: (async (action: string, p: Record<string, unknown>) => {
+    if (action === 'content_create') {
+      const type = data.types.find((t) => t.id === p.content_type_id);
+      if (!type) throw new Error('preview_only: The selected content type is not in this fixture');
+      const requestedId = typeof p.id === 'string' && p.id ? p.id : null;
+      const existing = data.content.find((c) => c.id === requestedId);
+      if (existing) return { id: existing.id };
+      const number = nextContentNumber++;
+      const id = requestedId ?? uuid(1000 + number);
+      const at = new Date().toISOString();
+      const assignees = (p.assignees ?? {}) as Record<string, unknown>;
+      const first = workflowSteps[0]!;
+      const item = content(number, String(p.title ?? ''), String(p.project_id ?? '') || null, {
+        id, content_type_id: type.id, campaign_id: String(p.campaign_id ?? '') || null,
+        purpose: p.purpose as WorkspaceData['content'][number]['purpose'],
+        due_at: p.due_at ? String(p.due_at) : null, target_publish_at: p.target_publish_at ? String(p.target_publish_at) : null,
+        organic_platforms: Array.isArray(p.channels) ? p.channels.filter((x): x is string => typeof x === 'string') : [],
+        data: { brief: String(p.brief ?? ''), message: String(p.message ?? ''), app_steps: workflowSteps }, created_at: at, updated_at: at,
+      });
+      const assigned = assignees[first.key];
+      data.content.unshift(item);
+      data.tasks.push({ id: uuid(100 + data.tasks.length), subject_table: 'mos_content', subject_id: id, step_key: first.key, workflow_version_id: item.workflow_version_id,
+        role_key: first.role_key, assignee_user_id: typeof assigned === 'string' && assigned ? assigned : ME, due_at: item.due_at, blocked: false, blocked_reason: null, status: 'open', round: 1, note: null, opened_at: at });
+      changed();
+      return { id };
+    }
+    if (action === 'content_revise') {
+      const c = data.content.find((x) => x.id === p.id);
+      if (!c) throw new Error('preview_only: This content is not in the fixture');
+      const note = String(p.note ?? '').trim();
+      if (!note) throw new Error('preview_only: A revision reason is required');
+      const at = new Date().toISOString();
+      const writing = workflowSteps.find((step) => step.key === 'writing')!;
+      const round = Math.max(1, ...data.tasks.filter((t) => t.subject_table === 'mos_content' && t.subject_id === c.id).map((t) => t.round)) + 1;
+      const cancelled = new Set<string>();
+      data.execution = data.execution.map((e) => {
+        if (e.content_id !== c.id || ['submitted', 'succeeded', 'cancelled'].includes(e.status)) return e;
+        cancelled.add(e.id);
+        return { ...e, status: 'cancelled', reason: 'creative_revision' };
+      });
+      const publications = new Set(data.execution.filter((e) => cancelled.has(e.id)).map((e) => e.publication_id).filter((id): id is string => Boolean(id)));
+      data.publications = data.publications.map((x) => publications.has(x.id) ? { ...x, status: 'cancelled', hold_reason: 'creative_revision', hold_detail: note } : x);
+      data.tasks.push({ id: uuid(100 + data.tasks.length), subject_table: 'mos_content', subject_id: c.id, step_key: writing.key, workflow_version_id: c.workflow_version_id,
+        role_key: writing.role_key, assignee_user_id: ME, due_at: c.due_at, blocked: false, blocked_reason: null, status: 'open', round, note, opened_at: at });
+      // The old approval and its evidence stay; the open task makes this a new round in work.
+      c.updated_at = at;
+      changed();
+      return { id: c.id, revision: round };
+    }
+    // Cancelling the booked story takes it off the platform's schedule.
     if (action === 'instagram_cancel' && p.id === uuid(55)) {
       data.execution = data.execution.map((e) => (e.id === uuid(55) ? { ...e, status: 'cancelled' } : e));
       data.publications = data.publications.map((x) => (x.id === uuid(50) ? { ...x, status: 'cancelled' } : x));
       const f = freshness[uuid(21)]; if (f && f.state === 'stale') freshness[uuid(21)] = { ...f, booked: { posts: [], ads: [] } };
+      changed();
+      return { id: p.id, status: 'cancelled' };
     }
-    return {};
+    console.error('[marketing] unsupported preview action', action);
+    throw new Error('preview_only: This action is not available in the local preview; no changes were made');
   }) as StudioShellApi['action'],
   currency: async () => 'SAR',
 };

@@ -53,6 +53,7 @@ function database(svc: NonNullable<ReturnType<typeof makeServiceClient>>): Insig
       await call('app_meta_insights_finish', { p_lease: lease, p_status: r.status, p_since: r.since, p_until: r.until, p_counts: r.counts,
         p_warnings: r.warnings, p_error: r.error, p_retry_seconds: r.retrySeconds, p_backfilled_from: r.backfilledFrom });
     },
+    afterImport: async () => { await call('app_marketing_rules_after_import', {}); },
   };
 }
 

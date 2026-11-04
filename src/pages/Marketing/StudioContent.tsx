@@ -633,11 +633,11 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
           {isApproved && (
             <section className="app-card">
               <h3 className="app-panel-title">
-                {stale ? s.text("ينتظر مراجعة الحقائق", "Waiting for a facts check") : s.text("جاهز للتنفيذ", "Ready for execution")}
+                {stale ? s.text("ينتظر التحقق من الحقائق", "Waiting for a facts check") : s.text("جاهز للتنفيذ", "Ready for execution")}
               </h3>
               {stale && (
                 <p className="app-sidebar-note">
-                  {s.text("لا يُجدول حتى يُؤكَّد أعلاه أنه ما زال صحيحًا، أو تُفتح له مراجعة.", "It cannot be scheduled until someone confirms above that it still holds, or it is revised.")}
+                  {s.text("لا يُجدول حتى يُؤكَّد أعلاه أنه ما زال صحيحًا، أو يُفتح له تعديل.", "It cannot be scheduled until someone confirms above that it still holds, or it is revised.")}
                 </p>
               )}
               <div className="app-meta-row">
@@ -657,7 +657,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                     setRevision(true);
                   }}
                 >
-                  {s.text("فتح مراجعة جديدة", "Open a new revision")}
+                  {s.text("فتح تعديل جديد", "Open a new revision")}
                 </button>
               </div>
               <p className="app-sidebar-note" style={{ marginTop: 12 }}>
@@ -857,7 +857,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       )}
       {revision && (
         <Modal
-          title={s.text("مراجعة المحتوى المعتمد", "Revise approved content")}
+          title={s.text("تعديل المحتوى المعتمد", "Revise approved content")}
           onClose={() => setRevision(false)}
           footer={
             <button
@@ -868,7 +868,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
                   setRevision(false);
               }}
             >
-              {s.text("فتح المراجعة", "Open revision")}
+              {s.text("فتح التعديل", "Open revision")}
             </button>
           }
         >

@@ -1,4 +1,4 @@
-// Local PGlite checks for 20261104200000_marketing_workspace.sql and its review fixes 20261104900000 (docs/marketing-workspace.md): the six
+// Local PGlite checks for 20261104200000_marketing_workspace.sql and its review fixes 20261104990000 (docs/marketing-workspace.md): the six
 // permissions and who gets them, a project's approved facts and their history, whether approved work
 // still matches its project (and what a confirmation or the release guard does), planning dates and
 // day notes, notify-only rules (skips, exclusions, matches, cooldown, the daily limit, versions), the
@@ -28,13 +28,13 @@ CREATE FUNCTION app_private.mk_content_visible(p uuid) RETURNS boolean LANGUAGE 
   SELECT coalesce(nullif(current_setting('test.scope', true), ''), 'all') = 'all'
       OR EXISTS (SELECT 1 FROM public.mos_content c WHERE c.id = p AND c.created_by_user_id = nullif(current_setting('test.user', true), '')::uuid) $$;
 -- In-app notices, as production's notify_emit writes them (one per person, once per dedupe key).
-CREATE TABLE public.test_notices(user_id uuid, workspace text, kind text, title_en text, body_en text, url text, dedupe_key text UNIQUE);
+CREATE TABLE public.notifications(user_id uuid, workspace text, kind text, title_en text, body_en text, url text, dedupe_key text UNIQUE);
 CREATE FUNCTION public.notify_emit(p_workspace text, p_event text, p_role_keys text[], p_user_ids uuid[], p_title_ar text, p_title_en text,
   p_body_ar text, p_body_en text, p_url text, p_channels text[] DEFAULT NULL, p_dedupe_key text DEFAULT NULL) RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE u uuid; n int := 0;
 BEGIN
   FOREACH u IN ARRAY coalesce(p_user_ids, '{}') LOOP
-    INSERT INTO public.test_notices VALUES (u, p_workspace, p_event, p_title_en, p_body_en, p_url, p_dedupe_key || ':' || u) ON CONFLICT DO NOTHING;
+    INSERT INTO public.notifications VALUES (u, p_workspace, p_event, p_title_en, p_body_en, p_url, p_dedupe_key || ':' || u) ON CONFLICT DO NOTHING;
     IF FOUND THEN n := n + 1; END IF;
   END LOOP;
   RETURN n;
@@ -109,7 +109,7 @@ await db.exec(`INSERT INTO app_workspaces VALUES ('${MK}', 'marketing'), ('${SAL
   INSERT INTO app_workspace_role_permissions VALUES ('${R_WRITER}', 'content.view', 'own'), ('${R_WRITER}', 'studio.view', 'all'),
     ('${R_MANAGER}', 'campaigns.view', 'all'), ('${R_MANAGER}', 'campaigns.manage', 'all'), ('${R_MANAGER}', 'studio.approve', 'all'), ('${R_SALES}', 'clients.view', 'all');`);
 await migration('20261104200000_marketing_workspace.sql');
-await migration('20261104900000_marketing_workspace_fixes.sql');
+await migration('20261104990000_marketing_workspace_fixes.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -124,6 +124,11 @@ const as = async (user, perms, fn, scope = 'all') => {
 const ALL = ['overview.view', 'facts.view', 'facts.approve', 'content.recheck', 'content.view', 'content.plan', 'rules.view', 'rules.manage', 'campaigns.view'].map((k) => `marketing:${k}`).join(',');
 const view = (action, payload = {}, perms = ALL, user = MANAGER, scope = 'all') => as(user, perms, () => one('SELECT public.app_marketing_view($1, $2)', [action, payload]), scope);
 const act = (action, payload = {}, perms = ALL, user = MANAGER) => as(user, perms, () => one('SELECT public.app_marketing_act($1, $2)', [action, payload]));
+const afterImport = async () => {
+  await db.exec('SET ROLE service_role');
+  try { return await one('SELECT public.app_marketing_rules_after_import()'); }
+  finally { await db.exec('RESET ROLE'); }
+};
 const refused = async (promise, code) => {
   try { await promise; } catch (e) { if (code) assert.equal(e.code, code, e.message); return e; }
   throw new Error('expected a refusal');
@@ -380,7 +385,7 @@ await test('it matches, excludes and holds back by named reasons, tells people o
   const trial = await act('rule_check', { id: rule.id });
   const trialCostly = (await q(`SELECT outcome, reason, notified FROM app_marketing_rule_results WHERE run_id = $1 AND meta_id = '740001'`, [trial.id]))[0];
   assert.deepEqual([trialCostly.outcome, trialCostly.reason, trialCostly.notified, trial.told, trial.automatic], ['matched', 'rule_off', false, 0, false]);
-  assert.equal(await one(`SELECT count(*)::int FROM test_notices`), 0);
+  assert.equal(await one(`SELECT count(*)::int FROM notifications`), 0);
   rule = await act('rule_enable', { id: rule.id, expected_version: 2 });
   const run = await act('rule_check', { id: rule.id });
   assert.equal(run.status, 'completed');
@@ -395,7 +400,7 @@ await test('it matches, excludes and holds back by named reasons, tells people o
   // 300 spent and no conversation yet: the next one costs at least 300, so "above 40" holds, with no made-up cost.
   assert.deepEqual([out['740006'].outcome, out['740006'].notified, out['740006'].metrics.cost_per_conversation, out['740006'].metrics.no_conversations], ['matched', true, null, true]);
   assert.deepEqual([run.notices, run.told], [2, 1]);
-  const told = await q(`SELECT user_id, kind, url, body_en FROM test_notices`);
+  const told = await q(`SELECT user_id, kind, url, body_en FROM notifications`);
   assert.equal(told.length, 1); assert.equal(told[0].user_id, MANAGER); assert.equal(told[0].url, `/m/rules/${rule.id}`);
   assert.match(told[0].body_en, /Costly/); assert.match(told[0].body_en, /Silent/);
   const again = await act('rule_check', { id: rule.id });
@@ -406,6 +411,20 @@ await test('it matches, excludes and holds back by named reasons, tells people o
   const notices = (await view('attention')).notices;
   assert.deepEqual(notices.map((x) => x.meta_id).sort(), ['740001', '740006']);
   assert.deepEqual((await view('attention', {}, 'marketing:overview.view,marketing:rules.view', VIEWER)).notices, [], 'only the people it told see its notices');
+});
+
+await test('a person added to a rule after a check does not see that check’s notice on Home', async () => {
+  await q(`UPDATE app_marketing_rules SET definition = jsonb_set(definition, '{recipients}', $2) WHERE id = $1`, [rule.id, JSON.stringify([MANAGER, VIEWER])]);
+  assert.deepEqual((await view('attention', {}, 'marketing:overview.view,marketing:rules.view', VIEWER)).notices, []);
+  await q(`UPDATE app_marketing_rules SET definition = jsonb_set(definition, '{recipients}', $2) WHERE id = $1`, [rule.id, JSON.stringify([MANAGER])]);
+});
+
+await test('a rule whose only recipient can no longer open rules reports nobody it can tell', async () => {
+  await q(`DELETE FROM test_user_keys WHERE user_id = $1 AND key = 'rules.view'`, [MANAGER]);
+  const perms = 'marketing:overview.view,marketing:rules.view';
+  assert.equal((await view('rules', {}, perms, VIEWER)).rules.find((x) => x.id === rule.id).tellable, 0);
+  assert.equal((await view('rule', { id: rule.id }, perms, VIEWER)).rule.tellable, 0);
+  await q(`INSERT INTO test_user_keys VALUES ($1, 'rules.view')`, [MANAGER]);
 });
 
 await test('the daily limit holds back the rest, and switching a rule needs its current version', async () => {
@@ -428,16 +447,40 @@ await test('the daily limit holds back the rest, and switching a rule needs its 
 await test('rules that are on are checked after each import of Meta’s numbers, at most once per cadence', async () => {
   const auto = await act('rule_save', { name: 'After import', definition: { ...RULE, conditions: [{ metric: 'spend', op: '>', value: 450 }] } });
   await act('rule_enable', { id: auto.id, expected_version: 1 });
-  const runs = (ruleId) => q(`SELECT automatic, checked_by, told FROM app_marketing_rule_runs WHERE rule_id = $1 ORDER BY at`, [ruleId]);
+  const runs = (ruleId) => q(`SELECT automatic, checked_by, told, status FROM app_marketing_rule_runs WHERE rule_id = $1 ORDER BY at`, [ruleId]);
+  await q(`UPDATE app_private.meta_insights_state SET last_success_at = now() - interval '3 days' WHERE singleton`);
+  const skipped = await act('rule_check', { id: auto.id });
+  assert.equal(skipped.status, 'skipped', 'a manual skipped check is not an automatic completed one');
   const handChecked = (await runs(rule.id)).length;
   await q(`UPDATE app_private.meta_insights_state SET last_success_at = now() WHERE singleton`);
+  await afterImport();
   const after = await runs(auto.id);
-  assert.equal(after.length, 1); assert.deepEqual([after[0].automatic, after[0].checked_by, after[0].told], [true, null, 1]);
-  assert.equal((await runs(rule.id)).length, handChecked, 'a rule checked by hand minutes ago waits for its cadence');
+  assert.equal(after.length, 2); assert.deepEqual([after[1].automatic, after[1].checked_by, after[1].told], [true, null, 1]);
+  assert.equal((await runs(rule.id)).length, handChecked + 1, 'a manual completed check does not count toward the automatic cadence');
   await q(`UPDATE app_private.meta_insights_state SET last_success_at = now() + interval '1 second' WHERE singleton`);
-  assert.equal((await runs(auto.id)).length, 1, 'within its cadence it is not checked again');
+  await afterImport();
+  assert.equal((await runs(auto.id)).length, 2, 'within its cadence it is not checked again');
   await q(`UPDATE app_private.meta_insights_state SET timezone = 'Asia/Riyadh' WHERE singleton`);
-  assert.equal((await runs(auto.id)).length, 1, 'only a new import runs it');
+  await afterImport();
+  assert.equal((await runs(auto.id)).length, 2, 'an unrelated update runs nothing by itself');
+});
+
+await test('the post-import step checks five due rules and leaves the rest for the next call', async () => {
+  for (let i = 0; i < 6; i++) {
+    const made = await act('rule_save', { name: `Due ${i}`, definition: RULE });
+    await act('rule_enable', { id: made.id, expected_version: 1 });
+  }
+  const result = await afterImport();
+  assert.deepEqual(result, { checked: 5, failed: 0, due_left: 1 });
+});
+
+await test('a non-numeric rule cadence falls back instead of breaking the post-import step', async () => {
+  const made = await act('rule_save', { name: 'Unusual cadence', definition: RULE });
+  await act('rule_enable', { id: made.id, expected_version: 1 });
+  await q(`UPDATE app_marketing_rules SET definition = definition || '{"cadence_minutes":"often"}' WHERE id = $1`, [made.id]);
+  const result = await afterImport();
+  assert.equal(result.failed, 0);
+  assert.equal(await one(`SELECT count(*)::int FROM app_marketing_rule_runs WHERE rule_id = $1 AND automatic`, [made.id]), 1);
 });
 
 await test('removing a person keeps the history: only who did it is cleared', async () => {
@@ -468,6 +511,12 @@ await test('the screens call two functions; the rest stays private', async () =>
   assert.equal(await can('authenticated', 'public.app_marketing_object_stale(text)'), false);
   assert.equal(await can('service_role', 'public.app_marketing_object_stale(text)'), true);
   assert.equal(await can('service_role', 'app_private.mw_require_current(public.mos_content)'), true);
+  assert.equal(await can('service_role', 'public.app_marketing_rules_after_import()'), true);
+  assert.equal(await can('authenticated', 'public.app_marketing_rules_after_import()'), false);
+  assert.equal(await can('anon', 'public.app_marketing_rules_after_import()'), false);
+  assert.equal(await can('service_role', 'public.app_marketing_content_current(uuid)'), true);
+  assert.equal(await can('authenticated', 'public.app_marketing_content_current(uuid)'), false);
+  assert.equal(await one(`SELECT to_regprocedure('app_private.mw_rules_after_import()')`), null);
   for (const t of ['app_marketing_facts', 'app_marketing_rules', 'app_marketing_rule_runs', 'app_marketing_rule_results', 'app_marketing_notes'])
     assert.equal(await one(`SELECT has_table_privilege('authenticated', $1, 'SELECT')`, [`public.${t}`]), false, t);
 });

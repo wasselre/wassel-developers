@@ -72,6 +72,7 @@ function harness(claim: Partial<Claim> = {}, meta: Partial<InsightsSource> = {})
     claim: vi.fn(async () => ({ outcome: 'started', run_id: 'run', lease: 'lease', lookback_days: 3, backfill_days: 90, backfilled_from: null, ...claim } as Claim)),
     store: vi.fn(async (_l, p) => { stored.push(p); }),
     finish: vi.fn(async (_l, r) => { finished.push(r); }),
+    afterImport: vi.fn(async () => undefined),
   };
   const source: InsightsSource = {
     accountId: '100000000000002',
@@ -152,6 +153,28 @@ describe('one import run', () => {
     expect(h.finished[0]).toMatchObject({ status: 'partial', since: '2026-09-17', backfilledFrom: '2026-09-17' });
     expect(h.finished[0].warnings[0]).toMatch(/^backfill 2026-08-18\.\.2026-09-16: The operation was aborted/);
     expect(h.stored.filter((p) => p.totals)).toHaveLength(3);
+  });
+
+  it('checks due rules once after an ok import', async () => {
+    const h = harness({ backfilled_from: '2026-07-22' });
+    expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('ok');
+    expect(h.db.afterImport).toHaveBeenCalledOnce();
+  });
+
+  it('does not check rules after an import error', async () => {
+    const h = harness({}, { account: vi.fn(async () => ({ id: 'act_1' })) });
+    expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('error');
+    expect(h.db.afterImport).not.toHaveBeenCalled();
+  });
+
+  it('keeps the import outcome when the separate rule checks fail', async () => {
+    const h = harness({ backfilled_from: '2026-07-22' });
+    vi.mocked(h.db.afterImport!).mockRejectedValue(new Error('statement timeout'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('ok');
+      expect(error).toHaveBeenCalledWith('[meta-insights] rule checks after the import failed', expect.any(Error));
+    } finally { error.mockRestore(); }
   });
 
   it('stops the backfill when time runs out and keeps what it finished', async () => {

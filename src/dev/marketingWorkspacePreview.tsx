@@ -95,7 +95,7 @@ const people: Person[] = [{ id: ME, name_ar: 'مسؤولة التسويق', name
 let notes: Note[] = [{ id: uuid(70), day: day(5).slice(0, 10), project_id: P1, body: 'فعالية في الموقع', created_by: ME, created_at: now }];
 let archived: Note | null = null;
 const rule: Rule = {
-  id: uuid(80), name: 'المحادثة مكلفة', version: 2, enabled: true, updated_at: day(-1),
+  id: uuid(80), name: 'المحادثة مكلفة', version: 2, enabled: true, updated_at: day(-1), tellable: 1,
   definition: { level: 'campaign', window_days: 7, conditions: [{ metric: 'cost_per_conversation', op: '>', value: 40 }], min_spend: 200, cooldown_hours: 24, max_notices_per_day: 5, cadence_minutes: 60, include_paused: false, recipients: [ME] },
   last_run: { id: uuid(81), rule_id: uuid(80), rule_version: 2, at: day(0, 8), status: 'completed', reason: null, window_from: day(-6).slice(0, 10), window_to: day(0).slice(0, 10), data_as_of: day(0, 7), coverage: { state: 'covered' }, checked: 4, matched: 1, excluded: 2, held: 0, notices: 1, told: 1, automatic: true },
 };

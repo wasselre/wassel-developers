@@ -11,9 +11,12 @@ const file={asset_id:uuid(2),file_id:uuid(3),bucket:'test',path:'approved.jpg',m
 const job:Job={id:uuid(1),execution_id:uuid(4),content_id:uuid(5),publication_id:uuid(6),status:'publishing',lease_token:uuid(7),create_attempted_at:null,provider_id:null,snapshot:{platform:'instagram',scheduled_at:new Date(Date.now()+86400000).toISOString(),caption:'The approved caption',files:[file]}};
 const team:provider.Team={id:account.teamId,organizationId:account.organizationId,socialAccounts:[{id:account.bundleAccountId,type:'INSTAGRAM',externalId:account.externalId,username:account.handle}]};
 const post:provider.ProviderPost={id:uuid(8),teamId:account.teamId,organizationId:account.organizationId,referenceKey:`app-ig-${job.id}`,status:'SCHEDULED',socialAccounts:[{socialAccountId:account.bundleAccountId}]};
-function fixture() {
+function fixture(current = true) {
   const writes:{action:string;payload:Record<string,unknown>}[]=[];
-  const db={rpc:vi.fn(async(_name:string,args:{p_action:string;p_payload:Record<string,unknown>})=>{writes.push({action:args.p_action,payload:args.p_payload});return {data:{},error:null};}),
+  const db={rpc:vi.fn(async(name:string,args:{p_action:string;p_payload:Record<string,unknown>})=>{
+    if(name==='app_marketing_content_current')return {data:{current,title:'Launch post'},error:null};
+    writes.push({action:args.p_action,payload:args.p_payload});return {data:{},error:null};
+  }),
     from:(name:string)=>({select:()=>({eq:()=>({single:async()=>({data:name==='files'?{id:file.file_id,storage_bucket:file.bucket,storage_path:file.path,mime_type:file.mime_type,size_bytes:file.size_bytes,content_etag:null}:{id:file.asset_id,file_id:file.file_id,kind:'design',mime_type:file.mime_type,size_bytes:100},error:null})})})}),
     storage:{from:()=>({createSignedUrl:async()=>({data:{signedUrl:`https://faketestproject00000.supabase.co/storage/v1/object/sign/test/approved.jpg?token=synthetic`},error:null})})}} as unknown as SupabaseClient;
   const fake={...provider,getTeam:vi.fn(async()=>team),findPost:vi.fn(async():Promise<provider.ProviderPost|null>=>null),getPost:vi.fn(async()=>post),upload:vi.fn(async()=>uuid(9)),create:vi.fn(async()=>post),remove:vi.fn(async()=>null)};
@@ -33,6 +36,12 @@ describe('Instagram capability',()=>{
     expect(f.fake.create).toHaveBeenCalledWith(post.referenceKey,job.snapshot.scheduled_at,{INSTAGRAM:{type:'POST',text:job.snapshot.caption,uploadIds:[uuid(9)],autoFitImage:true}},expect.objectContaining({platform:'instagram'}));
     expect(f.writes.map(w=>w.action)).toEqual(['attempt','finish']);
     expect(f.writes[1]!.payload.status).toBe('scheduled');
+  });
+  it('holds stale content before any upload; current content proceeds',async()=>{
+    const stale=fixture(false);await runJob(stale.db,job,stale.fake);
+    expect(stale.fake.upload).not.toHaveBeenCalled();expect(stale.fake.create).not.toHaveBeenCalled();
+    expect(stale.writes).toEqual([{action:'finish',payload:expect.objectContaining({status:'error',error:'MARKETING:FACTS_CHANGED Launch post'})}]);
+    const current=fixture();await runJob(current.db,job,current.fake);expect(current.fake.upload).toHaveBeenCalledOnce();expect(current.fake.create).toHaveBeenCalledOnce();
   });
   it('publishes a story placement as a story, without a caption',async()=>{
     const f=fixture();await runJob(f.db,{...job,snapshot:{...job.snapshot,placement:'instagram_story',caption:null}},f.fake);

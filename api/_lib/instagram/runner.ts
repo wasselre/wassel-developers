@@ -46,6 +46,12 @@ export async function runJob(db: SupabaseClient, job: Job, provider = liveProvid
   const finish = (payload: Record<string,unknown>) => service(db,'finish',{id:job.id,lease_token:job.lease_token,...payload});
   let attempted = Boolean(job.create_attempted_at);
   try {
+    if (!attempted && !job.provider_id && job.status !== 'cancelling') {
+      const checked = await db.rpc('app_marketing_content_current', {p_content:job.content_id});
+      if (checked.error) throw new Error(checked.error.message);
+      const current = checked.data as {current?:boolean;title?:string|null}|null;
+      if (!current?.current) return void await finish({status:'error',error:'MARKETING:FACTS_CHANGED '+(current?.title??'')});
+    }
     // Validate the selected external channel afresh before every handoff or cancellation.
     const platform = job.snapshot.platform;
     if (!liveProvider.isSocialPlatform(platform)) throw new Error('This platform is not published through the app.');

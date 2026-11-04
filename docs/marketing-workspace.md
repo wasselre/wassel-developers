@@ -25,7 +25,7 @@ A project's marketing facts are the quotable fields of its record: name, status,
 
 - `app_marketing_facts` keeps every approval of a project's facts: the facts, their fingerprint, who approved them and when. Rows are never changed; removing a person clears only who approved. Approving needs the fingerprint of the facts the person saw. An approval is a record that a manager checked the facts, and Home says when inventory moves away from them; it does not gate work. Each design and post is checked on its own, below.
 - A content item's final approval records the project's live facts (`app_approval.facts`).
-- When the live fingerprint differs, the item is **stale**: it shows what changed, and it cannot be scheduled, handed to a platform (retries included) or put into a new ad step, and its ad cannot be turned on or given more budget, until someone with `content.recheck` confirms it still holds or it is revised. Recording what Meta already created is never blocked.
+- When the live fingerprint differs, the item is **stale**: it shows what changed, and it cannot be scheduled, handed to a platform (retries included) or put into a new ad step, and its ad cannot be turned on or given more budget, until someone with `content.recheck` confirms it still holds or it is revised. Recording what Meta already created is never blocked. On screen, checking approved work against changed facts is a **recheck** («تحقّق»); reopening it to change it is a **revision** («تعديل»).
 - A confirmation (`facts_confirmed`) needs a reason and the fingerprint the person saw (a change in between is refused, `source_changed`). It keeps who, when, why and the facts it covered, so a later change is measured from those facts.
 - Stale work says where it is already **booked**: a post handed to a platform (it goes out as it is unless cancelled; the banner offers the cancel) or a running ad (pause it on Campaigns). Nothing is cancelled or paused automatically.
 - Items approved before facts were kept are **not checked yet**: labelled, not blocked, and a person can check them once against today's facts, after which they are watched like the rest.
@@ -45,13 +45,13 @@ A project's marketing facts are the quotable fields of its record: name, status,
 
 A rule watches Meta objects over a window (spend, results, cost per result, CTR) and, while it is on, tells the people it names in the app (`notify_emit`, one notice per check listing what matched, linking to the rule). It never changes anything at Meta.
 
-- Each save is a new version; every check keeps the version, the window, the data's as-of time and coverage, and per object: checked, excluded (with the reason), matched or held back (cooldown, the daily notice limit).
+- Each save is a new version; every check keeps the version, the window, the data's as-of time and coverage, and per object: checked, excluded (with the reason), matched or held back (cooldown, the daily notice limit). Only live objects with at least one daily Meta numbers row inside the window are checked or counted.
 - Excluded always: objects with an unresolved change, and objects whose latest change from the app was a person's pause. Paused objects otherwise only when the rule includes them.
 - Spend with no result yet: a cost-per-result condition holds once the spend alone passes the threshold (the next result costs at least that); no cost is made up.
 - A check whose data is not fully imported for its window is skipped, with the reason, instead of concluding anything.
-- People it may tell can open the rules. A rule needs at least one of them to be turned on. A rule that is off is a trial: Check now shows what would match and tells nobody.
-- Rules that are on are checked after each import of Meta's numbers (a trigger on `app_private.meta_insights_state`), at most once per cadence; the trigger never fails the import. Imports run on a timer only where the company has one (`app-meta-insights`); otherwise they run when someone presses Refresh now.
-- Home lists only the notices of rules that told the reader.
+- People it may tell can open the rules. A rule needs at least one of them to be turned on. The list and the rule page show `tellable`, how many chosen people can still open the rules, and warn when an on rule has nobody left to tell. A rule that is off is a trial: Check now shows what would match and tells nobody.
+- Rules that are on are checked in a separate service-role step after each successful import of Meta's numbers, at most five per call; one rule's failure does not cancel the import or the other checks. Only an automatic completed check inside its cadence holds back the next one: a manual check, a trial or a skipped check does not. Imports run on a timer only where the company has one (`app-meta-insights`); otherwise they run when someone presses Refresh now.
+- Home lists only the notices actually delivered to the reader, matched by the notification's rule-run and person dedupe key; adding a recipient later does not show them an older check's notice.
 
 ## Permissions
 
@@ -89,7 +89,7 @@ Found on the way: saving a campaign preset never worked (`ON CONFLICT (id)` name
 
 ## Checks
 
-- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 20 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations, with both marketing workspace migrations (`20261104200000`, `20261104900000`).
+- `node scripts/test-marketing-workspace-database.mjs` (also in `npm test`): 24 checks in PGlite on the real Meta numbers, Paid ads and coverage migrations, with both marketing workspace migrations (`20261104200000`, `20261104990000`).
 - `src/pages/Marketing/workspace/workspace.test.ts`: navigation by role, Riyadh dates and Saudi weeks, fact wording, results by project, readiness cells.
 - `api/_lib/meta/management.test.ts`, `api/_lib/instagram/runner.test.ts`, `api/_lib/workspaceAccess.test.ts`: G1, the resume and budget-increase checks, G4 and the permission helper. `src/lib/marketingOS/errors.test.ts`: refusals in both languages.
 - `marketing-workspace-preview.html`: every page with synthetic data, by role, in Arabic and English (`npm run dev`, then open it).

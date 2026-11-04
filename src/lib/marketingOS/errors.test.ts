@@ -14,7 +14,7 @@ describe('marketingErrorText', () => {
   });
   it('says why approved work was held back, in either language, naming the work', () => {
     expect(marketingErrorText(new Error('MARKETING:FACTS_CHANGED Launch post'), true))
-      .toBe('تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد في صفحته أنه ما زال صحيحًا، أو افتح له مراجعة. (Launch post)');
+      .toBe('تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد في صفحته أنه ما زال صحيحًا، أو افتح له تعديلًا. (Launch post)');
     expect(marketingErrorText(new Error('INSTAGRAM:SCHEDULE_AT_LEAST_TWO_MINUTES_AHEAD'), false)).toBe('Choose a time at least two minutes ahead.');
     expect(marketingErrorText(new Error('MARKETING:CHANGE_UNRESOLVED'), false)).toMatch(/still waiting for Meta/);
   });

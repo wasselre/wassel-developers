@@ -121,15 +121,18 @@ export const blocksRelease = (f: Freshness | undefined) => f?.state === 'stale' 
 export const METRIC_LABELS: Record<RuleMetric, [string, string]> = {
   spend: ['الإنفاق', 'Spend'], impressions: ['مرات الظهور', 'Impressions'], link_clicks: ['النقرات على الرابط', 'Link clicks'],
   ctr: ['نسبة النقر ٪', 'Click-through %'], conversations: ['المحادثات', 'Conversations'],
-  cost_per_conversation: ['تكلفة المحادثة', 'Cost per conversation'], leads: ['العملاء من الإعلان', 'People from the ad'],
-  cost_per_lead: ['تكلفة العميل', 'Cost per person'],
+  cost_per_conversation: ['تكلفة المحادثة', 'Cost per conversation'], leads: ['من وصلوا من الإعلان', 'People who came from the ad'],
+  cost_per_lead: ['تكلفة من وصل من الإعلان', 'Cost per person who came'],
 };
 const OP_TEXT: Record<string, [string, string]> = { '>': ['أكثر من', 'above'], '>=': ['لا يقل عن', 'at least'], '<': ['أقل من', 'below'], '<=': ['لا يزيد على', 'at most'] };
 /** Metrics that are money, in the ad account's currency (riyals for every company today). */
 export const MONEY_METRICS = new Set<RuleMetric>(['spend', 'cost_per_conversation', 'cost_per_lead']);
 /** A rule metric's value as it reads: riyals for money, a percent for click-through, a count otherwise. */
 export function metricValue(metric: string, value: number, ar: boolean): string {
-  if (MONEY_METRICS.has(metric as RuleMetric)) return ar ? `${number(true, value)} ر.س` : `SAR ${number(false, value)}`;
+  if (MONEY_METRICS.has(metric as RuleMetric)) {
+    const amount = new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value);
+    return ar ? `${amount} ر.س` : `SAR ${amount}`;
+  }
   if (metric === 'ctr') return `${number(ar, value)}${ar ? '٪' : '%'}`;
   return number(ar, value);
 }

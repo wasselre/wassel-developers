@@ -78,7 +78,7 @@ export interface RuleRun {
   /** People told in the app (0 for a trial: the rule was off or had nobody to tell); after an import, or by hand. */
   told?: number; automatic?: boolean;
 }
-export interface Rule { id: string; name: string; version: number; enabled: boolean; definition: RuleDefinition; updated_at: string; last_run: RuleRun | null }
+export interface Rule { id: string; name: string; version: number; enabled: boolean; definition: RuleDefinition; updated_at: string; last_run: RuleRun | null; tellable?: number }
 export interface RuleResult {
   run_id: string; meta_id: string; level: RuleLevel; name: string | null; outcome: 'no_match' | 'excluded' | 'matched' | 'held';
   reason: string | null; metrics: Record<string, unknown>; conditions: RuleCondition[]; notified: boolean; at: string;
@@ -87,7 +87,7 @@ export interface RuleVersion { rule_id: string; version: number; name: string; e
 /** people: who a rule may tell (they can open the rules); automatic: Meta's numbers are imported on a timer, so rules that are on run by themselves. */
 export interface RulesShared { people: Person[]; automatic: boolean }
 export interface RuleList extends RulesShared { rules: Rule[] }
-export interface RuleFile extends RulesShared { rule: Omit<Rule, 'last_run'> & { created_at: string; archived_at: string | null }; versions: RuleVersion[]; runs: RuleRun[]; results: RuleResult[] }
+export interface RuleFile extends RulesShared { rule: Omit<Rule, 'last_run'> & { created_at: string; archived_at: string | null; tellable?: number }; versions: RuleVersion[]; runs: RuleRun[]; results: RuleResult[] }
 export interface PlanResult { id: string; target_publish_at: string | null; moved_steps: number; past_steps: number; kept_steps: number }
 
 export interface Note { id: string; day: string; project_id: string | null; body: string; created_by: string | null; created_at: string }
@@ -113,7 +113,7 @@ const MESSAGES: [RegExp, string, string][] = [
   [/permission_required: ([a-z._]+)/, 'دورك لا يسمح بهذا. اطلب الصلاحية من مدير مساحة التسويق.', 'Your role does not allow this. Ask a marketing workspace manager for the permission.'],
   [/source_changed/, 'تغيّرت حقائق المشروع أثناء مراجعتك. يعرض الجدول الآن أحدثها: راجعها ثم حاول مرة أخرى.', 'The project’s facts changed while you were looking. The page now shows the latest: look again, then try again.'],
   [/version_mismatch/, 'عدّل شخص آخر هذه القاعدة للتو. أُعيد تحميلها: راجعها ثم احفظ مرة أخرى.', 'Someone else just changed this rule. It has been reloaded: look again, then save.'],
-  [/FACTS_CHANGED/, 'تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد أنه ما زال صحيحًا أو افتح مراجعة.', 'The project’s facts changed after this was approved. Confirm it still holds, or open a revision.'],
+  [/FACTS_CHANGED/, 'تغيّرت حقائق المشروع بعد اعتماد هذا العمل. أكّد أنه ما زال صحيحًا أو افتح تعديلًا.', 'The project’s facts changed after this was approved. Confirm it still holds, or open a revision.'],
   [/reason_required/, 'اكتب سبب بقائه صحيحًا، في ثلاثة أحرف على الأقل.', 'Say why it still holds, in at least three characters.'],
   [/fingerprint_required/, 'أعد تحميل الصفحة ثم اعتمد الحقائق التي تراها.', 'Reload the page, then approve the facts you see.'],
   [/rule_invalid: recipients_required/, 'القاعدة المفعّلة تحتاج شخصًا واحدًا على الأقل تنبّهه. اختر من يُنبَّه.', 'A rule that is on needs at least one person to tell. Choose who is told.'],

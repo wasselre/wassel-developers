@@ -74,6 +74,9 @@ export function HomePage() {
   const booked = stale.filter((x) => (x.booked?.posts.length ?? 0) > 0);
   const inAds = stale.filter((x) => (x.booked?.ads.length ?? 0) > 0);
   const loose = stale.filter((x) => !x.booked?.posts.length && !x.booked?.ads.length);
+  const unchecked = content.filter((c) => c.data.app_approval && !openTask(c, data.tasks) && w.freshness[c.id]?.state === 'unchecked');
+  const notices = attention?.notices ?? [];
+  const noticeRules = new Set(notices.map((x) => x.rule_id));
   const factsChanged = (attention?.facts_changed ?? []).filter((x) => inScope(x.id));
   // One project: its page; several: the list, where each shows its own count.
   const projectLink = (ids: (string | null)[]) => { const one = [...new Set(ids)]; return one.length === 1 && one[0] ? `/m/projects/${one[0]}` : '/m/projects'; };
@@ -86,8 +89,11 @@ export function HomePage() {
       label: text('تصاميم في إعلانات تعمل الآن بحقائق قديمة', 'Designs in ads running now with out-of-date facts'),
       who: text('يوقفها مدير الحملات', 'A campaign manager pauses them') },
     { key: 'stale', icon: <FileWarning size={18} />, tone: 'danger', count: loose.length, to: contentLink(loose), mine: canRecheck,
-      label: text('أعمال معتمدة تغيّرت حقائق مشروعها: قرّر هل ما زالت صحيحة. لا تُجدول ولا تدخل إعلانًا جديدًا حتى ذلك', 'Approved work whose project facts changed: decide whether it still holds. It cannot be scheduled or put into a new ad until then'),
-      who: text('يراجعها من يملك صلاحية مراجعة الأعمال', 'Someone allowed to recheck work decides') },
+      label: text('أعمال معتمدة تغيّرت حقائق مشروعها: تحقق منها. لا تُجدول ولا تدخل إعلانًا جديدًا حتى ذلك', 'Approved work whose project facts changed: recheck it. It cannot be scheduled or put into a new ad until then'),
+      who: text('يتحقق منها من يملك صلاحية التحقق من الأعمال', 'Someone allowed to recheck work checks it') },
+    { key: 'unchecked', icon: <FileWarning size={18} />, tone: 'warning', count: unchecked.length, to: contentLink(unchecked), mine: canRecheck,
+      label: text('أعمال اعتُمدت قبل حفظ الحقائق: طابق كل عمل مرة واحدة بحقائق اليوم', 'Work approved before facts were kept: check each piece once against today’s facts'),
+      who: text('يطابقها من يملك صلاحية التحقق من الأعمال', 'Someone allowed to recheck work checks them') },
     { key: 'facts', icon: <AlertTriangle size={18} />, tone: 'warning', count: factsChanged.length, to: projectLink(factsChanged.map((x) => x.id)), mine: canApproveFacts,
       label: text('مشاريع ابتعد مخزونها عن حقائقها المعتمدة', 'Projects whose inventory moved away from their approved facts'),
       who: text('يعتمد الحقائق الجديدة مدير التسويق', 'A marketing manager approves the new facts') },
@@ -101,7 +107,7 @@ export function HomePage() {
       who: text('يفحصها مدير الحملات', 'A campaign manager checks them') },
     { key: 'posts', icon: <Send size={18} />, tone: 'warning', count: attentionPosts.length, to: s.href('/m/publishing'), mine: canSchedule,
       label: text('منشورات تحتاج انتباهًا', 'Posts that need attention'), who: text('يتابعها من يملك صلاحية الجدولة', 'Someone who can schedule posts follows them up') },
-    { key: 'notices', icon: <BellRing size={18} />, tone: 'info', count: attention?.notices?.length ?? 0, to: s.href('/m/rules'), mine: true,
+    { key: 'notices', icon: <BellRing size={18} />, tone: 'info', count: notices.length, to: noticeRules.size === 1 ? s.href(`/m/rules/${notices[0]!.rule_id}`) : s.href('/m/rules'), mine: true,
       label: text('تنبيهات القواعد التي وصلتك في آخر ٧ أيام', 'Rule notices sent to you in the last 7 days') },
   ].filter((x) => x.count > 0);
   const forMe = waiting.filter((x) => x.mine);
@@ -203,7 +209,7 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
         {facts && step('facts', text('الحقائق', 'Facts'), <Status tone={facts.tone}>{facts.label}</Status>, `/m/projects/${id}`)}
         {step('production', text('الإنتاج', 'Production'), <>
           {text(`${n(true, counts.in_progress)} قيد العمل · ${n(true, counts.approved)} معتمد`, `${counts.in_progress} in progress · ${counts.approved} approved`)}
-          {counts.stale > 0 && <Status tone="danger">{text(`تحتاج مراجعة: ${n(true, counts.stale)}`, `${counts.stale} need${counts.stale === 1 ? 's' : ''} review`)}</Status>}
+          {counts.stale > 0 && <Status tone="danger">{text(`تحتاج تحققًا: ${n(true, counts.stale)}`, `${counts.stale} to recheck (facts changed)`)}</Status>}
         </>, `/m/content?project=${id}`)}
         {step('posting', text('النشر', 'Posting'), text(`${n(true, planned.length)} مخطط · ${n(true, scheduled.length)} مجدول · ${n(true, published.length)} منشور`, `${planned.length} planned · ${scheduled.length} scheduled · ${published.length} posted`), `/m/calendar?project=${id}`)}
         {step('ads', text('الإعلانات', 'Ads'), campaigns.length === 0 ? text('لا حملات', 'No campaigns') : counted(ar, campaigns.length, WORDS.campaign), `/m/campaigns?project=${id}`)}
@@ -216,7 +222,10 @@ function Journey({ id, name, summary, canFacts, result }: { id: string; name: st
 function ReadinessSummary({ readiness }: { readiness: Readiness }) {
   const s = useStudio();
   const canOpen = useCanOpen();
-  const { text, ar, instagram } = s;
+  const { text, ar, instagram, data } = s;
+  const canBrand = useHas('marketing', 'studio.brand');
+  const canApprove = useHas('marketing', 'facts.approve');
+  const canPlan = useHas('marketing', 'content.plan');
   const connected = readiness.accounts.filter((a) => a.connected);
   const brand = readiness.brand;
   const facts = readiness.projects;
@@ -230,13 +239,12 @@ function ReadinessSummary({ readiness }: { readiness: Readiness }) {
     { ok: instagram.activated ? true : null, label: instagram.activated ? text('النشر التلقائي مفعّل', 'Automatic posting on') : text('النشر التلقائي غير مفعّل', 'Automatic posting off') },
     { ok: readiness.writer?.enabled ? true : null, label: readiness.writer?.enabled ? text('الكاتب الآلي مفعّل', 'AI writer on') : text('الكاتب الآلي غير مفعّل', 'AI writer off') },
   ];
-  const startHere = !brand?.name || !brand.logo || facts.approved === 0;
-  const start: [string, string, string][] = [
-    ['/m/studio/brand', 'أكمل هوية الشركة: الاسم والشعار والألوان', 'Finish the brand: name, logo and colours'],
-    ['/m/projects', 'راجع حقائق مشروع واعتمدها: الأسعار والمساحات والوحدات التي يذكرها التسويق', 'Check and approve a project’s facts: the prices, areas and units marketing quotes'],
-    ['/m/content', 'اطلب أول تصميم أو منشور', 'Request the first design or post'],
-    ['/m/calendar', 'خطّط مواعيده في التقويم، دون ربط أي حساب', 'Plan its dates on the calendar, without connecting any account'],
-  ];
+  const start = [
+    (!brand?.name || !brand.logo) && canBrand ? ['/m/studio/brand', 'أكمل هوية الشركة: الاسم والشعار والألوان', 'Finish the brand: name, logo and colours'] : null,
+    facts.approved === 0 && canApprove ? ['/m/projects', 'راجع حقائق مشروع واعتمدها: الأسعار والمساحات والوحدات التي يذكرها التسويق', 'Check and approve a project’s facts: the prices, areas and units marketing quotes'] : null,
+    data.content.length === 0 && canPlan ? ['/m/content', 'اطلب أول تصميم أو منشور', 'Request the first design or post'] : null,
+    !data.content.some((c) => c.target_publish_at) && canPlan ? ['/m/calendar', 'خطّط مواعيده في التقويم، دون ربط أي حساب', 'Plan its dates on the calendar, without connecting any account'] : null,
+  ].filter((x): x is [string, string, string] => x !== null);
   return (
     <section className="mw-section" aria-labelledby="mw-ready">
       <div className="mw-section-head">
@@ -246,7 +254,7 @@ function ReadinessSummary({ readiness }: { readiness: Readiness }) {
       <ul className="mw-chips">
         {chips.map((c) => <li key={c.label} className={`mw-chip ${c.ok === true ? 'good' : c.ok === false ? 'warning' : 'neutral'}`}>{c.label}</li>)}
       </ul>
-      {startHere && (
+      {start.length > 0 && (
         <ol className="mw-start">
           {start.map(([to, a, e]) => <li key={to}>{canOpen(to) ? <Link to={to}>{text(a, e)}</Link> : <span>{text(a, e)}</span>}</li>)}
         </ol>

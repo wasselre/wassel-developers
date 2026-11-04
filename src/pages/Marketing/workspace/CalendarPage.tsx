@@ -46,7 +46,7 @@ function PlanDateInput({ value, label, disabled, onCommit, ar }: { value: string
     <span className="mw-date">
       <input type="date" value={draft} aria-label={label} aria-invalid={invalid || undefined} disabled={disabled}
         onChange={(e) => { setDraft(e.target.value); setInvalid(false); }} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(value); }} />
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { setDraft(value); setInvalid(false); } }} />
       {draft && draft !== value && <button type="button" className="app-btn" disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={commit}>{ar ? 'حفظ' : 'Save'}</button>}
       {invalid && <span className="mw-date-error" role="alert">{ar ? 'اختر تاريخًا بين سنة مضت وثلاث سنوات قادمة.' : 'Choose a date from a year ago to three years ahead.'}</span>}
     </span>
@@ -108,12 +108,12 @@ export function CalendarPage() {
       const r = await w.api.act<PlanResult>('plan_date', { content_id: content.id, target_publish_at: day ? riyadhInstant(day) : null });
       await s.reload();
       // Say what moved with the date, and what a person should look at.
-      const parts = [day ? text(`خُطّط «${content.title}».`, `“${content.title}” is planned.`) : text(`أُزيل موعد «${content.title}»؛ مواعيد خطواته باقية.`, `“${content.title}” has no date now; its step deadlines stay as they were.`)];
+      const parts = [day ? text(`خُطّط «${content.title}» ليوم ${dayName(day)}`, `“${content.title}” is planned for ${dayName(day)}`) : text(`أُزيل موعد «${content.title}»؛ مواعيد خطواته باقية.`, `“${content.title}” has no date now; its step deadlines stay as they were.`)];
       const num = (v: number) => new Intl.NumberFormat('ar-SA').format(v);
       if (r.moved_steps > 0) parts.push(text(`خطوات انتقل موعدها معه: ${num(r.moved_steps)}.`, `${counted(false, r.moved_steps, WORDS.step)} moved with it.`));
       if (r.kept_steps > 0) parts.push(text(`خطوات بقي موعدها لأن شخصًا حدّده بيده: ${num(r.kept_steps)}.`, `${counted(false, r.kept_steps, WORDS.step)} set by hand kept their deadline.`));
       if (r.past_steps > 0) parts.push(text(`خطوات صار موعدها قبل اليوم: ${num(r.past_steps)}. أخبر الفريق.`, `${counted(false, r.past_steps, WORDS.step)} now due before today: tell the team.`));
-      setMessage(parts.join(' '));
+      setMessage(parts.join(' ')); setRemoved(null);
     } catch (e) { console.error('[marketing] plan date', e); setError(explain(e, ar)); }
     finally { setBusy(false); }
   }
@@ -122,13 +122,13 @@ export function CalendarPage() {
     setBusy(true); setError(null);
     try {
       await w.api.act('note_add', { day: noteForm.day, body: noteForm.body.trim(), project_id: noteForm.project || null });
-      setNoteForm(null); setMessage(text('حُفظت الملاحظة.', 'The note is saved.')); await loadNotes();
+      setNoteForm(null); setMessage(text('حُفظت الملاحظة.', 'The note is saved.')); setRemoved(null); await loadNotes();
     } catch (e) { console.error('[marketing] add note', e); setError(explain(e, ar)); }
     finally { setBusy(false); }
   }
   async function archiveNote(note: Note) {
     setBusy(true); setError(null);
-    try { await w.api.act('note_archive', { id: note.id }); setRemoved(note); await loadNotes(); }
+    try { await w.api.act('note_archive', { id: note.id }); setMessage(null); setRemoved(note); await loadNotes(); }
     catch (e) { console.error('[marketing] remove note', e); setError(explain(e, ar)); }
     finally { setBusy(false); }
   }

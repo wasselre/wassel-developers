@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, BadgeCheck, CalendarX, History } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
@@ -11,6 +11,7 @@ import { FRESHNESS, blocksRelease, counted, factLabel, factValue, orderFacts, WO
 import { ConfirmedLine, FreshnessNote } from './FreshnessBanner';
 
 const n = (ar: boolean, v: number | string | undefined) => (v === undefined || v === null || v === '' ? '—' : new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(Number(v)));
+const REQUIRED_FACTS = ['project_name', 'price', 'area', 'unit_types', 'handover_date', 'location'];
 
 /** /m/projects: every project with the state of its facts and its work. */
 export function ProjectsPage() {
@@ -30,7 +31,7 @@ export function ProjectsPage() {
     <div className="mw-page">
       <div className="mw-section-head">
         <h1>{text('المشاريع', 'Projects')}</h1>
-        <p className="app-muted">{text('كل تصميم ومنشور يُطابَق بحقائق مشروعه عند اعتماده، ثم مرة أخرى قبل جدولته أو إدخاله إعلانًا. إذا تغيّر المخزون بعد ذلك، تظهر هنا الأعمال التي تحتاج مراجعة.', 'Every design and post is checked against its project’s facts when it is approved, and again before it is scheduled or put into an ad. When inventory changes after that, the work that needs a look shows here.')}</p>
+        <p className="app-muted">{text('كل تصميم ومنشور يُطابَق بحقائق مشروعه عند اعتماده، ثم مرة أخرى قبل جدولته أو إدخاله إعلانًا. إذا تغيّر المخزون بعد ذلك، تظهر هنا الأعمال التي تحتاج تحققًا.', 'Every design and post is checked against its project’s facts when it is approved, and again before it is scheduled or put into an ad. When inventory changes after that, the work that needs a look shows here.')}</p>
       </div>
       {error && <div className="app-notice danger" role="alert">{error}</div>}
       {!projects && !error && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
@@ -48,7 +49,7 @@ export function ProjectsPage() {
                 <span className="app-muted">{factValue('price', p.live?.quotable.price, ar)} · {p.live?.counts.available_units === undefined ? text('الوحدات المتاحة غير معروفة', 'Available units unknown') : `${counted(ar, Number(p.live.counts.available_units), WORDS.unit)} ${text('متاحة', 'available')}`}</span>
                 <span className="mw-project-counts">
                   {text(`${n(true, p.content.in_progress)} قيد العمل · ${n(true, p.content.approved)} معتمد`, `${p.content.in_progress} in progress · ${p.content.approved} approved`)}
-                  {p.content.stale > 0 && <Status tone="danger">{text(`تحتاج مراجعة: ${n(true, p.content.stale)}`, `${p.content.stale} need${p.content.stale === 1 ? 's' : ''} review`)}</Status>}
+                  {p.content.stale > 0 && <Status tone="danger">{text(`تحتاج تحققًا: ${n(true, p.content.stale)}`, `${p.content.stale} to recheck (facts changed)`)}</Status>}
                   {' · '}{p.campaigns === 0 ? text('لا حملات', 'No campaigns') : counted(ar, p.campaigns, WORDS.campaign)}
                 </span>
               </Link>
@@ -66,18 +67,21 @@ export function ProjectPage() {
   const s = useStudio();
   const w = useWorkspace();
   const canApprove = useHas('marketing', 'facts.approve');
+  const canInventory = useHas('inventory', 'projects.view');
   const canOpen = useCanOpen();
   const [file, setFile] = useState<ProjectFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ body: string; kind: 'success' | 'error' } | null>(null);
+  const messageRef = useRef<HTMLParagraphElement>(null);
   const { text, ar, data } = s;
   const load = useCallback(async () => {
     try { setFile(await w.api.view<ProjectFile>('project', { project_id: projectId })); setError(null); }
     catch (e) { console.error('[marketing] project', e); setError(explain(e, ar)); }
   }, [w.api, projectId, ar]);
   useEffect(() => { void load(); }, [load, s.data]);
+  useEffect(() => { if (message) messageRef.current?.focus(); }, [message]);
 
   if (error && !file) return <div className="mw-page"><div className="app-notice danger" role="alert">{error}</div></div>;
   if (!file) return <div className="mw-page"><p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p></div>;
@@ -86,7 +90,7 @@ export function ProjectPage() {
   const latest = file.versions[0] ?? null;
   const changed = latest && latest.fingerprint !== file.fingerprint;
   const approvedFacts = latest?.facts.quotable ?? {};
-  const keys = orderFacts([...Object.keys(file.live.quotable), ...Object.keys(approvedFacts)]);
+  const keys = orderFacts([...REQUIRED_FACTS, ...Object.keys(file.live.quotable), ...Object.keys(approvedFacts)]);
   const content = data.content.filter((c) => c.project_id === projectId);
   const freshnessOf = (id: string): Freshness | undefined => file.content.find((c) => c.id === id)?.freshness ?? w.freshness[id];
   const pubs = data.publications.filter((p) => content.some((c) => c.id === p.content_id) && p.status !== 'cancelled');
@@ -97,11 +101,11 @@ export function ProjectPage() {
     try {
       const r = await w.api.act<{ version: number; unchanged: boolean }>('approve_facts', { project_id: projectId, fingerprint: file!.fingerprint, note });
       setNote('');
-      setMessage(r.unchanged ? text('هذه الحقائق معتمدة بالفعل.', 'These facts are already approved.') : text(`اعتُمدت الحقائق · الإصدار ${n(true, r.version)}`, `Facts approved · version ${r.version}`));
+      setMessage({ kind: 'success', body: r.unchanged ? text('هذه الحقائق معتمدة بالفعل.', 'These facts are already approved.') : text(`اعتُمدت الحقائق · الإصدار ${n(true, r.version)}`, `Facts approved · version ${r.version}`) });
       await load(); await w.refreshFreshness();
     } catch (e) {
       console.error('[marketing] approve facts', e);
-      setMessage(explain(e, ar));
+      setMessage({ kind: 'error', body: explain(e, ar) });
       // Inventory moved while the person looked: show the latest facts at once.
       if (needsReload(e)) await load();
     }
@@ -113,7 +117,7 @@ export function ProjectPage() {
       <Link className="app-back" to={s.href('/m/projects')}>{text('→ المشاريع', '← Projects')}</Link>
       <div className="mw-section-head">
         <h1>{name}</h1>
-        <Link className="app-btn" to={`/model/all_projects/${projectId}`}>{text('المشروع في المخزون', 'The project in inventory')} <ArrowUpRight size={14} aria-hidden /></Link>
+        {canInventory && <Link className="app-btn" to={`/model/all_projects/${projectId}`}>{text('المشروع في المخزون', 'The project in inventory')} <ArrowUpRight size={14} aria-hidden /></Link>}
       </div>
 
       <section className="mw-section" aria-labelledby="mw-facts">
@@ -132,16 +136,17 @@ export function ProjectPage() {
             <tbody>
               {keys.map((k) => {
                 const now = file.live.quotable[k]; const was = approvedFacts[k];
+                const nowMissing = now === undefined || now === null || now === '';
                 const differs = latest && JSON.stringify(now ?? null) !== JSON.stringify(was ?? null);
                 return (
                   <tr key={k} className={differs ? 'mw-differs' : undefined}>
                     <th scope="row">{factLabel(k, ar)}</th>
-                    <td>{factValue(k, now, ar)}</td>
-                    {latest && <td>{factValue(k, was, ar)}{differs && <> <Status tone="warning">{text('تغيّر', 'Changed')}</Status></>}</td>}
+                    <td data-label={text('الآن في المخزون', 'Now in inventory')}>{nowMissing ? <span className="app-muted">{text('غير موجود في المخزون', 'Not in inventory')}</span> : factValue(k, now, ar)}</td>
+                    {latest && <td data-label={text('المعتمد', 'Approved')}>{factValue(k, was, ar)}{differs && <> <Status tone="warning">{text('تغيّر', 'Changed')}</Status></>}</td>}
                   </tr>
                 );
               })}
-              <tr><th scope="row">{text('الوحدات المتاحة (لا تجعل العمل قديمًا)', 'Available units (never make work out of date)')}</th><td>{n(ar, file.live.counts.available_units)} {text(`من ${n(ar, file.live.counts.unit_count)}`, `of ${n(ar, file.live.counts.unit_count)}`)}</td>{latest && <td>{n(ar, latest.facts.counts.available_units)}</td>}</tr>
+              <tr><th scope="row">{text('الوحدات المتاحة (لا تجعل العمل قديمًا)', 'Available units (never make work out of date)')}</th><td data-label={text('الآن في المخزون', 'Now in inventory')}>{n(ar, file.live.counts.available_units)} {text(`من ${n(ar, file.live.counts.unit_count)}`, `of ${n(ar, file.live.counts.unit_count)}`)}</td>{latest && <td data-label={text('المعتمد', 'Approved')}>{n(ar, latest.facts.counts.available_units)}</td>}</tr>
             </tbody>
           </table>
         </div>
@@ -156,12 +161,15 @@ export function ProjectPage() {
             </button>
           </div>
         )}
-        {message && <p className="app-notice" role="status">{message}</p>}
+        {message && <p ref={messageRef} tabIndex={-1} className={`app-notice ${message.kind === 'error' ? 'danger' : ''}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.body}</p>}
         {file.versions.length > 0 && (
           <details className="mw-history">
             <summary><History size={14} aria-hidden /> {text(`سجل الاعتماد (${n(ar, file.versions.length)})`, `Approval history (${file.versions.length})`)}</summary>
             <ol>{file.versions.map((v) => (
-              <li key={v.version}>{text(`الإصدار ${n(true, v.version)}`, `Version ${v.version}`)} · {dateText(v.approved_at, ar, true)} · {s.personName(v.approved_by)}{v.note ? ` · ${v.note}` : ''}</li>
+              <li key={v.version}>
+                <div>{text(`الإصدار ${n(true, v.version)}`, `Version ${v.version}`)} · {dateText(v.approved_at, ar, true)} · {s.personName(v.approved_by)}{v.note ? ` · ${v.note}` : ''}</div>
+                <div className="app-muted">{factValue('price', v.facts.quotable.price, ar)} · {factValue('area', v.facts.quotable.area, ar)}</div>
+              </li>
             ))}</ol>
           </details>
         )}
@@ -184,7 +192,7 @@ export function ProjectPage() {
                   <span className="app-muted">{c.ref}</span>
                   {task ? <Status tone="info">{text('قيد العمل', 'In progress')}</Status> : c.data.app_approval && f ? <Status tone={FRESHNESS[f.state].tone}>{text(FRESHNESS[f.state].ar, FRESHNESS[f.state].en)}</Status> : c.data.app_approval ? <Status>{text('لم يُفحص', 'Not checked')}</Status> : <Status>{text('مسودة', 'Draft')}</Status>}
                   {!task && posts.length > 0 && <span className="mw-booked"><CalendarX size={14} aria-hidden /> {text('مجدول لدى المنصة: سيُنشر كما هو ما لم تُلغَ جدولته من صفحته', 'Scheduled at the platform: it goes out as it is unless its schedule is cancelled on its page')}</span>}
-                  {!task && f && (f.state === 'stale' || f.state === 'unchecked') && <FreshnessNote contentId={c.id} freshness={f} onDone={load} />}
+                  {!task && f && (f.state === 'stale' || f.state === 'unchecked') && <FreshnessNote contentId={c.id} freshness={f} onDone={load} projectId={projectId} title={c.title} />}
                   {!task && f?.state === 'confirmed' && <ConfirmedLine f={f} />}
                 </li>
               );

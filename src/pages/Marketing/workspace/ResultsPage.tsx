@@ -79,7 +79,7 @@ export function ResultsPage() {
                   <tbody>{rows.map((r) => (
                     <tr key={r.project_id ?? r.kind}>
                       <th scope="row">{r.project_id ? (canOpen(`/m/projects/${r.project_id}`) ? <Link to={`/m/projects/${r.project_id}`}>{s.projectName(r.project_id)}</Link> : s.projectName(r.project_id))
-                        : r.kind === 'no_project' ? text('حملات في التطبيق بلا مشروع', 'App campaigns with no project') : text('حملات ميتا لا تخص حملة في التطبيق', 'Meta campaigns no app campaign holds')}</th>
+                        : r.kind === 'no_project' ? text('حملات في التطبيق بلا مشروع', 'App campaigns with no project') : text('حملات في ميتا غير مربوطة بحملة في التطبيق', 'Meta campaigns not linked to an app campaign')}</th>
                       <td>{count(r.arrivals)}</td><td>{count(r.visits)}</td><td>{n(ar, r.signed)}</td><td>{count(r.cancelled)}</td><td>{count(r.sold)}</td>
                       <td>{spendCell(r)}</td>
                       <td>{r.cost_per_signed === null ? <span className="app-muted">{r.spend_status !== 'known' ? text('لا تُحسب: الإنفاق غير مكتمل', 'Not worked out: spend incomplete') : text('لا حجوزات موقّعة', 'No signed reservations')}</span> : moneyText(r.cost_per_signed, report.currency, ar)}</td>

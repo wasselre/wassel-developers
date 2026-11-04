@@ -31,6 +31,7 @@ export interface InsightsDb {
   store(lease: string, payload: Raw): Promise<void>;
   finish(lease: string, result: { status: 'ok' | 'partial' | 'rate_limited' | 'error'; since: string | null; until: string | null; counts: Raw;
     warnings: string[]; error: string | null; retrySeconds: number | null; backfilledFrom: string | null }): Promise<void>;
+  afterImport?(): Promise<void>;
 }
 export interface InsightsSource {
   accountId: string;
@@ -154,6 +155,10 @@ export async function runInsightsSync(deps: { db: InsightsDb; meta: InsightsSour
 
     const status = partial ? 'partial' : 'ok';
     await deps.db.finish(lease, { status, since, until, counts, warnings, error: null, retrySeconds: null, backfilledFrom });
+    if (deps.db.afterImport) {
+      try { await deps.db.afterImport(); }
+      catch (e) { console.error('[meta-insights] rule checks after the import failed', e); }
+    }
     return { outcome: status, run_id: claim.run_id, counts };
   } catch (e) {
     const limited = e instanceof MetaApiError && e.isTransient && e.httpStatus < 500;

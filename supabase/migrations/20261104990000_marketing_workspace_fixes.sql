@@ -10,8 +10,9 @@
 --   * Moving a planned date moves the open steps planned from it, and a date must fall within reason.
 --   * Approving facts needs the fingerprint of the facts the person saw.
 --   * A rule that is on tells its chosen people in the app; one that is off is a trial and tells nobody.
---     Rules on are checked after each import of Meta's numbers. A person's pause always excludes, and
---     spend with no result yet counts once the spend alone passes the threshold.
+--     Rules on are checked in their own step after each import of Meta's numbers, five per call.
+--     A person's pause always excludes, and spend with no result yet counts once the spend alone
+--     passes the threshold. Only objects with numbers in the window count as checked.
 --   * Removing a person keeps the history: the cascade may clear who did it, nothing else.
 --   * The home's rule notices are the reader's own; readiness counts current facts, not old approvals.
 -- Backward compatible: functions keep their signatures, two columns are added with defaults.
@@ -211,11 +212,15 @@ BEGIN
   quiet := CASE WHEN NOT r.enabled THEN 'rule_off' WHEN NOT deliver THEN 'no_recipients' END;
   SELECT count(*) INTO today_notices FROM public.app_marketing_rule_results x
    WHERE x.rule_id = r.id AND x.notified AND (x.at AT TIME ZONE tz)::date = t;
+  -- Only live objects with numbers in the window are checked; an object with no numbers is not counted.
   FOR o IN
     SELECT ob.meta_id, ob.level, ob.name, ob.status, ob.effective_status
       FROM public.app_meta_objects ob
      WHERE ob.level = d->>'level'
+       AND coalesce(ob.status, '') NOT IN ('ARCHIVED', 'DELETED')
        AND (NOT d ? 'meta_ids' OR ob.meta_id IN (SELECT jsonb_array_elements_text(d->'meta_ids')))
+       AND EXISTS (SELECT 1 FROM public.app_meta_insights_daily i
+                    WHERE i.level = ob.level AND i.meta_id = ob.meta_id AND i.day BETWEEN f AND t)
      ORDER BY ob.meta_id
   LOOP
     n_checked := n_checked + 1;
@@ -298,39 +303,38 @@ BEGIN
   RETURN run;
 END $$;
 
--- Rules that are on are checked after each import of Meta's numbers, at most once per cadence.
--- A bookkeeping trigger: it never fails the import, and a rule it cannot check waits for the next one.
-CREATE FUNCTION app_private.mw_rules_after_import() RETURNS trigger
+-- Rules due after an import run in their own step, so a statement timeout cannot cancel the import.
+-- Only automatic completed checks count toward a cadence; each rule's failure leaves the others to run.
+CREATE FUNCTION public.app_marketing_rules_after_import() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE ru record;
+DECLARE ru record; checked int := 0; failed int := 0; due int := 0; fresh timestamptz;
 BEGIN
+  SELECT s.last_success_at INTO fresh FROM app_private.meta_insights_state s WHERE s.singleton;
+  IF fresh IS NULL OR fresh < now() - interval '36 hours' THEN RETURN jsonb_build_object('checked', 0, 'failed', 0, 'due_left', 0); END IF;
+  SELECT count(*) INTO due FROM public.app_marketing_rules x
+   WHERE x.enabled AND x.archived_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.app_marketing_rule_runs y WHERE y.rule_id = x.id AND y.automatic AND y.status = 'completed'
+                       AND y.at > now() - make_interval(mins => CASE WHEN x.definition->>'cadence_minutes' ~ '^[0-9]{1,4}$'
+                         THEN (x.definition->>'cadence_minutes')::int ELSE 60 END));
   FOR ru IN
     SELECT x.id FROM public.app_marketing_rules x
      WHERE x.enabled AND x.archived_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM public.app_marketing_rule_runs y WHERE y.rule_id = x.id
-                         AND y.at > now() - make_interval(mins => coalesce((x.definition->>'cadence_minutes')::int, 60)))
-     ORDER BY x.created_at LIMIT 20
+       AND NOT EXISTS (SELECT 1 FROM public.app_marketing_rule_runs y WHERE y.rule_id = x.id AND y.automatic AND y.status = 'completed'
+                         AND y.at > now() - make_interval(mins => CASE WHEN x.definition->>'cadence_minutes' ~ '^[0-9]{1,4}$'
+                           THEN (x.definition->>'cadence_minutes')::int ELSE 60 END))
+     ORDER BY x.created_at LIMIT 5
      FOR UPDATE SKIP LOCKED
   LOOP
     BEGIN
       PERFORM app_private.mw_rule_check(ru.id, NULL);
+      checked := checked + 1;
     EXCEPTION WHEN OTHERS THEN
+      failed := failed + 1;
       RAISE WARNING 'marketing rule % was not checked after the import: % (%)', ru.id, SQLERRM, SQLSTATE;
     END;
   END LOOP;
-  RETURN NULL;
-EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'marketing rules after the import: % (%)', SQLERRM, SQLSTATE;
-  RETURN NULL;
+  RETURN jsonb_build_object('checked', checked, 'failed', failed, 'due_left', greatest(due - 5, 0));
 END $$;
-DO $after_import$
-BEGIN
-  IF to_regclass('app_private.meta_insights_state') IS NOT NULL THEN
-    CREATE TRIGGER app_marketing_rules_after_import AFTER UPDATE OF last_success_at ON app_private.meta_insights_state
-      FOR EACH ROW WHEN (NEW.last_success_at IS DISTINCT FROM OLD.last_success_at AND NEW.last_success_at IS NOT NULL)
-      EXECUTE FUNCTION app_private.mw_rules_after_import();
-  END IF;
-END $after_import$;
 
 -- ---------------------------------------------------------------- what the screens read
 CREATE OR REPLACE FUNCTION public.app_marketing_view(p_action text, p_payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
@@ -402,7 +406,8 @@ BEGIN
                   (SELECT coalesce(jsonb_agg(jsonb_build_object('rule_id', x.rule_id, 'rule', ru.name, 'meta_id', x.meta_id, 'name', x.name, 'at', x.at, 'metrics', x.metrics) ORDER BY x.at DESC), '[]'::jsonb)
                      FROM (SELECT * FROM public.app_marketing_rule_results y WHERE y.notified AND y.at > now() - interval '7 days' ORDER BY y.at DESC LIMIT 200) x
                      JOIN public.app_marketing_rules ru ON ru.id = x.rule_id
-                    WHERE coalesce(ru.definition->'recipients', '[]'::jsonb) ? me::text) END);
+                    WHERE EXISTS (SELECT 1 FROM public.notifications n WHERE n.user_id = me
+                                  AND n.dedupe_key = 'marketing_rule:' || x.run_id::text || ':' || me::text)) END);
   ELSIF p_action = 'readiness' THEN
     me := app_private.mw_require('overview.view');
     RETURN jsonb_build_object(
@@ -447,10 +452,14 @@ BEGIN
     IF p_action = 'rules' THEN
       RETURN out || jsonb_build_object('rules', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', ru.id, 'name', ru.name, 'version', ru.version, 'enabled', ru.enabled,
           'definition', ru.definition, 'updated_at', ru.updated_at,
+          'tellable', (SELECT count(*) FROM jsonb_array_elements_text(coalesce(ru.definition->'recipients', '[]'::jsonb)) x
+                        WHERE app_private.mw_can_be_told(x::uuid)),
           'last_run', (SELECT to_jsonb(x) FROM public.app_marketing_rule_runs x WHERE x.rule_id = ru.id ORDER BY x.at DESC LIMIT 1)) ORDER BY ru.created_at), '[]'::jsonb)
         FROM public.app_marketing_rules ru WHERE ru.archived_at IS NULL));
     END IF;
-    RETURN out || (SELECT jsonb_build_object('rule', to_jsonb(ru),
+    RETURN out || (SELECT jsonb_build_object('rule', to_jsonb(ru) || jsonb_build_object('tellable',
+          (SELECT count(*) FROM jsonb_array_elements_text(coalesce(ru.definition->'recipients', '[]'::jsonb)) x
+           WHERE app_private.mw_can_be_told(x::uuid))),
         'versions', (SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.version DESC), '[]'::jsonb) FROM public.app_marketing_rule_versions v WHERE v.rule_id = ru.id),
         'runs', (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.at DESC), '[]'::jsonb) FROM (SELECT * FROM public.app_marketing_rule_runs y WHERE y.rule_id = ru.id ORDER BY y.at DESC LIMIT 20) x),
         'results', (SELECT coalesce(jsonb_agg(to_jsonb(rr) ORDER BY rr.outcome, rr.meta_id), '[]'::jsonb) FROM public.app_marketing_rule_results rr
@@ -624,14 +633,26 @@ BEGIN
   RAISE EXCEPTION 'unknown_action: %', p_action USING ERRCODE = 'WS422';
 END $$;
 
+-- The publishing runner checks this before it reads or uploads media; a missing item is not current.
+CREATE FUNCTION public.app_marketing_content_current(p_content uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE c public.mos_content;
+BEGIN
+  SELECT * INTO c FROM public.mos_content mc WHERE mc.id = p_content;
+  IF c.id IS NULL THEN RETURN jsonb_build_object('current', false, 'title', NULL); END IF;
+  RETURN jsonb_build_object('current', app_private.mw_freshness(c)->>'state' NOT IN ('stale', 'project_missing'), 'title', c.title);
+END $$;
+
 DO $grants$
 DECLARE fn text;
 BEGIN
   FOREACH fn IN ARRAY ARRAY['app_private.mw_open_task(public.mos_content)', 'app_private.mw_booked(uuid)', 'app_private.mw_freshness_shown(public.mos_content)',
     'app_private.mw_freshness(public.mos_content)', 'app_private.mw_imports_scheduled()', 'app_private.mw_can_be_told(uuid)',
-    'app_private.mw_rule_check(uuid,uuid)', 'app_private.mw_rules_after_import()', 'app_private.mw_immutable()'] LOOP
+    'app_private.mw_rule_check(uuid,uuid)', 'app_private.mw_immutable()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', fn);
   END LOOP;
+  REVOKE ALL ON FUNCTION public.app_marketing_rules_after_import(), public.app_marketing_content_current(uuid) FROM PUBLIC, anon, authenticated;
+  GRANT EXECUTE ON FUNCTION public.app_marketing_rules_after_import(), public.app_marketing_content_current(uuid) TO service_role;
   REVOKE ALL ON FUNCTION public.app_marketing_view(text, jsonb), public.app_marketing_act(text, jsonb) FROM PUBLIC, anon;
   GRANT EXECUTE ON FUNCTION public.app_marketing_view(text, jsonb), public.app_marketing_act(text, jsonb) TO authenticated;
 END $grants$;

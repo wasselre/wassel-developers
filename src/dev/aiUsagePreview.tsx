@@ -45,6 +45,9 @@ function usage(): AiUsage {
     waiting: closed ? { file_tagging: 4, client_summary: 2 } : {},
     calls: { billable: 1840, failed: 12, unknown: 0, free: 35, refused: mode === 'open' ? 0 : 9, priced_late: 1 },
     push_on: false,
+    provider_ceiling_sar: 360.75,
+    admins: [{ name_ar: people[0]!.name_ar, name_en: people[0]!.name_en }],
+    support: { email: 'support@example.test' },
     features: [
       { key: 'whatsapp_assistant', label_ar: 'مساعد واتساب', label_en: 'WhatsApp assistant', state: 'on', paused_reason: null, paused_at: null, retry_at: null,
         blocked: assistantBlocked, waiting: 0, calls: 1210, sar: closed ? 210.3 : 96.4, failed: 4 },

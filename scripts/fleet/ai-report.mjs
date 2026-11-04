@@ -17,6 +17,12 @@ import { companiesFrom, spendLimitUsd } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const rows = [];
+/** The first day of the month before `month` (YYYY-MM-DD). */
+const previousMonth = (month) => {
+  const d = new Date(`${String(month).slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 10);
+};
 let trouble = 0;
 for (const company of companiesFrom(args)) {
   try {
@@ -49,23 +55,35 @@ if (args.includes('--json')) {
     }
     for (const u of p.unknown_prices) problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
     if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
-    if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')} (ai-statements.mjs --close)`);
+    // The database closes a month two days after it ends (late calls count); before that it is not due.
+    const riyadhDay = Number(new Date(Date.now() + 3 * 3600_000).toISOString().slice(8, 10));
+    const closable = p.open_months.filter((m) => String(m) < p.month.slice(0, 7) + '-01' && (riyadhDay >= 3 || String(m) < previousMonth(p.month)));
+    if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')}${closable.length ? '' : ' (not yet: two days after the month)'} (ai-statements.mjs --close)`);
+    for (const m of p.uninvoiced_months ?? []) problems.push(`${String(m.month).slice(0, 7)}: SAR ${m.extra_sar} to invoice and no live invoice (ai-billing.mjs reissue --slug ${slug} --month ${String(m.month).slice(0, 7)})`);
     const today = new Date().toISOString().slice(0, 10);
     const overdue = p.open_invoices.filter((i) => String(i.due_on) < today);
-    for (const i of p.open_invoices) problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${String(i.due_on) < today ? ' OVERDUE' : ''} (${i.connector_status})`);
+    // Until an invoicing tool is connected, each invoice's tax invoice is Wassel's to issue and link.
+    const noTaxInvoice = p.open_invoices.filter((i) => i.connector_status !== 'sent');
+    for (const i of p.open_invoices) {
+      problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${String(i.due_on) < today ? ' OVERDUE' : ''}`
+        + (i.connector_status === 'sent' ? '' : ` (${i.connector_status}: issue the tax invoice, then ai-billing.mjs tax-invoice)`));
+    }
     if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
-    needsWassel += wasselPauses.length + (p.open_months.length ? 1 : 0) + overdue.length;
+    if (p.support_set === false) problems.push('Wassel\'s support contact is not set: the page says "contact Wassel" with no contact (ai-billing.mjs configure --support-email)');
+    needsWassel += wasselPauses.length + (closable.length ? 1 : 0) + (p.uninvoiced_months ?? []).length + overdue.length + noTaxInvoice.length
+      + (p.support_set === false ? 1 : 0);
     // Before the first invoice: a ceiling above the allowance can lead to one.
     const d = p.invoice_details;
     if (d && Number(p.admin_ceiling_sar) > Number(p.allowance_sar) && (!d.issuer || !d.buyer || !d.prefix)) {
       problems.push(`invoice details missing (${[!d.issuer && "Wassel's", !d.buyer && "the buyer's", !d.prefix && 'the number prefix'].filter(Boolean).join(', ')}): ai-billing.mjs configure`);
       needsWassel += 1;
     }
-    // The provider refuses calls past the workspace's spend limit, before the ceiling would.
+    // The provider refuses calls past the workspace's spend limit, before the ceiling would. The
+    // company's database holds the workspace and limit; this computer's .fleet copy is the fallback.
     const secrets = readCompanySecrets(slug);
-    if (secrets.anthropicWorkspaceId) {
+    if (p.provider_workspace_id || secrets.anthropicWorkspaceId) {
       const needed = spendLimitUsd({ ceilingSar: Number(p.ceiling_sar), usdToSar: Number(p.usd_to_sar), marginPct: Number(p.margin_pct) });
-      const recorded = Number(secrets.anthropicSpendLimitUsd ?? 0);
+      const recorded = Number(p.provider_limit_usd ?? secrets.anthropicSpendLimitUsd ?? 0);
       if (!recorded) { problems.push(`Anthropic spend limit not recorded (set it in the Console, then ai-keys.mjs --slug ${slug} --limit-set ${needed ?? '<usd>'})`); needsWassel += 1; }
       else if (needed !== null && recorded < needed) { problems.push(`Anthropic spend limit $${recorded} is below the $${needed} the ceiling needs: raise it in the Console, then ai-keys.mjs --limit-set ${needed}`); needsWassel += 1; }
     }

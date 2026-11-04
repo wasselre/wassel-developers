@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { anthropicCostByWorkspace, compareBill, keyMatchesHint, monthBounds, partyProblems, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
+import { anthropicCostByWorkspace, compareBill, configureScopeProblems, keyMatchesHint, monthBounds, partyProblems, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
 
 describe('the fleet\'s AI billing pieces', () => {
+  it('never send one company\'s buyer, prefix or staff to every company', () => {
+    expect(configureScopeProblems({ buyer: { name: 'A' } }, undefined)).toEqual(['buyer belongs to one company: pass --slug']);
+    expect(configureScopeProblems({ invoice_prefix: 'WD-X' }, undefined)).toEqual(['invoice_prefix belongs to one company: pass --slug']);
+    expect(configureScopeProblems({ buyer: { name: 'A' } }, 'test')).toEqual([]);
+    expect(configureScopeProblems({ margin_pct: 30, issuer: { name: 'Wassel' } }, undefined)).toEqual([]);
+  });
+
   it('refuse invoice details that would print blank or incomplete', () => {
     const wassel = { name_en: 'Wassel', name_ar: 'وصل', vat_number: '300000000000003', address: 'Riyadh', iban: 'SA00 0000' };
     expect(partyProblems('issuer', wassel)).toEqual([]);

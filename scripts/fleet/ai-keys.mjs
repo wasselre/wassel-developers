@@ -28,11 +28,22 @@ const TEAM = process.env.FLEET_VERCEL_TEAM ?? 'team_3UCVfsGz7gmIizM7AsVfczzW';
 const args = process.argv.slice(2);
 if (!args.includes('--slug')) { console.error('Pass --slug <slug>.'); process.exit(2); }
 const [company] = companiesFrom(args);
+// The workspace and spend limit are not secret: they are kept in the company's database too, so the
+// page can say where the limit stops AI and any operator's fleet report reads them.
+const billingInstalled = async () => {
+  const [row] = await readOnly((sql) => runSql(company.ref, sql))("SELECT to_regprocedure('public.app_ai_fleet_position()') IS NOT NULL AS ok");
+  return row.ok;
+};
+const recordInDatabase = async (patch) => {
+  if (!(await billingInstalled())) return 'AI billing is not installed on the company yet, so only .fleet has it';
+  await runSql(company.ref, `SELECT public.app_ai_billing_configure('${JSON.stringify(patch).replaceAll("'", "''")}'::jsonb)`);
+  return 'recorded in the company\'s database too';
+};
 if (args.includes('--limit-set')) {
   const usd = Number(args[args.indexOf('--limit-set') + 1]);
   if (!(usd > 0)) { console.error('--limit-set takes the monthly spend limit in dollars, as set in the Console.'); process.exit(2); }
   writeCompanySecrets(company.slug, { anthropicSpendLimitUsd: usd, anthropicSpendLimitSetAt: new Date().toISOString() });
-  console.log(`${company.slug}: Anthropic spend limit $${usd} recorded in .fleet/${company.slug}.json; ai-report compares it with the ceiling.`);
+  console.log(`${company.slug}: Anthropic spend limit $${usd} recorded in .fleet/${company.slug}.json; ${await recordInDatabase({ provider_limit_usd: usd })}. ai-report compares it with the ceiling.`);
   process.exit(0);
 }
 const adminKey = process.env.ANTHROPIC_ADMIN_KEY?.trim();
@@ -40,7 +51,7 @@ if (!adminKey) { console.error('ANTHROPIC_ADMIN_KEY is not set: the workspace ca
 
 const { workspace, created } = await findOrCreateWorkspace(adminKey, workspaceName(company));
 writeCompanySecrets(company.slug, { anthropicWorkspaceId: workspace.id });
-console.log(`${company.slug}: Anthropic workspace ${workspace.id} "${workspace.name}"${created ? ' (made now)' : ''}`);
+console.log(`${company.slug}: Anthropic workspace ${workspace.id} "${workspace.name}"${created ? ' (made now)' : ''}; ${await recordInDatabase({ provider_workspace_id: workspace.id })}`);
 
 const read = readOnly((sql) => runSql(company.ref, sql));
 const [installed] = await read("SELECT to_regprocedure('public.app_ai_fleet_position()') IS NOT NULL AS ok");

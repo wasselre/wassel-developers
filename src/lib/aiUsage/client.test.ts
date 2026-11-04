@@ -48,7 +48,7 @@ describe('the AI use page helpers', () => {
   });
 
   it('never show a real amount as zero, and group thousands', () => {
-    expect(aiSar(0.003, false)).toBe('under SAR 0.01');
+    expect(aiSar(0.003, false)).toBe('under 0.01 SAR');
     expect(aiSar(0.003, true)).toContain('0.01');
     expect(aiSar(0, false)).toBe('0 SAR');
     expect(aiSar(1234.5, false)).toBe('1,234.50 SAR');

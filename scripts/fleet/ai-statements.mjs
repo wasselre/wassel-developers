@@ -49,12 +49,21 @@ if (adminKey) {
 let mismatches = 0;
 let notClosed = 0;
 let unsent = 0;
+let unreadable = 0;
 for (const company of companiesFrom(args)) {
   const read = readOnly((sql) => runSql(company.ref, sql));
-  const [installed] = await read("SELECT to_regprocedure('public.app_ai_month_summary(date)') IS NOT NULL AS ok");
-  if (!installed.ok) { console.log(`\n${company.slug}: AI billing is not installed yet`); continue; }
-  const [row] = await read(`SELECT public.app_ai_month_summary(${quote(month)}::date) AS s`);
-  const s = row.s;
+  // A company that cannot be read is listed and the others go on.
+  let s; let position;
+  try {
+    const [installed] = await read("SELECT to_regprocedure('public.app_ai_month_summary(date)') IS NOT NULL AS ok");
+    if (!installed.ok) { console.log(`\n${company.slug}: AI billing is not installed yet`); continue; }
+    [{ s }] = await read(`SELECT public.app_ai_month_summary(${quote(month)}::date) AS s`);
+    [{ p: position }] = await read('SELECT public.app_ai_fleet_position() AS p');
+  } catch (error) {
+    unreadable += 1;
+    console.log(`\n${company.slug}: could not read${close ? ', NOT CLOSED' : ''}: ${String(error.message).slice(0, 300)}`);
+    continue;
+  }
   console.log(`\n${company.slug} ${month.slice(0, 7)}${s.closed_at ? ` (closed ${s.closed_at})` : ''}`);
   console.log(`  used SAR ${s.used_sar} of allowance ${s.allowance_sar}; beyond it ${s.over_sar}: ${s.prepaid_sar} from credit, ${s.extra_sar} to invoice + VAT ${s.vat_sar} = ${s.total_sar}`
     + (Number(s.absorbed_sar) > 0 ? `; ${s.absorbed_sar} above the approved ceiling of ${s.approved_ceiling_sar}, Wassel's` : ''));
@@ -66,7 +75,8 @@ for (const company of companiesFrom(args)) {
 
   // The bill check: Anthropic bills each company's workspace; the ledger must say the same.
   const anthropicLedger = (s.by_supplier ?? []).filter((x) => x.provider === 'anthropic').reduce((sum, x) => sum + Number(x.cost_usd), 0);
-  const workspaceId = readCompanySecrets(company.slug).anthropicWorkspaceId;
+  // The company's database holds its workspace; this computer's .fleet copy is the fallback.
+  const workspaceId = position?.provider_workspace_id ?? readCompanySecrets(company.slug).anthropicWorkspaceId;
   let verdict = { checked: false };
   if (!anthropicCosts) console.log('  bill check: not checked (no ANTHROPIC_ADMIN_KEY)');
   else if (!workspaceId) console.log('  bill check: not checked (no Anthropic workspace recorded; run scripts/fleet/ai-keys.mjs)');
@@ -79,8 +89,7 @@ for (const company of companiesFrom(args)) {
 
   if (!close || s.closed_at) continue;
   // Closing freezes the month and may issue an invoice, so only a month in order is closed.
-  const [pos] = await read('SELECT public.app_ai_fleet_position() AS p');
-  const details = pos?.p?.invoice_details;
+  const details = position?.invoice_details;
   const blockers = [];
   if (s.unclassified) blockers.push(`${s.unclassified} ledger rows not classified (ai-billing.mjs recount)`);
   if (verdict.checked && !verdict.matches) blockers.push('the Anthropic bill differs from the ledger');
@@ -118,5 +127,6 @@ for (const company of companiesFrom(args)) {
   }
 }
 if (notClosed) console.log(`\n${notClosed} ${notClosed === 1 ? 'company was' : 'companies were'} not closed: see NOT CLOSED above.`);
+if (unreadable) console.log(`${unreadable} ${unreadable === 1 ? 'company' : 'companies'} could not be read: see above.`);
 if (unsent) console.log(`${unsent} issued ${unsent === 1 ? 'invoice was' : 'invoices were'} not written for the invoicing tool: see ! above.`);
-process.exit(mismatches || notClosed || unsent ? 1 : 0);
+process.exit(mismatches || notClosed || unsent || unreadable ? 1 : 0);

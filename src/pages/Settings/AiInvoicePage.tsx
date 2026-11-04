@@ -15,7 +15,8 @@ import { aiSar, aiUsageApi, countText, instantDay, monthText, type AiInvoice, ty
 
 const PARTY_FIELDS: [string, string, string][] = [
   ['name', 'Name', 'الاسم'], ['vat_number', 'VAT number', 'الرقم الضريبي'], ['cr_number', 'Commercial registration', 'السجل التجاري'],
-  ['address', 'Address', 'العنوان'], ['bank_name', 'Bank', 'البنك'], ['iban', 'IBAN', 'الآيبان'], ['account_name', 'Account name', 'اسم الحساب'],
+  ['address', 'Address', 'العنوان'], ['phone', 'Phone', 'الهاتف'], ['email', 'Email', 'البريد الإلكتروني'],
+  ['bank_name', 'Bank', 'البنك'], ['iban', 'IBAN', 'الآيبان'], ['account_name', 'Account name', 'اسم الحساب'],
 ];
 
 // Printing shows the invoice alone: no sidebar, header, menu backdrop or buttons.
@@ -97,7 +98,7 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
             <h1 className="text-xl font-bold text-chocolate">{t('Invoice', 'فاتورة')} <bdi>{inv.number}</bdi></h1>
             <p className="text-sm text-charcoal/70">{t(`AI use, ${monthText(inv.month, false)}`, `استخدام الذكاء الاصطناعي، ${monthText(inv.month, true)}`)}</p>
           </div>
-          <dl className="text-sm text-end">
+          <dl className="text-sm sm:text-end">
             <div className="whitespace-nowrap">{t('Issued', 'تاريخ الإصدار')}: {instantDay(inv.issued_at, isAr)}</div>
             <div className="whitespace-nowrap">{t('Due', 'تاريخ الاستحقاق')}: {dayText(inv.due_on, isAr)}</div>
             <div className={inv.status === 'paid' ? 'text-emerald-700 font-bold' : inv.status === 'void' ? 'text-red-700 font-bold' : 'text-amber-700 font-bold'}>

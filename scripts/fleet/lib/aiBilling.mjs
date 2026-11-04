@@ -112,7 +112,16 @@ export function keyMatchesHint(key, hint) {
 export const workspaceName = (company) => `Wassel developers · ${company.nameEn ?? company.slug}`;
 
 /** The fields an AI invoice prints for Wassel (the issuer) and the buyer, each also as `<field>_ar` or `<field>_en`. */
-export const PARTY_FIELDS = ['name', 'vat_number', 'cr_number', 'address', 'bank_name', 'iban', 'account_name'];
+export const PARTY_FIELDS = ['name', 'vat_number', 'cr_number', 'address', 'bank_name', 'iban', 'account_name', 'phone', 'email'];
+
+/** Settings that belong to one company: sent to every company they would mix companies' data. */
+export const ONE_COMPANY_SETTINGS = ['invoice_prefix', 'buyer', 'staff_user_ids'];
+
+/** Why a configure patch may not go out as asked: [] when it may. */
+export function configureScopeProblems(patch, slug) {
+  if (slug) return [];
+  return ONE_COMPANY_SETTINGS.filter((k) => patch[k] !== undefined).map((k) => `${k} belongs to one company: pass --slug`);
+}
 const PARTY_KEYS = new Set(PARTY_FIELDS.flatMap((field) => [field, `${field}_ar`, `${field}_en`]));
 const partyHas = (party, field) => [field, `${field}_ar`, `${field}_en`].some((k) => typeof party[k] === 'string' && party[k].trim() !== '');
 

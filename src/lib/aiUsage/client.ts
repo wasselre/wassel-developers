@@ -74,6 +74,12 @@ export interface AiUsage {
   calls: { billable: number; failed: number; unknown: number; free: number; refused: number; priced_late: number };
   /** Whether this company sends push notifications, so alerts reach phones too. */
   push_on: boolean;
+  /** About where Wassel's provider limit for the company stops its Anthropic-powered AI, in riyals billed; null when unknown. */
+  provider_ceiling_sar: number | null;
+  /** Who manages AI use (can raise the ceiling), for viewers to ask. */
+  admins: { name_ar: string | null; name_en: string | null }[];
+  /** Wassel's support contact, where the page says to contact Wassel. */
+  support: { email?: string; phone?: string };
   features: AiFeatureUse[];
   people: AiPersonUse[];
   days: AiDayUse[];
@@ -224,9 +230,9 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
 /** What a paused feature's reason means to the company, in its words. */
 export function pauseText(reason: AiPauseReason | null, isAr: boolean): string {
   switch (reason) {
-    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'The AI provider refused Wassel\'s key. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
-    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'The provider account hit its limit. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
-    case 'failures': return isAr ? 'فشلت عدة طلبات متتالية، وتُعاد المحاولة بعد قليل' : 'Several calls failed in a row; it tries again shortly';
+    case 'rejected_key': return isAr ? 'رفض مزوّد الذكاء الاصطناعي مفتاح وصل. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'the AI provider refused Wassel\'s key. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
+    case 'quota': return isAr ? 'بلغ حساب المزوّد حدّه. هذا من جهة وصل: تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' : 'the provider account hit its limit. This is on Wassel\'s side: it tries again every hour. If it stays paused, contact Wassel';
+    case 'failures': return isAr ? 'فشلت عدة طلبات متتالية، وتُعاد المحاولة بعد قليل' : 'several AI actions failed in a row; it tries again shortly';
     case 'manual': return isAr ? 'أوقفها أحد المشرفين' : 'Paused by an admin';
     default: return '';
   }
@@ -269,7 +275,7 @@ export function classText(c: AiCallClass, isAr: boolean): string {
 /** Riyals as the AI pages show them: a real amount below one halala reads as such, never as 0. */
 export function aiSar(v: unknown, isAr: boolean): string {
   const n = Number(v);
-  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ر.س' : 'under SAR 0.01';
+  if (v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0 && n < 0.005) return isAr ? 'أقل من 0.01 ر.س' : 'under 0.01 SAR';
   return sar(v, isAr);
 }
 

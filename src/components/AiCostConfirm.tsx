@@ -80,9 +80,10 @@ export function useAiCostConfirm(api: Pick<typeof aiUsageApi, 'estimate'> = aiUs
           : <div className="mb-4 space-y-1 text-sm">
             <p className="text-2xl font-bold text-chocolate">{t('About', 'نحو')} {money(estimate.estimate_sar)}</p>
             <p className="text-xs text-charcoal/70">{estimate.basis === 'history'
-              ? t(`From what recent calls of this feature cost here (${countText(estimate.calls_seen, false)} seen), about ${money(estimate.per_unit_sar)} each.`,
-                `بحسب تكلفة الطلبات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)})، نحو ${money(estimate.per_unit_sar)} للطلب.`)
-              : t('This feature has no history here yet, so this is its upper estimate per call.', 'لا سجلّ لهذه الميزة هنا بعد، فهذا أعلى تقدير لكل طلب.')}</p>
+              ? t(`From what this feature's recent AI actions cost here (${countText(estimate.calls_seen, false)} seen): about ${money(estimate.per_unit_sar)} per AI action, ${countText(estimate.units, false)} of them.`,
+                `بحسب تكلفة العمليات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)}): نحو ${money(estimate.per_unit_sar)} للعملية، وعدد العمليات ${countText(estimate.units, true)}.`)
+              : t(`This feature has no history here yet, so this is its upper estimate: ${countText(estimate.units, false)} AI actions at most ${money(estimate.per_unit_sar)} each.`,
+                `لا سجلّ لهذه الميزة هنا بعد، فهذا أعلى تقدير: عدد العمليات ${countText(estimate.units, true)}، أقصى تكلفة للعملية ${money(estimate.per_unit_sar)}.`)}</p>
             {estimate.paused && <p className="text-red-700">{t('This feature is paused right now; the job will wait until it resumes.', 'هذه الميزة متوقفة الآن، وسينتظر العمل حتى تُستأنف.')}</p>}
             {!estimate.fits && <p className="text-amber-800">{t('This is more than is left this month. The job waits once the ceiling is reached, until it is raised or the month ends.',
               'هذا أكثر من المتبقي هذا الشهر. يتوقف العمل عند بلوغ السقف حتى يُرفع أو ينتهي الشهر.')}</p>}

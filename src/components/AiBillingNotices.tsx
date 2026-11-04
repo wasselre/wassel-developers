@@ -90,9 +90,11 @@ export default function AiBillingNotices() {
     if (open) { setOpen(false); btnRef.current?.focus(); return; }
     const rect = btnRef.current?.getBoundingClientRect();
     if (!rect) return;
+    // The list stays on screen on narrow phones, in either direction.
+    const width = Math.min(320, window.innerWidth - 16);
     setPos(document.documentElement.dir === 'rtl'
-      ? { top: rect.bottom + 8, left: Math.max(8, rect.left) }
-      : { top: rect.bottom + 8, right: Math.max(8, window.innerWidth - rect.right) });
+      ? { top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - width - 8) }
+      : { top: rect.bottom + 8, right: Math.min(Math.max(8, window.innerWidth - rect.right), window.innerWidth - width - 8) });
     setOpen(true);
   };
   const read = async (n: AiNotice) => {
@@ -129,7 +131,7 @@ export default function AiBillingNotices() {
                   {n.url && <button type="button" onClick={() => go(n)} className="text-copper font-bold underline underline-offset-2">
                     {n.url.includes('/invoice/') ? (isAr ? 'فتح الفاتورة' : 'Open the invoice') : (isAr ? 'استخدام الذكاء الاصطناعي' : 'AI use')}
                   </button>}
-                  <button type="button" onClick={() => void read(n)} className="text-charcoal/60 underline underline-offset-2">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
+                  <button type="button" onClick={() => void read(n)} className="text-charcoal/70 underline underline-offset-2">{isAr ? 'تمت القراءة' : 'Mark as read'}</button>
                 </div>
               </div>
             ))}

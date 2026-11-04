@@ -5,14 +5,16 @@
  *
  *   node scripts/fleet/ai-billing.mjs configure [--slug s] [--plan base] [--margin 30] [--usd-to-sar 3.75] [--vat 15]
  *        [--prefix WD-MENA] [--connector none] [--terms 14] [--issuer-file .fleet/wassel-issuer.json] [--buyer-file <json>]
+ *        [--support-email <address>] [--support-phone <number>]   # Wassel's contact, shown where the page says to contact Wassel
+ *      --prefix and --buyer-file belong to one company and need --slug.
  *   node scripts/fleet/ai-billing.mjs plan --key growth --label-ar "باقة النمو" --label-en "Growth plan" --allowance 1000 [--sort 20] [--inactive]
  *   node scripts/fleet/ai-billing.mjs repair --slug s --hours 4      # Wassel's calls in that window are not billed; --hours 0 ends it
- *   node scripts/fleet/ai-billing.mjs staff --slug s --emails a@x,b@y  # Wassel staff accounts in the company: their calls are not billed
+ *   node scripts/fleet/ai-billing.mjs staff --slug s [--emails a@x,b@y | --add a@x | --remove a@x]  # Wassel staff in the company: not billed
  *   node scripts/fleet/ai-billing.mjs reprice [--slug s]               # record the cost of calls whose price was unknown (they stay unbilled)
  *   node scripts/fleet/ai-billing.mjs recount --slug s --month 2026-11 # rebuild a month's counter from its ledger
  *   node scripts/fleet/ai-billing.mjs paid --slug s --invoice WD-X-202611 --ref <bank reference>   # a bank transfer arrived
  *   node scripts/fleet/ai-billing.mjs tax-invoice --slug s --invoice WD-X-202611 --url <link> [--ref <tool's number>] [--connector manual]
- *   node scripts/fleet/ai-billing.mjs void --slug s --invoice WD-X-202611 --reason "<why>"       # unpaid invoices only
+ *   node scripts/fleet/ai-billing.mjs void --slug s --invoice WD-X-202611 --reason "<why>" [--reissue]  # unpaid only; --reissue issues its replacement
  *   node scripts/fleet/ai-billing.mjs reissue --slug s --month 2026-11                           # a new invoice after a void
  *
  * Wassel's own details (legal name, VAT number, address, bank, IBAN) and each buyer's come from
@@ -20,7 +22,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { runSql } from './lib/supabase.mjs';
-import { companiesFrom, monthBounds, partyProblems } from './lib/aiBilling.mjs';
+import { companiesFrom, configureScopeProblems, monthBounds, partyProblems } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -42,17 +44,29 @@ if (command === 'configure') {
     plan_key: option('plan'), margin_pct: number('margin'), usd_to_sar: number('usd-to-sar'), vat_pct: number('vat'),
     invoice_prefix: option('prefix'), invoice_connector: option('connector'), payment_terms_days: number('terms'),
     topup_min_sar: number('topup-min'), topup_max_sar: number('topup-max'), issuer: readJson(option('issuer-file')), buyer: readJson(option('buyer-file')),
+    support_contact: option('support-email') || option('support-phone')
+      ? Object.fromEntries(Object.entries({ email: option('support-email'), phone: option('support-phone') }).filter(([, v]) => v)) : undefined,
   }).filter(([, v]) => v !== undefined));
   if (!Object.keys(patch).length) throw new Error('Nothing to set.');
-  if (patch.invoice_prefix && !option('slug')) throw new Error('An invoice prefix belongs to one company: pass --slug.');
+  // One company's buyer or invoice prefix sent to every company would mix their data.
+  const scope = configureScopeProblems(patch, option('slug'));
+  if (scope.length) throw new Error(scope.join('; '));
   // Invoice details are checked before they reach an invoice: a misnamed field would print blank.
   const problems = [...(patch.issuer ? partyProblems('issuer', patch.issuer) : []), ...(patch.buyer ? partyProblems('buyer', patch.buyer) : [])];
   if (problems.length) throw new Error(`Not set:\n  ${problems.join('\n  ')}`);
   await each(async (c) => {
     const [r] = await runSql(c.ref, `SELECT public.app_ai_billing_configure(${json(patch)}) AS s`);
-    return `plan ${r.s.plan_key}, margin ${r.s.margin_pct}%, ${r.s.usd_to_sar} SAR/USD, VAT ${r.s.vat_pct}%, prefix ${r.s.invoice_prefix ?? '-'}, connector ${r.s.invoice_connector}`
-      // A month keeps the plan, margin and rate it opened with.
-      + (patch.plan_key || patch.margin_pct !== undefined || patch.usd_to_sar !== undefined ? '; plan, margin and rate apply from next month, this month keeps its own' : '');
+    let line = `plan ${r.s.plan_key}, margin ${r.s.margin_pct}%, ${r.s.usd_to_sar} SAR/USD, VAT ${r.s.vat_pct}%, prefix ${r.s.invoice_prefix ?? '-'}, connector ${r.s.invoice_connector}`
+      // A month keeps the plan, margin and rate it opened with (its first AI call).
+      + (patch.plan_key || patch.margin_pct !== undefined || patch.usd_to_sar !== undefined
+        ? '; plan, margin and rate apply from the next month, or from this one if it has had no AI use yet' : '');
+    if (patch.plan_key) {
+      const [plan] = await runSql(c.ref, `SELECT allowance_sar FROM public.app_ai_plans WHERE key = ${quote(patch.plan_key)}`);
+      if (r.s.ceiling_sar !== null && plan && Number(r.s.ceiling_sar) < Number(plan.allowance_sar)) {
+        line += `\n  ! its ceiling SAR ${r.s.ceiling_sar} is below the plan's SAR ${plan.allowance_sar}: AI pauses at the ceiling. The admins were told; they change it in Settings > AI use.`;
+      }
+    }
+    return line;
   });
 } else if (command === 'plan') {
   const key = option('key');
@@ -71,13 +85,21 @@ if (command === 'configure') {
     return until ? `repair window open until ${until}: Wassel's calls are not billed` : 'repair window closed';
   });
 } else if (command === 'staff') {
-  const emails = (option('emails') ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const list = (name) => (option(name) ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   if (!option('slug')) throw new Error('Staff accounts belong to one company: pass --slug.');
+  const [add, remove] = [list('add'), list('remove')];
+  if (!args.includes('--emails') && !add.length && !remove.length) throw new Error('Pass --emails (the whole list), --add or --remove.');
   await each(async (c) => {
+    // The list before and after, so a change never drops someone unseen.
+    const before = await runSql(c.ref, 'SELECT lower(u.email) AS email FROM public.users u, public.app_ai_billing_settings s WHERE s.id AND u.id = ANY (s.staff_user_ids) ORDER BY 1');
+    const wanted = new Set(args.includes('--emails') ? list('emails') : before.map((r) => r.email));
+    for (const e of add) wanted.add(e);
+    for (const e of remove) wanted.delete(e);
+    const emails = [...wanted];
     const ids = emails.length ? await runSql(c.ref, `SELECT id FROM public.users WHERE lower(email) = ANY (ARRAY[${emails.map(quote).join(',')}]) AND is_active`) : [];
     if (ids.length !== emails.length) throw new Error(`found ${ids.length} of ${emails.length} active accounts`);
     await runSql(c.ref, `SELECT public.app_ai_billing_configure(${json({ staff_user_ids: ids.map((r) => r.id) })})`);
-    return `${ids.length} Wassel staff accounts: their calls are not billed`;
+    return `Wassel staff accounts, not billed: before ${before.map((r) => r.email).join(', ') || 'none'}; now ${emails.join(', ') || 'none'}`;
   });
 } else if (command === 'reprice') {
   await each(async (c) => {
@@ -95,7 +117,7 @@ if (command === 'configure') {
   // One invoice of one company, named by its number as printed on it.
   if (!option('slug') || !option('invoice')) throw new Error('Pass --slug and --invoice <number>.');
   await each(async (c) => {
-    const [inv] = await runSql(c.ref, `SELECT id, status, total_sar FROM public.app_ai_invoices WHERE number = ${quote(option('invoice'))}`);
+    const [inv] = await runSql(c.ref, `SELECT id, status, total_sar, month FROM public.app_ai_invoices WHERE number = ${quote(option('invoice'))}`);
     if (!inv) throw new Error(`no invoice ${option('invoice')}`);
     if (command === 'paid') {
       if (!option('ref')) throw new Error('Pass --ref, the bank transfer\'s reference.');
@@ -110,7 +132,11 @@ if (command === 'configure') {
     }
     if (!option('reason')) throw new Error('Pass --reason: a voided invoice keeps why.');
     await runSql(c.ref, `SELECT public.app_ai_invoice_void(${quote(inv.id)}::uuid, ${quote(option('reason'))})`);
-    return `invoice ${option('invoice')} voided; issue its replacement with: reissue --slug ${c.slug} --month <its month>`;
+    if (!args.includes('--reissue')) {
+      return `invoice ${option('invoice')} voided; its month has no invoice until: reissue --slug ${c.slug} --month ${String(inv.month).slice(0, 7)}`;
+    }
+    const [r] = await runSql(c.ref, `SELECT public.app_ai_invoice_reissue(${quote(inv.month)}::date) AS i`);
+    return `invoice ${option('invoice')} voided and replaced by ${r.i.invoice_number}`;
   });
 } else if (command === 'reissue') {
   const { month } = monthBounds(option('month'));

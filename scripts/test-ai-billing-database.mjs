@@ -89,6 +89,7 @@ await load('_ai_billing_core.sql');
 await load('_ai_budget_waits.sql');
 await load('_ai_billing_fixes.sql');
 await load('_ai_billing_notices.sql');
+await load('_ai_billing_operator.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -128,7 +129,7 @@ const resetMonth = async () => {
   await db.exec(`DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_credit; DELETE FROM app_ai_payments; DELETE FROM app_ai_invoices;
     DELETE FROM app_ai_months; DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM system_alerts WHERE kind LIKE 'ai_%';
     UPDATE app_ai_billing_settings SET ceiling_sar = NULL, alert_pcts = '{50,80,100}', alert_user_ids = '{}', repair_until = NULL, staff_user_ids = '{}',
-      issuer = '{}', buyer = '{}', invoice_prefix = NULL;
+      issuer = '{}', buyer = '{}', invoice_prefix = NULL, provider_limit_usd = NULL, provider_workspace_id = NULL, support_contact = '{}';
     UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL, probe_until = NULL,
       failures = 0, hour_start = NULL, hour_calls = 0, hourly_cap = 600, failure_limit = 5;`);
 };
@@ -295,7 +296,7 @@ await check('the raised ceiling has alerts of its own, up to its own pause', asy
 });
 
 await check('a company is never invoiced above the ceiling its admins approved: the excess is Wassel\'s', async () => {
-  await q(`update app_ai_billing_settings set invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`update app_ai_billing_settings set invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"SA0000000000000000000000"}', buyer = '{"name_en":"Test Developer"}'`);
   // SAR 331.50 used on a ceiling equal to the allowance (a call that cost more than its hold).
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 68, true, $1)`, [inLastMonth]);
   const fig = await server('app_ai_month_close', lastMonth, true);
@@ -349,6 +350,8 @@ await check('a rejected key pauses the feature at once with one alert, then lets
   assert.match((await notices('ai_paused:client_summary'))[0].body_en, /on Wassel's side.*contact Wassel/);
   assert.ok(!/Wassel has been told/.test((await notices('ai_paused:client_summary'))[0].body_en), 'nothing claims Wassel was told');
   assert.match((await server('app_ai_fleet_position')).paused[0].detail, /invalid x-api-key/, 'Wassel reads the error in the fleet report');
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_feature_set', 'client_summary', true) ?? '', /on Wassel's side/, 'an admin cannot lift a pause only Wassel can fix');
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_feature_set', 'client_summary', false) ?? '', /on Wassel's side/, 'nor relabel it as their own');
   const refused = await server('app_ai_reserve', 'client_summary', 'api/client-summary', null, null, {});
   assert.equal(refused.reason, 'feature_paused');
   await q(`update app_ai_features set retry_at = now() - interval '1 second' where key = 'client_summary'`);
@@ -378,8 +381,8 @@ await check('repeated failures pause after the limit; quota and per-day limits p
   await record({ callSite: 'worker/runChatOutcomeJob', provider: 'deepseek', model: 'deepseek-v4-pro', status: 'error', error: 'HTTP 402 Insufficient Balance' });
   assert.equal((await one(`select paused_reason from app_ai_features where key = 'conversation_reading'`)).paused_reason, 'quota');
   assert.deepEqual(
-    await q(`select app_private.ai_error_kind(e) as k from unnest(array['429 Too many requests', '429 quota exceeded for requests per day', 'Request timed out after 401 ms', 'HTTP 403 Forbidden', 'Your credit balance is too low']) e`).then((r) => r.map((x) => x.k)),
-    ['other', 'quota', 'other', 'rejected_key', 'quota']);
+    await q(`select app_private.ai_error_kind(e) as k from unnest(array['429 Too many requests', '429 quota exceeded for requests per day', 'Request timed out after 401 ms', 'HTTP 403 Forbidden', 'Your credit balance is too low', 'HTTP 400: You have reached your specified API usage limits. You will regain access on 2026-12-01']) e`).then((r) => r.map((x) => x.k)),
+    ['other', 'quota', 'other', 'rejected_key', 'quota', 'quota'], 'the workspace spend limit is a provider limit, not a failure to resume');
   await resetMonth();
 });
 
@@ -473,7 +476,7 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   const pay = await server('app_ai_payment_start', 'topup', 100, null, PEOPLE.owner);
   await server('app_ai_payment_paid', pay.id, 'pay-2', 11500);
   // The admins approved a ceiling of SAR 600 before the month's use.
-  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"SA0000000000000000000000"}', buyer = '{"name_en":"Test Developer"}'`);
   // $92.3077 x 3.75 x 1.3 = SAR 450: 150 beyond the allowance, 100 from credit, 50 invoiced.
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','api/_lib/appAgent','anthropic','claude-opus-5-5', 92.307692, true, $1)`, [inLastMonth]);
   assert.match(await refusal(PEOPLE.owner, 'app_ai_month_close', lastMonth, true) ?? '', /permission denied|Only Wassel/);
@@ -489,6 +492,7 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   assert.equal(due.length, 1);
   assert.match(due[0].title_en, /SAR 57\.50 due/, 'the amount to the halala');
   assert.equal(due[0].url, '/settings/ai-usage/invoice/' + inv.id, 'the notice opens the invoice');
+  assert.match(due[0].body_en, /due on \d{1,2} \w+ \d{4}\./, 'and says when it is due');
   // The month list says how the month was paid: from credit, and by this invoice.
   const listed = (await call(PEOPLE.owner, 'app_ai_usage', null)).months.find((x) => x.month === lastMonth);
   near(listed.from_credit_sar, 100, 0.01); near(listed.extra_sar, 50, 0.01); assert.equal(listed.invoice.number, inv.number);
@@ -515,12 +519,14 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
 });
 
 await check('an invoice issued in error is voided and the month invoiced again', async () => {
-  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"SA0000000000000000000000"}', buyer = '{"name_en":"Test Developer"}'`);
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 70, true, $1)`, [inLastMonth]);
   const fig = await server('app_ai_month_close', lastMonth, true);
   assert.match(await serverRefusal('app_ai_invoice_reissue', lastMonth) ?? '', /void it first/);
   assert.match(await serverRefusal('app_ai_invoice_void', fig.invoice_id, ' ') ?? '', /Say why/);
   await server('app_ai_invoice_void', fig.invoice_id, 'buyer name was wrong');
+  assert.deepEqual((await server('app_ai_fleet_position')).uninvoiced_months.map((x) => x.month), [lastMonth], 'Wassel sees a month left without an invoice');
+  assert.match((await notices('ai_invoice_void:' + fig.invoice_id))[0].title_en, / for \w+ \d{4} is cancelled/, 'the void names its month');
   const re = await server('app_ai_invoice_reissue', lastMonth);
   assert.equal(re.invoice_number, fig.invoice_number + '-R1');
   assert.ok((await notices('ai_invoice:' + fig.invoice_number + ':')).every((n) => n.read_at), 'the voided invoice is no longer shown as due');
@@ -546,8 +552,20 @@ await check('a month within its allowance closes with a statement and no invoice
 await check('Wassel tunes plans, settings and features through the fleet only', async () => {
   assert.match(await refusal(PEOPLE.owner, 'app_ai_billing_configure', { margin_pct: 0 }) ?? '', /permission denied|Only Wassel/);
   assert.match(await serverRefusal('app_ai_billing_configure', { nonsense: 1 }) ?? '', /Unknown AI billing setting/);
+  assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { legal_name: 'X' } }) ?? '', /unknown field legal_name; buyer: a name is needed/, 'details that would print blank are refused');
+  assert.match(await serverRefusal('app_ai_billing_configure', { issuer: { name_en: 'Wassel' } }) ?? '', /vat_number is needed; issuer: address is needed; issuer: iban is needed/);
   await server('app_ai_plan_set', 'growth', 'باقة النمو', 'Growth plan', 1000, true, 20);
+  await q(`update app_ai_billing_settings set ceiling_sar = 600`);
   const s = await server('app_ai_billing_configure', { plan_key: 'growth', margin_pct: 25 });
+  const told = await notices('ai_plan:growth:');
+  assert.equal(told.length, 1, 'a new plan is told to the company');
+  assert.match(told[0].body_en, /SAR 1,000 of AI a month is included. Your ceiling of SAR 600 is below it/);
+  await server('app_ai_billing_configure', { provider_limit_usd: 74, support_contact: { email: 'support@example.test' } });
+  const page = await call(PEOPLE.owner, 'app_ai_usage', null);
+  // A month with no AI use yet takes the new margin (a month keeps what it opened with).
+  near(page.provider_ceiling_sar, 74 * 3.75 * 1.25, 0.01); assert.equal(page.support.email, 'support@example.test');
+  assert.ok(Array.isArray(page.admins) && page.admins.some((a) => a.name_en === 'owner'), 'viewers can see who manages AI use');
+  assert.equal((await server('app_ai_fleet_position')).provider_limit_usd, 74);
   assert.equal(s.plan_key, 'growth');
   const u = await call(PEOPLE.owner, 'app_ai_usage', null);
   near(u.allowance_sar, 1000); assert.equal(u.plan.key, 'growth');

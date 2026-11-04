@@ -284,6 +284,38 @@ export function aiSaveRefusal(message: string, isAr: boolean): string | null {
   return null;
 }
 
+export type AiReadSubject = 'usage' | 'invoice' | 'actions' | 'payment';
+
+/** People get a safe next step, never transport or database diagnostics. Call at render time so a language switch translates an existing failure. */
+export function aiReadError(error: unknown, isAr: boolean, subject: AiReadSubject = 'usage'): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (/permission required|permission denied|not authorized/i.test(message)) {
+    return isAr
+      ? 'لا تملك صلاحية قراءة هذه البيانات. اطلب من مشرف منحك الوصول أو فتحها لك.'
+      : 'You do not have permission to read this. Ask an admin to grant access or open it for you.';
+  }
+  if (subject === 'invoice' && /no[ _-]such[ _-]invoice|invoice not found/i.test(message)) {
+    return isAr
+      ? 'لم نجد هذه الفاتورة. تحقّق من الرابط، أو اطلب من مشرف مراجعة قائمة الكشوف والفواتير.'
+      : 'This invoice was not found. Check the link, or ask an admin to review Statements and invoices.';
+  }
+  const what = subject === 'invoice'
+    ? isAr ? 'الفاتورة' : 'The invoice'
+    : subject === 'actions'
+      ? isAr ? 'عمليات الذكاء الاصطناعي' : 'The AI actions'
+      : subject === 'payment'
+        ? isAr ? 'حالة الدفع' : 'The payment status'
+        : isAr ? 'بيانات استخدام الذكاء الاصطناعي' : 'The AI usage information';
+  return isAr
+    ? `تعذّرت قراءة ${what}. تحقّق من اتصالك ثم أعد المحاولة؛ إن استمرت المشكلة فاطلب مساعدة مشرف أو تواصل مع وصل.`
+    : `${what} could not be read. Check your connection and retry; if this continues, ask an admin for help or contact Wassel.`;
+}
+
+/** Raw failures remain available to developers without putting them in front of people. */
+export function reportAiReadError(context: string, error: unknown): void {
+  console.error(`[AI billing] ${context}`, error);
+}
+
 /** How an AI action shows on the page: billed, or why it was not. */
 export function classText(c: AiCallClass, isAr: boolean): string {
   switch (c) {

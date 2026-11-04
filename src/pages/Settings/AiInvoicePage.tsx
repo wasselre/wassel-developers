@@ -4,14 +4,15 @@
  * an invoicing tool that meets ZATCA's rules is connected, this is the invoice the database
  * issued, and the page says it is not the tax invoice; the tool's tax invoice is linked here.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, CreditCard, Printer, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
 import { dayText } from '@/lib/commerce/format';
 import { Button } from '@/pages/Settings/Workspaces/ui';
-import { aiSar, aiUsageApi, countText, instantDay, monthText, type AiInvoice, type AiUsageApi } from '@/lib/aiUsage/client';
+import { aiReadError, aiSar, aiUsageApi, countText, instantDay, monthText, reportAiReadError, type AiInvoice, type AiUsageApi } from '@/lib/aiUsage/client';
+import { AiReadController } from '@/lib/aiUsage/reads';
 
 const PARTY_FIELDS: [string, string, string][] = [
   ['name', 'Name', 'الاسم'], ['vat_number', 'VAT number', 'الرقم الضريبي'], ['cr_number', 'Commercial registration', 'السجل التجاري'],
@@ -41,23 +42,53 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
   const addToast = useAppStore((s) => s.addToast);
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const money = (v: unknown) => aiSar(v, isAr);
-  const [inv, setInv] = useState<AiInvoice | null>(null);
-  const [error, setError] = useState('');
+  const [cachedInv, setInv] = useState<AiInvoice | null>(null);
+  const [failure, setFailure] = useState<{ id: string; error: unknown } | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const invRef = useRef<AiInvoice | null>(null);
+  invRef.current = cachedInv;
+  const readsRef = useRef<AiReadController | null>(null);
+  if (!readsRef.current) readsRef.current = new AiReadController();
+  const reads = readsRef.current;
+  useEffect(() => {
+    reads.activate();
+    return () => reads.dispose();
+  }, [reads]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!id) return;
-    setError('');
-    try { setInv(await api.invoice(id)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
-  useEffect(() => { void load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const ticket = reads.begin(id);
+    setFailure(null);
+    setLoading(true);
+    if (invRef.current?.id !== id) setInv(null);
+    try {
+      const next = await api.invoice(id);
+      if (!reads.owns(ticket)) return;
+      if (next.id !== id) throw new Error('The invoice response did not match the requested invoice.');
+      invRef.current = next;
+      setInv(next);
+    } catch (e) {
+      if (!reads.owns(ticket)) return;
+      reportAiReadError(`invoice ${id}`, e);
+      setFailure({ id, error: e });
+    } finally {
+      if (reads.owns(ticket)) setLoading(false);
+    }
+  }, [api, id, reads]);
+  useEffect(() => { void load(); }, [load]);
 
-  if (!inv) {
+  // Route changes do not remount this component. Never print or pay an invoice retained for another URL.
+  const currentInv = cachedInv?.id === id ? cachedInv : null;
+  const currentFailure = failure !== null && failure.id === id ? failure.error : null;
+
+  if (!currentInv) {
     return <div className="p-6" dir={isAr ? 'rtl' : 'ltr'}><BackToAiUse isAr={isAr} />
-      {error ? <><p role="alert" className="text-sm text-red-700 mb-3">{error}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
+      {currentFailure !== null ? <><p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(currentFailure, isAr, 'invoice')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
         : <p role="status" className="text-sm text-charcoal/70">{t('Loading…', 'جارٍ التحميل…')}</p>}
     </div>;
   }
+  const inv = currentInv;
 
   // A field in this language, else the plain one, else the other language's: details given in one
   // language still print in the other.
@@ -87,6 +118,7 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
     <div className="p-6 pb-24 max-w-3xl" dir={isAr ? 'rtl' : 'ltr'}>
       <style>{PRINT_CSS}</style>
       <BackToAiUse isAr={isAr} />
+      {currentFailure !== null && <p role="alert" className="ai-noprint text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{aiReadError(currentFailure, isAr, 'invoice')} {t('This is the last successfully read copy. Retry to refresh it.', 'هذه آخر نسخة قُرئت بنجاح. أعد المحاولة لتحديثها.')} <Button tone="secondary" disabled={loading} onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></p>}
       <div className="ai-noprint flex flex-wrap items-center justify-end gap-2 mb-4">
         {inv.can_pay && serviceOn('/api/ai-billing/pay') && <Button disabled={busy} onClick={() => void pay()}><CreditCard size={15} />{t('Pay by card', 'الدفع بالبطاقة')}</Button>}
         <Button tone="secondary" onClick={() => window.print()}><Printer size={15} />{t('Print', 'طباعة')}</Button>

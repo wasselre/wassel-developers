@@ -1,0 +1,1058 @@
+import React, { useEffect, type DependencyList, type EffectCallback, type ReactElement } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import AiUsagePage from '@/pages/Settings/AiUsagePage';
+import AiInvoicePage from '@/pages/Settings/AiInvoicePage';
+import type {
+  AiAction,
+  AiEstimate,
+  AiFeatureUse,
+  AiInvoice,
+  AiPayment,
+  AiStatement,
+  AiUsage,
+  AiUsageApi,
+} from './client';
+
+/*
+ * React 18's test renderer does not reliably replay passive effects merely because an element is
+ * wrapped in StrictMode. This opt-in instrumentation delegates every registration to the real hook.
+ * Only effects owned by one of the two page components, and only during a controlled initial mount,
+ * run setup -> cleanup -> setup on the same hook/ref instances. Later renders use the real hook
+ * without replay, so this does not manufacture extra effects on updates.
+ */
+const effectReplay = vi.hoisted(() => ({ active: false }));
+
+vi.mock('react', async () => {
+  const actual = await vi.importActual<typeof import('react')>('react');
+  interface Owner {
+    type?: unknown;
+  }
+  interface Internals {
+    ReactCurrentOwner?: { current?: Owner | null };
+  }
+  const internals = (actual as unknown as {
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: Internals;
+  }).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+  const instrumentedUseEffect = (effect: EffectCallback, deps?: DependencyList): void => {
+    const owner = internals?.ReactCurrentOwner?.current ?? null;
+    const isPage = owner?.type === AiUsagePage || owner?.type === AiInvoicePage;
+    if (!effectReplay.active || !owner || !isPage) {
+      actual.useEffect(effect, deps);
+      return;
+    }
+    actual.useEffect(() => {
+      const firstCleanup = effect();
+      if (firstCleanup) firstCleanup();
+      return effect();
+    }, deps);
+  };
+  return {
+    ...actual,
+    useEffect: instrumentedUseEffect,
+    default: { ...actual, useEffect: instrumentedUseEffect },
+  };
+});
+
+const store = vi.hoisted(() => ({
+  language: 'en' as 'en' | 'ar',
+  toasts: [] as { message: string; tone: string }[],
+}));
+
+vi.mock('@/stores/appStore', () => {
+  interface StoreState {
+    language: 'en' | 'ar';
+    addToast: (message: string, tone: string) => void;
+  }
+  const state: StoreState = {
+    get language() { return store.language; },
+    addToast: (message, tone) => { store.toasts.push({ message, tone }); },
+  };
+  return {
+    useAppStore: <T,>(selector: (value: StoreState) => T): T => selector(state),
+  };
+});
+
+vi.mock('@/lib/supabase', () => ({ supabase: null }));
+vi.mock('@/lib/services', () => ({ serviceOn: () => true }));
+vi.mock('@/pages/Settings/components/BackToSettings', () => ({ default: () => null }));
+
+type ApiMethod = keyof AiUsageApi;
+interface Pending {
+  name: ApiMethod;
+  args: readonly unknown[];
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  done: boolean;
+}
+
+class FakeApi {
+  readonly calls: Pending[] = [];
+
+  private defer<T>(name: ApiMethod, args: readonly unknown[]): Promise<T> {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    this.calls.push({
+      name,
+      args,
+      resolve: (value) => resolve(value as T),
+      reject,
+      done: false,
+    });
+    return promise;
+  }
+
+  readonly api: AiUsageApi = {
+    load: (month) => this.defer<AiUsage>('load', [month]),
+    actions: (month, feature, userId, before, limit) =>
+      this.defer<AiAction[]>('actions', [month, feature, userId, before, limit]),
+    saveSettings: (ceiling, shares, people, version) =>
+      this.defer<AiUsage>('saveSettings', [ceiling, shares, people, version]),
+    setFeature: (feature, on) => this.defer<AiUsage>('setFeature', [feature, on]),
+    invoice: (id) => this.defer<AiInvoice>('invoice', [id]),
+    statement: (month) => this.defer<AiStatement>('statement', [month]),
+    estimate: (feature, units) => this.defer<AiEstimate>('estimate', [feature, units]),
+    paymentStatus: (id) => this.defer<AiPayment>('paymentStatus', [id]),
+    startTopup: (amount) => this.defer<{ payment_id: string; url: string }>('startTopup', [amount]),
+    payInvoice: (id) => this.defer<{ payment_id: string; url: string }>('payInvoice', [id]),
+    confirmPayment: (id) => this.defer<AiPayment>('confirmPayment', [id]),
+  };
+
+  count(name: ApiMethod): number {
+    return this.calls.filter((call) => call.name === name).length;
+  }
+
+  next(name: ApiMethod, predicate: (call: Pending) => boolean = () => true): Pending {
+    const call = this.calls.find((candidate) => candidate.name === name && !candidate.done && predicate(candidate));
+    if (!call) {
+      throw new Error(`No pending ${name}; calls=${this.calls.map((item) => `${item.name}:${item.done}`).join(',')}`);
+    }
+    return call;
+  }
+}
+
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+const feature = (key: string): AiFeatureUse => ({
+  key,
+  label_en: key,
+  label_ar: key,
+  state: 'on',
+  paused_reason: null,
+  paused_at: null,
+  retry_at: null,
+  blocked: null,
+  calls: 0,
+  sar: 0,
+  failed: 0,
+  waiting: 0,
+});
+
+const BASE_USAGE: AiUsage = {
+  month: '2026-11-01',
+  current_month: '2026-11-01',
+  is_current: true,
+  closed: false,
+  time_zone: 'Asia/Riyadh',
+  plan: { key: 'base', label_en: 'Base', label_ar: 'Base' },
+  allowance_sar: 300,
+  ceiling_sar: 300,
+  admin_ceiling_sar: 300,
+  ceiling_is_allowance: true,
+  prepaid_sar: 0,
+  used_sar: 0,
+  held_sar: 0,
+  remaining_sar: 300,
+  budget_state: 'open',
+  reached_at: null,
+  vat_pct: 15,
+  over_sar: 0,
+  from_credit_sar: 0,
+  extra_sar: 0,
+  absorbed_sar: 0,
+  max_extra_sar: 0,
+  waiting: {},
+  provider_ceiling_sar: null,
+  admins: [{ name_en: 'Synthetic admin', name_ar: 'Synthetic admin' }],
+  support: {},
+  calls: { billable: 0, failed: 0, unknown: 0, free: 0, refused: 0, priced_late: 0 },
+  features: [feature('translation'), feature('client_summary')],
+  people: [],
+  days: [],
+  months: ['2026-11-01', '2026-10-01', '2026-09-01'].map((month) => ({
+    month,
+    used_sar: 0,
+    allowance_sar: 300,
+    closed: month !== '2026-11-01',
+    extra_sar: 0,
+    from_credit_sar: 0,
+    absorbed_sar: 0,
+    invoice: null,
+  })),
+  invoice: null,
+  open_invoices: [],
+  can_manage: true,
+  can_pay: false,
+  push_on: false,
+  topup: { min_sar: 50, max_sar: 20000 },
+  settings: { ceiling_sar: null, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+};
+
+const usage = (patch: Partial<AiUsage> = {}): AiUsage => ({ ...clone(BASE_USAGE), ...patch });
+
+const invoice = (id: string, number = `SYNTHETIC-INVOICE-${id}`): AiInvoice => ({
+  id,
+  number,
+  month: '2026-11-01',
+  status: 'issued',
+  issued_at: '2026-11-01T00:00:00Z',
+  due_on: '2026-11-30',
+  currency: 'SAR',
+  net_sar: 90,
+  vat_pct: 15,
+  vat_sar: 13.5,
+  total_sar: 103.5,
+  lines: [{
+    description_en: 'Synthetic AI use',
+    description_ar: 'Synthetic AI use',
+    quantity: 1,
+    unit_sar: 90,
+    net_sar: 90,
+  }],
+  issuer: {},
+  buyer: {},
+  connector_status: 'not_connected',
+  connector_url: null,
+  credit_note_ref: null,
+  credit_note_url: null,
+  credit_note_at: null,
+  paid_at: null,
+  paid_method: null,
+  statement: null,
+  can_pay: true,
+});
+
+const action = (label: string, n = 1): AiAction => ({
+  id: `${label}-${n}`,
+  at: `2026-11-04T10:${String(n % 60).padStart(2, '0')}:00Z`,
+  feature: 'translation',
+  feature_en: label,
+  feature_ar: label,
+  user_id: null,
+  name_en: null,
+  name_ar: null,
+  operation: null,
+  class: 'billable',
+  sar: 0.01,
+});
+
+const payment = (status: AiPayment['status']): AiPayment => ({
+  id: 'synthetic-payment',
+  purpose: 'topup',
+  status,
+  amount_sar: 50,
+  vat_sar: 7.5,
+  total_sar: 57.5,
+  paid_at: status === 'paid' ? '2026-11-04T12:00:00Z' : null,
+  invoice_id: null,
+});
+
+async function settle<T>(call: Pending, value: T): Promise<void> {
+  call.done = true;
+  await act(async () => {
+    call.resolve(value);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+async function fail(call: Pending, message: string): Promise<void> {
+  call.done = true;
+  await act(async () => {
+    call.reject(new Error(message));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+let navigate: NavigateFunction | null = null;
+function Navigator(): null {
+  const current = useNavigate();
+  useEffect(() => { navigate = current; }, [current]);
+  return null;
+}
+
+function routerTree(api: AiUsageApi, entry: string): ReactElement {
+  return React.createElement(
+    MemoryRouter,
+    { initialEntries: [entry] },
+    React.createElement(Navigator),
+    React.createElement(
+      Routes,
+      null,
+      React.createElement(Route, {
+        path: '/settings/ai-usage',
+        element: React.createElement(AiUsagePage, { api }),
+      }),
+      React.createElement(Route, {
+        path: '/settings/ai-usage/invoice/:id',
+        element: React.createElement(AiInvoicePage, { api }),
+      }),
+    ),
+  );
+}
+
+const nodeText = (node: ReactTestInstance): string => node.children.map((child) => {
+  if (typeof child === 'string' || typeof child === 'number') return String(child);
+  return nodeText(child);
+}).join('');
+
+class MountedPage {
+  private mounted = true;
+
+  constructor(
+    readonly fake: FakeApi,
+    readonly renderer: ReactTestRenderer,
+    private tree: ReactElement,
+  ) {}
+
+  text(): string {
+    return this.renderer.root
+      .findAll((node) => typeof node.type === 'string')
+      .flatMap((node) => node.children.filter((child) => typeof child === 'string' || typeof child === 'number'))
+      .join(' ');
+  }
+
+  hosts(type: string): ReactTestInstance[] {
+    return this.renderer.root.findAll((node) => node.type === type);
+  }
+
+  button(label: string): ReactTestInstance {
+    const found = this.hosts('button').find((node) =>
+      nodeText(node).trim() === label || node.props['aria-label'] === label);
+    if (!found) throw new Error(`Missing button ${label}; visible=${this.text().slice(-600)}`);
+    return found;
+  }
+
+  select(label: string): ReactTestInstance {
+    const found = this.hosts('select').find((node) => node.props['aria-label'] === label);
+    if (!found) throw new Error(`Missing select ${label}`);
+    return found;
+  }
+
+  ceilingInput(): ReactTestInstance {
+    const found = this.hosts('input').find((node) => node.props.type === 'number');
+    if (!found) throw new Error('Missing ceiling input');
+    return found;
+  }
+
+  alerts(): ReactTestInstance[] {
+    return this.renderer.root.findAll((node) => typeof node.type === 'string' && node.props.role === 'alert');
+  }
+
+  async click(label: string): Promise<void> {
+    const target = this.button(label);
+    const handler = target.props.onClick as (() => void) | undefined;
+    await act(async () => {
+      handler?.();
+      await Promise.resolve();
+    });
+  }
+
+  async change(target: ReactTestInstance, value: string): Promise<void> {
+    const handler = target.props.onChange as ((event: { target: { value: string } }) => void) | undefined;
+    if (!handler) throw new Error('The held control has no change handler');
+    await act(async () => {
+      handler({ target: { value } });
+      await Promise.resolve();
+    });
+  }
+
+  async go(path: string): Promise<void> {
+    if (!navigate) throw new Error('Navigator is not mounted');
+    await act(async () => {
+      navigate?.(path);
+      await Promise.resolve();
+    });
+  }
+
+  async update(tree = this.tree): Promise<void> {
+    this.tree = tree;
+    await act(async () => {
+      this.renderer.update(tree);
+      await Promise.resolve();
+    });
+  }
+
+  async replaceApi(fake: FakeApi, entry: string): Promise<void> {
+    await this.update(routerTree(fake.api, entry));
+  }
+
+  async unmount(): Promise<void> {
+    if (!this.mounted) return;
+    this.mounted = false;
+    await act(async () => {
+      this.renderer.unmount();
+      await Promise.resolve();
+    });
+  }
+}
+
+const mounted: MountedPage[] = [];
+
+async function mount(kind: 'usage' | 'invoice', query = '', replay = false): Promise<MountedPage> {
+  const fake = new FakeApi();
+  const entry = kind === 'invoice' ? '/settings/ai-usage/invoice/A' : `/settings/ai-usage${query}`;
+  const tree = routerTree(fake.api, entry);
+  effectReplay.active = replay;
+  let renderer!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      renderer = create(tree);
+      await Promise.resolve();
+    });
+  } finally {
+    effectReplay.active = false;
+  }
+  const page = new MountedPage(fake, renderer, tree);
+  mounted.push(page);
+  return page;
+}
+
+async function boot(rows: AiAction[] = []): Promise<MountedPage> {
+  const page = await mount('usage');
+  await settle(page.fake.next('load'), usage());
+  await settle(page.fake.next('actions'), rows);
+  return page;
+}
+
+let printMock: ReturnType<typeof vi.fn>;
+let assignMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  store.language = 'en';
+  store.toasts = [];
+  navigate = null;
+  effectReplay.active = false;
+  printMock = vi.fn();
+  assignMock = vi.fn();
+  vi.stubGlobal('window', { print: printMock, location: { assign: assignMock } });
+  vi.stubGlobal('document', { getElementById: vi.fn(() => null) });
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    throw new Error('Unexpected network access in the AI billing component tests');
+  }));
+});
+
+afterEach(async () => {
+  effectReplay.active = false;
+  for (const page of mounted.splice(0)) await page.unmount();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  store.language = 'en';
+  navigate = null;
+});
+
+describe('actual AI billing pages and read ownership', () => {
+  it('explains a typed provider-short ceiling and its approved extra without promising an unconditional pause', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({ provider_ceiling_sar: 360 }));
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '400');
+    const paragraphs = page.hosts('p').map((node) => nodeText(node).trim());
+    const providerAdvice = paragraphs.find((text) => text.includes('Until Wassel raises its limit'));
+    expect(providerAdvice).toMatch(/AI pauses at about[\s\S]*?360(?:[.,]00)?/);
+    expect(providerAdvice).toContain('For future use, once Wassel raises it, AI pauses at');
+    expect(providerAdvice).toMatch(/once Wassel raises it, AI pauses at[\s\S]*?400(?:[.,]00)?/);
+    const approvedExtra = paragraphs.find((text) => text.includes("This month's approved maximum beyond the allowance"));
+    expect(approvedExtra).toMatch(/would be[\s\S]*?100(?:[.,]00)?[\s\S]*?115(?:[.,]00)?[\s\S]*?with VAT/);
+    expect(paragraphs.some((text) => /For future use, AI pauses at/.test(text))).toBe(false);
+    expect(page.fake.calls.map((call) => call.name)).toEqual(['load', 'actions']);
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('keeps below-used guidance visible with provider and approved-extra advice for a typed ceiling', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({ provider_ceiling_sar: 360, used_sar: 500 }));
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '400');
+    const paragraphs = page.hosts('p').map((node) => nodeText(node).trim());
+    expect(paragraphs.find((text) => text.includes('Until Wassel raises its limit')))
+      .toMatch(/AI pauses at about[\s\S]*?360(?:[.,]00)?/);
+    expect(paragraphs.find((text) => text.includes("This month's approved maximum beyond the allowance")))
+      .toMatch(/would be[\s\S]*?100(?:[.,]00)?[\s\S]*?115(?:[.,]00)?[\s\S]*?with VAT/);
+    const belowUsed = paragraphs.find((text) => text.includes('is already used this month'));
+    expect(belowUsed).toMatch(/500(?:[.,]00)?[\s\S]*?is already used this month/);
+    expect(belowUsed).toContain('If you save, enter more than that for AI to go on.');
+  });
+
+  it('shows only range advice for an invalid typed ceiling and performs no saved write', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({ provider_ceiling_sar: 360 }));
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '10000001');
+    const draftAdvice = page.hosts('p')
+      .filter((node) => node.props['aria-live'] === 'polite')
+      .map((node) => nodeText(node).trim());
+    expect(draftAdvice).toEqual(['Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.']);
+    expect(draftAdvice.join(' ')).not.toContain('Until Wassel raises its limit');
+    expect(draftAdvice.join(' ')).not.toContain('approved maximum');
+    expect(draftAdvice.join(' ')).not.toContain('already used this month');
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('keeps the last healthy action rows clear throughout both pending stages of Refresh', async () => {
+    const page = await boot([action('LAST-HEALTHY-ACTION')]);
+    await page.click('Refresh');
+    page.fake.next('load');
+    expect(page.text()).toContain('LAST-HEALTHY-ACTION');
+    expect(page.text()).toContain('Refreshing AI actions… The visible list is the last successful read.');
+    expect(page.text()).not.toContain('could not be read');
+    expect(page.alerts()).toHaveLength(0);
+
+    await settle(page.fake.next('load'), usage());
+    page.fake.next('actions');
+    expect(page.text()).toContain('LAST-HEALTHY-ACTION');
+    expect(page.text()).toContain('Refreshing AI actions… The visible list is the last successful read.');
+    expect(page.text()).not.toContain('could not be read');
+    expect(page.alerts()).toHaveLength(0);
+
+    await settle(page.fake.next('actions'), [action('RECOVERED-ACTION')]);
+    expect(page.text()).toContain('RECOVERED-ACTION');
+    expect(page.text()).not.toContain('LAST-HEALTHY-ACTION');
+    expect(page.text()).not.toContain('could not be read');
+    expect(page.alerts()).toHaveLength(0);
+  });
+
+  it('does not start another read or payment when a manual payment recheck finishes after unmount', async () => {
+    const page = await mount('usage', '?payment=synthetic-payment');
+    await settle(page.fake.next('load'), usage());
+    await settle(page.fake.next('actions'), []);
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(page.fake.next('confirmPayment'), 'synthetic payment confirmation failure');
+    expect(diagnostic).toHaveBeenCalled();
+
+    const recheck = page.hosts('button').find((node) => {
+      const label = nodeText(node).trim();
+      return label.includes('Retry') || /Check.*payment/i.test(label);
+    });
+    expect(recheck).toBeDefined();
+    const handler = recheck?.props.onClick as (() => void) | undefined;
+    expect(handler).toBeTypeOf('function');
+    await act(async () => {
+      handler?.();
+      await Promise.resolve();
+    });
+    expect(page.fake.count('confirmPayment')).toBe(2);
+    const manualConfirmation = page.fake.next('confirmPayment');
+    expect(manualConfirmation.args).toEqual(['synthetic-payment']);
+    const loadCount = page.fake.count('load');
+
+    await page.unmount();
+    await settle(manualConfirmation, payment('paid'));
+    expect(page.fake.count('load')).toBe(loadCount);
+    expect(page.fake.count('startTopup')).toBe(0);
+    expect(page.fake.count('payInvoice')).toBe(0);
+  });
+
+  it('keeps invoice A, Print and Pay out of B while B is pending and after B fails', async () => {
+    const page = await mount('invoice');
+    await settle(page.fake.next('invoice'), invoice('A'));
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-A');
+
+    await page.go('/settings/ai-usage/invoice/B');
+    expect(page.text()).not.toContain('SYNTHETIC-INVOICE-A');
+    expect(page.hosts('button').some((node) => nodeText(node).includes('Print'))).toBe(false);
+    expect(page.hosts('button').some((node) => nodeText(node).includes('Pay by card'))).toBe(false);
+
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(page.fake.next('invoice'), 'synthetic invoice network fault');
+    expect(diagnostic).toHaveBeenCalled();
+    expect(page.text()).not.toContain('SYNTHETIC-INVOICE-A');
+    expect(page.text()).toContain('The invoice could not be read');
+    expect(page.alerts()).toHaveLength(1);
+    expect(page.hosts('button').some((node) => nodeText(node).includes('Print'))).toBe(false);
+    expect(page.hosts('button').some((node) => nodeText(node).includes('Pay by card'))).toBe(false);
+    expect(page.fake.count('payInvoice')).toBe(0);
+  });
+
+  it('lets B win over late A and confines Print and Pay to visible B', async () => {
+    const page = await mount('invoice');
+    const oldA = page.fake.next('invoice');
+    await page.go('/settings/ai-usage/invoice/B');
+    await settle(page.fake.next('invoice', (call) => call.args[0] === 'B'), invoice('B'));
+    await settle(oldA, invoice('A'));
+
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-B');
+    expect(page.text()).not.toContain('SYNTHETIC-INVOICE-A');
+    await page.click('Print');
+    expect(printMock).toHaveBeenCalledTimes(1);
+    await page.click('Pay by card');
+    const paying = page.fake.next('payInvoice');
+    expect(paying.args).toEqual(['B']);
+    await settle(paying, { payment_id: 'synthetic-card-payment', url: 'https://pay.invalid/B' });
+    expect(assignMock).toHaveBeenCalledWith('https://pay.invalid/B');
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-B');
+  });
+
+  it('retries an initial invoice failure using the routed invoice id', async () => {
+    const page = await mount('invoice');
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(page.fake.next('invoice'), 'synthetic invoice failure');
+    expect(diagnostic).toHaveBeenCalled();
+    expect(page.alerts()).toHaveLength(1);
+    expect(page.text()).not.toContain('synthetic invoice failure');
+
+    await page.click('Retry');
+    const retry = page.fake.next('invoice');
+    expect(retry.args).toEqual(['A']);
+    await settle(retry, invoice('A'));
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-A');
+    expect(page.alerts()).toHaveLength(0);
+  });
+
+  it('shows loading rather than unavailable, localizes an actions failure, and really retries it', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage());
+    expect(page.text()).toContain('Loading AI actions…');
+    expect(page.text()).not.toContain('No AI actions.');
+    expect(page.text()).not.toContain('The AI actions could not be read');
+    expect(page.alerts()).toHaveLength(0);
+
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(page.fake.next('actions'), 'synthetic action-list network fault');
+    expect(diagnostic).toHaveBeenCalled();
+    expect(page.text()).toContain('The AI actions could not be read');
+    expect(page.text()).not.toContain('No AI actions.');
+    expect(page.text()).not.toContain('synthetic action-list network fault');
+
+    await page.click('Retry');
+    await settle(page.fake.next('load'), usage());
+    await settle(page.fake.next('actions'), [action('RECOVERED-ACTION')]);
+    expect(page.text()).toContain('RECOVERED-ACTION');
+    expect(page.text()).not.toContain('The AI actions could not be read');
+  });
+
+  it('drops old month rows immediately and rejects an older month summary and actions', async () => {
+    const page = await boot([action('INITIAL-NOVEMBER')]);
+    const novemberMonth = page.select('Month');
+    await page.change(novemberMonth, '2026-10-01');
+    const octoberLoad = page.fake.next('load');
+    expect(octoberLoad.args).toEqual(['2026-10-01']);
+    expect(page.text()).not.toContain('INITIAL-NOVEMBER');
+    expect(page.text()).toContain('Loading…');
+
+    await settle(octoberLoad, usage({ month: '2026-10-01', is_current: false, used_sar: 55 }));
+    const octoberActions = page.fake.next('actions');
+    expect(octoberActions.args[0]).toBe('2026-10-01');
+    await page.change(page.select('Month'), '2026-09-01');
+    const septemberLoad = page.fake.next('load');
+    expect(septemberLoad.args).toEqual(['2026-09-01']);
+    expect(page.text()).not.toContain('INITIAL-NOVEMBER');
+
+    await settle(septemberLoad, usage({ month: '2026-09-01', is_current: false, used_sar: 77 }));
+    const septemberActions = page.fake.next('actions', (call) => call.args[0] === '2026-09-01');
+    expect(septemberActions.args[0]).toBe('2026-09-01');
+    await settle(septemberActions, [action('CURRENT-SEPTEMBER')]);
+    await settle(octoberActions, [action('STALE-OCTOBER')]);
+
+    expect(page.select('Month').props.value).toBe('2026-09-01');
+    expect(page.text()).toContain('CURRENT-SEPTEMBER');
+    expect(page.text()).not.toContain('STALE-OCTOBER');
+    expect(page.text()).not.toContain('55');
+  });
+
+  it('does not let actions from an old feature filter replace the current filter', async () => {
+    const page = await boot();
+    const heldFilter = page.select('Feature');
+    await page.change(heldFilter, 'translation');
+    await settle(page.fake.next('load'), usage());
+    const oldActions = page.fake.next('actions');
+    expect(oldActions.args.slice(0, 2)).toEqual(['2026-11-01', 'translation']);
+
+    await page.change(page.select('Feature'), 'client_summary');
+    await settle(page.fake.next('load'), usage());
+    const currentActions = page.fake.next('actions', (call) => call.args[1] === 'client_summary');
+    expect(currentActions.args.slice(0, 2)).toEqual(['2026-11-01', 'client_summary']);
+    await settle(currentActions, [action('CURRENT-SUMMARY')]);
+    await settle(oldActions, [action('STALE-TRANSLATION')]);
+
+    expect(page.select('Feature').props.value).toBe('client_summary');
+    expect(page.text()).toContain('CURRENT-SUMMARY');
+    expect(page.text()).not.toContain('STALE-TRANSLATION');
+  });
+
+  it('cannot append a late Show more page after the query changes', async () => {
+    const rows = Array.from({ length: 50 }, (_, n) => action('INITIAL', n));
+    const page = await boot(rows);
+    await page.click('Show more');
+    const oldPage = page.fake.next('actions');
+    expect(oldPage.args[3]).toMatchObject({ id: 'INITIAL-49' });
+
+    await page.change(page.select('Month'), '2026-10-01');
+    await settle(page.fake.next('load'), usage({ month: '2026-10-01', is_current: false }));
+    await settle(page.fake.next('actions', (call) => call.args[0] === '2026-10-01' && call.args[3] === null), [action('CURRENT-OCTOBER')]);
+    await settle(oldPage, [action('STALE-PAGE')]);
+
+    expect(page.text()).toContain('CURRENT-OCTOBER');
+    expect(page.text()).not.toContain('STALE-PAGE');
+  });
+
+  it('deduplicates two Show more handler calls in one act before rerender', async () => {
+    const rows = Array.from({ length: 50 }, (_, n) => action('INITIAL', n));
+    const page = await boot(rows);
+    const showMore = page.button('Show more');
+    const handler = showMore.props.onClick as () => void;
+    await act(async () => {
+      handler();
+      handler();
+      await Promise.resolve();
+    });
+
+    expect(page.fake.count('actions')).toBe(2);
+    const pending = page.fake.calls.filter((call) => call.name === 'actions' && !call.done);
+    expect(pending).toHaveLength(1);
+    await settle(pending[0]!, [action('NEXT-PAGE')]);
+    expect((page.text().match(/NEXT-PAGE/g) ?? [])).toHaveLength(1);
+    expect(page.fake.count('actions')).toBe(2);
+  });
+
+  it('rereads October after a historical save returns the current November DTO', async () => {
+    const page = await boot();
+    await page.change(page.select('Month'), '2026-10-01');
+    const octoberLoad = page.fake.next('load');
+    expect(octoberLoad.args).toEqual(['2026-10-01']);
+    await settle(octoberLoad, usage({
+      month: '2026-10-01',
+      is_current: false,
+      ceiling_sar: null,
+      remaining_sar: null,
+      budget_state: null,
+      max_extra_sar: null,
+    }));
+    const octoberActions = page.fake.next('actions');
+    await settle(octoberActions, [action('OCTOBER-BEFORE-SAVE')]);
+
+    await page.change(page.ceilingInput(), '600');
+    await page.click('Save');
+    const write = page.fake.next('saveSettings');
+    expect(write.args).toEqual([600, [50, 80, 100], [], 1]);
+    await settle(write, usage({
+      used_sar: 999,
+      ceiling_sar: 600,
+      admin_ceiling_sar: 600,
+      ceiling_is_allowance: false,
+      remaining_sar: 600,
+      max_extra_sar: 300,
+      settings: { ceiling_sar: 600, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
+    }));
+
+    expect(page.select('Month').props.value).toBe('2026-10-01');
+    expect(page.text()).not.toContain('999');
+    const reread = page.fake.next('load', (call) => call !== octoberLoad && call.args[0] === '2026-10-01');
+    await settle(reread, usage({
+      month: '2026-10-01',
+      is_current: false,
+      used_sar: 42,
+      ceiling_sar: null,
+      remaining_sar: null,
+      budget_state: null,
+      max_extra_sar: null,
+      settings: { ceiling_sar: 600, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
+    }));
+    const currentActions = page.fake.next('actions', (call) => call !== octoberActions && call.args[0] === '2026-10-01');
+    await settle(currentActions, [action('OCTOBER-AFTER-SAVE')]);
+
+    expect(page.select('Month').props.value).toBe('2026-10-01');
+    const headings = page.hosts('h3').map((node) => nodeText(node));
+    expect(headings.some((heading) => heading.includes('October'))).toBe(true);
+    expect(headings).not.toContain('This month');
+    expect(page.text()).toContain('42');
+    expect(page.text()).toContain('OCTOBER-AFTER-SAVE');
+    expect(page.text()).not.toContain('999');
+  });
+
+  it('keeps accepted ceiling writes authoritative over older reads and older post-write refreshes', async () => {
+    const page = await boot();
+    await page.click('Refresh');
+    const olderRead = page.fake.next('load');
+    await page.change(page.ceilingInput(), '600');
+    await page.click('Save');
+    const saved600 = usage({
+      ceiling_sar: 600,
+      admin_ceiling_sar: 600,
+      ceiling_is_allowance: false,
+      remaining_sar: 600,
+      max_extra_sar: 300,
+      settings: { ceiling_sar: 600, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
+    });
+    const write600 = page.fake.next('saveSettings');
+    expect(write600.args).toEqual([600, [50, 80, 100], [], 1]);
+    await settle(write600, saved600);
+    const refresh600 = page.fake.next('actions');
+    expect(page.ceilingInput().props.value).toBe('600');
+    expect(page.text()).toContain('600');
+    expect(page.text()).toContain('345');
+
+    await settle(olderRead, usage());
+    expect(page.ceilingInput().props.value).toBe('600');
+    expect(page.text()).toContain('345');
+
+    await page.change(page.ceilingInput(), '900');
+    await page.click('Save');
+    const write900 = page.fake.next('saveSettings');
+    expect(write900.args).toEqual([900, [50, 80, 100], [], 2]);
+    const saved900 = usage({
+      ceiling_sar: 900,
+      admin_ceiling_sar: 900,
+      ceiling_is_allowance: false,
+      remaining_sar: 900,
+      max_extra_sar: 600,
+      settings: { ceiling_sar: 900, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 3, people: [] },
+    });
+    await settle(write900, saved900);
+    const refresh900 = page.fake.next('actions', (call) => call !== refresh600);
+    await settle(refresh600, [action('STALE-AFTER-600')]);
+    expect(page.ceilingInput().props.value).toBe('900');
+    expect(page.text()).toContain('900');
+    expect(page.text()).toContain('690');
+    expect(page.fake.count('load')).toBe(2);
+    await settle(refresh900, []);
+  });
+
+  it('replays every usage page mount effect and ignores the obsolete load completion', async () => {
+    const page = await mount('usage', '', true);
+    const loads = page.fake.calls.filter((call) => call.name === 'load' && !call.done);
+    expect(loads.length).toBeGreaterThanOrEqual(2);
+    const latest = loads[loads.length - 1]!;
+    await settle(latest, usage({ used_sar: 66 }));
+    await settle(page.fake.next('actions'), [action('REPLAY-LATEST-ACTION')]);
+    for (const old of loads.filter((call) => !call.done)) await settle(old, usage({ used_sar: 11 }));
+    expect(page.text()).toContain('66');
+    expect(page.text()).toContain('REPLAY-LATEST-ACTION');
+    expect(page.text()).not.toContain('11');
+  });
+
+  it('replays every invoice page mount effect and keeps the latest invoice visible', async () => {
+    const page = await mount('invoice', '', true);
+    const reads = page.fake.calls.filter((call) => call.name === 'invoice' && !call.done);
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+    const latest = reads[reads.length - 1]!;
+    await settle(latest, invoice('A', 'REPLAY-LATEST-INVOICE'));
+    for (const old of reads.filter((call) => !call.done)) await settle(old, invoice('A', 'REPLAY-OBSOLETE-INVOICE'));
+    expect(page.text()).toContain('REPLAY-LATEST-INVOICE');
+    expect(page.text()).not.toContain('REPLAY-OBSOLETE-INVOICE');
+  });
+
+  it('rejects an old month summary after a captured live month handler selects September', async () => {
+    const page = await boot([action('INITIAL-NOVEMBER')]);
+    const onChange = page.select('Month').props.onChange as (event: { target: { value: string } }) => void;
+    await act(async () => {
+      onChange({ target: { value: '2026-10-01' } });
+      await Promise.resolve();
+    });
+    const octoberLoad = page.fake.next('load');
+    expect(octoberLoad.args).toEqual(['2026-10-01']);
+    expect(page.text()).not.toContain('INITIAL-NOVEMBER');
+
+    await act(async () => {
+      onChange({ target: { value: '2026-09-01' } });
+      await Promise.resolve();
+    });
+    const septemberLoad = page.fake.next('load', (call) => call.args[0] === '2026-09-01');
+    expect(septemberLoad.args).toEqual(['2026-09-01']);
+    await settle(septemberLoad, usage({ month: '2026-09-01', is_current: false, used_sar: 77 }));
+    const septemberActions = page.fake.next('actions', (call) => call.args[0] === '2026-09-01');
+    expect(septemberActions.args[0]).toBe('2026-09-01');
+    await settle(septemberActions, [action('CURRENT-SEPTEMBER')]);
+    await settle(octoberLoad, usage({ month: '2026-10-01', is_current: false, used_sar: 55 }));
+
+    expect(page.select('Month').props.value).toBe('2026-09-01');
+    expect(page.text()).toContain('CURRENT-SEPTEMBER');
+    expect(page.text()).toContain('77');
+    expect(page.text()).not.toContain('55');
+    expect(page.fake.calls.filter((call) => call.name === 'actions')).toHaveLength(2);
+  });
+
+  it('reloads the current feature filter when an older all-feature pause commits', async () => {
+    const page = await boot([action('OLD-SCOPE-ALL')]);
+    await page.click('Pause translation');
+    const pause = page.fake.next('setFeature');
+    expect(pause.args).toEqual(['translation', false]);
+
+    await page.change(page.select('Feature'), 'client_summary');
+    const prePauseLoad = page.fake.next('load', (call) => call.args[0] === null);
+    const paused = usage({
+      features: [
+        { ...feature('translation'), state: 'paused', paused_reason: 'manual', paused_at: '2026-11-04T12:00:00Z' },
+        feature('client_summary'),
+      ],
+    });
+    await settle(pause, paused);
+    await settle(prePauseLoad, usage({
+      features: [{ ...feature('translation'), calls: 1 }, feature('client_summary')],
+    }));
+
+    const reconciledLoad = page.fake.next('load', (call) => call !== prePauseLoad && call.args[0] === null);
+    await settle(reconciledLoad, paused);
+    const currentActions = page.fake.next('actions', (call) =>
+      call.args[0] === '2026-11-01' && call.args[1] === 'client_summary');
+    expect(currentActions.args).toEqual(['2026-11-01', 'client_summary', null, null, 50]);
+    await settle(currentActions, [{ ...action('CURRENT-FILTERED'), feature: 'client_summary' }]);
+
+    expect(page.select('Feature').props.value).toBe('client_summary');
+    const translationRow = page.hosts('li').find((row) => {
+      const firstSpan = row.findAllByType('span')[0];
+      return firstSpan !== undefined && nodeText(firstSpan) === 'translation';
+    });
+    expect(translationRow).toBeDefined();
+    expect(nodeText(translationRow!)).toContain('Paused by an admin');
+    expect(translationRow!.findAllByType('span').some((span) => nodeText(span) === 'On')).toBe(false);
+    expect(page.text()).toContain('CURRENT-FILTERED');
+    expect(page.text()).not.toContain('OLD-SCOPE-ALL');
+  });
+
+  it('keeps an accepted manual pause authoritative over an older unpaused refresh', async () => {
+    const page = await boot();
+    await page.click('Refresh');
+    const oldRefresh = page.fake.next('load');
+    await page.click('Pause translation');
+    const pause = page.fake.next('setFeature');
+    expect(pause.args).toEqual(['translation', false]);
+    const paused = usage({
+      features: [
+        { ...feature('translation'), state: 'paused', paused_reason: 'manual', paused_at: '2026-11-04T12:00:00Z' },
+        feature('client_summary'),
+      ],
+    });
+    await settle(pause, paused);
+    expect(page.text()).toContain('Paused by an admin');
+    expect(page.fake.next('actions').done).toBe(false);
+    await settle(oldRefresh, usage());
+    expect(page.text()).toContain('Paused by an admin');
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain('Paused by an admin');
+  });
+
+  it('confirms an arriving synthetic payment once and refreshes only the current October query', async () => {
+    const page = await mount('usage', '?payment=synthetic-payment');
+    await settle(page.fake.next('load'), usage());
+    await settle(page.fake.next('actions'), []);
+    expect(page.fake.count('confirmPayment')).toBe(1);
+    expect(page.fake.next('confirmPayment').args).toEqual(['synthetic-payment']);
+
+    await page.change(page.select('Month'), '2026-10-01');
+    const octoberLoad = page.fake.next('load');
+    expect(octoberLoad.args).toEqual(['2026-10-01']);
+    await settle(octoberLoad, usage({ month: '2026-10-01', is_current: false }));
+    await settle(page.fake.next('actions'), []);
+    await settle(page.fake.next('confirmPayment'), payment('paid'));
+    expect(page.fake.count('confirmPayment')).toBe(1);
+    const issuedLoads = page.fake.calls.filter((call) => call.name === 'load').slice(1);
+    expect(issuedLoads.length).toBeGreaterThanOrEqual(2);
+    expect(issuedLoads.every((call) => call.args[0] === '2026-10-01')).toBe(true);
+    expect(page.text()).toContain('Payment received');
+
+    await settle(page.fake.next('load'), usage({ month: '2026-10-01', is_current: false }));
+    await settle(page.fake.next('actions'), []);
+    await page.change(page.select('Feature'), 'translation');
+    const filteredLoad = page.fake.next('load');
+    expect(filteredLoad.args).toEqual(['2026-10-01']);
+    await settle(filteredLoad, usage({ month: '2026-10-01', is_current: false }));
+    const filteredActions = page.fake.next('actions');
+    expect(filteredActions.args.slice(0, 2)).toEqual(['2026-10-01', 'translation']);
+    await settle(filteredActions, []);
+    expect(page.fake.count('confirmPayment')).toBe(1);
+  });
+
+  it('translates an existing read failure in place without issuing another API read', async () => {
+    const page = await mount('usage');
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(page.fake.next('load'), 'synthetic raw read diagnostics');
+    expect(diagnostic).toHaveBeenCalled();
+    const englishAlert = nodeText(page.alerts()[0]!);
+    store.language = 'ar';
+    await page.update(routerTree(page.fake.api, '/settings/ai-usage'));
+    const arabicAlert = nodeText(page.alerts()[0]!);
+    expect(arabicAlert).not.toBe(englishAlert);
+    expect(arabicAlert).toMatch(/[\u0600-\u06FF]/);
+    expect(page.button('إعادة المحاولة')).toBeDefined();
+    expect(page.fake.count('load')).toBe(1);
+    expect(page.fake.count('actions')).toBe(0);
+    expect(page.text()).not.toContain('synthetic raw read diagnostics');
+  });
+
+  it('retries a failed payment confirmation for the same id without automatic reconfirmation', async () => {
+    const page = await mount('usage', '?payment=synthetic-payment');
+    await settle(page.fake.next('load'), usage());
+    await settle(page.fake.next('actions'), []);
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(page.fake.next('confirmPayment'), 'synthetic raw payment diagnostics');
+    expect(diagnostic).toHaveBeenCalled();
+    const failureAlert = page.alerts().find((alert) => /payment/i.test(nodeText(alert)));
+    expect(failureAlert).toBeDefined();
+    expect(page.text()).not.toContain('synthetic raw payment diagnostics');
+    expect(page.fake.count('paymentStatus')).toBe(0);
+
+    const retry = page.hosts('button').find((button) => {
+      const accessibleName = String(button.props['aria-label'] ?? nodeText(button));
+      return /Retry|Check.*payment/i.test(accessibleName);
+    });
+    expect(retry).toBeDefined();
+    await act(async () => {
+      (retry!.props.onClick as () => void)();
+      await Promise.resolve();
+    });
+    expect(page.fake.count('confirmPayment')).toBe(2);
+    expect(page.fake.next('confirmPayment').args).toEqual(['synthetic-payment']);
+
+    await page.change(page.select('Month'), '2026-10-01');
+    await settle(page.fake.next('load'), usage({ month: '2026-10-01', is_current: false }));
+    await settle(page.fake.next('actions'), []);
+    await page.change(page.select('Feature'), 'translation');
+    await settle(page.fake.next('load'), usage({ month: '2026-10-01', is_current: false }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.fake.count('confirmPayment')).toBe(2);
+
+    await settle(page.fake.next('confirmPayment'), payment('paid'));
+    expect(page.text()).toContain('Payment received');
+    expect(page.text()).not.toContain('synthetic raw payment diagnostics');
+    await settle(page.fake.next('load'), usage({ month: '2026-10-01', is_current: false }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.fake.count('confirmPayment')).toBe(2);
+  });
+
+  it('retains the same invoice copy on an api-driven reread failure and retries that id', async () => {
+    const page = await mount('invoice');
+    await settle(page.fake.next('invoice'), invoice('A'));
+    const replacement = new FakeApi();
+    await page.replaceApi(replacement, '/settings/ai-usage/invoice/A');
+    expect(replacement.next('invoice').args).toEqual(['A']);
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-A');
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(replacement.next('invoice'), 'synthetic retained invoice diagnostics');
+    expect(diagnostic).toHaveBeenCalled();
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-A');
+    expect(page.text()).toContain('The invoice could not be read');
+    expect(page.text()).not.toContain('synthetic retained invoice diagnostics');
+    await page.click('Retry');
+    const retry = replacement.next('invoice');
+    expect(retry.args).toEqual(['A']);
+    await settle(retry, invoice('A'));
+    expect(page.text()).toContain('SYNTHETIC-INVOICE-A');
+    expect(page.alerts()).toHaveLength(0);
+  });
+
+  it('ignores an old summary completing after unmount without starting actions', async () => {
+    const page = await mount('usage');
+    const oldSummary = page.fake.next('load');
+    await page.unmount();
+    await settle(oldSummary, usage());
+    expect(page.fake.count('actions')).toBe(0);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
+import { aiReadError, aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
 
 describe('the AI use page helpers', () => {
   it('measure use against the ceiling, and say nothing when there is none', () => {
@@ -108,5 +108,19 @@ describe('the AI use page helpers', () => {
   it('name a month without slipping across time zones', () => {
     expect(monthText('2026-11-01', false)).toBe('November 2026');
     expect(monthText('2026-12-01', false)).toBe('December 2026');
+  });
+
+  it('localizes read failures without exposing transport or SQL diagnostics', () => {
+    for (const isAr of [false, true]) {
+      const transport = aiReadError(new TypeError('Failed to fetch invoice select * from private_ledger'), isAr, 'invoice');
+      expect(transport).toMatch(isAr ? /أعد المحاولة/ : /retry/);
+      expect(transport).not.toMatch(/Failed to fetch|select|private_ledger/);
+      expect(aiReadError(new Error('Permission required: ai.usage_view'), isAr)).toMatch(isAr ? /مشرف/ : /admin/);
+      expect(aiReadError(new Error('Permission required: ai.usage_view'), isAr)).not.toMatch(/ai\.usage_view/);
+      expect(aiReadError(new Error('no_such_invoice'), isAr, 'invoice')).toMatch(isAr ? /لم نجد هذه الفاتورة/ : /invoice was not found/);
+      const unknown = aiReadError({ secret: 'database diagnostics' }, isAr, 'payment');
+      expect(unknown).toMatch(isAr ? /حالة الدفع/ : /payment status/);
+      expect(unknown).not.toMatch(/secret|database diagnostics/);
+    }
   });
 });

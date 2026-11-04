@@ -13,15 +13,18 @@ import { dayText } from '@/lib/commerce/format';
 import BackToSettings from './components/BackToSettings';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import {
-  aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, monthText, pauseText, usedShare,
+  aiReadError, aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, monthText, pauseText, reportAiReadError, usedShare,
   type AiAction, type AiFeatureUse, type AiUsage, type AiUsageApi, type AiPayment,
 } from '@/lib/aiUsage/client';
+import { AiReadController, type AiReadTicket } from '@/lib/aiUsage/reads';
 
 const SHARES = [25, 50, 80, 90, 100];
 const PAGE = 50;
 const withVat = (v: number, vatPct: number) => Math.round(v * (1 + vatPct / 100) * 100) / 100;
 /** Pausing these hands work to people at once, so the page asks first. */
 const ASK_BEFORE_PAUSE = new Set(['whatsapp_assistant']);
+type ActionsRead = { scope: string; status: 'loading' | 'success' | 'error'; items: AiAction[]; more: boolean; error: unknown; stale: boolean };
+const emptyActions: ActionsRead = { scope: '', status: 'loading', items: [], more: false, error: null, stale: false };
 
 export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) {
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -31,16 +34,42 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const count = (n: number | null | undefined) => countText(n, isAr);
   const [params, setParams] = useSearchParams();
   const [month, setMonth] = useState<string | null>(null);
-  const [data, setData] = useState<AiUsage | null>(null);
-  const [error, setError] = useState('');
+  const [cachedData, setData] = useState<AiUsage | null>(null);
+  const [dataScope, setDataScope] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [errorScope, setErrorScope] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [actions, setActions] = useState<AiAction[]>([]);
-  const [moreActions, setMoreActions] = useState(false);
+  const [actionsSnapshot, setActionsRead] = useState<ActionsRead>(emptyActions);
+  const [moreBusy, setMoreBusy] = useState(false);
   const [featureFilter, setFeatureFilter] = useState('');
   const [payment, setPayment] = useState<AiPayment | null>(null);
+  const [paymentFailure, setPaymentFailure] = useState<{ id: string; error: unknown } | null>(null);
   const [askPause, setAskPause] = useState<string | null>(null);
   const lastAsked = useRef<string | null>(null);
   const ceilingInput = useRef<HTMLInputElement | null>(null);
+  const readsRef = useRef<AiReadController | null>(null);
+  if (!readsRef.current) readsRef.current = new AiReadController();
+  const reads = readsRef.current;
+  const readTicket = useRef<AiReadTicket | null>(null);
+  const queryRef = useRef<string | null>(null);
+  const loadRef = useRef<() => Promise<void>>(async () => undefined);
+  const paymentRun = useRef(0);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const requestedScope = `${month ?? ''}|${featureFilter}`;
+  const requestedScopeRef = useRef(requestedScope);
+  requestedScopeRef.current = requestedScope;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  // Retained data is useful only under the query that produced it, including before effects run.
+  const data = cachedData && dataScope === requestedScope ? cachedData : null;
+  const visibleError = errorScope === requestedScope ? error : null;
+  const actionsRead = actionsSnapshot.scope === requestedScope
+    ? actionsSnapshot : { ...emptyActions, scope: requestedScope };
+  useEffect(() => {
+    reads.activate();
+    return () => { paymentRun.current += 1; reads.dispose(); };
+  }, [reads]);
 
   // The confirmation takes the focus; afterwards it goes back to that feature's button.
   useEffect(() => {
@@ -55,53 +84,143 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   }, [askPause, data]);
 
   const load = useCallback(async () => {
-    setError('');
+    const scope = requestedScope;
+    const sameQuery = queryRef.current === scope;
+    const ticket = reads.begin(scope);
+    readTicket.current = ticket;
+    setError(null);
+    setErrorScope(scope);
+    setMoreBusy(false);
+    setActionsRead((previous) => ({
+      scope, status: 'loading', items: sameQuery ? previous.items : [], more: sameQuery ? previous.more : false,
+      error: null, stale: sameQuery && previous.items.length > 0,
+    }));
     try {
       const u = await api.load(month);
+      if (!reads.owns(ticket)) return;
+      queryRef.current = scope;
       setData(u);
-      const list = await api.actions(u.month, featureFilter || null, null, null, PAGE);
-      setActions(list);
-      setMoreActions(list.length === PAGE);
+      setDataScope(scope);
+      try {
+        const list = await api.actions(u.month, featureFilter || null, null, null, PAGE);
+        if (!reads.owns(ticket)) return;
+        setActionsRead({ scope, status: 'success', items: list, more: list.length === PAGE, error: null, stale: false });
+      } catch (e) {
+        if (!reads.owns(ticket)) return;
+        reportAiReadError(`actions ${scope}`, e);
+        setActionsRead((previous) => ({ ...previous, status: 'error', error: e, stale: previous.items.length > 0 }));
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!reads.owns(ticket)) return;
+      reportAiReadError(`usage ${scope}`, e);
+      setError(e);
+      setErrorScope(scope);
+      setActionsRead((previous) => ({ ...previous, status: 'error', error: e }));
     }
-  }, [api, month, featureFilter]);
+  }, [api, month, featureFilter, reads]);
   useEffect(() => { void load(); }, [load]);
+  loadRef.current = load;
+
+  // A committed write wins over every read that started before it; the write itself is never cancelled.
+  const acceptMutation = (u: AiUsage) => {
+    const scope = requestedScope;
+    const current = readTicket.current;
+    if (!current || !reads.owns(current)) return;
+    // An old-query write commits globally: supersede pre-commit reads and refresh the latest query.
+    if (requestedScopeRef.current !== scope || (month !== null && u.month !== month)) {
+      reads.invalidate();
+      void loadRef.current();
+      return;
+    }
+    if (apiRef.current !== api) return;
+    const ticket = reads.begin(scope);
+    readTicket.current = ticket;
+    queryRef.current = scope;
+    setMoreBusy(false);
+    setData(u);
+    setDataScope(scope);
+    setError(null);
+    setErrorScope(scope);
+    setActionsRead((previous) => ({
+      scope, status: 'loading', items: previous.scope === scope ? previous.items : [],
+      more: previous.scope === scope ? previous.more : false, error: null,
+      stale: previous.scope === scope && previous.items.length > 0,
+    }));
+    // The mutation response is authoritative; only the separate, read-only action list needs refreshing.
+    void (async () => {
+      try {
+        const list = await api.actions(u.month, featureFilter || null, null, null, PAGE);
+        if (!reads.owns(ticket)) return;
+        setActionsRead({ scope, status: 'success', items: list, more: list.length === PAGE, error: null, stale: false });
+      } catch (e) {
+        if (!reads.owns(ticket)) return;
+        reportAiReadError(`actions after save ${scope}`, e);
+        setActionsRead((previous) => ({ ...previous, status: 'error', error: e, stale: previous.items.length > 0 }));
+      }
+    })();
+  };
 
   // Back from the payment page: the server reads the payment from the provider, never the browser.
   const paymentId = params.get('payment');
+  const checkPayment = useCallback(async (id: string) => {
+    const run = ++paymentRun.current;
+    setPaymentFailure(null);
+    try {
+      const p = serviceOn('/api/ai-billing/confirm') ? await api.confirmPayment(id) : await api.paymentStatus(id);
+      if (paymentRun.current !== run) return;
+      setPayment(p);
+      // Always refresh the query current at completion, not the query on arrival.
+      void loadRef.current();
+    } catch (e) {
+      if (paymentRun.current !== run) return;
+      reportAiReadError(`payment ${id}`, e);
+      setPaymentFailure({ id, error: e });
+    } finally {
+      if (paymentRun.current === run) {
+        const current = paramsRef.current;
+        if (current.get('payment') === id) {
+          const next = new URLSearchParams(current);
+          next.delete('payment');
+          setParams(next, { replace: true });
+        }
+      }
+    }
+  }, [api, setParams]);
   useEffect(() => {
     if (!paymentId) return;
-    let stop = false;
-    void (async () => {
-      try {
-        const p = serviceOn('/api/ai-billing/confirm') ? await api.confirmPayment(paymentId) : await api.paymentStatus(paymentId);
-        if (!stop) { setPayment(p); void load(); }
-      } catch (e) {
-        if (!stop) setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        if (!stop) { params.delete('payment'); setParams(params, { replace: true }); }
-      }
-    })();
-    return () => { stop = true; };
+    void checkPayment(paymentId);
+    return () => { paymentRun.current += 1; };
     // Only the id on arrival matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentId]);
 
   const loadMore = async () => {
-    if (!data || !actions.length) return;
+    const ticket = readTicket.current;
+    if (!data || !actionsRead.items.length || !ticket || !reads.beginMore(ticket)) return;
+    setMoreBusy(true);
+    const before = actionsRead.items[actionsRead.items.length - 1] ?? null;
     try {
-      const next = await api.actions(data.month, featureFilter || null, null, actions[actions.length - 1] ?? null, PAGE);
-      setActions((list) => [...list, ...next]);
-      setMoreActions(next.length === PAGE);
+      const next = await api.actions(data.month, featureFilter || null, null, before, PAGE);
+      if (!reads.owns(ticket)) return;
+      setActionsRead((previous) => {
+        if (!reads.owns(ticket) || previous.scope !== ticket.scope) return previous;
+        const seen = new Set(previous.items.map((item) => item.id));
+        return { scope: ticket.scope, status: 'success', items: [...previous.items, ...next.filter((item) => !seen.has(item.id))], more: next.length === PAGE, error: null, stale: false };
+      });
     } catch (e) {
-      addToast(t('More AI actions could not be read: ', 'تعذّرت قراءة المزيد من العمليات: ') + (e instanceof Error ? e.message : String(e)), 'error');
+      if (!reads.owns(ticket)) return;
+      reportAiReadError(`more actions ${ticket.scope}`, e);
+      setActionsRead((previous) => ({ ...previous, status: 'error', error: e, stale: previous.items.length > 0 }));
+      addToast(aiReadError(e, isAr, 'actions'), 'error');
+    } finally {
+      reads.endMore(ticket);
+      if (reads.owns(ticket)) setMoreBusy(false);
     }
   };
 
   const setFeature = async (key: string, on: boolean) => {
     setBusy(true);
-    try { setData(await api.setFeature(key, on)); }
+    try { acceptMutation(await api.setFeature(key, on)); }
     catch (e) { addToast(t('The feature could not be changed: ', 'تعذّر تغيير الميزة: ') + (e instanceof Error ? e.message : String(e)), 'error'); }
     finally { setBusy(false); setAskPause(null); }
   };
@@ -117,11 +236,28 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const share = data ? usedShare(data) : null;
   const maxDay = useMemo(() => Math.max(1, ...(data?.days ?? []).map((day) => Number(day.sar))), [data]);
 
+  const monthControls = cachedData ? <div className="flex items-center gap-2">
+    <select aria-label={t('Month', 'الشهر')} className={inputClass} value={month ?? cachedData.current_month} onChange={(e) => setMonth(e.target.value === cachedData.current_month ? null : e.target.value)}>
+      {[cachedData.current_month, ...cachedData.months.map((m) => m.month).filter((m) => m !== cachedData.current_month)].map((m) =>
+        <option key={m} value={m}>{monthText(m, isAr)}</option>)}
+    </select>
+    <Button tone="secondary" onClick={() => void load()} label={t('Refresh', 'تحديث')}><RefreshCw size={15} /></Button>
+  </div> : null;
+  const featureFilterControl = cachedData ? <select aria-label={t('Feature', 'الميزة')} className={inputClass} value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
+    <option value="">{t('All features', 'كل الميزات')}</option>
+    {cachedData.features.map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
+  </select> : null;
+
   if (!data) {
-    return <div className="p-6" dir={isAr ? 'rtl' : 'ltr'}>
+    return <div className="p-6 pb-24 max-w-5xl" dir={isAr ? 'rtl' : 'ltr'}>
       <BackToSettings />
-      {error
-        ? <><p role="alert" className="text-sm text-red-700 mb-3">{error}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <h1 className="text-xl font-bold text-chocolate">{t('AI use', 'استخدام الذكاء الاصطناعي')}</h1>
+        <div className="flex flex-wrap items-center gap-2">{featureFilterControl}{monthControls}</div>
+      </header>
+      {paymentFailure && <div role="alert" className="text-sm text-red-700 mb-3"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={15} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
+      {visibleError !== null
+        ? <><p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(visibleError, isAr, 'usage')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
         : <p role="status" className="text-sm text-charcoal/70">{t('Loading…', 'جارٍ التحميل…')}</p>}
     </div>;
   }
@@ -190,16 +326,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
               `تشمل ${planName} ما قيمته ${money(data.allowance_sar)} شهرياً من الذكاء الاصطناعي. يُسعَّر استخدام الذكاء الاصطناعي بالريال لكل عملية.`)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <select aria-label={t('Month', 'الشهر')} className={inputClass} value={month ?? data.current_month} onChange={(e) => setMonth(e.target.value === data.current_month ? null : e.target.value)}>
-            {[data.current_month, ...data.months.map((m) => m.month).filter((m) => m !== data.current_month)].map((m) =>
-              <option key={m} value={m}>{monthText(m, isAr)}</option>)}
-          </select>
-          <Button tone="secondary" onClick={() => void load()} label={t('Refresh', 'تحديث')}><RefreshCw size={15} /></Button>
-        </div>
+        {monthControls}
       </header>
 
-      {error && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{error}</p>}
+      {visibleError !== null && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{aiReadError(visibleError, isAr, 'usage')} {t('The last successfully read information remains visible; retry to refresh it.', 'تبقى آخر بيانات قُرئت بنجاح ظاهرة؛ أعد المحاولة لتحديثها.')}</p>}
+      {paymentFailure && <div role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={15} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
       {payment && <p role="status" className={`text-sm rounded-xl px-4 py-3 mb-4 border ${payment.status === 'paid' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
         {payment.status === 'paid'
           ? (payment.purpose === 'topup'
@@ -318,13 +449,15 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         </Panel>
       </div>
 
-      <Panel title={t('Each AI action', 'كل عملية ذكاء اصطناعي')}
-        actions={<select aria-label={t('Feature', 'الميزة')} className={inputClass} value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
-          <option value="">{t('All features', 'كل الميزات')}</option>
-          {data.features.map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
-        </select>}>
-        {!actions.length ? <Empty>{t('No AI actions.', 'لا عمليات.')}</Empty> : <>
-          <ul className="text-sm divide-y divide-sand/30">{actions.map((a) => <li key={a.id} className="py-1.5 flex flex-wrap justify-between gap-2">
+      <Panel title={t('Each AI action', 'كل عملية ذكاء اصطناعي')} actions={featureFilterControl}>
+        {actionsRead.status === 'loading' && !actionsRead.items.length
+          ? <p role="status" className="text-sm text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>
+          : actionsRead.status === 'error' && !actionsRead.items.length
+            ? <div role="alert" className="text-sm text-red-700"><p className="mb-3">{aiReadError(actionsRead.error, isAr, 'actions')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></div>
+            : actionsRead.status === 'success' && !actionsRead.items.length ? <Empty>{t('No AI actions.', 'لا عمليات.')}</Empty> : <>
+          {actionsRead.status === 'loading' && <p role="status" className="text-sm text-charcoal/70 mb-3">{t('Refreshing AI actions… The visible list is the last successful read.', 'جارٍ تحديث عمليات الذكاء الاصطناعي… القائمة الظاهرة هي آخر قراءة ناجحة.')}</p>}
+          {actionsRead.status === 'error' && <p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(actionsRead.error, isAr, 'actions')} {t('The visible list is the last successful read.', 'القائمة الظاهرة هي آخر قراءة ناجحة.')} <button type="button" className="underline font-bold" onClick={() => void load()}>{t('Retry', 'إعادة المحاولة')}</button></p>}
+          <ul className="text-sm divide-y divide-sand/30">{actionsRead.items.map((a) => <li key={a.id} className="py-1.5 flex flex-wrap justify-between gap-2">
             <span className="min-w-0">
               <span className="font-bold text-chocolate">{isAr ? a.feature_ar ?? featureName(a.feature) : a.feature_en ?? featureName(a.feature)}</span>
               <span className="text-xs text-charcoal/70 ms-2 whitespace-nowrap">{new Date(a.at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { timeZone: data.time_zone, dateStyle: 'medium', timeStyle: 'short' })}</span>
@@ -332,7 +465,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             </span>
             <span className="text-xs whitespace-nowrap">{a.class === 'billable' ? money(a.sar) : <span className="text-charcoal/70">{classText(a.class, isAr)}</span>}</span>
           </li>)}</ul>
-          {moreActions && <div className="mt-3"><Button tone="secondary" onClick={() => void loadMore()}>{t('Show more', 'عرض المزيد')}</Button></div>}
+          {actionsRead.more && <div className="mt-3"><Button tone="secondary" disabled={moreBusy || actionsRead.status === 'loading'} onClick={() => void loadMore()}>{moreBusy ? t('Loading…', 'جارٍ التحميل…') : t('Show more', 'عرض المزيد')}</Button></div>}
         </>}
       </Panel>
 
@@ -365,7 +498,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       </Panel>
 
       {data.can_pay && serviceOn('/api/ai-billing/pay') && <TopUp api={api} data={data} isAr={isAr} />}
-      {data.can_manage && data.settings && <CeilingAndAlerts api={api} data={data} isAr={isAr} onSaved={setData} inputRef={ceilingInput} />}
+      {data.can_manage && data.settings && <CeilingAndAlerts api={api} data={data} isAr={isAr} onSaved={acceptMutation} inputRef={ceilingInput} />}
     </div>
   );
 }
@@ -439,16 +572,18 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
   const typedValid = Number.isFinite(typed) && typed >= 0 && typed <= 10_000_000 && typed === Math.round(typed * 100) / 100;
   const typedRange = typedValid ? '' : t('Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000 ريال، حتى الهللة، أو اتركه فارغاً.');
   const typedMaximum = typedValid && typed > allowance ? Math.max(Number(data.max_extra_sar ?? 0), typed - allowance) : 0;
+  const belowUsedAdvice = typedValid && data.is_current && typed < data.used_sar
+    ? t(`${money(data.used_sar)} is already used this month. If you save, enter more than that for AI to go on.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر. إذا حفظت، أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
+    : '';
+  const providerUncovered = typedValid && providerNote(typed) !== '';
   const advice = !typedValid ? null
-    : data.is_current && typed < data.used_sar
-      ? t(`${money(data.used_sar)} is used this month. Enter more than that for AI to go on.`, `استُخدم ${money(data.used_sar)} هذا الشهر. أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
-      : typed < allowance
-        ? t(`For future use, AI pauses at ${money(typed)} each month, before the allowance (${money(allowance)}) is used up.`,
-          `للاستخدام المستقبلي، يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر، قبل استهلاك المشمول (${money(allowance)}).`)
+    : typed < allowance
+        ? t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month, before the allowance (${money(allowance)}) is used up.`,
+          `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر، قبل استهلاك المشمول (${money(allowance)}).`)
         : typed > allowance
-          ? t(`For future use, AI pauses at ${money(typed)} each month. This month's approved maximum beyond the allowance is ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} with VAT), including anything already incurred.`,
-            `للاستخدام المستقبلي، يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر. الحد الأقصى المعتمد لهذا الشهر فوق المشمول هو ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} مع الضريبة)، بما في ذلك ما تكبّد بالفعل.`)
-          : t('For future use, AI pauses at the allowance each month.', 'للاستخدام المستقبلي، يتوقف الذكاء الاصطناعي عند المشمول كل شهر.');
+          ? t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month. This month's approved maximum beyond the allowance would be ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} with VAT), including anything already incurred.`,
+            `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر. وسيكون الحد الأقصى المعتمد لهذا الشهر فوق المشمول ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} مع الضريبة)، بما في ذلك ما تكبّد بالفعل.`)
+          : t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at the allowance each month.`, `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند المشمول كل شهر.`);
   const typedProviderNote = typedValid ? providerAdvice(typed) : '';
   const save = async () => {
     setBusy(true); setError(''); setNotice('');
@@ -481,7 +616,11 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
         aria-invalid={error ? true : undefined} aria-describedby={error ? 'ai-ceiling-error' : undefined}
         onChange={(e) => { setNotice(''); setError(''); setCeiling(e.target.value); }} />
     </Field></div>
-    {(typedRange || typedProviderNote || advice) && <p className="text-xs text-charcoal/80 mb-4" aria-live="polite">{typedRange || typedProviderNote || advice}</p>}
+    {typedRange
+      ? <p className="text-xs text-charcoal/80 mb-4" aria-live="polite">{typedRange}</p>
+      : <>{typedProviderNote && <p className="text-xs text-amber-800 mb-2" aria-live="polite">{typedProviderNote}</p>}
+        {advice && <p className="text-xs text-charcoal/80 mb-2" aria-live="polite">{advice}</p>}
+        {belowUsedAdvice && <p className="text-xs text-amber-800 mb-4" aria-live="polite">{belowUsedAdvice}</p>}</>}
     {data.is_current && data.extra_sar > 0 && <p className="text-xs text-charcoal/80 mb-4">{t(
       `Already incurred beyond the allowance: ${money(data.extra_sar)}, plus VAT. Changing the ceiling controls future pausing; it does not remove this month's accrued charge.`,
       `المتكبّد بالفعل فوق المشمول: ${money(data.extra_sar)}، تضاف إليه الضريبة. يغيّر السقف توقف الاستخدام المستقبلي، ولا يزيل الرسم المتكبّد لهذا الشهر.`)}</p>}

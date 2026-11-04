@@ -66,9 +66,10 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     pollStopRef.current?.();
     pollStopRef.current = null;
   }, []);
-  const follow = useCallback((id: string, generation: number) => {
+  const follow = useCallback((id: string, generation: number, initialDelayMs = 8_000) => {
     stopPolling();
     pollStopRef.current = startClientSummaryPolling({
+      initialDelayMs,
       load: () => summaryApi.load(id, false),
       onSummary: (summary) => {
         if (generationRef.current !== generation) return;
@@ -101,10 +102,11 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         if (generationRef.current !== generation) return;
         console.error('Client summary loading failed:', error);
         setLoadError(error instanceof Error ? error.message : String(error));
+        follow(clientId, generation, 60_000);
       }
     })();
     return () => {
-      if (generationRef.current === generation) generationRef.current += 1;
+      generationRef.current += 1;
       stopPolling();
     };
   }, [clientId, follow, stopPolling]);
@@ -124,6 +126,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         if (generationRef.current !== generation) return;
         console.error('Client summary rewrite could not be queued:', error);
         setLoadError(error instanceof Error ? error.message : String(error));
+        follow(clientId, generation, 60_000);
       });
   };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }) : '');

@@ -3,7 +3,7 @@
  * operation is synthetic and local to this tab; resetting a scenario replaces its state. Nothing is
  * read from or written to a backend, and browser-reload persistence is deliberately not claimed.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
@@ -208,8 +208,26 @@ function Preview() {
   const language = useAppStore((s) => s.language);
   const isAr = language === 'ar';
   const t = (en: string, ar: string) => (isAr ? ar : en);
+  useEffect(() => {
+    const root = document.documentElement;
+    const originalDir = root.getAttribute('dir');
+    const originalLang = root.getAttribute('lang');
+    root.dir = isAr ? 'rtl' : 'ltr';
+    root.lang = isAr ? 'ar' : 'en';
+    return () => {
+      if (originalDir === null) root.removeAttribute('dir');
+      else root.setAttribute('dir', originalDir);
+      if (originalLang === null) root.removeAttribute('lang');
+      else root.setAttribute('lang', originalLang);
+    };
+  }, [isAr]);
+
   const stateRef = useRef<PreviewState>(scenarioState('open'));
-  const summaryRef = useRef<{ scenario: SummaryScenario; next: 'normal' | 'complete' | 'fail-then-complete' }>({ scenario: 'existing', next: 'normal' });
+  const summaryRef = useRef<{
+    scenario: SummaryScenario;
+    next: 'normal' | 'complete' | 'fail-then-complete' | 'fail-check-then-complete';
+    initialReads: number;
+  }>({ scenario: 'existing', next: 'normal', initialReads: 0 });
   const [, setRevision] = useState(0);
   const [summaryKey, setSummaryKey] = useState(0);
   const [scenarioKey, setScenarioKey] = useState(0);
@@ -255,8 +273,17 @@ function Preview() {
   }), [commit]);
 
   const summaryApi = useMemo<ClientSummaryApi>(() => ({
-    load: async () => {
+    load: async (_clientId, check) => {
       const current = summaryRef.current;
+      if (current.initialReads > 0) {
+        current.initialReads -= 1;
+        return savedSummary(current.scenario);
+      }
+      if (current.next === 'fail-check-then-complete') {
+        if (!check) return savedSummary(current.scenario);
+        current.next = 'complete';
+        throw new Error('Synthetic transient summary check failure');
+      }
       if (current.next === 'fail-then-complete') {
         current.next = 'complete';
         throw new Error('Synthetic transient summary read failure');
@@ -280,17 +307,21 @@ function Preview() {
     navigate('/settings/ai-usage/invoice/inv1');
   };
   const chooseSummary = (scenario: SummaryScenario) => {
-    summaryRef.current = { scenario, next: 'normal' };
+    summaryRef.current = { scenario, next: 'normal', initialReads: 0 };
     setSummaryKey((n) => n + 1);
     navigate('/summary');
   };
 
   const prepareSummaryPoll = (next: 'complete' | 'fail-then-complete') => {
-    summaryRef.current = { scenario: 'budget', next: 'normal' };
+    summaryRef.current = { scenario: 'budget', next, initialReads: 2 };
     setSummaryKey((n) => n + 1);
     navigate('/summary');
-    // Let the real card's two initial reads paint its waiting state; the next read is its poll.
-    window.setTimeout(() => { summaryRef.current.next = next; }, 0);
+  };
+
+  const prepareSummaryCheckFailure = () => {
+    summaryRef.current = { scenario: 'budget', next: 'fail-check-then-complete', initialReads: 1 };
+    setSummaryKey((n) => n + 1);
+    navigate('/summary');
   };
 
   return <div className="min-h-screen bg-cream">
@@ -309,6 +340,7 @@ function Preview() {
       }</button>)}
       <button className={TOOL_BUTTON} onClick={() => prepareSummaryPoll('complete')}>{t('Next summary read completes', 'قراءة الملخص التالية تكتمل')}</button>
       <button className={TOOL_BUTTON} onClick={() => prepareSummaryPoll('fail-then-complete')}>{t('Next read fails, retry completes', 'القراءة التالية تفشل ثم تكتمل إعادة المحاولة')}</button>
+      <button className={TOOL_BUTTON} onClick={prepareSummaryCheckFailure}>{t('Check fails once; next passive read completes', 'الفحص يفشل مرة واحدة؛ ثم تكتمل القراءة السلبية التالية')}</button>
       <span className="p-1 text-charcoal/60">{t('Synthetic memory only; reset replaces this tab\'s scenario. No reload persistence or backend writes.', 'ذاكرة تجريبية فقط؛ إعادة الضبط تستبدل سيناريو هذا التبويب. لا حفظ بعد إعادة التحميل ولا كتابة في الخادم.')}</span>
     </div>
     <Routes>
